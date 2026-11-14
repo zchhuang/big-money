@@ -8,7 +8,7 @@ import { View } from '@actual-app/components/view';
 import { Notes } from '#components/Notes';
 
 const NOTES_MAX_HEIGHT = 120;
-const SCROLL_SHADOW_HEIGHT = spacing.xl;
+const SCROLL_INDICATOR_HEIGHT = 1;
 
 type MobileSheetNotesProps = {
   notes: string;
@@ -55,9 +55,9 @@ export function MobileSheetNotes({ notes }: MobileSheetNotesProps) {
           left: 0,
           right: 0,
           bottom: 0,
-          height: SCROLL_SHADOW_HEIGHT,
+          height: SCROLL_INDICATOR_HEIGHT,
           pointerEvents: 'none',
-          background: `linear-gradient(to bottom, transparent, ${theme.modalBackground})`,
+          backgroundColor: theme.tableBorder,
           opacity: hasMoreBelow ? 1 : 0,
           transition: 'opacity 150ms ease',
         }}

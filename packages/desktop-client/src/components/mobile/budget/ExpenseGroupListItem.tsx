@@ -193,6 +193,7 @@ function ExpenseGroupName({
     <View
       style={{
         flex: 1,
+        minWidth: 0,
         flexDirection: 'row',
         justifyContent: 'flex-start',
         width: sidebarColumnWidth,
@@ -235,6 +236,9 @@ function ExpenseGroupName({
         variant="bare"
         style={{
           maxWidth: sidebarColumnWidth,
+          minWidth: 0,
+          flex: 1,
+          padding: '0 4px',
         }}
         onPress={() => onEditCategoryGroup(group.id)}
       >
@@ -243,12 +247,15 @@ function ExpenseGroupName({
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'flex-start',
+            minWidth: 0,
+            width: '100%',
           }}
         >
           <Text
             style={{
               ...styles.lineClamp(2),
-              width: sidebarColumnWidth,
+              flex: 1,
+              minWidth: 0,
               textAlign: 'left',
               ...styles.smallText,
               fontWeight: '500',

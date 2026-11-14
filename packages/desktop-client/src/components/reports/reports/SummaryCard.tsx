@@ -96,7 +96,7 @@ export function SummaryCard({
       onRename={() => setNameMenuOpen(true)}
     >
       <View style={{ flex: 1, overflow: 'hidden' }}>
-        <View style={{ flexGrow: 0, flexShrink: 0, padding: 20 }}>
+        <View style={{ flexGrow: 0, flexShrink: 0, padding: '12px 16px' }}>
           <ReportCardName
             name={meta?.name || t('Summary')}
             isEditing={nameMenuOpen}
@@ -118,6 +118,7 @@ export function SummaryCard({
             alignItems: 'center',
             flexGrow: 1,
             flexShrink: 1,
+            padding: '0 12px',
           }}
         >
           {data ? (

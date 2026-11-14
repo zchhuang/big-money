@@ -39,6 +39,7 @@ import { useDisplayPayee } from '#hooks/useDisplayPayee';
 import { usePayee } from '#hooks/usePayee';
 import { NotesTagFormatter } from '#notes/NotesTagFormatter';
 import { useSelector } from '#redux';
+import { formatSignedAmount } from '#util/formatSignedAmount';
 
 import { lookupName, Status } from './TransactionEdit';
 
@@ -312,14 +313,14 @@ export function TransactionListItem({
                 style={{
                   ...styles.tnum,
                   ...makeAmountFullStyle(amount, {
-                    positiveColor: theme.tableText,
-                    negativeColor: theme.tableText,
+                    positiveColor: theme.numberPositive,
+                    negativeColor: theme.numberNegative,
                     zeroColor: theme.numberNeutral,
                   }),
                   ...textStyle,
                 }}
               >
-                {integerToCurrency(amount)}
+                {formatSignedAmount(amount)}
               </Text>
               {showRunningBalance && runningBalance !== undefined && (
                 <Text

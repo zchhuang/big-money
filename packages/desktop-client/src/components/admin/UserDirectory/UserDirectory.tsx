@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { SpaceBetween } from '@actual-app/components/space-between';
 import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
@@ -12,6 +13,7 @@ import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
 import * as undo from '@actual-app/core/platform/client/undo';
 import type { NewUserEntity, UserEntity } from '@actual-app/core/types/models';
+import { css } from '@emotion/css';
 
 import { InfiniteScrollWrapper } from '#components/common/InfiniteScrollWrapper';
 import { Link } from '#components/common/Link';
@@ -71,6 +73,7 @@ function useGetUserDirectoryErrors() {
 }
 
 function UserDirectoryContent({ isModal }: ManageUserDirectoryContentProps) {
+  const { isNarrowWidth } = useResponsive();
   const { t } = useTranslation();
 
   const [allUsers, setAllUsers] = useState([]);
@@ -235,8 +238,9 @@ function UserDirectoryContent({ isModal }: ManageUserDirectoryContentProps) {
       <View>
         <View
           style={{
-            flexDirection: 'row',
-            alignItems: 'center',
+            flexDirection: isNarrowWidth ? 'column' : 'row',
+            alignItems: isNarrowWidth ? 'stretch' : 'center',
+            gap: 16,
             padding: isModal ? '0 13px 15px' : '0 0 15px',
             flexShrink: 0,
           }}
@@ -246,7 +250,7 @@ function UserDirectoryContent({ isModal }: ManageUserDirectoryContentProps) {
               color: theme.pageTextLight,
               flexDirection: 'row',
               alignItems: 'center',
-              width: '50%',
+              width: isNarrowWidth ? '100%' : '50%',
             }}
           >
             <Text>
@@ -263,30 +267,41 @@ function UserDirectoryContent({ isModal }: ManageUserDirectoryContentProps) {
               </Link>
             </Text>
           </View>
-          <View style={{ flex: 1 }} />
+          {!isNarrowWidth && <View style={{ flex: 1 }} />}
           <Search
             placeholder={t('Filter users...')}
+            width={isNarrowWidth ? '100%' : 250}
             value={filter}
             onChange={onSearchChange}
           />
         </View>
 
-        <View style={styles.tableContainer}>
-          <UserDirectoryHeader />
-          <InfiniteScrollWrapper loadMore={loadMore}>
-            {filteredUsers.length === 0 ? (
-              <EmptyMessage text={t('No users')} style={{ marginTop: 15 }} />
-            ) : (
-              <UsersList
-                users={filteredUsers}
-                selectedItems={selectedInst.items}
-                hoveredUser={hoveredUser}
-                onHover={onHover}
-                onEditUser={onEditUser}
-              />
-            )}
-          </InfiniteScrollWrapper>
-        </View>
+        <section
+          aria-label={t('User directory')}
+          tabIndex={0}
+          className={css({
+            ...styles.tableContainer,
+            minWidth: 0,
+            overflowX: 'auto',
+          })}
+        >
+          <View style={{ minWidth: 900 }}>
+            <UserDirectoryHeader />
+            <InfiniteScrollWrapper loadMore={loadMore}>
+              {filteredUsers.length === 0 ? (
+                <EmptyMessage text={t('No users')} style={{ marginTop: 15 }} />
+              ) : (
+                <UsersList
+                  users={filteredUsers}
+                  selectedItems={selectedInst.items}
+                  hoveredUser={hoveredUser}
+                  onHover={onHover}
+                  onEditUser={onEditUser}
+                />
+              )}
+            </InfiniteScrollWrapper>
+          </View>
+        </section>
         <View
           style={{
             paddingBlock: 15,

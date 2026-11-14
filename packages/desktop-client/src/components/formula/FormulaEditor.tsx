@@ -6,7 +6,6 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { EditorView } from '@codemirror/view';
 import CodeMirror, { EditorState } from '@uiw/react-codemirror';
-import type { ReactCodeMirrorProps } from '@uiw/react-codemirror';
 
 import { autocompleteTabAcceptHighest } from '#components/codemirror/autocompleteTabAccept';
 import { DateSelect } from '#components/select/DateSelect';
@@ -323,9 +322,37 @@ export function FormulaEditor({
     ],
   );
 
-  const codeMirrorTheme: ReactCodeMirrorProps['theme'] = isDarkTheme
-    ? 'dark'
-    : 'light';
+  const codeMirrorTheme = useMemo(
+    () =>
+      EditorView.theme(
+        {
+          '&': {
+            backgroundColor: theme.formInputBackground,
+            color: theme.formInputText,
+          },
+          '.cm-content': {
+            caretColor: theme.brand,
+            fontFamily: 'var(--font-family-figure)',
+          },
+          '.cm-scroller': { fontFamily: 'var(--font-family-figure)' },
+          '.cm-gutters': {
+            backgroundColor: theme.formInputBackground,
+            color: theme.pageTextSubdued,
+            borderRight: `1px solid ${theme.tableBorder}`,
+          },
+          '.cm-activeLine, .cm-activeLineGutter': {
+            backgroundColor: theme.tableRowBackgroundHover,
+          },
+          '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': {
+            backgroundColor: theme.tableRowBackgroundHighlight,
+          },
+          '.cm-cursor': { borderLeftColor: theme.brand },
+          '&.cm-focused': { outline: `1px solid ${theme.brand}` },
+        },
+        { dark: isDarkTheme },
+      ),
+    [isDarkTheme],
+  );
 
   return (
     <>

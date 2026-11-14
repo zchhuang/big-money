@@ -39,8 +39,8 @@ export function EditablePageHeaderTitle({
           onUpdate={onSaveValue}
           onEscape={() => setIsEditing(false)}
           style={{
-            fontSize: 25,
-            fontWeight: 500,
+            fontSize: 20,
+            fontWeight: 600,
             marginTop: -3,
             marginBottom: -3,
             marginLeft: -6,

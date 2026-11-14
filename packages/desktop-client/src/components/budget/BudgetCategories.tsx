@@ -240,7 +240,7 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
           marginBottom: 10,
           backgroundColor: theme.budgetCurrentMonth, // match budget colors, not generic table colors.
           overflow: 'hidden',
-          boxShadow: styles.cardShadow,
+          border: `1px solid ${theme.tableBorder}`,
           borderRadius: '0 0 4px 4px',
           flex: 1,
         }}

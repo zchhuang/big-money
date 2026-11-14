@@ -36,10 +36,14 @@ import { IncomeGroup } from './IncomeGroup';
 
 export const ROW_HEIGHT = 50;
 
-export const PILL_STYLE: CSSProperties = {
-  borderRadius: 16,
-  color: theme.pillText,
-  backgroundColor: theme.pillBackgroundLight,
+export const CELL_BUTTON_STYLE: CSSProperties = {
+  borderRadius: 6,
+  alignItems: 'center',
+  justifyContent: 'center',
+  minHeight: 44,
+  padding: '0 5px',
+  color: theme.tableText,
+  backgroundColor: 'transparent',
 };
 
 export function getColumnWidth({
@@ -346,7 +350,7 @@ export function BudgetTable({
   onEditCategory,
 }: BudgetTableProps) {
   const { width } = useResponsive();
-  const show3Columns = width >= 300;
+  const show3Columns = width >= 360;
 
   // let editMode = false; // neuter editMode -- sorry, not rewriting drag-n-drop right now
 

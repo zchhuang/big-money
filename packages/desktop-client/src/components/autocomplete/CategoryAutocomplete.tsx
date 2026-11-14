@@ -309,7 +309,7 @@ function SplitTransactionButton({
         color: theme.noticeTextMenu,
         padding: '6px 8px',
         ':active': {
-          backgroundColor: 'rgba(100, 100, 100, .25)',
+          backgroundColor: theme.tableRowBackgroundHover,
         },
         ...style,
       }}

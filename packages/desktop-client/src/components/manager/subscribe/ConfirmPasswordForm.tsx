@@ -55,6 +55,7 @@ export function ConfirmPasswordForm({
     >
       <BigInput
         autoFocus
+        aria-label={t('Password')}
         placeholder={t('Password')}
         type={showPassword ? 'text' : 'password'}
         value={password1}
@@ -62,6 +63,7 @@ export function ConfirmPasswordForm({
         onEnter={onSubmit}
       />
       <BigInput
+        aria-label={t('Confirm password')}
         placeholder={t('Confirm password')}
         type={showPassword ? 'text' : 'password'}
         value={password2}
@@ -132,6 +134,7 @@ export function ConfirmOldPasswordForm({
     >
       <BigInput
         autoFocus
+        aria-label={t('Password')}
         placeholder={t('Password')}
         type={showPassword ? 'text' : 'password'}
         value={password}

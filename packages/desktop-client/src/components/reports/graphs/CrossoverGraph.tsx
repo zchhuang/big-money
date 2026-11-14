@@ -47,7 +47,7 @@ function CustomTooltip({ active, payload }: CustomTooltipProps) {
           zIndex: 1000,
           pointerEvents: 'none',
           borderRadius: 2,
-          boxShadow: '0 1px 6px rgba(0, 0, 0, .20)',
+          boxShadow: `0 2px 8px ${theme.floatingShadow}`,
           backgroundColor: theme.menuBackground,
           color: theme.menuItemText,
           padding: 10,

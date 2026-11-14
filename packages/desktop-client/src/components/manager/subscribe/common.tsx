@@ -2,7 +2,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 
-import { SvgLogo } from '@actual-app/components/icons/logo';
 import { theme } from '@actual-app/components/theme';
 import { send } from '@actual-app/core/platform/client/connection';
 import { isElectron } from '@actual-app/core/shared/environment';
@@ -13,6 +12,7 @@ import {
   useSetMultiuserEnabled,
   useSetServerURL,
 } from '#components/ServerContext';
+import { Wordmark } from '#components/Wordmark';
 import { useNavigate } from '#hooks/useNavigate';
 import { useDispatch } from '#redux';
 import { loggedIn } from '#users/usersSlice';
@@ -147,17 +147,12 @@ type TitleProps = {
 export function Title({ text }: TitleProps) {
   return (
     <div>
-      <SvgLogo
-        aria-hidden="true"
-        width={38}
-        height={38}
-        style={{ color: theme.pageTextPositive, marginBottom: 16 }}
-      />
+      <Wordmark />
       <h1
         style={{
-          fontSize: 40,
-          fontWeight: 700,
-          color: theme.pageTextPositive,
+          fontSize: 30,
+          fontWeight: 600,
+          color: theme.pageText,
           marginBottom: 20,
         }}
       >

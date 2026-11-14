@@ -86,6 +86,8 @@ export function ReportTopbar({
     <View
       style={{
         flexDirection: 'row',
+        flexWrap: 'wrap',
+        rowGap: 8,
         alignItems: 'center',
         marginBottom: 10,
         flexShrink: 0,

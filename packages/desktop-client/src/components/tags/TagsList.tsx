@@ -1,5 +1,6 @@
 import React from 'react';
 
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
 import type { TagEntity } from '@actual-app/core/types/models';
 
@@ -21,10 +22,12 @@ export function TagsList({
   hoveredTag,
   onHover,
 }: TagsListProps) {
+  const { isNarrowWidth } = useResponsive();
   return (
     <Table
       navigator={navigator}
       items={tags}
+      rowHeight={isNarrowWidth ? 105 : undefined}
       backgroundColor={theme.tableBackground}
       renderItem={({ item: tag, focusedField, onEdit }) => {
         const hovered = hoveredTag === tag.id;

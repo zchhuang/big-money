@@ -24,6 +24,7 @@ import { useDispatch, useSelector } from '#redux';
 
 import { UserAccessPage } from './admin/UserAccess/UserAccessPage';
 import { UserDirectoryPage } from './admin/UserDirectory/UserDirectoryPage';
+import { AppNavigation } from './AppNavigation';
 import { BankSyncStatus } from './BankSyncStatus';
 import { CommandBar } from './CommandBar';
 import { ContextMenu } from './ContextMenu';
@@ -31,7 +32,9 @@ import { EnableBankingCallback } from './EnableBankingCallback';
 import { FeatureErrorFallback } from './FeatureErrorFallback';
 import { GlobalKeys } from './GlobalKeys';
 import { MobileBankSyncAccountEditPage } from './mobile/banksync/MobileBankSyncAccountEditPage';
+import { MobileDashboardNavTabs } from './mobile/MobileDashboardNavTabs';
 import { MobileNavTabs } from './mobile/MobileNavTabs';
+import { MorePage } from './mobile/MorePage';
 import { TransactionEdit } from './mobile/transactions/TransactionEdit';
 import { NotificationsPage } from './news/NotificationsPage';
 import { Notifications } from './Notifications';
@@ -210,6 +213,7 @@ export function FinancesApp() {
   return (
     <TourProvider>
       <View style={{ height: '100%' }}>
+        <AppNavigation />
         <RouterBehaviors />
         <GlobalKeys />
         <CommandBar />
@@ -244,6 +248,9 @@ export function FinancesApp() {
                   style={{
                     flex: 1,
                     overflow: 'auto',
+                    paddingBottom: isNarrowWidth
+                      ? 'env(safe-area-inset-bottom)'
+                      : 0,
                     position: 'relative',
                   }}
                 >
@@ -263,6 +270,7 @@ export function FinancesApp() {
 
                   <Routes>
                     <Route path="/" element={<StartPageRedirect />} />
+                    <Route path="/more" element={<MorePage />} />
 
                     <Route path="/reports/*" element={<Reports />} />
 
@@ -559,6 +567,7 @@ export function FinancesApp() {
                 </View>
 
                 <Routes>
+                  <Route path="/more" element={<MobileNavTabs />} />
                   <Route path="/budget" element={<MobileNavTabs />} />
                   <Route path="/accounts" element={<MobileNavTabs />} />
                   <Route path="/settings/*" element={<MobileNavTabs />} />
@@ -566,7 +575,7 @@ export function FinancesApp() {
                   <Route path="/reports" element={<MobileNavTabs />} />
                   <Route
                     path="/reports/:dashboardId"
-                    element={<MobileNavTabs />}
+                    element={<MobileDashboardNavTabs />}
                   />
                   <Route path="/schedules" element={<MobileNavTabs />} />
                   <Route path="*" element={null} />

@@ -154,8 +154,8 @@ bright. Nothing changes meaning.
 | Money in / healthy | `#8FBF8A` |
 | Money out / error  | `#E08A6A` |
 
-How Late turns on (a schedule, a manual switch, or both) is **not decided**. Ask
-the user before building it.
+Late is a manual choice in Settings → Themes, as chosen by the user on
+2026-11-14. Normal remains the default. There is no automatic evening schedule.
 
 ### Not yet designed
 

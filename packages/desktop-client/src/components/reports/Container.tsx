@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { AutoSizer } from 'react-virtualized-auto-sizer';
 
+import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
 type ContainerProps = {
@@ -17,7 +18,20 @@ export function Container({ style, children }: ContainerProps) {
 
   return (
     <View
-      style={{ height: 300, position: 'relative', flexShrink: 0, ...style }}
+      style={{
+        height: 300,
+        position: 'relative',
+        flexShrink: 0,
+        '& .recharts-cartesian-axis-tick-value': {
+          fontFamily: 'var(--font-family-figure)',
+          fontVariantNumeric: 'tabular-nums',
+          fontSize: 12,
+        },
+        '& .recharts-cartesian-grid line': {
+          stroke: theme.tableBorder,
+        },
+        ...style,
+      }}
     >
       <div ref={portalHost} />
       <AutoSizer

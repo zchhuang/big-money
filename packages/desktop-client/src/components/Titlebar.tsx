@@ -296,19 +296,12 @@ export function Titlebar({ style }: TitlebarProps) {
     >
       {(floatingSidebar || sidebar.alwaysFloats) && (
         <Button
-          aria-label={t('Sidebar menu')}
+          id="account-navigation-trigger"
+          aria-label={t('Account navigation')}
+          aria-expanded={!sidebar.hidden}
           variant="bare"
           style={{ marginRight: 8 }}
-          onHoverStart={e => {
-            if (e.pointerType === 'mouse') {
-              sidebar.setHidden(false);
-            }
-          }}
-          onPress={e => {
-            if (e.pointerType !== 'mouse') {
-              sidebar.setHidden(!sidebar.hidden);
-            }
-          }}
+          onPress={() => sidebar.setHidden(!sidebar.hidden)}
         >
           <SvgNavigationMenu
             className="menu"

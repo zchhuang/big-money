@@ -117,9 +117,9 @@ export function PayeesListItem({
             style={{
               borderRadius: 4,
               padding: '3px 6px',
-              backgroundColor: theme.noticeBackground,
-              border: '1px solid ' + theme.noticeBackground,
-              color: theme.noticeTextDark,
+              backgroundColor: theme.tableRowBackgroundHover,
+              border: '1px solid ' + theme.tableRowBackgroundHover,
+              color: theme.tableText,
               fontSize: 12,
               flexShrink: 0,
             }}

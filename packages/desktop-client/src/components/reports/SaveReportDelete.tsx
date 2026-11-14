@@ -44,7 +44,7 @@ export function SaveReportDelete({
         <Button variant="primary" autoFocus onPress={onDelete}>
           <Trans>Yes</Trans>
         </Button>
-        <Button variant="primary" onPress={onClose}>
+        <Button onPress={onClose}>
           <Trans>No</Trans>
         </Button>
       </SpaceBetween>

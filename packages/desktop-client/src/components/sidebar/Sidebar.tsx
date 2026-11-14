@@ -47,7 +47,7 @@ export function Sidebar() {
           },
         }}
       >
-        <PrimaryButtons />
+        {!sidebar.alwaysFloats && <PrimaryButtons />}
 
         <Accounts />
 

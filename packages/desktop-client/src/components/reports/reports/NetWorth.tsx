@@ -365,7 +365,13 @@ function NetWorthInner({ widget }: NetWorthInnerProps) {
           }}
         >
           <View
-            style={{ ...styles.largeText, fontWeight: 400, marginBottom: 5 }}
+            style={{
+              ...styles.largeText,
+              fontSize: 30,
+              fontWeight: 600,
+              color: theme.brand,
+              marginBottom: 5,
+            }}
           >
             <PrivacyFilter>
               <FinancialText>

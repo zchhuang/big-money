@@ -22,7 +22,7 @@ import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 import type { SheetFields } from '#spreadsheet';
 
-import { getColumnWidth, PILL_STYLE } from './BudgetTable';
+import { CELL_BUTTON_STYLE, getColumnWidth } from './BudgetTable';
 
 type BudgetCellProps<
   SheetFieldName extends SheetFields<'envelope-budget' | 'tracking-budget'>,
@@ -189,7 +189,7 @@ export function BudgetCell<
           <Button
             variant="bare"
             style={{
-              ...PILL_STYLE,
+              ...CELL_BUTTON_STYLE,
               maxWidth: columnWidth,
               ...makeAmountGrey(value),
             }}
@@ -199,21 +199,23 @@ export function BudgetCell<
             })}
           >
             <PrivacyFilter>
-              <AutoTextSize
-                key={value}
-                as={Text}
-                minFontSizePx={6}
-                maxFontSizePx={12}
-                mode="oneline"
-                style={{
-                  ...styles.tnum,
-                  maxWidth: columnWidth,
-                  textAlign: 'right',
-                  fontSize: 12,
-                }}
-              >
-                {format(value, type)}
-              </AutoTextSize>
+              <span style={{ maxWidth: `calc(${columnWidth} - 10px)` }}>
+                <AutoTextSize
+                  key={value}
+                  as={Text}
+                  minFontSizePx={6}
+                  maxFontSizePx={12}
+                  mode="oneline"
+                  style={{
+                    ...styles.tnum,
+                    maxWidth: columnWidth,
+                    textAlign: 'right',
+                    fontSize: 12,
+                  }}
+                >
+                  {format(value, type)}
+                </AutoTextSize>
+              </span>
             </PrivacyFilter>
           </Button>
         )

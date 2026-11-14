@@ -19,7 +19,7 @@ import { useCategoryScheduleGoalTemplateIndicator } from '#hooks/useCategorySche
 import { useFormat } from '#hooks/useFormat';
 import type { Binding } from '#spreadsheet';
 
-import { getColumnWidth, PILL_STYLE } from './BudgetTable';
+import { CELL_BUTTON_STYLE, getColumnWidth } from './BudgetTable';
 
 type SpentCellProps = {
   binding: Binding<'envelope-budget' | 'tracking-budget', 'sum-amount'>;
@@ -61,7 +61,7 @@ export function SpentCell({
           <Button
             variant="bare"
             style={{
-              ...PILL_STYLE,
+              ...CELL_BUTTON_STYLE,
             }}
             onPress={onPress}
             aria-label={t('Show transactions for {{categoryName}} category', {
@@ -69,22 +69,24 @@ export function SpentCell({
             })}
           >
             <PrivacyFilter>
-              <AutoTextSize
-                key={value}
-                as={Text}
-                minFontSizePx={6}
-                maxFontSizePx={12}
-                mode="oneline"
-                style={{
-                  ...styles.tnum,
-                  ...makeAmountGrey(value),
-                  maxWidth: columnWidth,
-                  textAlign: 'right',
-                  fontSize: 12,
-                }}
-              >
-                {format(value, type)}
-              </AutoTextSize>
+              <span style={{ maxWidth: `calc(${columnWidth} - 10px)` }}>
+                <AutoTextSize
+                  key={value}
+                  as={Text}
+                  minFontSizePx={6}
+                  maxFontSizePx={12}
+                  mode="oneline"
+                  style={{
+                    ...styles.tnum,
+                    ...makeAmountGrey(value),
+                    maxWidth: columnWidth,
+                    textAlign: 'right',
+                    fontSize: 12,
+                  }}
+                >
+                  {format(value, type)}
+                </AutoTextSize>
+              </span>
             </PrivacyFilter>
           </Button>
           {schedule && scheduleStatus && (

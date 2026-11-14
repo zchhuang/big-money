@@ -38,7 +38,7 @@ export function SidebarShell({
 
   const [sidebarWidthLocalPref, setSidebarWidthLocalPref] =
     useLocalPref('sidebarWidth');
-  const maxSidebarWidth = width / 3;
+  const maxSidebarWidth = Math.min(420, width - 48);
 
   const [sidebarWidth, setSidebarWidth] = useState(
     Math.min(

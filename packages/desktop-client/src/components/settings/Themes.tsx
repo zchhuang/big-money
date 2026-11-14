@@ -63,6 +63,9 @@ export function ThemeSettings() {
   const buildOptions = useCallback(() => {
     const options: Array<readonly [string, string] | typeof Menu.line> = [
       ...themeOptions,
+      // Preserve existing system-mode configurations without making automatic
+      // activation part of the Normal/Late mode picker.
+      ...(theme === 'auto' ? ([['auto', t('System default')]] as const) : []),
     ];
 
     if (theme !== 'auto' && installedCustomLightTheme) {
@@ -79,7 +82,7 @@ export function ThemeSettings() {
 
   const buildLightOptions = useCallback(() => {
     const options: Array<readonly [string, string] | typeof Menu.line> = [
-      ['light', t('Light')],
+      ['light', t('Normal')],
     ];
     if (installedCustomLightTheme) {
       options.push([
@@ -243,7 +246,7 @@ export function ThemeSettings() {
       />
       {theme === 'auto' && (
         <SettingsRow
-          title={t('Light theme')}
+          title={t('When system appearance is light')}
           control={
             <Select<string>
               onChange={handleLightThemeChange}
@@ -265,7 +268,7 @@ export function ThemeSettings() {
       )}
       {theme === 'auto' && (
         <SettingsRow
-          title={t('Dark theme')}
+          title={t('When system appearance is dark')}
           control={
             <Select<string>
               onChange={handleDarkThemeChange}

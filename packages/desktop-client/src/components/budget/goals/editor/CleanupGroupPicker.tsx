@@ -110,7 +110,7 @@ export function CleanupGroupPicker({
             backgroundColor: theme.menuBackground,
             border: `1px solid ${theme.menuBorder}`,
             borderRadius: 6,
-            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
+            boxShadow: `0 2px 8px ${theme.floatingShadow}`,
             zIndex: 10,
             maxHeight: 240,
             overflowY: 'auto',

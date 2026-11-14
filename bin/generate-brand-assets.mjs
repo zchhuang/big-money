@@ -55,7 +55,7 @@ async function nativeAssets(dir) {
         .png()
         .toBuffer();
       await sharp({
-        create: { width, height, channels: 4, background: '#143c32' },
+        create: { width, height, channels: 4, background: '#0e1014' },
       })
         .composite([{ input: mark, gravity: 'center' }])
         .png()

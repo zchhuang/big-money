@@ -21,11 +21,11 @@ import {
 
 export const baseInputStyle = {
   outline: 0,
-  backgroundColor: theme.tableBackground,
+  backgroundColor: theme.formInputBackground,
   color: theme.formInputText,
   margin: 0,
   padding: 5,
-  borderRadius: 4,
+  borderRadius: 6,
   border: '1px solid ' + theme.formInputBorder,
 };
 
@@ -88,6 +88,7 @@ const buildInputClassName = (
     },
     '::placeholder': { color: theme.formInputTextPlaceholder },
     ...(size ? inputSizeStyles[size] : styles.smallText),
+    '@media (max-width: 511px)': { minHeight: 44, fontSize: 16 },
     ...overrides,
   });
 
@@ -160,13 +161,10 @@ export function Input({
   );
 }
 
-// BigInput chrome: borderless with the ambient shadow instead. The
-// legacy look (size omitted) keeps today's exact values (padding 10,
-// fontSize 15); an explicit size swaps in the size tokens.
+// Large fields keep the same border and focus treatment as compact inputs.
 const bigInputChrome: Record<string, unknown> = {
-  border: 'none',
-  ...styles.shadow,
-  '&[data-focused]': { border: 'none', ...styles.shadow },
+  border: `1px solid ${theme.formInputBorder}`,
+  '&[data-focused]': { border: `1px solid ${theme.brand}`, boxShadow: 'none' },
 };
 
 const defaultBigInputClassName = buildInputClassName(undefined, {

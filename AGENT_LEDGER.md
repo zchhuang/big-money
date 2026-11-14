@@ -211,3 +211,27 @@ and completed-task reports. Their checks are historical results, not new reruns.
   and commit hooks; no app code or rendered UI changed in this task.
 - **References/remaining:** builds on rebrand `06a205a71`; implementing the target,
   deciding Late activation/light/warning/link colors, and W7 workflows remain open.
+
+### 2026-11-14 — Night Shift Restyle and Mobile Review
+
+- **Scope/branch:** W7 presentation foundation, `codex/big-money-rebrand`, following
+  design direction `11476b744` and rebrand `06a205a71`.
+- **Changes/decisions:** implemented carbon/bullion Normal and warmer Late modes,
+  IBM Plex Sans/Mono, flat semantic surfaces, new wordmark and generated icons,
+  desktop navigation/account drawer and mobile More navigation. Late is a manual
+  Settings choice. Preserved stored theme IDs, custom themes, data colors,
+  compatibility identifiers, and existing authorization/storage boundaries.
+- **Mobile:** corrected budget and report headers, report editors and options,
+  calendar/Sankey scrolling, tags/payees, admin layouts, and touch targets.
+  Signed transaction displays retain existing editable amount formats.
+- **Validation:** full typecheck, browser/server builds, translation generation,
+  1,391 web tests (one skipped), 29 component tests, scoped lint with no errors,
+  formatting, and rendered desktop/tablet/phone checks. Independent review resolved
+  all seven interface findings; documentation refresh remains pending the required
+  user choice. See [review evidence](design/night-shift-review/README.md).
+- **Architecture:** presentation/navigation and a pure display formatter; the only
+  core preference change defaults new themes to Normal. No financial calculations,
+  storage ownership, provider requests, or transaction boundaries changed.
+- **Remaining:** apply the prepared DESIGN.md refresh and generate its sidecar
+  after the pending refresh/merge/overwrite choice. Live provider/authentication
+  flows and native installers were not tested; planned W7 workflows remain open.

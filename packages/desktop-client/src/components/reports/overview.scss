@@ -9,7 +9,7 @@
 }
 
 .react-grid-item.react-grid-placeholder {
-  background-color: #8719e0;
+  background-color: var(--color-brand);
 }
 
 .react-grid-item > .react-resizable-handle::after {

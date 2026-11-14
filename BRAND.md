@@ -4,9 +4,9 @@
 - Product line: **Your money, in view.**
 - Repository and support: <https://github.com/zchhuang/big-money>.
 - App mark: an open K, drawn from a steady upright and two outward arms. Use the authored SVG source for generated app icons.
-- Current implemented icon palette: forest `#143c32`, mint `#daf2dc`; primary actions use `#235c49`
-  with `#194b3b` hover; the in-app mark uses the current
-  text/accent color to remain legible in every theme.
+- Implemented icon palette: carbon `#0e1014` with bullion `#f2b84b`.
+  The in-app mark inherits the current text/accent color; the wordmark is
+  `$knowthywealth` in IBM Plex Mono.
 
 Use Know Thy Wealth in application titles, onboarding, settings, errors, install
 metadata, native display names, release notifications, and new project docs.
@@ -44,7 +44,9 @@ than editing generated icon components by hand.
 ## Design Target
 
 The 2026-11-14 Night Shift/Bullion direction in `DESIGN.md` supersedes the
-forest/mint styling as the target for redesigned surfaces. Normal and Late
-modes, IBM Plex typography, and the `$knowthywealth` wordmark are design targets,
-not shipped UI. The existing K assets remain implemented until that work lands.
-The product name remains Know Thy Wealth.
+forest/mint styling. Normal and Late modes, IBM Plex Sans/Mono typography,
+flat bordered surfaces, and the `$knowthywealth` wordmark are implemented.
+Late is selected manually in Settings. K icons use the same carbon/bullion
+identity across web and native assets. Custom themes and user-defined data
+colors remain supported. Planned Review Queue and Source Health workflows
+remain separate roadmap work; the product name remains Know Thy Wealth.

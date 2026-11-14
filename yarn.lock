@@ -247,6 +247,8 @@ __metadata:
     "@codemirror/view": "npm:^6.43.14"
     "@emotion/css": "npm:^11.13.5"
     "@fontsource-variable/inter": "npm:^5.3.0"
+    "@fontsource/ibm-plex-mono": "npm:^5.3.0"
+    "@fontsource/ibm-plex-sans": "npm:^5.3.0"
     "@fontsource/redacted-script": "npm:^5.3.0"
     "@internationalized/date": "npm:^3.12.4"
     "@lezer/highlight": "npm:^1.2.5"
@@ -4508,6 +4510,20 @@ __metadata:
   version: 5.3.0
   resolution: "@fontsource-variable/inter@npm:5.3.0"
   checksum: 10/b7d30aa2605cc1b4db5d87ddc06de7b315c7b0e67c919052c8002d11670ee41fc0a0fcb01b7adbe8243bb889230ab61fbc0b0b84d34fd1fd4cf6f6f641a0ff73
+  languageName: node
+  linkType: hard
+
+"@fontsource/ibm-plex-mono@npm:^5.3.0":
+  version: 5.3.0
+  resolution: "@fontsource/ibm-plex-mono@npm:5.3.0"
+  checksum: 10/4ad2ff968664aa4ccb3d80c961bc24ea94a94b5f56a21a2367faee7c7347a775b0abfbdae7a06f5aabcd9ec96789d7da21514ee4c34d3e94319f7fb4e4cfc343
+  languageName: node
+  linkType: hard
+
+"@fontsource/ibm-plex-sans@npm:^5.3.0":
+  version: 5.3.0
+  resolution: "@fontsource/ibm-plex-sans@npm:5.3.0"
+  checksum: 10/be8264af931aaeaf1c320db00d6e0cd49eb38bb5cfcc6fc3fe680db1a6d8755dc65a09c296e775a7d4e9af6b5c083729cf931273d30b0436ba36b5aa84b59dd9
   languageName: node
   linkType: hard
 
