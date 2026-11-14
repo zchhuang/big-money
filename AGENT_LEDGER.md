@@ -198,3 +198,16 @@ and completed-task reports. Their checks are historical results, not new reruns.
   lint and rendered onboarding checks completed; native installers/signing not built.
 - **Remaining:** broader visual redesign and planned financial features remain
   separate workstreams; this change establishes the identity and reusable assets.
+
+### 2026-11-14 — Reconcile Fresh Design Direction and Naming
+
+- **Scope/branch:** W7 design documentation, `codex/big-money-rebrand`.
+- **Changes/decisions:** imported the user's latest uncommitted design iteration
+  from the main checkout, renamed product references and the proposed wordmark to
+  Know Thy Wealth, and retained Night Shift/Bullion Normal and Late as the target.
+  Archived exploration artboards and updated agent, brand, product, and roadmap
+  context. Source checkout and unrelated hook changes remain untouched.
+- **Validation:** documentation formatting, naming/link checks, full typecheck,
+  and commit hooks; no app code or rendered UI changed in this task.
+- **References/remaining:** builds on rebrand `06a205a71`; implementing the target,
+  deciding Late activation/light/warning/link colors, and W7 workflows remain open.

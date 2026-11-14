@@ -15,6 +15,32 @@ Before changing architecture, storage ownership, shared contracts, or integratio
 boundaries, read [ARCHITECTURE_LEDGER.md](ARCHITECTURE_LEDGER.md). Record changed
 decisions and implementation evidence there in the same task.
 
+### Know Thy Wealth Design Direction
+
+Know Thy Wealth has its own visual identity, decided on 2026-11-14: **"Night Shift"
+with the "Bullion" palette** — dark by default, IBM Plex Mono figures, IBM Plex
+Sans text, one gold signal color, plus a warmer, dimmer **Late** mode. It is a
+target, not yet implemented; the app currently has the initial K/forest/mint
+rebrand on inherited themes.
+
+Before designing, restyling, or reviewing any UI:
+
+1. Read [PRODUCT.md](PRODUCT.md) (who it is for, personality, anti-references)
+   and [DESIGN.md](DESIGN.md) (tokens for both modes, typography, components,
+   rules, and what is still undecided).
+2. Use the impeccable skill (see [UI Design](#6-ui-design-impeccable-skill)).
+3. Aim new and redesigned screens at DESIGN.md. Do not extend Actual's purple,
+   navy sidebar, or light-first look into redesigned surfaces.
+4. Keep colors on the `theme.*` semantic tokens. Never hardcode the DESIGN.md
+   hexes in components.
+5. Ask the user before deciding anything DESIGN.md lists as undecided (how Late
+   mode switches on, a light theme, warning and link colors).
+
+The mockups that led to this decision are archived in
+[design/rebrand-explorations/](design/rebrand-explorations/README.md). They are
+reference material; the rejected directions there are not options to revive
+without the user.
+
 ## Agent Change Ledger
 
 Before starting a task, read the latest and relevant entries in

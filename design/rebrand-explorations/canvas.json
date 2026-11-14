@@ -1,0 +1,120 @@
+{
+  "v": 3,
+  "createdOnFiles": { "v": 1, "at": "2026-11-14T18:00:00Z" },
+  "title": "Know Thy Wealth Rebrand Directions",
+  "launch": { "view": "canvas" },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 880,
+      "title": "A · Greenback"
+    },
+    "NightShift.dc.html": {
+      "x": 1360,
+      "y": 0,
+      "w": 1280,
+      "h": 880,
+      "title": "B · Night Shift"
+    },
+    "Headline.dc.html": {
+      "x": 0,
+      "y": 1000,
+      "w": 1280,
+      "h": 880,
+      "title": "C · Headline"
+    },
+    "Pocket.dc.html": {
+      "x": 1360,
+      "y": 1000,
+      "w": 1280,
+      "h": 880,
+      "title": "D · Pocket"
+    },
+    "MobileGreenback.dc.html": {
+      "x": 0,
+      "y": 2300,
+      "w": 390,
+      "h": 844,
+      "title": "A · Greenback mobile",
+      "radius": 32
+    },
+    "MobileNightShift.dc.html": {
+      "x": 470,
+      "y": 2300,
+      "w": 390,
+      "h": 844,
+      "title": "B · Night Shift mobile",
+      "radius": 32
+    },
+    "MobileHeadline.dc.html": {
+      "x": 940,
+      "y": 2300,
+      "w": 390,
+      "h": 844,
+      "title": "C · Headline mobile",
+      "radius": 32
+    },
+    "MobilePocket.dc.html": {
+      "x": 1410,
+      "y": 2300,
+      "w": 390,
+      "h": 844,
+      "title": "D · Pocket mobile",
+      "radius": 32
+    },
+    "GreenbackColors.dc.html": {
+      "x": 1880,
+      "y": 2300,
+      "w": 1280,
+      "h": 980,
+      "title": "A · Greenback color variations"
+    },
+    "NightShiftColors.dc.html": {
+      "x": 2720,
+      "y": 0,
+      "w": 1280,
+      "h": 980,
+      "title": "B · Night Shift color variations"
+    },
+    "BullionLate.dc.html": {
+      "x": 2720,
+      "y": 1100,
+      "w": 1280,
+      "h": 960,
+      "title": "B · Bullion, normal and late"
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "NightShift.dc.html",
+    "Headline.dc.html",
+    "Pocket.dc.html",
+    "MobileGreenback.dc.html",
+    "MobileNightShift.dc.html",
+    "MobileHeadline.dc.html",
+    "MobilePocket.dc.html",
+    "GreenbackColors.dc.html",
+    "NightShiftColors.dc.html",
+    "BullionLate.dc.html"
+  ],
+  "notes": {
+    "heading": {
+      "x": 0,
+      "y": -300,
+      "text": "Know Thy Wealth: four brand directions",
+      "kind": "title1",
+      "maxW": 2640
+    },
+    "mobileHeading": {
+      "x": 0,
+      "y": 2000,
+      "text": "Mobile home screens",
+      "kind": "title1",
+      "maxW": 1800
+    }
+  },
+  "designSystems": []
+}

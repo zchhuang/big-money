@@ -207,6 +207,11 @@ cohesive user journeys across all workstreams.
 
 - **W7.1 — Design foundation:** inspect current screens, define primary journeys,
   information architecture, design tokens, typography, and accessible components.
+  _Progress (2026-11-14):_ visual direction, color tokens for Normal and Late
+  modes, and typography are decided and recorded in [DESIGN.md](DESIGN.md);
+  mockups are in [design/rebrand-explorations/](design/rebrand-explorations/README.md).
+  Nothing is implemented; journeys, information architecture, and components
+  remain open.
 - **W7.2 — Complete workflows:** redesign account connection/health, transaction
   review, subscriptions, portfolio overview, and profiles as vertical slices.
   Include loading, empty, partial-data, offline, and error states.

@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Know Thy Wealth Greenback color variations</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1280px;
+          height: 980px;
+          box-sizing: border-box;
+          padding: 40px;
+          display: flex;
+          flex-direction: column;
+          gap: 24px;
+          background: #ffffff;
+          color: #10241b;
+          font-family: Inter, system-ui, sans-serif;
+          font-size: 13px;
+          font-variant-numeric: tabular-nums;
+        "
+      >
+        <div
+          style="
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 24px;
+          "
+        >
+          <h1
+            style="
+              margin: 0;
+              font-family: 'Space Grotesk', sans-serif;
+              font-weight: 700;
+              font-size: 30px;
+              letter-spacing: -0.02em;
+            "
+          >
+            Greenback, eight ways
+          </h1>
+          <div style="color: #55665c; font-size: 14px">
+            Same layout and type. Only the palette changes.
+          </div>
+        </div>
+        <div
+          style="
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 16px;
+          "
+        >
+          <sc-for list="{{variants}}" as="v" hint-placeholder-count="8">
+            <div
+              style="background: {{v.ground}}; border: 1px solid {{v.line}}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 12px; color: {{v.ink}}"
+            >
+              <div
+                style="display: flex; height: 190px; border-radius: 8px; overflow: hidden; border: 1px solid {{v.line}}; background: {{v.surface}}"
+              >
+                <div
+                  style="width: 74px; flex-shrink: 0; background: {{v.side}}; color: {{v.sideText}}; padding: 12px 6px; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; font-size: 10px"
+                >
+                  <div
+                    style="
+                      font-family: 'Space Grotesk', sans-serif;
+                      font-weight: 700;
+                      font-size: 11px;
+                      padding: 0 6px 8px;
+                    "
+                  >
+                    Know Thy Wealth
+                  </div>
+                  <div
+                    style="padding: 5px 6px; border-radius: 5px; background: {{v.activeBg}}; color: {{v.activeText}}; font-weight: 600"
+                  >
+                    Overview
+                  </div>
+                  <div style="padding: 5px 6px">Activity</div>
+                  <div style="padding: 5px 6px">Budget</div>
+                  <div style="padding: 5px 6px">Portfolio</div>
+                </div>
+                <div
+                  style="
+                    flex-grow: 1;
+                    padding: 14px;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 4px;
+                    min-width: 0;
+                  "
+                >
+                  <div style="font-size: 11px; color: {{v.muted}}">
+                    Net worth
+                  </div>
+                  <div
+                    style="
+                      font-family: 'Space Grotesk', sans-serif;
+                      font-weight: 700;
+                      font-size: 23px;
+                      letter-spacing: -0.02em;
+                      line-height: 1.1;
+                    "
+                  >
+                    $284,910.42
+                  </div>
+                  <div
+                    style="font-size: 11px; font-weight: 600; color: {{v.accentText}}"
+                  >
+                    +$3,214.08 this month
+                  </div>
+                  <div
+                    style="align-self: flex-start; margin-top: 8px; background: {{v.accent}}; color: {{v.onAccent}}; border-radius: 6px; padding: 6px 10px; font-size: 11px; font-weight: 600"
+                  >
+                    Connect account
+                  </div>
+                  <div
+                    style="margin-top: auto; display: flex; justify-content: space-between; border-top: 1px solid {{v.line}}; padding-top: 8px; font-size: 11px"
+                  >
+                    <span>Trader Joe's</span
+                    ><span style="font-weight: 600; color: {{v.neg}}"
+                      >−$84.12</span
+                    >
+                  </div>
+                </div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 4px">
+                <div
+                  style="
+                    font-family: 'Space Grotesk', sans-serif;
+                    font-weight: 600;
+                    font-size: 18px;
+                  "
+                >
+                  {{v.name}}
+                </div>
+                <div
+                  style="color: {{v.muted}}; line-height: 1.45; min-height: 38px"
+                >
+                  {{v.note}}
+                </div>
+              </div>
+              <div style="display: flex; gap: 6px">
+                <div
+                  style="flex: 1 1 0; height: 30px; border-radius: 6px; background: {{v.side}}; border: 1px solid {{v.line}}; box-sizing: border-box"
+                ></div>
+                <div
+                  style="flex: 1 1 0; height: 30px; border-radius: 6px; background: {{v.accent}}"
+                ></div>
+                <div
+                  style="flex: 1 1 0; height: 30px; border-radius: 6px; background: {{v.ink}}"
+                ></div>
+                <div
+                  style="flex: 1 1 0; height: 30px; border-radius: 6px; background: {{v.surface}}; border: 1px solid {{v.line}}; box-sizing: border-box"
+                ></div>
+                <div
+                  style="flex: 1 1 0; height: 30px; border-radius: 6px; background: {{v.neg}}"
+                ></div>
+              </div>
+              <div
+                style="
+                  display: grid;
+                  grid-template-columns: auto 1fr;
+                  column-gap: 10px;
+                  row-gap: 2px;
+                  font-size: 12px;
+                "
+              >
+                <div style="color: {{v.muted}}">Sidebar</div>
+                <div style="font-weight: 500">{{v.side}}</div>
+                <div style="color: {{v.muted}}">Accent</div>
+                <div style="font-weight: 500">{{v.accent}}</div>
+                <div style="color: {{v.muted}}">Ink</div>
+                <div style="font-weight: 500">{{v.ink}}</div>
+                <div style="color: {{v.muted}}">Ground</div>
+                <div style="font-weight: 500">{{v.ground}}</div>
+                <div style="color: {{v.muted}}">Outflow</div>
+                <div style="font-weight: 500">{{v.neg}}</div>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1280,"height":980}}'
+    >
+      class Component extends DCLogic {
+      renderVals() {
+      var light = { surface: '#FFFFFF', onAccent: '#FFFFFF' };
+      var variants = [
+      { name: 'Original', note: 'The board you liked. Deep vault green with a mint action color.', side: '#0F3D2C', sideText: '#E6F0EA', activeBg: '#F4F6F3', activeText: '#0F3D2C', ground: '#F4F6F3', line: '#DDE3DD', ink: '#10241B', muted: '#55665C', accent: '#0F7A4F', accentText: '#0F7A4F', neg: '#B4381E' },
+      { name: 'Dollar Bill', note: 'Greyer and sagier, like actual currency. The quietest option.', side: '#34503F', sideText: '#EEF2EA', activeBg: '#EEF1E9', activeText: '#2A4233', ground: '#EEF1E9', surface: '#FBFCF8', line: '#D8DDD0', ink: '#1C2A22', muted: '#586458', accent: '#3D6B50', accentText: '#3D6B50', neg: '#A8432A' },
+      { name: 'Emerald', note: 'More saturated and jewel-like. Reads fresher and more confident.', side: '#0A4A36', sideText: '#E4F4EC', activeBg: '#F1F7F3', activeText: '#0A4A36', ground: '#F1F7F3', line: '#D6E5DC', ink: '#0B2219', muted: '#4C6358', accent: '#08804F', accentText: '#08804F', neg: '#B4381E' },
+      { name: 'Pine', note: 'Pushed toward teal. Cooler, and separates more from the rust outflow color.', side: '#0C3B3A', sideText: '#E2F0EF', activeBg: '#F1F6F5', activeText: '#0C3B3A', ground: '#F1F6F5', line: '#D6E2E0', ink: '#0E2322', muted: '#4F6362', accent: '#0B6E6A', accentText: '#0B6E6A', neg: '#B4381E' },
+      { name: 'Vault and Brass', note: 'Same green, but actions go brass on a warmer paper. Green stays brand-only.', side: '#0F3D2C', sideText: '#E6F0EA', activeBg: '#F5F4EE', activeText: '#0F3D2C', ground: '#F5F4EE', line: '#E0DED2', ink: '#10241B', muted: '#5A6355', accent: '#8A5F00', accentText: '#7A5400', neg: '#B4381E' },
+      { name: 'Blackgreen', note: 'Sidebar goes nearly black, so the mint accent carries all the color.', side: '#0A1F17', sideText: '#DCE8E1', activeBg: '#F6F7F5', activeText: '#0A1F17', ground: '#F6F7F5', line: '#DFE3DF', ink: '#0A1F17', muted: '#566259', accent: '#0F7A4F', accentText: '#0F7A4F', neg: '#B4381E' },
+      { name: 'Daylight', note: 'Light sidebar. Vault green moves to buttons and the active tab.', side: '#E7EDE7', sideText: '#10241B', activeBg: '#0F3D2C', activeText: '#F4F6F3', ground: '#F4F6F3', line: '#D5DDD5', ink: '#10241B', muted: '#55665C', accent: '#0F3D2C', accentText: '#0F7A4F', neg: '#B4381E' },
+      { name: 'After Hours', note: 'The dark theme. Green-black surfaces with a bright mint signal.', side: '#0A120F', sideText: '#C9D8D0', activeBg: '#1C2B24', activeText: '#E6F0EA', ground: '#0C1512', surface: '#131F1A', line: '#2A3D34', ink: '#E6F0EA', muted: '#9DB3A8', accent: '#3DDC97', onAccent: '#06281A', accentText: '#3DDC97', neg: '#FF8A6B' }
+      ];
+      return { variants: variants.map(function (v) { return Object.assign({}, light, v); }) };
+      }
+      }
+    </script>
+  </body>
+</html>
