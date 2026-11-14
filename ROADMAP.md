@@ -207,11 +207,15 @@ cohesive user journeys across all workstreams.
 
 - **W7.1 — Design foundation:** inspect current screens, define primary journeys,
   information architecture, design tokens, typography, and accessible components.
-  _Progress (2026-11-14):_ visual direction, color tokens for Normal and Late
-  modes, and typography are decided and recorded in [DESIGN.md](DESIGN.md);
-  mockups are in [design/rebrand-explorations/](design/rebrand-explorations/README.md).
-  Nothing is implemented; journeys, information architecture, and components
-  remain open.
+  _Progress (2026-11-14):_ the Night Shift foundation is implemented: Normal and
+  manually selected Late modes, IBM Plex typography, shared semantic components,
+  desktop navigation/account drawer, and mobile navigation and touch targets.
+  Existing screens were inspected at desktop, tablet, 390px, and 320px widths
+  using separate demo/fixture data; see the
+  [review evidence and limits](design/night-shift-review/README.md).
+  [DESIGN.md](DESIGN.md) records the implemented system and planned patterns;
+  [exploration mockups](design/rebrand-explorations/README.md) remain historical
+  references. Journeys for the future W7.2 workflows remain open.
 - **W7.2 — Complete workflows:** redesign account connection/health, transaction
   review, subscriptions, portfolio overview, and profiles as vertical slices.
   Include loading, empty, partial-data, offline, and error states.

@@ -249,3 +249,26 @@ and completed-task reports. Their checks are historical results, not new reruns.
   formatting, and commit hooks passed; no rendered or runtime code changed.
 - **Remaining:** the DESIGN.md refresh and sidecar still await the required
   refresh/merge/overwrite choice; the published UI findings remain resolved.
+
+### 2026-11-14 — Night Shift Documentation and Review Completion
+
+- **Scope/branch:** W7 presentation documentation, `codex/big-money-rebrand`,
+  following restyle `9a4417ea2` and provenance audit `16575bcc0`.
+- **Changes/decisions:** applied the user's approved DESIGN.md refresh, retaining
+  Night Shift/Bullion and recording source-backed tokens, manual Late selection,
+  theme compatibility, signed nonzero transaction displays, and 44px phone
+  overrides. Generated `.impeccable/design.json` with ten component specimens.
+  Updated W7.1 progress and the review evidence; Source Health, Review Queue,
+  and future W7.2 workflows remain planned.
+- **Validation:** full typecheck passed with cached workspace targets; server
+  build, documentation formatting, YAML/JSON parsing, canonical section order,
+  token/component/source references, CSS snippet parsing, narrative parity,
+  local links, and whitespace checks passed. No runtime or pixel changes; the
+  published restyle's browser tests and rendered evidence remain applicable.
+- **Review:** the same independent reviewer scored documentation finding 4
+  resolved and returned `ship`; all eight scored findings are resolved within
+  the recorded review scope. See [review evidence](design/night-shift-review/README.md).
+- **Remaining:** no restyle documentation gate remains. Live provider flows,
+  authenticated multi-user administration, native installers, and Docker visual
+  regression snapshots remain unassessed. The inherited toggle thumb position
+  animation was not promoted into the documented motion rules or changed here.

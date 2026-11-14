@@ -28,79 +28,90 @@ typography:
     fontFamily: 'IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, monospace'
     fontSize: '30px'
     fontWeight: 600
-    letterSpacing: '-0.03em'
   headline:
-    fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif'
     fontSize: '20px'
     fontWeight: 600
   title:
-    fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif'
     fontSize: '15px'
-    fontWeight: 600
+    fontWeight: 500
   body:
-    fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif'
     fontSize: '14px'
     fontWeight: 400
   figure:
     fontFamily: 'IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, monospace'
-    fontSize: '14px'
-    fontWeight: 500
     fontFeature: 'tnum'
   label:
-    fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif'
     fontSize: '12px'
     fontWeight: 400
 rounded:
-  sm: '4px'
-  md: '6px'
+  sm: '6px'
+  editor: '4px'
   sheet: '18px'
+  pill: '999px'
 spacing:
-  xs: '5px'
-  sm: '10px'
-  md: '16px'
-  lg: '20px'
+  xxs: '2px'
+  xs: '4px'
+  sm: '8px'
+  md: '12px'
+  lg: '16px'
+  xl: '24px'
 components:
   button-primary:
     backgroundColor: '{colors.bullion}'
     textColor: '{colors.on-bullion}'
-    rounded: '{rounded.md}'
+    rounded: '{rounded.sm}'
     padding: '5px 10px'
   button-normal:
     backgroundColor: 'transparent'
     textColor: '{colors.chalk}'
-    rounded: '{rounded.md}'
+    rounded: '{rounded.sm}'
     padding: '5px 10px'
+  button-bare:
+    backgroundColor: 'transparent'
+    textColor: '{colors.chalk}'
+    rounded: '{rounded.sm}'
+    padding: '5px'
+  button-menu:
+    backgroundColor: 'transparent'
+    textColor: '{colors.chalk}'
+    rounded: '{rounded.sm}'
+    padding: '5px 10px'
+  button-menu-selected:
+    backgroundColor: 'color-mix(in srgb, #f2b84b 12%, #161a20)'
+    textColor: '{colors.chalk}'
+    rounded: '{rounded.sm}'
+    padding: '5px 10px'
+  card:
+    backgroundColor: '{colors.graphite}'
+    rounded: '{rounded.sm}'
+  editor-pill:
+    backgroundColor: '{colors.graphite}'
+    textColor: '{colors.chalk}'
+    rounded: '{rounded.editor}'
+    padding: '3px 5px'
+  desktop-navigation:
+    backgroundColor: '{colors.graphite}'
+  phone-navigation:
+    backgroundColor: '{colors.graphite}'
   input:
     backgroundColor: '{colors.carbon}'
     textColor: '{colors.chalk}'
-    rounded: '{rounded.md}'
+    rounded: '{rounded.sm}'
     padding: '5px'
 ---
 
 # Design System: Know Thy Wealth
 
-## 0. Status
-
-This document is the **target** design system for Know Thy Wealth, decided on
-2026-11-14 (ROADMAP W7.1). It is not implemented yet. The code still ships
-inherited themes (light, dark, midnight) with the initial K/forest/mint rebrand
-and Inter.
-
-- New and redesigned UI aims at this document.
-- Until the Bullion themes exist in code, keep routing colors through the
-  existing `theme.*` semantic tokens; do not hardcode the hexes below.
-- Sections marked _inherited_ describe behavior that already exists in the
-  component library and stays as it is.
-- The exploration that led here is archived in
-  [design/rebrand-explorations/](design/rebrand-explorations/README.md).
-
-## 1. Overview
+## Overview
 
 **Creative North Star: "Night Shift"**
 
 Know Thy Wealth feels like a terminal you trust: dark, dense, and direct. It is opened
-most days, often late, to clear a review queue, check balances, and see whether
-every source is still collecting. Density is high, feedback is instant, and
+most days, often late, to review transactions, check balances, and understand cash flow. Density is high, feedback is instant, and
 decoration is close to zero. Monospace figures carry the screen, and one gold
 signal color marks the thing to act on.
 
@@ -115,46 +126,63 @@ default, and **Late**, a warmer and dimmer version for evenings.
 - Figures in IBM Plex Mono, labels and prose in IBM Plex Sans
 - One accent (Bullion gold) for primary action, selection, and attention
 - Top tab navigation on desktop, bottom tabs on phone
-- Source health is first-class: every source shows freshness and failures
-- Semantic color tokens only; components never hardcode hex values
+- Signed amounts and clear financial hierarchy carry the working surface
+- Semantic interface colors; user and data colors retain their meaning
 
-## 2. Colors
+### Implementation status
+
+This document describes the implemented Night Shift/Bullion presentation system
+for Know Thy Wealth. Normal is the default; Late is selected manually in
+Settings → General → Themes. The shared semantic theme layer, IBM Plex fonts, app assets,
+desktop top tabs, and four phone tabs implement this direction.
+
+- Existing `light` and `dark` preferences both resolve to Normal; `midnight`
+  resolves to Late. These compatibility identifiers are not product names.
+  Existing `auto` configurations and custom theme slots remain compatible; the
+  Normal/Late picker adds no automatic activation schedule.
+- Custom themes, user-defined tag colors, and categorical chart colors remain
+  supported. Zero-crossing chart fills retain their data meaning.
+- Source-health aggregation and the unified review queue below describe planned
+  workstreams; this restyle does not implement those financial workflows.
+- The rendered review is recorded in
+  [design/night-shift-review/](design/night-shift-review/README.md).
+  The implemented first viewport is the existing finance workspace and its
+  current route, with navigation above or below it.
+- The exploration that led here is archived in
+  [design/rebrand-explorations/](design/rebrand-explorations/README.md).
+
+## Colors
 
 A neutral carbon base, one gold signal, and strict roles for money in and out.
 
-### Normal (default)
+### Primary
 
-| Role               | Name          | Hex       | Use                                          |
-| ------------------ | ------------- | --------- | -------------------------------------------- |
-| Accent             | Bullion       | `#F2B84B` | Primary button, active tab, focus, needs-you |
-| Text on accent     | On Bullion    | `#1A1300` | Label on a Bullion fill                      |
-| Ground             | Carbon        | `#0E1014` | Page background, inset areas, inputs         |
-| Panel              | Graphite      | `#161A20` | Tables, cards, nav bar, menus, modals        |
-| Line               | Graphite Line | `#2A313B` | Borders, dividers, table rules               |
-| Text               | Chalk         | `#ECEEF1` | Default text and neutral figures             |
-| Dim text           | Chalk Dim     | `#9AA3AF` | Secondary text, table headers, dates         |
-| Money in / healthy | Inflow        | `#7FD6A4` | Positive amounts, source OK                  |
-| Money out / error  | Outflow       | `#FF8A6B` | Negative amounts, failures, expired logins   |
+Bullion is the sole action accent; On Bullion is its contrasting label color.
+Use them for the primary button, current selection, focus, and an item needing
+attention. The frontmatter contains Normal values and their `late-*` companions.
+
+### Neutral
+
+| Role     | Name          | Use                                      |
+| -------- | ------------- | ---------------------------------------- |
+| Ground   | Carbon        | Page background, inset areas, inputs     |
+| Panel    | Graphite      | Tables, cards, navigation, menus, modals |
+| Line     | Graphite Line | Borders, dividers, table rules           |
+| Text     | Chalk         | Default text and neutral figures         |
+| Dim text | Chalk Dim     | Secondary text, table headers, dates     |
+
+### Financial and status roles
+
+Inflow reinforces positive amounts and healthy states; Outflow reinforces
+negative amounts and errors. Category, tag, and categorical chart colors carry
+user or data meaning and are separate from the single action accent.
 
 ### Late
 
-Same roles, remapped. Blue is pulled out of every surface, text drops from about
-15:1 to about 12:1 contrast against the panel, and each signal is a step less
-bright. Nothing changes meaning.
+Same roles, remapped. Blue is pulled out of the surfaces, text is warmer, and
+each signal is a step less bright. Nothing changes meaning.
 
-| Role               | Hex       |
-| ------------------ | --------- |
-| Accent             | `#D9A441` |
-| Text on accent     | `#1A1300` |
-| Ground             | `#100E0B` |
-| Panel              | `#181510` |
-| Line               | `#2E2820` |
-| Text               | `#D9CFBF` |
-| Dim text           | `#9C917F` |
-| Money in / healthy | `#8FBF8A` |
-| Money out / error  | `#E08A6A` |
-
-Late is a manual choice in Settings → Themes, as chosen by the user on
+Late is a manual choice in Settings → General → Themes, as chosen by the user on
 2026-11-14. Normal remains the default. There is no automatic evening schedule.
 
 ### Not yet designed
@@ -166,9 +194,10 @@ Late is a manual choice in Settings → Themes, as chosen by the user on
 
 ### Named Rules
 
-**The Semantic Token Rule.** Components never use raw palette values or hex
-codes. Every color goes through the `theme.*` semantic layer (`--color-*` custom
-properties) so both modes stay correct. A hardcoded hex in a component is a bug.
+**The Semantic Token Rule.** Interface colors go through the `theme.*` semantic
+layer (`--color-*` custom properties) so both modes stay correct. Components
+never hardcode interface palette values. Explicit user tag/category colors and
+categorical chart data colors remain supported as data, not interface accents.
 
 **The One Signal Rule.** Bullion appears on well under 10% of any screen:
 primary action, current selection, and the item that needs the user. It never
@@ -181,32 +210,35 @@ signal.
 **The Same-Meaning Rule.** Late changes how colors look, never what they mean.
 Any new role must be defined for both modes at once.
 
-## 3. Typography
+## Typography
 
-**Figure font:** IBM Plex Mono (amounts, balances, dates in tables, identifiers,
-status codes, the wordmark)
+**Figure font:** IBM Plex Mono (amounts, balances, financial comparisons,
+identifiers where explicitly styled, and the wordmark)
 **Text font:** IBM Plex Sans (labels, navigation, prose, buttons)
 
 **Character:** Two members of one family. Hierarchy comes from weight and size,
 and the typographic star is the number column. Monospace is for things you
 compare or copy, never for mood.
 
-**Wordmark:** `$knowthywealth` in IBM Plex Mono 600, lowercase, with the `$` in
-Bullion.
+**Wordmark:** `$knowthywealth` in IBM Plex Mono (17px, 600), lowercase, with
+the `$` in Bullion.
 
 ### Hierarchy
 
-- **Display** (Mono 600, 30px, -0.03em): Net worth and other headline balances.
-  Rare.
+- **Display** (Mono, 30px): Headline financial totals. The shared large-text
+  style is 600; existing balance and report surfaces override weight as needed.
 - **Headline** (Sans 600, 20px): Page titles.
-- **Title** (Sans 600, 15px): Section headings such as "Review queue".
+- **Title** (Sans 500, 15px): Compact headings and emphasized content; individual
+  section headings may increase the weight.
 - **Body** (Sans 400, 14px): Default text.
-- **Figure** (Mono 500, 14px; 22px for stat tiles): Any amount.
+- **Figure** (Mono with tabular numerals): Any standalone financial amount.
+  `FinancialText` inherits size and weight from its context; common summaries
+  use 15px, 22px, or the display size.
 - **Label** (Sans 400, 12px): Table headers, meta, dense secondary text.
 
-### Standard Component Sizes (_inherited_)
+### Standard Component Sizes
 
-`Button`, `Text` and `Input` accept a `size` prop: `small` | `medium` | `large` | `extra-large` (the `ComponentSize` vocabulary in `packages/component-library/src/tokens.ts`). Omitting the prop renders exactly as before — fully backward compatible. Sizes are responsive: they step up one notch on mobile/narrow for readability and touch targets, and collapse to the compact desktop scale from 512px/730px up. Breakpoint groups mirror the `useResponsive` view modes: narrow <512, small 512–729, medium 730–1099, wide ≥1100.
+`Button`, `Text` and `Input` accept a `size` prop: `small` | `medium` | `large` | `extra-large` (the `ComponentSize` vocabulary in `packages/component-library/src/tokens.ts`). Omitting the prop uses the compact default. The larger sizes step up on mobile/narrow for readability; small and medium text retain their compact scale. Breakpoint groups mirror the `useResponsive` view modes: narrow <512, small 512–729, medium 730–1099, wide ≥1100.
 
 Text values (fontSize / lineHeight, px):
 
@@ -217,7 +249,34 @@ Text values (fontSize / lineHeight, px):
 | large       | 16 / 22 | 15 / 20 | 15 / 20 | 15 / 20 |
 | extra-large | 17 / 24 | 17 / 24 | 16 / 22 | 16 / 22 |
 
-Control values for Button/Input (paddingY / paddingX / min-height, px):
+### Named Rules
+
+**The Mono Figure Rule.** Every standalone financial figure renders in the
+figure font with tabular numerals (via `FinancialText` or `styles.tnum`) so
+digits align in columns. A proportional-figure money column is a bug.
+
+**The Signed Amount Rule.** Nonzero transaction amounts in list displays show
+an explicit `+` or `−` sign; zero remains unsigned. Use the real minus sign
+(U+2212), not a hyphen. Editable values retain their existing input format.
+
+## Layout
+
+Dense working surfaces keep balances, transaction rows, and controls close to
+the task. Desktop navigation sits above the current route; below 512px the four
+phone tabs sit at the bottom with safe-area spacing. Tables preserve the space
+needed to compare numbers, using bounded scrolling where necessary.
+
+The shared spacing scale is 2, 4, 8, 12, 16, and 24px. Existing compact controls
+also use 5px and 10px padding; route and report containers commonly use 20px.
+These are source values, not a new global spacing scale.
+
+Breakpoint groups mirror `useResponsive`: narrow below 512px, small from
+512–729px, medium from 730–1099px, and wide from 1100px. Desktop tabs scroll
+horizontally when space runs short, and the budget name at the right is hidden
+at 1100px and below.
+
+Base control values for Button (paddingY / paddingX / min-height, px), before the phone touch-size floor. Input uses the same vertical padding on all
+sides:
 
 | Size        | narrow       | small       | medium      | wide        |
 | ----------- | ------------ | ----------- | ----------- | ----------- |
@@ -226,50 +285,71 @@ Control values for Button/Input (paddingY / paddingX / min-height, px):
 | large       | 8 / 12 / 36  | 6 / 12 / 32 | 6 / 12 / 32 | 6 / 12 / 32 |
 | extra-large | 10 / 14 / 40 | 8 / 12 / 36 | 8 / 12 / 36 | 8 / 12 / 36 |
 
-`size="medium"` reproduces today's default control look exactly (5px/10px padding, 13px text, no min-height) and, on controls, inherits line-height like the default; the other sizes apply their scale line-height. `Text` always applies its size's line-height, while the omitted prop forces no line-height at all. `extra-large` narrow hits the 40px mobile touch target. The touch-target guarantee applies to touch-primary controls: at narrow, use `large` or `extra-large` for controls the user taps; `small` stays the compact 24px desktop-density choice at every breakpoint and is not meant for touch-primary controls.
+`size="medium"` uses the compact 5px/10px padding and 13px text scale.
+Below 512px, touch buttons receive a 44px minimum height and width, inputs a
+44px minimum height with 16px text, and toggle labels a 44px hit area around
+their compact visible track. Report category/account labels are full-width
+44px rows on phone. Hidden drag handles remain excluded from the touch floor.
+Desktop controls retain their compact sizes. `Text` sizes do not imply a touch
+target.
 
-### Named Rules
+## Elevation & Depth
 
-**The Mono Figure Rule.** Every standalone financial figure renders in the
-figure font with tabular numerals (via `FinancialText` or `styles.tnum`) so
-digits align in columns. A proportional-figure money column is a bug.
-
-**The Signed Amount Rule.** Amounts in lists show an explicit `+` or `−` sign.
-Use the real minus sign (U+2212), not a hyphen.
-
-## 4. Elevation
-
-Flat. Structure comes from 1px Line borders and the shift between Ground and
+Flat by default. Structure comes from 1px Line borders and the shift between Ground and
 Panel, not depth. Shadows barely read on dark surfaces, so they exist only to
 separate **transient** surfaces (menus, tooltips, popovers, modals) from the
 page, paired with a 1px Line border.
+
+Shared shadow styles use the floating-shadow semantic token: compact
+(`0 2px 4px`), large (`0 8px 24px`), and upward sheet (`0 -4px 24px`). Normal and
+Late both resolve it to black at 25% opacity. Persistent card shadows resolve
+to none or transparent.
 
 ### Named Rules
 
 **The Transient-Only Rule.** If a surface stays on screen, it gets a border. If
 it appears on interaction and disappears, it may also cast a shadow.
 
-**The No-Glow Rule.** No colored shadows, glows, or gradients, on Bullion or
-anything else.
+**The No-Glow Rule.** No colored shadows, glows, or decorative gradients.
+Data gradients, including chart fills that distinguish zero crossings, retain
+their meaning.
 
-## 5. Components
+## Shapes
+
+Quiet, gently rounded rectangles carry the interface. Shared controls and cards
+use 6px corners; table containers round their top corners. Editor pills use 4px
+corners. Mobile sheets use 18px top corners and a flat bottom edge. The token
+library also retains a fully rounded pill radius for controls that need it.
+
+Borders and row rules are 1px. Active navigation uses a 2px horizontal Bullion
+line. Selected account markers remain a 1px edge; broad colored side stripes
+are outside this visual language.
+
+## Components
 
 Utilitarian and quick: compact paddings, instant state feedback, built for daily
-repetition. Every color routes through the semantic token layer.
+repetition. Interface colors route through the semantic token layer.
 
 ### Buttons
 
 - **Shape:** 6px radius, compact padding (5px 10px); 44px minimum height for
-  touch-primary buttons on phone
+  buttons on phone, excluding drag handles
 - **Primary:** Bullion fill, On Bullion text. At most one per view
 - **Normal:** Transparent, Chalk text, 1px Chalk Dim border
 - **Bare:** Transparent; Panel-to-Line background tint on hover/press. The
   workhorse for in-table actions
+- **Menu / selected menu:** Transparent with a Line border; selection uses a
+  subtle Bullion tint and Bullion border
+- **States:** Color transitions take 120ms; keyboard focus has a 2px Bullion
+  outline with a 2px offset. Framed buttons retain the inherited 1px press shift;
+  bare buttons change background on press. Disabled states use dim text and a
+  quiet panel fill
 
 ### Inputs / Fields
 
 - **Style:** Ground background, 1px Line border, 6px radius, 5px padding
-- **Focus:** Border switches to Bullion
+- **Focus:** Border switches to Bullion; the selected input shadow is transparent.
+  Placeholder and disabled text use Chalk Dim
 
 ### Panels / Containers
 
@@ -277,65 +357,82 @@ repetition. Every color routes through the semantic token layer.
   18px top corners and a flat bottom edge
 - **Background:** Graphite on the Carbon page background
 - **Border:** 1px Line. No shadow
-- **Internal Padding:** 16-20px
+- **Internal Padding:** Content owns its padding; the base `Card` adds none.
+  Report card headers commonly use 20px
 
 ### Navigation
 
 - **Desktop:** A 52px top bar on Graphite: wordmark, then text tabs. The active
   tab is Chalk 600 with a 2px Bullion underline; inactive tabs are Chalk Dim.
-  Sync freshness sits at the right in Mono 12px
-- **Phone:** Bottom tab bar with four text tabs; the active tab carries a 2px
-  Bullion line on its top edge
+  The editable budget name sits at the right on wide screens
+- **Phone:** A fixed bottom bar (60px minimum height plus safe-area inset)
+  holds Budget, Accounts, Reports, and More. Active text is Chalk 600 with a
+  2px Bullion line on its top edge. More opens the remaining management routes
 - **Mobile sheets (_inherited_):** Menus open as bottom sheets with a grab
   handle and hairline row dividers. Rows are full-width bare buttons,
   destructive rows in the error color. Dismiss by swipe down, tap outside or
   Escape; no close button
 
-### Stat Strip
+### Report Cards
 
-A row of equal cells divided by 1px Lines, directly under the nav: label in
-Label style, value in Mono 22px, one line of context below. Net worth is the
-only value set in Bullion.
+Existing report widgets use a Graphite surface, Line border, and 6px corners.
+Headers pair the report name and date range with right-aligned financial values.
+Clickable cards brighten their border on hover; persistent surfaces remain flat.
+There is no universal stat strip beneath the navigation.
 
-### Source Health
+### Editor Pills
 
-Each source (bank, brokerage, Venmo, PayPal) is a row: name, the accounts it
+Compact values in editors use a Graphite fill, Chalk text, 4px corners, and
+3px 5px padding. User tag colors retain their data meaning.
+
+### Toggles
+
+The visible track remains compact (32px by 16px) with a 12px thumb; the phone
+label grows to a 44px hit area. The selected track uses Bullion, and keyboard
+focus marks the surrounding label.
+
+### Source Health (planned)
+
+The proposed source-health surface presents each source as a row: name, the accounts it
 covers and how it is collected, and a Mono 12px status at the right. Healthy is
 `ok · 4m` in Inflow. A failure is `! login expired` in Outflow with the
 last-success time and a Normal "Reconnect" button on the row itself. On phone, a
 failing source becomes a bordered alert above the review queue.
 
-### Signature Component: The Review Queue
+### Signature Component: The Review Queue (planned)
 
-The core surface of the app. Rows on 1px Line rules: date in Mono Chalk Dim,
+The planned review surface uses rows on 1px Line rules: date in Mono Chalk Dim,
 payee in Chalk, category in Chalk Dim, amount right-aligned in Mono and colored
 by the money tokens. A row that needs a decision shows its prompt in Bullion
 (for example `? needs category`). The queue header carries the count and the
 view's single primary button.
 
-## 6. Do's and Don'ts
+## Do's and Don'ts
 
 ### Do:
 
-- **Do** route every color through `theme.*` semantic tokens so Normal and Late
-  both work. Check both.
+- **Do** route interface colors through `theme.*` semantic tokens so Normal
+  and Late both work. Check both; preserve explicit user and chart data colors.
 - **Do** set every standalone financial figure in the figure font with tabular
-  numerals, with an explicit sign in lists.
+  numerals, with explicit signs on nonzero transaction amounts in list displays.
 - **Do** keep Bullion scarce: primary action, selection, and needs-you only.
-- **Do** show where data came from and how fresh it is.
+- **Do** show available source and freshness information; describe unbuilt
+  source-health workflows as planned.
 - **Do** reuse the existing component library (`@actual-app/components`) before
   writing new UI.
 - **Do** respect the breakpoints: 512px (small), 730px (medium), 1100px (wide);
-  touch-primary targets on phone are at least 40px tall.
+  shared phone touch targets are at least 44px tall.
 
 ### Don't:
 
 - **Don't** carry over Actual Purple, the navy sidebar, or light-first layouts
   into redesigned screens.
-- **Don't** use gradients, glassmorphism, glows, or neon. Bullion is flat.
+- **Don't** use decorative gradients, glassmorphism, glows, or neon. Bullion
+  is flat; meaningful chart data gradients remain supported.
 - **Don't** use Bullion or Inflow green interchangeably; gold is "act", green is
   "money in".
-- **Don't** hardcode hex values or raw `--palette-*` colors in components.
+- **Don't** hardcode interface hex values or raw `--palette-*` colors in
+  components; user-selected tag/category colors and chart data colors are exempt.
 - **Don't** rely on color alone for money in versus out.
 - **Don't** use monospace for prose, labels, or decoration.
 - **Don't** put shadows on persistent surfaces.

@@ -29,8 +29,14 @@ pages stack their search areas, preserve directory column widths in a bounded
 scroller, and name user access checkboxes with 44px tap targets. Owner access
 remains disabled. Escape closes the account drawer and returns focus to its trigger.
 
-The remaining review item is the DESIGN.md refresh, awaiting the user's requested
-refresh/merge/overwrite choice. BRAND.md records the implemented identity.
+The user approved the documentation refresh on 2026-11-14.
+[DESIGN.md](../../DESIGN.md) now records the implemented system, manual Late-mode
+selection, and the 44px phone touch floor, while identifying planned workflows.
+The generated [.impeccable/design.json](../../.impeccable/design.json) adds
+component specimens and metadata; BRAND.md records the implemented identity.
+The independent reviewer's final verdict was `ship`: documentation finding 4 is
+resolved, and the seven previously reviewed interface findings remain resolved.
+This verdict covers those eight findings within the rendered scope above.
 
 ## Representative captures
 
