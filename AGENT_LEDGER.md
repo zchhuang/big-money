@@ -235,3 +235,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** apply the prepared DESIGN.md refresh and generate its sidecar
   after the pending refresh/merge/overwrite choice. Live provider/authentication
   flows and native installers were not tested; planned W7 workflows remain open.
+
+### 2026-11-14 — Night Shift Asset Provenance Audit
+
+- **Scope/branch:** W7 completion audit, `codex/big-money-rebrand`, following
+  restyle `9a4417ea2`.
+- **Changes:** embedded origin metadata in 55 web/native PNG assets and review
+  captures. Generated icons point to the authored SVG and generator; screenshots
+  identify synthetic browser fixtures; preserved upstream assets record their
+  original Git blobs.
+- **Validation:** all 55 assets retain identical decoded pixels, dimensions, and
+  channel counts. The provenance scan reports zero missing origins. Typecheck,
+  formatting, and commit hooks passed; no rendered or runtime code changed.
+- **Remaining:** the DESIGN.md refresh and sidecar still await the required
+  refresh/merge/overwrite choice; the published UI findings remain resolved.

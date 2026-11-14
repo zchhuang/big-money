@@ -49,6 +49,8 @@ refresh/merge/overwrite choice. BRAND.md records the implemented identity.
 - Web: 119 test files, 1,391 tests passed, one skipped. Components: 29 tests passed.
 - Scoped lint completed with no errors; repository React/accessibility warnings
   remain. Formatting and whitespace checks passed.
+- Source metadata is embedded in the raster assets and these review captures;
+  decoded pixels and dimensions were verified unchanged after the metadata audit.
 - Real bank/provider authentication, authenticated multi-user administration,
   native installers, and Docker visual regression snapshots were not tested.
 - Custom category/tag/chart colors are retained as data choices. Review Queue,
