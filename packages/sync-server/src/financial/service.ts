@@ -7,6 +7,9 @@ import type {
   IngestionResult,
   Observation,
   Source,
+  SourceBatch,
+  SourceIngestionSummary,
+  SourceRejection,
 } from './models';
 import { validateCurrency, validateMoney } from './money';
 import { buildLedgerProjection } from './projection';
@@ -48,13 +51,24 @@ function validateSource(source: Source) {
   identifier(source.provider);
   identifier(source.connectionId);
 }
+function validateVersion(version: number) {
+  if (!Number.isSafeInteger(version) || version < 0) {
+    throw new Error('invalid-financial-version');
+  }
+}
+function validateTimestamp(value: string) {
+  if (
+    !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
+    Number.isNaN(Date.parse(value))
+  ) {
+    throw new Error('invalid-financial-timestamp');
+  }
+}
 function validateObservation(observation: Observation) {
   identifier(observation.externalId);
   identifier(observation.accountId);
   identifier(observation.sourceAccountId);
-  if (!Number.isSafeInteger(observation.version) || observation.version < 0) {
-    throw new Error('invalid-financial-version');
-  }
+  validateVersion(observation.version);
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(observation.date) ||
     Number.isNaN(Date.parse(observation.date)) ||
@@ -69,13 +83,7 @@ function validateObservation(observation: Observation) {
     throw new Error('financial-pending-link-conflict');
   }
   for (const value of [observation.observedAt, observation.bookedAt]) {
-    if (
-      value !== undefined &&
-      (!/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
-        Number.isNaN(Date.parse(value)))
-    ) {
-      throw new Error('invalid-financial-timestamp');
-    }
+    if (value !== undefined) validateTimestamp(value);
   }
   if (
     !['pending', 'posted', 'removed'].includes(observation.status) ||
@@ -88,6 +96,42 @@ function validateObservation(observation: Observation) {
     identifier(observation.replacesExternalId);
   }
   validateMoney(observation.amount);
+}
+
+// Errors the service raises about the data it was given, as opposed to
+// storage or programming failures. Only these become per-record rejections.
+export function isFinancialDataError(error: unknown): error is Error {
+  return error instanceof Error && /^(invalid-)?financial-/.test(error.message);
+}
+// What a source said about a transaction, without when or in which batch it
+// said it, or the raw document it came from.
+function sourceContent(observation: Observation) {
+  const {
+    version: _version,
+    observedAt: _observedAt,
+    raw: _raw,
+    ...content
+  } = observation;
+  return stable(content);
+}
+function removalOf(
+  current: FinancialTransaction,
+  version: number,
+  observedAt: string,
+): Observation {
+  const {
+    id: _id,
+    source: _source,
+    settlement: _settlement,
+    ...data
+  } = current;
+  return {
+    ...data,
+    version,
+    observedAt,
+    status: 'removed',
+    raw: { removedAtSource: true },
+  };
 }
 
 export function createFinancialService(repository: FinancialRepository) {
@@ -108,6 +152,259 @@ export function createFinancialService(repository: FinancialRepository) {
     }
     repository.insertTransactionSource(source, externalId, id);
   }
+  function ingestObservation(
+    source: Source,
+    observation: Observation,
+  ): IngestionResult {
+    validateObservation(observation);
+    const acct = account(observation.accountId);
+    if (
+      repository.accountSource(source, observation.sourceAccountId) !==
+      observation.accountId
+    ) {
+      throw new Error('financial-source-account-not-mapped');
+    }
+    if (acct.type === 'investment') {
+      throw new Error('financial-investment-requires-product-model');
+    }
+    if (
+      acct.currency.code !== observation.amount.code ||
+      acct.currency.scale !== observation.amount.scale
+    ) {
+      throw new Error('financial-account-currency-mismatch');
+    }
+    // Receipt time may change on retry; source content and version may not.
+    const { observedAt: _observedAt, ...content } = observation;
+    const digest = createHash('sha256').update(stable(content)).digest('hex');
+    const old = repository.observationVersion(
+      source,
+      observation.externalId,
+      observation.version,
+    );
+    if (old) {
+      if (old.digest !== digest) {
+        throw new Error('financial-source-version-conflict');
+      }
+      return {
+        externalId: observation.externalId,
+        id: old.transactionId,
+        outcome: 'unchanged',
+      };
+    }
+    // A later read that repeats what the source last said changes nothing,
+    // even when only the raw document differs.
+    const latest = repository.latestObservation(source, observation.externalId);
+    if (
+      latest &&
+      latest.value.version < observation.version &&
+      sourceContent(latest.value) === sourceContent(observation)
+    ) {
+      return {
+        externalId: observation.externalId,
+        id: latest.transactionId,
+        outcome: 'unchanged',
+      };
+    }
+    const direct = repository.transactionSource(source, observation.externalId);
+    const replaced = observation.replacesExternalId
+      ? repository.transactionSource(source, observation.replacesExternalId)
+      : undefined;
+    if (direct && replaced && direct !== replaced) {
+      throw new Error('financial-pending-link-conflict');
+    }
+    const id = direct ?? replaced ?? randomUUID();
+    const current = direct || replaced ? transaction(id).value : null;
+    if (current && current.accountId !== observation.accountId) {
+      throw new Error('financial-transaction-account-conflict');
+    }
+    let outcome: IngestionResult['outcome'] = current ? 'updated' : 'created';
+    if (current && observation.version < current.version) {
+      outcome = 'stale';
+    } else if (
+      current &&
+      observation.externalId !== current.externalId &&
+      !observation.replacesExternalId
+    ) {
+      outcome = 'superseded';
+    } else if (
+      current &&
+      current.settlement === 'posted' &&
+      observation.status === 'pending'
+    ) {
+      outcome = 'superseded';
+    } else if (replaced && !direct && current?.settlement !== 'pending') {
+      throw new Error('financial-pending-link-conflict');
+    } else if (
+      current &&
+      observation.version === current.version &&
+      !(
+        replaced &&
+        current.settlement === 'pending' &&
+        observation.status === 'posted'
+      )
+    ) {
+      throw new Error('financial-source-version-conflict');
+    }
+    if (outcome === 'created' || outcome === 'updated') {
+      const { raw: _raw, replacesExternalId: _replaces, ...data } = observation;
+      const value: FinancialTransaction = {
+        ...data,
+        id,
+        source,
+        settlement:
+          observation.status === 'removed'
+            ? (current?.settlement ?? 'posted')
+            : observation.status,
+      };
+      repository.saveTransaction(value);
+    }
+    writeAlias(source, observation.externalId, id);
+    if (observation.replacesExternalId) {
+      writeAlias(source, observation.replacesExternalId, id);
+    }
+    repository.insertObservation(source, observation, id, digest);
+    return { externalId: observation.externalId, id, outcome };
+  }
+  function registerAccount(
+    source: Source,
+    externalId: string,
+    definition: AccountDefinition,
+    canonicalId?: string,
+  ): FinancialAccount {
+    repository.assertActiveBudget();
+    validateSource(source);
+    identifier(externalId);
+    identifier(definition.name);
+    validateCurrency(definition.currency);
+    if (
+      ![
+        'bank',
+        'credit_card',
+        'wallet',
+        'loan',
+        'investment',
+        'other',
+      ].includes(definition.type)
+    ) {
+      throw new Error('invalid-financial-account-type');
+    }
+    return repository.atomic(() => {
+      const previous = repository.accountSource(source, externalId);
+      if (previous && canonicalId && previous !== canonicalId) {
+        throw new Error('financial-account-already-mapped');
+      }
+      const id = previous ?? canonicalId ?? randomUUID();
+      if (previous || canonicalId) {
+        const existing = account(id);
+        if (
+          existing.type !== definition.type ||
+          existing.currency.code !== definition.currency.code ||
+          existing.currency.scale !== definition.currency.scale
+        ) {
+          throw new Error('financial-account-definition-conflict');
+        }
+      } else {
+        repository.insertAccount(id, definition);
+      }
+      repository.insertAccountSource(source, externalId, id);
+      return account(id);
+    });
+  }
+  // One source batch in one transaction. A record the service refuses is
+  // rolled back to its own savepoint and reported; the rest of the batch
+  // still commits. Rejected records are never treated as removed.
+  function ingestBatch(batch: SourceBatch): SourceIngestionSummary {
+    const { source, version, observedAt } = batch;
+    return repository.atomic(() => {
+      const rejected: SourceRejection[] = [...batch.rejected];
+      function attempt<T>(
+        kind: SourceRejection['kind'],
+        externalId: string,
+        operation: () => T,
+      ): T | undefined {
+        try {
+          return repository.atomic(operation);
+        } catch (error) {
+          if (!isFinancialDataError(error)) throw error;
+          rejected.push({ kind, externalId, reason: error.message });
+          return undefined;
+        }
+      }
+      const accounts = new Map<string, FinancialAccount>();
+      for (const { externalId, definition } of batch.accounts) {
+        const registered = attempt('account', externalId, () =>
+          registerAccount(source, externalId, definition),
+        );
+        if (registered) accounts.set(externalId, registered);
+      }
+      const outcomes: IngestionResult['outcome'][] = [];
+      for (const transaction of batch.transactions) {
+        const acct = accounts.get(transaction.sourceAccountId);
+        if (!acct) {
+          rejected.push({
+            kind: 'transaction',
+            externalId: transaction.externalId,
+            reason: 'financial-source-account-unavailable',
+          });
+          continue;
+        }
+        const result = attempt('transaction', transaction.externalId, () =>
+          ingestObservation(source, {
+            ...transaction,
+            accountId: acct.id,
+            version,
+            observedAt,
+          }),
+        );
+        if (result) outcomes.push(result.outcome);
+      }
+      // Decided after ingestion, so a pending charge replaced by its posted
+      // version in this batch is already known under the posted ID.
+      const held = new Set([
+        ...batch.transactions.map(transaction => transaction.externalId),
+        ...rejected
+          .filter(rejection => rejection.kind === 'transaction')
+          .map(rejection => rejection.externalId),
+      ]);
+      const known = new Map(
+        repository
+          .transactionsForSource(source)
+          .map(({ value }) => [value.externalId, value]),
+      );
+      const candidates =
+        batch.coverage.kind === 'full'
+          ? [...known.keys()]
+          : batch.coverage.removed;
+      let removed = 0;
+      for (const externalId of new Set(candidates)) {
+        const current = known.get(externalId);
+        if (held.has(externalId) || !current || current.status === 'removed') {
+          continue;
+        }
+        if (
+          attempt('transaction', externalId, () =>
+            ingestObservation(source, removalOf(current, version, observedAt)),
+          )
+        ) {
+          removed++;
+        }
+      }
+      function count(...kinds: IngestionResult['outcome'][]) {
+        return outcomes.filter(outcome => kinds.includes(outcome)).length;
+      }
+      return {
+        source,
+        version,
+        accounts: accounts.size,
+        created: count('created'),
+        updated: count('updated'),
+        unchanged: count('unchanged'),
+        removed,
+        ignored: count('stale', 'superseded'),
+        rejected,
+      };
+    });
+  }
   return {
     registerAccount(
       source: Source,
@@ -115,44 +412,19 @@ export function createFinancialService(repository: FinancialRepository) {
       definition: AccountDefinition,
       canonicalId?: string,
     ): FinancialAccount {
+      return registerAccount(source, externalId, definition, canonicalId);
+    },
+    ingestBatch(batch: SourceBatch): SourceIngestionSummary {
       repository.assertActiveBudget();
-      validateSource(source);
-      identifier(externalId);
-      identifier(definition.name);
-      validateCurrency(definition.currency);
-      if (
-        ![
-          'bank',
-          'credit_card',
-          'wallet',
-          'loan',
-          'investment',
-          'other',
-        ].includes(definition.type)
-      ) {
-        throw new Error('invalid-financial-account-type');
+      validateSource(batch.source);
+      // Checked once here so a malformed batch fails whole, before any of it
+      // is written, instead of record by record.
+      validateVersion(batch.version);
+      if (typeof batch.observedAt !== 'string') {
+        throw new Error('invalid-financial-timestamp');
       }
-      return repository.atomic(() => {
-        const previous = repository.accountSource(source, externalId);
-        if (previous && canonicalId && previous !== canonicalId) {
-          throw new Error('financial-account-already-mapped');
-        }
-        const id = previous ?? canonicalId ?? randomUUID();
-        if (previous || canonicalId) {
-          const existing = account(id);
-          if (
-            existing.type !== definition.type ||
-            existing.currency.code !== definition.currency.code ||
-            existing.currency.scale !== definition.currency.scale
-          ) {
-            throw new Error('financial-account-definition-conflict');
-          }
-        } else {
-          repository.insertAccount(id, definition);
-        }
-        repository.insertAccountSource(source, externalId, id);
-        return account(id);
-      });
+      validateTimestamp(batch.observedAt);
+      return ingestBatch(batch);
     },
     resolveAccount(source: Source, externalId: string): FinancialAccount {
       repository.assertActiveBudget();
@@ -179,116 +451,7 @@ export function createFinancialService(repository: FinancialRepository) {
       repository.assertActiveBudget();
       validateSource(source);
       return repository.atomic(() =>
-        observations.map((observation): IngestionResult => {
-          validateObservation(observation);
-          const acct = account(observation.accountId);
-          if (
-            repository.accountSource(source, observation.sourceAccountId) !==
-            observation.accountId
-          ) {
-            throw new Error('financial-source-account-not-mapped');
-          }
-          if (acct.type === 'investment') {
-            throw new Error('financial-investment-requires-product-model');
-          }
-          if (
-            acct.currency.code !== observation.amount.code ||
-            acct.currency.scale !== observation.amount.scale
-          ) {
-            throw new Error('financial-account-currency-mismatch');
-          }
-          // Receipt time may change on retry; source content and version may not.
-          const { observedAt: _observedAt, ...content } = observation;
-          const digest = createHash('sha256')
-            .update(stable(content))
-            .digest('hex');
-          const old = repository.observationVersion(
-            source,
-            observation.externalId,
-            observation.version,
-          );
-          if (old) {
-            if (old.digest !== digest) {
-              throw new Error('financial-source-version-conflict');
-            }
-            return {
-              externalId: observation.externalId,
-              id: old.transactionId,
-              outcome: 'unchanged',
-            };
-          }
-          const direct = repository.transactionSource(
-            source,
-            observation.externalId,
-          );
-          const replaced = observation.replacesExternalId
-            ? repository.transactionSource(
-                source,
-                observation.replacesExternalId,
-              )
-            : undefined;
-          if (direct && replaced && direct !== replaced) {
-            throw new Error('financial-pending-link-conflict');
-          }
-          const id = direct ?? replaced ?? randomUUID();
-          const current = direct || replaced ? transaction(id).value : null;
-          if (current && current.accountId !== observation.accountId) {
-            throw new Error('financial-transaction-account-conflict');
-          }
-          let outcome: IngestionResult['outcome'] = current
-            ? 'updated'
-            : 'created';
-          if (current && observation.version < current.version) {
-            outcome = 'stale';
-          } else if (
-            current &&
-            observation.externalId !== current.externalId &&
-            !observation.replacesExternalId
-          ) {
-            outcome = 'superseded';
-          } else if (
-            current &&
-            current.settlement === 'posted' &&
-            observation.status === 'pending'
-          ) {
-            outcome = 'superseded';
-          } else if (replaced && !direct && current?.settlement !== 'pending') {
-            throw new Error('financial-pending-link-conflict');
-          } else if (
-            current &&
-            observation.version === current.version &&
-            !(
-              replaced &&
-              current.settlement === 'pending' &&
-              observation.status === 'posted'
-            )
-          ) {
-            throw new Error('financial-source-version-conflict');
-          }
-          if (outcome === 'created' || outcome === 'updated') {
-            const {
-              raw: _raw,
-              replacesExternalId: _replaces,
-              ...data
-            } = observation;
-            const value: FinancialTransaction = {
-              ...data,
-              id,
-              source,
-              settlement:
-                observation.status === 'removed'
-                  ? (current?.settlement ?? 'posted')
-                  : observation.status,
-            };
-            repository.saveTransaction(value);
-          }
-          writeAlias(source, observation.externalId, id);
-          if (observation.replacesExternalId) {
-            writeAlias(source, observation.replacesExternalId, id);
-          }
-          repository.insertObservation(source, observation, id, digest);
-          return { externalId: observation.externalId, id, outcome };
-        }),
+        observations.map(observation => ingestObservation(source, observation)),
       );
     },
     transactions(): FinancialTransaction[] {

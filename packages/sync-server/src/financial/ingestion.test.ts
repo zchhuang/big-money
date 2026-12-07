@@ -1,0 +1,300 @@
+import { randomBytes } from 'node:crypto';
+
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { createVault } from '#plaid/vault';
+
+import { runSourceIngestion } from './ingestion';
+import type { SourceAdapter, SourceBatch, SourceTransaction } from './models';
+import { createFinancialSchema } from './schema';
+import { createFinancialStore } from './store';
+
+const currency = { code: 'USD', scale: 2 };
+const source = { provider: 'fixture-wallet', connectionId: 'wallet-1' };
+let db: Database.Database;
+let store: ReturnType<typeof createFinancialStore>;
+
+function transaction(
+  patch: Partial<SourceTransaction> = {},
+): SourceTransaction {
+  return {
+    externalId: 'payment-1',
+    sourceAccountId: 'wallet-account',
+    date: '2026-11-11',
+    amount: { ...currency, minor: '-1299' },
+    description: 'Fixture payee',
+    status: 'posted',
+    verification: 'verified',
+    raw: { fixture: true },
+    ...patch,
+  };
+}
+function batch(patch: Partial<SourceBatch> = {}): SourceBatch {
+  return {
+    source,
+    version: 1,
+    observedAt: '2026-11-12T12:00:00Z',
+    accounts: [
+      {
+        externalId: 'wallet-account',
+        definition: { name: 'Fixture wallet', type: 'wallet', currency },
+      },
+    ],
+    transactions: [transaction()],
+    coverage: { kind: 'full' },
+    rejected: [],
+    ...patch,
+  };
+}
+
+beforeEach(() => {
+  db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  db.exec(
+    'CREATE TABLE files(id TEXT PRIMARY KEY, deleted INTEGER NOT NULL DEFAULT 0);',
+  );
+  db.prepare('INSERT INTO files(id) VALUES (?)').run('budget-a');
+  createFinancialSchema(db);
+  store = createFinancialStore(db, createVault(randomBytes(32)), 'budget-a');
+});
+afterEach(() => db.close());
+
+describe('source batch ingestion', () => {
+  it('registers accounts and creates canonical transactions from a batch', () => {
+    const summary = store.ingestBatch(batch());
+    expect(summary).toMatchObject({
+      source,
+      version: 1,
+      accounts: 1,
+      created: 1,
+      updated: 0,
+      unchanged: 0,
+      removed: 0,
+    });
+    const [saved] = store.transactions();
+    expect(saved).toMatchObject({
+      externalId: 'payment-1',
+      status: 'posted',
+      amount: { minor: '-1299' },
+      version: 1,
+    });
+    expect(store.account(saved.accountId).type).toBe('wallet');
+  });
+
+  it('changes nothing when the same state is read again, even at a later version', () => {
+    store.ingestBatch(batch());
+    const again = store.ingestBatch(batch());
+    const later = store.ingestBatch(
+      batch({ version: 2, observedAt: '2026-11-13T12:00:00Z' }),
+    );
+    expect(again).toMatchObject({ created: 0, updated: 0, unchanged: 1 });
+    expect(later).toMatchObject({ created: 0, updated: 0, unchanged: 1 });
+    expect(store.transactions()).toHaveLength(1);
+    expect(store.history(source, 'payment-1')).toHaveLength(1);
+  });
+
+  it('updates a transaction whose source content changed', () => {
+    store.ingestBatch(batch());
+    const summary = store.ingestBatch(
+      batch({
+        version: 2,
+        transactions: [
+          transaction({ amount: { ...currency, minor: '-1500' } }),
+        ],
+      }),
+    );
+    expect(summary).toMatchObject({ created: 0, updated: 1 });
+    expect(store.transactions()[0].amount.minor).toBe('-1500');
+  });
+
+  it('marks a transaction removed when a complete batch no longer holds it', () => {
+    store.ingestBatch(
+      batch({
+        transactions: [transaction(), transaction({ externalId: 'payment-2' })],
+      }),
+    );
+    const summary = store.ingestBatch(batch({ version: 2 }));
+    expect(summary).toMatchObject({ removed: 1, unchanged: 1 });
+    const statuses = Object.fromEntries(
+      store.transactions().map(tx => [tx.externalId, tx.status]),
+    );
+    expect(statuses).toEqual({
+      'payment-1': 'posted',
+      'payment-2': 'removed',
+    });
+    // Reading the same state again does not remove it a second time.
+    expect(store.ingestBatch(batch({ version: 3 })).removed).toBe(0);
+  });
+
+  it('keeps absent transactions for a partial batch and honors explicit removals', () => {
+    store.ingestBatch(
+      batch({
+        transactions: [transaction(), transaction({ externalId: 'payment-2' })],
+      }),
+    );
+    const partial = store.ingestBatch(
+      batch({
+        version: 2,
+        coverage: { kind: 'partial', removed: [] },
+        transactions: [],
+      }),
+    );
+    expect(partial.removed).toBe(0);
+    const explicit = store.ingestBatch(
+      batch({
+        version: 3,
+        coverage: { kind: 'partial', removed: ['payment-2', 'never-seen'] },
+        transactions: [],
+      }),
+    );
+    expect(explicit.removed).toBe(1);
+    expect(
+      store.transactions().find(tx => tx.externalId === 'payment-2')?.status,
+    ).toBe('removed');
+  });
+
+  it('never removes a known transaction that a full batch reports as rejected', () => {
+    store.ingestBatch(batch());
+    const summary = store.ingestBatch(
+      batch({
+        version: 2,
+        transactions: [],
+        rejected: [
+          { kind: 'transaction', externalId: 'payment-1', reason: 'adapter' },
+        ],
+      }),
+    );
+    expect(summary.removed).toBe(0);
+    expect(store.transactions()[0].status).toBe('posted');
+  });
+
+  it('records a repeated pending record once after it has posted', () => {
+    const pending = transaction({ externalId: 'pending-1', status: 'pending' });
+    const posted = transaction({
+      externalId: 'posted-1',
+      replacesExternalId: 'pending-1',
+    });
+    store.ingestBatch(batch({ transactions: [pending] }));
+    store.ingestBatch(batch({ version: 2, transactions: [pending, posted] }));
+    const later = store.ingestBatch(
+      batch({ version: 3, transactions: [pending, posted] }),
+    );
+    expect(later).toMatchObject({ unchanged: 2, ignored: 0, removed: 0 });
+    expect(store.history(source, 'pending-1')).toHaveLength(1);
+    expect(store.transactions()).toMatchObject([
+      { externalId: 'posted-1', status: 'posted' },
+    ]);
+  });
+
+  it('keeps one transaction when a pending charge posts under a new source ID', () => {
+    store.ingestBatch(
+      batch({
+        transactions: [
+          transaction({ externalId: 'pending-1', status: 'pending' }),
+        ],
+      }),
+    );
+    const summary = store.ingestBatch(
+      batch({
+        version: 2,
+        transactions: [
+          transaction({
+            externalId: 'posted-1',
+            replacesExternalId: 'pending-1',
+          }),
+        ],
+      }),
+    );
+    expect(summary).toMatchObject({ updated: 1, removed: 0, created: 0 });
+    expect(store.transactions()).toMatchObject([
+      { externalId: 'posted-1', status: 'posted', settlement: 'posted' },
+    ]);
+  });
+
+  it('reports transactions it cannot place and still ingests the rest', () => {
+    const summary = store.ingestBatch(
+      batch({
+        accounts: [
+          ...batch().accounts,
+          {
+            externalId: 'brokerage',
+            definition: { name: 'Brokerage', type: 'investment', currency },
+          },
+        ],
+        transactions: [
+          transaction(),
+          transaction({ externalId: 'orphan', sourceAccountId: 'unknown' }),
+          transaction({ externalId: 'trade', sourceAccountId: 'brokerage' }),
+        ],
+        rejected: [
+          { kind: 'account', externalId: 'euro', reason: 'from-adapter' },
+        ],
+      }),
+    );
+    expect(summary.created).toBe(1);
+    expect(summary.rejected).toEqual([
+      { kind: 'account', externalId: 'euro', reason: 'from-adapter' },
+      {
+        kind: 'transaction',
+        externalId: 'orphan',
+        reason: 'financial-source-account-unavailable',
+      },
+      {
+        kind: 'transaction',
+        externalId: 'trade',
+        reason: 'financial-investment-requires-product-model',
+      },
+    ]);
+  });
+
+  it('runs every batch of any adapter and reports a failed one beside the rest', () => {
+    const adapter: SourceAdapter = {
+      read: () => [
+        batch(),
+        batch({ source: { provider: '', connectionId: 'invalid' } }),
+        batch({
+          source: { provider: 'fixture-wallet', connectionId: 'wallet-2' },
+        }),
+      ],
+    };
+    const results = runSourceIngestion(store, adapter);
+    expect(results).toMatchObject([
+      { status: 'ok', created: 1 },
+      {
+        status: 'failed',
+        source: { connectionId: 'invalid' },
+        reason: 'invalid-financial-identifier',
+      },
+      { status: 'ok', created: 1 },
+    ]);
+    expect(store.transactions()).toHaveLength(2);
+  });
+
+  it.each([
+    ['a negative version', { version: -1 }, 'invalid-financial-version'],
+    [
+      'an observation time without a zone',
+      { observedAt: '2026-11-12T12:00:00' },
+      'invalid-financial-timestamp',
+    ],
+  ])('fails a batch with %s whole, writing nothing', (_case, patch, reason) => {
+    expect(() => store.ingestBatch(batch(patch))).toThrow(reason);
+    expect(
+      db.prepare('SELECT COUNT(*) AS count FROM financial_accounts').get(),
+    ).toEqual({ count: 0 });
+    expect(store.transactions()).toEqual([]);
+  });
+
+  it('reports an adapter that cannot read without writing anything', () => {
+    const adapter: SourceAdapter = {
+      read: () => {
+        throw new Error('vault unavailable');
+      },
+    };
+    expect(runSourceIngestion(store, adapter)).toEqual([
+      { status: 'failed', source: null, reason: 'financial-ingestion-failed' },
+    ]);
+    expect(store.transactions()).toHaveLength(0);
+  });
+});

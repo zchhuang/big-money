@@ -26,6 +26,10 @@ HTTP and storage.
 - **Source collection belongs to Plaid (W1); ledger semantics belong to
   `financial/` (W2).** Connectors normalize into the financial model. They do
   not write Actual transactions directly.
+- **A new source is a `SourceAdapter` beside its connector**, run through
+  `runSourceIngestion`. Adapters only normalize, and provider normalization
+  stays with the connector (`plaid/normalize.ts`); `financial/` has no provider
+  knowledge.
 - **Scope every query to the authorized budget file.** Construct
   `createFinancialStore(database, vault, authorizedFileId)` only after the
   caller is authenticated and authorized. Never expose it through an endpoint

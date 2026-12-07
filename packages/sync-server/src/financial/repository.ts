@@ -113,6 +113,19 @@ export function createFinancialRepository(
         .all(fileId)
         .map(transactionValue);
     },
+    // Every transaction this source has reported, whatever its current status.
+    transactionsForSource(source: Source) {
+      return db
+        .prepare<unknown[], TransactionRow>(
+          `SELECT id,payload,actual_transaction_id FROM financial_transactions
+           WHERE file_id=? AND id IN (
+             SELECT transaction_id FROM financial_transaction_sources
+             WHERE file_id=? AND provider=? AND connection_id=?)
+           ORDER BY id`,
+        )
+        .all(fileId, fileId, source.provider, source.connectionId)
+        .map(transactionValue);
+    },
     transactionSource(source: Source, externalId: string) {
       return db
         .prepare<unknown[], { transaction_id: string }>(
@@ -169,6 +182,29 @@ export function createFinancialRepository(
           ),
         ),
       );
+    },
+    latestObservation(source: Source, externalId: string) {
+      const row = db
+        .prepare<
+          unknown[],
+          { transactionId: string; version: number; payload: string }
+        >(
+          'SELECT transaction_id AS transactionId,version,payload FROM financial_observations WHERE file_id=? AND provider=? AND connection_id=? AND external_id=? ORDER BY version DESC LIMIT 1',
+        )
+        .get(fileId, source.provider, source.connectionId, externalId);
+      return row
+        ? {
+            transactionId: row.transactionId,
+            value: open<Observation>(
+              row.payload,
+              'observation',
+              source.provider,
+              source.connectionId,
+              externalId,
+              row.version,
+            ),
+          }
+        : undefined;
     },
     history(source: Source, externalId: string): Observation[] {
       return db

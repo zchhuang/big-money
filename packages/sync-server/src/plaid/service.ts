@@ -4,6 +4,7 @@ import type { LinkTokenCreateRequest } from 'plaid/legacy';
 
 import type { PlaidClient } from './client';
 import type { PlaidConfig } from './config';
+import type { PlaidIngestion } from './source';
 import type { FinancialRecord, PlaidStore, RecordKind } from './store';
 
 export function plaidErrorCode(error: unknown): string | undefined {
@@ -33,6 +34,8 @@ export function createPlaidService(
   client: PlaidClient,
   store: PlaidStore,
   config: PlaidConfig,
+  // Runs after every sync that changes an Item's accounts or transactions.
+  ingest: PlaidIngestion,
 ) {
   // Serialize lifecycle operations per Item and Link completion per session.
   // SQLite revision checks also prevent stale commits across server processes.
@@ -76,11 +79,15 @@ export function createPlaidService(
       undefined,
       ['account'],
     );
+    return { ingestion: ingest(fileId, itemId) };
   }
   async function finish(fileId: string, userId: string, sessionId: string) {
     const session = store.session(sessionId, fileId, userId);
     if (session.status === 'complete' && session.item_id) {
-      return { itemId: session.item_id };
+      return {
+        itemId: session.item_id,
+        ingestion: ingest(fileId, session.item_id),
+      };
     }
     let itemId = session.item_id;
     if (session.status === 'pending') {
@@ -120,9 +127,9 @@ export function createPlaidService(
     const token = store.token(fileId, itemId);
     const metadata = await client.itemGet({ access_token: token });
     store.saveItem(fileId, itemId, token, metadata.data.item);
-    await refreshAccounts(fileId, itemId);
+    const { ingestion } = await refreshAccounts(fileId, itemId);
     store.completeSession(sessionId, itemId);
-    return { itemId };
+    return { itemId, ingestion };
   }
   return {
     async createLink(
@@ -226,7 +233,11 @@ export function createPlaidService(
               if (!data.has_more) break;
             }
             store.apply(fileId, itemId, row.revision, records, removed, cursor);
-            return { updated: records.length, removed: removed.length };
+            return {
+              updated: records.length,
+              removed: removed.length,
+              ingestion: ingest(fileId, itemId),
+            };
           } catch (error) {
             if (
               plaidErrorCode(error) !==

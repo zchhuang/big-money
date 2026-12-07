@@ -79,6 +79,10 @@ contract. Synthetic tests verify replay and pending/posting/removal behavior.
 Client-side ledger application and the W2.2/W2.3 workflows remain open; the
 workstream's full acceptance gate is not complete.
 
+**Progress (2026-12-06):** stored Plaid accounts and transactions now flow into
+the financial module through a source adapter interface after each sync. Account
+mapping, a financial API, and applying the ledger plan to a budget remain.
+
 **Owns:** provider-to-application mapping, canonical transactions/accounts,
 provenance, reconciliation, and Actual ledger projection.
 

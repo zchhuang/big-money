@@ -246,3 +246,66 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** the guard hook, PR skills, `add-docs`, and four generic
   guidelines are still held back. Upstream merges that touch the moved Actual
   skills will need the paths reconciled.
+
+### 2026-12-06 — W2 Slice 1: Source Adapter Interface and Plaid Adapter
+
+- **Workstream/branch:** W2.1, `w2-source-adapters`.
+- **Changes/decisions:** the user decided W2's open questions: sources plug in
+  through one adapter interface; pending transactions will appear, marked with a
+  dedicated pending marker, with totals with and without pending; imports start
+  from a chosen date per account; transfer matching is exact only; USD only; the
+  ledger coordinator runs in the app for now. This slice adds `SourceAdapter`,
+  `SourceBatch` (with `coverage` full or partial), `runSourceIngestion`, and a
+  service-level `ingestBatch` that runs one batch in one transaction, turns
+  per-record data errors into savepoint-scoped rejections, never treats a
+  rejected transaction as removed, and records a repeated observation as
+  unchanged. Plaid normalization moved from `financial/plaid.ts` to
+  `plaid/normalize.ts`, and `plaidTransaction` was removed. `plaid/source.ts`
+  is the Plaid adapter (stored records, Item revision as version). The Plaid
+  service runs ingestion for the affected Item after account refresh,
+  transaction sync, and Link completion; the router is unchanged apart from
+  wiring.
+- **Review:** an independent correctness review and a structural review ran in
+  fresh contexts before commit. Both found that a rejected record in a full
+  batch was recorded as removed; the correctness review also found that one
+  refused record stopped ingestion for the whole budget. Both were reproduced as
+  failing tests before the fix. The structural must-fixes (orchestration in the
+  router, Plaid code in `financial/`) and the should-fixes were applied.
+- **Validation:** `yarn typecheck` and `yarn lint:fix` clean. Sync-server suite:
+  70 files, 836 tests passed. Four deliberate breaks (rejected not held, no
+  per-record savepoint, no unchanged rule, Link completion without ingestion)
+  each turned tests red. Not run against Plaid Sandbox: no `.env.plaid` on this
+  machine.
+- **Remaining:** slices 2 to 4 (financial API, account mapping with a start
+  date, ledger coordinator with pending). Non-USD records are rejected and
+  reported, not stored. Pending rows are still excluded by the projection until
+  the coordinator slice. Each batch decrypts all of its source's known
+  transactions to decide removals; fine at personal scale, revisit if an Item
+  holds years of history. No release note: nothing here is visible in the app.
+
+### 2026-12-06 — W2 Slice 1: Pre-Merge Review Fixes
+
+- **Scope:** branch `w2-source-adapters` (PR #6), after a second pair of
+  adversarial reviews (correctness and strict structural) in fresh contexts.
+- **Fixed:** the Plaid adapter classified financial data errors with its own
+  prefix check, so `invalid-financial-*` errors became `normalization-failed`;
+  it now reuses `isFinancialDataError`. A stored record whose payload failed its
+  check was rejected under `unknown`, so a full batch would have marked that
+  transaction removed; the store's snapshot now carries each record's stored ID
+  and rejections use it. A batch with an invalid version or receipt time now
+  fails whole before writing, instead of committing its accounts and rejecting
+  every transaction. The unused `currencies` parameter of `createPlaidSource`
+  was removed. Each fix has a test that failed before it.
+- **Declined, with reasons:** narrowing `read()` to one batch and dropping
+  partial coverage (the interface is meant for further sources, and partial
+  coverage is the shape a file import needs); extracting a pure
+  `classifyObservation` (worth doing, but a refactor of the densest function is
+  better as its own change than as a pre-merge fix); not re-ingesting on a
+  repeated Link completion (the run is idempotent and doubles as a retry). The
+  `ingest()` behavior, the full-coverage cost, and the repeat-completion run are
+  now documented in FINANCIAL_DATA.md and PLAID.md.
+- **Validation:** see the commit; typecheck, lint, and the sync-server suite
+  were run after the last change.
+- **Remaining:** the `classifyObservation` extraction; a posted record sorted
+  before its pending record in one new snapshot creates two rows until the next
+  sync (rare, because Plaid removes the pending record in the same sync).
