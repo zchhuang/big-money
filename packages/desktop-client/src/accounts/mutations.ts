@@ -827,15 +827,19 @@ export function useSyncAndDownloadMutation() {
       for (const notification of financialSyncNotifications(outcome)) {
         dispatch(addNotification({ notification }));
       }
+      let changed: boolean;
       if ('error' in outcome) {
         // A sync that stopped after writing may still have changed rows.
-        return outcome.error === 'financial-sync-incomplete';
+        changed = outcome.error === 'financial-sync-incomplete';
+      } else {
+        const { ledger } = outcome.data;
+        changed =
+          ledger.added + ledger.merged + ledger.updated + ledger.removed > 0;
       }
-      const { ledger } = outcome.data;
-      return ledger.added + ledger.merged + ledger.updated + ledger.removed > 0;
+      if (changed) dispatch(markUpdatedAccounts({ ids }));
+      return changed;
     } finally {
       dispatch(setAccountsSyncing({ ids: [] }));
-      dispatch(markUpdatedAccounts({ ids }));
     }
   }
 

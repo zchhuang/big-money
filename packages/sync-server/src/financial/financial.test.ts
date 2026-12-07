@@ -101,6 +101,35 @@ describe('account mapping and import start date', () => {
     ]);
   });
 
+  it('keeps updating a written transaction when a later start date would exclude it', () => {
+    store.ingest(source, [observation({ date: '2026-11-05' })]);
+    store.mapAccount(accountId, 'actual-bank', null);
+    const [tx] = store.transactions();
+    store.acknowledgeLedger({
+      transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-1' }],
+      removals: [],
+    });
+
+    store.mapAccount(accountId, 'actual-bank', '2026-11-10');
+    store.ingest(source, [
+      observation({
+        date: '2026-11-05',
+        version: 2,
+        amount: { ...currency, minor: '-1550' },
+      }),
+    ]);
+
+    const plan = store.projection('USD');
+    expect(plan.excluded).toEqual([]);
+    expect(plan.upserts).toEqual([
+      expect.objectContaining({
+        canonicalId: tx.id,
+        actualTransactionId: 'row-1',
+        transaction: expect.objectContaining({ amount: -1550 }),
+      }),
+    ]);
+  });
+
   it('changes the start date for the same Actual account and refuses a different one', () => {
     store.mapAccount(accountId, 'actual-bank', '2026-11-01');
     store.mapAccount(accountId, 'actual-bank', null);
@@ -427,5 +456,36 @@ describe('ledger projection', () => {
     const plan = store.projection('USD');
     expect(plan.deletions).toEqual([]);
     expect(plan.excluded[0].reason).toBe('unverified');
+  });
+});
+
+describe('removal acknowledgement', () => {
+  it('lists a transaction for removal again after it comes back and is removed a second time', () => {
+    store.mapAccount(accountId, 'actual-bank', null);
+    store.ingest(source, [observation({ status: 'pending' })]);
+    const [tx] = store.transactions();
+    store.ingest(source, [observation({ status: 'removed', version: 2 })]);
+    expect(store.projection('USD').deletions).toEqual([
+      expect.objectContaining({ canonicalId: tx.id }),
+    ]);
+    // The app had written no row, so it acknowledges the removal alone.
+    store.acknowledgeLedger({ transactions: [], removals: [tx.id] });
+    expect(store.projection('USD').deletions).toEqual([]);
+
+    // The bank brings it back as posted; the app writes a row for it.
+    store.ingest(source, [observation({ status: 'posted', version: 3 })]);
+    store.acknowledgeLedger({
+      transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-1' }],
+      removals: [],
+    });
+
+    store.ingest(source, [observation({ status: 'removed', version: 4 })]);
+    expect(store.projection('USD').deletions).toEqual([
+      {
+        canonicalId: tx.id,
+        actualTransactionId: 'row-1',
+        importedId: `big-money:${tx.id}`,
+      },
+    ]);
   });
 });

@@ -46,6 +46,8 @@ export function makeChild<T extends GenericTransactionEntity>(
     date: parent.date,
     cleared: parent.cleared != null ? parent.cleared : null,
     reconciled: parent.reconciled != null ? parent.reconciled : null,
+    // Big Money: a line of a pending split is pending too.
+    ...(parent.pending != null && { pending: parent.pending }),
     starting_balance_flag:
       parent.starting_balance_flag != null
         ? parent.starting_balance_flag

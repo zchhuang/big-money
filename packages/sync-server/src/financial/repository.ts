@@ -151,12 +151,16 @@ export function createFinancialRepository(
         .get(fileId, source.provider, source.connectionId, externalId, version);
     },
     saveTransaction(value: FinancialTransaction) {
+      // A transaction the source brings back is live again, so a later
+      // removal must be acknowledged anew.
       db.prepare(`INSERT INTO financial_transactions(file_id,id,account_id,payload) VALUES (?,?,?,?)
-        ON CONFLICT(file_id,id) DO UPDATE SET payload=excluded.payload`).run(
+        ON CONFLICT(file_id,id) DO UPDATE SET payload=excluded.payload,
+          removal_acknowledged=CASE WHEN ? THEN removal_acknowledged ELSE 0 END`).run(
         fileId,
         value.id,
         value.accountId,
         vault.seal(value, context('transaction', value.id)),
+        value.status === 'removed' ? 1 : 0,
       );
     },
     insertObservation(

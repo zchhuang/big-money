@@ -47,7 +47,13 @@ export function buildLedgerProjection(
       });
       continue;
     }
-    if (acct.importStartDate !== null && value.date < acct.importStartDate) {
+    // A row already written keeps following the bank: a later start date
+    // only keeps new rows out.
+    if (
+      acct.importStartDate !== null &&
+      value.date < acct.importStartDate &&
+      !actualTransactionId
+    ) {
       plan.excluded.push({
         canonicalId: value.id,
         reason: 'before-import-start',

@@ -107,7 +107,7 @@ async function addRows(adds: SyncDecision['adds']) {
         pending: t.pending,
       })),
       // Never bring back a row the user deleted.
-      { reimportDeleted: false },
+      { reimportDeleted: false, matchSplitChildren: false },
     );
     added += result.added.length;
     merged += result.updated.length;
@@ -142,9 +142,13 @@ async function writeChanges(decision: SyncDecision) {
  * any point leaves rows that the next run finds by import ID and only
  * acknowledges: never a duplicate, never a lost row.
  */
+// The server accepts at most 10,000 entries per acknowledgement.
+const ACKNOWLEDGEMENT_BATCH = 1000;
+
 export async function applyLedgerPlan(
   plan: LedgerPlan,
   acknowledge: (acknowledgement: LedgerAcknowledgement) => Promise<void>,
+  { acknowledgementBatch = ACKNOWLEDGEMENT_BATCH } = {},
 ): Promise<LedgerSyncResult> {
   // Pass 1: add what the budget does not have.
   const first = decideSync(plan, await readBudgetRows(plan));
@@ -156,18 +160,27 @@ export async function applyLedgerPlan(
   const second = decideSync(plan, await readBudgetRows(plan));
   await writeChanges(second);
 
-  const acknowledgement: LedgerAcknowledgement = {
-    transactions: second.acknowledgements.map(({ canonicalId, id }) => ({
-      canonicalId,
-      actualTransactionId: id,
-    })),
-    removals: second.acknowledgedDeletions,
-  };
-  if (
-    acknowledgement.transactions.length > 0 ||
-    acknowledgement.removals.length > 0
+  // In batches, so a first sync of a long history stays under the server's
+  // limit. Each batch is recorded on its own; a failure part way leaves the
+  // rest for the next run, which finds the rows by import ID.
+  const transactions = second.acknowledgements.map(({ canonicalId, id }) => ({
+    canonicalId,
+    actualTransactionId: id,
+  }));
+  const removals = second.acknowledgedDeletions;
+  for (
+    let start = 0;
+    start < transactions.length + removals.length;
+    start += acknowledgementBatch
   ) {
-    await acknowledge(acknowledgement);
+    const end = start + acknowledgementBatch;
+    await acknowledge({
+      transactions: transactions.slice(start, end),
+      removals: removals.slice(
+        Math.max(0, start - transactions.length),
+        Math.max(0, end - transactions.length),
+      ),
+    });
   }
 
   return {

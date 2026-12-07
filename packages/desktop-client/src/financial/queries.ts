@@ -17,7 +17,8 @@ export const financialQueries = {
         return 'data' in result ? result.data : [];
       },
       placeholderData: [],
-      staleTime: 5 * 60 * 1000,
+      // Short, so a brief outage or a new mapping shows up on the next sync.
+      staleTime: 30 * 1000,
     }),
 };
 

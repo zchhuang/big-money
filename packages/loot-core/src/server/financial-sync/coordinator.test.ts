@@ -257,12 +257,13 @@ describe('applyLedgerPlan', () => {
     expect(await liveRows()).toEqual([]);
   });
 
-  it('merges a pending charge into a matching hand-entered row and marks it pending in the same sync', async () => {
+  it('merges a pending charge into a matching hand-entered row and marks it pending in the same sync, keeping its cleared flag', async () => {
     const handEntered = await db.insertTransaction({
       account: 'checking',
       date: '2026-11-09',
       amount: -1299,
       category: 'dining',
+      cleared: true,
     });
     const s = server([['tx', planned('tx', { pending: true })]]);
 
@@ -275,7 +276,7 @@ describe('applyLedgerPlan', () => {
       id: handEntered,
       imported_id: 'big-money:tx',
       pending: 1,
-      cleared: 0,
+      cleared: 1,
       category: 'dining',
     });
     expect(s.sent[0].transactions).toEqual([
@@ -314,5 +315,50 @@ describe('applyLedgerPlan', () => {
       [children[1], -299, 1, 0],
     ]);
     expect(after.every(r => r.date === db.toDateRepr('2026-11-11'))).toBe(true);
+  });
+
+  it('adds a bank row beside a split instead of merging it into one of the split lines', async () => {
+    const parent = await db.insertTransaction({
+      account: 'checking',
+      date: '2026-11-10',
+      amount: -2000,
+      is_parent: true,
+    });
+    const child = await db.insertTransaction({
+      account: 'checking',
+      date: '2026-11-10',
+      amount: -1299,
+      parent_id: parent,
+      is_child: true,
+    });
+    const s = server([['tx', planned('tx')]]);
+
+    const result = await sync(s);
+
+    expect(result).toMatchObject({ added: 1, merged: 0, held: [] });
+    const [childAfter] = await db.all<Row>(
+      'SELECT imported_id FROM v_transactions_internal WHERE id = ?',
+      [child],
+    );
+    expect(childAfter.imported_id).toBeNull();
+    const added = (await liveRows()).find(
+      r => r.imported_id === 'big-money:tx',
+    );
+    expect(s.sent[0].transactions).toEqual([
+      { canonicalId: 'tx', actualTransactionId: added?.id },
+    ]);
+  });
+
+  it('sends acknowledgements in batches the server accepts', async () => {
+    const s = server(
+      ['a', 'b', 'c'].map((id, i) => [id, planned(id, { amount: -100 - i })]),
+    );
+
+    await applyLedgerPlan(s.plan(), ack => s.acknowledge(ack), {
+      acknowledgementBatch: 2,
+    });
+
+    expect(s.sent.map(ack => ack.transactions.length)).toEqual([2, 1]);
+    expect(s.plan().upserts.every(u => u.actualTransactionId)).toBe(true);
   });
 });

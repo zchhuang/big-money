@@ -162,6 +162,17 @@ describe('Transactions', () => {
     expect(children.map(c => c.sort_order)).toEqual([-1, -2]);
   });
 
+  test('the lines of a pending split are pending too', () => {
+    const transactions = [
+      makeTransaction({ id: 't1', amount: 5000, pending: true }),
+    ];
+    const { data } = splitTransaction(transactions, 't1');
+
+    const children = data.filter(t => t.parent_id === 't1');
+    expect(children.length).toBeGreaterThan(0);
+    expect(children.every(t => t.pending === true)).toBe(true);
+  });
+
   test('splitting respects explicit child sort orders', () => {
     const transactions = [makeTransaction({ id: 't1', amount: 5000 })];
     const { data } = splitTransaction(transactions, 't1', parent => [

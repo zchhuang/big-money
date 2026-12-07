@@ -17,11 +17,10 @@ function bankChanges(
   if (existing.date !== planned.date) changes.date = planned.date;
   if (existing.pending !== planned.pending) {
     changes.pending = planned.pending;
-    // A pending row is uncleared and posting clears it. Outside that change
-    // the user's cleared flag is left as they set it.
-    if (planned.pending === existing.cleared) {
-      changes.cleared = !planned.pending;
-    }
+    // Posting clears the row. Otherwise the cleared flag is the user's: a row
+    // that turns pending, such as a hand-entered one merged with a pending
+    // charge, keeps whatever the user set.
+    if (!planned.pending && !existing.cleared) changes.cleared = true;
   }
   return changes;
 }
@@ -137,6 +136,14 @@ export function decideSync(
 
     if (existing === 'ambiguous') {
       decision.held.push({ canonicalId, id: null, reason: 'duplicate-rows' });
+    } else if (!existing && actualTransactionId) {
+      // Written by another device that this budget has not synced with.
+      // Acknowledging now would leave that row in place once it arrives.
+      decision.held.push({
+        canonicalId,
+        id: actualTransactionId,
+        reason: 'missing-row',
+      });
     } else if (!existing || existing.tombstone) {
       decision.acknowledgedDeletions.push(canonicalId);
     } else if (existing.reconciled) {

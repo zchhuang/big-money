@@ -123,7 +123,7 @@ describe('decideSync', () => {
     });
   });
 
-  it('marks a cleared row pending and uncleared when the bank reports it pending', () => {
+  it("marks a cleared row pending without un-clearing it: cleared is the user's", () => {
     expect(
       decideSync(upsert(planned({ pending: true }), 'row-1'), [row()]),
     ).toEqual({
@@ -132,7 +132,7 @@ describe('decideSync', () => {
         {
           canonicalId: 'tx-1',
           id: 'row-1',
-          changes: { pending: true, cleared: false },
+          changes: { pending: true },
           isParent: false,
         },
       ],
@@ -274,6 +274,20 @@ describe('decideSync', () => {
       plan: removal('row-1'),
       rows: [row({ tombstone: true })],
       expected: { acknowledgedDeletions: ['tx-1'] },
+    },
+    {
+      name: 'holds the removal of a row another device wrote that this budget has not received',
+      plan: removal('row-from-another-device'),
+      rows: [],
+      expected: {
+        held: [
+          {
+            canonicalId: 'tx-1',
+            id: 'row-from-another-device',
+            reason: 'missing-row',
+          },
+        ],
+      },
     },
     {
       name: 'only acknowledges a removal that was never written',

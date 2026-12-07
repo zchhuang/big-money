@@ -222,8 +222,9 @@ cannot drift:
   row it wrote but never managed to acknowledge.
 - `excluded`: unverified, unmapped-account, before-import-start (dated before the
   account's start date), currency-mismatch, and amount-not-representable cases,
-  with reasons. A transaction already written to the ledger and later excluded by
-  a new start date is left in place, not deleted.
+  with reasons. The start date only keeps new rows out: a transaction already
+  written to the ledger keeps following the bank when a later start date would
+  exclude it, and is not deleted.
 
 Canonical integer units are converted to Actual's fixed hundredths only when
 exact and safely representable. The caller supplies the budget currency; Actual
@@ -254,9 +255,13 @@ and is driven by the `financial-sync` handler in
      duplicated, and import rules run. `reimportDeleted` is off.
    - Pass 2 reads the rows again and writes bank-field updates and deletions
      through `batchUpdateTransactions`. A split parent's date and status are
-     copied to its children; an amount change on a split is held.
+     copied to its children; an amount change on a split is held. A bank row
+     is never merged into one line of a split.
+   - A removal whose acknowledged row this budget has not received yet is held
+     as `missing-row`, not acknowledged, so the row is deleted once it arrives.
 4. Acknowledges what it wrote: `POST /financial/acknowledge` with
-   `{ transactions: [{ canonicalId, actualTransactionId }], removals: [id] }`.
+   `{ transactions: [{ canonicalId, actualTransactionId }], removals: [id] }`,
+   in batches of 1,000 (the server accepts up to 10,000 per request).
    The server refuses the whole acknowledgement if any entry would map a
    transaction or budget row twice, or acknowledges a removal of a transaction
    that is not removed.
@@ -267,9 +272,9 @@ never a lost row. The handler reports a failed acknowledgement as
 `financial-sync-incomplete`, and runs one sync at a time per device.
 
 Ownership when the bank and the user disagree: the bank owns amount, date, and
-pending status (posting sets `cleared` once, and leaves a user's own uncleared
-choice alone); the user owns category, payee, and notes, which are never
-compared or changed. A reconciled row is never changed or deleted, and a row the
+pending status, and posting clears a row; otherwise `cleared` is the user's (a
+cleared row that turns pending stays cleared). The user owns category, payee,
+and notes, which are never compared or changed. A reconciled row is never changed or deleted, and a row the
 user deleted is not brought back. A row the server has acknowledged but this
 budget lacks is held, not re-added, so an unsynced second device cannot cause a
 duplicate.
@@ -288,9 +293,26 @@ updated, and removed; held rows, connections that could not be refreshed, and
 errors stay on screen until dismissed. The list of held rows with reasons, and
 totals with and without pending, are slice 5.
 
-Known limits: a transaction the source brings back after a removal is held as
-`deleted-by-user`; two devices adding the same row at the same moment can still
-both write it, which the next sync holds as `duplicate-rows`.
+A transaction the source removes, brings back, and removes again is deleted
+again: the server clears its removal acknowledgement whenever it comes back.
+
+Known limits:
+
+- A transaction the source brings back after the row was deleted is held as
+  `deleted-by-user`.
+- Two devices adding the same row at the same moment can both write it; the
+  next sync holds it as `duplicate-rows`.
+- Merging uses Actual's fuzzy match, which skips rows that already carry an
+  import ID. Mapping an account whose start date overlaps rows imported by
+  Actual's own bank sync or a file import duplicates those rows.
+- A reconciled row of the same amount within seven days absorbs a new bank
+  transaction (Actual's matcher, pre-existing); it is reported as held
+  `not-imported` on every sync.
+- When a source posts a pending transaction under a new ID with no link to the
+  pending one, the pending row is deleted with the user's edits and the posted
+  one added.
+- Deleting a removed row that is a transfer also deletes its counterpart in the
+  other account, as Actual does for any transfer.
 
 ## Verification and Remaining Milestones
 
