@@ -106,7 +106,8 @@ describe('load-global-prefs', () => {
       theme: prefs.theme,
       light: prefs.installedCustomLightTheme,
     }).toEqual({ theme: 'dark', light: darkSlot });
-    // Nothing was written, so the next load migrates again.
+    // When the write fails before anything is stored, the next load
+    // migrates again.
     expect(await asyncStorage.getItem('theme')).toBe('auto');
   });
 

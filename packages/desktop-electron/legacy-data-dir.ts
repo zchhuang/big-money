@@ -28,6 +28,9 @@ export type LegacyCopyResult =
 /** Files a merge replaces are moved under `<prefix><timestamp>` in the new folder. */
 export const BACKUP_DIR_PREFIX = '.replaced-by-actual-copy-';
 
+/** An unfinished backup older than this is left over from a crash. */
+const STALE_PARTIAL_BACKUP_MS = 60 * 60 * 1000;
+
 /** Whether two files hold the same bytes (sizes first, so most differ fast). */
 function hasSameContent(a: string, b: string): boolean {
   const statA = fs.statSync(a);
@@ -52,10 +55,18 @@ function backUpFilesToReplace(
 ): void {
   const partialBackupDir = `${backupDir}.partial`;
   // Unfinished backups from attempts that crashed hold nothing the merge has
-  // replaced yet (the merge runs after the backup), so they can go.
+  // replaced yet (the merge runs after the backup), so they can go. The app
+  // takes no single-instance lock, so a recent one may belong to another
+  // launch still running: only those older than an hour are removed.
+  fs.rmSync(partialBackupDir, { recursive: true, force: true });
+  const staleBefore = Date.now() - STALE_PARTIAL_BACKUP_MS;
   for (const name of fs.readdirSync(targetDir)) {
-    if (name.startsWith(BACKUP_DIR_PREFIX) && name.endsWith('.partial')) {
-      fs.rmSync(path.join(targetDir, name), { recursive: true, force: true });
+    if (!name.startsWith(BACKUP_DIR_PREFIX) || !name.endsWith('.partial')) {
+      continue;
+    }
+    const dir = path.join(targetDir, name);
+    if (fs.statSync(dir).mtimeMs < staleBefore) {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   }
   let hasBackedUp = false;

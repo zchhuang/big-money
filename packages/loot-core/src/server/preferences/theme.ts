@@ -58,7 +58,11 @@ function installedThemeOrUndefined(
   if (!json) return undefined;
   try {
     const parsed: unknown = JSON.parse(json);
-    return typeof parsed === 'object' && parsed !== null ? json : undefined;
+    return typeof parsed === 'object' &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+      ? json
+      : undefined;
   } catch {
     return undefined;
   }

@@ -855,8 +855,15 @@ and completed-task reports. Their checks are historical results, not new reruns.
       as empty, so it no longer displaces the light-slot theme.
     - `git-guard` joins backslash-newline continuations before reading a push,
       closing a bypass the scoping had opened.
-    - Crashed backups' `.partial` folders are removed.
+    - Crashed backups' `.partial` folders are removed once over an hour old
+      (the app has no single-instance lock, so a recent one may be another
+      launch's backup in progress).
     - `index.html`'s theme colours are Carbon instead of Actual's purple.
+  - Third review (of `b65340cdd`), nothing blocking:
+    - `git-guard` joins continuations with nothing, as the shell does, turns
+      tabs into spaces and ignores quotes before reading a push.
+    - The `.partial` sweep spares recent folders.
+    - A JSON array no longer counts as an installed theme.
 - **Left as is:**
   - `.impeccable/design.json` still lists `light.css` until it is regenerated.
   - The legacy marker order has no dedicated test.
@@ -864,6 +871,9 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - A symlinked file in the new folder is written through by the merge, as
     before this change.
   - `hasSameContent` reads whole files synchronously.
+  - The desktop app takes no single-instance lock, so two launches at once
+    can still race over the legacy copy (`.copying` folder), as before.
+  - The push-to-main guard does not catch `git -C <dir> push … main`.
 - **Validation (verified):** typecheck `success: 7, skipped: 3` (lage cache);
   lint clean; `yarn test --no-cache` `success: 10`; Storybook build succeeds,
   and a stale `globals=theme:light` URL renders Normal in the built Storybook;

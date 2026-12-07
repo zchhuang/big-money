@@ -193,11 +193,12 @@ async function loadGlobalPrefs(): Promise<GlobalPrefs> {
     dark: installedCustomDarkTheme,
   });
   if (storedTheme.hasChanged) {
-    // One multiSet is one write on every platform, so a crash cannot persist
-    // the new theme without the swapped slots ('auto' is what marks the swap
-    // as still to do). An empty slot is stored as '', which loads as empty.
+    // One multiSet is one write on every platform (one IndexedDB transaction
+    // on the web, one file write on Electron), so a crash cannot persist the
+    // new theme without the swapped slots ('auto' is what marks the swap as
+    // still to do). An empty slot is stored as '', which loads as empty.
     // A failed write must not fail the load: the migrated values are used
-    // now and the migration runs again next time.
+    // now, and if nothing reached disk the migration runs again next launch.
     try {
       await asyncStorage.multiSet([
         ['theme', storedTheme.theme],

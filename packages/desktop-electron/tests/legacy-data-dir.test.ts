@@ -213,7 +213,13 @@ describe('copyLegacyUserData', () => {
     fs.mkdirSync(current);
     fs.writeFileSync(path.join(current, FAILED_MARKER), '');
     fs.writeFileSync(path.join(current, 'global-store.json'), 'mine');
-    fs.mkdirSync(path.join(current, `${BACKUP_DIR_PREFIX}123.partial`));
+    const crashed = path.join(current, `${BACKUP_DIR_PREFIX}123.partial`);
+    fs.mkdirSync(crashed);
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    fs.utimesSync(crashed, twoHoursAgo, twoHoursAgo);
+    // Another launch's backup, still being written.
+    const running = path.join(current, `${BACKUP_DIR_PREFIX}789.partial`);
+    fs.mkdirSync(running);
     fs.mkdirSync(path.join(current, `${BACKUP_DIR_PREFIX}456`));
 
     expect(copyLegacyUserData(appData, current).status).toBe('copied');
@@ -228,10 +234,12 @@ describe('copyLegacyUserData', () => {
         fs.readFileSync(path.join(current, name, 'global-store.json'), 'utf8'),
       );
     expect(holdsMine).toEqual(['mine']);
-    // The crashed attempt's unfinished backup is cleared away.
-    expect(
-      fs.existsSync(path.join(current, `${BACKUP_DIR_PREFIX}123.partial`)),
-    ).toBe(false);
+    // The crashed attempt's unfinished backup is cleared away; a recent one,
+    // which another launch may still be writing, is left alone.
+    expect({
+      crashed: fs.existsSync(crashed),
+      running: fs.existsSync(running),
+    }).toEqual({ crashed: false, running: true });
   });
 
   it('retries a merge that a crash cut short', () => {

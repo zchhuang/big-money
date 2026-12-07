@@ -172,8 +172,8 @@ bright. Nothing changes meaning.
 
 Late turns on only from Settings → General → Themes (decided 2026-12-07). It
 never follows the system appearance or a schedule; a stored `auto` loads as
-Normal, even when Actual's preferred dark theme was Midnight. Radius is 6px on buttons, cards, inputs, and panels (decided the same
-day).
+Normal, even when Actual's preferred dark theme was Midnight. Radius is 6px on
+buttons, cards, inputs, and panels (decided the same day).
 
 ### Not yet designed
 

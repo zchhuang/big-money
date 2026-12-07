@@ -212,6 +212,13 @@ guard_case "git push origin \\
   main" 2
 guard_case "git push -u origin \\
   feat && gh pr create --base main --title x --body-file $tmp" 0
+# A continuation inside a word joins it, as the shell does.
+guard_case "git push origin ma\\
+in" 2
+guard_case "git pu\\
+sh origin main" 2
+guard_case "git push origin	main" 2
+guard_case "git push origin \"main\"" 2
 # Shell keywords before the call.
 guard_case "if true; then gh pr create --title x --body hi; fi" 2
 guard_case "for i in 1; do gh pr create --title x --body hi; done" 2
