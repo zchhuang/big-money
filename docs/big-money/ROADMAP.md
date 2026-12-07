@@ -206,6 +206,12 @@ checks, credential ownership, and selectively shared views.
   isolated credentials/data, and explicit sharing roles. Test server routes,
   queries, jobs, exports, caches, and AI context for cross-profile access.
 
+- **W6.1a — User accounts (in progress, 2026-12-07):** sign-up and log-in per person
+  on one locally hosted server, with no server-choice step. Budgets, Plaid Items and
+  financial records belong to the signed-in user, admin access to other users' data
+  is removed, and passwords are reset by a server command. See
+  [USER_ACCOUNTS.md](USER_ACCOUNTS.md) for decisions, milestones and limits.
+
 **Done when:** two test users can use independent profiles with no data/credential
 leakage, and intentional sharing follows documented permissions. A display-name
 selector is not sufficient. Audit inherited Actual administrator access before

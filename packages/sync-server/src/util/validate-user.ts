@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import ipaddr from 'ipaddr.js';
 
 import { getSession } from '#account-db';
+import { renewIfDue } from '#auth/service';
 import { config } from '#load-config';
 
 export const TOKEN_EXPIRATION_NEVER = -1;
@@ -38,6 +39,7 @@ export function validateSession(req: Request, res: Response) {
     return null;
   }
 
+  renewIfDue(session);
   return session;
 }
 

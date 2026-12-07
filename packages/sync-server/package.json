@@ -45,7 +45,8 @@
     "#util/*": "./src/util/*.ts",
     "#plaid/*": "./src/plaid/*.ts",
     "#financial/*": "./src/financial/*.ts",
-    "#jobs/*": "./src/jobs/*.ts"
+    "#jobs/*": "./src/jobs/*.ts",
+    "#auth/*": "./src/auth/*.ts"
   },
   "publishConfig": {
     "imports": {
@@ -76,7 +77,8 @@
       "#util/*": "./build/src/util/*.js",
       "#plaid/*": "./build/src/plaid/*.js",
       "#financial/*": "./build/src/financial/*.js",
-      "#jobs/*": "./build/src/jobs/*.js"
+      "#jobs/*": "./build/src/jobs/*.js",
+      "#auth/*": "./build/src/auth/*.js"
     }
   },
   "scripts": {
