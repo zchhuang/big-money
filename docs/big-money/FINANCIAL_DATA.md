@@ -220,27 +220,131 @@ reconciliation workflow planned in W2.2.
 
 `projection(budgetCurrency)` returns an explicit plan:
 
-- `upserts`: Actual-compatible account, financial date, signed amount in Actual's
-  hundredths, stable imported ID, original description, and cleared state, plus
-  canonical and previously acknowledged Actual IDs.
-- `deletions`: verified source tombstones with an acknowledged Actual transaction.
-- `excluded`: pending, unverified, unmapped-account, before-import-start (dated
-  before the account's start date), currency-mismatch, and precision/overflow
-  cases, with reasons. A transaction already written to the ledger and later
-  excluded by a new start date is left in place, not deleted.
+The plan's type is the shared `LedgerPlan` contract in
+`packages/loot-core/src/types/models/ledger-plan.ts`, so the server and the app
+cannot drift:
+
+- `upserts`: Actual account, financial date, signed amount in Actual's
+  hundredths, stable imported ID (`big-money:<canonical id>`), original
+  description, and `pending`, plus the canonical ID and any acknowledged Actual
+  transaction ID. Pending transactions are planned and marked, not excluded.
+- `deletions`: removed transactions in a mapped account whose removal the app has
+  not yet acknowledged, with the acknowledged Actual ID when there is one and the
+  imported ID either way. Listing removals by imported ID lets the app delete a
+  row it wrote but never managed to acknowledge.
+- `excluded`: unverified, unmapped-account, before-import-start (dated before the
+  account's start date), currency-mismatch, and amount-not-representable cases,
+  with reasons. The start date only keeps new rows out: a transaction already
+  written to the ledger keeps following the bank when a later start date would
+  exclude it, and is not deleted.
 
 Canonical integer units are converted to Actual's fixed hundredths only when
 exact and safely representable. The caller supplies the budget currency; Actual
-transactions do not carry their own FX context.
+transactions do not carry their own FX context. The plan deliberately omits
+category, user payee, notes, and transfer fields so provider refreshes do not
+overwrite user categorization and reconciliation.
 
-A client-side coordinator still needs to apply this plan using Actual's existing
-mutation/import machinery. It must verify account/transaction membership, use the
-stable imported ID to recover from a crash before acknowledgment, apply removals,
-and call `acknowledgeProjection` with the resulting Actual transaction ID. Existing
-rows use explicit IDs; do not rerun fuzzy import matching on every update.
-The plan deliberately omits category, user payee, notes, and transfer fields so
-provider refreshes do not overwrite user categorization and reconciliation.
-Reimporting raw records without this coordinator is not a completed ledger import.
+## Ledger Coordinator
+
+The coordinator runs in the app (`packages/loot-core/src/server/financial-sync/`)
+and is driven by the `financial-sync` handler in
+`packages/loot-core/src/server/financial/app.ts`. One run:
+
+1. Refreshes every Plaid connection of the budget (`GET /plaid/items`, then
+   `POST /plaid/items/:id/transactions` one at a time). A server without Plaid,
+   a list failure, or one failed connection is reported and does not stop the
+   run: the plan reflects whatever the server already stored.
+2. Reads the plan: `POST /financial/plan` with `{ budgetCurrency }` (USD until
+   budgets have a currency setting). A failure here changes nothing.
+3. Applies it with `applyLedgerPlan(plan, acknowledge)`:
+   - `decideSync(plan, rows, openAccounts)` is pure. Given the plan, every
+     budget row that carries one of its import IDs (deleted rows included), and
+     the budget's open accounts, it returns rows to add, bank-field updates,
+     deletions, acknowledgements, and held rows with a reason (`locked`,
+     `deleted-by-user`, `missing-row`, `duplicate-rows`, `mapping-conflict`,
+     `split`, `account-unavailable`). A new row, bank change or removal in an
+     account that is closed or deleted is held as `account-unavailable`
+     (Actual closes accounts only at zero, so a write would change a closed
+     balance). A removal is held as `duplicate-rows` when another live row
+     carries its import ID, so no copy is left behind unreported.
+   - Passes 1 and 2 run inside one `runMutator`, as Actual's own bank sync
+     does; the acknowledgement is sent after it.
+   - Pass 1 adds missing rows through Actual's `reconcileTransactions`, so a
+     hand-entered row with the same amount near the date is merged rather than
+     duplicated, and import rules run. `reimportDeleted` is off.
+   - Pass 2 reads the rows again and writes bank-field updates and deletions
+     through `batchUpdateTransactions`. A split parent's date and status are
+     copied to its children; an amount change on a split is held. A bank row
+     is never merged into one line of a split.
+   - A removal whose acknowledged row this budget has not received yet is held
+     as `missing-row`, not acknowledged, so the row is deleted once it arrives.
+   - Removals stay in the plan after they are acknowledged, marked
+     `removalAcknowledged`. For those, a live row that reached this budget
+     since (a late sync from another device) is deleted without a second
+     acknowledgement; a deleted or absent row needs nothing.
+4. Acknowledges what it wrote: `POST /financial/acknowledge` with
+   `{ transactions: [{ canonicalId, actualTransactionId }], removals: [id] }`,
+   in batches of 1,000 (the server accepts up to 10,000 per request).
+   The server refuses the whole acknowledgement if any entry would map a
+   transaction or budget row twice, or acknowledges a removal of a transaction
+   that is not removed.
+
+Writes come before the acknowledgement, so an interruption at any point leaves
+rows the next run finds by imported ID and only acknowledges: never a duplicate,
+never a lost row. The handler reports a failed acknowledgement as
+`financial-sync-incomplete`, and runs one sync at a time per device.
+
+Ownership when the bank and the user disagree: the bank owns amount, date, and
+pending status, and posting clears a row; otherwise `cleared` is the user's (a
+cleared row that turns pending stays cleared). The user owns category, payee,
+and notes, which are never compared or changed. A reconciled row is never changed or deleted, and a row the
+user deleted is not brought back. A row the server has acknowledged but this
+budget lacks is held, not re-added, so an unsynced second device cannot cause a
+duplicate.
+
+**Pending marker.** Budget transactions carry a `pending` boolean, separate from
+`cleared`. It reuses the `transactions.pending` column that every budget has had
+since migration `1582384163573` and that Actual never read or wrote, so no
+migration is needed and older clients already have the column. It syncs between
+devices like any other transaction field. The transaction list shows a pending
+row with a clock in the status column.
+
+**Interface.** Bank Sync appears on budget accounts that are mapped to a bank
+account and covers them alongside Actual's own connectors: a single account, a
+group, or all accounts. The summary says how many rows were added, matched,
+updated, and removed; held rows, connections that could not be refreshed, and
+errors stay on screen until dismissed. The list of held rows with reasons, and
+totals with and without pending, are slice 5.
+
+A transaction the source removes, brings back, and removes again is deleted
+again: the server clears its removal acknowledgement whenever a later
+observation of it is not a removal.
+
+Known limits:
+
+- A transaction the source brings back after the row was deleted is held as
+  `deleted-by-user`.
+- Two devices adding the same row at the same moment can both write it; the
+  next sync holds it as `duplicate-rows`.
+- Merging uses Actual's fuzzy match, which skips rows that already carry an
+  import ID. Mapping an account whose start date overlaps rows imported by
+  Actual's own bank sync or a file import duplicates those rows.
+- A reconciled row of the same amount within seven days absorbs a new bank
+  transaction (Actual's matcher, pre-existing); it is reported as held
+  `not-imported` on every sync.
+- When a source posts a pending transaction under a new ID with no link to the
+  pending one, the pending row is deleted with the user's edits and the posted
+  one added.
+- Deleting a removed row that is a transfer also deletes its counterpart in the
+  other account, as Actual does for any transfer. Likewise, a bank amount or
+  date change to a transfer row is copied to its counterpart, even when that
+  counterpart is reconciled.
+- A budget restored from a backup that predates rows the server has
+  acknowledged holds those transactions as `missing-row` on every sync; the
+  held list in slice 5 is where the user sees them.
+- Duplicating a bank row copies its import ID, so the next sync holds that
+  transaction as `duplicate-rows` until one copy is deleted. The copy is not
+  pending.
 
 ## Verification and Remaining Milestones
 
@@ -254,5 +358,6 @@ W2.1's internal model/storage contract is implemented. W2.2 remains responsible
 for cross-source payment matching, linked transfers/card settlements, wallet
 funding, refunds/reimbursements, splits, evidence, and undo. W2.3 remains responsible
 for import/backfill previews, reconciliation balances, source replacement, and
-history discrepancy review. The full W2 acceptance gate remains open until the
-client ledger coordinator and those workflows are exercised end to end.
+history discrepancy review. The client ledger coordinator (slice 4) is in place;
+the full W2 acceptance gate remains open until those workflows are exercised end
+to end.

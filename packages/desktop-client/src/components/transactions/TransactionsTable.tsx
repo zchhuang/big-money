@@ -29,6 +29,7 @@ import {
   SvgArrowDown,
   SvgArrowUp,
   SvgCheveronDown,
+  SvgTime,
 } from '@actual-app/components/icons/v1';
 import {
   SvgAlertTriangle,
@@ -426,6 +427,11 @@ function ClearedColumnLegend() {
       Icon: SvgLockClosed,
       color: theme.noticeTextLight,
       label: <Trans>Reconciled: locked after reconciliation</Trans>,
+    },
+    {
+      Icon: SvgTime,
+      color: theme.pageTextSubdued,
+      label: <Trans>Pending: the bank has not posted it yet</Trans>,
     },
     {
       Icon: SvgCalendar3,
@@ -1344,6 +1350,7 @@ const Transaction = memo(function Transaction({
     category: categoryId,
     cleared,
     reconciled,
+    pending,
     forceUpcoming,
     is_parent: isParent,
     _unmatched = false,
@@ -2091,9 +2098,11 @@ const Transaction = memo(function Transaction({
                 ? (previewStatus as StatusTypes)
                 : reconciled
                   ? 'reconciled'
-                  : cleared
-                    ? 'cleared'
-                    : null
+                  : pending
+                    ? 'bank-pending'
+                    : cleared
+                      ? 'cleared'
+                      : null
             }
             isChild={isChild}
             onEdit={onEdit}

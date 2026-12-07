@@ -1,9 +1,11 @@
 import * as asyncStorage from '#platform/server/asyncStorage';
+import * as connection from '#platform/server/connection';
 import * as db from '#server/db';
 import { PostError } from '#server/errors';
 import * as requests from '#server/post';
 import { loadPrefs, savePrefs } from '#server/prefs';
 import { getServer } from '#server/server-config';
+import type { LedgerPlan } from '#types/models';
 
 import { app } from './app';
 
@@ -87,5 +89,247 @@ describe('financial account handlers', () => {
         importStartDate: null,
       }),
     ).toEqual({ error: 'financial-account-already-mapped' });
+  });
+});
+
+describe('financial sync handler', () => {
+  const sync = app.handlers['financial-sync'];
+  const plan: LedgerPlan = {
+    upserts: [
+      {
+        canonicalId: 'canonical-grocer',
+        actualTransactionId: null,
+        transaction: {
+          account: 'acct-open',
+          date: '2026-11-05',
+          amount: -1234,
+          imported_id: 'big-money:canonical-grocer',
+          imported_payee: 'Fixture Grocer',
+          pending: true,
+        },
+      },
+    ],
+    deletions: [],
+    excluded: [
+      { canonicalId: 'canonical-unmapped', reason: 'unmapped-account' },
+    ],
+  };
+  const headers = {
+    'X-ACTUAL-TOKEN': 'test-token',
+    'X-Actual-File-Id': 'financial-budget',
+  };
+
+  type Route = (body: unknown) => unknown;
+  // A stand-in sync server: each route answers or throws its PostError.
+  function server(routes: Record<string, Route> = {}) {
+    const config = getServer();
+    if (!config) throw new Error('no server configured in tests');
+    const calls: Array<{ path: string; body: unknown }> = [];
+    const defaults: Record<string, Route> = {
+      [config.PLAID_SERVER + '/items/item-a/transactions']: () => ({}),
+      [config.PLAID_SERVER + '/items/item-b/transactions']: () => ({}),
+      [config.FINANCIAL_SERVER + '/plan']: () => plan,
+      [config.FINANCIAL_SERVER + '/acknowledge']: () => null,
+    };
+    const all = { ...defaults, ...routes };
+    vi.spyOn(requests, 'getJSON').mockImplementation(async url => {
+      calls.push({ path: String(url), body: undefined });
+      const route = all[String(url)] ?? defaultItems;
+      return route(undefined);
+    });
+    vi.spyOn(requests, 'post').mockImplementation(async (url, body, sent) => {
+      expect(sent).toEqual(headers);
+      calls.push({ path: String(url), body });
+      const route = all[String(url)];
+      if (!route) throw new PostError('not-found');
+      return route(body);
+    });
+    function path(suffix: string) {
+      return calls.filter(call => call.path.endsWith(suffix));
+    }
+    return { calls, path, config };
+  }
+  const defaultItems: Route = () => [{ id: 'item-a' }, { id: 'item-b' }];
+  function refuse(reason: string): Route {
+    return () => {
+      throw new PostError(reason);
+    };
+  }
+
+  async function budgetRows() {
+    return db.all<{
+      id: string;
+      amount: number;
+      imported_id: string;
+      pending: number;
+      cleared: number;
+    }>(
+      'SELECT id, amount, imported_id, pending, cleared FROM v_transactions_internal WHERE tombstone = 0',
+    );
+  }
+
+  it('refreshes each connection, writes the plan to the budget and acknowledges the row it wrote', async () => {
+    const fake = server();
+    const events = vi.spyOn(connection, 'send');
+    const result = await sync();
+    // Open transaction lists refresh on this event.
+    expect(events).toHaveBeenCalledWith('sync-event', {
+      type: 'success',
+      tables: ['transactions', 'accounts'],
+    });
+
+    expect(fake.path('/items/item-a/transactions')).toHaveLength(1);
+    expect(fake.path('/items/item-b/transactions')).toHaveLength(1);
+    expect(fake.path('/plan')).toEqual([
+      expect.objectContaining({ body: { budgetCurrency: 'USD' } }),
+    ]);
+    // Refreshing happens before the plan is read.
+    const order = fake.calls.map(call => call.path.split('/').pop());
+    expect(order.indexOf('plan')).toBeGreaterThan(
+      order.lastIndexOf('transactions'),
+    );
+
+    const rows = await budgetRows();
+    expect(rows).toEqual([
+      expect.objectContaining({
+        amount: -1234,
+        imported_id: 'big-money:canonical-grocer',
+        pending: 1,
+        cleared: 0,
+      }),
+    ]);
+    expect(fake.path('/acknowledge')).toEqual([
+      expect.objectContaining({
+        body: {
+          transactions: [
+            {
+              canonicalId: 'canonical-grocer',
+              actualTransactionId: rows[0].id,
+            },
+          ],
+          removals: [],
+        },
+      }),
+    ]);
+    expect(result).toEqual({
+      data: {
+        refresh: { configured: true, refreshed: 2, failed: [] },
+        ledger: {
+          added: 1,
+          merged: 0,
+          updated: 0,
+          removed: 0,
+          held: [],
+          excluded: 1,
+        },
+      },
+    });
+  });
+
+  it.each([
+    [
+      'Plaid is not configured',
+      { items: refuse('plaid-not-configured') },
+      { configured: false, refreshed: 0, failed: [] },
+    ],
+    [
+      'the connections cannot be listed',
+      { items: refuse('network-failure') },
+      {
+        configured: true,
+        refreshed: 0,
+        failed: [{ itemId: null, error: 'network-failure' }],
+      },
+    ],
+    [
+      'one connection fails to refresh',
+      { itemB: refuse('plaid-provider-error') },
+      {
+        configured: true,
+        refreshed: 1,
+        failed: [{ itemId: 'item-b', error: 'plaid-provider-error' }],
+      },
+    ],
+  ])(
+    'still applies the stored plan when %s',
+    async (_case, overrides, refresh) => {
+      const config = getServer();
+      if (!config) throw new Error('no server configured in tests');
+      const routes: Record<string, Route> = {};
+      if ('items' in overrides) {
+        routes[config.PLAID_SERVER + '/items'] = overrides.items;
+      }
+      if ('itemB' in overrides) {
+        routes[config.PLAID_SERVER + '/items/item-b/transactions'] =
+          overrides.itemB;
+      }
+      server(routes);
+      const result = await sync();
+      expect(result).toEqual({
+        data: expect.objectContaining({ refresh }),
+      });
+      expect(await budgetRows()).toHaveLength(1);
+    },
+  );
+
+  it('writes nothing when the plan cannot be read', async () => {
+    const config = getServer();
+    const fake = server({
+      [config?.FINANCIAL_SERVER + '/plan']: refuse('plaid-not-configured'),
+    });
+    expect(await sync()).toEqual({ error: 'plaid-not-configured' });
+    expect(await budgetRows()).toEqual([]);
+    expect(fake.path('/acknowledge')).toEqual([]);
+  });
+
+  it('reports a failed acknowledgement, and the next sync acknowledges the same row without a duplicate', async () => {
+    const config = getServer();
+    server({
+      [config?.FINANCIAL_SERVER + '/acknowledge']: refuse('network-failure'),
+    });
+    expect(await sync()).toEqual({ error: 'financial-sync-incomplete' });
+    const [written] = await budgetRows();
+    expect(written).toBeDefined();
+
+    vi.restoreAllMocks();
+    vi.mocked(asyncStorage.getItem).mockResolvedValue('test-token');
+    const fake = server();
+    expect(await sync()).toEqual({
+      data: expect.objectContaining({
+        ledger: expect.objectContaining({ added: 0 }),
+      }),
+    });
+    expect(await budgetRows()).toEqual([written]);
+    expect(fake.path('/acknowledge')).toEqual([
+      expect.objectContaining({
+        body: {
+          transactions: [
+            {
+              canonicalId: 'canonical-grocer',
+              actualTransactionId: written.id,
+            },
+          ],
+          removals: [],
+        },
+      }),
+    ]);
+  });
+
+  it('runs one sync at a time', async () => {
+    const fake = server();
+    const [first, second] = await Promise.all([sync(), sync()]);
+    expect(first).toEqual({ data: expect.anything() });
+    expect(second).toEqual({ error: 'financial-sync-in-progress' });
+    expect(fake.path('/plan')).toHaveLength(1);
+    expect(await budgetRows()).toHaveLength(1);
+    // The guard is released afterwards.
+    expect(await sync()).toEqual({ data: expect.anything() });
+  });
+
+  it('does not call the server for a signed-out user', async () => {
+    const fake = server();
+    vi.mocked(asyncStorage.getItem).mockResolvedValue(undefined);
+    expect(await sync()).toEqual({ error: 'unauthorized' });
+    expect(fake.calls).toEqual([]);
   });
 });

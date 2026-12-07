@@ -616,6 +616,9 @@ export type MatchTransactionsOptions = {
   isBankSyncAccount?: boolean;
   strictIdChecking?: boolean;
   reimportDeleted?: boolean;
+  // Big Money: false keeps the lines of a split out of the fuzzy candidates,
+  // so a bank transaction is never merged into one line of a split.
+  matchSplitChildren?: boolean;
   payeeNameNormalization?: PayeeNameNormalization;
 };
 
@@ -647,6 +650,7 @@ export async function reconcileTransactions(
     updateDates = false,
     reimportDeleted,
     payeeNameNormalization,
+    matchSplitChildren,
   }: ReconcileTransactionsOptions = {},
 ): Promise<ReconcileTransactionsResult> {
   logger.log('Performing transaction reconciliation');
@@ -666,6 +670,7 @@ export async function reconcileTransactions(
     strictIdChecking,
     reimportDeleted,
     payeeNameNormalization,
+    matchSplitChildren,
   });
 
   // Finally, generate & commit the changes
@@ -840,6 +845,7 @@ export async function matchTransactions(
     strictIdChecking = true,
     reimportDeleted: reimportDeletedOverride,
     payeeNameNormalization,
+    matchSplitChildren = true,
   }: MatchTransactionsOptions = {},
 ) {
   logger.log('Performing transaction reconciliation matching');
@@ -971,6 +977,9 @@ export async function matchTransactions(
       // transactions date. i.e. if the original transaction is in 21-02-2024 and
       // the matched transactions are: 20-02-2024, 21-02-2024, 29-02-2024 then
       // the resulting data-set should be: 21-02-2024, 20-02-2024, 29-02-2024.
+      if (!matchSplitChildren) {
+        fuzzyDataset = fuzzyDataset.filter(candidate => !candidate.parent_id);
+      }
       fuzzyDataset = fuzzyDataset.sort((a, b) =>
         compareFuzzyMatchCandidates(trans.date, a, b),
       );

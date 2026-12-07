@@ -243,6 +243,31 @@ export async function postBinary(url, data, headers) {
   return buffer;
 }
 
+/** A GET for the sync server's `{ status, data }` JSON envelope. */
+export async function getJSON(url: string, headers = {}) {
+  let text: string;
+  let res: Response;
+  try {
+    res = await fetch(url, { method: 'GET', headers });
+    text = await res.text();
+  } catch (err) {
+    throw new PostError('network-failure', undefined, { cause: err });
+  }
+  throwIfNot200(res, text);
+  let responseData;
+  try {
+    responseData = JSON.parse(text);
+  } catch {
+    throw new PostError('parse-json', { meta: text });
+  }
+  if (responseData.status !== 'ok') {
+    throw new PostError(
+      responseData.description || responseData.reason || 'unknown',
+    );
+  }
+  return responseData.data;
+}
+
 export function get(url, opts?) {
   return fetch(url, opts).then(res => res.text());
 }

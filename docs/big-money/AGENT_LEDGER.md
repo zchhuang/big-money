@@ -353,3 +353,132 @@ and completed-task reports. Their checks are historical results, not new reruns.
   mismatch the reviewer raised is fixed in the router).
 - **Validation:** typecheck, lint, the sync-server suite, and the loot-core
   financial tests were run after the merge.
+
+### 2026-12-06 — W2 Slice 4, Pending Marker and Sync Decision
+
+- **Workstream/branch:** W2 slice 4 (ledger coordinator), steps 2 and 3;
+  `worktree-w2-slice4-coordinator`.
+- **Changes/decisions:** exposed the existing, previously unused
+  `transactions.pending` column in the loot-core query schema and transaction
+  types as the bank-pending marker (no migration; recorded as L005). Added
+  `packages/loot-core/src/server/financial-sync/` with the coordinator models and
+  `decideSync`, a pure function that turns a ledger plan plus budget rows into
+  adds, bank-field updates, deletions, acknowledgements, and held rows. Rules
+  follow the user decisions of 2026-12-06: bank owns amount, date, pending;
+  user owns category, payee, notes; reconciled rows are never changed; deleted
+  rows stay deleted; an acknowledged row missing locally is held, not re-added.
+  Updated snapshots in `sync.test.ts` and `transfer.test.ts` only to add
+  `"pending": 0` to transaction rows.
+- **Validation:** loot-core suite 1392 passed, 2 skipped; the 21 new tests cover
+  the marker (default, round trip, independence from cleared, sync message,
+  applying a remote message) and 16 decision cases. Removing the missing-row
+  guard and the locked-deletion guard each failed its test. `yarn typecheck`
+  and `yarn lint:fix` clean. Not exercised in the running app; nothing calls
+  `decideSync` yet.
+- **Remaining:** step 1 (server plan carries `pending`, accepts deletion
+  acknowledgements) should land after slice 1; then the applier (step 4),
+  server calls (step 5), and interface (step 6).
+
+### 2026-12-06 — W2 Slice 4: Ledger Applier, Sync Handler, and Bank Sync
+
+- **Workstream/branch:** W2 slice 4 (ledger coordinator), steps 1 and 4–7;
+  `worktree-w2-slice4-coordinator`.
+- **Changes/decisions:** the server plan now carries pending rows (marked, not
+  excluded) and lists removals by imported ID until the app acknowledges them
+  (`financial_transactions.removal_acknowledged`, additive migration). New
+  `POST /financial/plan` and `POST /financial/acknowledge`; an acknowledgement
+  that would map a transaction or row twice, or acknowledge a removal of a
+  transaction that is not removed, is refused whole. The plan type is a shared
+  contract (`loot-core/src/types/models/ledger-plan.ts`). `applyLedgerPlan`
+  adds through `reconcileTransactions` (merging hand-entered rows, no
+  reimport of deleted rows), then re-reads and writes bank-field updates and
+  deletions through `batchUpdateTransactions`, then acknowledges. The
+  `financial-sync` handler refreshes Plaid connections, reads the plan, applies
+  it, announces the change so open lists refresh, and runs one sync at a time.
+  Bank Sync appears on mapped accounts; pending rows show a clock; problems
+  stay on screen until dismissed. Added `getJSON` to `server/post.ts` and
+  `PLAID_SERVER` to the server config.
+- **Validation:** loot-core 1420 passed, 2 skipped; sync-server 857 passed;
+  desktop-client 1393 passed, 1 skipped (before the last fixes; rerun below).
+  Mutations caught: acknowledging from pass 1, skipping split children,
+  dropping the second pass, the concurrency guard, the refresh, per-item
+  failure reporting, and the change announcement. End to end in Chromium
+  against the built app and a local server with Plaid on and fixture bank data
+  (no Sandbox keys were available): mapped an account, Bank Sync added three
+  rows with the pending one marked; a second sync reported up to date; after a
+  second bank batch it posted the pending charge in place at the new amount
+  keeping the user's note, removed the reversed charge, and added a new
+  pending one, and the open list refreshed without a reload. Not exercised:
+  Plaid refresh with real connections (unit-tested only), mobile.
+- **Adversarial review:** a fresh-context reviewer found and the branch fixed:
+  a transaction removed, restored and removed again was never deleted again
+  (the server now clears `removal_acknowledged` when it comes back); a removal
+  of a row this device had not received was acknowledged (now held
+  `missing-row`); a bank row could merge into one line of a split and then be
+  lost to the coordinator (split lines are no longer fuzzy candidates, via a
+  new `matchSplitChildren` option on Actual's matcher, default unchanged);
+  over 10,000 acknowledgements failed every sync (now sent in batches of
+  1,000); turning pending un-cleared a user's row (now only posting touches
+  `cleared`); a later start date froze a written row (it now keeps following
+  the bank). New split lines inherit the pending marker. Each fix has a test
+  that failed first. Not fixed and documented as limits: overlap with rows
+  another connector imported, a reconciled near-match absorbing a transaction
+  (pre-existing), pending→posted under a new unlinked ID, transfer removal.
+  Merged `origin/main` (slices 1 and 2 review fixes) afterwards; final runs:
+  loot-core 1424 passed, 2 skipped; sync-server 864 passed; desktop-client
+  1400 passed, 1 skipped; typecheck (core, web, sync-server, api) and lint
+  clean.
+- **Remaining:** held-row list with reasons and totals with/without pending
+  (slice 5); the mapping screen (slice 3) — mapping is API-only for now;
+  per-connection "sign in again" messages need the provider error code passed
+  through the Plaid routes; a currency setting to replace the USD default.
+
+### 2026-12-06 — W2 Slice 4: Second Review Round
+
+- **Workstream/branch:** W2 slice 4 (ledger coordinator), fixes from a second
+  self-review and the peer slice 2 session's adversarial review;
+  `worktree-w2-slice4-coordinator` (PR #9).
+- **Changes/decisions:** the server now clears a removal acknowledgement in the
+  service whenever a later observation is not a removal (the repository upsert
+  is plain again), and keeps acknowledged removals in the plan with
+  `removalAcknowledged: true`; the app deletes a live row that reaches the
+  budget after that (a late sync from another device) without acknowledging
+  again. New hold `account-unavailable` for a new row whose mapped account was
+  closed or deleted. The budget writes of `applyLedgerPlan` run in one
+  `runMutator`, with the acknowledgement outside it. Acknowledgement batching
+  walks one tagged list (batch size at least 1). Added and matched counts come
+  from the rows themselves, so a split's lines are no longer counted.
+  Duplicating a pending row gives a non-pending copy (`duplicateTransaction`
+  in `shared/transactions.ts`). Removed the server's unused
+  `acknowledgeProjection` and `LedgerProjection` alias and the loot-core
+  re-export of the plan types. `refreshBanks` moved to
+  `server/financial/bank-refresh.ts` and the session helpers to `session.ts`.
+  `hasLedgerChanges` is shared by the notifications and the Bank Sync
+  mutation. Declined: deriving `ACKNOWLEDGEMENT_BATCH` from the server's
+  `MAX_ACKNOWLEDGEMENTS` (separate packages; a comment links them). New
+  documented limits: backup restore holds `missing-row` rows, a bank change to
+  a transfer row reaches a reconciled counterpart, a duplicated bank row is
+  held `duplicate-rows`.
+- **Validation:** each bug fix has a test that failed first (removal reset,
+  acknowledged-removal deletion, unavailable accounts, split count,
+  duplicate pending, mixed batch), and mutating each new branch turns its
+  tests red. Final runs: loot-core 1435 passed, 2 skipped; sync-server 864
+  passed; desktop-client 1400 passed, 1 skipped; typecheck (core, web,
+  sync-server, api) and lint clean. The `runMutator` wrap has no test of its
+  own (it changes no outcome a test can see); the suites run through it.
+- **Remaining:** unchanged from the entry above.
+- **Re-review of c19af5021 (slice 2 session):** no blocking issues; Sandbox
+  run with real Sandbox data through ingestion, plan and `decideSync` passed.
+  Fixed its should-fixes, each with a test that failed first: bank changes
+  and removals on rows in a closed account are now held `account-unavailable`
+  (a removal held this way is not acknowledged); a removal whose import ID is
+  on another live row is held `duplicate-rows` instead of deleting one copy
+  and leaving the other. The acknowledged-removal branch is folded into the
+  one removal chain. Nits: `countAdds` uses a map; `ServerConfig` is no
+  longer exported.
+  Final runs: loot-core 1439 passed, 2 skipped; sync-server 864 passed;
+  desktop-client 1400 passed, 1 skipped; typecheck (core, web, sync-server,
+  api) and lint clean; mutating each new hold turns its tests red. End to end
+  on the c19af5021 build: a sync with an acknowledged removal in the plan
+  reported "up to date"; after the removed row came back live, Bank Sync
+  removed it again without a second acknowledgement.

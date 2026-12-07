@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 
+import type { LedgerAcknowledgement } from '@actual-app/core/types/models';
+
 import type {
   AccountDefinition,
   FinancialAccount,
@@ -149,6 +151,22 @@ export function createFinancialService(repository: FinancialRepository) {
     if (!result) throw new Error('financial-transaction-not-found');
     return result;
   }
+  // One canonical transaction per budget row, and one budget row per
+  // canonical transaction; repeating the same pair is harmless.
+  function acknowledgeTransaction(id: string, actualTransactionId: string) {
+    identifier(id);
+    identifier(actualTransactionId);
+    const existing = transaction(id);
+    const holder = repository.transactionForActual(actualTransactionId);
+    if (
+      (existing.actualTransactionId &&
+        existing.actualTransactionId !== actualTransactionId) ||
+      (holder && holder !== id)
+    ) {
+      throw new Error('financial-transaction-already-mapped');
+    }
+    repository.mapTransaction(id, actualTransactionId);
+  }
   function writeAlias(source: Source, externalId: string, id: string) {
     const previous = repository.transactionSource(source, externalId);
     if (previous && previous !== id) {
@@ -261,6 +279,11 @@ export function createFinancialService(repository: FinancialRepository) {
             : observation.status,
       };
       repository.saveTransaction(value);
+      // A transaction the source brings back is live again, so a later
+      // removal must be acknowledged anew.
+      if (observation.status !== 'removed') {
+        repository.clearRemovalAcknowledgement(id);
+      }
     }
     writeAlias(source, observation.externalId, id);
     if (observation.replacesExternalId) {
@@ -485,17 +508,22 @@ export function createFinancialService(repository: FinancialRepository) {
       identifier(externalId);
       return repository.history(source, externalId);
     },
-    acknowledgeProjection(id: string, actualTransactionId: string) {
+    // One batch of what a sync applied, recorded together or not at all. A
+    // large sync sends several batches; each stands on its own.
+    acknowledgeLedger({ transactions, removals }: LedgerAcknowledgement) {
       repository.assertActiveBudget();
-      identifier(actualTransactionId);
-      const existing = transaction(id);
-      if (
-        existing.actualTransactionId &&
-        existing.actualTransactionId !== actualTransactionId
-      ) {
-        throw new Error('financial-transaction-already-mapped');
-      }
-      repository.mapTransaction(id, actualTransactionId);
+      repository.atomic(() => {
+        for (const { canonicalId, actualTransactionId } of transactions) {
+          acknowledgeTransaction(canonicalId, actualTransactionId);
+        }
+        for (const canonicalId of removals) {
+          identifier(canonicalId);
+          if (transaction(canonicalId).value.status !== 'removed') {
+            throw new Error('financial-transaction-not-removed');
+          }
+          repository.acknowledgeRemoval(canonicalId);
+        }
+      });
     },
     projection(budgetCurrency: string) {
       repository.assertActiveBudget();

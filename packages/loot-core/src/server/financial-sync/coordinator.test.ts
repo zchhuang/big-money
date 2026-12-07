@@ -1,0 +1,453 @@
+import * as db from '#server/db';
+import type {
+  LedgerAcknowledgement,
+  LedgerPlan,
+  PlannedTransaction,
+} from '#types/models';
+
+import { applyLedgerPlan } from './coordinator';
+
+// Integration tests against a real test budget. Only the sync server is
+// stood in for: `acknowledge` records what would be sent, and the plans are
+// what the server would return.
+
+type Row = {
+  id: string;
+  account: string;
+  imported_id: string | null;
+  amount: number;
+  date: number;
+  cleared: number;
+  pending: number | null;
+  tombstone: number;
+  category: string | null;
+  payee_name: string | null;
+  parent_id: string | null;
+};
+
+function rows(): Promise<Row[]> {
+  return db.all<Row>(
+    `SELECT t.id, t.account, t.imported_id, t.amount, t.date, t.cleared,
+            t.pending, t.tombstone, t.category, t.parent_id, p.name AS payee_name
+       FROM v_transactions_internal t
+       LEFT JOIN payees p ON p.id = t.payee
+      ORDER BY t.imported_id, t.id`,
+  );
+}
+function liveRows() {
+  return rows().then(all => all.filter(r => r.tombstone === 0));
+}
+
+function planned(
+  id: string,
+  patch: Partial<PlannedTransaction> = {},
+): PlannedTransaction {
+  return {
+    account: 'checking',
+    date: '2026-11-10',
+    amount: -1299,
+    imported_id: `big-money:${id}`,
+    imported_payee: 'Fixture Cafe',
+    pending: false,
+    ...patch,
+  };
+}
+
+// A stand-in for the server: it applies acknowledgements to its own plan the
+// way the real server does, so later plans carry the acknowledged IDs.
+function server(initial: Array<[string, PlannedTransaction]>) {
+  const state = new Map(
+    initial.map(([id, transaction]) => [
+      id,
+      {
+        transaction,
+        actualTransactionId: null as string | null,
+        removed: false,
+        removalAcknowledged: false,
+      },
+    ]),
+  );
+  const sent: LedgerAcknowledgement[] = [];
+  let failNext = false;
+  return {
+    sent,
+    failNextAcknowledgement() {
+      failNext = true;
+    },
+    change(id: string, patch: Partial<PlannedTransaction>) {
+      const entry = state.get(id)!;
+      entry.transaction = { ...entry.transaction, ...patch };
+    },
+    remove(id: string) {
+      state.get(id)!.removed = true;
+    },
+    plan(): LedgerPlan {
+      const entries = [...state.entries()];
+      return {
+        upserts: entries
+          .filter(([, e]) => !e.removed)
+          .map(([canonicalId, e]) => ({
+            canonicalId,
+            actualTransactionId: e.actualTransactionId,
+            transaction: e.transaction,
+          })),
+        deletions: entries
+          .filter(([, e]) => e.removed)
+          .map(([canonicalId, e]) => ({
+            canonicalId,
+            actualTransactionId: e.actualTransactionId,
+            importedId: e.transaction.imported_id,
+            removalAcknowledged: e.removalAcknowledged,
+          })),
+        excluded: [],
+      };
+    },
+    async acknowledge(ack: LedgerAcknowledgement) {
+      if (failNext) {
+        failNext = false;
+        throw new Error('network-failure');
+      }
+      sent.push(ack);
+      for (const { canonicalId, actualTransactionId } of ack.transactions) {
+        state.get(canonicalId)!.actualTransactionId = actualTransactionId;
+      }
+      for (const canonicalId of ack.removals) {
+        state.get(canonicalId)!.removalAcknowledged = true;
+      }
+    },
+  };
+}
+function sync(s: ReturnType<typeof server>) {
+  return applyLedgerPlan(s.plan(), ack => s.acknowledge(ack));
+}
+
+beforeEach(async () => {
+  await global.emptyDatabase()();
+  await db.insertAccount({ id: 'checking', name: 'Checking' });
+  await db.insertAccount({ id: 'savings', name: 'Savings' });
+  await db.insertCategoryGroup({ id: 'group', name: 'Group' });
+  await db.insertCategory({ id: 'dining', name: 'Dining', cat_group: 'group' });
+});
+
+describe('applyLedgerPlan', () => {
+  it('adds posted and pending rows, marks pending ones, and acknowledges every row', async () => {
+    const s = server([
+      ['posted', planned('posted')],
+      ['pending', planned('pending', { pending: true, amount: -500 })],
+    ]);
+
+    const result = await sync(s);
+
+    expect(result).toMatchObject({
+      added: 2,
+      updated: 0,
+      removed: 0,
+      held: [],
+    });
+    const written = await liveRows();
+    expect(
+      written.map(r => [r.imported_id, r.amount, r.cleared, r.pending]),
+    ).toEqual([
+      ['big-money:pending', -500, 0, 1],
+      ['big-money:posted', -1299, 1, 0],
+    ]);
+    expect(written.every(r => r.payee_name === 'Fixture Cafe')).toBe(true);
+    expect(s.sent).toHaveLength(1);
+    const rowByCanonical = Object.fromEntries(
+      written.map(r => [r.imported_id?.replace('big-money:', ''), r.id]),
+    );
+    expect(
+      Object.fromEntries(
+        s.sent[0].transactions.map(t => [t.canonicalId, t.actualTransactionId]),
+      ),
+    ).toEqual(rowByCanonical);
+    expect(s.sent[0].transactions).toHaveLength(2);
+  });
+
+  it('changes nothing and sends nothing when run again', async () => {
+    const s = server([['posted', planned('posted')]]);
+    await sync(s);
+    const before = await rows();
+    const messages = await db.all('SELECT * FROM messages_crdt');
+
+    const result = await sync(s);
+
+    expect(result).toMatchObject({ added: 0, updated: 0, removed: 0 });
+    expect(await rows()).toEqual(before);
+    expect(await db.all('SELECT * FROM messages_crdt')).toEqual(messages);
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it('recovers from a failed acknowledgement without duplicating rows', async () => {
+    const s = server([['posted', planned('posted')]]);
+    s.failNextAcknowledgement();
+
+    await expect(sync(s)).rejects.toThrow('network-failure');
+    expect(await liveRows()).toHaveLength(1);
+
+    const result = await sync(s);
+
+    expect(result).toMatchObject({ added: 0 });
+    const written = await liveRows();
+    expect(written).toHaveLength(1);
+    expect(s.sent).toEqual([
+      {
+        transactions: [
+          { canonicalId: 'posted', actualTransactionId: written[0].id },
+        ],
+        removals: [],
+      },
+    ]);
+  });
+
+  it('posts a pending row in place and keeps the category the user chose', async () => {
+    const s = server([['tx', planned('tx', { pending: true })]]);
+    await sync(s);
+    const [pendingRow] = await liveRows();
+    await db.updateTransaction({ id: pendingRow.id, category: 'dining' });
+
+    s.change('tx', { pending: false, amount: -1550, date: '2026-11-12' });
+    const result = await sync(s);
+
+    expect(result).toMatchObject({ added: 0, updated: 1 });
+    const [posted] = await liveRows();
+    expect(posted).toMatchObject({
+      id: pendingRow.id,
+      amount: -1550,
+      date: db.toDateRepr('2026-11-12'),
+      cleared: 1,
+      pending: 0,
+      category: 'dining',
+    });
+  });
+
+  it('deletes a removed row and acknowledges the removal', async () => {
+    const s = server([['tx', planned('tx', { pending: true })]]);
+    await sync(s);
+
+    s.remove('tx');
+    const result = await sync(s);
+
+    expect(result).toMatchObject({ removed: 1 });
+    expect(await liveRows()).toEqual([]);
+    expect(s.sent.at(-1)).toEqual({ transactions: [], removals: ['tx'] });
+    expect(s.plan().deletions).toEqual([
+      expect.objectContaining({ canonicalId: 'tx', removalAcknowledged: true }),
+    ]);
+
+    // Later syncs neither send it again nor report anything.
+    const again = await sync(s);
+    expect(again).toMatchObject({ removed: 0, held: [] });
+    expect(s.sent).toHaveLength(2);
+  });
+
+  it('deletes a row that reaches this budget after its removal was acknowledged', async () => {
+    const s = server([['tx', planned('tx', { pending: true })]]);
+    s.remove('tx');
+    await sync(s);
+    expect(s.sent).toEqual([{ transactions: [], removals: ['tx'] }]);
+
+    // Another device wrote the row before the removal and syncs it here late.
+    await db.insertTransaction({
+      account: 'checking',
+      date: '2026-11-10',
+      amount: -1299,
+      imported_id: 'big-money:tx',
+    });
+    const result = await sync(s);
+
+    expect(result).toMatchObject({ removed: 1, held: [] });
+    expect(await liveRows()).toEqual([]);
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it.each([
+    ['closed', { id: 'closed', name: 'Closed', closed: 1 }],
+    ['deleted', { id: 'deleted', name: 'Deleted', tombstone: 1 }],
+    ['missing', null],
+  ])('holds a new row whose account is %s', async (state, account) => {
+    if (account) await db.insertAccount(account);
+    const s = server([['tx', planned('tx', { account: state })]]);
+
+    const result = await sync(s);
+
+    expect(result).toMatchObject({
+      added: 0,
+      held: [{ canonicalId: 'tx', id: null, reason: 'account-unavailable' }],
+    });
+    expect(await liveRows()).toEqual([]);
+    expect(s.sent).toEqual([]);
+  });
+
+  it('deletes a removed row that was written but never acknowledged', async () => {
+    const s = server([['tx', planned('tx', { pending: true })]]);
+    s.failNextAcknowledgement();
+    await expect(sync(s)).rejects.toThrow('network-failure');
+
+    s.remove('tx');
+    await sync(s);
+
+    expect(await liveRows()).toEqual([]);
+    expect(s.sent).toEqual([{ transactions: [], removals: ['tx'] }]);
+  });
+
+  it('does not bring back a row the user deleted', async () => {
+    const s = server([['tx', planned('tx')]]);
+    await sync(s);
+    const [written] = await liveRows();
+    await db.deleteTransaction({ id: written.id });
+
+    s.change('tx', { amount: -1550 });
+    const result = await sync(s);
+
+    expect(result.held).toEqual([
+      { canonicalId: 'tx', id: written.id, reason: 'deleted-by-user' },
+    ]);
+    expect(await liveRows()).toEqual([]);
+  });
+
+  it('merges a pending charge into a matching hand-entered row and marks it pending in the same sync, keeping its cleared flag', async () => {
+    const handEntered = await db.insertTransaction({
+      account: 'checking',
+      date: '2026-11-09',
+      amount: -1299,
+      category: 'dining',
+      cleared: true,
+    });
+    const s = server([['tx', planned('tx', { pending: true })]]);
+
+    const result = await sync(s);
+
+    expect(result).toMatchObject({ added: 0, merged: 1 });
+    const written = await liveRows();
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({
+      id: handEntered,
+      imported_id: 'big-money:tx',
+      pending: 1,
+      cleared: 1,
+      category: 'dining',
+    });
+    expect(s.sent[0].transactions).toEqual([
+      { canonicalId: 'tx', actualTransactionId: handEntered },
+    ]);
+  });
+
+  it('carries date and status to the children of a split row, never the amount', async () => {
+    const s = server([['tx', planned('tx', { pending: true })]]);
+    await sync(s);
+    const [parent] = await liveRows();
+    await db.updateTransaction({ id: parent.id, is_parent: true });
+    const children = await Promise.all(
+      [-1000, -299].map(amount =>
+        db.insertTransaction({
+          account: 'checking',
+          date: '2026-11-10',
+          amount,
+          parent_id: parent.id,
+          is_child: true,
+          cleared: false,
+          pending: true,
+        }),
+      ),
+    );
+
+    s.change('tx', { pending: false, date: '2026-11-11' });
+    await sync(s);
+
+    const after = await db.all<Row>(
+      'SELECT id, amount, date, cleared, pending FROM v_transactions_internal WHERE parent_id = ? ORDER BY amount',
+      [parent.id],
+    );
+    expect(after.map(r => [r.id, r.amount, r.cleared, r.pending])).toEqual([
+      [children[0], -1000, 1, 0],
+      [children[1], -299, 1, 0],
+    ]);
+    expect(after.every(r => r.date === db.toDateRepr('2026-11-11'))).toBe(true);
+  });
+
+  it('counts a bank row merged into a hand-entered split once', async () => {
+    const parent = await db.insertTransaction({
+      account: 'checking',
+      date: '2026-11-10',
+      amount: -2000,
+      is_parent: true,
+      cleared: false,
+    });
+    for (const amount of [-1500, -500]) {
+      await db.insertTransaction({
+        account: 'checking',
+        date: '2026-11-10',
+        amount,
+        parent_id: parent,
+        is_child: true,
+        cleared: false,
+      });
+    }
+    const s = server([['tx', planned('tx', { amount: -2000 })]]);
+
+    const result = await sync(s);
+
+    expect(result).toMatchObject({ added: 0, merged: 1 });
+    expect(s.sent[0].transactions).toEqual([
+      { canonicalId: 'tx', actualTransactionId: parent },
+    ]);
+  });
+
+  it('adds a bank row beside a split instead of merging it into one of the split lines', async () => {
+    const parent = await db.insertTransaction({
+      account: 'checking',
+      date: '2026-11-10',
+      amount: -2000,
+      is_parent: true,
+    });
+    const child = await db.insertTransaction({
+      account: 'checking',
+      date: '2026-11-10',
+      amount: -1299,
+      parent_id: parent,
+      is_child: true,
+    });
+    const s = server([['tx', planned('tx')]]);
+
+    const result = await sync(s);
+
+    expect(result).toMatchObject({ added: 1, merged: 0, held: [] });
+    const [childAfter] = await db.all<Row>(
+      'SELECT imported_id FROM v_transactions_internal WHERE id = ?',
+      [child],
+    );
+    expect(childAfter.imported_id).toBeNull();
+    const added = (await liveRows()).find(
+      r => r.imported_id === 'big-money:tx',
+    );
+    expect(s.sent[0].transactions).toEqual([
+      { canonicalId: 'tx', actualTransactionId: added?.id },
+    ]);
+  });
+
+  it('sends acknowledgements in batches the server accepts', async () => {
+    const s = server(
+      ['a', 'b', 'c', 'd'].map((id, i) => [
+        id,
+        planned(id, { amount: -100 - i }),
+      ]),
+    );
+    s.remove('d');
+
+    await applyLedgerPlan(s.plan(), ack => s.acknowledge(ack), {
+      acknowledgementBatch: 2,
+    });
+
+    expect(
+      s.sent.map(ack => [
+        ack.transactions.map(t => t.canonicalId),
+        ack.removals,
+      ]),
+    ).toEqual([
+      [['a', 'b'], []],
+      [['c'], ['d']],
+    ]);
+    expect(s.plan().upserts.every(u => u.actualTransactionId)).toBe(true);
+  });
+});

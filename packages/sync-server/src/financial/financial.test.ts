@@ -101,6 +101,35 @@ describe('account mapping and import start date', () => {
     ]);
   });
 
+  it('keeps updating a written transaction when a later start date would exclude it', () => {
+    store.ingest(source, [observation({ date: '2026-11-05' })]);
+    store.mapAccount(accountId, 'actual-bank', null);
+    const [tx] = store.transactions();
+    store.acknowledgeLedger({
+      transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-1' }],
+      removals: [],
+    });
+
+    store.mapAccount(accountId, 'actual-bank', '2026-11-10');
+    store.ingest(source, [
+      observation({
+        date: '2026-11-05',
+        version: 2,
+        amount: { ...currency, minor: '-1550' },
+      }),
+    ]);
+
+    const plan = store.projection('USD');
+    expect(plan.excluded).toEqual([]);
+    expect(plan.upserts).toEqual([
+      expect.objectContaining({
+        canonicalId: tx.id,
+        actualTransactionId: 'row-1',
+        transaction: expect.objectContaining({ amount: -1550 }),
+      }),
+    ]);
+  });
+
   it('changes the start date for the same Actual account and refuses a different one', () => {
     store.mapAccount(accountId, 'actual-bank', '2026-11-01');
     store.mapAccount(accountId, 'actual-bank', null);
@@ -241,7 +270,9 @@ describe('atomic source ingestion', () => {
       observation({ externalId: 'pending', status: 'pending' }),
     ])[0];
     store.mapAccount(accountId, 'actual-bank', null);
-    expect(store.projection('USD').upserts).toHaveLength(0);
+    expect(store.projection('USD').upserts).toMatchObject([
+      { canonicalId: pending.id, transaction: { pending: true } },
+    ]);
     const posted = store.ingest(source, [
       observation({
         externalId: 'posted',
@@ -250,7 +281,12 @@ describe('atomic source ingestion', () => {
       }),
     ])[0];
     expect(posted.id).toBe(pending.id);
-    store.acknowledgeProjection(posted.id, 'actual-transaction');
+    store.acknowledgeLedger({
+      transactions: [
+        { canonicalId: posted.id, actualTransactionId: 'actual-transaction' },
+      ],
+      removals: [],
+    });
     expect(
       store.ingest(source, [
         observation({ externalId: 'pending', version: 3, status: 'removed' }),
@@ -260,12 +296,18 @@ describe('atomic source ingestion', () => {
     expect(store.projection('USD').upserts[0]).toMatchObject({
       canonicalId: pending.id,
       actualTransactionId: 'actual-transaction',
+      transaction: { pending: false },
     });
     store.ingest(source, [
       observation({ externalId: 'posted', version: 4, status: 'removed' }),
     ]);
     expect(store.projection('USD').deletions).toEqual([
-      { canonicalId: pending.id, actualTransactionId: 'actual-transaction' },
+      {
+        canonicalId: pending.id,
+        actualTransactionId: 'actual-transaction',
+        importedId: `big-money:${pending.id}`,
+        removalAcknowledged: false,
+      },
     ]);
   });
   it('accepts a posted replacement after pending removal in the same sync batch', () => {
@@ -409,7 +451,12 @@ describe('ledger projection', () => {
       'currency-mismatch',
     );
     const current = store.transactions()[0];
-    store.acknowledgeProjection(current.id, 'actual-tx');
+    store.acknowledgeLedger({
+      transactions: [
+        { canonicalId: current.id, actualTransactionId: 'actual-tx' },
+      ],
+      removals: [],
+    });
     store.ingest(source, [
       observation({
         version: 2,
@@ -420,5 +467,43 @@ describe('ledger projection', () => {
     const plan = store.projection('USD');
     expect(plan.deletions).toEqual([]);
     expect(plan.excluded[0].reason).toBe('unverified');
+  });
+});
+
+describe('removal acknowledgement', () => {
+  it('lists a transaction for removal again after it comes back and is removed a second time', () => {
+    store.mapAccount(accountId, 'actual-bank', null);
+    store.ingest(source, [observation({ status: 'pending' })]);
+    const [tx] = store.transactions();
+    store.ingest(source, [observation({ status: 'removed', version: 2 })]);
+    expect(store.projection('USD').deletions).toEqual([
+      expect.objectContaining({ canonicalId: tx.id }),
+    ]);
+    // The app had written no row, so it acknowledges the removal alone.
+    store.acknowledgeLedger({ transactions: [], removals: [tx.id] });
+    // It stays listed, so a budget that receives the row late still deletes it.
+    expect(store.projection('USD').deletions).toEqual([
+      expect.objectContaining({
+        canonicalId: tx.id,
+        removalAcknowledged: true,
+      }),
+    ]);
+
+    // The bank brings it back as posted; the app writes a row for it.
+    store.ingest(source, [observation({ status: 'posted', version: 3 })]);
+    store.acknowledgeLedger({
+      transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-1' }],
+      removals: [],
+    });
+
+    store.ingest(source, [observation({ status: 'removed', version: 4 })]);
+    expect(store.projection('USD').deletions).toEqual([
+      {
+        canonicalId: tx.id,
+        actualTransactionId: 'row-1',
+        importedId: `big-money:${tx.id}`,
+        removalAcknowledged: false,
+      },
+    ]);
   });
 });

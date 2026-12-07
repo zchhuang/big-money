@@ -76,14 +76,16 @@ that W1.1 or W1 is complete.
 in `packages/sync-server/src/financial/`. See [FINANCIAL_DATA.md](FINANCIAL_DATA.md)
 for the connector sequence, exact money/identity rules, and ledger projection
 contract. Synthetic tests verify replay and pending/posting/removal behavior.
-Client-side ledger application and the W2.2/W2.3 workflows remain open; the
-workstream's full acceptance gate is not complete.
+The W2.2/W2.3 workflows remain open; the workstream's full acceptance gate is
+not complete.
 
 **Progress (2026-12-06):** stored Plaid accounts and transactions now flow into
 the financial module through a source adapter interface after each sync. An
 authenticated financial API lists accounts and maps them to Actual accounts with
-an import start date. The mapping screen and applying the ledger plan to a
-budget remain.
+an import start date. The app's Bank Sync now applies the ledger plan to
+mapped accounts: it adds, posts, updates and removes rows, marks pending ones,
+and keeps the user's category, payee and notes (see "Ledger Coordinator" in
+FINANCIAL_DATA.md). The mapping screen and pending-aware totals remain.
 
 **Owns:** provider-to-application mapping, canonical transactions/accounts,
 provenance, reconciliation, and Actual ledger projection.
