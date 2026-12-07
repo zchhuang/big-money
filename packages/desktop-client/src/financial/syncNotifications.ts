@@ -1,0 +1,88 @@
+import type { FinancialSyncResult } from '@actual-app/core/server/financial/app';
+import { t } from 'i18next';
+
+import type { Notification } from '#notifications/notificationsSlice';
+
+type SyncOutcome = { data: FinancialSyncResult } | { error: string };
+
+/** What the user is told after a bank sync of mapped accounts. */
+export function financialSyncNotifications(
+  outcome: SyncOutcome,
+): Notification[] {
+  if ('error' in outcome) return [errorNotification(outcome.error)];
+
+  const { refresh, ledger } = outcome.data;
+  const notifications: Notification[] = [];
+  const changed =
+    ledger.added + ledger.merged + ledger.updated + ledger.removed > 0;
+  notifications.push({
+    type: 'message',
+    message: changed
+      ? t(
+          'Bank sync added {{added}}, matched {{merged}}, updated {{updated}} and removed {{removed}} transactions.',
+          {
+            added: ledger.added,
+            merged: ledger.merged,
+            updated: ledger.updated,
+            removed: ledger.removed,
+          },
+        )
+      : t('Bank activity is up to date.'),
+  });
+  if (ledger.held.length > 0) {
+    notifications.push({
+      type: 'warning',
+      message: t(
+        '{{count}} bank transactions were held back because they conflict with changes in your budget.',
+        { count: ledger.held.length },
+      ),
+    });
+  }
+  if (refresh.failed.length > 0) {
+    notifications.push({
+      type: 'warning',
+      message: t(
+        'Some bank connections could not be refreshed, so the newest activity may be missing. Your budget was updated with the activity already downloaded.',
+      ),
+      pre: refresh.failed
+        .map(({ itemId, error }) => (itemId ? `${itemId}: ${error}` : error))
+        .join('\n'),
+    });
+  }
+  return notifications;
+}
+
+function errorNotification(error: string): Notification {
+  switch (error) {
+    case 'financial-sync-incomplete':
+      return {
+        type: 'warning',
+        message: t(
+          'Bank sync stopped partway. Your budget is consistent, and the next sync will finish the job.',
+        ),
+      };
+    case 'financial-sync-in-progress':
+      return { type: 'message', message: t('A bank sync is already running.') };
+    case 'network-failure':
+      return {
+        type: 'error',
+        message: t(
+          'The server could not be reached. Nothing was changed; try again.',
+        ),
+      };
+    case 'unauthorized':
+    case 'token-expired':
+      return {
+        type: 'error',
+        message: t(
+          'Sign in to the server again to sync bank activity. Nothing was changed.',
+        ),
+      };
+    default:
+      return {
+        type: 'error',
+        message: t('Bank sync failed. Nothing was changed.'),
+        pre: error,
+      };
+  }
+}

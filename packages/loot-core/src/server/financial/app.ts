@@ -164,7 +164,11 @@ async function runSync(): Promise<FinancialResult<FinancialSyncResult>> {
     );
     return { data: { refresh, ledger } };
   } catch (error) {
-    if (error instanceof PostError) return { error: error.reason };
+    // Only the acknowledgement makes a request here, after the budget writes:
+    // the budget is consistent and the next sync finishes the job.
+    if (error instanceof PostError) {
+      return { error: 'financial-sync-incomplete' };
+    }
     throw error;
   }
 }

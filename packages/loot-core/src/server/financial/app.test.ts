@@ -280,7 +280,7 @@ describe('financial sync handler', () => {
     server({
       [config?.FINANCIAL_SERVER + '/acknowledge']: refuse('network-failure'),
     });
-    expect(await sync()).toEqual({ error: 'network-failure' });
+    expect(await sync()).toEqual({ error: 'financial-sync-incomplete' });
     const [written] = await budgetRows();
     expect(written).toBeDefined();
 

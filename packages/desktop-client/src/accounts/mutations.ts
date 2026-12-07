@@ -18,6 +18,12 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { v4 as uuidv4 } from 'uuid';
 
 import { sync } from '#app/appSlice';
+import {
+  financialQueries,
+  mappedAccountIds,
+  mappedAccountsInScope,
+} from '#financial/queries';
+import { financialSyncNotifications } from '#financial/syncNotifications';
 import { useAccounts } from '#hooks/useAccounts';
 import { addNotification } from '#notifications/notificationsSlice';
 import { payeeQueries } from '#payees';
@@ -808,6 +814,30 @@ export function useSyncAndDownloadMutation() {
   const { t } = useTranslation();
 
   const syncAccounts = useSyncAccountsMutation();
+  const { data: accounts = [] } = useAccounts();
+  const store = useStore();
+
+  // Mapped accounts sync together: the server plans every mapped account of
+  // the budget in one pass.
+  async function syncMappedAccounts(ids: Array<AccountEntity['id']>) {
+    if (store.getState().account.accountsSyncing.length > 0) return false;
+    dispatch(setAccountsSyncing({ ids }));
+    try {
+      const outcome = await send('financial-sync');
+      for (const notification of financialSyncNotifications(outcome)) {
+        dispatch(addNotification({ notification }));
+      }
+      if ('error' in outcome) {
+        // A sync that stopped after writing may still have changed rows.
+        return outcome.error === 'financial-sync-incomplete';
+      }
+      const { ledger } = outcome.data;
+      return ledger.added + ledger.merged + ledger.updated + ledger.removed > 0;
+    } finally {
+      dispatch(setAccountsSyncing({ ids: [] }));
+      dispatch(markUpdatedAccounts({ ids }));
+    }
+  }
 
   return useMutation({
     mutationFn: async ({ id }: SyncAndDownloadPayload) => {
@@ -821,7 +851,26 @@ export function useSyncAndDownloadMutation() {
         return { error: syncState.error };
       }
 
-      const hasDownloaded = await syncAccounts.mutateAsync({ id });
+      const financialAccounts = await queryClient.fetchQuery(
+        financialQueries.accounts(),
+      );
+      const mapped = mappedAccountsInScope(
+        id,
+        accounts,
+        mappedAccountIds(financialAccounts),
+      );
+      // A mapped account with no connector link of its own has nothing for
+      // Actual's connectors to download.
+      const target = accounts.find(account => account.id === id);
+      const connectorsHaveWork = !(target && !target.bank);
+      let hasDownloaded = connectorsHaveWork
+        ? await syncAccounts.mutateAsync({ id })
+        : false;
+
+      if (mapped.length > 0) {
+        const updatedLedger = await syncMappedAccounts(mapped);
+        hasDownloaded = hasDownloaded || updatedLedger;
+      }
 
       if (hasDownloaded) {
         // Sync again afterwards if new transactions were created
