@@ -22,6 +22,7 @@ import * as encryption from './encryption';
 import { app as encryptionApp } from './encryption/app';
 import { DocumentDirError, withErrorCode } from './errors';
 import { app as filtersApp } from './filters/app';
+import { app as financialApp } from './financial/app';
 import { app as forecastApp } from './forecast/app';
 import { app as formulasApp } from './formulas/app';
 import { app } from './main-app';
@@ -152,6 +153,7 @@ app.combine(
   budgetFilesApp,
   encryptionApp,
   tagsApp,
+  financialApp,
 );
 
 export function getDefaultDocumentDir() {

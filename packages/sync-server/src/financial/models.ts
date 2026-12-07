@@ -19,6 +19,8 @@ export type AccountDefinition = {
 export type FinancialAccount = AccountDefinition & {
   id: string;
   actualAccountId: string | null;
+  // Transactions dated before this calendar day stay out of the ledger.
+  importStartDate: string | null;
 };
 export type Observation = {
   externalId: string;
@@ -65,6 +67,7 @@ export type LedgerProjection = {
       | 'pending'
       | 'unverified'
       | 'unmapped-account'
+      | 'before-import-start'
       | 'currency-mismatch'
       | 'amount-not-representable';
   }[];

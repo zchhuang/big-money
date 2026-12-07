@@ -14,6 +14,7 @@ type AccountRow = {
   id: string;
   payload: string;
   actual_account_id: string | null;
+  import_start_date: string | null;
 };
 type TransactionRow = {
   id: string;
@@ -39,6 +40,7 @@ export function createFinancialRepository(
       ...open<AccountDefinition>(row.payload, 'account', row.id),
       id: row.id,
       actualAccountId: row.actual_account_id,
+      importStartDate: row.import_start_date,
     };
   }
   function transactionValue(row: TransactionRow): StoredFinancialTransaction {
@@ -61,7 +63,7 @@ export function createFinancialRepository(
     account(id: string) {
       const row = db
         .prepare<unknown[], AccountRow>(
-          'SELECT id,payload,actual_account_id FROM financial_accounts WHERE file_id=? AND id=?',
+          'SELECT id,payload,actual_account_id,import_start_date FROM financial_accounts WHERE file_id=? AND id=?',
         )
         .get(fileId, id);
       return row ? accountValue(row) : undefined;
@@ -69,7 +71,7 @@ export function createFinancialRepository(
     accounts() {
       return db
         .prepare<unknown[], AccountRow>(
-          'SELECT id,payload,actual_account_id FROM financial_accounts WHERE file_id=? ORDER BY id',
+          'SELECT id,payload,actual_account_id,import_start_date FROM financial_accounts WHERE file_id=? ORDER BY id',
         )
         .all(fileId)
         .map(accountValue);
@@ -92,10 +94,10 @@ export function createFinancialRepository(
         'INSERT OR IGNORE INTO financial_account_sources(file_id,provider,connection_id,external_id,account_id) VALUES (?,?,?,?,?)',
       ).run(fileId, source.provider, source.connectionId, externalId, id);
     },
-    mapAccount(id: string, actualId: string) {
+    mapAccount(id: string, actualId: string, importStartDate: string | null) {
       db.prepare(
-        'UPDATE financial_accounts SET actual_account_id=? WHERE file_id=? AND id=?',
-      ).run(actualId, fileId, id);
+        'UPDATE financial_accounts SET actual_account_id=?, import_start_date=? WHERE file_id=? AND id=?',
+      ).run(actualId, importStartDate, fileId, id);
     },
     transactionRecord(id: string) {
       const row = db

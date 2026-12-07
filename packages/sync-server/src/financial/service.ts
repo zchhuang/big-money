@@ -51,6 +51,14 @@ function validateSource(source: Source) {
   identifier(source.provider);
   identifier(source.connectionId);
 }
+function isCalendarDate(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value
+  );
+}
 function validateObservation(observation: Observation) {
   identifier(observation.externalId);
   identifier(observation.accountId);
@@ -58,11 +66,7 @@ function validateObservation(observation: Observation) {
   if (!Number.isSafeInteger(observation.version) || observation.version < 0) {
     throw new Error('invalid-financial-version');
   }
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(observation.date) ||
-    Number.isNaN(Date.parse(observation.date)) ||
-    new Date(observation.date).toISOString().slice(0, 10) !== observation.date
-  ) {
+  if (!isCalendarDate(observation.date)) {
     throw new Error('invalid-financial-date');
   }
   if (typeof observation.observedAt !== 'string') {
@@ -426,14 +430,24 @@ export function createFinancialService(repository: FinancialRepository) {
       repository.assertActiveBudget();
       return account(id);
     },
-    mapAccount(id: string, actualId: string) {
+    accounts(): FinancialAccount[] {
+      repository.assertActiveBudget();
+      return repository.accounts();
+    },
+    // Maps a canonical account to one Actual account. Calling it again with the
+    // same Actual account changes only the start date; null imports all history.
+    mapAccount(id: string, actualId: string, importStartDate: string | null) {
       repository.assertActiveBudget();
       identifier(actualId);
+      if (importStartDate !== null && !isCalendarDate(importStartDate)) {
+        throw new Error('invalid-financial-date');
+      }
       const existing = account(id);
       if (existing.actualAccountId && existing.actualAccountId !== actualId) {
         throw new Error('financial-account-already-mapped');
       }
-      repository.mapAccount(id, actualId);
+      repository.mapAccount(id, actualId, importStartDate);
+      return account(id);
     },
     ingest(source: Source, observations: Observation[]): IngestionResult[] {
       repository.assertActiveBudget();

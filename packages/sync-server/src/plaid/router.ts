@@ -2,9 +2,10 @@ import type { Request, Response } from 'express';
 import express from 'express';
 
 import { getAccountDb } from '#account-db';
-import { canAccessActiveFile } from '#services/user-service';
-import { validateSessionMiddleware } from '#util/middlewares';
-import { isValidFileId } from '#util/paths';
+import {
+  requireActiveFileMiddleware,
+  validateSessionMiddleware,
+} from '#util/middlewares';
 
 import { createPlaidClient } from './client';
 import { readPlaidConfig } from './config';
@@ -127,19 +128,7 @@ export function createPlaidRouter(resolveRuntime = getRuntime) {
         .send({ status: 'error', reason: 'plaid-invalid-configuration' });
     }
   });
-  router.use((req, res, next) => {
-    const fileId = req.get('X-Actual-File-Id');
-    if (!fileId || !isValidFileId(fileId)) {
-      res.status(400).send({ status: 'error', reason: 'invalid-file-id' });
-      return;
-    }
-    if (!canAccessActiveFile(fileId, res.locals.user_id)) {
-      res.status(403).send({ status: 'error', reason: 'file-access-denied' });
-      return;
-    }
-    res.locals.plaidFileId = fileId;
-    next();
-  });
+  router.use(requireActiveFileMiddleware);
   function route(
     method: 'get' | 'post' | 'delete',
     path: string,
@@ -162,7 +151,7 @@ export function createPlaidRouter(resolveRuntime = getRuntime) {
         const data = await action(
           req,
           current.service,
-          res.locals.plaidFileId,
+          res.locals.fileId,
           res.locals.user_id,
         );
         res.send({ status: 'ok', data: data ?? null });

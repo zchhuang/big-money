@@ -64,7 +64,9 @@ retaining provider evidence. It adds a separate store and mapping lifecycle that
 must be maintained. Projection excludes records that cannot safely enter the
 ledger, including pending, unverified, unmapped, and incompatible amounts.
 It preserves user-owned categorization fields. No automatic client-ledger writes
-or public financial HTTP endpoints exist yet.
+exist yet. Since 2026-12-06 an authenticated `/financial` API lists accounts and
+maps them to Actual accounts with an import start date; loot-core is its caller.
+It reuses the Plaid encryption key, so it exists only when Plaid is configured.
 
 Sources enter through one `SourceAdapter` interface and one ingestion job
 (2026-12-06). An adapter lives beside its connector and only normalizes;
