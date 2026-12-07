@@ -7,8 +7,8 @@
 For this fork's bank-connector setup, run `bash bin/setup-plaid-sandbox.sh` from
 the repository root. It guides you through Plaid account/key setup, keeps secrets
 local, and validates a disposable Sandbox connection before enabling Plaid.
-See [PLAID.md](PLAID.md) for prerequisites and the remaining connection workflow,
-and [ROADMAP.md](ROADMAP.md) for workstreams and milestones.
+See [PLAID.md](docs/big-money/PLAID.md) for prerequisites and the remaining connection workflow,
+and [ROADMAP.md](docs/big-money/ROADMAP.md) for workstreams and milestones.
 
 ## Getting Started
 

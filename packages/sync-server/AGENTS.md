@@ -1,0 +1,64 @@
+# sync-server — Agent Guide
+
+Loaded when you work in `packages/sync-server/`. Repo-wide rules are in the
+[root guide](../../AGENTS.md).
+
+This package is Actual's Express sync server plus Big Money's server-side
+financial modules. It is mid-migration from JavaScript to TypeScript: write new
+files in strict TypeScript and leave existing `.js` files alone unless the task
+is to convert them.
+
+## Big Money modules
+
+| Path             | Responsibility                                                                                            | Read before changing                                               |
+| ---------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `src/plaid/`     | Plaid connection lifecycle, provider requests, encrypted provider records, signed webhook intake          | [PLAID.md](../../docs/big-money/PLAID.md)                          |
+| `src/financial/` | Connector-neutral accounts and transaction observations, durable ingestion, pure Actual ledger projection | [FINANCIAL_DATA.md](../../docs/big-money/FINANCIAL_DATA.md)        |
+| `migrations/`    | Schema for both modules, in Actual's server account database                                              | [Architecture ledger](../../docs/big-money/ARCHITECTURE_LEDGER.md) |
+
+Both modules follow the
+[Module Responsibilities](../../AGENTS.md#module-responsibilities) layering:
+transport → service → repository, with models and pure calculations free of
+HTTP and storage.
+
+## Rules that are easy to break
+
+- **Source collection belongs to Plaid (W1); ledger semantics belong to
+  `financial/` (W2).** Connectors normalize into the financial model. They do
+  not write Actual transactions directly.
+- **Scope every query to the authorized budget file.** Construct
+  `createFinancialStore(database, vault, authorizedFileId)` only after the
+  caller is authenticated and authorized. Never expose it through an endpoint
+  that accepts an unchecked file ID.
+- **Money is exact.** Use integer minor units with explicit currency and scale
+  via `financial/money.ts`. No floating-point arithmetic on amounts.
+- **Projection stays pure.** `financial/projection.ts` has no SQL, network
+  calls, or side effects, and excludes pending, unverified, unmapped, and
+  incompatible records.
+- **Secrets stay sealed.** Provider tokens and financial payloads go through
+  the vault. Do not log them, and do not put credentials, tokens, or real
+  financial data in tests, fixtures, or docs.
+- **No new HTTP route without a real caller.** `financial/` deliberately has no
+  router yet.
+- **Plaid is opt-in.** The server must start and behave as stock Actual when
+  `PLAID_ENABLED` is unset.
+
+## Commands
+
+Run from the repository root.
+
+```bash
+yarn workspace @actual-app/sync-server test
+yarn workspace @actual-app/sync-server typecheck
+yarn workspace @actual-app/sync-server plaid:check   # needs Sandbox keys in .env.plaid
+bash bin/setup-plaid-sandbox.sh                      # guided Sandbox key setup
+```
+
+Vitest globals are defined explicitly in this package's config. Keep
+integration tests on real SQLite storage rather than mocks.
+
+## When you change a boundary
+
+Storage ownership, a shared contract, or a trust boundary changed? Update
+[ARCHITECTURE_LEDGER.md](../../docs/big-money/ARCHITECTURE_LEDGER.md) and the
+affected contract doc in the same task.

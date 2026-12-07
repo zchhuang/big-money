@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Big Money Bullion, normal and late modes</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1280px;
+          height: 960px;
+          box-sizing: border-box;
+          padding: 40px;
+          display: flex;
+          flex-direction: column;
+          gap: 24px;
+          background: #08090b;
+          color: #eceef1;
+          font-family: 'IBM Plex Sans', system-ui, sans-serif;
+          font-size: 13px;
+          font-variant-numeric: tabular-nums;
+        "
+      >
+        <div
+          style="
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 24px;
+          "
+        >
+          <h1
+            style="
+              margin: 0;
+              font-weight: 600;
+              font-size: 30px;
+              letter-spacing: -0.02em;
+            "
+          >
+            Bullion: normal and late
+          </h1>
+          <div style="color: #9aa3af; font-size: 14px">
+            Late is warmer, dimmer and lower in contrast, with the same
+            meanings.
+          </div>
+        </div>
+        <div
+          style="
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 24px;
+          "
+        >
+          <sc-for list="{{modes}}" as="m" hint-placeholder-count="2">
+            <div style="display: flex; flex-direction: column; gap: 14px">
+              <div
+                style="
+                  display: flex;
+                  align-items: baseline;
+                  justify-content: space-between;
+                  gap: 12px;
+                "
+              >
+                <div style="font-weight: 600; font-size: 20px">{{m.name}}</div>
+                <div style="color: #9aa3af">{{m.when}}</div>
+              </div>
+              <div
+                style="display: flex; flex-direction: column; height: 500px; border-radius: 8px; overflow: hidden; border: 1px solid {{m.line}}; background: {{m.panel}}; color: {{m.text}}"
+              >
+                <div
+                  style="display: flex; align-items: center; gap: 16px; padding: 0 16px; height: 48px; border-bottom: 1px solid {{m.line}}; flex-shrink: 0"
+                >
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 2px;
+                      font-family: 'IBM Plex Mono', monospace;
+                      font-weight: 600;
+                      font-size: 14px;
+                    "
+                  >
+                    ktw
+                    <div
+                      style="width: 6px; height: 14px; background: {{m.accent}}"
+                    ></div>
+                  </div>
+                  <div
+                    style="align-self: stretch; display: flex; align-items: center; font-weight: 600; box-shadow: inset 0 -2px 0 {{m.accent}}"
+                  >
+                    Overview
+                  </div>
+                  <div style="color: {{m.muted}}">Transactions</div>
+                  <div style="color: {{m.muted}}">Budget</div>
+                  <div style="color: {{m.muted}}">Portfolio</div>
+                  <div
+                    style="margin-left: auto; display: flex; border: 1px solid {{m.line}}; border-radius: 6px; overflow: hidden; font-size: 12px; font-weight: 500"
+                  >
+                    <div
+                      style="padding: 5px 10px; background: {{m.normalBg}}; color: {{m.normalFg}}"
+                    >
+                      Normal
+                    </div>
+                    <div
+                      style="padding: 5px 10px; background: {{m.lateBg}}; color: {{m.lateFg}}"
+                    >
+                      Late
+                    </div>
+                  </div>
+                </div>
+                <div
+                  style="display: grid; grid-template-columns: 1.3fr 1fr 1fr; border-bottom: 1px solid {{m.line}}; background: {{m.ground}}; flex-shrink: 0"
+                >
+                  <div
+                    style="padding: 16px; display: flex; flex-direction: column; gap: 5px; border-right: 1px solid {{m.line}}"
+                  >
+                    <div style="font-size: 12px; color: {{m.muted}}">
+                      Net worth
+                    </div>
+                    <div
+                      style="font-family: 'IBM Plex Mono', monospace; font-weight: 600; font-size: 22px; color: {{m.accent}}"
+                    >
+                      $284,910.42
+                    </div>
+                    <div
+                      style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: {{m.inflow}}"
+                    >
+                      +3,214.08 this month
+                    </div>
+                  </div>
+                  <div
+                    style="padding: 16px; display: flex; flex-direction: column; gap: 5px; border-right: 1px solid {{m.line}}"
+                  >
+                    <div style="font-size: 12px; color: {{m.muted}}">Cash</div>
+                    <div
+                      style="
+                        font-family: 'IBM Plex Mono', monospace;
+                        font-weight: 500;
+                        font-size: 18px;
+                      "
+                    >
+                      $18,402.11
+                    </div>
+                    <div style="font-size: 12px; color: {{m.muted}}">
+                      3 accounts
+                    </div>
+                  </div>
+                  <div
+                    style="
+                      padding: 16px;
+                      display: flex;
+                      flex-direction: column;
+                      gap: 5px;
+                    "
+                  >
+                    <div style="font-size: 12px; color: {{m.muted}}">
+                      Credit cards
+                    </div>
+                    <div
+                      style="font-family: 'IBM Plex Mono', monospace; font-weight: 500; font-size: 18px; color: {{m.outflow}}"
+                    >
+                      −$4,828.59
+                    </div>
+                    <div style="font-size: 12px; color: {{m.muted}}">
+                      2 cards
+                    </div>
+                  </div>
+                </div>
+                <div
+                  style="
+                    padding: 16px;
+                    display: flex;
+                    flex-direction: column;
+                    flex-grow: 1;
+                    min-height: 0;
+                  "
+                >
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      justify-content: space-between;
+                      padding-bottom: 10px;
+                    "
+                  >
+                    <div style="font-weight: 600; font-size: 15px">
+                      Review queue
+                      <span
+                        style="font-family: 'IBM Plex Mono', monospace; font-weight: 400; color: {{m.muted}}"
+                        >5</span
+                      >
+                    </div>
+                    <div
+                      style="background: {{m.accent}}; color: {{m.onAccent}}; border-radius: 6px; padding: 8px 14px; font-weight: 600"
+                    >
+                      Approve all
+                    </div>
+                  </div>
+                  <div
+                    style="
+                      display: grid;
+                      grid-template-columns:
+                        48px minmax(0, 1.3fr) minmax(0, 1fr)
+                        90px;
+                      column-gap: 12px;
+                    "
+                  >
+                    <div
+                      style="grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; padding: 10px 0; border-top: 1px solid {{m.line}}"
+                    >
+                      <div
+                        style="font-family: 'IBM Plex Mono', monospace; color: {{m.muted}}"
+                      >
+                        11-13
+                      </div>
+                      <div>Trader Joe's</div>
+                      <div style="color: {{m.muted}}">Groceries</div>
+                      <div
+                        style="text-align: right; font-family: 'IBM Plex Mono', monospace; color: {{m.outflow}}"
+                      >
+                        −84.12
+                      </div>
+                    </div>
+                    <div
+                      style="grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; padding: 10px 0; border-top: 1px solid {{m.line}}"
+                    >
+                      <div
+                        style="font-family: 'IBM Plex Mono', monospace; color: {{m.muted}}"
+                      >
+                        11-13
+                      </div>
+                      <div>Venmo · Priya R.</div>
+                      <div style="color: {{m.accent}}">? needs category</div>
+                      <div
+                        style="text-align: right; font-family: 'IBM Plex Mono', monospace; color: {{m.outflow}}"
+                      >
+                        −32.00
+                      </div>
+                    </div>
+                    <div
+                      style="grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; padding: 10px 0; border-top: 1px solid {{m.line}}"
+                    >
+                      <div
+                        style="font-family: 'IBM Plex Mono', monospace; color: {{m.muted}}"
+                      >
+                        11-12
+                      </div>
+                      <div>Payroll</div>
+                      <div style="color: {{m.muted}}">Income</div>
+                      <div
+                        style="text-align: right; font-family: 'IBM Plex Mono', monospace; color: {{m.inflow}}"
+                      >
+                        +3,850.00
+                      </div>
+                    </div>
+                    <div
+                      style="grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; padding: 10px 0; border-top: 1px solid {{m.line}}"
+                    >
+                      <div
+                        style="font-family: 'IBM Plex Mono', monospace; color: {{m.muted}}"
+                      >
+                        11-12
+                      </div>
+                      <div>Spotify</div>
+                      <div style="color: {{m.muted}}">Subscriptions</div>
+                      <div
+                        style="text-align: right; font-family: 'IBM Plex Mono', monospace; color: {{m.outflow}}"
+                      >
+                        −11.99
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    style="margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid {{m.outflow}}; border-radius: 6px; padding: 10px 12px; background: {{m.ground}}"
+                  >
+                    <div>
+                      <span style="font-weight: 500">PayPal login expired</span>
+                      <span style="color: {{m.muted}}"
+                        >· last success 3 days ago</span
+                      >
+                    </div>
+                    <div
+                      style="border: 1px solid {{m.muted}}; border-radius: 6px; padding: 6px 12px; font-weight: 500"
+                    >
+                      Reconnect
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div
+                style="
+                  display: grid;
+                  grid-template-columns: repeat(4, minmax(0, 1fr));
+                  gap: 10px 12px;
+                "
+              >
+                <sc-for list="{{m.tokens}}" as="t" hint-placeholder-count="8">
+                  <div style="display: flex; align-items: center; gap: 10px">
+                    <div
+                      style="width: 36px; height: 36px; flex-shrink: 0; border-radius: 6px; background: {{t.hex}}; border: 1px solid #3A414B; box-sizing: border-box"
+                    ></div>
+                    <div>
+                      <div style="font-weight: 500">{{t.name}}</div>
+                      <div
+                        style="
+                          font-family: 'IBM Plex Mono', monospace;
+                          font-size: 12px;
+                          color: #9aa3af;
+                        "
+                      >
+                        {{t.hex}}
+                      </div>
+                    </div>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+        <div
+          style="
+            color: #9aa3af;
+            font-size: 14px;
+            line-height: 1.5;
+            border-top: 1px solid #2a313b;
+            padding-top: 16px;
+          "
+        >
+          Normal is the default. Late can follow a schedule (for example 9pm to
+          6am) or the switch in the top bar. Text drops from about 15:1 to about
+          12:1 contrast against the panel, and blue is pulled out of every
+          surface.
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1280,"height":960}}'
+    >
+      class Component extends DCLogic {
+      renderVals() {
+      var modes = [
+      { name: 'Normal', when: 'Default, all day', ground: '#0E1014', panel: '#161A20', line: '#2A313B', text: '#ECEEF1', muted: '#9AA3AF', accent: '#F2B84B', onAccent: '#1A1300', inflow: '#7FD6A4', outflow: '#FF8A6B' },
+      { name: 'Late', when: 'Evenings, or on demand', ground: '#100E0B', panel: '#181510', line: '#2E2820', text: '#D9CFBF', muted: '#9C917F', accent: '#D9A441', onAccent: '#1A1300', inflow: '#8FBF8A', outflow: '#E08A6A' }
+      ];
+      return { modes: modes.map(function (m, i) {
+      var on = { bg: m.accent, fg: m.onAccent }, off = { bg: 'transparent', fg: m.muted };
+      var n = i === 0 ? on : off, l = i === 1 ? on : off;
+      return Object.assign({}, m, { normalBg: n.bg, normalFg: n.fg, lateBg: l.bg, lateFg: l.fg, tokens: [
+      { name: 'Accent', hex: m.accent }, { name: 'Ground', hex: m.ground }, { name: 'Panel', hex: m.panel }, { name: 'Line', hex: m.line },
+      { name: 'Text', hex: m.text }, { name: 'Dim text', hex: m.muted }, { name: 'Inflow', hex: m.inflow }, { name: 'Outflow', hex: m.outflow }
+      ] });
+      }) };
+      }
+      }
+    </script>
+  </body>
+</html>

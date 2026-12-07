@@ -7,12 +7,12 @@ until merged.
 
 ## Current system map
 
-| Boundary                            | Responsibility                                                                                          | Detailed reference                                               |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Actual engine and clients           | Local budget ledger, budgeting, UI, and synchronization inherited from Actual                           | [Agent package guide](AGENTS.md#architecture--package-structure) |
-| Plaid module in the sync server     | Authenticated connection lifecycle, provider requests, encrypted provider records, webhook verification | [Plaid infrastructure](PLAID.md)                                 |
-| Financial module in the sync server | Connector-neutral accounts, transaction observations, durable ingestion, and pure ledger projection     | [Financial data contract](FINANCIAL_DATA.md)                     |
-| Future product work                 | Additional connectors, categorization, subscriptions, portfolios, profiles, and redesign                | [Workstreams and acceptance criteria](ROADMAP.md)                |
+| Boundary                            | Responsibility                                                                                          | Detailed reference                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Actual engine and clients           | Local budget ledger, budgeting, UI, and synchronization inherited from Actual                           | [Agent package guide](../../AGENTS.md#architecture--package-structure) |
+| Plaid module in the sync server     | Authenticated connection lifecycle, provider requests, encrypted provider records, webhook verification | [Plaid infrastructure](PLAID.md)                                       |
+| Financial module in the sync server | Connector-neutral accounts, transaction observations, durable ingestion, and pure ledger projection     | [Financial data contract](FINANCIAL_DATA.md)                           |
+| Future product work                 | Additional connectors, categorization, subscriptions, portfolios, profiles, and redesign                | [Workstreams and acceptance criteria](ROADMAP.md)                      |
 
 The server's provider and canonical financial stores are separate from Actual's
 budget ledger. The current financial module returns a projection; applying it to
@@ -82,9 +82,9 @@ This makes business rules usable and testable independently of HTTP and SQL whil
 keeping atomicity and authorization explicit. The financial module retains its
 existing `createFinancialStore` interface through a small composition wrapper.
 The authoritative rules are in
-[AGENTS.md](AGENTS.md#module-responsibilities), with enforcement in
-[review guidance](CODE_REVIEW_GUIDELINES.md#module-responsibilities) and the
-[commit skill](.claude/skills/committing-actual-changes/SKILL.md).
+[AGENTS.md](../../AGENTS.md#module-responsibilities), with enforcement in
+[review guidance](../../CODE_REVIEW_GUIDELINES.md#module-responsibilities) and the
+[commit skill](../../.agents/skills/committing-actual-changes/SKILL.md).
 Implementation:
 [80aabb531](https://github.com/zchhuang/big-money/commit/80aabb5313ea16df01178c56dc582c557ae819f8).
 

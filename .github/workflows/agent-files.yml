@@ -1,0 +1,30 @@
+# Keeps the agent instruction files honest: valid, within their size limits, free of dead paths,
+# and with the generated harness copies in step with their sources.
+name: Agent files
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Validate instruction files
+        run: python3 scripts/agent_files.py check
+      - name: Generated copies are in sync
+        run: python3 scripts/agent_files.py sync --check --harness claude
+      - name: Tests for the checker
+        run: python3 scripts/test_agent_files.py

@@ -23,8 +23,8 @@
 #      editing a hook re-requires trust). Trust is recorded in shared Codex
 #      state, so trusting via the CLI also covers the desktop app and IDE.
 #
-# Repo skills for Codex surfaces are mirrored in .agents/skills/ (symlinks to
-# .claude/skills/) — Codex scans .agents/skills, not .claude/skills.
+# Repo skills live in .agents/skills/, which Codex scans directly.
+# .claude/skills/ holds generated symlinks (scripts/agent_files.py sync).
 
 # Lifecycle hooks are feature-flagged; enable them for this project so all
 # surfaces run the [hooks] tables below once the layer is trusted.

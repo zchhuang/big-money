@@ -6,29 +6,65 @@ product
 
 ## Users
 
-People managing their own household finances: privacy-minded budgeters, self-hosters, and families who want full control of their money data. They use Actual regularly (often daily or weekly check-ins) on desktop and mobile, mid-workflow: reconciling accounts, categorizing transactions, adjusting envelope budgets, reviewing reports. Many migrated from other budgeting apps and value that Actual is local-first, free, and open-source.
+One primary user managing their own money on one local deployment, with a path
+to additional independent users and selectively shared data later. They check in
+daily or weekly, often in the evening, on desktop and phone: reviewing new
+transactions, fixing categories, reconciling accounts, checking net worth and
+holdings, and watching recurring charges. They are technical, privacy-minded,
+and comfortable with dense information.
 
 ## Product Purpose
 
-Actual Budget is a local-first personal finance tool built around envelope budgeting. It exists so people can track and plan their money without handing data to a third party — everything runs on their own device or server, with optional sync. Success looks like users trusting the numbers, completing routine money tasks quickly, and sticking with their budget over months and years.
+Big Money is a heavily modified fork of Actual Budget. It reuses Actual's
+local-first financial engine and replaces the interface and feature set. It
+exists to give one person a complete, trustworthy picture of their money in one
+place: banks, credit cards, Fidelity, Venmo, and PayPal collected automatically,
+reconciled without double counting, categorized with optional local AI, and
+extended with portfolio and subscription tracking. Everything stays on the
+user's own machine. Success looks like trusting the numbers, clearing the review
+queue in a few minutes, and seeing at a glance when a source needs attention.
+
+See [ROADMAP.md](docs/big-money/ROADMAP.md) for workstreams and what is actually built.
 
 ## Brand Personality
 
-Calm, trustworthy, practical. The interface should feel like a dependable tool that stays out of the way: quiet confidence, no flash, no urgency theatrics. Money is stressful enough — the UI's job is to make it feel manageable and under control.
+A terminal you trust: dense, direct, and calm. Big Money is dark by default and
+speaks plainly. Figures are set in monospace and carry the screen; one gold
+signal color says "act here" and nothing else competes with it. The name is a
+little cheeky; the interface is not.
 
 ## Anti-references
 
-- Fintech-startup gloss: gradient heroes, glassmorphism, crypto-dashboard neon.
-- Corporate banking UI: navy-and-gold, enterprise-portal density, legalese energy.
+- Stock Actual Budget: purple accent, navy sidebar, light-first. Big Money
+  should not read as a reskin.
+- Fintech-startup gloss: gradient heroes, glassmorphism, neon glows,
+  crypto-dashboard styling. One flat gold signal is not a license for neon.
+- Corporate banking portals: ornamental gold, enterprise chrome, legalese
+  energy.
+- Hacker cosplay: green-on-black, fake scanlines, ASCII decoration. Monospace is
+  for figures and identifiers, not for mood.
 
 ## Design Principles
 
-- **The numbers are the interface.** Financial figures are the primary content; typography, alignment, and tabular numerals serve legibility of amounts above all decoration.
-- **Trust through restraint.** No visual tricks that could make users doubt what they're seeing. Boring and correct beats clever.
-- **Fast routine, gentle depth.** Everyday tasks (categorize, reconcile, budget) must be frictionless; power features reveal themselves progressively without cluttering the default view.
-- **Local-first honesty.** The UI reflects the product's values: no dark patterns, no upsells, no attention-grabbing — the user owns the tool, not the other way around.
-- **Consistent across surfaces.** Desktop, web, and mobile share one design language via the shared component library; new work reuses existing components and theme tokens.
+- **The numbers are the interface.** Financial figures are the primary content.
+  They are monospaced, right-aligned, and never decorated.
+- **One signal.** Gold means the primary action, the current selection, or the
+  thing that needs the user. If everything is gold, nothing is.
+- **Say where it came from.** Every balance and transaction can show its source
+  and when it was last collected. Stale or broken sources are visible, with the
+  fix one step away.
+- **Review beats automation.** Suggestions from rules or a local model are
+  proposals. The user's explicit decisions always win and are never silently
+  overwritten.
+- **Easy late.** The default is comfortable in a dark room, and a Late mode
+  goes warmer and dimmer without changing what any color means.
+- **Local-first honesty.** No dark patterns, no upsells, no attention-grabbing.
+  The app works when optional providers or local inference are unavailable.
 
 ## Accessibility & Inclusion
 
-Target WCAG 2.1 AA: sufficient contrast in all themes (light, dark, midnight), full keyboard navigation, respect for reduced-motion preferences, and color-blind-safe use of color (never color alone to convey positive/negative amounts).
+Target WCAG 2.1 AA in both Normal and Late modes: text contrast of at least
+4.5:1 (including dim text), full keyboard navigation, and respect for
+reduced-motion preferences. Never use color alone for money in versus money out:
+amounts always carry a sign, and inflow and outflow colors differ in lightness
+as well as hue.

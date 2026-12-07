@@ -74,6 +74,7 @@ bundle.mobile.js.map
 .impeccable/config.local.json
 DESIGN.json
 **/skills/impeccable/
+.claude/agents/impeccable-*.md
 .cursor/agents/impeccable-*.md
 .github/agents/impeccable-*.agent.md
 
@@ -122,3 +123,6 @@ actual.config.js
 .env.plaid.*
 !.env.plaid.example
 .local-data/
+
+# Agent working notes (debug logs, diff explanations); may contain personal data
+notes/

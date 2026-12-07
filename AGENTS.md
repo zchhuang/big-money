@@ -1,299 +1,151 @@
-# AGENTS.md - Guide for AI Agents Working with Actual Budget
+# AGENTS.md — Guide for AI Agents Working on Big Money
 
-This guide provides comprehensive information for AI agents (like Cursor) working with the Actual Budget codebase.
+**Big Money** is a personal-finance fork of
+[Actual Budget](https://github.com/actualbudget/actual) (stable `v26.11.0`), a
+local-first budgeting tool in TypeScript and React. The fork keeps Actual's
+budgeting engine, storage, and sync, and adds bank connectors, a canonical
+financial data model, categorization review, recurring-activity discovery, and
+its own visual identity. It is a Yarn 4 monorepo.
+
+This file holds only what applies everywhere. Package-specific rules live in
+each package's own `AGENTS.md` and load when you work there. Keep this file
+under 200 lines: put new package rules in the package guide, new procedures in
+a skill, and new product or architecture detail in `docs/big-money/`.
+
+## Where to Look
+
+| Working on                                           | Read                                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Planning a feature or a Big Money workstream         | [docs/big-money/ROADMAP.md](docs/big-money/ROADMAP.md)                         |
+| Architecture, storage ownership, shared contracts    | [docs/big-money/ARCHITECTURE_LEDGER.md](docs/big-money/ARCHITECTURE_LEDGER.md) |
+| What previous agents changed and verified            | [docs/big-money/AGENT_LEDGER.md](docs/big-money/AGENT_LEDGER.md)               |
+| Plaid setup, flows, and limitations                  | [docs/big-money/PLAID.md](docs/big-money/PLAID.md)                             |
+| Canonical financial model and ledger projection      | [docs/big-money/FINANCIAL_DATA.md](docs/big-money/FINANCIAL_DATA.md)           |
+| `actual categorize` and local-model suggestions      | [docs/big-money/CATEGORIZATION.md](docs/big-money/CATEGORIZATION.md)           |
+| Any UI design, restyle, or review                    | [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md)                               |
+| Sync server, Plaid module, financial module          | [packages/sync-server/AGENTS.md](packages/sync-server/AGENTS.md)               |
+| CLI and categorization commands                      | [packages/cli/AGENTS.md](packages/cli/AGENTS.md)                               |
+| React UI, i18n, e2e tests                            | [packages/desktop-client/AGENTS.md](packages/desktop-client/AGENTS.md)         |
+| Core budget logic and platform exports               | [packages/loot-core/AGENTS.md](packages/loot-core/AGENTS.md)                   |
+| Commits and pull requests                            | [.github/agents/pr-and-commit-rules.md](.github/agents/pr-and-commit-rules.md) |
+| Reviewing code                                       | [CODE_REVIEW_GUIDELINES.md](CODE_REVIEW_GUIDELINES.md)                         |
+| Writing or changing tests                            | [.agents/guidelines/testing.md](.agents/guidelines/testing.md)                 |
+| Rules a reviewer enforces, and noise to drop         | [.agents/review/](.agents/review/rules.md)                                     |
+| Plans, delegation briefs, scheduled routines         | [.agents/templates/](.agents/templates/plan.md)                                |
+| Build, test, lint, or import failures; test commands | `troubleshooting-actual-dev` skill                                             |
 
 ## Big Money Fork Workstreams
 
-Before planning features, changing shared data models, or implementing a Big Money
-workstream, read [ROADMAP.md](ROADMAP.md) for scope, dependencies, milestones, and
-completion criteria. For Plaid setup and its current limitations, read
-[PLAID.md](PLAID.md). Treat roadmap items as planned until their acceptance
+Before planning features, changing shared data models, or implementing a Big
+Money workstream, read the roadmap for scope, dependencies, milestones, and
+completion criteria. Treat roadmap items as planned until their acceptance
 criteria have recorded evidence.
 
-Before changing architecture, storage ownership, shared contracts, or integration
-boundaries, read [ARCHITECTURE_LEDGER.md](ARCHITECTURE_LEDGER.md). Record changed
-decisions and implementation evidence there in the same task.
+Before changing architecture, storage ownership, shared contracts, or
+integration boundaries, read the architecture ledger. Record changed decisions
+and implementation evidence there in the same task.
 
 ## Agent Change Ledger
 
 Before starting a task, read the latest and relevant entries in
-[AGENT_LEDGER.md](AGENT_LEDGER.md). After completing changes or a review, append
-an entry following its format: scope/branch, changes and decisions, checks and
-results, known commit references, and remaining work. Include the ledger update
-in the task commit; keep credentials and personal data out of it.
+[AGENT_LEDGER.md](docs/big-money/AGENT_LEDGER.md). After completing changes or a
+review, append an entry following its format: scope/branch, changes and
+decisions, checks and results, known commit references, and remaining work.
+Include the ledger update in the task commit; keep credentials and personal data
+out of it.
 
-## Project Overview
+## Big Money Design Direction
 
-**Actual Budget** is a local-first personal finance tool written in TypeScript/JavaScript. It's 100% free and open-source with synchronization capabilities across devices.
+Big Money has its own visual identity, decided on 2026-11-14: **"Night Shift"
+with the "Bullion" palette** — dark by default, IBM Plex Mono figures, IBM Plex
+Sans text, one gold signal color, plus a warmer, dimmer **Late** mode. It is a
+target, not yet implemented; the code still ships Actual's themes and purple.
 
-- **Repository**: https://github.com/actualbudget/actual
-- **Community Docs**: Documentation is part of the monorepo at `packages/docs/`. Published at https://actualbudget.org/docs
-- **License**: MIT
-- **Primary Language**: TypeScript (with React)
-- **Build System**: Yarn 4 workspaces (monorepo)
+Before designing, restyling, or reviewing any UI:
 
-## Quick Start Commands
+1. Read [PRODUCT.md](PRODUCT.md) (who it is for, personality, anti-references)
+   and [DESIGN.md](DESIGN.md) (tokens for both modes, typography, components,
+   rules, and what is still undecided).
+2. Use the impeccable skill (`/impeccable`). Its payload is not committed; if
+   your harness's `skills/impeccable/` directory is missing, run
+   `npx impeccable install` (update with `npx impeccable update`).
+3. Aim new and redesigned screens at DESIGN.md. Do not extend Actual's purple,
+   navy sidebar, or light-first look into redesigned surfaces.
+4. Keep colors on the `theme.*` semantic tokens. Never hardcode the DESIGN.md
+   hexes in components.
+5. Ask the user before deciding anything DESIGN.md lists as undecided (how Late
+   mode switches on, a light theme, warning and link colors).
 
-### Essential Commands (Run from Root)
+When a design decision changes, update `DESIGN.md` in the same change.
+`DESIGN.json` is a generated sidecar; regenerate it locally with
+`$impeccable document`. The mockups behind the decision are archived in
+[design/rebrand-explorations/](design/rebrand-explorations/README.md). The
+rejected directions there are not options to revive without the user.
 
-```bash
-# Type checking (ALWAYS run before committing)
-yarn typecheck
+## Commands
 
-# Linting and formatting (with auto-fix)
-yarn lint:fix
-
-# Run all tests
-yarn test
-
-# Start development server (browser)
-yarn start
-
-# Start with sync server
-yarn start:server-dev
-
-# Start desktop app development
-yarn start:desktop
-```
-
-### Important Rules
-
-- **ALWAYS run yarn commands from the root directory** - never run them in child workspaces
-- Use `yarn workspace <workspace-name> run <command>` for workspace-specific tasks
-- Tests run once and exit by default (using `vitest --run`)
-
-### ⚠️ PR titles must start with `[AI]`
-
-Every pull request title must be prefixed with `[AI]` — you have to apply it
-yourself. See [PR and Commit Rules](.github/agents/pr-and-commit-rules.md).
-
-### Task Orchestration with Lage
-
-The project uses **[lage](https://microsoft.github.io/lage/)** (a task runner for JavaScript monorepos) to efficiently run tests and other tasks across multiple workspaces:
-
-- **Parallel execution**: Runs tests in parallel across workspaces for faster feedback
-- **Smart caching**: Caches test results to skip unchanged packages (cached in `.lage/` directory)
-- **Dependency awareness**: Understands workspace dependencies and execution order
-- **Continues on error**: Uses `--continue` flag to run all packages even if one fails
-
-**Lage Commands:**
+**Always run yarn from the repository root**, never from a child workspace. Use
+`yarn workspace <workspace-name> run <command>` for one package.
 
 ```bash
-# Run all tests across all packages
-yarn test                    # Equivalent to: lage test --continue
-
-# Run tests without cache (for debugging/CI)
-yarn test:debug              # Equivalent to: lage test --no-cache --continue
+yarn typecheck          # ALWAYS run before committing
+yarn lint:fix           # oxlint + oxfmt, with auto-fix
+yarn test               # all packages via lage; runs once and exits
+yarn start              # web app on port 3001
+yarn start:server-dev   # sync server (5006) + web app
+yarn start:desktop      # Electron app
 ```
 
-Configuration is in `lage.config.js` at the project root.
+Requires Node.js >=22 and Yarn ^4.9.1. If `yarn` is not on PATH, use
+`node .yarn/releases/yarn-4.17.1.cjs <command>`. To look at the app, choose
+"Don't use a server" then **"View demo"** for a populated test budget.
+
+## Definition of Done
+
+A change is done when each of these is true and shown by output produced after
+the last change that could affect it. The `verify-done` skill is the procedure.
+
+1. `yarn typecheck` and `yarn lint:fix` are clean.
+2. The tests for the changed code pass, and new behavior has a test that fails
+   without it.
+3. User-visible behavior was exercised, not only compiled.
+4. Any doc the change made false was updated: a package guide, a contract doc in
+   `docs/big-money/`, a guideline, this file.
+5. The final message gives each claim a status: `verified` (with the command),
+   `unverified` (with the reason), or `awaiting results` (with what it waits on).
 
 ## Architecture & Package Structure
 
-### Core Packages
-
-#### 1. **loot-core** (`packages/loot-core/`)
-
-The core application logic that runs on any platform.
-
-- Business logic, database operations, and calculations
-- Platform-agnostic code
-- Exports for both browser and node environments
-- Test commands:
-
-  ```bash
-  # Run all loot-core tests
-  yarn workspace @actual-app/core run test
-
-  # Or run tests across all packages using lage
-  yarn test
-  ```
-
-#### 2. **desktop-client** (`packages/desktop-client/` - aliased as `@actual-app/web`)
-
-The React-based UI for web and desktop.
-
-- React components using functional programming patterns
-- E2E tests using Playwright
-- Vite for bundling
-- Commands:
-
-  ```bash
-  # Development
-  yarn workspace @actual-app/web start:browser
-
-  # Build
-  yarn workspace @actual-app/web build
-
-  # E2E tests
-  yarn workspace @actual-app/web e2e
-
-  # Visual regression tests
-  yarn workspace @actual-app/web vrt
-  ```
-
-#### 3. **desktop-electron** (`packages/desktop-electron/`)
-
-Electron wrapper for the desktop application.
-
-- Window management and native OS integration
-- E2E tests for Electron-specific features
-
-#### 4. **api** (`packages/api/` - aliased as `@actual-app/api`)
-
-Public API for programmatic access to Actual.
-
-- Node.js API
-- Designed for integrations and automation
-- Commands:
-
-  ```bash
-  # Build
-  yarn workspace @actual-app/api build
-
-  # Run tests
-  yarn workspace @actual-app/api test
-
-  # Or use lage to run all tests
-  yarn test
-  ```
-
-#### 5. **sync-server** (`packages/sync-server/` - aliased as `@actual-app/sync-server`)
-
-Synchronization server for multi-device support.
-
-- Express-based server
-- Currently transitioning to TypeScript (mostly JavaScript)
-- Commands:
-  ```bash
-  yarn workspace @actual-app/sync-server start
-  ```
-
-#### 6. **component-library** (`packages/component-library/` - aliased as `@actual-app/components`)
-
-Reusable React UI components.
-
-- Shared components like Button, Input, Menu, etc.
-- Theme system and design tokens
-- Icons (375+ icons in SVG/TSX format)
-
-#### 7. **crdt** (`packages/crdt/` - aliased as `@actual-app/crdt`)
-
-CRDT (Conflict-free Replicated Data Type) implementation for data synchronization.
-
-- Protocol buffers for serialization
-- Core sync logic
-
-#### 8. **plugins-service** (`packages/plugins-service/`)
-
-Service for handling plugins/extensions.
-
-#### 9. **eslint-plugin-actual** (`packages/eslint-plugin-actual/`)
-
-Custom ESLint rules specific to Actual.
-
-- `no-untranslated-strings`: Enforces i18n usage
-- `prefer-trans-over-t`: Prefers Trans component over t() function
-- `prefer-logger-over-console`: Enforces using logger instead of console in `packages/loot-core/`
-- `typography`: Typography rules
-- `prefer-if-statement`: Prefers explicit if statements
-
-#### 10. **docs** (`packages/docs/`)
-
-Documentation website built with Docusaurus.
-
-- Documentation is part of the monorepo
-- Built with Docusaurus 3
-- Commands:
-  ```bash
-  yarn workspace docs start
-  yarn workspace docs build
-  yarn start:docs  # From root
-  ```
-
-## Development Workflow
-
-### 1. Making Changes
-
-When implementing changes:
-
-1. Read relevant files to understand current implementation
-2. Make focused, incremental changes
-
-### 2. Testing Strategy
-
-**Unit Tests (Vitest)**
-
-The project uses **lage** for running tests across all workspaces efficiently.
-
-```bash
-# Run all tests across all packages (using lage)
-yarn test
-
-# Run tests without cache (for debugging)
-yarn test:debug
-
-# Run tests for a specific package
-yarn workspace @actual-app/core run test
-```
-
-**E2E Tests (Playwright)**
-
-```bash
-# Run E2E tests for web
-yarn e2e
-
-# Desktop Electron E2E (includes full build)
-yarn e2e:desktop
-
-# Visual regression tests
-yarn vrt
-
-# Visual regression in Docker (consistent environment)
-yarn vrt:docker
-
-# Run E2E tests for a specific package
-yarn workspace @actual-app/web e2e
-```
-
-**Testing Best Practices:**
-
-- Minimize mocked dependencies - prefer real implementations
-- Use descriptive test names
-- Vitest globals are available: `describe`, `it`, `expect`, `beforeEach`, etc.
-- For sync-server tests, globals are explicitly defined in config
-
-### 3. Type Checking
-
-TypeScript configuration uses:
-
-- Incremental compilation
-- Strict type checking with `typescript-strict-plugin`. New files must be
-  type-strict — don't add `// @ts-strict-ignore` to a new file (existing files
-  are grandfathered).
-- Platform-specific exports in `loot-core` (node vs browser)
-
-### 4. Internationalization (i18n)
-
-Use the `Trans` component (and translated strings) for user-facing text.
-Regenerate i18n files with `yarn generate:i18n`.
-
-### 5. Financial Number Typography
-
-Wrap standalone financial numbers with `FinancialText` (or `styles.tnum` where
-wrapping isn't possible).
-
-### 6. UI Design (impeccable skill)
-
-This repo uses the [impeccable](https://www.npmjs.com/package/impeccable)
-design skill for designing, restyling, or reviewing UI. The skill payload is
-not committed — only its hook wiring and the project design context
-(`PRODUCT.md`, `DESIGN.md`) are. `DESIGN.json` is a generated sidecar of
-`DESIGN.md`; regenerate it locally with `$impeccable document` when needed. If your harness's `skills/impeccable/`
-directory (e.g. `.claude/skills/impeccable/`) is missing, install it with
-`npx impeccable install`, then invoke `/impeccable` for design tasks.
-
-## Code Style & Conventions
+| Package (`packages/`)  | Workspace name            | What it is                                                     |
+| ---------------------- | ------------------------- | -------------------------------------------------------------- |
+| `loot-core`            | `@actual-app/core`        | Platform-agnostic budget logic, database, calculations         |
+| `desktop-client`       | `@actual-app/web`         | React UI for web and desktop; Playwright e2e tests             |
+| `desktop-electron`     | `desktop-electron`        | Electron wrapper                                               |
+| `sync-server`          | `@actual-app/sync-server` | Express sync server; Big Money Plaid and financial modules     |
+| `cli`                  | `@actual-app/cli`         | `actual` command-line tool; Big Money categorization review    |
+| `api`                  | `@actual-app/api`         | Public Node.js API                                             |
+| `component-library`    | `@actual-app/components`  | Shared React components, theme tokens, icons                   |
+| `crdt`                 | `@actual-app/crdt`        | CRDT sync implementation                                       |
+| `plugins-service`      | `plugins-service`         | Plugin service worker                                          |
+| `eslint-plugin-actual` | —                         | Custom lint rules (`actual/*`), configured in `.oxlintrc.json` |
+| `docs`                 | `docs`                    | Docusaurus site; use the `writing-actual-docs` skill           |
+
+Do not edit build output (`packages/*/{dist,lib-dist,build}/`, `.lage/`) or the
+generated icons in `packages/component-library/src/icons/`.
+
+## Code Conventions
+
+- TypeScript everywhere. New files must be type-strict: never add
+  `// @ts-strict-ignore` to a new file (existing files are grandfathered).
+- Look for an existing type before adding one. Prefer `satisfies` over
+  assertions (`as`, `!`).
+- Functional, declarative code; avoid classes. Use the `function` keyword for
+  pure functions.
+- Descriptive names with auxiliary verbs (`isLoaded`, `hasError`).
+- Create each new component in its own file.
+- Minimize mocks in tests; prefer real implementations.
+- User-facing changes need a release note in `upcoming-release-notes/` (use the
+  `writing-release-notes` skill).
 
 ### Module Responsibilities
 
@@ -323,334 +175,26 @@ tests with real storage, and test business calculations/projections directly whe
 useful. Review changes against these responsibilities before publishing; see
 [CODE_REVIEW_GUIDELINES.md](CODE_REVIEW_GUIDELINES.md).
 
-### TypeScript Guidelines
-
-**Type Usage:**
-
-- Use TypeScript for all code; look for existing type definitions before adding new ones
-- Prefer `satisfies` over type assertions (`as`, `!`) for narrowing
-
-**Naming:**
-
-- Use descriptive variable names with auxiliary verbs (e.g., `isLoaded`, `hasError`)
-
-**Code Structure:**
-
-- Functional and declarative programming patterns - avoid classes
-- Use the `function` keyword for pure functions
-- Prefer iteration and modularization over code duplication
-- Structure files: exported component/page, helpers, static content, types
-- Create new components in their own files
-
-**React Patterns:**
-
-- The project uses **React Compiler** (`babel-plugin-react-compiler`) in all app packages with React code (desktop-client, component-library). The compiler auto-memoizes component bodies, so you can omit manual `useCallback`, `useMemo`, and `React.memo` when adding or refactoring code; prefer inline callbacks and values unless a stable identity is required by a non-compiled dependency.
-- Avoid unstable nested components
-
-**JSX Style:**
-
-- Declarative JSX, minimal and readable
-- Avoid unnecessary curly braces in conditionals
-- Use concise syntax for simple statements
-- Prefer explicit expressions (`condition && <Component />`)
-
-### Platform-Specific Code
-
-- Use conditional exports in `loot-core` for platform-specific code; platform
-  resolution happens at build time via package.json exports. Don't directly
-  import another platform's modules (`.api`, `.electron`).
-
-For commit and PR rules, see
-[PR and Commit Rules](.github/agents/pr-and-commit-rules.md).
-
-## File Structure Patterns
-
-### Typical Component File
-
-```typescript
-import { type ComponentType } from 'react';
-// ... other imports
-
-type MyComponentProps = {
-  // Props definition
-};
-
-export function MyComponent({ prop1, prop2 }: MyComponentProps) {
-  // Component logic
-  return (
-    // JSX
-  );
-}
-```
-
-### Test File
-
-```typescript
-import { describe, it, expect, beforeEach } from 'vitest';
-// ... imports
-
-describe('ComponentName', () => {
-  it('should behave as expected', () => {
-    // Test logic
-    expect(result).toBe(expected);
-  });
-});
-```
-
-## Important Directories & Files
-
-### Configuration Files
-
-- `/package.json` - Root workspace configuration, scripts
-- `/lage.config.js` - Lage task runner configuration
-- `/.oxlintrc.json` - Lint rules (oxlint); `/.oxfmtrc.json` - formatting (oxfmt)
-- `/.nano-staged.json` - pre-commit format/lint config (run via Husky)
-- `/.claude/settings.json`, `/.codex/config.toml`, `/.cursor/hooks.json` - agent
-  hook wiring; shared scripts live in `/scripts/agent-hooks/` and require `jq`
-  on PATH (a missing `jq` fails the hooks with an install message)
-- `/.agents/skills/` - symlink mirror of `/.claude/skills/` so Codex-based
-  harnesses (Codex CLI, IDE extension, ChatGPT desktop app) discover the same
-  skills; when adding a skill, create it in `/.claude/skills/` and add a
-  matching relative symlink here
-- `/tsconfig.json` - Root TypeScript configuration
-- `/.cursorignore`, `/.gitignore` - Ignored files
-- `/yarn.lock` - Dependency lockfile (Yarn 4)
-
-### Documentation
-
-- `/README.md` - Project overview
-- `/CONTRIBUTING.md` - Points to community docs
-- `/upcoming-release-notes/` - Release notes for next version. Name each file
-  with a short, descriptive slug (e.g. `add-payee-autocomplete.md`) — the PR link
-  is resolved automatically at release time, so you don't need the PR number.
-  Numeric filenames like `1234.md` also remain valid. See the release-note
-  template and rules in `packages/docs/docs/contributing/index.md`.
-- `/CODEOWNERS` - Code ownership definitions
-- `/packages/docs/` - Documentation website (Docusaurus)
-
-### Build Artifacts (Don't Edit)
-
-- `packages/*/lib-dist/` - Built output
-- `packages/*/dist/` - Built output
-- `packages/*/build/` - Built output
-- `packages/desktop-client/playwright-report/` - Test reports
-- `packages/desktop-client/test-results/` - Test results
-- `.lage/` - Lage task runner cache (improves test performance)
-
-### Key Source Directories
-
-- `packages/loot-core/src/client/` - Client-side core logic
-- `packages/loot-core/src/server/` - Server-side core logic
-- `packages/loot-core/src/shared/` - Shared utilities
-- `packages/loot-core/src/types/` - Type definitions
-- `packages/desktop-client/src/components/` - React components
-- `packages/desktop-client/src/hooks/` - Custom React hooks
-- `packages/desktop-client/e2e/` - End-to-end tests
-- `packages/component-library/src/` - Reusable components
-- `packages/component-library/src/icons/` - Icon components (auto-generated, don't edit)
-- `packages/docs/docs/` - Documentation source files (Markdown)
-- `packages/docs/docs/contributing/` - Developer documentation
-
-## Common Development Tasks
-
-### Running Specific Tests
-
-```bash
-# Run all tests across all packages (recommended)
-yarn test
-
-# E2E test for a specific file
-yarn workspace @actual-app/web run playwright test accounts.test.ts --browser=chromium
-```
-
-### Building for Production
-
-```bash
-# Browser build
-yarn build:browser
-
-# Desktop build
-yarn build:desktop
-
-# API build
-yarn build:api
-
-# Sync server build
-yarn build:server
-```
-
-### Type Checking Specific Packages
-
-TypeScript uses project references. Run `yarn typecheck` from root to check all packages.
-
-### Debugging Tests
-
-```bash
-# Run tests in debug mode (without parallelization)
-yarn test:debug
-
-# Run specific E2E test with headed browser
-yarn workspace @actual-app/web run playwright test --headed --debug accounts.test.ts
-```
-
-### Working with Icons
-
-Icons in `packages/component-library/src/icons/` are auto-generated. Don't manually edit them.
-
-## Troubleshooting
-
-### Type Errors
-
-1. Run `yarn typecheck` to see all type errors
-2. Check if types are imported correctly
-3. Look for existing type definitions in `packages/loot-core/src/types/`
-4. Use `satisfies` instead of `as` for type narrowing
-
-### Linter Errors
-
-Run `yarn lint` to check. All rules — including the custom `actual/*` rules
-(`no-untranslated-strings`, `prefer-trans-over-t`, `prefer-logger-over-console`,
-`typography`, …) — are defined in [`.oxlintrc.json`](.oxlintrc.json).
-
-### Test Failures
-
-1. Check if test is running in correct environment (node vs web)
-2. For Vitest: check `vitest.config.ts` or `vitest.web.config.ts`
-3. For Playwright: check `playwright.config.ts`
-4. Ensure mock minimization - prefer real implementations
-5. **Lage cache issues**: Clear cache with `rm -rf .lage` if tests behave unexpectedly
-6. **Tests continue on error**: With `--continue` flag, all packages run even if one fails
-
-### Import Resolution Issues
-
-1. Check `tsconfig.json` for path mappings
-2. Check package.json `exports` field (especially for loot-core)
-3. Verify platform-specific imports (`.electron`, `.api`)
-4. Use absolute imports in `desktop-client`
-
-### Build Failures
-
-1. Clean build artifacts: `rm -rf packages/*/dist packages/*/lib-dist packages/*/build`
-2. Reinstall dependencies: `yarn install`
-3. Check Node.js version (requires >=22)
-4. Check Yarn version (requires ^4.9.1)
-
-## Testing Patterns
-
-### Unit Tests
-
-- Located alongside source files or in `__tests__` directories
-- Use `.test.ts`, `.test.tsx`, `.spec.js` extensions
-- Vitest is the test runner
-- Minimize mocking - prefer real implementations
-
-### E2E Tests
-
-- Located in `packages/desktop-client/e2e/`
-- Use Playwright test runner
-- Visual regression snapshots in `*-snapshots/` directories
-- Page models in `e2e/page-models/` for reusable page interactions
-- Mobile tests have `.mobile.test.ts` suffix
-
-### Visual Regression Tests (VRT)
-
-- Snapshots stored per test file in `*-snapshots/` directories
-- Use Docker for consistent environment: `yarn vrt:docker`
-
-## Additional Resources
-
-- **Community Documentation**: https://actualbudget.org/docs/contributing/
-- **Discord Community**: https://discord.gg/pRYNYr4W5A
-- **GitHub Issues**: https://github.com/actualbudget/actual/issues
-- **Feature Requests**: Label "needs votes" sorted by reactions
-
-## Code Quality Checklist
-
-Before committing changes, ensure:
-
-- [ ] Commit and PR rules followed (see [PR and Commit Rules](.github/agents/pr-and-commit-rules.md))
-- [ ] Platform-specific code uses proper exports
-
-## Pull Request Guidelines
-
-See [PR and Commit Rules](.github/agents/pr-and-commit-rules.md) for complete PR creation rules, including title prefix requirements, labeling, the GitHub comment/review/issue 🤖 prefix, and PR template handling.
-
-## Code Review Guidelines
-
-When performing code reviews (especially for LLM agents): **see [CODE_REVIEW_GUIDELINES.md](./CODE_REVIEW_GUIDELINES.md)** for specific guidelines.
-
-## Performance Considerations
-
-- **Bundle Size**: Check with rollup-plugin-visualizer
-- **Type Checking**: Uses incremental compilation
-- **Testing**: Tests run in parallel by default
-- **Linting**: ESLint caches results for faster subsequent runs
-
-## Workspace Commands Reference
-
-```bash
-# List all workspaces
-yarn workspaces list
-
-# Run command in specific workspace
-yarn workspace <workspace-name> run <command>
-
-# Run command in all workspaces
-yarn workspaces foreach --all run <command>
-
-# Install production dependencies only (for server deployment)
-yarn install:server
-```
-
-## Environment Requirements
-
-- **Node.js**: >=22
-- **Yarn**: ^4.9.1 (managed by packageManager field)
-- **Browser Targets**: Electron >= 35.0, modern browsers (see browserslist)
-
-## Migration Notes
-
-The codebase is actively being migrated:
-
-- **JavaScript → TypeScript**: sync-server is in progress
-- **Classes → Functions**: Prefer functional patterns
-- **React.\* → Named Imports**: Legacy React.\* patterns being removed
-
-When working with older code, follow the newer patterns described in this guide.
-
-## Cursor Cloud specific instructions
-
-### Services overview
-
-| Service             | Command                 | Port | Required                      |
-| ------------------- | ----------------------- | ---- | ----------------------------- |
-| Web Frontend (Vite) | `yarn start`            | 3001 | Yes                           |
-| Sync Server         | `yarn start:server-dev` | 5006 | Optional (sync features only) |
-
-All storage is **SQLite** (file-based via `better-sqlite3`). No external databases or services are needed.
-
-### Running the app
-
-- `yarn start` builds the plugins-service worker, loot-core browser backend, and starts the Vite dev server on port **3001**.
-- `yarn start:server-dev` starts both the sync server (port 5006) and the web frontend together.
-- The Vite HMR dev server serves many unbundled modules. In constrained environments, the browser may hit `ERR_INSUFFICIENT_RESOURCES`. If that happens, use `yarn build:browser` followed by serving the built output from `packages/desktop-client/build/` with proper COOP/COEP headers (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`).
-
-### Lint, test, typecheck
-
-Standard commands documented in `package.json` scripts and the Quick Start section above:
-
-- `yarn lint` / `yarn lint:fix` (uses oxlint + oxfmt)
-- `yarn test` (lage across all workspaces)
-- `yarn typecheck` (tsgo + lage typecheck)
-
-### Testing and previewing the app
-
-When running the app for manual testing or demos, use **"View demo"** on the initial setup screen (after selecting "Don't use a server"). This creates a test budget pre-populated with realistic sample data (accounts, transactions, categories, and budgeted amounts), which is far more useful than starting with an empty budget.
-
-### Gotchas
-
-- The `engines` field requires **Node.js >=22** and **Yarn ^4.9.1**. The `.nvmrc` specifies `v24.22.1`.
-- Pre-commit hook runs `nano-staged` (oxfmt + oxlint, configured in `.nano-staged.json`) via Husky. Run `yarn prepare` once after install to set up hooks.
-- Lage caches test results in `.lage/`. If tests behave unexpectedly, clear with `rm -rf .lage`.
-- Native modules (`better-sqlite3`, `bcrypt`) require build tools (`gcc`, `make`, `python3`). These are pre-installed in the Cloud VM.
-- All yarn commands must be run from the repository root, never from child workspaces.
+## Commits and Pull Requests
+
+Every commit message and pull request title must start with `[AI]`. Leave the PR
+template blank. Never create GitHub issues. Prefix anything you post to GitHub
+with 🤖. Full rules: [PR and Commit Rules](.github/agents/pr-and-commit-rules.md)
+and the `committing-actual-changes` skill.
+
+## Agent Hooks and Skills
+
+- Hook wiring is in `.claude/settings.json`, `.codex/config.toml`, and
+  `.cursor/hooks.json`. Shared scripts live in `scripts/agent-hooks/` and need
+  `jq` on PATH. Hooks format edited files and block the rule violations above;
+  if a hook reports a failed format, run `yarn lint:fix`.
+- Skills live in `.agents/skills/`; `.claude/skills/` holds generated symlinks.
+  After adding one, run `python3 scripts/agent_files.py sync --harness claude`.
+  `python3 scripts/agent_files.py check` validates these files; CI runs both.
+- Typed-only skills (`/review-diff`, `/security-pass`, `/tidy-diff`,
+  `/teach-rule`, …) are started by the user: name the one that fits instead of
+  running it unasked. The session that wrote a change does not review it.
+- Path-scoped rules live in `.agents/guidelines/`; `sync` renders them into
+  `.claude/rules/`. Read every guideline whose `paths` match the files in play.
+- Each package guide is an `AGENTS.md` with a one-line `CLAUDE.md` beside it
+  that imports it (`@AGENTS.md`). Add both when a package needs its own guide.
