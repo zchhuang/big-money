@@ -1,0 +1,54 @@
+// Contracts and rules for Big Money's per-user accounts. No storage or HTTP.
+
+export const MIN_PASSWORD_LENGTH = 12;
+// argon2 hashes any length, so an upper bound keeps one request cheap.
+export const MAX_PASSWORD_LENGTH = 1024;
+export const MAX_EMAIL_LENGTH = 254;
+export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+// A session used in the second half of its life is extended to a full term.
+export const SESSION_RENEW_AFTER_SECONDS = SESSION_TTL_SECONDS / 2;
+export const ACCOUNT_AUTH_METHOD = 'account';
+
+export type AuthError =
+  | 'invalid-email'
+  | 'invalid-password'
+  | 'invalid-login'
+  | 'invalid-current-password'
+  | 'email-taken'
+  | 'claim-password-required'
+  | 'account-not-found';
+
+export type AuthResult<T = object> = T | { error: AuthError };
+
+export type Credential = {
+  userId: string;
+  email: string;
+  passwordHash: string;
+};
+
+export type AccountStatus = {
+  hasAccounts: boolean;
+  // The server still has Actual's shared password and its anonymous user, so
+  // the first sign-up must prove that password to take over the user's data.
+  needsClaim: boolean;
+};
+
+export function normalizeEmail(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const email = value.trim().toLowerCase();
+  if (
+    email.length > MAX_EMAIL_LENGTH ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  ) {
+    return null;
+  }
+  return email;
+}
+
+export function isAcceptablePassword(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length >= MIN_PASSWORD_LENGTH &&
+    value.length <= MAX_PASSWORD_LENGTH
+  );
+}

@@ -1,0 +1,117 @@
+---
+slug: user-accounts
+status: in-progress
+created: 2026-12-07
+---
+
+# User Accounts (W6.1a)
+
+## Purpose
+
+Big Money inherited Actual's onboarding. You choose a sync server or "Don't use a server", then sign
+in with one shared server password. Server data is scoped by budget file. The user wants a plain
+sign-up and log-in, with no server step and everything owned by the signed-in user. When this is
+finished, each person has their own login and password. Their budgets, bank connections and
+financial records belong to them, and no other account can read or change them, including the
+first one.
+
+## Requirements
+
+- "A simpler flow, there is no sync server, it should be a simple sign up / login flow and
+  everything needs to be user based."
+- No server-choice step and no visible "Don't use a server" mode.
+- Sign-up and log-in per user. Budgets, bank connections (Plaid Items) and financial records are
+  owned by the user.
+- Chosen on 2026-12-07:
+  - **Built-in accounts (approach A):** our own login and password, not a login provider and not
+    desktop-only profiles.
+  - **One locally hosted server:** at a fixed address. The web and desktop apps both use it.
+  - **Bank data per user:** one bank link serves any of the user's budgets.
+  - **Password reset by server command:** no email verification, no sharing, and the demo stays a
+    developer-only path.
+
+## Decisions
+
+1. **Where credentials live.** Decision: a new `user_credentials` table (user id, normalized
+   login, argon2id hash), managed by a new `src/auth/` module in the sync server. Trade-off:
+   upstream's `auth` table holds one shared password for the whole server. Reusing it would mean
+   rewriting upstream code. A separate table keeps our change additive.
+2. **Legacy sign-in.** Decision: `/account/bootstrap` and `/account/login` (shared password,
+   header and OpenID) answer `410 legacy-login-disabled`, and the admin user directory routes
+   (`/admin`) are not mounted. Trade-off: departs from upstream behavior. Leaving them on would let
+   anyone set a shared password on a fresh server and act as the anonymous admin.
+3. **Who can reach data.** Decision: a file is reachable by its owner, or by a user listed in
+   `user_access`. The admin role no longer bypasses this in `canAccessActiveFile`, `FilesService`,
+   `app-sync` or `getUserAccess`. Nothing can add `user_access` rows any more. Trade-off: the
+   first user is still `ADMIN` for server settings, but cannot read others' budgets.
+4. **Sessions.** Decision: a random 32-byte token. The `sessions` table stores only its SHA-256
+   hash, and the session expires after 30 days, renewing on use. Logout deletes the session, and
+   changing or resetting the password deletes all of that user's sessions. Trade-off: every
+   existing session is signed out once at upgrade.
+5. **Passwords.** Decision: at least 12 characters, no composition rules, argon2id (the existing
+   options), and the same `invalid-login` answer for an unknown login and a wrong password. An
+   unknown login still runs a hash check, so timing doesn't reveal which logins exist. The auth
+   rate limiter applies to sign-up and log-in.
+6. **Bank data ownership.** Decision: `plaid_items`, `plaid_link_sessions` and every
+   `financial_*` table are keyed by `user_id` instead of `file_id`. A financial account is mapped
+   to one Actual account in one budget (`actual_file_id`, `actual_account_id`). A budget's ledger
+   plan covers the accounts mapped to it, plus unmapped ones, which are held as before. An
+   acknowledgement for a transaction mapped to another budget is refused. The `/plaid` and
+   `/financial` routes still require an accessible active budget for its context.
+   Trade-off: a schema and ciphertext migration, because encryption contexts change from file to
+   user. Rejected: keeping file keys and only checking the owner, which links each bank once per
+   budget.
+7. **Migration.** Decision: the anonymous user (`user_name ''`) that owns today's data becomes the
+   first account. The first sign-up must give the old server password once, and keeps the same
+   user id. Plaid and financial rows move to the owner of their file, and their ciphertexts are
+   re-sealed with `PLAID_ENCRYPTION_KEY`. The migration fails, and changes nothing, if such rows
+   exist and the key is missing. Trade-off: the upgrade needs the key in its environment.
+8. **Client.** Decision: the server address comes from the build (`VITE_BIG_MONEY_SERVER_URL`),
+   falling back to the page's own origin. The app shows Log in and Sign up instead of server setup.
+   Local budget copies record the user id that created or downloaded them, and the budget list shows
+   only the signed-in user's copies. Older copies with no owner go to the first user who signs in.
+   The local-only and demo path moves to the developer-only route `/dev/local`, which e2e tests use.
+   Trade-off: hiding a local copy is not encryption; anyone with access to the device can read it.
+9. **Password reset.** Decision: `yarn workspace @actual-app/sync-server run reset-user-password
+   <login>` prompts for a new password on the server machine and ends every session of that user.
+
+## Milestones
+
+### 1. Accounts and sessions on the server
+
+- Change: `src/auth/` (models, repository, service, router) with sign-up, log-in, log-out, change
+  password, and status. Hashed, expiring sessions. Legacy sign-in disabled.
+- Acceptance: deny paths are covered (wrong password, unknown login, duplicate login, short
+  password, expired or deleted session, rate limit, a legacy route).
+- Verification: `yarn workspace @actual-app/sync-server run test src/auth`
+
+### 2. Ownership without an admin bypass
+
+- Change: file access checks drop the admin bypass, and `/admin` is unmounted.
+- Acceptance: user B cannot list, download, sync, rename or delete user A's file, even as ADMIN.
+- Verification: the sync-server tests for app-sync and the middlewares.
+
+### 3. Bank data per user
+
+- Change: a migration re-keys Plaid and financial data by user. The repository and service use
+  `userId` and map accounts per budget.
+- Acceptance: B cannot see A's Items or accounts. A's account mapped in budget 1 is absent from
+  budget 2's plan. The migration re-seals and round-trips old data.
+- Verification: the plaid, financial and migration tests.
+
+### 4. Client sign-up and log-in
+
+- Change: Log in and Sign up screens, a fixed server URL, per-user local budget lists, and the
+  `/dev/local` route.
+- Acceptance: a new visitor signs up, sees an empty budget list, creates a budget, logs out, and a
+  second user does not see it.
+- Verification: the e2e `accounts-auth.test.ts` in Docker per `running-vrts`.
+
+## Limits
+
+- No email verification, no self-service reset, and no sharing. `user_access` rows from Actual's
+  OpenID mode still grant access, and nothing creates new ones.
+- Server-wide bank-sync secrets inherited from Actual (GoCardless, SimpleFIN and others) are not
+  per user. Big Money uses Plaid; those connectors need their own decision before more than one
+  person uses them.
+- Local copies of budgets on a shared device are hidden from other users, not encrypted.

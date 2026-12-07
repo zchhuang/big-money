@@ -44,7 +44,8 @@
     "#util/title": "./src/util/title/index.js",
     "#util/*": "./src/util/*.ts",
     "#plaid/*": "./src/plaid/*.ts",
-    "#financial/*": "./src/financial/*.ts"
+    "#financial/*": "./src/financial/*.ts",
+    "#auth/*": "./src/auth/*.ts"
   },
   "publishConfig": {
     "imports": {
@@ -74,7 +75,8 @@
       "#util/title": "./build/src/util/title/index.js",
       "#util/*": "./build/src/util/*.js",
       "#plaid/*": "./build/src/plaid/*.js",
-      "#financial/*": "./build/src/financial/*.js"
+      "#financial/*": "./build/src/financial/*.js",
+      "#auth/*": "./build/src/auth/*.js"
     }
   },
   "scripts": {
