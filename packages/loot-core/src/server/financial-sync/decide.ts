@@ -17,9 +17,11 @@ function bankChanges(
   if (existing.date !== planned.date) changes.date = planned.date;
   if (existing.pending !== planned.pending) {
     changes.pending = planned.pending;
-    // Posting clears the row. A posted row the user marked uncleared is left
-    // as the user set it.
-    if (!planned.pending && !existing.cleared) changes.cleared = true;
+    // A pending row is uncleared and posting clears it. Outside that change
+    // the user's cleared flag is left as they set it.
+    if (planned.pending === existing.cleared) {
+      changes.cleared = !planned.pending;
+    }
   }
   return changes;
 }

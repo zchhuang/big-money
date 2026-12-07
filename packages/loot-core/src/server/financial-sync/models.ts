@@ -37,7 +37,9 @@ export type HeldReason =
   /** The server has this transaction tied to a different budget row. */
   | 'mapping-conflict'
   /** The bank changed the amount of a row the user split. */
-  | 'split';
+  | 'split'
+  /** Actual's import did not write the row (applier only). */
+  | 'not-imported';
 
 /**
  * The operations a sync performs. Writes happen first; acknowledgements are

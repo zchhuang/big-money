@@ -123,6 +123,22 @@ describe('decideSync', () => {
     });
   });
 
+  it('marks a cleared row pending and uncleared when the bank reports it pending', () => {
+    expect(
+      decideSync(upsert(planned({ pending: true }), 'row-1'), [row()]),
+    ).toEqual({
+      ...nothing,
+      updates: [
+        {
+          canonicalId: 'tx-1',
+          id: 'row-1',
+          changes: { pending: true, cleared: false },
+          isParent: false,
+        },
+      ],
+    });
+  });
+
   it('leaves a posted row the user marked uncleared alone', () => {
     expect(
       decideSync(upsert(planned(), 'row-1'), [row({ cleared: false })]),
