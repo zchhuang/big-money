@@ -5,7 +5,14 @@ import express from 'express';
 import request from 'supertest';
 import * as winston from 'winston';
 
-import { errorMiddleware, requestLoggerMiddleware } from './middlewares';
+import { getAccountDb } from '#account-db';
+
+import {
+  errorMiddleware,
+  requestLoggerMiddleware,
+  requireActiveFileMiddleware,
+  validateSessionMiddleware,
+} from './middlewares';
 
 it.each(['/openid/callback', '/enablebanking/auth_callback'])(
   'excludes secrets from serialized request and error logs for %s',
@@ -115,3 +122,44 @@ it.each(['', 'actual:*', 'actual-sensitive:server'])(
     }
   },
 );
+
+describe('requireActiveFileMiddleware', () => {
+  const app = express();
+  app.get(
+    '/budget',
+    validateSessionMiddleware,
+    requireActiveFileMiddleware,
+    (_req, res) => {
+      res.send({ fileId: res.locals.fileId });
+    },
+  );
+  const fileId = 'middleware-owned-file';
+
+  beforeAll(() => {
+    getAccountDb().mutate(
+      'INSERT INTO files (id, name, deleted, owner) VALUES (?, ?, 0, ?)',
+      [fileId, 'owned by the basic user', 'genericUser'],
+    );
+  });
+  afterAll(() => {
+    getAccountDb().mutate('DELETE FROM files WHERE id = ?', [fileId]);
+  });
+
+  it('lets the owner reach their budget', async () => {
+    const res = await request(app)
+      .get('/budget')
+      .set('X-Actual-Token', 'valid-token-user')
+      .set('X-Actual-File-Id', fileId);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ fileId });
+  });
+
+  it("refuses an admin another user's budget", async () => {
+    const res = await request(app)
+      .get('/budget')
+      .set('X-Actual-Token', 'valid-token-admin')
+      .set('X-Actual-File-Id', fileId);
+    expect(res.status).toBe(403);
+    expect(res.body.reason).toBe('file-access-denied');
+  });
+});

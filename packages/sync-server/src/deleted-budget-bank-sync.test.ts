@@ -36,9 +36,16 @@ afterEach(() => {
 });
 
 describe('deleted budget bank sync', () => {
-  it.each(['valid-token-admin', 'valid-token-user'])(
+  it.each([
+    ['valid-token-admin', 'genericAdmin'],
+    ['valid-token-user', 'genericUser'],
+  ])(
     'rejects deleted and missing budgets for %s before selecting credentials',
-    async token => {
+    async (token, owner) => {
+      getAccountDb().mutate('UPDATE files SET owner = ? WHERE id = ?', [
+        owner,
+        fileId,
+      ]);
       const source = vi.spyOn(pluggyaiService, 'getCredentialSource');
       await request(pluggy)
         .post('/status')

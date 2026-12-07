@@ -1,5 +1,5 @@
 // @ts-strict-ignore
-import { getAccountDb, isAdmin } from '#account-db';
+import { getAccountDb } from '#account-db';
 
 export function getUserByUsername(userName) {
   if (!userName || typeof userName !== 'string') {
@@ -159,7 +159,8 @@ export function canAccessActiveFile(fileId: string, userId: string): boolean {
     'SELECT id FROM files WHERE id = ? AND deleted = 0',
     [fileId],
   );
-  return !!file && (isAdmin(userId) || countUserAccess(fileId, userId) > 0);
+  // Big Money: no admin bypass; only the owner and shared users get in.
+  return !!file && countUserAccess(fileId, userId) > 0;
 }
 
 export function countUserAccess(fileId, userId) {
