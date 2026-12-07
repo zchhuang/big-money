@@ -4,6 +4,7 @@ import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
 import { ColorPicker } from '@actual-app/components/color-picker';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { SpaceBetween } from '@actual-app/components/space-between';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
@@ -22,6 +23,7 @@ type TagCreationRowProps = {
 
 export const TagCreationRow = ({ onClose, tags }: TagCreationRowProps) => {
   const { t } = useTranslation();
+  const { isNarrowWidth } = useResponsive();
   const [tag, setTag] = useState('');
   const [description, setDescription] = useState('');
   const [color, setColor] = useState<string | null>(null);
@@ -103,17 +105,18 @@ export const TagCreationRow = ({ onClose, tags }: TagCreationRowProps) => {
       })}
     >
       <Row
-        height={34}
+        height={isNarrowWidth ? 110 : 34}
         style={{
           padding: '0px 20px',
           width: '100%',
           backgroundColor: theme.tableBackground,
           gap: 5,
+          flexDirection: isNarrowWidth ? 'column' : 'row',
         }}
         collapsed
       >
         <InputCell
-          width={250}
+          width={isNarrowWidth ? 'flex' : 250}
           name="tag"
           textAlign="flex"
           exposed={tableNavigator.focusedField === 'tag'}
@@ -158,6 +161,7 @@ export const TagCreationRow = ({ onClose, tags }: TagCreationRowProps) => {
           width: '100%',
           backgroundColor: theme.tableBackground,
           gap: 10,
+          flexWrap: isNarrowWidth ? 'wrap' : undefined,
           alignItems: 'center',
           borderBottom: '1px solid ' + theme.tableBorderHover,
         }}

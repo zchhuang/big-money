@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 
+import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { css, keyframes } from '@emotion/css';
 import { t } from 'i18next';
@@ -182,9 +183,9 @@ function SankeyNode({
           ? payload.percentageLabel
           : format(payload.value, 'financial'),
         height / 2 + 13,
-        11,
+        12,
         0.5,
-        privacyMode ? t('Redacted Script') : undefined,
+        privacyMode ? t('Redacted Script') : 'var(--font-family-figure)',
       )}
     </Layer>
   );
@@ -294,7 +295,7 @@ export function SankeyGraph({
                           zIndex: 1000,
                           pointerEvents: 'none',
                           borderRadius: 2,
-                          boxShadow: '0 1px 6px rgba(0, 0, 0, .20)',
+                          boxShadow: styles.popoverShadow,
                           backgroundColor: theme.menuBackground,
                           color: theme.menuItemText,
                           padding: 10,

@@ -23,6 +23,9 @@ permissions:
 
 jobs:
   publish-flathub:
+    # Publishes upstream Actual's Flathub package; this fork's renamed build
+    # output and app id do not match it, so only run it in the upstream repo.
+    if: github.repository == 'actualbudget/actual'
     runs-on: depot-ubuntu-22.04
     environment: release
     steps:

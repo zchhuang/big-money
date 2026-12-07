@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
@@ -11,7 +11,6 @@ import { css, cx } from '@emotion/css';
 import { Resizable } from 're-resizable';
 
 import { FeatureErrorFallback } from '#components/FeatureErrorFallback';
-import { useGlobalPref } from '#hooks/useGlobalPref';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { useResizeObserver } from '#hooks/useResizeObserver';
 
@@ -32,13 +31,11 @@ export function SidebarShell({
   className,
   children,
 }: SidebarShellProps) {
-  const hasWindowButtons = hasMacOSWindowButtons();
   const { width } = useResponsive();
-  const [isFloating = false] = useGlobalPref('floatingSidebar');
 
   const [sidebarWidthLocalPref, setSidebarWidthLocalPref] =
     useLocalPref('sidebarWidth');
-  const maxSidebarWidth = width / 3;
+  const maxSidebarWidth = Math.min(420, width - 48);
 
   const [sidebarWidth, setSidebarWidth] = useState(
     Math.min(
@@ -84,15 +81,6 @@ export function SidebarShell({
               color: theme.sidebarItemText,
               height: '100%',
               backgroundColor: theme.sidebarBackground,
-              '& .float': {
-                opacity: isFloating ? 1 : 0,
-                transition: 'opacity .25s, width .25s',
-                width: hasWindowButtons || isFloating ? null : 0,
-              } as CSSProperties,
-              '&:hover .float': {
-                opacity: 1,
-                width: hasWindowButtons ? null : 'auto',
-              } as CSSProperties,
               flex: 1,
               ...styles.darkScrollbar,
             }),

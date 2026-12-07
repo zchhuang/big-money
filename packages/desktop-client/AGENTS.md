@@ -7,8 +7,9 @@ This is the React UI for web and desktop, bundled with Vite.
 
 ## Design
 
-Big Money has its own visual direction, and it is not yet implemented here. For
-any UI design, restyle, or review, follow
+Big Money has its own visual direction. The Night Shift theme and navigation
+are implemented; the new workflow screens are not (see `DESIGN.md` section 0).
+For any UI design, restyle, or review, follow
 [Big Money Design Direction](../../AGENTS.md#big-money-design-direction): read
 `PRODUCT.md` and `DESIGN.md`, and use the impeccable skill.
 

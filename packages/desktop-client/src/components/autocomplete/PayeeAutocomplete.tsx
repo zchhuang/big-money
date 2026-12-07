@@ -672,7 +672,7 @@ export function CreatePayeeButton({
           ? theme.menuAutoCompleteBackgroundHover
           : 'transparent',
         ':active': {
-          backgroundColor: 'rgba(100, 100, 100, .25)',
+          backgroundColor: theme.tableRowBackgroundHover,
         },
         ...narrowStyle,
         ...style,

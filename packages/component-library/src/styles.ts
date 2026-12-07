@@ -1,26 +1,26 @@
 import { keyframes } from '@emotion/css';
 
 import { theme } from './theme';
-import { tokens } from './tokens';
+import { breakpoints, tokens } from './tokens';
 
 // oxlint-disable-next-line typescript/no-explicit-any
 export type CSSProperties = Record<string, any>;
 
-const MOBILE_MIN_HEIGHT = 40;
+const MOBILE_MIN_HEIGHT = 44;
 
 const shadowLarge = {
-  boxShadow: '0 15px 30px 0 rgba(0,0,0,0.11), 0 5px 15px 0 rgba(0,0,0,0.08)',
+  boxShadow: `0 8px 24px ${theme.floatingShadow}`,
 };
 
 const shadowSheet = {
-  boxShadow: '0 -4px 24px rgba(0,0,0,0.2)',
+  boxShadow: `0 -4px 24px ${theme.floatingShadow}`,
 };
 
 export const styles: CSSProperties = {
   incomeHeaderHeight: 70,
-  cardShadow: '0 1px 3px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.24)',
+  cardShadow: 'none',
   monthRightPadding: 5,
-  menuBorderRadius: 4,
+  menuBorderRadius: 6,
   mobileMinHeight: MOBILE_MIN_HEIGHT,
   mobileMenuItem: {
     fontSize: 17,
@@ -45,8 +45,8 @@ export const styles: CSSProperties = {
   },
   largeText: {
     fontSize: 20,
-    fontWeight: 700,
-    letterSpacing: 0.5,
+    fontWeight: 600,
+    letterSpacing: 0,
   },
   mediumText: {
     fontSize: 15,
@@ -90,15 +90,23 @@ export const styles: CSSProperties = {
     userSelect: 'none',
   },
   shadow: {
-    boxShadow: '0 2px 4px 0 rgba(0,0,0,0.1)',
+    boxShadow: `0 2px 4px ${theme.floatingShadow}`,
   },
   shadowLarge,
   shadowSheet,
+  /** The box-shadow value for chart tooltips and other small popovers. */
+  popoverShadow: `0 2px 8px ${theme.floatingShadow}`,
+  /** Media query for phone widths, below the small breakpoint. */
+  narrowWidthMedia: `@media (max-width: ${breakpoints.small - 1}px)`,
+  /** The smallest comfortable size for a control pressed with a finger. */
+  touchTarget: {
+    minHeight: MOBILE_MIN_HEIGHT,
+    minWidth: MOBILE_MIN_HEIGHT,
+  },
   tnum: {
-    // tnum: Tabular numbers
-    // ss01: Open digits
-    // ss04: Disambiguation w/o zero
-    fontFeatureSettings: '"tnum", "ss01", "ss04"',
+    fontFamily: 'var(--font-family-figure)',
+    fontVariantNumeric: 'tabular-nums',
+    fontFeatureSettings: '"tnum"',
   },
   notFixed: { fontFeatureSettings: '' },
   text: {
@@ -152,8 +160,8 @@ export const styles: CSSProperties = {
   tooltip: {
     padding: 5,
     ...shadowLarge,
-    borderWidth: 2,
-    borderRadius: 4,
+    borderWidth: 1,
+    borderRadius: 6,
     borderStyle: 'solid',
     borderColor: theme.tooltipBorder,
     backgroundColor: theme.tooltipBackground,

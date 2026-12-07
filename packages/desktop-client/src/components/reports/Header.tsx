@@ -121,14 +121,17 @@ export function Header({
     >
       <View
         style={{
-          display: 'grid',
-          alignItems: isNarrowWidth ? 'flex-start' : 'center',
+          display: 'flex',
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 10,
         }}
       >
         <SpaceBetween gap={isNarrowWidth ? 5 : undefined}>
           {mode && !hideModeToggle && (
             <Button
-              variant={mode === 'static' ? 'normal' : 'primary'}
+              variant={mode === 'static' ? 'normal' : 'menuSelected'}
               onPress={() => {
                 const newMode = mode === 'static' ? 'sliding-window' : 'static';
                 const [newStart, newEnd] = calculateTimeRange({
@@ -197,8 +200,7 @@ export function Header({
           <SpaceBetween
             gap={isNarrowWidth ? 5 : undefined}
             style={{
-              gridColumn: 2,
-              justifySelf: 'flex-end',
+              marginLeft: 'auto',
               alignSelf: 'flex-start',
             }}
           >

@@ -1,6 +1,6 @@
-# Big Money Architecture Ledger
+# Know Thy Wealth Architecture Ledger
 
-This ledger records how Big Money is built, why its boundaries exist, and what
+This ledger records how Know Thy Wealth is built, why its boundaries exist, and what
 remains incomplete. Initial entries were recorded on 2026-11-12. This ledger was reconciled with
 main on 2026-11-13 for W2 publication. Implementation evidence is branch-specific
 until merged.
@@ -24,7 +24,7 @@ the client ledger still needs an integration coordinator.
 
 **Status:** Implemented foundation; product extensions are in progress.
 
-Big Money forks stable Actual v26.11.0 to retain its budgeting engine, local
+Know Thy Wealth forks stable Actual v26.11.0 to retain its budgeting engine, local
 storage, and synchronization while developing its own interface and financial
 features. The starting point is commit
 `1766241e3f4b3c578e424c4fa15f1eb83c0da17d` (tag `big-money-base-v26.11.0`).
@@ -124,6 +124,41 @@ date, and pending status; reconciled rows are never changed by a sync. Writes
 precede the acknowledgement, and removals are listed by imported ID until their
 removal is acknowledged, so an interrupted sync never duplicates or loses a row.
 See [FINANCIAL_DATA.md](FINANCIAL_DATA.md#ledger-coordinator).
+
+### L006 — Keep the desktop data folder across the rebrand
+
+**Status:** Implemented (2026-12-06, PR 7).
+
+The desktop app's `productName` is now "Know Thy Wealth", and Electron names
+the per-user data folder after it. That folder holds `global-store.json`
+(settings, a custom budget folder, sync-server config) and the embedded sync
+server's `server-files/` and `user-files/`. On the first launch after the
+rename, if the old `Actual` folder exists and the new one holds neither
+`global-store.json` nor the `.copied-from-actual` marker, the app copies the old
+folder into the new one before Electron is ready. The test is on contents, not
+on the folder existing, because Electron may create the folder early. Fresh
+installs start empty.
+
+Copying rather than sharing is deliberate. Upstream Actual still uses the
+`Actual` folder, and this fork's sync-server migrations (Plaid, financial data)
+recorded there would stop upstream's embedded server, or a downgrade, from
+starting. The cost is that changes made in one app after the copy do not reach
+the other. A symlinked `Actual` folder is copied from its target, so the link
+is not carried over, and Chromium's caches are skipped. The copy goes to a
+temporary folder first and the marker is written last, so a copy cut short by a
+crash is redone on the next launch. A copy that fails with an error (no disk
+space, a locked file) leaves a `.copy-from-actual-failed` marker, shows the user
+an error once the app is ready, and is retried on the next launch. That marker
+is also written before merging into an existing folder, so a crash during the
+merge is retried too. On a merge the old app's files win, and every file they
+replace is first copied to a `.replaced-by-actual-copy-<time>` folder inside
+the new one, so settings written after a failed copy are kept. The old folder
+is never changed. Two
+instances started at once on that first launch can race over the temporary
+folder, since the app takes no single-instance lock. Windows Store installs changed
+package identity and keep their data in a separate container the copy cannot
+reach. Budgets in the default documents folder are unaffected: `loot-core` still
+names it `Actual`. Source: `packages/desktop-electron/legacy-data-dir.ts`.
 
 ## Boundaries still to decide
 

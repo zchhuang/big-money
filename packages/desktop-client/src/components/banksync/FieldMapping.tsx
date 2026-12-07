@@ -9,6 +9,7 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
+import { APP_NAME } from '#appName';
 import { Cell, Row, TableHeader } from '#components/table';
 
 import type {
@@ -115,7 +116,9 @@ export function FieldMapping({
                 size="medium"
                 style={{ whiteSpace: 'nowrap', fontWeight: 500 }}
               >
-                {calculatedActualFieldWidth > 70 ? t('Actual field') : 'Actual'}
+                {calculatedActualFieldWidth > 70
+                  ? t('{{appName}} field', { appName: APP_NAME })
+                  : APP_NAME}
               </Text>
             </Cell>
             <Cell value="" width={arrowCellWidth} style={{ padding: 0 }} />

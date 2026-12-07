@@ -1,3 +1,4 @@
+import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 import { AccountPage } from './account-page';
@@ -71,10 +72,55 @@ export class Navigation {
     this.page = page;
   }
 
+  /**
+   * Accounts live in a floating panel that the top bar's "Account navigation"
+   * button opens; the top nav itself only holds the page links.
+   */
+  async openAccountNavigation() {
+    const toggle = this.page.getByRole('button', {
+      name: 'Account navigation',
+    });
+    const panel = this.page.getByRole('dialog', {
+      name: 'Account navigation',
+    });
+    // One press must open it. Callers that navigate wait for the new route
+    // first (see goToAccountPage), because the panel closes on every route
+    // change and would swallow a press made while one is still pending.
+    if (!(await panel.isVisible())) {
+      await toggle.click();
+    }
+    await expect(panel).toBeVisible();
+    return panel;
+  }
+
+  async closeAccountNavigation() {
+    const panel = this.page.getByRole('dialog', {
+      name: 'Account navigation',
+    });
+    if (await panel.isVisible()) {
+      await this.page.keyboard.press('Escape');
+      await panel.waitFor({ state: 'hidden' });
+    }
+  }
+
   async goToAccountPage(accountName: string) {
-    await this.page
-      .getByRole('link', { name: new RegExp(`^${accountName}`) })
-      .click();
+    const panel = await this.openAccountNavigation();
+    const link = panel.getByRole('link', {
+      name: new RegExp(`^${accountName}`),
+    });
+    await expect(link).toBeVisible();
+    const href = await link.getAttribute('href');
+    // Click in the browser: the account rows re-render while balances load,
+    // so Playwright's stability check can keep retrying a normal click.
+    await link.evaluate((el: HTMLElement) => el.click());
+
+    // Wait for the route to settle (a route change also closes the panel) so
+    // the next step does not race the navigation. Opening the account already
+    // shown changes no route, so close the panel in that case.
+    if (href) {
+      await this.page.waitForURL(url => url.pathname === href);
+    }
+    await this.closeAccountNavigation();
 
     return new AccountPage(this.page);
   }
@@ -127,6 +173,7 @@ export class Navigation {
   }
 
   async createAccount(data: AccountEntry) {
+    await this.openAccountNavigation();
     await this.page.getByRole('button', { name: 'Add account' }).click();
 
     // Wait for the form heading to confirm it is fully mounted before
@@ -159,6 +206,7 @@ export class Navigation {
   }
 
   async rightClickAccount(accountName: string) {
+    await this.openAccountNavigation();
     await this.page
       .getByRole('link', { name: new RegExp(`^${accountName}`) })
       .click({ button: 'right' });

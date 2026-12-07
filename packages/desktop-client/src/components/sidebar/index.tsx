@@ -1,64 +1,67 @@
-import React from 'react';
+import { useEffect, useRef } from 'react';
+import { FocusScope, useOverlay } from 'react-aria';
+import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
+import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import { useDebounceCallback } from 'usehooks-ts';
 
+import { APP_NAVIGATION_HEIGHT } from '#components/AppNavigation';
+import { isOutsideOverlayIgnore } from '#components/common/overlayIgnore';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
-import { useGlobalPref } from '#hooks/useGlobalPref';
 
 import { SidebarRedesign } from './redesign/SidebarRedesign';
 import { Sidebar } from './Sidebar';
 import { useSidebar } from './SidebarProvider';
 
 export function FloatableSidebar() {
-  const [floatingSidebar] = useGlobalPref('floatingSidebar');
+  const { t } = useTranslation();
   const newSidebarUIEnabled = useFeatureFlag('newSidebarUI');
-
-  const sidebar = useSidebar();
+  const { hidden, setHidden } = useSidebar();
+  const location = useLocation();
   const { isNarrowWidth } = useResponsive();
-
-  const sidebarShouldFloat = floatingSidebar || sidebar.alwaysFloats;
-  const debouncedHideSidebar = useDebounceCallback(
-    () => sidebar.setHidden(true),
-    350,
+  const ref = useRef<HTMLDivElement>(null);
+  const isOpen = !hidden && !isNarrowWidth;
+  const { overlayProps } = useOverlay(
+    {
+      isOpen,
+      isDismissable: true,
+      onClose: () => setHidden(true),
+      // The trigger toggles the panel itself, and layers that mark themselves
+      // to be ignored (a guided tour over the panel) must not close it.
+      shouldCloseOnInteractOutside: element =>
+        !element.closest('#account-navigation-trigger') &&
+        isOutsideOverlayIgnore(element),
+    },
+    ref,
   );
 
-  return isNarrowWidth ? null : (
-    <View
-      onMouseOver={
-        sidebarShouldFloat
-          ? e => {
-              debouncedHideSidebar.cancel();
-              e.stopPropagation();
-              sidebar.setHidden(false);
-            }
-          : undefined
-      }
-      onMouseLeave={
-        sidebarShouldFloat ? () => debouncedHideSidebar() : undefined
-      }
-      style={{
-        position: sidebarShouldFloat ? 'absolute' : undefined,
-        top: 8,
-        // If not floating, the -50 takes into account the transform below
-        bottom: sidebarShouldFloat ? 8 : -50,
-        zIndex: 1001,
-        borderRadius: sidebarShouldFloat ? '0 6px 6px 0' : 0,
-        overflow: 'hidden',
-        boxShadow:
-          !sidebarShouldFloat || sidebar.hidden
-            ? 'none'
-            : '0 15px 30px 0 rgba(0,0,0,0.25), 0 3px 15px 0 rgba(0,0,0,.5)',
-        transform: `translateY(${!sidebarShouldFloat ? -8 : 0}px)
-                      translateX(${
-                        sidebarShouldFloat && sidebar.hidden ? '-100' : '0'
-                      }%)`,
-        transition:
-          'transform .5s, box-shadow .5s, border-radius .5s, bottom .5s',
-      }}
-    >
-      {newSidebarUIEnabled ? <SidebarRedesign /> : <Sidebar />}
-    </View>
+  useEffect(() => setHidden(true), [location.pathname, setHidden]);
+
+  if (!isOpen) return null;
+
+  return (
+    <FocusScope autoFocus restoreFocus>
+      <View
+        {...overlayProps}
+        ref={ref}
+        role="dialog"
+        aria-label={t('Account navigation')}
+        data-testid="account-navigation"
+        style={{
+          position: 'absolute',
+          top: APP_NAVIGATION_HEIGHT,
+          bottom: 8,
+          zIndex: 1001,
+          border: `1px solid ${theme.tableBorder}`,
+          borderRadius: '0 6px 6px 0',
+          overflow: 'hidden',
+          boxShadow: `0 8px 24px ${theme.overlayBackground}`,
+        }}
+      >
+        {newSidebarUIEnabled ? <SidebarRedesign /> : <Sidebar />}
+      </View>
+    </FocusScope>
   );
 }

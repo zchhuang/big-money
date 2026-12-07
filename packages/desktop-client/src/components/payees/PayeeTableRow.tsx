@@ -44,14 +44,14 @@ function RuleButton({ ruleCount, focused, onEdit, onClick }: RuleButtonProps) {
     >
       <CellButton
         style={{
-          borderRadius: 4,
+          borderRadius: 6,
           padding: '3px 6px',
-          backgroundColor: theme.noticeBackground,
-          border: '1px solid ' + theme.noticeBackground,
-          color: theme.noticeTextDark,
+          backgroundColor: theme.buttonBareBackground,
+          border: '1px solid ' + theme.tableBorder,
+          color: theme.buttonBareText,
           fontSize: 12,
           cursor: 'pointer',
-          ':hover': { backgroundColor: theme.noticeBackgroundLight },
+          ':hover': { backgroundColor: theme.buttonBareBackgroundHover },
         }}
         onEdit={onEdit}
         onSelect={onClick}

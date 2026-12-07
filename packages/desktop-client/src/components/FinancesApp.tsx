@@ -10,6 +10,7 @@ import { View } from '@actual-app/components/view';
 import * as undo from '@actual-app/core/platform/client/undo';
 
 import { getLatestAppVersion, sync } from '#app/appSlice';
+import { APP_NAME } from '#appName';
 import { ProtectedRoute } from '#auth/ProtectedRoute';
 import { Permissions } from '#auth/types';
 import { useAutomaticBankSync } from '#hooks/useAutomaticBankSync';
@@ -24,6 +25,7 @@ import { useDispatch, useSelector } from '#redux';
 
 import { UserAccessPage } from './admin/UserAccess/UserAccessPage';
 import { UserDirectoryPage } from './admin/UserDirectory/UserDirectoryPage';
+import { AppNavigation } from './AppNavigation';
 import { BankSyncStatus } from './BankSyncStatus';
 import { CommandBar } from './CommandBar';
 import { ContextMenu } from './ContextMenu';
@@ -31,7 +33,9 @@ import { EnableBankingCallback } from './EnableBankingCallback';
 import { FeatureErrorFallback } from './FeatureErrorFallback';
 import { GlobalKeys } from './GlobalKeys';
 import { MobileBankSyncAccountEditPage } from './mobile/banksync/MobileBankSyncAccountEditPage';
+import { MobileDashboardNavTabs } from './mobile/MobileDashboardNavTabs';
 import { MobileNavTabs } from './mobile/MobileNavTabs';
+import { MorePage } from './mobile/MorePage';
 import { TransactionEdit } from './mobile/transactions/TransactionEdit';
 import { NotificationsPage } from './news/NotificationsPage';
 import { Notifications } from './Notifications';
@@ -133,7 +137,9 @@ export function FinancesApp() {
         addNotification({
           notification: {
             type: 'message',
-            title: t('A new version of Actual is available!'),
+            title: t('A new version of {{appName}} is available!', {
+              appName: APP_NAME,
+            }),
             message: t(
               'Click the button below to reload and apply the update.',
             ),
@@ -169,23 +175,29 @@ export function FinancesApp() {
           addNotification({
             notification: {
               type: 'message',
-              title: t('A new version of Actual is available!'),
+              title: t('A new version of {{appName}} is available!', {
+                appName: APP_NAME,
+              }),
               message:
                 (import.meta.env.REACT_APP_IS_PIKAPODS ?? '').toLowerCase() ===
                 'true'
                   ? t(
-                      'A new version of Actual is available! Your Pikapods instance will be automatically updated in the next few days - no action needed.',
+                      'A new version of {{appName}} is available! Update your server to use the new release.',
+                      { appName: APP_NAME },
                     )
                   : t(
-                      'Version {{latestVersion}} of Actual was recently released.',
-                      { latestVersion: versionInfo.latestVersion },
+                      'Version {{latestVersion}} of {{appName}} was recently released.',
+                      {
+                        appName: APP_NAME,
+                        latestVersion: versionInfo.latestVersion,
+                      },
                     ),
               sticky: true,
               id: 'update-notification',
               button: {
                 title: t('Open changelog'),
                 action: () => {
-                  window.open('https://actualbudget.org/docs/releases');
+                  window.open('https://github.com/zchhuang/big-money/releases');
                 },
               },
               onClose: () => {
@@ -210,6 +222,7 @@ export function FinancesApp() {
   return (
     <TourProvider>
       <View style={{ height: '100%' }}>
+        <AppNavigation />
         <RouterBehaviors />
         <GlobalKeys />
         <CommandBar />
@@ -244,6 +257,9 @@ export function FinancesApp() {
                   style={{
                     flex: 1,
                     overflow: 'auto',
+                    paddingBottom: isNarrowWidth
+                      ? 'env(safe-area-inset-bottom)'
+                      : 0,
                     position: 'relative',
                   }}
                 >
@@ -263,6 +279,7 @@ export function FinancesApp() {
 
                   <Routes>
                     <Route path="/" element={<StartPageRedirect />} />
+                    <Route path="/more" element={<MorePage />} />
 
                     <Route path="/reports/*" element={<Reports />} />
 
@@ -559,6 +576,7 @@ export function FinancesApp() {
                 </View>
 
                 <Routes>
+                  <Route path="/more" element={<MobileNavTabs />} />
                   <Route path="/budget" element={<MobileNavTabs />} />
                   <Route path="/accounts" element={<MobileNavTabs />} />
                   <Route path="/settings/*" element={<MobileNavTabs />} />
@@ -566,7 +584,7 @@ export function FinancesApp() {
                   <Route path="/reports" element={<MobileNavTabs />} />
                   <Route
                     path="/reports/:dashboardId"
-                    element={<MobileNavTabs />}
+                    element={<MobileDashboardNavTabs />}
                   />
                   <Route path="/schedules" element={<MobileNavTabs />} />
                   <Route path="*" element={null} />

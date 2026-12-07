@@ -30,6 +30,7 @@
     "#global-events": "./src/global-events.ts",
     "#enablebanking": "./src/enablebanking.ts",
     "#gocardless": "./src/gocardless.ts",
+    "#appName": "./src/appName.ts",
     "#i18n": "./src/i18n.ts",
     "#mocks": "./src/mocks.tsx",
     "#mocks/*": "./src/mocks/*.ts",
@@ -95,6 +96,9 @@
     "#components/util/accountValidation": "./src/components/util/accountValidation.ts",
     "#components/util/countries": "./src/components/util/countries.ts",
     "#components/util/localeToCountry": "./src/components/util/localeToCountry.ts",
+    "#components/common/overlayIgnore": "./src/components/common/overlayIgnore.ts",
+    "#components/navigation/navigationModel": "./src/components/navigation/navigationModel.ts",
+    "#components/navigation/useNavigationModel": "./src/components/navigation/useNavigationModel.ts",
     "#components/*": "./src/components/*.tsx",
     "#hooks/useCachedSchedules": "./src/hooks/useCachedSchedules.tsx",
     "#hooks/useDisplayPayee": "./src/hooks/useDisplayPayee.tsx",
@@ -147,6 +151,10 @@
     "vrt": "cross-env VRT=true npx playwright test --browser=chromium",
     "playwright": "playwright",
     "typecheck": "tsgo -b && tsc-strict"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/ibm-plex-sans": "^5.3.0"
   },
   "devDependencies": {
     "@actual-app/components": "workspace:*",

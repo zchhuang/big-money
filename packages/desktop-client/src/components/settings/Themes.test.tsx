@@ -41,10 +41,6 @@ vi.mock('#style', async () => {
   };
 });
 
-vi.mock('#components/sidebar/SidebarProvider', () => ({
-  useSidebar: () => ({ floating: false }),
-}));
-
 vi.mock('#hooks/useThemeCatalog', () => ({
   useThemeCatalog: () => ({ data: [], isLoading: false, error: null }),
 }));
@@ -52,7 +48,7 @@ vi.mock('#hooks/useThemeCatalog', () => ({
 describe('ThemeSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockTheme = 'light';
+    mockTheme = 'dark';
     mockInstalledLight = undefined;
     mockInstalledDark = undefined;
     mockCustomCssOverride = undefined;
@@ -108,17 +104,17 @@ describe('ThemeSettings', () => {
       mockCustomCssOverride = ':root { --color-accent: #ff00aa; }';
       render(<ThemeSettings />);
 
-      // The Select trigger is the only "Light" button before the dropdown
+      // The Select trigger is the only "Normal" button before the dropdown
       // is opened. Click it to reveal the menu.
-      const select = screen.getByRole('button', { name: 'Light' });
+      const select = screen.getByRole('button', { name: 'Normal' });
       await user.click(select);
       // The Select component renders menu items as buttons (not options).
-      // After opening, "Dark" appears as a button in the popover.
-      const darkOption = await screen.findByRole('button', { name: 'Dark' });
+      // After opening, "Late" appears as a button in the popover.
+      const darkOption = await screen.findByRole('button', { name: 'Late' });
       await user.click(darkOption);
 
       expect(mockSetOverride).not.toHaveBeenCalled();
-      expect(mockSwitchTheme).toHaveBeenCalledWith('dark');
+      expect(mockSwitchTheme).toHaveBeenCalledWith('midnight');
     });
   });
 });

@@ -34,6 +34,8 @@ import type {
 } from 'electron';
 
 import { openExternalUrl, revealLocalFile } from './external-links';
+import { copyLegacyUserData } from './legacy-data-dir';
+import type { LegacyCopyResult } from './legacy-data-dir';
 import { getMenu } from './menu';
 import { retry as promiseRetry } from './retry';
 import type { AppInitFailurePayload } from './server';
@@ -59,6 +61,8 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true } },
 ]);
 
+let legacyCopyResult: LegacyCopyResult = { status: 'skipped' };
+
 if (isPlaywrightTest) {
   if (!process.env.ACTUAL_DOCUMENT_DIR || !process.env.ACTUAL_DATA_DIR) {
     throw new Error(
@@ -71,6 +75,10 @@ if (isPlaywrightTest) {
   }
 
   if (!isDev || !process.env.ACTUAL_DATA_DIR) {
+    legacyCopyResult = copyLegacyUserData(
+      app.getPath('appData'),
+      app.getPath('userData'),
+    );
     process.env.ACTUAL_DATA_DIR = app.getPath('userData');
   }
 }
@@ -472,7 +480,10 @@ async function startSyncServer() {
       syncServerProcess.on('message', msg => {
         switch (msg.type) {
           case 'server-started':
-            logMessage('info', 'Sync-Server: Actual Sync Server has started!');
+            logMessage(
+              'info',
+              'Sync-Server: Know Thy Wealth Sync Server has started!',
+            );
             syncServerStarted = true;
             resolve();
             break;
@@ -521,7 +532,7 @@ async function createWindow() {
     y: windowState.y,
     width: windowState.width,
     height: windowState.height,
-    title: 'Actual',
+    title: 'Know Thy Wealth',
     webPreferences: {
       nodeIntegration: false,
       nodeIntegrationInWorker: false,
@@ -621,9 +632,16 @@ async function createWindow() {
   });
 }
 
-app.setAppUserModelId('com.actualbudget.actual');
+app.setAppUserModelId('com.knowthywealth.desktop');
 
 app.on('ready', async () => {
+  if (legacyCopyResult.status === 'failed') {
+    dialog.showErrorBox(
+      'Could not copy your Actual settings',
+      `Know Thy Wealth could not copy the settings and server data from your previous Actual folder (${path.join(app.getPath('appData'), 'Actual')}). That folder has not been changed, and the copy will be tried again the next time you open the app.\n\n${String(legacyCopyResult.error)}`,
+    );
+  }
+
   // Install an `app://` protocol that always returns the base HTML
   // file no matter what URL it is. This allows us to use react-router
   // on the frontend
@@ -773,7 +791,7 @@ ipcMain.handle('set-document-dir', async (_event, directory: string) => {
     probeDirectory = await mkdtemp(probePrefix);
   } catch (error) {
     throw new Error(
-      `Actual is not allowed to create files in ${directory}: ${String(error)}`,
+      `Know Thy Wealth is not allowed to create files in ${directory}: ${String(error)}`,
     );
   }
   await rm(probeDirectory, { recursive: true, force: true }).catch(

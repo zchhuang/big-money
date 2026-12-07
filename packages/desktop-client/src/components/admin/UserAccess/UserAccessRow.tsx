@@ -1,7 +1,8 @@
 // @ts-strict-ignore
-import React, { memo, useState } from 'react';
+import React, { memo, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
@@ -24,6 +25,9 @@ type UserAccessProps = {
 export const UserAccessRow = memo(
   ({ access, hovered, onHover }: UserAccessProps) => {
     const { t } = useTranslation();
+    const { isNarrowWidth } = useResponsive();
+    const accessCheckboxId = useId();
+    const displayName = access.displayName ?? access.userName;
     const dispatch = useDispatch();
 
     const backgroundFocus = hovered;
@@ -118,25 +122,44 @@ export const UserAccessRow = memo(
           plain
           style={{ padding: '0 15px', paddingLeft: 5, alignItems: 'center' }}
         >
-          <Checkbox
-            defaultChecked={marked}
-            disabled={access.owner === 1}
-            onClick={handleAccessToggle}
-          />
+          <label
+            htmlFor={accessCheckboxId}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              minWidth: isNarrowWidth ? 44 : undefined,
+              minHeight: isNarrowWidth ? 44 : undefined,
+              cursor: access.owner === 1 ? 'default' : 'pointer',
+            }}
+          >
+            <Checkbox
+              id={accessCheckboxId}
+              aria-label={t('Budget access for {{name}}', {
+                name: displayName,
+              })}
+              defaultChecked={marked}
+              disabled={access.owner === 1}
+              onClick={handleAccessToggle}
+              style={{ marginRight: 0 }}
+            />
+          </label>
         </Cell>
         <Cell
           name="displayName"
           width="flex"
           plain
-          style={{ color: theme.tableText }}
+          style={{ color: theme.tableText, minWidth: 0 }}
         >
           <View
             style={{
               alignSelf: 'flex-start',
               padding: '3px 5px',
+              maxWidth: '100%',
+              overflowWrap: 'anywhere',
             }}
           >
-            <span>{access.displayName ?? access.userName}</span>
+            <span>{displayName}</span>
           </View>
         </Cell>
         <Cell
@@ -149,6 +172,7 @@ export const UserAccessRow = memo(
             style={{ padding: '0 15px', paddingLeft: 5, alignItems: 'center' }}
           >
             <Checkbox
+              aria-label={t('Budget owner: {{name}}', { name: displayName })}
               checked={access.owner === 1}
               disabled={access.owner === 1}
             />

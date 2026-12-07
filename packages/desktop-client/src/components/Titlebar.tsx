@@ -20,7 +20,6 @@ import { theme } from '@actual-app/components/theme';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
 import { isDevelopmentEnvironment } from '@actual-app/core/shared/environment';
-import * as Platform from '@actual-app/core/shared/platform';
 import { css } from '@emotion/css';
 
 import { sync } from '#app/appSlice';
@@ -274,7 +273,6 @@ export function Titlebar({ style }: TitlebarProps) {
   const sidebar = useSidebar();
   const { isNarrowWidth } = useResponsive();
   const serverURL = useServerURL();
-  const [floatingSidebar] = useGlobalPref('floatingSidebar');
   const isTestEnv = useIsTestEnv();
 
   return isNarrowWidth ? null : (
@@ -288,34 +286,22 @@ export function Titlebar({ style }: TitlebarProps) {
         '& *': {
           pointerEvents: 'auto',
         },
-        ...(!Platform.isBrowser && Platform.OS === 'mac' && floatingSidebar
-          ? { paddingLeft: 80 }
-          : {}),
         ...style,
       }}
     >
-      {(floatingSidebar || sidebar.alwaysFloats) && (
-        <Button
-          aria-label={t('Sidebar menu')}
-          variant="bare"
-          style={{ marginRight: 8 }}
-          onHoverStart={e => {
-            if (e.pointerType === 'mouse') {
-              sidebar.setHidden(false);
-            }
-          }}
-          onPress={e => {
-            if (e.pointerType !== 'mouse') {
-              sidebar.setHidden(!sidebar.hidden);
-            }
-          }}
-        >
-          <SvgNavigationMenu
-            className="menu"
-            style={{ width: 15, height: 15, left: 0 }}
-          />
-        </Button>
-      )}
+      <Button
+        id="account-navigation-trigger"
+        aria-label={t('Account navigation')}
+        aria-expanded={!sidebar.hidden}
+        variant="bare"
+        style={{ marginRight: 8 }}
+        onPress={() => sidebar.setHidden(!sidebar.hidden)}
+      >
+        <SvgNavigationMenu
+          className="menu"
+          style={{ width: 15, height: 15, left: 0 }}
+        />
+      </Button>
 
       <Routes>
         <Route

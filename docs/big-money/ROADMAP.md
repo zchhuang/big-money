@@ -218,8 +218,10 @@ cohesive user journeys across all workstreams.
   _Progress (2026-11-14):_ visual direction, color tokens for Normal and Late
   modes, and typography are decided and recorded in [DESIGN.md](../../DESIGN.md);
   mockups are in [design/rebrand-explorations/](../../design/rebrand-explorations/README.md).
-  Nothing is implemented; journeys, information architecture, and components
-  remain open.
+  _Progress (2026-12-06):_ the Night Shift theme (Normal and Late), IBM Plex
+  typography, desktop top navigation, and the phone tab bar are implemented
+  (restyle `9a4417ea2`). Journeys, information architecture, the chosen
+  wordmark, and the Source Health and Review Queue components remain open.
 - **W7.2 — Complete workflows:** redesign account connection/health, transaction
   review, subscriptions, portfolio overview, and profiles as vertical slices.
   Include loading, empty, partial-data, offline, and error states.

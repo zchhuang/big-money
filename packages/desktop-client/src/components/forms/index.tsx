@@ -117,9 +117,8 @@ export const Checkbox = (props: CheckboxProps) => {
             backgroundColor: theme.checkboxBackgroundSelected,
             '::after': {
               display: 'block',
-              background:
-                theme.checkboxBackgroundSelected +
-                ' url(\'data:image/svg+xml; utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path fill="white" d="M0 11l2-2 5 5L18 3l2 2L7 18z"/></svg>\') 9px 9px',
+              backgroundColor: theme.checkboxText,
+              mask: 'url(\'data:image/svg+xml; utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M0 11l2-2 5 5L18 3l2 2L7 18z"/></svg>\') center / contain no-repeat',
               width: 9,
               height: 9,
 
@@ -134,7 +133,7 @@ export const Checkbox = (props: CheckboxProps) => {
             border: '1px solid ' + theme.buttonNormalDisabledBorder,
             backgroundColor: theme.buttonNormalDisabledBorder,
             '::after': {
-              backgroundColor: theme.buttonNormalDisabledBorder,
+              backgroundColor: theme.buttonNormalDisabledText,
             },
           },
           '&:focus-visible': {

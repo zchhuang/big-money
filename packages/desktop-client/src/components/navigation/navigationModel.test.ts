@@ -1,0 +1,64 @@
+import type { TFunction } from 'i18next';
+import { describe, expect, it } from 'vitest';
+
+import type { SidebarMenuItem } from '#components/sidebar/sidebarMenu';
+
+import { getNavigationModel } from './navigationModel';
+
+const t = ((key: string) => key) as unknown as TFunction;
+const titles = {
+  budget: 'Budget',
+  reports: 'Reports',
+  schedules: 'Schedules',
+  payees: 'Payees',
+  tags: 'Tags',
+  rules: 'Rules',
+  'bank-sync': 'Bank Sync',
+};
+
+const availableItems: SidebarMenuItem[] = [
+  { id: 'budget', hidden: false },
+  { id: 'reports', hidden: false },
+  { id: 'schedules', hidden: false },
+  { id: 'payees', hidden: true },
+  { id: 'rules', hidden: true },
+];
+const sidebarItems = availableItems.filter(item => !item.hidden);
+
+describe('getNavigationModel', () => {
+  const model = getNavigationModel({
+    availableItems,
+    sidebarItems,
+    titles,
+    t,
+  });
+
+  it('puts the menu items, Accounts and Settings in the desktop top bar', () => {
+    expect(model.desktop.map(link => link.path)).toEqual([
+      '/budget',
+      '/reports',
+      '/schedules',
+      '/accounts',
+      '/settings',
+    ]);
+  });
+
+  it('lists on the phone More page every page the tab bar does not reach', () => {
+    const tabPaths = model.phoneTabs.map(link => link.path);
+    const morePaths = model.phoneMore.map(link => link.path);
+
+    expect(morePaths).toEqual([
+      '/transactions/new',
+      '/schedules',
+      '/settings/payees',
+      '/settings/rules',
+      '/settings',
+      '/notifications',
+    ]);
+    expect(morePaths.filter(path => tabPaths.includes(path))).toEqual([]);
+    // Every desktop destination is reachable on a phone.
+    for (const { path } of model.desktop) {
+      expect([...tabPaths, ...morePaths]).toContain(path);
+    }
+  });
+});

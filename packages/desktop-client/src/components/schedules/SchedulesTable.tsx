@@ -74,7 +74,9 @@ export function ScheduleAmountCell({
   const format = useFormat();
 
   const num = getScheduledAmount(amount);
-  const currencyAmount = format(Math.abs(num || 0), 'financial');
+  const currencyAmount =
+    (num < 0 ? '−' : num > 0 ? '+' : '') +
+    format(Math.abs(num || 0), 'financial');
   const isApprox = op === 'isapprox';
   const isBetween = op === 'isbetween';
   let cellText = '';
@@ -131,16 +133,19 @@ export function ScheduleAmountCell({
       <FinancialText
         style={{
           flex: 1,
-          color: num > 0 ? theme.noticeTextLight : theme.tableText,
+          color:
+            num > 0
+              ? theme.numberPositive
+              : num < 0
+                ? theme.numberNegative
+                : theme.numberNeutral,
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
         }}
         title={cellText}
       >
-        <PrivacyFilter>
-          {num > 0 ? `+${currencyAmount}` : `${currencyAmount}`}
-        </PrivacyFilter>
+        <PrivacyFilter>{currencyAmount}</PrivacyFilter>
       </FinancialText>
     </Cell>
   );

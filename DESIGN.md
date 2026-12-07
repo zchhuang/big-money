@@ -82,12 +82,27 @@ components:
 ## 0. Status
 
 This document is the **target** design system for Big Money, decided on
-2026-11-14 (ROADMAP W7.1). It is not implemented yet. The code still ships
-Actual's inherited themes (light, dark, midnight), Actual Purple, and Inter.
+2026-11-14 (ROADMAP W7.1). The foundation is implemented: the Night Shift theme
+in Normal and Late modes (`packages/component-library/src/themes/night-shift.css`),
+IBM Plex Sans and Mono, flat bordered surfaces, desktop top navigation, and the
+phone tab bar. New installs default to Normal. Actual's own light, dark, and
+midnight palettes are gone: when preferences load, a stored `light` or `auto`
+choice becomes Normal (`dark`), and `midnight` stays Late. Custom themes still
+load on top.
+
+Where the code differs from this document, this document is the target:
+
+- **Wordmark.** The code ships `$knowthywealth` and an open-K icon (see
+  [BRAND.md](BRAND.md)). The cursor monogram in section 3 is not built.
+- **Stat Strip, Source Health, and the Review Queue** (section 5) are not built.
+- `.impeccable/design.json` was generated from the earlier implementation
+  write-up, not from this file. Regenerate it before relying on it.
+
+Working rules:
 
 - New and redesigned UI aims at this document.
-- Until the Bullion themes exist in code, keep routing colors through the
-  existing `theme.*` semantic tokens; do not hardcode the hexes below.
+- Route colors through the `theme.*` semantic tokens; do not hardcode the hexes
+  below.
 - Sections marked _inherited_ describe behavior that already exists in the
   component library and stays as it is.
 - The exploration that led here is archived in
@@ -153,8 +168,10 @@ bright. Nothing changes meaning.
 | Money in / healthy | `#8FBF8A` |
 | Money out / error  | `#E08A6A` |
 
-How Late turns on (a schedule, a manual switch, or both) is **not decided**. Ask
-the user before building it.
+Late turns on only from Settings → General → Themes (decided 2026-12-07). It
+never follows the system appearance or a schedule; a stored `auto` loads as
+Normal. Radius is 6px on buttons, cards, inputs, and panels (decided the same
+day).
 
 ### Not yet designed
 

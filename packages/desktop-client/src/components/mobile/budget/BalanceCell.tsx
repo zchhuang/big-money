@@ -18,7 +18,7 @@ import { useSyncedPref } from '#hooks/useSyncedPref';
 import type { Binding } from '#spreadsheet';
 import { envelopeBudget, trackingBudget } from '#spreadsheet/bindings';
 
-import { getColumnWidth, PILL_STYLE } from './BudgetTable';
+import { CELL_BUTTON_STYLE, getColumnWidth } from './BudgetTable';
 
 type BalanceCellProps = {
   binding: Binding<
@@ -83,31 +83,33 @@ export function BalanceCell({
         <Button
           variant="bare"
           style={{
-            ...PILL_STYLE,
+            ...CELL_BUTTON_STYLE,
             maxWidth: columnWidth,
           }}
           onPress={onPress}
           aria-label={ariaLabel}
         >
           <PrivacyFilter>
-            <AutoTextSize
-              key={value}
-              as={Text}
-              minFontSizePx={6}
-              maxFontSizePx={12}
-              mode="oneline"
-              className={cx(
-                defaultClassName,
-                css({
-                  ...styles.tnum,
-                  maxWidth: columnWidth,
-                  textAlign: 'right',
-                  fontSize: 12,
-                }),
-              )}
-            >
-              {format(value, type)}
-            </AutoTextSize>
+            <span style={{ maxWidth: `calc(${columnWidth} - 10px)` }}>
+              <AutoTextSize
+                key={value}
+                as={Text}
+                minFontSizePx={6}
+                maxFontSizePx={12}
+                mode="oneline"
+                className={cx(
+                  defaultClassName,
+                  css({
+                    ...styles.tnum,
+                    maxWidth: columnWidth,
+                    textAlign: 'right',
+                    fontSize: 12,
+                  }),
+                )}
+              >
+                {format(value, type)}
+              </AutoTextSize>
+            </span>
           </PrivacyFilter>
         </Button>
       )}

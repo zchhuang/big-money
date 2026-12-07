@@ -153,6 +153,7 @@ export function MobilePayeeEditPage() {
       <View style={{ paddingTop: 20 }}>
         <InputField
           placeholder={t('Payee name')}
+          aria-label={t('Payee name')}
           value={editedPayeeName}
           onChangeValue={setEditedPayeeName}
         />

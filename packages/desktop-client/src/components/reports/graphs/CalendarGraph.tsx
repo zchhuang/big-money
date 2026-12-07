@@ -33,6 +33,7 @@ type CalendarGraphProps = {
   start: Date;
   firstDayOfWeekIdx?: SyncedPrefs['firstDayOfWeekIdx'];
   isEditing?: boolean;
+  minDaySize?: number;
   onDayClick: (date: Date | null) => void;
 };
 export function CalendarGraph({
@@ -40,6 +41,7 @@ export function CalendarGraph({
   start,
   firstDayOfWeekIdx,
   isEditing,
+  minDaySize = 0,
   onDayClick,
 }: CalendarGraphProps) {
   const format = useFormat();
@@ -98,7 +100,7 @@ export function CalendarGraph({
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(7, 1fr)',
-          gridAutoRows: '1fr',
+          gridAutoRows: `minmax(${minDaySize}px, 1fr)`,
           gap: 2,
           width: '100%',
           height: '100%',
@@ -201,6 +203,7 @@ export function CalendarGraph({
               }}
             >
               <DayButton
+                minSize={minDaySize}
                 key={day.date.getTime()}
                 resizeRef={el => {
                   if (index === 15 && el) {
@@ -214,6 +217,7 @@ export function CalendarGraph({
             </Tooltip>
           ) : (
             <DayButton
+              minSize={minDaySize}
               key={day.date.getTime()}
               resizeRef={el => {
                 if (index === 15 && el) {
@@ -232,6 +236,7 @@ export function CalendarGraph({
 }
 
 type DayButtonProps = {
+  minSize: number;
   fontSize: number;
   resizeRef: Ref<HTMLButtonElement>;
   day: {
@@ -241,7 +246,13 @@ type DayButtonProps = {
   };
   onPress: () => void;
 };
-function DayButton({ day, onPress, fontSize, resizeRef }: DayButtonProps) {
+function DayButton({
+  day,
+  onPress,
+  fontSize,
+  resizeRef,
+  minSize,
+}: DayButtonProps) {
   return (
     <Button
       ref={resizeRef}
@@ -252,8 +263,8 @@ function DayButton({ day, onPress, fontSize, resizeRef }: DayButtonProps) {
         position: 'relative',
         padding: 'unset',
         height: '100%',
-        minWidth: 0,
-        minHeight: 0,
+        minWidth: minSize,
+        minHeight: minSize,
         margin: 0,
       }}
       onPress={() => onPress()}
@@ -291,7 +302,6 @@ function DayButton({ day, onPress, fontSize, resizeRef }: DayButtonProps) {
           height: `${Math.ceil(day.incomeSize)}%`,
           backgroundColor: theme.reportsNumberPositive,
           width: '50%',
-          transition: 'height 0.5s ease-out',
         }}
       />
 
@@ -304,11 +314,11 @@ function DayButton({ day, onPress, fontSize, resizeRef }: DayButtonProps) {
           height: `${Math.ceil(day.expenseSize)}%`,
           backgroundColor: theme.reportsNumberNegative,
           width: '50%',
-          transition: 'height 0.5s ease-out',
         }}
       />
       <span
         style={{
+          ...styles.tnum,
           fontSize: `${fontSize}px`,
           fontWeight: 500,
           position: 'relative',

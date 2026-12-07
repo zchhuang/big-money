@@ -48,7 +48,8 @@ test.describe('Settings', () => {
       .locator('label[for="toggle-sidebar-item-schedules"]')
       .click();
 
-    const sidebar = page.getByTestId('sidebar-primary-buttons');
+    // The pages chosen in settings are the desktop top navigation.
+    const sidebar = page.getByRole('navigation', { name: 'Main navigation' });
     await expect(sidebar.getByRole('link', { name: 'Payees' })).toBeVisible();
     await expect(sidebar.getByRole('link', { name: 'Schedules' })).toHaveCount(
       0,
@@ -81,14 +82,14 @@ test.describe('Settings', () => {
       route.fulfill({ body: ':root { --color-pageBackground: #eeeeee; }' }),
     );
     await expect(async () => {
-      await page.evaluate(() => window.Actual.setTheme('light'));
+      await page.evaluate(() => window.Actual.setTheme('dark'));
       await expect(page.locator('[data-theme]')).toHaveAttribute(
         'data-theme',
-        'light',
+        'dark',
         { timeout: 1000 },
       );
     }).toPass({ timeout: 15000 });
-    await page.getByRole('button', { name: 'Light', exact: true }).click();
+    await page.getByRole('button', { name: 'Normal', exact: true }).click();
     await page
       .getByRole('button', { name: 'Custom theme', exact: true })
       .click();
@@ -102,7 +103,7 @@ test.describe('Settings', () => {
       name: 'Custom CSS override active — click to edit',
     });
     let currentTheme = 'Test theme';
-    for (const nextTheme of ['Dark', 'Midnight', 'Light', 'System default']) {
+    for (const nextTheme of ['Late', 'Normal']) {
       await page
         .getByRole('button', { name: currentTheme, exact: true })
         .click();
@@ -123,15 +124,20 @@ test.describe('Settings', () => {
     for (const width of [1024, 800, 375]) {
       await page.setViewportSize({ width, height: 900 });
       if (width === 375) {
-        await expect(page.getByRole('navigation')).toBeVisible();
+        // The phone tab bar replaces the desktop top navigation.
+        await expect(
+          page
+            .getByRole('navigation', { name: 'Main navigation' })
+            .getByRole('link', { name: 'More', exact: true }),
+        ).toBeVisible();
       }
       await indicator.scrollIntoViewIfNeeded();
       await page.screenshot({
-        path: test.info().outputPath(`system-default-${width}.png`),
+        path: test.info().outputPath(`normal-${width}.png`),
       });
       const indicatorBounds = await indicator.boundingBox();
       const lightBounds = await page
-        .getByRole('button', { name: 'Light', exact: true })
+        .getByRole('button', { name: 'Normal', exact: true })
         .boundingBox();
       if (!indicatorBounds || !lightBounds) {
         throw new Error('Missing theme controls');

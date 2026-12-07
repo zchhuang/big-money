@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { SvgAdd } from '@actual-app/components/icons/v1';
 import { SpaceBetween } from '@actual-app/components/space-between';
 import { styles } from '@actual-app/components/styles';
@@ -24,6 +25,7 @@ import { TagsMenuButton } from './TagsMenuButton';
 
 export function ManageTags() {
   const { t } = useTranslation();
+  const { isNarrowWidth } = useResponsive();
   const [filter, setFilter] = useState('');
   const [hoveredTag, setHoveredTag] = useState<string>();
   const [create, setCreate] = useState(false);
@@ -63,20 +65,29 @@ export function ManageTags() {
               color: theme.pageTextLight,
               flexDirection: 'row',
               alignItems: 'center',
-              width: '50%',
+              width: isNarrowWidth ? '100%' : '50%',
             }}
           >
             <Trans>User defined tags with color and description.</Trans>
           </View>
         </View>
-        <SpaceBetween gap={10} style={{ marginTop: 12, alignItems: 'center' }}>
+        <SpaceBetween
+          gap={10}
+          style={{
+            marginTop: 12,
+            alignItems: 'center',
+            flexWrap: isNarrowWidth ? 'wrap' : undefined,
+          }}
+        >
           <Button variant="bare" onPress={() => setCreate(true)}>
             <SvgAdd width={10} height={10} style={{ marginRight: 3 }} />
             <Trans>Add New</Trans>
           </Button>
-          <View style={{ flex: 1 }} />
+          {!isNarrowWidth && <View style={{ flex: 1 }} />}
           <Search
             placeholder={t('Filter tags...')}
+            width={isNarrowWidth ? '100%' : 250}
+            style={isNarrowWidth ? { order: 1, flexBasis: '100%' } : undefined}
             value={filter}
             onChange={setFilter}
           />

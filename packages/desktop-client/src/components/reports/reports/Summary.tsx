@@ -320,7 +320,7 @@ function SummaryInner({ widget }: SummaryInnerProps) {
   };
 
   const fractionNumberStyle = {
-    fontSize: isNarrowWidth ? '32px' : '50px',
+    fontSize: 22,
     width: '100%',
     textAlign: 'center',
   } satisfies CSSProperties;
@@ -488,7 +488,9 @@ function SummaryInner({ widget }: SummaryInnerProps) {
                 />
                 <Text style={fractionNumberStyle}>
                   <PrivacyFilter>
-                    {getDivisorFormatted(content.type, data?.divisor ?? 0)}
+                    <FinancialText>
+                      {getDivisorFormatted(content.type, data?.divisor ?? 0)}
+                    </FinancialText>
                   </PrivacyFilter>
                 </Text>
               </View>
@@ -506,7 +508,7 @@ function SummaryInner({ widget }: SummaryInnerProps) {
               justifyItems: 'center',
               alignItems: 'center',
               marginLeft: isNarrowWidth ? 0 : 16,
-              fontSize: isNarrowWidth ? '40px' : '50px',
+              fontSize: 30,
               justifyContent: 'center',
               color:
                 (data?.total ?? 0) === 0
@@ -517,10 +519,17 @@ function SummaryInner({ widget }: SummaryInnerProps) {
             }}
           >
             <PrivacyFilter>
-              {content.type === 'percentage'
-                ? format(Math.abs(data?.total ?? 0), 'number')
-                : format(Math.abs(Math.round(data?.total ?? 0)), 'financial')}
-              {content.type === 'percentage' ? '%' : ''}
+              <FinancialText>
+                {(data?.total ?? 0) < 0
+                  ? '−'
+                  : (data?.total ?? 0) > 0
+                    ? '+'
+                    : ''}
+                {content.type === 'percentage'
+                  ? format(Math.abs(data?.total ?? 0), 'number')
+                  : format(Math.abs(Math.round(data?.total ?? 0)), 'financial')}
+                {content.type === 'percentage' ? '%' : ''}
+              </FinancialText>
             </PrivacyFilter>
           </View>
         </View>
@@ -583,9 +592,7 @@ function Operator({
               borderBottom: '2px solid',
             }}
           />
-          <Text
-            style={{ fontSize: '32px', width: '100%', textAlign: 'center' }}
-          >
+          <Text style={{ fontSize: 22, width: '100%', textAlign: 'center' }}>
             {type === 'avgPerMonth'
               ? t('number of months')
               : type === 'avgPerYear'

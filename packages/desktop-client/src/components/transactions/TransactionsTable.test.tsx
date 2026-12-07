@@ -618,7 +618,7 @@ describe('Transactions', () => {
       );
       if (transaction.amount < 0) {
         expect(queryField(container, 'debit', 'div', idx).textContent).toBe(
-          integerToCurrency(-transaction.amount),
+          '−' + integerToCurrency(-transaction.amount),
         );
         expect(queryField(container, 'credit', 'div', idx).textContent).toBe(
           '',
@@ -626,7 +626,8 @@ describe('Transactions', () => {
       } else {
         expect(queryField(container, 'debit', 'div', idx).textContent).toBe('');
         expect(queryField(container, 'credit', 'div', idx).textContent).toBe(
-          integerToCurrency(transaction.amount),
+          (transaction.amount > 0 ? '+' : '') +
+            integerToCurrency(transaction.amount),
         );
       }
     });
@@ -1095,7 +1096,7 @@ describe('Transactions', () => {
     );
 
     await waitFor(() =>
-      expect(queryNewField(container, 'debit').textContent).toBe('100.00'),
+      expect(queryNewField(container, 'debit').textContent).toBe('−100.00'),
     );
   });
 

@@ -68,17 +68,22 @@ export const expect = baseExpect.extend({
     const page: Page = 'page' in target ? target.page() : target;
     const dataThemeLocator = page.locator('[data-theme]');
 
-    // Check lightmode
+    // A stale 'auto' (Actual's system mode, retired) must render as Normal.
+    // Any reload of global prefs (some pages trigger one) normalizes it to
+    // 'dark', so either value may be showing; both render the same.
     await page.evaluate(() => window.Actual.setTheme('auto'));
-    await baseExpect(dataThemeLocator).toHaveAttribute('data-theme', 'auto');
+    await baseExpect(dataThemeLocator).toHaveAttribute(
+      'data-theme',
+      /^(auto|dark)$/,
+    );
     await baseExpect(target).toHaveScreenshot(config);
 
-    // Switch to darkmode and check
+    // Normal
     await page.evaluate(() => window.Actual.setTheme('dark'));
     await baseExpect(dataThemeLocator).toHaveAttribute('data-theme', 'dark');
     await baseExpect(target).toHaveScreenshot(config);
 
-    // Switch to midnight theme and check
+    // Late
     await page.evaluate(() => window.Actual.setTheme('midnight'));
     await baseExpect(dataThemeLocator).toHaveAttribute(
       'data-theme',
@@ -86,8 +91,8 @@ export const expect = baseExpect.extend({
     );
     await baseExpect(target).toHaveScreenshot(config);
 
-    // Switch back to lightmode
-    await page.evaluate(() => window.Actual.setTheme('auto'));
+    // Back to Normal
+    await page.evaluate(() => window.Actual.setTheme('dark'));
     return {
       message: () => 'pass',
       pass: true,

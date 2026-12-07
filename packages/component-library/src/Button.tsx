@@ -103,7 +103,6 @@ const _getPadding = (variant: ButtonVariant): string => {
 };
 
 const _getHoveredStyles = (variant: ButtonVariant): CSSProperties => ({
-  ...(variant !== 'bare' && styles.shadow),
   backgroundColor: backgroundColorHover[variant],
   color: textColorHover[variant],
   cursor: 'pointer',
@@ -222,14 +221,21 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           margin: 0,
           overflow: 'hidden',
           display: 'flex',
-          borderRadius: 4,
+          borderRadius: 6,
           backgroundColor: backgroundColor[variantWithDisabled],
           border: _getBorder(variant, variantWithDisabled),
           color: textColor[variantWithDisabled],
-          transition: 'box-shadow .25s',
+          transition: 'background-color 120ms, color 120ms',
           WebkitAppRegion: 'no-drag',
           ...styles.smallText,
           ...sizeOverrides,
+          [styles.narrowWidthMedia]: {
+            '&:not([slot=drag])': styles.touchTarget,
+          },
+          '&[data-focus-visible]': {
+            outline: `2px solid ${theme.brand}`,
+            outlineOffset: 2,
+          },
           '&[data-hovered]': _getHoveredStyles(variant),
           '&[data-pressed]': _getActiveStyles(variant, bounce),
         }),

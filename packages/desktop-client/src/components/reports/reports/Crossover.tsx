@@ -34,6 +34,7 @@ import { CategorySelector } from '#components/reports/CategorySelector';
 import { CrossoverGraph } from '#components/reports/graphs/CrossoverGraph';
 import { Header } from '#components/reports/Header';
 import { LoadingIndicator } from '#components/reports/LoadingIndicator';
+import { ReportOptionsToggle } from '#components/reports/ReportOptionsToggle';
 import { calculateTimeRange } from '#components/reports/reportRanges';
 import { createCrossoverSpreadsheet } from '#components/reports/spreadsheets/crossover-spreadsheet';
 import type { CrossoverData } from '#components/reports/spreadsheets/crossover-spreadsheet';
@@ -392,6 +393,7 @@ function CrossoverInner({ widget }: CrossoverInnerProps) {
 
   const navigate = useNavigate();
   const { isNarrowWidth } = useResponsive();
+  const [showOptions, setShowOptions] = useState(false);
 
   const title = widget?.meta?.name || t('Crossover Point');
   const onSaveWidgetName = async (newName: string) => {
@@ -459,6 +461,13 @@ function CrossoverInner({ widget }: CrossoverInnerProps) {
         latestTransaction={latestTransaction}
         onChangeDates={onChangeDates}
       >
+        {isNarrowWidth && (
+          <ReportOptionsToggle
+            controls="crossover-options"
+            isExpanded={showOptions}
+            onToggle={() => setShowOptions(!showOptions)}
+          />
+        )}
         {widget && (
           <Button variant="primary" onPress={onSaveWidget}>
             <Trans>Save widget</Trans>
@@ -468,17 +477,19 @@ function CrossoverInner({ widget }: CrossoverInnerProps) {
 
       <View
         style={{
-          flexDirection: 'row',
+          flexDirection: isNarrowWidth ? 'column' : 'row',
           paddingLeft: !isNarrowWidth ? 20 : undefined,
           flex: 1,
         }}
       >
         {/* Left sidebar */}
-        {!isNarrowWidth && (
+        {(!isNarrowWidth || showOptions) && (
           <View
+            id="crossover-options"
             style={{
-              minWidth: 225,
-              maxWidth: 250,
+              minWidth: isNarrowWidth ? 0 : 225,
+              maxWidth: isNarrowWidth ? undefined : 250,
+              padding: isNarrowWidth ? 20 : undefined,
               paddingTop: 10,
               paddingRight: 10,
               flexShrink: 0,

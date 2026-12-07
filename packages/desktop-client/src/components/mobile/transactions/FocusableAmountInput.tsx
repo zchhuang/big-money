@@ -8,6 +8,7 @@ import type {
 } from 'react';
 
 import { Button } from '@actual-app/components/button';
+import { styles } from '@actual-app/components/styles';
 import type { CSSProperties as EmotionCSSProperties } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
@@ -257,7 +258,12 @@ export const FocusableAmountInput = memo(function FocusableAmountInput({
             display: 'none',
           }),
         }}
-        textStyle={{ fontSize: 15, textAlign: 'right', ...textStyle }}
+        textStyle={{
+          ...styles.tnum,
+          fontSize: 15,
+          textAlign: 'right',
+          ...textStyle,
+        }}
       />
 
       <View>
@@ -270,7 +276,7 @@ export const FocusableAmountInput = memo(function FocusableAmountInput({
             }}
             onPress={toggleIsNegative}
           >
-            {isNegative ? '-' : '+'}
+            {isNegative ? '−' : '+'}
           </Button>
         )}
         <Button
@@ -291,7 +297,7 @@ export const FocusableAmountInput = memo(function FocusableAmountInput({
             style={{
               borderTopWidth: 1,
               borderBottomWidth: 1,
-              borderColor: '#e0e0e0',
+              borderColor: theme.formInputBorder,
               borderTopColor: 'transparent',
               justifyContent: 'center',
               ...style,
@@ -307,6 +313,7 @@ export const FocusableAmountInput = memo(function FocusableAmountInput({
                 fontSize: 15,
                 userSelect: 'none',
                 ...textStyle,
+                ...styles.tnum,
               }}
             >
               {amountToCurrency(Math.abs(value))}
