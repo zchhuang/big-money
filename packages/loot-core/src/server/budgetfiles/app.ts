@@ -45,6 +45,7 @@ import {
   startBackupService,
   stopBackupService,
 } from './backups';
+import { getCurrentAccountUserId, isBudgetVisibleTo } from './ownership';
 
 const DEMO_BUDGET_ID = '_demo-budget';
 const TEST_BUDGET_ID = '_test-budget';
@@ -105,6 +106,7 @@ async function handleUniqueBudgetName({ name }: { name: string }) {
 }
 
 async function getBudgets() {
+  const currentUserId = await getCurrentAccountUserId();
   const paths = await fs.listDir(fs.getDocumentDir());
   const budgets: (Budget | null)[] = await Promise.all(
     paths.map(async name => {
@@ -122,7 +124,10 @@ async function getBudgets() {
         // the user moves it around/renames/etc, nothing breaks. The
         // id is stored in prefs just for convenience (and the prefs
         // will always update to the latest given id)
-        if (name !== DEMO_BUDGET_ID) {
+        if (
+          name !== DEMO_BUDGET_ID &&
+          isBudgetVisibleTo(prefs.accountUserId, currentUserId)
+        ) {
           return {
             id: name,
             ...(prefs.cloudFileId ? { cloudFileId: prefs.cloudFileId } : {}),
@@ -610,6 +615,18 @@ async function _loadBudget(id: Budget['id']): Promise<{
     captureException(e);
     await closeBudget();
     return { error: 'opening-budget' };
+  }
+
+  // A copy that belongs to another account stays closed. An untagged copy
+  // (just created, downloaded or imported) becomes the signed-in account's.
+  const currentUserId = await getCurrentAccountUserId();
+  const ownerId = prefs.getPrefs().accountUserId;
+  if (ownerId && ownerId !== currentUserId) {
+    await closeBudget();
+    return { error: 'budget-not-found' };
+  }
+  if (!ownerId && currentUserId) {
+    await prefs.savePrefs({ accountUserId: currentUserId });
   }
 
   // Older versions didn't tag the file with the current user, so do

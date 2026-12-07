@@ -49,6 +49,10 @@ export default defineConfig({
           __dirname,
           'src/scripts/reset-password.js',
         ),
+        'scripts/reset-user-password': path.resolve(
+          __dirname,
+          'src/scripts/reset-user-password.ts',
+        ),
         'scripts/disable-openid': path.resolve(
           __dirname,
           'src/scripts/disable-openid.js',
