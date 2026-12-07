@@ -522,6 +522,7 @@ export function DeleteCell({ onDelete, style, ...props }: DeleteCellProps) {
 }
 
 type CellButtonProps = {
+  'aria-label'?: string;
   children: ReactNode;
   style?: CSSProperties;
   primary?: boolean;
@@ -536,6 +537,7 @@ export const CellButton = forwardRef<HTMLDivElement, CellButtonProps>(
   (
     {
       children,
+      'aria-label': ariaLabel,
       style,
       primary,
       bare,
@@ -563,6 +565,8 @@ export const CellButton = forwardRef<HTMLDivElement, CellButtonProps>(
     return (
       <View
         innerRef={ref}
+        aria-label={ariaLabel}
+        role={ariaLabel ? 'button' : undefined}
         className={className}
         tabIndex={0}
         onKeyDown={e => {

@@ -82,12 +82,29 @@ components:
 ## 0. Status
 
 This document is the **target** design system for Big Money, decided on
-2026-11-14 (ROADMAP W7.1). It is not implemented yet. The code still ships
-Actual's inherited themes (light, dark, midnight), Actual Purple, and Inter.
+2026-11-14 (ROADMAP W7.1). The foundation is implemented: the Night Shift theme
+in Normal and Late modes (`packages/component-library/src/themes/night-shift.css`),
+IBM Plex Sans and Mono, flat bordered surfaces, desktop top navigation, and the
+phone tab bar. New installs default to Normal. Actual's light, dark, and
+midnight themes and custom themes still load for anyone who had chosen them.
+
+Where the code differs from this document, this document is the target:
+
+- **Wordmark.** The code ships `$knowthywealth` and an open-K icon (see
+  [BRAND.md](BRAND.md)). The cursor monogram in section 3 is not built.
+- **Radius.** The code uses 4px on buttons, cards, and inputs; this document
+  says 6px. Undecided which stays; ask the user.
+- **Late mode** is a manual choice in Settings → General → Themes. Whether it
+  should also follow a schedule is still open.
+- **Stat Strip, Source Health, and the Review Queue** (section 5) are not built.
+- `.impeccable/design.json` was generated from the earlier implementation
+  write-up, not from this file. Regenerate it before relying on it.
+
+Working rules:
 
 - New and redesigned UI aims at this document.
-- Until the Bullion themes exist in code, keep routing colors through the
-  existing `theme.*` semantic tokens; do not hardcode the hexes below.
+- Route colors through the `theme.*` semantic tokens; do not hardcode the hexes
+  below.
 - Sections marked _inherited_ describe behavior that already exists in the
   component library and stays as it is.
 - The exploration that led here is archived in

@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { SvgLockOpen } from '@actual-app/components/icons/v1';
 import { SvgLockClosed } from '@actual-app/components/icons/v2';
 import { styles } from '@actual-app/components/styles';
@@ -34,6 +35,7 @@ type ManageUserAccessContentProps = {
 };
 
 function UserAccessContent({ isModal }: ManageUserAccessContentProps) {
+  const { isNarrowWidth } = useResponsive();
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const [allAccess, setAllAccess] = useState([]);
@@ -129,8 +131,9 @@ function UserAccessContent({ isModal }: ManageUserAccessContentProps) {
     <View>
       <View
         style={{
-          flexDirection: 'row',
-          alignItems: 'center',
+          flexDirection: isNarrowWidth ? 'column' : 'row',
+          alignItems: isNarrowWidth ? 'stretch' : 'center',
+          gap: 16,
           padding: isModal ? '0 13px 15px' : '0 0 15px',
           flexShrink: 0,
         }}
@@ -140,7 +143,7 @@ function UserAccessContent({ isModal }: ManageUserAccessContentProps) {
             color: theme.pageTextLight,
             flexDirection: 'row',
             alignItems: 'center',
-            width: '50%',
+            width: isNarrowWidth ? '100%' : '50%',
           }}
         >
           <Text>
@@ -156,9 +159,10 @@ function UserAccessContent({ isModal }: ManageUserAccessContentProps) {
             </Link>
           </Text>
         </View>
-        <View style={{ flex: 1 }} />
+        {!isNarrowWidth && <View style={{ flex: 1 }} />}
         <Search
           placeholder={t('Filter users...')}
+          width={isNarrowWidth ? '100%' : 250}
           value={filter}
           onChange={onSearchChange}
         />

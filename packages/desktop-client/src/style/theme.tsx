@@ -4,7 +4,6 @@ import darkThemeCss from '@actual-app/components/themes/dark.css?inline';
 import lightThemeCss from '@actual-app/components/themes/light.css?inline';
 import midnightThemeCss from '@actual-app/components/themes/midnight.css?inline';
 import paletteCss from '@actual-app/components/themes/palette.css?inline';
-import sidebarRedesignLightCss from '@actual-app/components/themes/sidebar-redesign-light.css?inline';
 import type { DarkTheme, Theme } from '@actual-app/core/types/prefs';
 
 import { useGlobalPref } from '#hooks/useGlobalPref';
@@ -13,20 +12,19 @@ import {
   isBaseTheme,
   migrateLegacyOverride,
   parseInstalledTheme,
-  usesRedesignSidebarPalette,
   validateThemeCssSafely,
 } from './customThemes';
 
 const themes = {
-  light: { name: 'Light', colors: lightThemeCss },
-  dark: { name: 'Dark', colors: darkThemeCss },
-  midnight: { name: 'Midnight', colors: midnightThemeCss },
+  light: { name: 'Normal', colors: lightThemeCss },
+  dark: { name: 'Normal', colors: darkThemeCss },
+  midnight: { name: 'Late', colors: midnightThemeCss },
   auto: { name: 'System default' },
 } as const;
 
-export const themeOptions = Object.entries(themes).map(
-  ([key, { name }]) => [key, name] as [Theme, string],
-);
+export const themeOptions = Object.entries(themes)
+  .filter(([key]) => key !== 'light' && key !== 'auto')
+  .map(([key, { name }]) => [key, name] as [Theme, string]);
 
 export const darkThemeOptions = Object.entries({
   dark: themes.dark,
@@ -34,8 +32,9 @@ export const darkThemeOptions = Object.entries({
 }).map(([key, { name }]) => [key, name] as [DarkTheme, string]);
 
 export function useTheme() {
-  const [theme = 'auto', setThemePref] = useGlobalPref('theme');
-  return [theme, setThemePref] as const;
+  const [theme = 'dark', setThemePref] = useGlobalPref('theme');
+  // Keep stored theme identifiers compatible while retiring the light palette.
+  return [theme === 'light' ? 'dark' : theme, setThemePref] as const;
 }
 
 export function usePreferredDarkTheme() {
@@ -105,8 +104,6 @@ export function ThemeStyle() {
     'installedCustomDarkTheme',
   );
 
-  const [customCssOverride] = useGlobalPref('customCssOverride');
-
   // Rendered rather than injected from an effect so the CSS variables exist
   // in the same commit as any consumer effect that reads them.
   const customLightTheme = parseInstalledTheme(installedCustomLightThemeJson);
@@ -116,22 +113,11 @@ export function ThemeStyle() {
 
   if (!themeColors) return null;
 
-  const sidebarRedesignCss =
-    themeColors === themes.light.colors &&
-    usesRedesignSidebarPalette(
-      [customLightTheme?.cssContent, customCssOverride]
-        .map(css => validateThemeCssSafely(css))
-        .join('\n'),
-    )
-      ? sidebarRedesignLightCss
-      : null;
-
   if (activeTheme !== 'auto') {
     return (
       <>
         <style>{paletteCss}</style>
         <style>{themeColors}</style>
-        {sidebarRedesignCss != null && <style>{sidebarRedesignCss}</style>}
       </>
     );
   }
@@ -148,11 +134,6 @@ export function ThemeStyle() {
     <>
       <style>{paletteCss}</style>
       <style media="(prefers-color-scheme: light)">{themeColors}</style>
-      {sidebarRedesignCss != null && (
-        <style media="(prefers-color-scheme: light)">
-          {sidebarRedesignCss}
-        </style>
-      )}
       <style media="(prefers-color-scheme: dark)">{darkColors}</style>
     </>
   );

@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { Menu } from '@actual-app/components/menu';
 import { ModeButton } from '@actual-app/components/mode-button';
 import { Popover } from '@actual-app/components/popover';
@@ -119,6 +120,7 @@ export function ReportSidebar({
   isComplexCategoryCondition = false,
 }: ReportSidebarProps) {
   const { t } = useTranslation();
+  const { isNarrowWidth } = useResponsive();
   const locale = useLocale();
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
 
@@ -259,9 +261,11 @@ export function ReportSidebar({
 
   return (
     <View
+      id="custom-report-options"
       style={{
-        minWidth: 225,
-        maxWidth: 250,
+        minWidth: isNarrowWidth ? 0 : 225,
+        maxWidth: isNarrowWidth ? undefined : 250,
+        padding: isNarrowWidth ? 16 : undefined,
         paddingTop: 10,
         paddingRight: 10,
         flexShrink: 0,

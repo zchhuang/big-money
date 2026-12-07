@@ -2,6 +2,8 @@ import React, { memo, useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
+import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { SvgArrowThinRight } from '@actual-app/components/icons/v1';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
@@ -39,6 +41,7 @@ type TagRowProps = {
 export const TagRow = memo(
   ({ tag, hovered, onHover, focusedField, onEdit }: TagRowProps) => {
     const { t } = useTranslation();
+    const { isNarrowWidth } = useResponsive();
     const dispatchSelected = useSelectedDispatch();
     const selectedIds = useSelectedItems();
     const selected = selectedIds.has(tag.id);
@@ -134,7 +137,15 @@ export const TagRow = memo(
       <Row
         ref={triggerRef}
         data-test-id={tag.id}
+        height={isNarrowWidth ? 105 : undefined}
         style={{
+          ...(isNarrowWidth
+            ? {
+                display: 'grid',
+                gridTemplateColumns: '44px minmax(0, 1fr) 44px',
+                gridTemplateRows: '52px 52px',
+              }
+            : {}),
           borderColor,
           backgroundColor: selected
             ? theme.tableRowBackgroundHighlight
@@ -147,7 +158,11 @@ export const TagRow = memo(
         onMouseLeave={() => onHover()}
       >
         <SelectCell
-          exposed={hovered || selected || focusedField === 'select'}
+          exposed={
+            isNarrowWidth || hovered || selected || focusedField === 'select'
+          }
+          style={isNarrowWidth ? { width: 44, gridRow: '1 / 3' } : undefined}
+          buttonProps={{ 'aria-label': t('Select {{tag}}', { tag: tag.tag }) }}
           focused={focusedField === 'select'}
           onSelect={e => {
             dispatchSelected({
@@ -161,7 +176,7 @@ export const TagRow = memo(
 
         {focusedField === 'tag' ? (
           <InputCell
-            width={250}
+            width={isNarrowWidth ? 'flex' : 250}
             name="tag"
             textAlign="flex"
             exposed
@@ -172,7 +187,16 @@ export const TagRow = memo(
             }}
           />
         ) : (
-          <Cell width={250} plain style={{ padding: '5px', display: 'block' }}>
+          <Cell
+            width={isNarrowWidth ? 'flex' : 250}
+            plain
+            style={{
+              padding: '4px',
+              display: 'block',
+              minWidth: 0,
+              overflow: 'hidden',
+            }}
+          >
             <TagEditor tag={tag} ref={colorButtonRef} />
           </Cell>
         )}
@@ -180,6 +204,11 @@ export const TagRow = memo(
         <InputCell
           width="flex"
           name="description"
+          style={
+            isNarrowWidth
+              ? { gridColumn: '2 / 4', gridRow: 2, minWidth: 0, minHeight: 44 }
+              : undefined
+          }
           textAlign="flex"
           exposed={focusedField === 'description'}
           onExpose={name => onEdit(tag.id, name)}
@@ -196,26 +225,43 @@ export const TagRow = memo(
           }}
         />
 
-        <Cell width="auto" style={{ padding: '0 10px' }} plain>
-          <CellButton
-            style={{
-              borderRadius: 4,
-              padding: '3px 6px',
-              backgroundColor: theme.noticeBackground,
-              border: '1px solid ' + theme.noticeBackground,
-              color: theme.noticeTextDark,
-              fontSize: 12,
-              cursor: 'pointer',
-              opacity: tag.hidden ? 0.5 : undefined,
-              ':hover': { backgroundColor: theme.noticeBackgroundLight },
-            }}
-            onSelect={onShowActivity}
-          >
-            <Text style={{ paddingRight: 5 }}>
-              <Trans>View Transactions</Trans>
-            </Text>
-            <SvgArrowThinRight style={{ width: 8, height: 8 }} />
-          </CellButton>
+        <Cell
+          width="auto"
+          style={{
+            padding: isNarrowWidth ? 0 : '0 10px',
+            ...(isNarrowWidth ? { gridColumn: 3, gridRow: 1 } : {}),
+          }}
+          plain
+        >
+          {isNarrowWidth ? (
+            <Button
+              variant="bare"
+              onPress={onShowActivity}
+              aria-label={t('View transactions for {{tag}}', { tag: tag.tag })}
+            >
+              <SvgArrowThinRight width={16} height={16} />
+            </Button>
+          ) : (
+            <CellButton
+              style={{
+                borderRadius: 4,
+                padding: '3px 6px',
+                backgroundColor: theme.tableBackground,
+                border: '1px solid ' + theme.tableBackground,
+                color: theme.tableText,
+                fontSize: 12,
+                cursor: 'pointer',
+                opacity: tag.hidden ? 0.5 : undefined,
+                ':hover': { backgroundColor: theme.tableRowBackgroundHover },
+              }}
+              onSelect={onShowActivity}
+            >
+              <Text style={{ paddingRight: 5 }}>
+                <Trans>View Transactions</Trans>
+              </Text>
+              <SvgArrowThinRight style={{ width: 8, height: 8 }} />
+            </CellButton>
+          )}
         </Cell>
       </Row>
     );

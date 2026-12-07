@@ -4,6 +4,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { Select } from '@actual-app/components/select';
 import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
@@ -30,7 +31,8 @@ import {
 } from 'recharts';
 
 import { FinancialText } from '#components/FinancialText';
-import { Page, PageHeader } from '#components/Page';
+import { MobileBackButton } from '#components/mobile/MobileBackButton';
+import { MobilePageHeader, Page, PageHeader } from '#components/Page';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { Container } from '#components/reports/Container';
 import { getCustomTick } from '#components/reports/getCustomTick';
@@ -42,6 +44,7 @@ import { useBalanceForecast } from '#hooks/useBalanceForecast';
 import { useDashboardWidget } from '#hooks/useDashboardWidget';
 import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
+import { useNavigate } from '#hooks/useNavigate';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
 import { useRuleConditionFilters } from '#hooks/useRuleConditionFilters';
 import { useSyncedPref } from '#hooks/useSyncedPref';
@@ -76,6 +79,8 @@ type BalanceForecastInnerProps = {
 };
 
 function BalanceForecastInner({ widget }: BalanceForecastInnerProps) {
+  const { isNarrowWidth } = useResponsive();
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const format = useFormat();
   const privacyMode = usePrivacyMode();
@@ -380,7 +385,18 @@ function BalanceForecastInner({ widget }: BalanceForecastInnerProps) {
 
   return (
     <Page
-      header={<PageHeader title={<Trans>Balance Forecast</Trans>} />}
+      header={
+        isNarrowWidth ? (
+          <MobilePageHeader
+            title={<Trans>Balance Forecast</Trans>}
+            leftContent={
+              <MobileBackButton onPress={() => navigate('/reports')} />
+            }
+          />
+        ) : (
+          <PageHeader title={<Trans>Balance Forecast</Trans>} />
+        )
+      }
       padding={0}
     >
       {isTrackingBudgetForecast ? (
@@ -500,7 +516,7 @@ function BalanceForecastInner({ widget }: BalanceForecastInnerProps) {
                       data={chartData}
                       margin={{
                         top: 10,
-                        right: 10,
+                        right: 30,
                         left: 5 + yAxisLeftPadding,
                         bottom: 10,
                       }}
@@ -541,11 +557,8 @@ function BalanceForecastInner({ widget }: BalanceForecastInnerProps) {
                         dataKey="date"
                         tick={{ fill: theme.pageText }}
                         tickLine={{ stroke: theme.pageText }}
-                        interval={
-                          granularity === 'Daily'
-                            ? Math.ceil(chartData.length / 10)
-                            : 0
-                        }
+                        interval="preserveStartEnd"
+                        minTickGap={24}
                         tickFormatter={value => {
                           if (granularity === 'Daily') {
                             return d.format(
@@ -579,7 +592,7 @@ function BalanceForecastInner({ widget }: BalanceForecastInnerProps) {
                                   zIndex: 1000,
                                   pointerEvents: 'none',
                                   borderRadius: 2,
-                                  boxShadow: '0 1px 6px rgba(0, 0, 0, .20)',
+                                  boxShadow: `0 2px 8px ${theme.floatingShadow}`,
                                   backgroundColor: theme.menuBackground,
                                   color: theme.menuItemText,
                                   padding: 10,

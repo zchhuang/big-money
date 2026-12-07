@@ -1,0 +1,510 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-14T20:59:26.745Z",
+  "title": "Design System: Know Thy Wealth",
+  "extensions": {
+    "colorMeta": {
+      "bullion": {
+        "role": "primary",
+        "displayName": "Bullion",
+        "tonalRamp": [
+          "oklch(15.00% 0.0466 80.10)",
+          "oklch(26.43% 0.0821 80.10)",
+          "oklch(37.86% 0.1177 80.10)",
+          "oklch(49.29% 0.1399 80.10)",
+          "oklch(60.71% 0.1399 80.10)",
+          "oklch(72.14% 0.1399 80.10)",
+          "oklch(83.57% 0.0919 80.10)",
+          "oklch(95.00% 0.0280 80.10)"
+        ]
+      },
+      "on-bullion": {
+        "role": "neutral",
+        "displayName": "On Bullion",
+        "tonalRamp": [
+          "oklch(15.00% 0.0130 92.20)",
+          "oklch(26.43% 0.0228 92.20)",
+          "oklch(37.86% 0.0327 92.20)",
+          "oklch(49.29% 0.0389 92.20)",
+          "oklch(60.71% 0.0389 92.20)",
+          "oklch(72.14% 0.0389 92.20)",
+          "oklch(83.57% 0.0256 92.20)",
+          "oklch(95.00% 0.0078 92.20)"
+        ]
+      },
+      "carbon": {
+        "role": "neutral",
+        "displayName": "Carbon",
+        "tonalRamp": [
+          "oklch(15.00% 0.0030 264.31)",
+          "oklch(26.43% 0.0052 264.31)",
+          "oklch(37.86% 0.0075 264.31)",
+          "oklch(49.29% 0.0089 264.31)",
+          "oklch(60.71% 0.0089 264.31)",
+          "oklch(72.14% 0.0089 264.31)",
+          "oklch(83.57% 0.0059 264.31)",
+          "oklch(95.00% 0.0018 264.31)"
+        ]
+      },
+      "graphite": {
+        "role": "neutral",
+        "displayName": "Graphite",
+        "tonalRamp": [
+          "oklch(15.00% 0.0044 258.37)",
+          "oklch(26.43% 0.0078 258.37)",
+          "oklch(37.86% 0.0112 258.37)",
+          "oklch(49.29% 0.0133 258.37)",
+          "oklch(60.71% 0.0133 258.37)",
+          "oklch(72.14% 0.0133 258.37)",
+          "oklch(83.57% 0.0087 258.37)",
+          "oklch(95.00% 0.0027 258.37)"
+        ]
+      },
+      "graphite-line": {
+        "role": "neutral",
+        "displayName": "Graphite Line",
+        "tonalRamp": [
+          "oklch(15.00% 0.0068 257.27)",
+          "oklch(26.43% 0.0120 257.27)",
+          "oklch(37.86% 0.0172 257.27)",
+          "oklch(49.29% 0.0205 257.27)",
+          "oklch(60.71% 0.0205 257.27)",
+          "oklch(72.14% 0.0205 257.27)",
+          "oklch(83.57% 0.0135 257.27)",
+          "oklch(95.00% 0.0041 257.27)"
+        ]
+      },
+      "chalk": {
+        "role": "neutral",
+        "displayName": "Chalk",
+        "tonalRamp": [
+          "oklch(15.00% 0.0015 258.32)",
+          "oklch(26.43% 0.0027 258.32)",
+          "oklch(37.86% 0.0038 258.32)",
+          "oklch(49.29% 0.0046 258.32)",
+          "oklch(60.71% 0.0046 258.32)",
+          "oklch(72.14% 0.0046 258.32)",
+          "oklch(83.57% 0.0030 258.32)",
+          "oklch(95.00% 0.0009 258.32)"
+        ]
+      },
+      "chalk-dim": {
+        "role": "neutral",
+        "displayName": "Chalk Dim",
+        "tonalRamp": [
+          "oklch(15.00% 0.0068 255.57)",
+          "oklch(26.43% 0.0119 255.57)",
+          "oklch(37.86% 0.0170 255.57)",
+          "oklch(49.29% 0.0203 255.57)",
+          "oklch(60.71% 0.0203 255.57)",
+          "oklch(72.14% 0.0203 255.57)",
+          "oklch(83.57% 0.0133 255.57)",
+          "oklch(95.00% 0.0041 255.57)"
+        ]
+      },
+      "inflow": {
+        "role": "semantic",
+        "displayName": "Inflow",
+        "tonalRamp": [
+          "oklch(15.00% 0.0370 157.51)",
+          "oklch(26.43% 0.0653 157.51)",
+          "oklch(37.86% 0.0935 157.51)",
+          "oklch(49.29% 0.1111 157.51)",
+          "oklch(60.71% 0.1111 157.51)",
+          "oklch(72.14% 0.1111 157.51)",
+          "oklch(83.57% 0.0730 157.51)",
+          "oklch(95.00% 0.0222 157.51)"
+        ]
+      },
+      "outflow": {
+        "role": "semantic",
+        "displayName": "Outflow",
+        "tonalRamp": [
+          "oklch(15.00% 0.0497 35.80)",
+          "oklch(26.43% 0.0876 35.80)",
+          "oklch(37.86% 0.1255 35.80)",
+          "oklch(49.29% 0.1491 35.80)",
+          "oklch(60.71% 0.1491 35.80)",
+          "oklch(72.14% 0.1491 35.80)",
+          "oklch(83.57% 0.0980 35.80)",
+          "oklch(95.00% 0.0298 35.80)"
+        ]
+      },
+      "late-bullion": {
+        "role": "primary",
+        "displayName": "Late Bullion",
+        "tonalRamp": [
+          "oklch(15.00% 0.0432 79.85)",
+          "oklch(26.43% 0.0761 79.85)",
+          "oklch(37.86% 0.1090 79.85)",
+          "oklch(49.29% 0.1295 79.85)",
+          "oklch(60.71% 0.1295 79.85)",
+          "oklch(72.14% 0.1295 79.85)",
+          "oklch(83.57% 0.0851 79.85)",
+          "oklch(95.00% 0.0259 79.85)"
+        ]
+      },
+      "late-on-bullion": {
+        "role": "neutral",
+        "displayName": "Late On Bullion",
+        "tonalRamp": [
+          "oklch(15.00% 0.0130 92.20)",
+          "oklch(26.43% 0.0228 92.20)",
+          "oklch(37.86% 0.0327 92.20)",
+          "oklch(49.29% 0.0389 92.20)",
+          "oklch(60.71% 0.0389 92.20)",
+          "oklch(72.14% 0.0389 92.20)",
+          "oklch(83.57% 0.0256 92.20)",
+          "oklch(95.00% 0.0078 92.20)"
+        ]
+      },
+      "late-carbon": {
+        "role": "neutral",
+        "displayName": "Late Carbon",
+        "tonalRamp": [
+          "oklch(15.00% 0.0023 78.10)",
+          "oklch(26.43% 0.0041 78.10)",
+          "oklch(37.86% 0.0059 78.10)",
+          "oklch(49.29% 0.0070 78.10)",
+          "oklch(60.71% 0.0070 78.10)",
+          "oklch(72.14% 0.0070 78.10)",
+          "oklch(83.57% 0.0046 78.10)",
+          "oklch(95.00% 0.0014 78.10)"
+        ]
+      },
+      "late-graphite": {
+        "role": "neutral",
+        "displayName": "Late Graphite",
+        "tonalRamp": [
+          "oklch(15.00% 0.0036 80.53)",
+          "oklch(26.43% 0.0063 80.53)",
+          "oklch(37.86% 0.0091 80.53)",
+          "oklch(49.29% 0.0108 80.53)",
+          "oklch(60.71% 0.0108 80.53)",
+          "oklch(72.14% 0.0108 80.53)",
+          "oklch(83.57% 0.0071 80.53)",
+          "oklch(95.00% 0.0022 80.53)"
+        ]
+      },
+      "late-graphite-line": {
+        "role": "neutral",
+        "displayName": "Late Graphite Line",
+        "tonalRamp": [
+          "oklch(15.00% 0.0056 74.94)",
+          "oklch(26.43% 0.0098 74.94)",
+          "oklch(37.86% 0.0140 74.94)",
+          "oklch(49.29% 0.0167 74.94)",
+          "oklch(60.71% 0.0167 74.94)",
+          "oklch(72.14% 0.0167 74.94)",
+          "oklch(83.57% 0.0110 74.94)",
+          "oklch(95.00% 0.0033 74.94)"
+        ]
+      },
+      "late-chalk": {
+        "role": "neutral",
+        "displayName": "Late Chalk",
+        "tonalRamp": [
+          "oklch(15.00% 0.0081 79.73)",
+          "oklch(26.43% 0.0143 79.73)",
+          "oklch(37.86% 0.0205 79.73)",
+          "oklch(49.29% 0.0244 79.73)",
+          "oklch(60.71% 0.0244 79.73)",
+          "oklch(72.14% 0.0244 79.73)",
+          "oklch(83.57% 0.0160 79.73)",
+          "oklch(95.00% 0.0049 79.73)"
+        ]
+      },
+      "late-chalk-dim": {
+        "role": "neutral",
+        "displayName": "Late Chalk Dim",
+        "tonalRamp": [
+          "oklch(15.00% 0.0097 80.17)",
+          "oklch(26.43% 0.0170 80.17)",
+          "oklch(37.86% 0.0244 80.17)",
+          "oklch(49.29% 0.0290 80.17)",
+          "oklch(60.71% 0.0290 80.17)",
+          "oklch(72.14% 0.0290 80.17)",
+          "oklch(83.57% 0.0190 80.17)",
+          "oklch(95.00% 0.0058 80.17)"
+        ]
+      },
+      "late-inflow": {
+        "role": "semantic",
+        "displayName": "Late Inflow",
+        "tonalRamp": [
+          "oklch(15.00% 0.0300 142.28)",
+          "oklch(26.43% 0.0529 142.28)",
+          "oklch(37.86% 0.0758 142.28)",
+          "oklch(49.29% 0.0901 142.28)",
+          "oklch(60.71% 0.0901 142.28)",
+          "oklch(72.14% 0.0901 142.28)",
+          "oklch(83.57% 0.0592 142.28)",
+          "oklch(95.00% 0.0180 142.28)"
+        ]
+      },
+      "late-outflow": {
+        "role": "semantic",
+        "displayName": "Late Outflow",
+        "tonalRamp": [
+          "oklch(15.00% 0.0383 41.07)",
+          "oklch(26.43% 0.0674 41.07)",
+          "oklch(37.86% 0.0966 41.07)",
+          "oklch(49.29% 0.1148 41.07)",
+          "oklch(60.71% 0.1148 41.07)",
+          "oklch(72.14% 0.1148 41.07)",
+          "oklch(83.57% 0.0755 41.07)",
+          "oklch(95.00% 0.0230 41.07)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Headline financial total",
+        "purpose": "Large financial totals use the figure font; specific surfaces may override weight."
+      },
+      "headline": {
+        "displayName": "Page title",
+        "purpose": "Primary page hierarchy in IBM Plex Sans."
+      },
+      "title": {
+        "displayName": "Compact title",
+        "purpose": "Compact headings and emphasized content."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default prose and interface text."
+      },
+      "figure": {
+        "displayName": "Financial figure",
+        "purpose": "Tabular IBM Plex Mono inherits size and weight from context."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Dense supporting labels and metadata."
+      }
+    },
+    "shadows": [
+      {
+        "name": "compact",
+        "value": "0 2px 4px var(--color-floatingShadow, rgb(0 0 0 / 25%))",
+        "purpose": "Compact transient surface separation."
+      },
+      {
+        "name": "large",
+        "value": "0 8px 24px var(--color-floatingShadow, rgb(0 0 0 / 25%))",
+        "purpose": "Transient menus, popovers, and tooltips."
+      },
+      {
+        "name": "sheet",
+        "value": "0 -4px 24px var(--color-floatingShadow, rgb(0 0 0 / 25%))",
+        "purpose": "Upward separation for mobile sheets."
+      }
+    ],
+    "motion": [
+      {
+        "name": "button-color",
+        "value": "background-color 120ms, color 120ms",
+        "purpose": "Immediate button hover state from Button.tsx."
+      },
+      {
+        "name": "report-border",
+        "value": "border-color .15s",
+        "purpose": "ReportCard.tsx border feedback."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "small",
+        "value": "512px"
+      },
+      {
+        "name": "medium",
+        "value": "730px"
+      },
+      {
+        "name": "wide",
+        "value": "1100px"
+      }
+    ],
+    "sourceFiles": [
+      "packages/component-library/src/themes/night-shift.css",
+      "packages/component-library/src/themes/dark.css",
+      "packages/component-library/src/themes/midnight.css",
+      "packages/component-library/src/themes/light.css",
+      "packages/component-library/src/tokens.ts",
+      "packages/component-library/src/styles.ts",
+      "packages/component-library/src/Button.tsx",
+      "packages/component-library/src/Input.tsx",
+      "packages/component-library/src/Toggle.tsx",
+      "packages/component-library/src/Card.tsx",
+      "packages/desktop-client/src/fonts.scss",
+      "packages/desktop-client/index.html",
+      "packages/desktop-client/src/style/theme.tsx",
+      "packages/desktop-client/src/components/settings/Themes.tsx",
+      "packages/desktop-client/src/components/AppNavigation.tsx",
+      "packages/desktop-client/src/components/Wordmark.tsx",
+      "packages/desktop-client/src/components/mobile/MobileNavTabs.tsx",
+      "packages/desktop-client/src/components/mobile/MorePage.tsx",
+      "packages/desktop-client/src/components/FinancialText.tsx",
+      "packages/desktop-client/src/components/reports/ReportCard.tsx",
+      "packages/desktop-client/src/components/reports/reports/NetWorthCard.tsx",
+      "packages/desktop-client/src/util/formatSignedAmount.ts"
+    ],
+    "tonalRampNote": "Tonal ramps are synthesized OKLCH preview metadata, not additional runtime palette tokens. Component CSS retains live semantic variables with Normal-mode fallbacks."
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary variant from packages/component-library/src/Button.tsx, with native pseudo-classes translating React Aria state attributes.",
+      "html": "<button type=\"button\" class=\"ds-button-primary\">Save changes</button>",
+      "css": ".ds-button-primary { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 5px 10px; border: 1px solid var(--color-buttonPrimaryBorder, #f2b84b); border-radius: 6px; background: var(--color-buttonPrimaryBackground, #f2b84b); color: var(--color-buttonPrimaryText, #1a1300); font-family: var(--font-family, 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif); font-size: 13px; transition: background-color 120ms, color 120ms; } .ds-button-primary:hover:not(:disabled) { background: var(--color-buttonPrimaryBackgroundHover, color-mix( in srgb, #f2b84b 88%, #eceef1 )); color: var(--color-buttonPrimaryTextHover, #1a1300); cursor: pointer; } .ds-button-primary:focus-visible { outline: 2px solid var(--color-brand, #f2b84b); outline-offset: 2px; } .ds-button-primary:active:not(:disabled) { transform: translateY(1px); transition: none; } .ds-button-primary:disabled { color: var(--color-buttonPrimaryDisabledText, #9aa3af); background: var(--color-buttonPrimaryDisabledBackground, #161a20); border-color: var(--color-buttonPrimaryDisabledBorder, #2a313b); } @media (max-width: 511px) { .ds-button-primary { min-height: 44px; min-width: 44px; } }"
+    },
+    {
+      "name": "Normal Button",
+      "kind": "button",
+      "refersTo": "button-normal",
+      "description": "Normal variant from packages/component-library/src/Button.tsx, with native pseudo-classes translating React Aria state attributes.",
+      "html": "<button type=\"button\" class=\"ds-button-normal\">Cancel</button>",
+      "css": ".ds-button-normal { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 5px 10px; border: 1px solid var(--color-buttonNormalBorder, #9aa3af); border-radius: 6px; background: var(--color-buttonNormalBackground, transparent); color: var(--color-buttonNormalText, #eceef1); font-family: var(--font-family, 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif); font-size: 13px; transition: background-color 120ms, color 120ms; } .ds-button-normal:hover:not(:disabled) { background: var(--color-buttonNormalBackgroundHover, color-mix(in srgb, #eceef1 7%, #161a20)); color: var(--color-buttonNormalTextHover, #eceef1); cursor: pointer; } .ds-button-normal:focus-visible { outline: 2px solid var(--color-brand, #f2b84b); outline-offset: 2px; } .ds-button-normal:active:not(:disabled) { transform: translateY(1px); transition: none; } .ds-button-normal:disabled { color: var(--color-buttonNormalDisabledText, #9aa3af); background: var(--color-buttonNormalDisabledBackground, #161a20); border-color: var(--color-buttonNormalDisabledBorder, #2a313b); } @media (max-width: 511px) { .ds-button-normal { min-height: 44px; min-width: 44px; } }"
+    },
+    {
+      "name": "Bare Button",
+      "kind": "button",
+      "refersTo": "button-bare",
+      "description": "Bare variant from packages/component-library/src/Button.tsx, with native pseudo-classes translating React Aria state attributes.",
+      "html": "<button type=\"button\" class=\"ds-button-bare\">Edit</button>",
+      "css": ".ds-button-bare { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 5px; border: none; border-radius: 6px; background: var(--color-buttonBareBackground, transparent); color: var(--color-buttonBareText, #eceef1); font-family: var(--font-family, 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif); font-size: 13px; transition: background-color 120ms, color 120ms; } .ds-button-bare:hover:not(:disabled) { background: var(--color-buttonBareBackgroundHover, color-mix(in srgb, #eceef1 7%, #161a20)); color: var(--color-buttonBareTextHover, #eceef1); cursor: pointer; } .ds-button-bare:focus-visible { outline: 2px solid var(--color-brand, #f2b84b); outline-offset: 2px; } .ds-button-bare:active:not(:disabled) { background: var(--color-buttonBareBackgroundActive, color-mix(in srgb, #eceef1 7%, #161a20)); } .ds-button-bare:disabled { color: var(--color-buttonBareDisabledText, #9aa3af); background: var(--color-buttonBareDisabledBackground, #161a20);  } @media (max-width: 511px) { .ds-button-bare { min-height: 44px; min-width: 44px; } }"
+    },
+    {
+      "name": "Menu Button",
+      "kind": "button",
+      "refersTo": "button-menu",
+      "description": "Menu variant from packages/component-library/src/Button.tsx, with native pseudo-classes translating React Aria state attributes.",
+      "html": "<button type=\"button\" class=\"ds-button-menu\">Options</button>",
+      "css": ".ds-button-menu { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 5px 10px; border: 1px solid var(--color-buttonMenuBorder, #2a313b); border-radius: 6px; background: var(--color-buttonMenuBackground, transparent); color: var(--color-buttonMenuText, #eceef1); font-family: var(--font-family, 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif); font-size: 13px; transition: background-color 120ms, color 120ms; } .ds-button-menu:hover:not(:disabled) { background: var(--color-buttonMenuBackgroundHover, color-mix(in srgb, #eceef1 7%, #161a20)); color: var(--color-buttonMenuTextHover, #eceef1); cursor: pointer; } .ds-button-menu:focus-visible { outline: 2px solid var(--color-brand, #f2b84b); outline-offset: 2px; } .ds-button-menu:active:not(:disabled) { transform: translateY(1px); transition: none; }  @media (max-width: 511px) { .ds-button-menu { min-height: 44px; min-width: 44px; } }"
+    },
+    {
+      "name": "Selected menu Button",
+      "kind": "button",
+      "refersTo": "button-menu-selected",
+      "description": "Selected menu variant from packages/component-library/src/Button.tsx, with native pseudo-classes translating React Aria state attributes.",
+      "html": "<button type=\"button\" class=\"ds-button-menu-selected\">Selected filter</button>",
+      "css": ".ds-button-menu-selected { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 5px 10px; border: 1px solid var(--color-buttonMenuSelectedBorder, #f2b84b); border-radius: 6px; background: var(--color-buttonMenuSelectedBackground, color-mix( in srgb, #f2b84b 12%, #161a20 )); color: var(--color-buttonMenuSelectedText, #eceef1); font-family: var(--font-family, 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif); font-size: 13px; transition: background-color 120ms, color 120ms; } .ds-button-menu-selected:hover:not(:disabled) { background: var(--color-buttonMenuSelectedBackgroundHover, color-mix( in srgb, #f2b84b 12%, #161a20 )); color: var(--color-buttonMenuSelectedTextHover, #eceef1); cursor: pointer; } .ds-button-menu-selected:focus-visible { outline: 2px solid var(--color-brand, #f2b84b); outline-offset: 2px; } .ds-button-menu-selected:active:not(:disabled) { transform: translateY(1px); transition: none; }  @media (max-width: 511px) { .ds-button-menu-selected { min-height: 44px; min-width: 44px; } }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Compact field from packages/component-library/src/Input.tsx; focus changes the semantic border, and the phone override increases text and target size.",
+      "html": "<input class=\"ds-input\" type=\"text\" aria-label=\"Account name\" placeholder=\"Account name\">",
+      "css": ".ds-input { padding: 5px; border: 1px solid var(--color-formInputBorder, #2a313b); border-radius: 6px; background: var(--color-formInputBackground, #0e1014); color: var(--color-formInputText, #eceef1); font-family: var(--font-family, 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif); font-size: 13px; outline: 0; } .ds-input::placeholder, .ds-input:disabled { color: var(--color-formInputTextPlaceholder, #9aa3af); } .ds-input:focus, .ds-input:focus-visible { border-color: var(--color-formInputBorderSelected, #f2b84b); box-shadow: 0 1px 1px var(--color-formInputShadowSelected, transparent); } @media (max-width: 511px) { .ds-input { min-height: 44px; font-size: 16px; } }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Noninteractive container from packages/component-library/src/Card.tsx. Padding belongs to its content; this specimen uses the 20px report header inset from NetWorthCard.tsx.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-clip\"><div class=\"ds-card-content\">Net Worth <span class=\"ds-card-figure\">$12,345.67</span></div></div></div>",
+      "css": ".ds-card { margin: 15px 5px 0; border-radius: 6px; background: var(--color-cardBackground, #161a20); color: var(--color-pageText, #eceef1); border: 1px solid var(--color-cardBorder, #2a313b); font-family: var(--font-family, 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif); font-size: 14px; } .ds-card-clip { border-radius: 6px; overflow: hidden; } .ds-card-content { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px; } .ds-card-figure { font-family: var(--font-family-figure, 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace); font-variant-numeric: tabular-nums; font-feature-settings: \"tnum\"; font-size: 15px; font-weight: 500; text-align: right; }"
+    },
+    {
+      "name": "Editor Pill",
+      "kind": "chip",
+      "refersTo": "editor-pill",
+      "description": "Noninteractive compact value chrome from styles.editorPill in packages/component-library/src/styles.ts, reused by editor surfaces.",
+      "html": "<span class=\"ds-editor-pill\">Groceries</span>",
+      "css": ".ds-editor-pill { display: inline; color: var(--color-pillText, #eceef1); background: var(--color-pillBackground, #161a20); border-radius: 4px; padding: 3px 5px; font-family: var(--font-family, 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif); font-size: 14px; }"
+    },
+    {
+      "name": "Desktop Navigation",
+      "kind": "nav",
+      "refersTo": "desktop-navigation",
+      "description": "Representative text tabs and wordmark from AppNavigation.tsx and Wordmark.tsx. Actual desktop routes follow the configured sidebar items. Focus retains native link behavior.",
+      "html": "<div class=\"ds-desktop-bar\"><span class=\"ds-wordmark\" aria-label=\"Know Thy Wealth\"><span class=\"ds-wordmark-dollar\" aria-hidden=\"true\">$</span>knowthywealth</span><nav class=\"ds-desktop-nav\" aria-label=\"Main navigation\"><a class=\"ds-desktop-tab\" href=\"#budget\" aria-current=\"page\">Budget</a><a class=\"ds-desktop-tab\" href=\"#reports\">Reports</a><a class=\"ds-desktop-tab\" href=\"#accounts\">Accounts</a><a class=\"ds-desktop-tab\" href=\"#settings\">Settings</a></nav></div>",
+      "css": ".ds-desktop-bar { display: flex; align-items: center; gap: 28px; min-height: 52px; padding: 0 20px; background: var(--color-cardBackground, #161a20); border-bottom: 1px solid var(--color-tableBorder, #2a313b); font-family: var(--font-family, 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif); font-size: 14px; } .ds-wordmark { font-family: var(--font-family-figure, 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace); font-variant-numeric: tabular-nums; font-size: 17px; font-weight: 600; color: var(--color-pageText, #eceef1); white-space: nowrap; } .ds-wordmark-dollar { color: var(--color-brand, #f2b84b); } .ds-desktop-nav { display: flex; gap: 24px; align-self: stretch; overflow-x: auto; min-width: 0; } .ds-desktop-tab { display: flex; align-items: center; border-bottom: 2px solid transparent; color: var(--color-pageTextSubdued, #9aa3af); text-decoration: none; white-space: nowrap; } .ds-desktop-tab[aria-current=\"page\"] { border-bottom-color: var(--color-brand, #f2b84b); color: var(--color-pageText, #eceef1); font-weight: 600; } .ds-desktop-tab:hover { color: var(--color-pageText, #eceef1); } .ds-desktop-tab:focus-visible { outline: auto; } @media (max-width: 900px) { .ds-desktop-nav { gap: 16px; } }"
+    },
+    {
+      "name": "Phone Navigation",
+      "kind": "nav",
+      "refersTo": "phone-navigation",
+      "description": "Four tabs from mobile/MobileNavTabs.tsx, shown in normal document flow for the specimen; the application fixes this bar to the bottom below 512px. Native links retain focus behavior.",
+      "html": "<nav class=\"ds-phone-nav\" aria-label=\"Main navigation\"><a class=\"ds-phone-tab\" href=\"#budget\" aria-current=\"page\">Budget</a><a class=\"ds-phone-tab\" href=\"#accounts\">Accounts</a><a class=\"ds-phone-tab\" href=\"#reports\">Reports</a><a class=\"ds-phone-tab\" href=\"#more\">More</a></nav>",
+      "css": ".ds-phone-nav { display: flex; width: 100%; min-height: 60px; padding-bottom: env(safe-area-inset-bottom); background: var(--color-mobileNavBackground, #161a20); border-top: 1px solid var(--color-tableBorder, #2a313b); font-family: var(--font-family, 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif); } .ds-phone-tab { display: flex; flex: 1; align-items: center; justify-content: center; min-height: 60px; border-top: 2px solid transparent; color: var(--color-pageTextSubdued, #9aa3af); font-weight: 400; text-decoration: none; font-size: 14px; } .ds-phone-tab[aria-current=\"page\"] { border-top-color: var(--color-brand, #f2b84b); color: var(--color-pageText, #eceef1); font-weight: 600; } .ds-phone-tab:focus-visible { outline: auto; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Night Shift",
+    "overview": "Know Thy Wealth feels like a terminal you trust: dark, dense, and direct. It is opened\nmost days, often late, to review transactions, check balances, and understand cash flow. Density is high, feedback is instant, and\ndecoration is close to zero. Monospace figures carry the screen, and one gold\nsignal color marks the thing to act on.\n\nThe system rejects stock-Actual styling (purple accent, navy sidebar,\nlight-first), fintech gloss (gradients, glass, neon glow), and hacker cosplay\n(green-on-black, scanlines). It ships two modes of one theme: **Normal**, the\ndefault, and **Late**, a warmer and dimmer version for evenings.",
+    "keyCharacteristics": [
+      "Dark by default; structure from 1px lines and a ground/panel shift",
+      "Figures in IBM Plex Mono, labels and prose in IBM Plex Sans",
+      "One accent (Bullion gold) for primary action, selection, and attention",
+      "Top tab navigation on desktop, bottom tabs on phone",
+      "Signed amounts and clear financial hierarchy carry the working surface",
+      "Semantic interface colors; user and data colors retain their meaning"
+    ],
+    "rules": [
+      {
+        "name": "The Semantic Token Rule",
+        "body": "Interface colors go through the `theme.*` semantic layer (`--color-*` custom properties) so both modes stay correct. Components never hardcode interface palette values. Explicit user tag/category colors and categorical chart data colors remain supported as data, not interface accents.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Signal Rule",
+        "body": "Bullion appears on well under 10% of any screen: primary action, current selection, and the item that needs the user. It never decorates, and it is never used for money in.",
+        "section": "colors"
+      },
+      {
+        "name": "The Never-Color-Alone Rule",
+        "body": "Money in versus out is conveyed by sign and context as well as color. Inflow and Outflow are reinforcement, never the only signal.",
+        "section": "colors"
+      },
+      {
+        "name": "The Same-Meaning Rule",
+        "body": "Late changes how colors look, never what they mean. Any new role must be defined for both modes at once.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mono Figure Rule",
+        "body": "Every standalone financial figure renders in the figure font with tabular numerals (via `FinancialText` or `styles.tnum`) so digits align in columns. A proportional-figure money column is a bug.",
+        "section": "typography"
+      },
+      {
+        "name": "The Signed Amount Rule",
+        "body": "Nonzero transaction amounts in list displays show an explicit `+` or `−` sign; zero remains unsigned. Use the real minus sign (U+2212), not a hyphen. Editable values retain their existing input format.",
+        "section": "typography"
+      },
+      {
+        "name": "The Transient-Only Rule",
+        "body": "If a surface stays on screen, it gets a border. If it appears on interaction and disappears, it may also cast a shadow.",
+        "section": "elevation"
+      },
+      {
+        "name": "The No-Glow Rule",
+        "body": "No colored shadows, glows, or decorative gradients. Data gradients, including chart fills that distinguish zero crossings, retain their meaning.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** route interface colors through `theme.*` semantic tokens so Normal and Late both work. Check both; preserve explicit user and chart data colors.",
+      "**Do** set every standalone financial figure in the figure font with tabular numerals, with explicit signs on nonzero transaction amounts in list displays.",
+      "**Do** keep Bullion scarce: primary action, selection, and needs-you only.",
+      "**Do** show available source and freshness information; describe unbuilt source-health workflows as planned.",
+      "**Do** reuse the existing component library (`@actual-app/components`) before writing new UI.",
+      "**Do** respect the breakpoints: 512px (small), 730px (medium), 1100px (wide); shared phone touch targets are at least 44px tall."
+    ],
+    "donts": [
+      "**Don't** carry over Actual Purple, the navy sidebar, or light-first layouts into redesigned screens.",
+      "**Don't** use decorative gradients, glassmorphism, glows, or neon. Bullion is flat; meaningful chart data gradients remain supported.",
+      "**Don't** use Bullion or Inflow green interchangeably; gold is \"act\", green is \"money in\".",
+      "**Don't** hardcode interface hex values or raw `--palette-*` colors in components; user-selected tag/category colors and chart data colors are exempt.",
+      "**Don't** rely on color alone for money in versus out.",
+      "**Don't** use monospace for prose, labels, or decoration.",
+      "**Don't** put shadows on persistent surfaces.",
+      "**Don't** use `border-left`/`border-right` thicker than 1px as a colored accent stripe.",
+      "**Don't** animate layout properties; transitions are for color and opacity."
+    ]
+  }
+}

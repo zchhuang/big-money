@@ -58,8 +58,8 @@ out of it.
 
 Big Money has its own visual identity, decided on 2026-11-14: **"Night Shift"
 with the "Bullion" palette** — dark by default, IBM Plex Mono figures, IBM Plex
-Sans text, one gold signal color, plus a warmer, dimmer **Late** mode. It is a
-target, not yet implemented; the code still ships Actual's themes and purple.
+Sans text, one gold signal color, plus a warmer, dimmer **Late** mode. The theme
+and navigation are implemented; DESIGN.md section 0 lists what is not.
 
 Before designing, restyling, or reviewing any UI:
 

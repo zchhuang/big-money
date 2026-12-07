@@ -232,36 +232,6 @@ export function BalanceHistoryGraph({
                   width={width - LABEL_WIDTH}
                   height={height}
                 >
-                  <defs>
-                    <linearGradient
-                      id="fillLight"
-                      x1="0.9"
-                      y1="0"
-                      x2="0.3"
-                      y2="1"
-                    >
-                      <stop stopColor={theme.noticeTextLight} stopOpacity={1} />
-                      <stop
-                        offset="90%"
-                        stopColor={theme.noticeTextLight}
-                        stopOpacity={0.2}
-                      />
-                    </linearGradient>
-                    <linearGradient
-                      id="fillError"
-                      x1="0.9"
-                      y1="0"
-                      x2="0.3"
-                      y2="1"
-                    >
-                      <stop stopColor={theme.errorText} stopOpacity={1} />
-                      <stop
-                        offset="90%"
-                        stopColor={theme.errorText}
-                        stopOpacity={0.2}
-                      />
-                    </linearGradient>
-                  </defs>
                   <YAxis domain={['dataMin', 'dataMax']} hide />
                   <RechartsTooltip
                     contentStyle={{
@@ -282,11 +252,8 @@ export function BalanceHistoryGraph({
                     stroke={color}
                     strokeWidth={2}
                     {...animationProps}
-                    fill={
-                      color === theme.noticeTextLight
-                        ? 'url(#fillLight)'
-                        : 'url(#fillError)'
-                    }
+                    fill={color}
+                    fillOpacity={0.16}
                   />
                 </AreaChart>
 

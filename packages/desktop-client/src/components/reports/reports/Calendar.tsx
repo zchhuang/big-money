@@ -802,14 +802,16 @@ function CalendarWithHeader({
   format,
 }: CalendarWithHeaderProps) {
   const { t } = useTranslation();
+  const { isNarrowWidth } = useResponsive();
 
   return (
     <View
       style={{
-        minWidth: '300px',
-        maxWidth: '300px',
+        minWidth: isNarrowWidth ? 340 : 300,
+        maxWidth: isNarrowWidth ? 340 : 300,
         padding: 10,
-        borderRadius: 4,
+        borderRadius: 6,
+        border: `1px solid ${theme.tableBorder}`,
         backgroundColor: theme.tableBackground,
       }}
       onClick={() =>
@@ -906,6 +908,7 @@ function CalendarWithHeader({
       </View>
       <View style={{ flexGrow: 1, display: 'block', marginBottom: 20 }}>
         <CalendarGraph
+          minDaySize={isNarrowWidth ? 44 : 0}
           data={calendar.data}
           start={calendar.start}
           onDayClick={date => {

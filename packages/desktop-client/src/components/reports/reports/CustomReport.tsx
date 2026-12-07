@@ -4,6 +4,7 @@ import { useLocation, useParams } from 'react-router';
 
 import { AlignedText } from '@actual-app/components/aligned-text';
 import { Block } from '@actual-app/components/block';
+import { Button } from '@actual-app/components/button';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
@@ -154,6 +155,7 @@ function CustomReportInner({
   const { data: categories = { grouped: [], list: [] } } = useCategories();
   const { data: tags = [] } = useTags();
   const { isNarrowWidth } = useResponsive();
+  const [showOptions, setShowOptions] = useState(false);
   const [_firstDayOfWeekIdx] = useSyncedPref('firstDayOfWeekIdx');
   const firstDayOfWeekIdx = _firstDayOfWeekIdx || '0';
 
@@ -870,7 +872,7 @@ function CustomReportInner({
         isNarrowWidth ? (
           <MobilePageHeader
             title={t('Custom Report: {{name}}', {
-              name: report.name ?? t('Unsaved report'),
+              name: report.name || t('Unsaved report'),
             })}
             leftContent={<MobileBackButton onPress={onBackClick} />}
           />
@@ -898,14 +900,25 @@ function CustomReportInner({
       }
       padding={0}
     >
+      {isNarrowWidth && (
+        <View style={{ padding: 12 }}>
+          <Button
+            aria-expanded={showOptions}
+            aria-controls="custom-report-options"
+            onPress={() => setShowOptions(!showOptions)}
+          >
+            <Trans>Report options</Trans>
+          </Button>
+        </View>
+      )}
       <View
         style={{
-          flexDirection: 'row',
+          flexDirection: isNarrowWidth ? 'column' : 'row',
           paddingLeft: !isNarrowWidth ? 20 : undefined,
           flex: 1,
         }}
       >
-        {!isNarrowWidth && (
+        {(!isNarrowWidth || showOptions) && (
           <ReportSidebar
             customReportItems={customReportItems}
             selectedCategories={selectedCategories}
@@ -946,7 +959,7 @@ function CustomReportInner({
             flex: 1,
           }}
         >
-          {!isNarrowWidth && (
+          {(!isNarrowWidth || showOptions) && (
             <ReportTopbar
               customReportItems={customReportItems}
               report={report}

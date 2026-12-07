@@ -42,7 +42,7 @@ export function SidebarRedesign() {
           )}
         </SidebarHeader>
 
-        <PrimaryNav />
+        {!sidebar.alwaysFloats && <PrimaryNav />}
 
         <View
           style={{

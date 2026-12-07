@@ -11,6 +11,7 @@ import {
 import { Text } from '@actual-app/components/text';
 import { View } from '@actual-app/components/view';
 import type { AccountEntity } from '@actual-app/core/types/models';
+import { css } from '@emotion/css';
 
 import { Checkbox } from '#components/forms';
 
@@ -63,7 +64,24 @@ export function AccountSelector({
   const allAccountsUnselected = !selectedAccountIds.length;
 
   return (
-    <View>
+    <View
+      className={css({
+        '@media (max-width: 511px)': {
+          '& li:has(> label)': {
+            alignItems: 'center',
+            minHeight: 44,
+            marginBottom: 0,
+          },
+          '& li > label': {
+            display: 'flex',
+            alignItems: 'center',
+            flex: 1,
+            minHeight: 44,
+            cursor: 'pointer',
+          },
+        },
+      })}
+    >
       <View
         style={{
           flexDirection: 'row',

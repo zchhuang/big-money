@@ -55,12 +55,26 @@ export const Toggle = ({
             cursor: 'pointer',
             width: '32px',
             height: '16px',
-            borderRadius: '100px',
+            borderRadius: 6,
             position: 'relative',
-            transition: 'background-color .2s',
-            backgroundColor: isOn
-              ? theme.checkboxToggleBackgroundSelected
-              : theme.checkboxToggleBackground,
+            '@media (max-width: 511px)': {
+              width: 44,
+              height: 44,
+            },
+            '::before': {
+              content: '""',
+              position: 'absolute',
+              width: 32,
+              height: 16,
+              top: '50%',
+              left: '50%',
+              transform: 'translate(-50%, -50%)',
+              borderRadius: 100,
+              transition: 'background-color .2s',
+              backgroundColor: isOn
+                ? theme.checkboxToggleBackgroundSelected
+                : theme.checkboxToggleBackground,
+            },
           }),
         )}
         htmlFor={id}
@@ -72,20 +86,19 @@ export const Toggle = ({
             {
               content: '" "',
               position: 'absolute',
-              top: '2px',
-              left: '2px',
+              top: '50%',
+              left: 'calc(50% - 14px)',
+              transform: 'translateY(-50%)',
               width: '12px',
               height: '12px',
               borderRadius: '100px',
               transition: '0.2s',
-              boxShadow: '0 0 2px 0 rgba(10, 10, 10, 0.29)',
               backgroundColor: isDisabled
                 ? theme.checkboxToggleDisabled
-                : '#fff',
+                : theme.pageText,
             },
             isOn && {
-              left: 'calc(100% - 2px)',
-              transform: 'translateX(-100%)',
+              left: 'calc(50% + 2px)',
             },
           )}
         />

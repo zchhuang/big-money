@@ -3,7 +3,6 @@ import { Trans } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
-import { SvgLogo } from '@actual-app/components/icons/logo';
 import { Paragraph } from '@actual-app/components/paragraph';
 import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
@@ -14,6 +13,7 @@ import { css, keyframes } from '@emotion/css';
 import { createBudget } from '#budgetfiles/budgetfilesSlice';
 import { Link } from '#components/common/Link';
 import { useServerURL } from '#components/ServerContext';
+import { Wordmark } from '#components/Wordmark';
 import { useNavigate } from '#hooks/useNavigate';
 import { useReducedMotion } from '#hooks/useReducedMotion';
 import { pushModal } from '#modals/modalsSlice';
@@ -71,13 +71,9 @@ export function WelcomeScreen() {
         className={entranceClass(0)}
         style={{ alignItems: 'center', gap: 10, flexShrink: 0 }}
       >
-        <SvgLogo
-          width={45}
-          height={45}
-          style={{ color: theme.pageTextPositive }}
-        />
+        <Wordmark />
         <Text style={{ ...styles.veryLargeText, textAlign: 'center' }}>
-          <Trans>Welcome to Actual</Trans>
+          <Trans>Welcome to Know Thy Wealth</Trans>
         </Text>
         <Text
           style={{
@@ -86,7 +82,7 @@ export function WelcomeScreen() {
             fontStyle: 'italic',
           }}
         >
-          <Trans>Your finances - made simple</Trans>
+          <Trans>Your money, in view.</Trans>
         </Text>
       </View>
 
@@ -98,9 +94,9 @@ export function WelcomeScreen() {
           style={{ textAlign: 'center', maxWidth: 400, marginBottom: 0 }}
         >
           <Trans>
-            Actual is a super fast, privacy-focused app for managing your
-            finances. It is 100% free and open source: everything stays on your
-            device, no data is collected, and there is nothing to sign up for.
+            Bring your accounts and spending into view. Your budget works
+            locally, with optional server sync and financial connections you
+            control.
           </Trans>
         </Paragraph>
       </View>
@@ -177,7 +173,7 @@ export function WelcomeScreen() {
             >
               guided tour
             </Link>{' '}
-            to learn how Actual works.
+            for guidance on the budgeting engine.
           </Trans>
         </Paragraph>
       </View>

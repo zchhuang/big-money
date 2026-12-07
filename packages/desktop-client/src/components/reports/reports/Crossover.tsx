@@ -392,6 +392,7 @@ function CrossoverInner({ widget }: CrossoverInnerProps) {
 
   const navigate = useNavigate();
   const { isNarrowWidth } = useResponsive();
+  const [showOptions, setShowOptions] = useState(false);
 
   const title = widget?.meta?.name || t('Crossover Point');
   const onSaveWidgetName = async (newName: string) => {
@@ -459,6 +460,15 @@ function CrossoverInner({ widget }: CrossoverInnerProps) {
         latestTransaction={latestTransaction}
         onChangeDates={onChangeDates}
       >
+        {isNarrowWidth && (
+          <Button
+            aria-expanded={showOptions}
+            aria-controls="crossover-options"
+            onPress={() => setShowOptions(!showOptions)}
+          >
+            <Trans>Report options</Trans>
+          </Button>
+        )}
         {widget && (
           <Button variant="primary" onPress={onSaveWidget}>
             <Trans>Save widget</Trans>
@@ -468,17 +478,19 @@ function CrossoverInner({ widget }: CrossoverInnerProps) {
 
       <View
         style={{
-          flexDirection: 'row',
+          flexDirection: isNarrowWidth ? 'column' : 'row',
           paddingLeft: !isNarrowWidth ? 20 : undefined,
           flex: 1,
         }}
       >
         {/* Left sidebar */}
-        {!isNarrowWidth && (
+        {(!isNarrowWidth || showOptions) && (
           <View
+            id="crossover-options"
             style={{
-              minWidth: 225,
-              maxWidth: 250,
+              minWidth: isNarrowWidth ? 0 : 225,
+              maxWidth: isNarrowWidth ? undefined : 250,
+              padding: isNarrowWidth ? 20 : undefined,
               paddingTop: 10,
               paddingRight: 10,
               flexShrink: 0,

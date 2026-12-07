@@ -70,11 +70,11 @@ export function SidebarSettings() {
   });
 
   return (
-    <SettingsGroup title={t('Sidebar')}>
+    <SettingsGroup title={t('Navigation')}>
       <SettingsRow
         title={t('Pages')}
         description={t(
-          'Choose which pages appear in the sidebar and drag them into the order you prefer. Pages you switch off can be found here in Settings.',
+          'Choose which pages appear in desktop navigation and drag them into the order you prefer. Pages you switch off can be found here in Settings.',
         )}
         control={
           <Button variant="bare" onPress={onResetToDefault}>
@@ -83,7 +83,7 @@ export function SidebarSettings() {
         }
       >
         <GridList
-          aria-label={t('Sidebar pages')}
+          aria-label={t('Navigation pages')}
           items={availableItems}
           dragAndDropHooks={dragAndDropHooks}
           dependencies={[itemDetails, startPage]}
@@ -103,7 +103,7 @@ export function SidebarSettings() {
       </SettingsRow>
       <SettingsRow
         title={t('Start page')}
-        description={t("Actual's home page.")}
+        description={t("Know Thy Wealth's home page.")}
         htmlFor="settings-sidebarStartPage"
         control={
           <Select
