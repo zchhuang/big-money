@@ -44,6 +44,7 @@ export function AppNavigation() {
       >
         <Wordmark />
         <nav
+          data-testid="app-navigation"
           aria-label={t('Main navigation')}
           className={css({
             display: 'flex',

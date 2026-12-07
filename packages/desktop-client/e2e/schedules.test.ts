@@ -42,7 +42,7 @@ test.describe('Schedules', () => {
     const schedule = schedulesPage.getNthSchedule(2);
     await expect(schedule.payee).toHaveText('Home Depot');
     await expect(schedule.account).toHaveText('HSBC');
-    await expect(schedule.amount).toHaveText('~25.00');
+    await expect(schedule.amount).toHaveText('~−25.00');
     await expect(schedule.status).toHaveText('Due');
     await expect(page).toMatchThemeScreenshots();
 
@@ -55,7 +55,7 @@ test.describe('Schedules', () => {
     const transaction = accountPage.getNthTransaction(0);
     await expect(transaction.payee).toHaveText('Home Depot');
     await expect(transaction.category).toHaveText('Categorize');
-    await expect(transaction.debit).toHaveText('25.00');
+    await expect(transaction.debit).toHaveText('−25.00');
     await expect(transaction.credit).toHaveText('');
 
     const icon = transaction.payee.getByTestId('schedule-icon');
@@ -175,7 +175,7 @@ test.describe('Schedules', () => {
     await expect(previewTransfer).toHaveCount(1);
     await expect(previewTransfer.getByTestId('category')).toContainText('Due');
     await expect(previewTransfer.getByTestId('debit')).toHaveText('');
-    await expect(previewTransfer.getByTestId('credit')).toHaveText('50.00');
+    await expect(previewTransfer.getByTestId('credit')).toHaveText('+50.00');
   });
 
   test('creates two new schedules, posts both transactions and later completes one', async () => {
@@ -199,14 +199,14 @@ test.describe('Schedules', () => {
     const schedule = schedulesPage.getNthSchedule(2);
     await expect(schedule.payee).toHaveText('Apple');
     await expect(schedule.account).toHaveText('HSBC');
-    await expect(schedule.amount).toHaveText('~5.00');
+    await expect(schedule.amount).toHaveText('~−5.00');
     await expect(schedule.status).toHaveText('Due');
     await expect(page).toMatchThemeScreenshots();
 
     const schedule2 = schedulesPage.getNthSchedule(3);
     await expect(schedule2.payee).toHaveText('Apple');
     await expect(schedule2.account).toHaveText('HSBC');
-    await expect(schedule2.amount).toHaveText('~5.00');
+    await expect(schedule2.amount).toHaveText('~−5.00');
     await expect(schedule2.status).toHaveText('Due');
     await expect(page).toMatchThemeScreenshots();
 
@@ -225,14 +225,14 @@ test.describe('Schedules', () => {
     const transaction = accountPage.getNthTransaction(0);
     await expect(transaction.payee).toHaveText('Apple');
     await expect(transaction.category).toHaveText('Categorize');
-    await expect(transaction.debit).toHaveText('5.00');
+    await expect(transaction.debit).toHaveText('−5.00');
     await expect(transaction.credit).toHaveText('');
 
     // Go to transactions page
     const transaction2 = accountPage.getNthTransaction(1);
     await expect(transaction2.payee).toHaveText('Apple');
     await expect(transaction2.category).toHaveText('Categorize');
-    await expect(transaction2.debit).toHaveText('5.00');
+    await expect(transaction2.debit).toHaveText('−5.00');
     await expect(transaction2.credit).toHaveText('');
 
     const icon = transaction.payee.getByTestId('schedule-icon');

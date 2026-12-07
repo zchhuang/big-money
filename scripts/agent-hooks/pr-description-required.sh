@@ -1,44 +1,43 @@
 #!/bin/sh
 # Shared agent guard for pull-request creation, wired for Claude (PreToolUse),
-# Codex (PreToolUse) and Cursor (beforeMCPExecution via adapter).
+# Codex (PreToolUse) and Cursor (beforeMCPExecution via adapter), and called by
+# git-guard.sh for `gh pr create --body-file PATH`.
 #
 # A pull request is the audit log for a change, so agents must describe it: the
 # body has to fill in the Description and Testing sections of the repo's
 # template (.github/PULL_REQUEST_TEMPLATE.md), with before/after screenshots for
-# visual changes (AGENTS.md / pr-and-commit-rules.md). Reads `.tool_input.body`
-# on stdin and blocks (exit 2 + stderr) if the body is empty or is still the
-# pristine template. Whether a change is visual cannot be checked here; that
-# part of the rule is on the author and the reviewer.
+# visual changes (AGENTS.md / pr-and-commit-rules.md). Blocks (exit 2 + stderr)
+# if the body is missing, empty, the pristine template, or has no text of its
+# own under "## Description" or "## Testing" (HTML comments do not count).
+# Whether a change is visual cannot be checked here; that part of the rule is
+# on the author and the reviewer.
 #
-# Comparison ignores cosmetic differences only: CR/LF, trailing whitespace per
-# line, and leading/trailing blank lines.
+# Usage: as a hook, the PR payload arrives as JSON on stdin and the body is
+# `.tool_input.body`; with `--file PATH` the body is read from that file.
+# Tests: sh scripts/agent-hooks/tests/pr-description.test.sh
 
 block() {
   echo "$1" >&2
   exit 2
 }
 
-input=$(cat)
+message="Blocked: describe the change. Fill in the Description and Testing sections of the PR template (.github/PULL_REQUEST_TEMPLATE.md), and add before/after screenshots for visual changes; leave the Checklist boxes for the human (AGENTS.md). (scripts/agent-hooks/pr-description-required.sh)"
 
 . "$(dirname "$0")/common.sh"
-# A missing jq fails closed here; the fail-open below is only for payloads jq
-# itself can't make sense of.
-require_jq
 
-# Resolve the repo root regardless of which agent invoked us, then the template.
-ROOT=$(resolve_repo_root)
-template="$ROOT/.github/PULL_REQUEST_TEMPLATE.md"
-
-# If we can't find the template, fail open — never block PR creation just because
-# the comparison baseline is missing.
-[ -f "$template" ] || exit 0
-
-# Fail open when there's no body to compare: a parse failure or an absent/null
-# `.tool_input.body` must not wedge PR creation. (The Cursor/Codex/Claude wiring
-# still fails closed if THIS script can't execute at all.) `jq -re` exits
-# non-zero for both cases; an empty-string body, however, is a real submission
-# and still falls through to the template check below.
-body=$(printf '%s' "$input" | jq -re '.tool_input.body' 2>/dev/null) || exit 0
+if [ "${1:-}" = "--file" ]; then
+  [ -r "${2:-}" ] || block "Blocked: cannot read the PR body file '${2:-}'. (scripts/agent-hooks/pr-description-required.sh)"
+  body=$(cat "$2")
+else
+  input=$(cat)
+  # A missing jq fails closed here.
+  require_jq
+  # Fail open only when jq cannot parse the payload at all. A parsed payload
+  # with no body (absent or null) is a PR with no description, which is what
+  # this hook exists to stop.
+  printf '%s' "$input" | jq -e . >/dev/null 2>&1 || exit 0
+  body=$(printf '%s' "$input" | jq -r '.tool_input.body // ""')
+fi
 
 # Canonicalise: drop CR, strip per-line trailing whitespace, and trim leading and
 # trailing blank lines, so only meaningful content differences remain.
@@ -53,8 +52,37 @@ canon() {
     }'
 }
 
-message="Blocked: describe the change. Fill in the Description and Testing sections of the PR template (.github/PULL_REQUEST_TEMPLATE.md), and add before/after screenshots for visual changes; leave the Checklist boxes for the human (AGENTS.md). (scripts/agent-hooks/pr-description-required.sh)"
+# Print the non-blank lines of one "## <name>" section with HTML comments
+# removed, so the template's own guidance comments do not count as content.
+section_text() {
+  printf '%s\n' "$1" | awk -v want="## $2" '
+    {
+      line = $0; sub(/\r$/, "", line); out = ""
+      while (line != "") {
+        if (incomment) {
+          i = index(line, "-->")
+          if (i == 0) { line = "" } else { line = substr(line, i + 3); incomment = 0 }
+        } else {
+          i = index(line, "<!--")
+          if (i == 0) { out = out line; line = "" }
+          else { out = out substr(line, 1, i - 1); line = substr(line, i + 4); incomment = 1 }
+        }
+      }
+      if (out ~ /^## /) { sub(/[[:space:]]+$/, "", out); insec = (out == want); next }
+      if (insec && out ~ /[^[:space:]]/) print out
+    }'
+}
 
 [ -n "$(canon "$body")" ] || block "$message"
-[ "$(canon "$body")" = "$(canon "$(cat "$template")")" ] && block "$message"
+
+# Compare with the template when it can be found; the section checks below
+# still apply without it.
+ROOT=$(resolve_repo_root)
+template="$ROOT/.github/PULL_REQUEST_TEMPLATE.md"
+if [ -f "$template" ]; then
+  [ "$(canon "$body")" = "$(canon "$(cat "$template")")" ] && block "$message"
+fi
+
+[ -n "$(section_text "$body" Description)" ] || block "$message"
+[ -n "$(section_text "$body" Testing)" ] || block "$message"
 exit 0

@@ -51,6 +51,33 @@ case " $cmd " in
     block "Blocked: agents must not create GitHub issues — filing an issue is a human decision (.github/agents/pr-and-commit-rules.md). Share the proposed issue title and body with the user instead." ;;
 esac
 
+# A PR opened from the shell gets the same description check as one opened
+# through the GitHub MCP tool: the body must come from `--body-file PATH` (or
+# `-F PATH`), which pr-description-required.sh then reads. Inline `--body`,
+# `--fill` and editor modes can't be checked reliably here, so they are refused.
+case " $cmd " in
+  *" gh "*"pr create"*)
+    pr_body_file=
+    pr_prev=
+    set -f
+    for tok in $cmd; do
+      case "$pr_prev" in
+        --body-file | -F) pr_body_file=$tok ;;
+      esac
+      case "$tok" in
+        --body-file=*) pr_body_file=${tok#--body-file=} ;;
+      esac
+      pr_prev=$tok
+    done
+    set +f
+    pr_body_file=${pr_body_file#[\"\']}
+    pr_body_file=${pr_body_file%[\"\']}
+    [ -n "$pr_body_file" ] ||
+      block "Blocked: open PRs with 'gh pr create --body-file <file>' so the description can be checked (.github/agents/pr-and-commit-rules.md). Write the filled-in template to a file first."
+    sh "$(dirname "$0")/pr-description-required.sh" --file "$pr_body_file" || exit 2
+    ;;
+esac
+
 # Everything below only applies to actual git invocations. Match `git` as a
 # whole token (not a substring) so commands that merely mention git — e.g.
 # `rg "git config" AGENTS.md` — aren't falsely blocked.

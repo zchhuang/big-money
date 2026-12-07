@@ -38,7 +38,7 @@ test.describe('Accounts', () => {
     await expect(transaction.notes).toHaveText('');
     await expect(transaction.category).toHaveText('Starting Balances');
     await expect(transaction.debit).toHaveText('');
-    await expect(transaction.credit).toHaveText('100.00');
+    await expect(transaction.credit).toHaveText('+100.00');
     await expect(page).toMatchThemeScreenshots();
   });
 
@@ -50,7 +50,7 @@ test.describe('Accounts', () => {
     });
 
     const transaction = accountPage.getNthTransaction(0);
-    await expect(transaction.credit).toHaveText('12,345,678.90');
+    await expect(transaction.credit).toHaveText('+12,345,678.90');
 
     const creditBox = await transaction.credit.boundingBox();
     expect(creditBox?.width).toBeGreaterThan(100); // default width is 100px
@@ -279,13 +279,13 @@ test.describe('Accounts', () => {
       let transaction = accountPage.getNthTransaction(0);
       await expect(transaction.payee).toHaveText('Ally Savings');
       await expect(transaction.category).toHaveText('Transfer');
-      await expect(transaction.credit).toHaveText('34.56');
+      await expect(transaction.credit).toHaveText('+34.56');
       await expect(transaction.account).toHaveText('HSBC');
 
       transaction = accountPage.getNthTransaction(1);
       await expect(transaction.payee).toHaveText('HSBC');
       await expect(transaction.category).toHaveText('Transfer');
-      await expect(transaction.debit).toHaveText('34.56');
+      await expect(transaction.debit).toHaveText('−34.56');
       await expect(transaction.account).toHaveText('Ally Savings');
     });
   });

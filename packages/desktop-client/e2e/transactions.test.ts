@@ -200,7 +200,7 @@ test.describe('Transactions', () => {
     await expect(transaction.payee).toHaveText('Home Depot');
     await expect(transaction.notes).toHaveText('Notes field');
     await expect(transaction.category).toHaveText('Food');
-    await expect(transaction.debit).toHaveText('12.34');
+    await expect(transaction.debit).toHaveText('−12.34');
     await expect(transaction.credit).toHaveText('');
     await expect(page).toMatchThemeScreenshots();
   });
@@ -242,21 +242,21 @@ test.describe('Transactions', () => {
     await expect(firstTransaction.payee).toHaveText('Krogger');
     await expect(firstTransaction.notes).toHaveText('Notes');
     await expect(firstTransaction.category).toHaveText('Split');
-    await expect(firstTransaction.debit).toHaveText('333.33');
+    await expect(firstTransaction.debit).toHaveText('−333.33');
     await expect(firstTransaction.credit).toHaveText('');
 
     const secondTransaction = accountPage.getNthTransaction(1);
     await expect(secondTransaction.payee).toHaveText('Krogger');
     await expect(secondTransaction.notes).toHaveText('');
     await expect(secondTransaction.category).toHaveText('General');
-    await expect(secondTransaction.debit).toHaveText('222.22');
+    await expect(secondTransaction.debit).toHaveText('−222.22');
     await expect(secondTransaction.credit).toHaveText('');
 
     const thirdTransaction = accountPage.getNthTransaction(2);
     await expect(thirdTransaction.payee).toHaveText('Krogger');
     await expect(thirdTransaction.notes).toHaveText('');
     await expect(thirdTransaction.category).toHaveText('Categorize');
-    await expect(thirdTransaction.debit).toHaveText('111.11');
+    await expect(thirdTransaction.debit).toHaveText('−111.11');
     await expect(thirdTransaction.credit).toHaveText('');
     await expect(page).toMatchThemeScreenshots();
   });
@@ -274,10 +274,13 @@ test.describe('Transactions', () => {
 
     const balanceBeforeTransaction =
       await accountPage.accountBalance.textContent();
+    // The account totals live in the account navigation panel.
+    await navigation.openAccountNavigation();
     const allAccountsBefore =
       await accountPage.sidebarAllAccountsBalance.textContent();
     const onBudgetBefore =
       await accountPage.sidebarOnBudgetBalance.textContent();
+    await navigation.closeAccountNavigation();
 
     await accountPage.addEnteredTransaction();
 
@@ -285,7 +288,7 @@ test.describe('Transactions', () => {
     await expect(transaction.payee).toHaveText('Bank of America');
     await expect(transaction.notes).toHaveText('Notes field');
     await expect(transaction.category).toHaveText('Transfer');
-    await expect(transaction.debit).toHaveText('12.34');
+    await expect(transaction.debit).toHaveText('−12.34');
     await expect(transaction.credit).toHaveText('');
 
     // Wait for balance to update after adding transaction
@@ -296,6 +299,7 @@ test.describe('Transactions', () => {
     }).toPass();
 
     // For an on-budget transfer, net totals should be unchanged
+    await navigation.openAccountNavigation();
     await expect(async () => {
       const allAccounts =
         await accountPage.sidebarAllAccountsBalance.textContent();
@@ -303,6 +307,7 @@ test.describe('Transactions', () => {
       expect(allAccounts).toBe(allAccountsBefore);
       expect(onBudget).toBe(onBudgetBefore);
     }).toPass();
+    await navigation.closeAccountNavigation();
 
     await expect(page).toMatchThemeScreenshots();
   });

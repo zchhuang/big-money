@@ -214,7 +214,7 @@ budgetTypes.forEach(budgetType => {
       const selectedMonth = await budgetPage.getSelectedMonth();
       const displayMonth = monthUtils.format(
         selectedMonth,
-        budgetPage.MONTH_HEADER_DATE_FORMAT,
+        budgetPage.NARROW_PAGE_HEADER_DATE_FORMAT,
       );
 
       await expect(budgetPage.heading).toHaveText(displayMonth);
@@ -222,7 +222,7 @@ budgetTypes.forEach(budgetType => {
       const previousMonth = await budgetPage.goToPreviousMonth();
       const previousDisplayMonth = monthUtils.format(
         previousMonth,
-        budgetPage.MONTH_HEADER_DATE_FORMAT,
+        budgetPage.NARROW_PAGE_HEADER_DATE_FORMAT,
       );
 
       await expect(budgetPage.heading).toHaveText(previousDisplayMonth);
@@ -253,7 +253,7 @@ budgetTypes.forEach(budgetType => {
       const selectedMonth = await budgetPage.getSelectedMonth();
       const displayMonth = monthUtils.format(
         selectedMonth,
-        budgetPage.MONTH_HEADER_DATE_FORMAT,
+        budgetPage.NARROW_PAGE_HEADER_DATE_FORMAT,
       );
 
       await expect(budgetPage.heading).toHaveText(displayMonth);
@@ -261,7 +261,7 @@ budgetTypes.forEach(budgetType => {
       const nextMonth = await budgetPage.goToNextMonth();
       const nextDisplayMonth = monthUtils.format(
         nextMonth,
-        budgetPage.MONTH_HEADER_DATE_FORMAT,
+        budgetPage.NARROW_PAGE_HEADER_DATE_FORMAT,
       );
 
       await expect(budgetPage.heading).toHaveText(nextDisplayMonth);

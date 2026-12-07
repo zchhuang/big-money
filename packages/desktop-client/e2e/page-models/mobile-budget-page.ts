@@ -11,6 +11,9 @@ import { TrackingBudgetSummaryModal } from './mobile-tracking-budget-summary-mod
 
 export class MobileBudgetPage {
   readonly MONTH_HEADER_DATE_FORMAT = "MMMM ''yy";
+  // The page header abbreviates the month below 360px wide, which is the
+  // width the mobile budget tests run at.
+  readonly NARROW_PAGE_HEADER_DATE_FORMAT = "MMM ''yy";
 
   readonly page: Page;
   readonly heading: Locator;

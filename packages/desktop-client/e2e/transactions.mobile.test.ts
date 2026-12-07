@@ -106,7 +106,7 @@ test.describe('Mobile Transactions', () => {
     await transactionEntryPage.createTransaction();
 
     await expect(accountPage.transactions.nth(0)).toHaveText(
-      '(No payee)Clothing-12.34',
+      '(No payee)Clothing−12.34',
     );
   });
 
@@ -133,7 +133,7 @@ test.describe('Mobile Transactions', () => {
     await transactionEntryPage.createTransaction();
 
     await expect(accountPage.transactions.nth(0)).toHaveText(
-      'KrogerClothing-12.34',
+      'KrogerClothing−12.34',
     );
   });
 
@@ -165,7 +165,7 @@ test.describe('Mobile Transactions', () => {
     await transactionEntryPage.createTransaction();
 
     await expect(uncategorizedPage.transactions.nth(0)).toHaveText(
-      'KrogerUncategorized-12.34',
+      'KrogerUncategorized−12.34',
     );
     await expect(page).toMatchThemeScreenshots();
   });
@@ -202,7 +202,7 @@ test.describe('Mobile Transactions', () => {
     await transactionEntryPage.createTransaction();
 
     await expect(uncategorizedPage.transactions.nth(0)).toHaveText(
-      '(No payee)Uncategorized-12.35',
+      '(No payee)Uncategorized−12.35',
     );
     await expect(page).toMatchThemeScreenshots();
   });

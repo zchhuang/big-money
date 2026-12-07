@@ -10,7 +10,6 @@ import CodeMirror, { EditorState } from '@uiw/react-codemirror';
 import { autocompleteTabAcceptHighest } from '#components/codemirror/autocompleteTabAccept';
 import { DateSelect } from '#components/select/DateSelect';
 import { useDateFormat } from '#hooks/useDateFormat';
-import { useTheme } from '#style/theme';
 
 import {
   excelFormulaExtension,
@@ -71,7 +70,6 @@ export function FormulaEditor({
   singleLine = false,
   showLineNumbers = true,
 }: FormulaEditorProps) {
-  const [activeTheme] = useTheme();
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
   const [queryPicker, setQueryPicker] = useState<BadgePickerState | null>(null);
   const [dimensionPicker, setDimensionPicker] =
@@ -83,15 +81,9 @@ export function FormulaEditor({
   const suppressBadgePickerUntilRef = useRef(0);
   const badgePickerPopoverRef = useRef<HTMLDivElement | null>(null);
 
-  const isDarkTheme = useMemo(() => {
-    if (activeTheme === 'dark' || activeTheme === 'midnight') {
-      return true;
-    }
-    if (activeTheme === 'auto') {
-      return window.matchMedia('(prefers-color-scheme: dark)').matches;
-    }
-    return false;
-  }, [activeTheme]);
+  // Both Night Shift modes are dark, and a stored 'light' or 'auto' choice
+  // now renders Normal, so CodeMirror always gets its dark base theme.
+  const isDarkTheme = true;
 
   const closeBadgePickers = useCallback(() => {
     setQueryPicker(null);

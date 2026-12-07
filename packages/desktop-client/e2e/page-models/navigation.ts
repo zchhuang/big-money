@@ -1,3 +1,4 @@
+import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 import { AccountPage } from './account-page';
@@ -71,10 +72,45 @@ export class Navigation {
     this.page = page;
   }
 
+  /**
+   * Accounts live in a floating panel that the top bar's "Account navigation"
+   * button opens; the top nav itself only holds the page links.
+   */
+  async openAccountNavigation() {
+    const toggle = this.page.getByRole('button', {
+      name: 'Account navigation',
+    });
+    const panel = this.page.getByRole('dialog', {
+      name: 'Account navigation',
+    });
+    // Right after a route change the panel is still closing and focus is
+    // returning to the toggle, so one press can be lost; retry until it shows.
+    await expect(async () => {
+      if (!(await panel.isVisible())) {
+        await toggle.click();
+      }
+      await expect(panel).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20000 });
+    return panel;
+  }
+
+  async closeAccountNavigation() {
+    const panel = this.page.getByRole('dialog', {
+      name: 'Account navigation',
+    });
+    if (await panel.isVisible()) {
+      await this.page.keyboard.press('Escape');
+      await panel.waitFor({ state: 'hidden' });
+    }
+  }
+
   async goToAccountPage(accountName: string) {
-    await this.page
+    const panel = await this.openAccountNavigation();
+    // Click in the browser: the account rows re-render while balances load,
+    // so Playwright's stability check can keep retrying a normal click.
+    await panel
       .getByRole('link', { name: new RegExp(`^${accountName}`) })
-      .click();
+      .evaluate((el: HTMLElement) => el.click());
 
     return new AccountPage(this.page);
   }
@@ -127,6 +163,7 @@ export class Navigation {
   }
 
   async createAccount(data: AccountEntry) {
+    await this.openAccountNavigation();
     await this.page.getByRole('button', { name: 'Add account' }).click();
 
     // Wait for the form heading to confirm it is fully mounted before
@@ -159,6 +196,7 @@ export class Navigation {
   }
 
   async rightClickAccount(accountName: string) {
+    await this.openAccountNavigation();
     await this.page
       .getByRole('link', { name: new RegExp(`^${accountName}`) })
       .click({ button: 'right' });

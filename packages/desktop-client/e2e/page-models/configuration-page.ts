@@ -81,7 +81,7 @@ export class ConfigurationPage {
       case 'Actual':
         await this.page
           .getByRole('button', {
-            name: 'Actual Import a file exported from Actual',
+            name: 'Know Thy Wealth Import a file exported from Know Thy Wealth',
           })
           .click();
         await this.page.getByRole('button', { name: 'Select file...' }).click();

@@ -18,8 +18,11 @@ yourself.
 
 A pull request is the record of what changed, why, and how it was checked. Fill
 in the template (`.github/PULL_REQUEST_TEMPLATE.md`) yourself, in English. The
-`pr-description-required.sh` hook blocks a PR whose body is empty or is the
-untouched template.
+`pr-description-required.sh` hook blocks a PR whose body is missing, empty, the
+untouched template, or has no text of its own under Description or Testing. It
+runs on the GitHub MCP tool and, through `git-guard.sh`, on
+`gh pr create --body-file <file>`; other `gh pr create` forms are refused.
+Whether the text is any good is still on you and the reviewer.
 
 - **Description:** what the change does and why, the decisions it makes, and
   anything deliberately left out. Name the workstream (W1–W9) when there is one.
@@ -69,8 +72,9 @@ commenting on them) remains allowed.
 **Prefix everything you post to GitHub with the robot emoji 🤖** — pull-request
 and issue comments, pull-request reviews (including inline review comments), and
 the title and body of issues you edit. This keeps agent-authored content
-visibly marked. It does **not** change PR titles (still `[AI] …`) or commit
-messages (still `[AI] …`).
+visibly marked. It does **not** change PR titles (still `[AI] …`), PR
+descriptions (they follow the template and end with the generated-by line), or
+commit messages (still `[AI] …`).
 
 Write the text normally; just make sure 🤖 is the first character (for issues,
 on both the title and the body).

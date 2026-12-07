@@ -1,0 +1,88 @@
+#!/bin/sh
+# Checks pr-description-required.sh and the `gh pr create` branch of
+# git-guard.sh. Run from anywhere: sh scripts/agent-hooks/tests/pr-description.test.sh
+# Exits non-zero if any case fails. Needs jq.
+cd "$(dirname "$0")/../../.." || exit 1
+hook=scripts/agent-hooks/pr-description-required.sh
+guard=scripts/agent-hooks/git-guard.sh
+T="$(cat .github/PULL_REQUEST_TEMPLATE.md)"
+GOOD="## Description
+
+Adds the thing.
+
+## Related issue(s)
+
+None
+
+## Testing
+
+- verified: yarn test"
+fail=0
+
+report() {
+  if [ "$1" = "$2" ]; then r=ok; else r=FAIL; fail=1; fi
+  echo "$r  $3: expected $2, got $1"
+}
+
+body_case() {
+  printf '%s' "$1" | sh "$hook" >/dev/null 2>&1
+  report $? "$2" "$3"
+}
+
+json_body() {
+  jq -n --arg b "$1" '{tool_input:{body:$b}}'
+}
+
+body_case "$(json_body '')" 2 "empty body"
+body_case "$(json_body '
+
+  ')" 2 "whitespace-only body"
+body_case '{}' 2 "no body field"
+body_case '{"tool_input":{"body":null}}' 2 "null body"
+body_case "$(json_body 'x')" 2 "body with no sections"
+body_case "$(json_body "$T")" 2 "untouched template"
+body_case "$(json_body "$T
+.")" 2 "template plus a stray line"
+body_case "$(json_body "## Description
+
+Adds the thing.
+
+## Testing
+
+<!-- What did you test? -->")" 2 "Testing only has a comment"
+body_case "$(json_body "## Description
+<!-- a
+multi-line comment -->
+## Testing
+verified")" 2 "Description only has a multi-line comment"
+body_case "$(json_body "$GOOD")" 0 "real description"
+filled=$(printf '%s\n' "$T" | awk '{ print } /^## (Description|Testing)$/ { print ""; print "Real text." }')
+body_case "$(json_body "$filled")" 0 "filled-in template with its comments kept"
+body_case 'not json' 0 "unparseable payload (fails open)"
+
+tmp=$(mktemp)
+printf '%s' "$GOOD" > "$tmp"
+sh "$hook" --file "$tmp" >/dev/null 2>&1
+report $? 0 "--file with a real description"
+sh "$hook" --file .github/PULL_REQUEST_TEMPLATE.md >/dev/null 2>&1
+report $? 2 "--file with the template"
+sh "$hook" --file /nonexistent >/dev/null 2>&1
+report $? 2 "--file that does not exist"
+
+guard_case() {
+  jq -n --arg c "$1" '{tool_input:{command:$c}}' | sh "$guard" >/dev/null 2>&1
+  report $? "$2" "git-guard: $1"
+}
+
+guard_case "gh pr create --title x --body hi" 2
+guard_case "gh pr create --fill" 2
+guard_case "gh pr create --title x --body-file $tmp" 0
+guard_case "gh pr create -F $tmp" 0
+guard_case "gh pr create --body-file=$tmp" 0
+guard_case "gh pr create --body-file \"$tmp\"" 0
+guard_case "gh pr create --body-file=.github/PULL_REQUEST_TEMPLATE.md" 2
+guard_case "gh pr create --body-file /nonexistent" 2
+guard_case "gh pr view 7" 0
+
+rm -f "$tmp"
+exit $fail

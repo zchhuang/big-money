@@ -34,6 +34,7 @@ import type {
 } from 'electron';
 
 import { openExternalUrl, revealLocalFile } from './external-links';
+import { resolveUserDataDir } from './legacy-data-dir';
 import { getMenu } from './menu';
 import { retry as promiseRetry } from './retry';
 import type { AppInitFailurePayload } from './server';
@@ -71,6 +72,10 @@ if (isPlaywrightTest) {
   }
 
   if (!isDev || !process.env.ACTUAL_DATA_DIR) {
+    app.setPath(
+      'userData',
+      resolveUserDataDir(app.getPath('appData'), app.getPath('userData')),
+    );
     process.env.ACTUAL_DATA_DIR = app.getPath('userData');
   }
 }

@@ -48,25 +48,33 @@ test.describe('Reports', () => {
     await expect(page).toMatchThemeScreenshots();
   });
 
-  test('resizes number cards with the viewport', async () => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-
+  // Night Shift caps card figures at a calm fixed size instead of filling the
+  // card, so the figure only shrinks when its card is too narrow to hold it.
+  test('keeps number card figures inside their card at each viewport', async () => {
     const number = page.locator('[aria-label*="amount:"]').first();
-    await expect(number).toBeVisible();
     const numberText = number.locator('span').first();
-    const initialFontSize = await numberText.evaluate(
-      element => getComputedStyle(element).fontSize,
-    );
-    await expect(number).toMatchThemeScreenshots();
 
-    await page.setViewportSize({ width: 900, height: 900 });
-    await expect(number).toMatchThemeScreenshots();
-
-    await expect
-      .poll(() =>
-        numberText.evaluate(element => getComputedStyle(element).fontSize),
-      )
-      .not.toBe(initialFontSize);
+    for (const width of [1440, 900]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(number).toBeVisible();
+      await expect(number).toMatchThemeScreenshots();
+      await expect
+        .poll(() =>
+          numberText.evaluate(element => {
+            const text = element.getBoundingClientRect();
+            const card = element
+              .closest('[aria-label*="amount:"]')
+              ?.getBoundingClientRect();
+            return (
+              card !== undefined &&
+              text.width > 0 &&
+              text.left >= card.left &&
+              text.right <= card.right
+            );
+          }),
+        )
+        .toBe(true);
+    }
   });
 
   test('right clicking a report card opens context menu', async () => {

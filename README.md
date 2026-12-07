@@ -14,7 +14,7 @@ and [ROADMAP.md](docs/big-money/ROADMAP.md) for workstreams and milestones.
 Know Thy Wealth is an independent, customized fork of Actual Budget. It is under active
 construction: account connectors, optional local-model categorization, portfolio
 features, profiles, and a new interface are separate workstreams. See
-[ROADMAP.md](ROADMAP.md) for scope and completion criteria.
+[ROADMAP.md](docs/big-money/ROADMAP.md) for scope and completion criteria.
 
 ## Run Locally
 
@@ -28,13 +28,13 @@ node --env-file=.env.plaid .yarn/releases/yarn-4.17.1.cjs start:server-dev
 
 Open `http://127.0.0.1:5006`. Set up your server password or use the demo with
 sample data. Plaid is optional and disabled until configured; see
-[PLAID.md](PLAID.md) for credentials, supported data products, and current gaps.
+[PLAID.md](docs/big-money/PLAID.md) for credentials, supported data products, and current gaps.
 
 ## Development
 
 - [Agent guidance](AGENTS.md)
-- [Workstreams and milestones](ROADMAP.md)
-- [Plaid setup and storage](PLAID.md)
+- [Workstreams and milestones](docs/big-money/ROADMAP.md)
+- [Plaid setup and storage](docs/big-money/PLAID.md)
 - [Product context](PRODUCT.md)
 - [Brand identity and compatibility](BRAND.md)
 

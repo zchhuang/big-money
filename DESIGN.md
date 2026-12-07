@@ -85,8 +85,9 @@ This document is the **target** design system for Big Money, decided on
 2026-11-14 (ROADMAP W7.1). The foundation is implemented: the Night Shift theme
 in Normal and Late modes (`packages/component-library/src/themes/night-shift.css`),
 IBM Plex Sans and Mono, flat bordered surfaces, desktop top navigation, and the
-phone tab bar. New installs default to Normal. Actual's light, dark, and
-midnight themes and custom themes still load for anyone who had chosen them.
+phone tab bar. New installs default to Normal. Actual's own light, dark, and
+midnight palettes are gone: a stored `light`, `auto`, or `dark` choice now
+shows Normal, and `midnight` shows Late. Custom themes still load on top.
 
 Where the code differs from this document, this document is the target:
 

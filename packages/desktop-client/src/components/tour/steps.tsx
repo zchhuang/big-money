@@ -185,13 +185,13 @@ function getBudgetTourSteps({ navigate, budgetType }: TourStepDeps): Step[] {
     },
     {
       id: 'sidebar-navigation',
-      target: '[data-testid="sidebar-primary-buttons"]',
-      placement: 'right',
+      target: '[data-testid="app-navigation"]',
+      placement: 'bottom-start',
       title: <Trans>Getting Around</Trans>,
       content: (
         <Trans>
-          Commonly used pages live in the sidebar, like your budget, reports,
-          and scheduled transactions. Other less common ones are in{' '}
+          Commonly used pages live along the top, like your budget, reports, and
+          scheduled transactions. Other less common ones are in{' '}
           <strong>Settings</strong>, such as the payees, rules and tags pages.
           You can also change these defaults in <strong>Settings</strong>.
         </Trans>
@@ -199,14 +199,15 @@ function getBudgetTourSteps({ navigate, budgetType }: TourStepDeps): Step[] {
     },
     {
       id: ADD_ACCOUNT_STEP_ID,
-      target: '[data-testid="sidebar-add-account"]',
-      placement: 'right',
+      target: '#account-navigation-trigger',
+      placement: 'bottom-start',
       title: <Trans>Add Your Accounts</Trans>,
       content: (
         <Trans>
           Transactions live in accounts, so adding your first account is the
-          best way to get started with {{ appName: 'Know Thy Wealth' }}. Click
-          here to add one. You can enter transactions yourself, or{' '}
+          best way to get started with {{ appName: 'Know Thy Wealth' }}. Open
+          your accounts here, then choose <strong>Add account</strong>. You can
+          enter transactions yourself, or{' '}
           <Link
             variant="external"
             to="https://actualbudget.org/docs/advanced/bank-sync"

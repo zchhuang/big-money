@@ -88,6 +88,19 @@ The authoritative rules are in
 Implementation:
 [80aabb531](https://github.com/zchhuang/big-money/commit/80aabb5313ea16df01178c56dc582c557ae819f8).
 
+### L005 — Keep the desktop data folder across the rebrand
+
+**Status:** Implemented (2026-12-06, PR 7).
+
+The desktop app's `productName` is now "Know Thy Wealth", and Electron names
+the per-user data folder after it. That folder holds `global-store.json`
+(settings, a custom budget folder, sync-server config) and the embedded sync
+server's `server-files/` and `user-files/`. If the old `Actual` folder exists
+and the new one does not, the app keeps using `Actual`; fresh installs use the
+new name. Nothing is copied or moved, so downgrading still finds the data.
+Budgets in the default documents folder are unaffected: `loot-core` still names
+it `Actual`. Source: `packages/desktop-electron/legacy-data-dir.ts`.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

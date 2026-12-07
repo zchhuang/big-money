@@ -387,3 +387,35 @@ and completed-task reports. Their checks are historical results, not new reruns.
   Late live rendered correctly. Seen only in a background browser page, not
   yet reproduced in a foreground window. The hook cannot tell whether a change
   is visual, so screenshots rest on the author and reviewer.
+
+### 2026-12-06 — Adversarial Review Fixes and E2E Suite for Night Shift
+
+- **Workstream/branch:** W7.1 restyle landing (PR 7), `worktree-w2-parallel`.
+- **Review findings fixed:** an adversarial review of PR 7 found four
+  should-fix issues. (1) Renaming the desktop app moved Electron's data folder;
+  `legacy-data-dir.ts` keeps using an existing `Actual` folder (architecture
+  ledger L005). (2) `pr-description-required.sh` let a missing or null body
+  through and accepted any one-character change to the template; it now blocks
+  those and requires text of its own under Description and Testing, and
+  `git-guard.sh` runs the same check for `gh pr create --body-file` and refuses
+  other `gh pr create` forms. (3) Four README links pointed at pre-move paths.
+  (4) `DESIGN.md` said Actual's old themes still load; they now map to Normal
+  and Late, which the release note also says. Nits taken: the formula editor
+  always uses CodeMirror's dark base, the Flathub publish job runs only
+  upstream, and PR descriptions are named as exempt from the 🤖 prefix.
+- **E2E suite:** first run since the restyle; 90 of 167 tests failed. Page
+  models now open the floating account panel, use the phone tab bar and More
+  page, and expect signed amounts (`+`/U+2212), the renamed copy, the Normal and
+  Late picker, and the short month header below 360px. The report-card test
+  now checks the figure stays inside its card, since Night Shift caps its size.
+  The tour's "Getting Around" and "Add Your Accounts" steps pointed at sidebar
+  elements that no longer render; they now target the top navigation and the
+  account-panel button. Screenshot baselines were regenerated in Docker for the
+  whole app, as the restyle changes every screen.
+- **Late-mode collapse:** not a defect. A clean headless browser at 1280px
+  showed Late after reload identical to Normal; the earlier capture came from a
+  hidden browser pane.
+- **Validation:** see the PR's Testing section for the final commands and
+  counts.
+- **Remaining:** the hook still cannot judge whether a description is good or
+  whether a change is visual. CI cannot run on this fork (Depot runners).
