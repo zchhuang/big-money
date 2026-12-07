@@ -7,11 +7,7 @@ import { createVault } from '#plaid/vault';
 
 import type { AccountDefinition, Observation, Source } from './models';
 import { actualAmount, decimalToMoney } from './money';
-import {
-  applyFinancialSchema,
-  dropFinancialSchema,
-  dropImportStartDate,
-} from './schema';
+import { applyFinancialSchema, dropFinancialSchema } from './schema';
 import { createFinancialStore } from './store';
 
 const currency = { code: 'USD', scale: 2 };
@@ -46,14 +42,15 @@ beforeEach(() => {
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
   db.exec(
-    'CREATE TABLE files(id TEXT PRIMARY KEY, deleted INTEGER NOT NULL DEFAULT 0);',
+    'CREATE TABLE users(id TEXT PRIMARY KEY); CREATE TABLE files(id TEXT PRIMARY KEY, deleted INTEGER NOT NULL DEFAULT 0);',
   );
+  db.prepare('INSERT INTO users(id) VALUES (?), (?)').run('user-a', 'user-b');
   db.prepare('INSERT INTO files(id) VALUES (?), (?)').run(
     'budget-a',
     'budget-b',
   );
   applyFinancialSchema(db);
-  store = createFinancialStore(db, vault, 'budget-a');
+  store = createFinancialStore(db, vault, 'user-a');
   accountId = store.registerAccount(source, 'account-1', definition()).id;
 });
 afterEach(() => db.close());
@@ -85,13 +82,15 @@ describe('account mapping and import start date', () => {
       observation({ externalId: 'old', date: '2026-10-31' }),
       observation({ externalId: 'first-day', date: '2026-11-01' }),
     ]);
-    expect(store.mapAccount(accountId, 'actual-bank', '2026-11-01')).toEqual(
+    expect(
+      store.mapAccount(accountId, 'budget-a', 'actual-bank', '2026-11-01'),
+    ).toEqual(
       expect.objectContaining({
         actualAccountId: 'actual-bank',
         importStartDate: '2026-11-01',
       }),
     );
-    const plan = store.projection('USD');
+    const plan = store.projection('budget-a', 'USD');
     const old = store.transactions().find(tx => tx.externalId === 'old');
     expect(plan.upserts.map(row => row.transaction.date)).toEqual([
       '2026-11-01',
@@ -103,14 +102,14 @@ describe('account mapping and import start date', () => {
 
   it('keeps updating a written transaction when a later start date would exclude it', () => {
     store.ingest(source, [observation({ date: '2026-11-05' })]);
-    store.mapAccount(accountId, 'actual-bank', null);
+    store.mapAccount(accountId, 'budget-a', 'actual-bank', null);
     const [tx] = store.transactions();
-    store.acknowledgeLedger({
+    store.acknowledgeLedger('budget-a', {
       transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-1' }],
       removals: [],
     });
 
-    store.mapAccount(accountId, 'actual-bank', '2026-11-10');
+    store.mapAccount(accountId, 'budget-a', 'actual-bank', '2026-11-10');
     store.ingest(source, [
       observation({
         date: '2026-11-05',
@@ -119,7 +118,7 @@ describe('account mapping and import start date', () => {
       }),
     ]);
 
-    const plan = store.projection('USD');
+    const plan = store.projection('budget-a', 'USD');
     expect(plan.excluded).toEqual([]);
     expect(plan.upserts).toEqual([
       expect.objectContaining({
@@ -131,23 +130,23 @@ describe('account mapping and import start date', () => {
   });
 
   it('changes the start date for the same Actual account and refuses a different one', () => {
-    store.mapAccount(accountId, 'actual-bank', '2026-11-01');
-    store.mapAccount(accountId, 'actual-bank', null);
+    store.mapAccount(accountId, 'budget-a', 'actual-bank', '2026-11-01');
+    store.mapAccount(accountId, 'budget-a', 'actual-bank', null);
     expect(store.account(accountId)).toMatchObject({
       actualAccountId: 'actual-bank',
       importStartDate: null,
     });
     expect(() =>
-      store.mapAccount(accountId, 'other-bank', '2026-11-01'),
+      store.mapAccount(accountId, 'budget-a', 'other-bank', '2026-11-01'),
     ).toThrow('financial-account-already-mapped');
     expect(() =>
-      store.mapAccount(accountId, 'actual-bank', '2026-02-30'),
+      store.mapAccount(accountId, 'budget-a', 'actual-bank', '2026-02-30'),
     ).toThrow('invalid-financial-date');
     expect(store.account(accountId).actualAccountId).toBe('actual-bank');
   });
 
-  it("lists only the authorized budget's accounts", () => {
-    const other = createFinancialStore(db, vault, 'budget-b');
+  it("lists only the signed-in user's accounts", () => {
+    const other = createFinancialStore(db, vault, 'user-b');
     other.registerAccount(source, 'account-1', definition('credit_card'));
     expect(store.accounts().map(acct => acct.id)).toEqual([accountId]);
     expect(other.accounts().map(acct => acct.type)).toEqual(['credit_card']);
@@ -163,11 +162,11 @@ describe('accounts and ownership', () => {
     expect(
       store.registerAccount(csv, 'export-account', definition(), accountId).id,
     ).toBe(accountId);
-    store.mapAccount(accountId, 'actual-bank', null);
+    store.mapAccount(accountId, 'budget-a', 'actual-bank', null);
     expect(store.account(accountId).actualAccountId).toBe('actual-bank');
-    expect(() => store.mapAccount(accountId, 'different-bank', null)).toThrow(
-      'already-mapped',
-    );
+    expect(() =>
+      store.mapAccount(accountId, 'budget-a', 'different-bank', null),
+    ).toThrow('already-mapped');
     expect(() =>
       store.registerAccount(
         csv,
@@ -177,8 +176,8 @@ describe('accounts and ownership', () => {
       ),
     ).toThrow('definition-conflict');
   });
-  it('isolates identical source IDs by budget and connection and checks source-account ownership', () => {
-    const other = createFinancialStore(db, vault, 'budget-b');
+  it('isolates identical source IDs by user and connection and checks source-account ownership', () => {
+    const other = createFinancialStore(db, vault, 'user-b');
     expect(() => other.account(accountId)).toThrow('not-found');
     expect(() =>
       store.ingest(source, [observation({ sourceAccountId: 'wrong-account' })]),
@@ -193,7 +192,12 @@ describe('accounts and ownership', () => {
       store.ingest(source, [observation({ accountId: otherId })]),
     ).toThrow('not-found');
     db.prepare('UPDATE files SET deleted=1 WHERE id=?').run('budget-a');
-    expect(() => store.transactions()).toThrow('budget-not-active');
+    expect(() => store.projection('budget-a', 'USD')).toThrow(
+      'budget-not-active',
+    );
+    expect(() => store.mapAccount(accountId, 'budget-a', 'bank', null)).toThrow(
+      'budget-not-active',
+    );
   });
   it('preserves investment accounts but rejects flattening securities activity into cash transactions', () => {
     const investment = store.registerAccount(
@@ -236,7 +240,7 @@ describe('atomic source ingestion', () => {
     const reopened = new Database(db.serialize());
     try {
       expect(
-        createFinancialStore(reopened, vault, 'budget-a').transactions()[0].id,
+        createFinancialStore(reopened, vault, 'user-a').transactions()[0].id,
       ).toBe(first.id);
     } finally {
       reopened.close();
@@ -269,8 +273,8 @@ describe('atomic source ingestion', () => {
     const pending = store.ingest(source, [
       observation({ externalId: 'pending', status: 'pending' }),
     ])[0];
-    store.mapAccount(accountId, 'actual-bank', null);
-    expect(store.projection('USD').upserts).toMatchObject([
+    store.mapAccount(accountId, 'budget-a', 'actual-bank', null);
+    expect(store.projection('budget-a', 'USD').upserts).toMatchObject([
       { canonicalId: pending.id, transaction: { pending: true } },
     ]);
     const posted = store.ingest(source, [
@@ -281,7 +285,7 @@ describe('atomic source ingestion', () => {
       }),
     ])[0];
     expect(posted.id).toBe(pending.id);
-    store.acknowledgeLedger({
+    store.acknowledgeLedger('budget-a', {
       transactions: [
         { canonicalId: posted.id, actualTransactionId: 'actual-transaction' },
       ],
@@ -292,8 +296,8 @@ describe('atomic source ingestion', () => {
         observation({ externalId: 'pending', version: 3, status: 'removed' }),
       ])[0].outcome,
     ).toBe('superseded');
-    expect(store.projection('USD').deletions).toEqual([]);
-    expect(store.projection('USD').upserts[0]).toMatchObject({
+    expect(store.projection('budget-a', 'USD').deletions).toEqual([]);
+    expect(store.projection('budget-a', 'USD').upserts[0]).toMatchObject({
       canonicalId: pending.id,
       actualTransactionId: 'actual-transaction',
       transaction: { pending: false },
@@ -301,7 +305,7 @@ describe('atomic source ingestion', () => {
     store.ingest(source, [
       observation({ externalId: 'posted', version: 4, status: 'removed' }),
     ]);
-    expect(store.projection('USD').deletions).toEqual([
+    expect(store.projection('budget-a', 'USD').deletions).toEqual([
       {
         canonicalId: pending.id,
         actualTransactionId: 'actual-transaction',
@@ -383,13 +387,12 @@ describe('atomic source ingestion', () => {
     ).toThrow('json');
     expect(store.transactions()).toEqual([]);
   });
-  it('cascades budget deletion and reverses the schema', () => {
+  it('cascades user deletion and reverses the schema', () => {
     store.ingest(source, [observation()]);
-    db.prepare('DELETE FROM files WHERE id=?').run('budget-a');
+    db.prepare('DELETE FROM users WHERE id=?').run('user-a');
     expect(db.prepare('SELECT * FROM financial_observations').all()).toEqual(
       [],
     );
-    dropImportStartDate(db);
     dropFinancialSchema(db);
     expect(
       db
@@ -422,7 +425,7 @@ describe('ledger projection', () => {
               'source-account',
               definition(types[i]),
             );
-      store.mapAccount(account.id, `actual-${i}`, null);
+      store.mapAccount(account.id, 'budget-a', `actual-${i}`, null);
       const input = observation({
         accountId: account.id,
         sourceAccountId: i === 0 ? 'account-1' : 'source-account',
@@ -431,7 +434,7 @@ describe('ledger projection', () => {
       store.ingest(sources[i], [input]);
       store.ingest(sources[i], [input]);
     }
-    const plan = store.projection('USD');
+    const plan = store.projection('budget-a', 'USD');
     expect(plan.upserts).toHaveLength(4);
     expect(new Set(plan.upserts.map(p => p.transaction.imported_id)).size).toBe(
       4,
@@ -445,13 +448,15 @@ describe('ledger projection', () => {
   });
   it('excludes pending, unverified, unmapped and incompatible-currency data explicitly', () => {
     store.ingest(source, [observation()]);
-    expect(store.projection('USD').excluded[0].reason).toBe('unmapped-account');
-    store.mapAccount(accountId, 'actual-bank', null);
-    expect(store.projection('EUR').excluded[0].reason).toBe(
+    expect(store.projection('budget-a', 'USD').excluded[0].reason).toBe(
+      'unmapped-account',
+    );
+    store.mapAccount(accountId, 'budget-a', 'actual-bank', null);
+    expect(store.projection('budget-a', 'EUR').excluded[0].reason).toBe(
       'currency-mismatch',
     );
     const current = store.transactions()[0];
-    store.acknowledgeLedger({
+    store.acknowledgeLedger('budget-a', {
       transactions: [
         { canonicalId: current.id, actualTransactionId: 'actual-tx' },
       ],
@@ -464,7 +469,7 @@ describe('ledger projection', () => {
         verification: 'unverified',
       }),
     ]);
-    const plan = store.projection('USD');
+    const plan = store.projection('budget-a', 'USD');
     expect(plan.deletions).toEqual([]);
     expect(plan.excluded[0].reason).toBe('unverified');
   });
@@ -472,17 +477,20 @@ describe('ledger projection', () => {
 
 describe('removal acknowledgement', () => {
   it('lists a transaction for removal again after it comes back and is removed a second time', () => {
-    store.mapAccount(accountId, 'actual-bank', null);
+    store.mapAccount(accountId, 'budget-a', 'actual-bank', null);
     store.ingest(source, [observation({ status: 'pending' })]);
     const [tx] = store.transactions();
     store.ingest(source, [observation({ status: 'removed', version: 2 })]);
-    expect(store.projection('USD').deletions).toEqual([
+    expect(store.projection('budget-a', 'USD').deletions).toEqual([
       expect.objectContaining({ canonicalId: tx.id }),
     ]);
     // The app had written no row, so it acknowledges the removal alone.
-    store.acknowledgeLedger({ transactions: [], removals: [tx.id] });
+    store.acknowledgeLedger('budget-a', {
+      transactions: [],
+      removals: [tx.id],
+    });
     // It stays listed, so a budget that receives the row late still deletes it.
-    expect(store.projection('USD').deletions).toEqual([
+    expect(store.projection('budget-a', 'USD').deletions).toEqual([
       expect.objectContaining({
         canonicalId: tx.id,
         removalAcknowledged: true,
@@ -491,13 +499,13 @@ describe('removal acknowledgement', () => {
 
     // The bank brings it back as posted; the app writes a row for it.
     store.ingest(source, [observation({ status: 'posted', version: 3 })]);
-    store.acknowledgeLedger({
+    store.acknowledgeLedger('budget-a', {
       transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-1' }],
       removals: [],
     });
 
     store.ingest(source, [observation({ status: 'removed', version: 4 })]);
-    expect(store.projection('USD').deletions).toEqual([
+    expect(store.projection('budget-a', 'USD').deletions).toEqual([
       {
         canonicalId: tx.id,
         actualTransactionId: 'row-1',
@@ -505,5 +513,110 @@ describe('removal acknowledgement', () => {
         removalAcknowledged: false,
       },
     ]);
+  });
+});
+
+describe('one user, several budgets', () => {
+  it("leaves an account mapped to one budget out of another budget's plan", () => {
+    const savings = store.registerAccount(source, 'account-2', definition()).id;
+    store.ingest(source, [
+      observation({ externalId: 'checking-buy' }),
+      observation({
+        externalId: 'savings-buy',
+        accountId: savings,
+        sourceAccountId: 'account-2',
+      }),
+    ]);
+    store.mapAccount(accountId, 'budget-a', 'actual-checking', null);
+
+    const planA = store.projection('budget-a', 'USD');
+    const planB = store.projection('budget-b', 'USD');
+    const ids = (plan: typeof planA) =>
+      [...plan.upserts, ...plan.excluded].map(entry => entry.canonicalId);
+    const [checking, saving] = ['checking-buy', 'savings-buy'].map(
+      externalId =>
+        store.transactions().find(tx => tx.externalId === externalId)?.id,
+    );
+
+    expect(planA.upserts.map(row => row.canonicalId)).toEqual([checking]);
+    expect(ids(planB)).not.toContain(checking);
+    // An unmapped account waits in every budget until the user maps it.
+    expect(planA.excluded).toEqual([
+      { canonicalId: saving, reason: 'unmapped-account' },
+    ]);
+    expect(planB.excluded).toEqual([
+      { canonicalId: saving, reason: 'unmapped-account' },
+    ]);
+  });
+
+  it("refuses to acknowledge another budget's transaction and writes nothing", () => {
+    store.ingest(source, [observation()]);
+    store.mapAccount(accountId, 'budget-a', 'actual-checking', null);
+    const [tx] = store.transactions();
+
+    expect(() =>
+      store.acknowledgeLedger('budget-b', {
+        transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-b' }],
+        removals: [],
+      }),
+    ).toThrow('financial-transaction-not-in-budget');
+    store.ingest(source, [observation({ status: 'removed', version: 2 })]);
+    expect(() =>
+      store.acknowledgeLedger('budget-b', {
+        transactions: [],
+        removals: [tx.id],
+      }),
+    ).toThrow('financial-transaction-not-in-budget');
+    expect(store.projection('budget-a', 'USD').deletions).toEqual([
+      expect.objectContaining({
+        canonicalId: tx.id,
+        actualTransactionId: null,
+        removalAcknowledged: false,
+      }),
+    ]);
+  });
+
+  it('maps an account into one budget at a time and starts over after its budget is deleted', () => {
+    store.ingest(source, [observation()]);
+    store.mapAccount(accountId, 'budget-a', 'actual-checking', null);
+    const [tx] = store.transactions();
+    store.acknowledgeLedger('budget-a', {
+      transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-a' }],
+      removals: [],
+    });
+
+    expect(() =>
+      store.mapAccount(accountId, 'budget-b', 'actual-checking', null),
+    ).toThrow('financial-account-already-mapped');
+
+    db.prepare('UPDATE files SET deleted=1 WHERE id=?').run('budget-a');
+    expect(
+      store.mapAccount(accountId, 'budget-b', 'actual-checking', null),
+    ).toMatchObject({
+      actualFileId: 'budget-b',
+      actualAccountId: 'actual-checking',
+    });
+    expect(store.projection('budget-b', 'USD').upserts).toEqual([
+      expect.objectContaining({
+        canonicalId: tx.id,
+        actualTransactionId: null,
+      }),
+    ]);
+  });
+
+  it('lets two budgets use the same Actual account ID for different accounts', () => {
+    const savings = store.registerAccount(source, 'account-2', definition()).id;
+    store.mapAccount(accountId, 'budget-a', 'shared-id', null);
+    expect(
+      store.mapAccount(savings, 'budget-b', 'shared-id', null),
+    ).toMatchObject({ actualFileId: 'budget-b' });
+    expect(() =>
+      store.mapAccount(
+        store.registerAccount(source, 'account-3', definition()).id,
+        'budget-a',
+        'shared-id',
+        null,
+      ),
+    ).toThrow('financial-actual-account-already-mapped');
   });
 });

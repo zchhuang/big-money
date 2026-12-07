@@ -68,12 +68,12 @@ function reason(error: unknown) {
 
 function readItem(
   store: PlaidStore,
-  fileId: string,
+  userId: string,
   itemId: string,
   observedAt: string,
   currencies: Readonly<Record<string, number>>,
 ): SourceBatch {
-  const snapshot = store.sourceSnapshot(fileId, itemId);
+  const snapshot = store.sourceSnapshot(userId, itemId);
   const rejected: SourceRejection[] = [];
   const accounts: { externalId: string; definition: AccountDefinition }[] = [];
   const currencyByAccount = new Map<string, Currency>();
@@ -153,14 +153,14 @@ function readItem(
 // read from the records the Plaid module already stored. No provider request.
 export function createPlaidSource(
   store: PlaidStore,
-  fileId: string,
+  userId: string,
   itemIds: readonly string[],
 ): SourceAdapter {
   return {
     read() {
       const observedAt = new Date().toISOString();
       return itemIds.map(itemId =>
-        readItem(store, fileId, itemId, observedAt, supportedCurrencies),
+        readItem(store, userId, itemId, observedAt, supportedCurrencies),
       );
     },
   };
@@ -174,10 +174,10 @@ export function createPlaidIngestion(
   store: PlaidStore,
 ) {
   const vault = createVault(encryptionKey);
-  return (fileId: string, itemId: string): SourceIngestionResult => {
+  return (userId: string, itemId: string): SourceIngestionResult => {
     const [result] = runSourceIngestion(
-      createFinancialStore(db, vault, fileId),
-      createPlaidSource(store, fileId, [itemId]),
+      createFinancialStore(db, vault, userId),
+      createPlaidSource(store, userId, [itemId]),
     );
     return result;
   };

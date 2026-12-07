@@ -7,7 +7,7 @@ export type { FinancialRecord, RecordKind } from './models';
 
 export type ItemRow = {
   id: string;
-  file_id: string;
+  user_id: string;
   environment: string;
   token: string;
   status: string;
@@ -19,7 +19,6 @@ export type ItemRow = {
 };
 type LinkSession = {
   id: string;
-  file_id: string;
   user_id: string;
   link_token: string;
   expires_at: string;
@@ -27,23 +26,29 @@ type LinkSession = {
   status: string;
 };
 
+// Binds each ciphertext to its owner, Item and record, so a value copied to
+// another user's row cannot be opened there.
+export function sealContext(userId: string, ...parts: string[]) {
+  return ['user', userId, ...parts].join(':');
+}
+
 export function createPlaidStore(
   db: Database.Database,
   key: Buffer,
   environment: string,
 ) {
   const vault = createVault(key);
-  function item(fileId: string, id: string): ItemRow {
+  function item(userId: string, id: string): ItemRow {
     const row = db
       .prepare<unknown[], ItemRow>(
-        'SELECT * FROM plaid_items WHERE id = ? AND file_id = ? AND environment = ?',
+        'SELECT * FROM plaid_items WHERE id = ? AND user_id = ? AND environment = ?',
       )
-      .get(id, fileId, environment);
+      .get(id, userId, environment);
     if (!row) throw new Error('plaid-item-not-found');
     return row;
   }
   function writeRecord(
-    fileId: string,
+    userId: string,
     itemId: string,
     record: FinancialRecord,
   ) {
@@ -55,13 +60,13 @@ export function createPlaidStore(
       record.accountId ?? null,
       vault.seal(
         record.data,
-        `${fileId}:${itemId}:${record.kind}:${record.id}`,
+        sealContext(userId, itemId, record.kind, record.id),
       ),
       new Date().toISOString(),
     );
   }
   function readRecords(
-    fileId: string,
+    userId: string,
     itemId: string,
     kind: RecordKind,
     page = { limit: -1, offset: 0 },
@@ -73,57 +78,65 @@ export function createPlaidStore(
       .all(itemId, kind, page.limit, page.offset)
       .map(row => ({
         id: row.id,
-        value: vault.open(row.payload, `${fileId}:${itemId}:${kind}:${row.id}`),
+        value: vault.open(
+          row.payload,
+          sealContext(userId, itemId, kind, row.id),
+        ),
       }));
   }
   return {
     item,
-    token(fileId: string, id: string): string {
-      const token = vault.open(item(fileId, id).token, `${fileId}:${id}:token`);
+    token(userId: string, id: string): string {
+      const token = vault.open(
+        item(userId, id).token,
+        sealContext(userId, id, 'token'),
+      );
       if (typeof token !== 'string') throw new Error('Invalid Plaid token');
       return token;
     },
-    saveItem(fileId: string, id: string, token: string, metadata: unknown) {
+    saveItem(userId: string, id: string, token: string, metadata: unknown) {
       const existing = db
-        .prepare<unknown[], { file_id: string; environment: string }>(
-          'SELECT file_id, environment FROM plaid_items WHERE id = ?',
+        .prepare<unknown[], { user_id: string; environment: string }>(
+          'SELECT user_id, environment FROM plaid_items WHERE id = ?',
         )
         .get(id);
       if (
         existing &&
-        (existing.file_id !== fileId || existing.environment !== environment)
+        (existing.user_id !== userId || existing.environment !== environment)
       ) {
         throw new Error('plaid-item-conflict');
       }
       const now = new Date().toISOString();
-      db.prepare(`INSERT INTO plaid_items(id, file_id, environment, token, metadata, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      db.prepare(`INSERT INTO plaid_items(id, user_id, environment, token, metadata, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET token=excluded.token, metadata=excluded.metadata, status='connected', updated_at=excluded.updated_at`).run(
         id,
-        fileId,
+        userId,
         environment,
-        vault.seal(token, `${fileId}:${id}:token`),
-        vault.seal(metadata, `${fileId}:${id}:metadata`),
+        vault.seal(token, sealContext(userId, id, 'token')),
+        vault.seal(metadata, sealContext(userId, id, 'metadata')),
         now,
         now,
       );
     },
-    list(fileId: string) {
+    list(userId: string) {
       const rows = db
         .prepare<unknown[], ItemRow>(
-          'SELECT * FROM plaid_items WHERE file_id = ? AND environment = ?',
+          'SELECT * FROM plaid_items WHERE user_id = ? AND environment = ?',
         )
-        .all(fileId, environment);
+        .all(userId, environment);
       return rows.map(row => ({
         id: row.id,
         status: row.status,
         environment: row.environment,
-        metadata: vault.open(row.metadata, `${fileId}:${row.id}:metadata`),
+        metadata: vault.open(
+          row.metadata,
+          sealContext(userId, row.id, 'metadata'),
+        ),
         updatedAt: row.updated_at,
       }));
     },
     saveSession(
       id: string,
-      fileId: string,
       userId: string,
       token: string,
       expiresAt: string,
@@ -133,26 +146,25 @@ export function createPlaidStore(
         new Date().toISOString(),
       );
       db.prepare(
-        'INSERT INTO plaid_link_sessions(id, file_id, user_id, link_token, expires_at, item_id) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO plaid_link_sessions(id, user_id, link_token, expires_at, item_id) VALUES (?, ?, ?, ?, ?)',
       ).run(
         id,
-        fileId,
         userId,
-        vault.seal(token, `${fileId}:${id}:link`),
+        vault.seal(token, sealContext(userId, id, 'link')),
         expiresAt,
         itemId ?? null,
       );
     },
-    session(id: string, fileId: string, userId: string) {
+    session(id: string, userId: string) {
       const row = db
         .prepare<unknown[], LinkSession>(
-          'SELECT * FROM plaid_link_sessions WHERE id = ? AND file_id = ? AND user_id = ?',
+          'SELECT * FROM plaid_link_sessions WHERE id = ? AND user_id = ?',
         )
-        .get(id, fileId, userId);
+        .get(id, userId);
       if (!row || row.expires_at <= new Date().toISOString()) {
         throw new Error('plaid-session-not-found');
       }
-      const token = vault.open(row.link_token, `${fileId}:${id}:link`);
+      const token = vault.open(row.link_token, sealContext(userId, id, 'link'));
       if (typeof token !== 'string') throw new Error('Invalid Link token');
       return { ...row, token };
     },
@@ -167,7 +179,7 @@ export function createPlaidStore(
       ).run(itemId, id);
     },
     apply(
-      fileId: string,
+      userId: string,
       itemId: string,
       revision: number,
       records: FinancialRecord[],
@@ -176,7 +188,7 @@ export function createPlaidStore(
       replace: RecordKind[] = [],
     ) {
       db.transaction(() => {
-        if (item(fileId, itemId).revision !== revision) {
+        if (item(userId, itemId).revision !== revision) {
           throw new Error('plaid-sync-conflict');
         }
         for (const kind of replace) {
@@ -184,7 +196,7 @@ export function createPlaidStore(
             'DELETE FROM plaid_records WHERE item_id = ? AND kind = ?',
           ).run(itemId, kind);
         }
-        for (const record of records) writeRecord(fileId, itemId, record);
+        for (const record of records) writeRecord(userId, itemId, record);
         for (const id of removed) {
           db.prepare(
             "DELETE FROM plaid_records WHERE item_id = ? AND kind = 'transaction' AND id = ?",
@@ -196,28 +208,28 @@ export function createPlaidStore(
       })();
     },
     records(
-      fileId: string,
+      userId: string,
       itemId: string,
       kind: RecordKind,
       limit: number,
       offset: number,
     ) {
-      item(fileId, itemId);
-      return readRecords(fileId, itemId, kind, { limit, offset }).map(
+      item(userId, itemId);
+      return readRecords(userId, itemId, kind, { limit, offset }).map(
         record => record.value,
       );
     },
     // One consistent read of an Item's accounts and transactions together with
     // the revision they belong to. The revision increases on every applied sync.
-    sourceSnapshot(fileId: string, itemId: string) {
+    sourceSnapshot(userId: string, itemId: string) {
       return db.transaction(() => ({
-        revision: item(fileId, itemId).revision,
-        accounts: readRecords(fileId, itemId, 'account'),
-        transactions: readRecords(fileId, itemId, 'transaction'),
+        revision: item(userId, itemId).revision,
+        accounts: readRecords(userId, itemId, 'account'),
+        transactions: readRecords(userId, itemId, 'transaction'),
       }))();
     },
-    remove(fileId: string, itemId: string) {
-      item(fileId, itemId);
+    remove(userId: string, itemId: string) {
+      item(userId, itemId);
       db.transaction(() => {
         db.prepare('DELETE FROM plaid_records WHERE item_id = ?').run(itemId);
         db.prepare('DELETE FROM plaid_webhook_events WHERE item_id = ?').run(
@@ -252,7 +264,7 @@ export function createPlaidStore(
             itemId,
             type,
             code,
-            vault.seal(data, `${row.file_id}:${itemId}:event:${id}`),
+            vault.seal(data, sealContext(row.user_id, itemId, 'event', id)),
             new Date().toISOString(),
           );
         if (result.changes && type === 'ITEM') {

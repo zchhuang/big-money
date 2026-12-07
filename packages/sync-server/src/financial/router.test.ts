@@ -19,20 +19,25 @@ const definition = {
   type: 'bank' as const,
   currency: { code: 'USD', scale: 2 },
 };
+// valid-token signs in as genericAdmin, the owner of fileId and otherFileId;
+// genericUser owns userFileId.
+const ME = 'genericAdmin';
+const THEM = 'genericUser';
 let fileId: string;
 let otherFileId: string;
+let userFileId: string;
 let opened: string[];
 
-function store(budget: string) {
-  return createFinancialStore(getAccountDb().db, vault, budget);
+function store(userId = ME) {
+  return createFinancialStore(getAccountDb().db, vault, userId);
 }
-function app(open: OpenFinancialStore = budget => store(budget)) {
+function app(open: OpenFinancialStore = userId => store(userId)) {
   return express()
     .use(express.json())
     .use(
-      createFinancialRouter(budget => {
-        opened.push(budget);
-        return open(budget);
+      createFinancialRouter(userId => {
+        opened.push(userId);
+        return open(userId);
       }),
     );
 }
@@ -47,19 +52,26 @@ function send(path: string, body: object = {}, budget = fileId) {
 beforeEach(() => {
   fileId = `financial-${randomUUID()}`;
   otherFileId = `financial-${randomUUID()}`;
+  userFileId = `financial-${randomUUID()}`;
   opened = [];
-  for (const id of [fileId, otherFileId]) {
+  for (const [id, owner] of [
+    [fileId, ME],
+    [otherFileId, ME],
+    [userFileId, THEM],
+  ]) {
     getAccountDb().mutate(
       'INSERT INTO files (id, owner, deleted) VALUES (?, ?, 0)',
-      [id, 'genericAdmin'],
+      [id, owner],
     );
   }
 });
 afterEach(() => {
-  for (const id of [fileId, otherFileId]) {
-    getAccountDb().mutate('DELETE FROM financial_accounts WHERE file_id = ?', [
-      id,
+  for (const userId of [ME, THEM]) {
+    getAccountDb().mutate('DELETE FROM financial_accounts WHERE user_id = ?', [
+      userId,
     ]);
+  }
+  for (const id of [fileId, otherFileId, userFileId]) {
     getAccountDb().mutate('DELETE FROM files WHERE id = ?', [id]);
   }
 });
@@ -79,12 +91,8 @@ describe('financial API authorization', () => {
     expect(opened).toEqual([]);
   });
 
-  it("cannot read or map another budget's account", async () => {
-    const theirs = store(otherFileId).registerAccount(
-      source,
-      'account-1',
-      definition,
-    );
+  it("cannot read or map another user's account", async () => {
+    const theirs = store(THEM).registerAccount(source, 'account-1', definition);
     const listed = await send('/accounts').expect(200);
     expect(listed.body.data).toEqual([]);
     const mapped = await send(`/accounts/${theirs.id}/map`, {
@@ -92,7 +100,7 @@ describe('financial API authorization', () => {
       importStartDate: null,
     }).expect(404);
     expect(mapped.body.reason).toBe('financial-account-not-found');
-    expect(store(otherFileId).account(theirs.id).actualAccountId).toBeNull();
+    expect(store(THEM).account(theirs.id).actualAccountId).toBeNull();
   });
 
   it('reports a server without a financial key as unavailable', async () => {
@@ -120,16 +128,13 @@ describe('financial API authorization', () => {
 
 describe('financial API accounts', () => {
   it('lists accounts and maps one to an Actual account with a start date', async () => {
-    const account = store(fileId).registerAccount(
-      source,
-      'account-1',
-      definition,
-    );
+    const account = store().registerAccount(source, 'account-1', definition);
     const listed = await send('/accounts').expect(200);
     expect(listed.body.data).toEqual([
       {
         ...definition,
         id: account.id,
+        actualFileId: null,
         actualAccountId: null,
         importStartDate: null,
       },
@@ -141,10 +146,11 @@ describe('financial API accounts', () => {
       importStartDate: '2026-11-01',
     }).expect(200);
     expect(mapped.body.data).toMatchObject({
+      actualFileId: fileId,
       actualAccountId: 'actual-checking',
       importStartDate: '2026-11-01',
     });
-    expect(store(fileId).account(account.id)).toMatchObject({
+    expect(store().account(account.id)).toMatchObject({
       actualAccountId: 'actual-checking',
       importStartDate: '2026-11-01',
     });
@@ -170,34 +176,22 @@ describe('financial API accounts', () => {
       'invalid-actual-account-id',
     ],
   ])('refuses %s and keeps the mapping', async (_case, body, code, reason) => {
-    const account = store(fileId).registerAccount(
-      source,
-      'account-1',
-      definition,
-    );
-    store(fileId).mapAccount(account.id, 'actual-checking', '2026-11-01');
+    const account = store().registerAccount(source, 'account-1', definition);
+    store().mapAccount(account.id, fileId, 'actual-checking', '2026-11-01');
     const response = await send(`/accounts/${account.id}/map`, body).expect(
       code,
     );
     expect(response.body.reason).toBe(reason);
-    expect(store(fileId).account(account.id)).toMatchObject({
+    expect(store().account(account.id)).toMatchObject({
       actualAccountId: 'actual-checking',
       importStartDate: '2026-11-01',
     });
   });
 
   it('refuses an Actual account another financial account already uses', async () => {
-    const first = store(fileId).registerAccount(
-      source,
-      'account-1',
-      definition,
-    );
-    const second = store(fileId).registerAccount(
-      source,
-      'account-2',
-      definition,
-    );
-    store(fileId).mapAccount(first.id, 'actual-checking', null);
+    const first = store().registerAccount(source, 'account-1', definition);
+    const second = store().registerAccount(source, 'account-2', definition);
+    store().mapAccount(first.id, fileId, 'actual-checking', null);
     const response = await send(`/accounts/${second.id}/map`, {
       actualAccountId: 'actual-checking',
       importStartDate: null,
@@ -205,10 +199,8 @@ describe('financial API accounts', () => {
     expect(response.body.reason).toBe(
       'financial-actual-account-already-mapped',
     );
-    expect(store(fileId).account(first.id).actualAccountId).toBe(
-      'actual-checking',
-    );
-    expect(store(fileId).account(second.id).actualAccountId).toBeNull();
+    expect(store().account(first.id).actualAccountId).toBe('actual-checking');
+    expect(store().account(second.id).actualAccountId).toBeNull();
   });
 });
 
@@ -235,27 +227,25 @@ describe('financial API ledger plan', () => {
   }
   // A mapped account holding one posted, one pending, and one removed
   // transaction. Returns their canonical IDs.
-  function seed(budget: string) {
-    const budgetStore = store(budget);
-    const account = budgetStore.registerAccount(
-      source,
-      'account-1',
-      definition,
-    );
-    budgetStore.mapAccount(account.id, `actual-${budget}`, null);
-    const [posted, pending, removed] = budgetStore.ingest(source, [
+  function seed(budget: string, userId = ME) {
+    const userStore = store(userId);
+    // One bank connection per budget, each mapped into its own budget.
+    const bank = { provider: 'fixture', connectionId: `connection-${budget}` };
+    const account = userStore.registerAccount(bank, 'account-1', definition);
+    userStore.mapAccount(account.id, budget, `actual-${budget}`, null);
+    const [posted, pending, removed] = userStore.ingest(bank, [
       observation(account.id, 'posted'),
       observation(account.id, 'pending', { status: 'pending' }),
       observation(account.id, 'removed'),
     ]);
-    budgetStore.ingest(source, [
+    userStore.ingest(bank, [
       observation(account.id, 'removed', { version: 2, status: 'removed' }),
     ]);
     return { posted: posted.id, pending: pending.id, removed: removed.id };
   }
-  function acknowledgedRows(budget: string) {
-    return store(budget)
-      .projection('USD')
+  function acknowledgedRows(budget: string, userId = ME) {
+    return store(userId)
+      .projection(budget, 'USD')
       .upserts.filter(u => u.actualTransactionId !== null);
   }
 
@@ -310,7 +300,7 @@ describe('financial API ledger plan', () => {
     // Repeating an acknowledgement is harmless.
     await send('/acknowledge', body).expect(200);
 
-    const plan = store(fileId).projection('USD');
+    const plan = store().projection(fileId, 'USD');
     expect(
       plan.upserts.find(u => u.canonicalId === ids.posted)?.actualTransactionId,
     ).toBe('row-posted');
@@ -383,11 +373,27 @@ describe('financial API ledger plan', () => {
 
     expect(response.body.reason).toBe(reason);
     expect(acknowledgedRows(fileId)).toEqual([]);
-    expect(store(fileId).projection('USD').deletions).toHaveLength(1);
+    expect(store().projection(fileId, 'USD').deletions).toHaveLength(1);
   });
 
-  it("cannot acknowledge another budget's transactions", async () => {
-    const theirs = seed(otherFileId);
+  it("cannot acknowledge the user's transactions of another budget", async () => {
+    const elsewhere = seed(otherFileId);
+    seed(fileId);
+
+    const response = await send('/acknowledge', {
+      transactions: [
+        { canonicalId: elsewhere.posted, actualTransactionId: 'row-posted' },
+      ],
+      removals: [elsewhere.removed],
+    }).expect(404);
+
+    expect(response.body.reason).toBe('financial-transaction-not-in-budget');
+    expect(acknowledgedRows(otherFileId)).toEqual([]);
+    expect(store().projection(otherFileId, 'USD').deletions).toHaveLength(1);
+  });
+
+  it("cannot acknowledge another user's transactions", async () => {
+    const theirs = seed(userFileId, THEM);
     seed(fileId);
 
     const response = await send('/acknowledge', {
@@ -398,7 +404,18 @@ describe('financial API ledger plan', () => {
     }).expect(404);
 
     expect(response.body.reason).toBe('financial-transaction-not-found');
-    expect(acknowledgedRows(otherFileId)).toEqual([]);
-    expect(store(otherFileId).projection('USD').deletions).toHaveLength(1);
+    expect(acknowledgedRows(userFileId, THEM)).toEqual([]);
+    expect(store(THEM).projection(userFileId, 'USD').deletions).toHaveLength(1);
+  });
+
+  it("cannot reach another user's budget even with an account of one's own", async () => {
+    seed(fileId);
+    const response = await send(
+      '/plan',
+      { budgetCurrency: 'USD' },
+      userFileId,
+    ).expect(403);
+    expect(response.body.reason).toBe('file-access-denied');
+    expect(opened).toEqual([]);
   });
 });

@@ -8,14 +8,14 @@ import { createFinancialStore } from '#financial/store';
 
 import type { FinancialRecord } from './models';
 import { plaidSourceTransaction } from './normalize';
-import { createPlaidSchema } from './schema';
+import { applyPlaidSchema } from './schema';
 import { createPlaidIngestion, createPlaidSource } from './source';
 import { createPlaidStore } from './store';
 import { createVault } from './vault';
 
 const key = randomBytes(32);
-const fileId = 'budget-a';
-const otherFileId = 'budget-b';
+const userId = 'user-a';
+const otherUserId = 'user-b';
 const itemId = 'item-checking';
 let db: Database.Database;
 let store: ReturnType<typeof createPlaidStore>;
@@ -68,34 +68,32 @@ function transactionRecord(
 }
 function apply(records: FinancialRecord[], removed: string[] = []) {
   store.apply(
-    fileId,
+    userId,
     itemId,
-    store.item(fileId, itemId).revision,
+    store.item(userId, itemId).revision,
     records,
     removed,
   );
 }
-function run(budget = fileId, item = itemId) {
-  const result = ingest(budget, item);
+function run(owner = userId, item = itemId) {
+  const result = ingest(owner, item);
   if (result.status !== 'ok') throw new Error(`failed: ${result.reason}`);
   return result;
 }
-function canonical(budget = fileId) {
-  return createFinancialStore(db, createVault(key), budget).transactions();
+function canonical(owner = userId) {
+  return createFinancialStore(db, createVault(key), owner).transactions();
 }
 
 beforeEach(() => {
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
-  db.exec(
-    'CREATE TABLE files(id TEXT PRIMARY KEY, deleted INTEGER NOT NULL DEFAULT 0);',
-  );
-  db.prepare('INSERT INTO files(id) VALUES (?), (?)').run(fileId, otherFileId);
-  createPlaidSchema(db);
+  db.exec('CREATE TABLE users(id TEXT PRIMARY KEY);');
+  db.prepare('INSERT INTO users(id) VALUES (?), (?)').run(userId, otherUserId);
+  applyPlaidSchema(db);
   applyFinancialSchema(db);
   store = createPlaidStore(db, key, 'sandbox');
   ingest = createPlaidIngestion(db, key, store);
-  store.saveItem(fileId, itemId, 'access-sandbox-fixture', {});
+  store.saveItem(userId, itemId, 'access-sandbox-fixture', {});
 });
 afterEach(() => db.close());
 
@@ -216,30 +214,30 @@ describe('Plaid source adapter', () => {
     expect(canonical().map(tx => tx.externalId)).toEqual(['coffee']);
   });
 
-  it("refuses another budget's Item and reads only the Item asked for", () => {
+  it("refuses another user's Item and reads only the Item asked for", () => {
     apply([accountRecord('checking'), transactionRecord('coffee')]);
-    store.saveItem(otherFileId, 'item-other', 'access-sandbox-other', {});
-    store.apply(otherFileId, 'item-other', 0, [
+    store.saveItem(otherUserId, 'item-other', 'access-sandbox-other', {});
+    store.apply(otherUserId, 'item-other', 0, [
       accountRecord('checking'),
-      transactionRecord('other-budget-purchase'),
+      transactionRecord('other-user-purchase'),
     ]);
-    expect(ingest(fileId, 'item-other')).toEqual({
+    expect(ingest(userId, 'item-other')).toEqual({
       status: 'failed',
       source: null,
       reason: 'financial-ingestion-failed',
     });
     expect(canonical()).toEqual([]);
     expect(
-      createPlaidSource(store, fileId, [itemId])
+      createPlaidSource(store, userId, [itemId])
         .read()
         .map(batch => batch.source.connectionId),
     ).toEqual([itemId]);
     run();
     expect(canonical().map(tx => tx.externalId)).toEqual(['coffee']);
-    expect(canonical(otherFileId)).toEqual([]);
-    run(otherFileId, 'item-other');
-    expect(canonical(otherFileId).map(tx => tx.externalId)).toEqual([
-      'other-budget-purchase',
+    expect(canonical(otherUserId)).toEqual([]);
+    run(otherUserId, 'item-other');
+    expect(canonical(otherUserId).map(tx => tx.externalId)).toEqual([
+      'other-user-purchase',
     ]);
   });
 });
@@ -258,9 +256,9 @@ describe('Plaid source adapter after a record stops normalizing', () => {
       'its account dropping out of a refresh',
       () =>
         store.apply(
-          fileId,
+          userId,
           itemId,
-          store.item(fileId, itemId).revision,
+          store.item(userId, itemId).revision,
           [accountRecord('card', { type: 'credit' })],
           [],
           undefined,

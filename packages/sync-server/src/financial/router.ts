@@ -10,9 +10,9 @@ import {
 import type { createFinancialService } from './service';
 
 type FinancialService = ReturnType<typeof createFinancialService>;
-// Returns the store for an authorized budget, or null when the server has no
+// Returns the signed-in user's store, or null when the server has no
 // financial encryption key configured.
-export type OpenFinancialStore = (fileId: string) => FinancialService | null;
+export type OpenFinancialStore = (userId: string) => FinancialService | null;
 
 const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-not-found': 404,
@@ -22,16 +22,17 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-transaction-not-found': 404,
   'financial-transaction-already-mapped': 409,
   'financial-transaction-not-removed': 409,
+  'financial-transaction-not-in-budget': 404,
 };
 // The server's limit per acknowledgement; the app sends larger ones in
 // batches.
 const MAX_ACKNOWLEDGEMENTS = 10_000;
 // A store that cannot be opened (an unreadable key, say) is a configuration
 // problem, reported like a missing key rather than as an internal failure.
-function open(openStore: OpenFinancialStore, fileId: string, res: Response) {
+function open(openStore: OpenFinancialStore, userId: string, res: Response) {
   let store;
   try {
-    store = openStore(fileId);
+    store = openStore(userId);
   } catch {
     res
       .status(503)
@@ -111,13 +112,16 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
   });
   function route(
     path: string,
-    action: (req: Request, store: FinancialService) => unknown,
+    action: (req: Request, store: FinancialService, fileId: string) => unknown,
   ) {
     router.post(path, (req, res) => {
-      const store = open(openStore, res.locals.fileId, res);
+      const store = open(openStore, res.locals.user_id, res);
       if (!store) return;
       try {
-        res.send({ status: 'ok', data: action(req, store) ?? null });
+        res.send({
+          status: 'ok',
+          data: action(req, store, res.locals.fileId) ?? null,
+        });
       } catch (error) {
         failure(error, res);
       }
@@ -125,7 +129,7 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
   }
 
   route('/accounts', (_req, store) => store.accounts());
-  route('/accounts/:id/map', (req, store) => {
+  route('/accounts/:id/map', (req, store, fileId) => {
     const actualAccountId: unknown = req.body?.actualAccountId;
     const importStartDate: unknown = req.body?.importStartDate;
     if (typeof actualAccountId !== 'string') {
@@ -136,21 +140,22 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     }
     return store.mapAccount(
       String(req.params.id),
+      fileId,
       actualAccountId,
       importStartDate,
     );
   });
   // The ledger plan and its acknowledgement are the coordinator's two calls:
   // read what the budget should contain, then report what was written.
-  route('/plan', (req, store) => {
+  route('/plan', (req, store, fileId) => {
     const budgetCurrency: unknown = req.body?.budgetCurrency;
     if (!isString(budgetCurrency) || !/^[A-Z]{3}$/.test(budgetCurrency)) {
       throw new Error('invalid-budget-currency');
     }
-    return store.projection(budgetCurrency);
+    return store.projection(fileId, budgetCurrency);
   });
-  route('/acknowledge', (req, store) =>
-    store.acknowledgeLedger(parseAcknowledgement(req.body)),
+  route('/acknowledge', (req, store, fileId) =>
+    store.acknowledgeLedger(fileId, parseAcknowledgement(req.body)),
   );
   return router;
 }
