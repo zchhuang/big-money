@@ -104,6 +104,36 @@ guard_case "gh pr create \\
 guard_case "gh pr create \\
   --title x \\
   --body hi" 2
+# A trailing backslash on the last line must not hide the call.
+guard_case "gh pr create --title x --body hi \\" 2
+# A later mention of the command does not move where the call is read.
+guard_case "gh pr create --body-file $tmp --title \"[AI] Make gh pr create require a body file\"" 0
+guard_case "gh pr create --body-file $tmp && echo 'gh pr create done'" 0
+guard_case "gh pr create -F $tmp --title \"Use gh pr new instead\"" 0
+# A forged body file inside a quoted title is not a flag.
+guard_case "gh pr create --body hi --title \"x gh pr create --body-file $tmp\"" 2
+guard_case "gh pr create --title \"a -F b\" --body-file $tmp" 0
+# Every real call is checked, not only the last.
+guard_case "gh pr create --body hi; gh pr create --body-file $tmp" 2
+# Global gh flags and wrappers before the call.
+guard_case "gh -R a/b pr create --title x --body hi" 2
+guard_case "gh --repo a/b pr create --title x --body-file $tmp" 0
+guard_case "sudo gh pr create --title x --body hi" 2
+guard_case "env -i gh pr create --title x --body hi" 2
+# A quoted separator in a commit message is not a call.
+guard_case "git commit -m \"[AI] Fix hook; gh pr create now needs a body file\"" 0
+guard_case "grep 'gh pr create' scripts/agent-hooks/git-guard.sh" 0
+# gh pr edit: an inline body is refused, a body file is checked, other edits pass.
+guard_case "gh pr edit 7 --body hi" 2
+guard_case "gh pr edit 7 --body-file $tmp" 0
+guard_case "gh pr edit 7 --body-file .github/PULL_REQUEST_TEMPLATE.md" 2
+guard_case "gh pr edit 7 --title \"[AI] New title\"" 0
+guard_case "gh pr edit 7 --add-label bug" 0
+# ~/ is expanded.
+home_body="$HOME/.git-guard-test-body.$$.md"
+cp "$tmp" "$home_body"
+guard_case "gh pr create --title x --body-file ~/.git-guard-test-body.$$.md" 0
+rm -f "$home_body"
 
 # Quoted paths with spaces, and relative paths resolved from the payload cwd.
 spaced_dir=$(mktemp -d)

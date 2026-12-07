@@ -10,6 +10,7 @@ import { View } from '@actual-app/components/view';
 import * as undo from '@actual-app/core/platform/client/undo';
 
 import { getLatestAppVersion, sync } from '#app/appSlice';
+import { APP_NAME } from '#appName';
 import { ProtectedRoute } from '#auth/ProtectedRoute';
 import { Permissions } from '#auth/types';
 import { useAutomaticBankSync } from '#hooks/useAutomaticBankSync';
@@ -136,7 +137,9 @@ export function FinancesApp() {
         addNotification({
           notification: {
             type: 'message',
-            title: t('A new version of Know Thy Wealth is available!'),
+            title: t('A new version of {{appName}} is available!', {
+              appName: APP_NAME,
+            }),
             message: t(
               'Click the button below to reload and apply the update.',
             ),
@@ -172,16 +175,21 @@ export function FinancesApp() {
           addNotification({
             notification: {
               type: 'message',
-              title: t('A new version of Know Thy Wealth is available!'),
+              title: t('A new version of {{appName}} is available!', {
+                appName: APP_NAME,
+              }),
               message:
                 (import.meta.env.REACT_APP_IS_PIKAPODS ?? '').toLowerCase() ===
                 'true'
                   ? t(
-                      'A new version of Know Thy Wealth is available! Update your server to use the new release.',
+                      'A new version of {{appName}} is available! Update your server to use the new release.',
                     )
                   : t(
-                      'Version {{latestVersion}} of Know Thy Wealth was recently released.',
-                      { latestVersion: versionInfo.latestVersion },
+                      'Version {{latestVersion}} of {{appName}} was recently released.',
+                      {
+                        appName: APP_NAME,
+                        latestVersion: versionInfo.latestVersion,
+                      },
                     ),
               sticky: true,
               id: 'update-notification',

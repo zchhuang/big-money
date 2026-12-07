@@ -12,6 +12,7 @@ import { View } from '@actual-app/components/view';
 import { isElectron } from '@actual-app/core/shared/environment';
 import { css } from '@emotion/css';
 
+import { APP_NAME } from '#appName';
 import { Link } from '#components/common/Link';
 import { MobileBackButton } from '#components/mobile/MobileBackButton';
 import { useServerURL, useSetServerURL } from '#components/ServerContext';
@@ -315,7 +316,7 @@ export function ConfigServer() {
         );
       default:
         return t(
-          'Server does not look like a Know Thy Wealth server. Is it set up correctly?',
+          'Server does not look like a {{appName}} server. Is it set up correctly?',
         );
     }
   }
@@ -421,14 +422,15 @@ export function ConfigServer() {
             {currentUrl ? (
               <Trans>
                 Existing sessions will be logged out and you will log in to this
-                server. We will validate that Know Thy Wealth is running at this
-                URL.
+                server. We will validate that {{ appName: APP_NAME }} is running
+                at this URL.
               </Trans>
             ) : (
               <Trans>
                 A sync server keeps your budget up to date across all your
                 devices and unlocks features like bank syncing. It is completely
-                optional: Know Thy Wealth works great on just this device too.
+                optional: {{ appName: APP_NAME }} works great on just this
+                device too.
               </Trans>
             )}
           </Text>

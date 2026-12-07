@@ -34,6 +34,7 @@ import { CategorySelector } from '#components/reports/CategorySelector';
 import { CrossoverGraph } from '#components/reports/graphs/CrossoverGraph';
 import { Header } from '#components/reports/Header';
 import { LoadingIndicator } from '#components/reports/LoadingIndicator';
+import { ReportOptionsToggle } from '#components/reports/ReportOptionsToggle';
 import { calculateTimeRange } from '#components/reports/reportRanges';
 import { createCrossoverSpreadsheet } from '#components/reports/spreadsheets/crossover-spreadsheet';
 import type { CrossoverData } from '#components/reports/spreadsheets/crossover-spreadsheet';
@@ -461,13 +462,11 @@ function CrossoverInner({ widget }: CrossoverInnerProps) {
         onChangeDates={onChangeDates}
       >
         {isNarrowWidth && (
-          <Button
-            aria-expanded={showOptions}
-            aria-controls="crossover-options"
-            onPress={() => setShowOptions(!showOptions)}
-          >
-            <Trans>Report options</Trans>
-          </Button>
+          <ReportOptionsToggle
+            controls="crossover-options"
+            isExpanded={showOptions}
+            onToggle={() => setShowOptions(!showOptions)}
+          />
         )}
         {widget && (
           <Button variant="primary" onPress={onSaveWidget}>

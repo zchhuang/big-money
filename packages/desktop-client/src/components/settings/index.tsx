@@ -15,6 +15,7 @@ import { listen } from '@actual-app/core/platform/client/connection';
 import { isElectron } from '@actual-app/core/shared/environment';
 
 import { getLatestAppVersion } from '#app/appSlice';
+import { APP_NAME } from '#appName';
 import { closeBudget } from '#budgetfiles/budgetfilesSlice';
 import { Link } from '#components/common/Link';
 import { Checkbox, FormField, FormLabel } from '#components/forms';
@@ -62,8 +63,8 @@ function About() {
     <SettingsGroup
       title={t('About')}
       description={
-        <Trans>
-          <span>Know Thy Wealth</span> is your local-first personal finance
+        <Trans values={{ appName: APP_NAME }}>
+          <span>{'{{appName}}'}</span> is your local-first personal finance
           workspace. Built on the open-source Actual Budget engine, with an
           independent identity and roadmap. Original copyright and license
           notices are retained in the project license.
@@ -159,7 +160,7 @@ function AdvancedAbout() {
     <SettingsGroup
       title={t('Budget file')}
       description={t(
-        'IDs are the names Know Thy Wealth uses to identify your budget internally.',
+        'IDs are the names {{appName}} uses to identify your budget internally.',
       )}
     >
       <SettingsRow

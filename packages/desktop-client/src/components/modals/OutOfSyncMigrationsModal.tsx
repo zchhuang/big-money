@@ -6,6 +6,7 @@ import { Paragraph } from '@actual-app/components/paragraph';
 import { Text } from '@actual-app/components/text';
 import { View } from '@actual-app/components/view';
 
+import { APP_NAME } from '#appName';
 import { closeBudget } from '#budgetfiles/budgetfilesSlice';
 import { Link } from '#components/common/Link';
 import { Modal, ModalHeader, ModalTitle } from '#components/common/Modal';
@@ -26,7 +27,11 @@ export function OutOfSyncMigrationsModal() {
       {({ state }) => (
         <>
           <ModalHeader
-            title={<ModalTitle title={t('Please update Know Thy Wealth!')} />}
+            title={
+              <ModalTitle
+                title={t('Please update {{appName}}!', { appName: APP_NAME })}
+              />
+            }
           />
           <View
             style={{
@@ -40,11 +45,11 @@ export function OutOfSyncMigrationsModal() {
           >
             <Text>
               <Paragraph style={{ fontSize: 16 }}>
-                <Trans>
+                <Trans values={{ appName: APP_NAME }}>
                   It looks like you&apos;re using an outdated version of the Big
                   Money client. Your budget data has been updated by another
                   client, but this client is still on the old version. For the
-                  best experience, please update Know Thy Wealth to the latest
+                  best experience, please update {'{{appName}}'} to the latest
                   version.
                 </Trans>
               </Paragraph>
@@ -55,14 +60,14 @@ export function OutOfSyncMigrationsModal() {
                 fontSize: 16,
               }}
             >
-              <Trans>
-                If you can&apos;t update Know Thy Wealth at this time you can
+              <Trans values={{ appName: APP_NAME }}>
+                If you can&apos;t update {'{{appName}}'} at this time you can
                 find the latest release at{' '}
                 <Link
                   variant="external"
                   to="https://github.com/zchhuang/big-money/releases"
                 >
-                  Know Thy Wealth releases
+                  {'{{appName}}'} releases
                 </Link>
                 . You can use it until your client is updated.
               </Trans>

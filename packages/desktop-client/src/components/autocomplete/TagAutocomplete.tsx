@@ -178,7 +178,7 @@ export function TagAutocomplete({
         className={css(styles.darkScrollbar, {
           background: theme.menuAutoCompleteBackground,
           borderRadius: 6,
-          boxShadow: `0 2px 8px ${theme.floatingShadow}`,
+          boxShadow: styles.popoverShadow,
           width: inputRef.current?.offsetWidth ?? 100,
         })}
         offset={1}

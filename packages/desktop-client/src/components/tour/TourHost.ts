@@ -1,10 +1,11 @@
-import { useEffect, useEffectEvent, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useJoyride } from 'react-joyride';
 import type { Controls, EventData } from 'react-joyride';
 
 import { theme } from '@actual-app/components/theme';
 
+import { OVERLAY_IGNORE_ATTRIBUTE } from '#components/common/overlayIgnore';
 import { useSidebar } from '#components/sidebar/SidebarProvider';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { useModalState } from '#hooks/useModalState';
@@ -37,6 +38,18 @@ export function TourHost({ tourId }: TourHostProps) {
   const sidebar = useSidebar();
   const [budgetTypePref] = useSyncedPref('budgetType');
   const pausedAtIndexRef = useRef<number | null>(null);
+  // Joyride renders its overlay and tooltip into this element. The attribute
+  // tells popovers such as the account panel that a press inside the tour is
+  // not a press outside them.
+  const [portalElement] = useState(() => {
+    const element = document.createElement('div');
+    element.setAttribute(OVERLAY_IGNORE_ATTRIBUTE, '');
+    return element;
+  });
+  useEffect(() => {
+    document.body.appendChild(portalElement);
+    return () => portalElement.remove();
+  }, [portalElement]);
 
   const steps = getTourSteps(tourId, {
     navigate,
@@ -75,6 +88,7 @@ export function TourHost({ tourId }: TourHostProps) {
     run: true,
     steps,
     onEvent: handleEvent,
+    portalElement,
     tooltipComponent: TourTooltip,
     locale: {
       back: t('Back'),

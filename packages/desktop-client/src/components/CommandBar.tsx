@@ -15,6 +15,7 @@ import { View } from '@actual-app/components/view';
 import { css } from '@emotion/css';
 import { Command } from 'cmdk';
 
+import { APP_NAME } from '#appName';
 import { getSidebarMenuItemPath } from '#components/sidebar/sidebarMenu';
 import { useSidebarMenuItemDetails } from '#components/sidebar/useSidebarMenuItemDetails';
 import { useAccounts } from '#hooks/useAccounts';
@@ -235,7 +236,7 @@ export function CommandBar() {
       items: [
         {
           id: 'start-tour',
-          name: t('Take a tour of {{appName}}', { appName: 'Know Thy Wealth' }),
+          name: t('Take a tour of {{appName}}', { appName: APP_NAME }),
           Icon: SvgHelp,
         },
       ],

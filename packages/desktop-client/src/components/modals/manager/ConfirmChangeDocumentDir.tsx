@@ -6,6 +6,7 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
+import { APP_NAME } from '#appName';
 import { Information } from '#components/alerts';
 import { DirectoryDisplay } from '#components/common/DirectoryDisplay';
 import { Modal, ModalCloseButton, ModalHeader } from '#components/common/Modal';
@@ -53,9 +54,7 @@ export function ConfirmChangeDocumentDirModal({
         addNotification({
           notification: {
             type: 'message',
-            message: t(
-              "Know Thy Wealth's data directory successfully changed.",
-            ),
+            message: t("{{appName}}'s data directory successfully changed."),
           },
         }),
       );
@@ -104,7 +103,8 @@ export function ConfirmChangeDocumentDirModal({
             >
               <Text>
                 <Trans>
-                  You are about to change Know Thy Wealth's data directory from:
+                  You are about to change {{ appName: APP_NAME }}'s data
+                  directory from:
                 </Trans>
               </Text>
               <DirectoryDisplay directory={currentBudgetDirectory} />

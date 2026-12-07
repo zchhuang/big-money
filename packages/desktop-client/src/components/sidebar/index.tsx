@@ -7,6 +7,8 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
+import { APP_NAVIGATION_HEIGHT } from '#components/AppNavigation';
+import { isOutsideOverlayIgnore } from '#components/common/overlayIgnore';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
 
 import { SidebarRedesign } from './redesign/SidebarRedesign';
@@ -26,13 +28,11 @@ export function FloatableSidebar() {
       isOpen,
       isDismissable: true,
       onClose: () => setHidden(true),
-      // The tour opens this panel for its add-account step and closes it
-      // itself, so pressing the tour's buttons or its dimmed overlay must not
-      // close it.
+      // The trigger toggles the panel itself, and layers that mark themselves
+      // to be ignored (a guided tour over the panel) must not close it.
       shouldCloseOnInteractOutside: element =>
-        !element.closest(
-          '#account-navigation-trigger, [data-testid="tour-tooltip"], .react-joyride__overlay',
-        ),
+        !element.closest('#account-navigation-trigger') &&
+        isOutsideOverlayIgnore(element),
     },
     ref,
   );
@@ -48,9 +48,10 @@ export function FloatableSidebar() {
         ref={ref}
         role="dialog"
         aria-label={t('Account navigation')}
+        data-testid="account-navigation"
         style={{
           position: 'absolute',
-          top: 52,
+          top: APP_NAVIGATION_HEIGHT,
           bottom: 8,
           zIndex: 1001,
           border: `1px solid ${theme.tableBorder}`,

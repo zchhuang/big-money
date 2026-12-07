@@ -1,7 +1,7 @@
 import { keyframes } from '@emotion/css';
 
 import { theme } from './theme';
-import { tokens } from './tokens';
+import { breakpoints, tokens } from './tokens';
 
 // oxlint-disable-next-line typescript/no-explicit-any
 export type CSSProperties = Record<string, any>;
@@ -94,6 +94,15 @@ export const styles: CSSProperties = {
   },
   shadowLarge,
   shadowSheet,
+  /** The box-shadow value for chart tooltips and other small popovers. */
+  popoverShadow: `0 2px 8px ${theme.floatingShadow}`,
+  /** Media query for phone widths, below the small breakpoint. */
+  narrowWidthMedia: `@media (max-width: ${breakpoints.small - 1}px)`,
+  /** The smallest comfortable size for a control pressed with a finger. */
+  touchTarget: {
+    minHeight: MOBILE_MIN_HEIGHT,
+    minWidth: MOBILE_MIN_HEIGHT,
+  },
   tnum: {
     fontFamily: 'var(--font-family-figure)',
     fontVariantNumeric: 'tabular-nums',

@@ -35,6 +35,7 @@ import type {
 
 import { openExternalUrl, revealLocalFile } from './external-links';
 import { copyLegacyUserData } from './legacy-data-dir';
+import type { LegacyCopyResult } from './legacy-data-dir';
 import { getMenu } from './menu';
 import { retry as promiseRetry } from './retry';
 import type { AppInitFailurePayload } from './server';
@@ -60,6 +61,8 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true } },
 ]);
 
+let legacyCopyResult: LegacyCopyResult = { status: 'skipped' };
+
 if (isPlaywrightTest) {
   if (!process.env.ACTUAL_DOCUMENT_DIR || !process.env.ACTUAL_DATA_DIR) {
     throw new Error(
@@ -72,7 +75,10 @@ if (isPlaywrightTest) {
   }
 
   if (!isDev || !process.env.ACTUAL_DATA_DIR) {
-    copyLegacyUserData(app.getPath('appData'), app.getPath('userData'));
+    legacyCopyResult = copyLegacyUserData(
+      app.getPath('appData'),
+      app.getPath('userData'),
+    );
     process.env.ACTUAL_DATA_DIR = app.getPath('userData');
   }
 }
@@ -629,6 +635,13 @@ async function createWindow() {
 app.setAppUserModelId('com.knowthywealth.desktop');
 
 app.on('ready', async () => {
+  if (legacyCopyResult.status === 'failed') {
+    dialog.showErrorBox(
+      'Could not copy your Actual settings',
+      `Know Thy Wealth could not copy the settings and server data from your previous Actual folder (${path.join(app.getPath('appData'), 'Actual')}). That folder has not been changed, and the copy will be tried again the next time you open the app.\n\n${String(legacyCopyResult.error)}`,
+    );
+  }
+
   // Install an `app://` protocol that always returns the base HTML
   // file no matter what URL it is. This allows us to use react-router
   // on the frontend

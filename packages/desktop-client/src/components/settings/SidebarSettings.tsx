@@ -7,6 +7,7 @@ import { Select } from '@actual-app/components/select';
 import { theme } from '@actual-app/components/theme';
 import { css } from '@emotion/css';
 
+import { APP_NAME } from '#appName';
 import {
   getDefaultSidebarMenuItems,
   moveSidebarMenuItem,
@@ -103,7 +104,7 @@ export function SidebarSettings() {
       </SettingsRow>
       <SettingsRow
         title={t('Start page')}
-        description={t("Know Thy Wealth's home page.")}
+        description={t("{{appName}}'s home page.", { appName: APP_NAME })}
         htmlFor="settings-sidebarStartPage"
         control={
           <Select

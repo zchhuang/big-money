@@ -16,6 +16,7 @@ import { send } from '@actual-app/core/platform/client/connection';
 import { css } from '@emotion/css';
 
 import { sync } from '#app/appSlice';
+import { APP_NAME } from '#appName';
 import { loadAllFiles } from '#budgetfiles/budgetfilesSlice';
 import { Link } from '#components/common/Link';
 import {
@@ -129,8 +130,8 @@ export function CreateEncryptionKeyModal({
                     <li>
                       <Trans>
                         If you've already downloaded your data on other devices,
-                        you will need to reset them. Know Thy Wealth will
-                        automatically take you through this process.
+                        you will need to reset them. {{ appName: APP_NAME }}{' '}
+                        will automatically take you through this process.
                       </Trans>
                     </li>
                     <li>
@@ -150,8 +151,8 @@ export function CreateEncryptionKeyModal({
                     This will generate a new key for encrypting your data.{' '}
                     <strong>This requires a sync reset</strong> and all other
                     devices will have to revert to this version of your data.
-                    Know Thy Wealth will take you through that process on those
-                    devices.
+                    {{ appName: APP_NAME }} will take you through that process
+                    on those devices.
                   </Trans>{' '}
                   <Link
                     variant="external"

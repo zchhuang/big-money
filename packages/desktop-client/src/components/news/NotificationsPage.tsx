@@ -8,6 +8,7 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
+import { APP_NAME } from '#appName';
 import { Link } from '#components/common/Link';
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 import { Page } from '#components/Page';
@@ -95,9 +96,9 @@ export function NotificationsPage() {
         {errorKind === 'unsupported' && (
           <Setting>
             <Text>
-              <Trans>
+              <Trans values={{ appName: APP_NAME }}>
                 <strong>
-                  Update Know Thy Wealth to see the latest notifications.
+                  Update {'{{appName}}'} to see the latest notifications.
                 </strong>{' '}
                 This version can't read the newest notifications format.
               </Trans>

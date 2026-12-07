@@ -8,6 +8,7 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
+import { APP_NAME } from '#appName';
 import { Modal, ModalCloseButton, ModalHeader } from '#components/common/Modal';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
@@ -89,11 +90,13 @@ export function ImportModal() {
             </Button>
             <Button style={itemStyle} onPress={() => onSelectType('actual')}>
               <span style={{ fontWeight: 700 }}>
-                <Trans>Know Thy Wealth</Trans>
+                <Trans>{{ appName: APP_NAME }}</Trans>
               </span>
               <View style={{ color: theme.pageTextLight }}>
                 <div>
-                  <Trans>Import a file exported from Know Thy Wealth</Trans>
+                  <Trans>
+                    Import a file exported from {{ appName: APP_NAME }}
+                  </Trans>
                 </div>
               </View>
             </Button>

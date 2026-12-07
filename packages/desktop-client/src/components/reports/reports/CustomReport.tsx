@@ -4,7 +4,6 @@ import { useLocation, useParams } from 'react-router';
 
 import { AlignedText } from '@actual-app/components/aligned-text';
 import { Block } from '@actual-app/components/block';
-import { Button } from '@actual-app/components/button';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
@@ -47,6 +46,7 @@ import {
   ReportOptions,
 } from '#components/reports/ReportOptions';
 import type { dateRangeProps } from '#components/reports/ReportOptions';
+import { ReportOptionsToggle } from '#components/reports/ReportOptionsToggle';
 import { ReportSidebar } from '#components/reports/ReportSidebar';
 import { ReportSummary } from '#components/reports/ReportSummary';
 import { ReportTopbar } from '#components/reports/ReportTopbar';
@@ -902,13 +902,11 @@ function CustomReportInner({
     >
       {isNarrowWidth && (
         <View style={{ padding: 12 }}>
-          <Button
-            aria-expanded={showOptions}
-            aria-controls="custom-report-options"
-            onPress={() => setShowOptions(!showOptions)}
-          >
-            <Trans>Report options</Trans>
-          </Button>
+          <ReportOptionsToggle
+            controls="custom-report-options"
+            isExpanded={showOptions}
+            onToggle={() => setShowOptions(!showOptions)}
+          />
         </View>
       )}
       <View

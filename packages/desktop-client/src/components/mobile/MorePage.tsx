@@ -5,17 +5,14 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { css } from '@emotion/css';
 
+import { useNavigationModel } from '#components/navigation/useNavigationModel';
 import { Page } from '#components/Page';
 import { EditableBudgetName } from '#components/sidebar/BudgetName';
-import { getSidebarMenuItemPath } from '#components/sidebar/sidebarMenu';
-import { useSidebarMenuItemDetails } from '#components/sidebar/useSidebarMenuItemDetails';
 import { Wordmark } from '#components/Wordmark';
-import { useSidebarMenu } from '#hooks/useSidebarMenu';
 
 export function MorePage() {
   const { t } = useTranslation();
-  const { availableItems, sidebarItems } = useSidebarMenu();
-  const itemDetails = useSidebarMenuItemDetails();
+  const { phoneMore } = useNavigationModel();
   return (
     <Page header={t('More')}>
       <View style={{ padding: 20, paddingBottom: 80, gap: 24 }}>
@@ -29,20 +26,7 @@ export function MorePage() {
             borderTop: `1px solid ${theme.tableBorder}`,
           })}
         >
-          {[
-            ['/transactions/new', t('Add transaction')],
-            ...availableItems
-              .filter(item => item.id !== 'budget' && item.id !== 'reports')
-              .map(item => [
-                getSidebarMenuItemPath(
-                  item.id,
-                  sidebarItems.some(visible => visible.id === item.id),
-                ),
-                itemDetails[item.id].title,
-              ]),
-            ['/settings', t('Settings')],
-            ['/notifications', t('Notifications')],
-          ].map(([path, label]) => (
+          {phoneMore.map(({ path, label }) => (
             <NavLink
               key={path}
               to={path}

@@ -8,6 +8,7 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
+import { APP_NAME } from '#appName';
 import { MIN_CUSTOM_INTERVAL_MINUTES } from '#hooks/useAutomaticBankSync';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 
@@ -108,9 +109,9 @@ export function AutomaticSyncSettings() {
         >
           <Trans>
             Download new transactions from your linked accounts in the
-            background while Know Thy Wealth is open. A sync runs when any
-            account hasn't synced within the chosen interval, including syncs
-            from other devices.
+            background while {{ appName: APP_NAME }} is open. A sync runs when
+            any account hasn't synced within the chosen interval, including
+            syncs from other devices.
           </Trans>
         </Paragraph>
       </View>

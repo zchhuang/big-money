@@ -75,14 +75,8 @@ section_text() {
 
 [ -n "$(canon "$body")" ] || block "$message"
 
-# Compare with the template when it can be found; the section checks below
-# still apply without it.
-ROOT=$(resolve_repo_root)
-template="$ROOT/.github/PULL_REQUEST_TEMPLATE.md"
-if [ -f "$template" ]; then
-  [ "$(canon "$body")" = "$(canon "$(cat "$template")")" ] && block "$message"
-fi
-
+# The untouched template needs no check of its own: its sections hold only
+# HTML comments, so the section checks below refuse it.
 [ -n "$(section_text "$body" Description)" ] || block "$message"
 [ -n "$(section_text "$body" Testing)" ] || block "$message"
 exit 0

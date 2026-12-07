@@ -8,6 +8,7 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
+import { APP_NAME } from '#appName';
 import { loadAllFiles } from '#budgetfiles/budgetfilesSlice';
 import { Modal, ModalCloseButton, ModalHeader } from '#components/common/Modal';
 import { useGlobalPref } from '#hooks/useGlobalPref';
@@ -56,8 +57,8 @@ function FileLocationSettings() {
       }}
     >
       <Text>
-        <Trans>
-          <strong>Know Thy Wealth's data directory</strong>{' '}
+        <Trans values={{ appName: APP_NAME }}>
+          <strong>{'{{appName}}'}'s data directory</strong>{' '}
           <small style={{ marginLeft: '0.5rem' }}>
             <i>where your files are stored</i>
           </small>

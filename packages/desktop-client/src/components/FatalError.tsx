@@ -12,6 +12,7 @@ import { View } from '@actual-app/components/view';
 import { isElectron } from '@actual-app/core/shared/environment';
 import { LazyLoadFailedError } from '@actual-app/core/shared/errors';
 
+import { APP_NAME } from '#appName';
 import { useModalState } from '#hooks/useModalState';
 
 import { DirectoryDisplay } from './common/DirectoryDisplay';
@@ -53,9 +54,9 @@ function RenderSimple({ error }: RenderSimpleProps) {
       <Text>
         <Trans>
           Your browser doesn't support IndexedDB in this environment, a feature
-          that Know Thy Wealth requires to run. This might happen if you are in
-          private browsing mode. Please try a different browser or turn off
-          private browsing.
+          that {{ appName: APP_NAME }} requires to run. This might happen if you
+          are in private browsing mode. Please try a different browser or turn
+          off private browsing.
         </Trans>
       </Text>
     );
@@ -67,11 +68,11 @@ function RenderSimple({ error }: RenderSimpleProps) {
     msg = (
       <Text>
         <Trans>
-          Know Thy Wealth requires access to <code>SharedArrayBuffer</code> in
-          order to function properly. If you're seeing this error, either your
-          browser does not support <code>SharedArrayBuffer</code>, or your
-          server is not sending the appropriate headers, or you are not using
-          HTTPS. See{' '}
+          {{ appName: APP_NAME }} requires access to{' '}
+          <code>SharedArrayBuffer</code> in order to function properly. If
+          you're seeing this error, either your browser does not support{' '}
+          <code>SharedArrayBuffer</code>, or your server is not sending the
+          appropriate headers, or you are not using HTTPS. See{' '}
           <Link
             variant="external"
             linkColor="muted"
@@ -87,7 +88,7 @@ function RenderSimple({ error }: RenderSimpleProps) {
     msg = isElectron() ? (
       <Text>
         <Trans>
-          Know Thy Wealth's backend process failed to start or stopped
+          {{ appName: APP_NAME }}'s backend process failed to start or stopped
           unexpectedly. Restart the app to try again; if the problem persists,
           please get{' '}
           <Link variant="external" to="https://actualbudget.org/contact">
@@ -99,9 +100,9 @@ function RenderSimple({ error }: RenderSimpleProps) {
     ) : (
       <Text>
         <Trans>
-          Know Thy Wealth couldn't load a critical backend worker. Reload the
-          page to try again; if the problem persists, do a hard refresh to clear
-          any stale cached assets.
+          {{ appName: APP_NAME }} couldn't load a critical backend worker.
+          Reload the page to try again; if the problem persists, do a hard
+          refresh to clear any stale cached assets.
         </Trans>
       </Text>
     );
@@ -148,8 +149,8 @@ function RenderDocumentDirError({ path, code }: RenderDocumentDirErrorProps) {
     >
       <Text>
         <Trans>
-          Know Thy Wealth couldn't access the folder where it stores your budget
-          files:
+          {{ appName: APP_NAME }} couldn't access the folder where it stores
+          your budget files:
         </Trans>
       </Text>
       {path && <DirectoryDisplay directory={path} />}
@@ -158,8 +159,9 @@ function RenderDocumentDirError({ path, code }: RenderDocumentDirErrorProps) {
           <Trans>
             Access to this folder was denied. This is usually caused by folder
             permissions, or by security software (such as ransomware protection
-            or antivirus) blocking Know Thy Wealth. Allow Know Thy Wealth to use
-            this folder, or choose a different folder below.
+            or antivirus) blocking {{ appName: APP_NAME }}. Allow{' '}
+            {{ appName: APP_NAME }} to use this folder, or choose a different
+            folder below.
           </Trans>
         </Text>
       ) : (
@@ -168,8 +170,8 @@ function RenderDocumentDirError({ path, code }: RenderDocumentDirErrorProps) {
             <Trans>The system reported the error code {{ code }}. </Trans>
           ) : null}
           <Trans>
-            Check that this location exists and that Know Thy Wealth is allowed
-            to write to it, or choose a different folder below.
+            Check that this location exists and that {{ appName: APP_NAME }} is
+            allowed to write to it, or choose a different folder below.
           </Trans>
         </Text>
       )}
@@ -217,7 +219,7 @@ function ChooseDocumentDirButton() {
       console.error('Could not change the data folder', error);
       setChooseError(
         t(
-          "That folder can't be used. Make sure it exists and that Know Thy Wealth is allowed to create files in it.",
+          "That folder can't be used. Make sure it exists and that {{appName}} is allowed to create files in it.",
         ),
       );
       setIsChanging(false);
@@ -291,8 +293,8 @@ function SharedArrayBufferOverride() {
     <>
       <Paragraph style={{ marginTop: 10 }}>
         <Trans>
-          Know Thy Wealth uses <code>SharedArrayBuffer</code> to allow usage
-          from multiple tabs at once and to ensure correct behavior when
+          {{ appName: APP_NAME }} uses <code>SharedArrayBuffer</code> to allow
+          usage from multiple tabs at once and to ensure correct behavior when
           switching files. While it can run without access to
           <code>SharedArrayBuffer</code>, you may encounter data loss or notice
           multiple budget files being merged with each other.
@@ -306,7 +308,7 @@ function SharedArrayBufferOverride() {
           onChange={() => setUnderstand(!understand)}
         />{' '}
         <Trans>
-          I understand the risks, run Know Thy Wealth in the unsupported
+          I understand the risks, run {{ appName: APP_NAME }} in the unsupported
           fallback mode
         </Trans>
       </label>
@@ -317,7 +319,7 @@ function SharedArrayBufferOverride() {
           window.location.reload();
         }}
       >
-        <Trans>Open Know Thy Wealth</Trans>
+        <Trans>Open {{ appName: APP_NAME }}</Trans>
       </Button>
     </>
   ) : (

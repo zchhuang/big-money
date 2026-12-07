@@ -10,6 +10,7 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { css, keyframes } from '@emotion/css';
 
+import { APP_NAME } from '#appName';
 import { createBudget } from '#budgetfiles/budgetfilesSlice';
 import { Link } from '#components/common/Link';
 import { useServerURL } from '#components/ServerContext';
@@ -73,7 +74,7 @@ export function WelcomeScreen() {
       >
         <Wordmark />
         <Text style={{ ...styles.veryLargeText, textAlign: 'center' }}>
-          <Trans>Welcome to Know Thy Wealth</Trans>
+          <Trans>Welcome to {{ appName: APP_NAME }}</Trans>
         </Text>
         <Text
           style={{

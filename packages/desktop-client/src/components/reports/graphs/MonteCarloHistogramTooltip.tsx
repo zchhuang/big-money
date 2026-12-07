@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 
+import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { css } from '@emotion/css';
 
@@ -32,7 +33,7 @@ export function MonteCarloHistogramTooltip({
           zIndex: 1000,
           pointerEvents: 'none',
           borderRadius: 2,
-          boxShadow: `0 2px 8px ${theme.floatingShadow}`,
+          boxShadow: styles.popoverShadow,
           backgroundColor: theme.menuBackground,
           color: theme.menuItemText,
           padding: 10,

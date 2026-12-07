@@ -2,7 +2,7 @@ import { useLayoutEffect, useState } from 'react';
 
 import { theme } from '@actual-app/components/theme';
 
-import { useGlobalPref } from '#hooks/useGlobalPref';
+import { useThemeKey } from '#style/themeKey';
 
 const VAR_STRING_REGEX = /^var\((--.*)\)$/;
 
@@ -20,22 +20,20 @@ function readThemeColors(): Record<string, string> {
 }
 
 export function useThemeColors(): Record<string, string> {
-  const [activeTheme] = useGlobalPref('theme');
-  const [preferredDarkTheme] = useGlobalPref('preferredDarkTheme');
-  const [lightTheme] = useGlobalPref('installedCustomLightTheme');
-  const [darkTheme] = useGlobalPref('installedCustomDarkTheme');
-  const [customCss] = useGlobalPref('customCssOverride');
+  // Changes whenever ThemeStyle or CustomThemeStyle render different CSS.
+  const themeKey = useThemeKey();
   const [colors, setColors] = useState<Record<string, string>>({});
 
   useLayoutEffect(() => {
-    // ThemeStyle commits its variables in the same render. Read after that
-    // commit so charts and formula widgets follow a mode change immediately.
+    // The theme key changes after the new variables are committed, so this
+    // reads them as soon as a mode or custom theme changes. A system
+    // light/dark switch changes which stylesheet applies without new CSS.
     const update = () => setColors(readThemeColors());
     update();
     const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
     systemTheme.addEventListener('change', update);
     return () => systemTheme.removeEventListener('change', update);
-  }, [activeTheme, preferredDarkTheme, lightTheme, darkTheme, customCss]);
+  }, [themeKey]);
 
   return colors;
 }

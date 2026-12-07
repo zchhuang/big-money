@@ -592,7 +592,7 @@ function BalanceForecastInner({ widget }: BalanceForecastInnerProps) {
                                   zIndex: 1000,
                                   pointerEvents: 'none',
                                   borderRadius: 2,
-                                  boxShadow: `0 2px 8px ${theme.floatingShadow}`,
+                                  boxShadow: styles.popoverShadow,
                                   backgroundColor: theme.menuBackground,
                                   color: theme.menuItemText,
                                   padding: 10,

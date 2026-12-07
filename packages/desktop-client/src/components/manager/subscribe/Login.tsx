@@ -18,6 +18,7 @@ import { send } from '@actual-app/core/platform/client/connection';
 import { isElectron } from '@actual-app/core/shared/environment';
 import type { OpenIdConfig } from '@actual-app/core/types/models';
 
+import { APP_NAME } from '#appName';
 import { Link } from '#components/common/Link';
 import {
   useAvailableLoginMethods,
@@ -358,7 +359,9 @@ export function Login() {
 
   return (
     <View style={{ maxWidth: 450, marginTop: -30, color: theme.pageText }}>
-      <Title text={t('Sign in to this Know Thy Wealth instance')} />
+      <Title
+        text={t('Sign in to this {{appName}} instance', { appName: APP_NAME })}
+      />
 
       {loginMethods?.length > 1 && (
         <Text

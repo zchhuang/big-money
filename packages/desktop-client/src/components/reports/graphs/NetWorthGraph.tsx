@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { AlignedText } from '@actual-app/components/aligned-text';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import type { CSSProperties } from '@actual-app/components/styles';
+import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { css } from '@emotion/css';
 import { getDay, parse } from 'date-fns';
@@ -60,7 +61,7 @@ function TrendTooltip({ active, payload, style }: TrendTooltipProps) {
             zIndex: 1000,
             pointerEvents: 'none',
             borderRadius: 2,
-            boxShadow: `0 2px 8px ${theme.floatingShadow}`,
+            boxShadow: styles.popoverShadow,
             backgroundColor: theme.menuBackground,
             color: theme.menuItemText,
             padding: 10,
@@ -139,7 +140,7 @@ function StackedTooltip({
             zIndex: 1000,
             pointerEvents: 'auto',
             borderRadius: 2,
-            boxShadow: `0 2px 8px ${theme.floatingShadow}`,
+            boxShadow: styles.popoverShadow,
             backgroundColor: theme.menuBackground,
             color: theme.menuItemText,
             padding: 10,

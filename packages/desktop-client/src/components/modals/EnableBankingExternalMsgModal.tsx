@@ -12,6 +12,7 @@ import type {
   SyncServerEnableBankingAccount,
 } from '@actual-app/core/types/models';
 
+import { APP_NAME } from '#appName';
 import { Error, Warning } from '#components/alerts';
 import { Autocomplete } from '#components/autocomplete/Autocomplete';
 import { Link } from '#components/common/Link';
@@ -348,8 +349,8 @@ export function EnableBankingExternalMsgModal({
           <Trans>
             By enabling bank sync, you will be granting Enable Banking (a third
             party service) read-only access to your entire account's transaction
-            history. This service is not affiliated with Know Thy Wealth in any
-            way. Make sure you've read and understand Enable Banking's{' '}
+            history. This service is not affiliated with {{ appName: APP_NAME }}{' '}
+            in any way. Make sure you've read and understand Enable Banking's{' '}
             <Link
               variant="external"
               to="https://enablebanking.com/privacy-policy/"

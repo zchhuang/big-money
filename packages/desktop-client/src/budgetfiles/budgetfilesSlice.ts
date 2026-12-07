@@ -9,6 +9,7 @@ import type { PayloadAction } from '@reduxjs/toolkit';
 import { t } from 'i18next';
 
 import { resetApp, setAppState } from '#app/appSlice';
+import { APP_NAME } from '#appName';
 import { closeModal, pushModal } from '#modals/modalsSlice';
 import { loadGlobalPrefs, loadPrefs } from '#prefs/prefsSlice';
 import { createAppAsyncThunk } from '#redux';
@@ -347,8 +348,9 @@ export const downloadBudget = createAppAsyncThunk(
           t(
             'A file with id "{{id}}" already exists with the name "{{name}}". ' +
               'This file will be replaced. This probably happened because files were manually ' +
-              'moved around outside of Know Thy Wealth.',
+              'moved around outside of {{appName}}.',
             {
+              appName: APP_NAME,
               id:
                 error.meta &&
                 typeof error.meta === 'object' &&

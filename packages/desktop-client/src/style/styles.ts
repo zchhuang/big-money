@@ -1,5 +1,5 @@
-import { styles } from '@actual-app/components/styles';
 // @ts-strict-ignore
+import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import * as Platform from '@actual-app/core/shared/platform';
 

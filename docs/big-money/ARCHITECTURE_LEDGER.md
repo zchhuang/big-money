@@ -106,9 +106,11 @@ The desktop app's `productName` is now "Know Thy Wealth", and Electron names
 the per-user data folder after it. That folder holds `global-store.json`
 (settings, a custom budget folder, sync-server config) and the embedded sync
 server's `server-files/` and `user-files/`. On the first launch after the
-rename, if the old `Actual` folder exists and the new one does not, the app
-copies it into the new folder before Electron starts; fresh installs start
-empty.
+rename, if the old `Actual` folder exists and the new one holds neither
+`global-store.json` nor the `.copied-from-actual` marker, the app copies the old
+folder into the new one before Electron is ready. The test is on contents, not
+on the folder existing, because Electron may create the folder early. Fresh
+installs start empty.
 
 Copying rather than sharing is deliberate. Upstream Actual still uses the
 `Actual` folder, and this fork's sync-server migrations (Plaid, financial data)
@@ -116,11 +118,13 @@ recorded there would stop upstream's embedded server, or a downgrade, from
 starting. The cost is that changes made in one app after the copy do not reach
 the other. A symlinked `Actual` folder is copied from its target, so the link
 is not carried over, and Chromium's caches are skipped. The copy goes to a
-temporary folder and is renamed into place, so a copy cut short by a crash is
-redone on the next launch. A copy that fails with an error (no disk space, a
-locked file) is logged and not retried: the app starts with an empty folder and
-the old one is left intact for a manual copy. Two instances started at once on
-that first launch can race over the temporary folder. Windows Store installs changed
+temporary folder first and the marker is written last, so a copy cut short by a
+crash is redone on the next launch. A copy that fails with an error (no disk
+space, a locked file) leaves a `.copy-from-actual-failed` marker, shows the user
+an error once the app is ready, and is retried on the next launch, overwriting
+any settings the app wrote in between; the old folder is never changed. Two
+instances started at once on that first launch can race over the temporary
+folder, since the app takes no single-instance lock. Windows Store installs changed
 package identity and keep their data in a separate container the copy cannot
 reach. Budgets in the default documents folder are unaffected: `loot-core` still
 names it `Actual`. Source: `packages/desktop-electron/legacy-data-dir.ts`.

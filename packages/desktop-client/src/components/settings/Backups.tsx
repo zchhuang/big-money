@@ -1,6 +1,8 @@
 import React from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
+import { APP_NAME } from '#appName';
+
 import { SettingsRow } from './SettingsRow';
 
 export function Backups() {
@@ -12,13 +14,13 @@ export function Backups() {
     <SettingsRow
       title={t('Backups')}
       description={
-        <Trans>
+        <Trans values={{ appName: APP_NAME }}>
           Backups are taken every {{ BACKUP_FREQUENCY_MINS }} minutes and stored
           in{' '}
           <span>
-            <span>Know Thy Wealth's data directory</span>
+            <span>{'{{appName}}'}'s data directory</span>
           </span>
-          . Know Thy Wealth retains a maximum of {{ MAX_BACKUPS }} backups at
+          . {'{{appName}}'} retains a maximum of {{ MAX_BACKUPS }} backups at
           any time.
         </Trans>
       }

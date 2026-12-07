@@ -41,10 +41,6 @@ vi.mock('#style', async () => {
   };
 });
 
-vi.mock('#components/sidebar/SidebarProvider', () => ({
-  useSidebar: () => ({ floating: false }),
-}));
-
 vi.mock('#hooks/useThemeCatalog', () => ({
   useThemeCatalog: () => ({ data: [], isLoading: false, error: null }),
 }));

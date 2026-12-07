@@ -69,7 +69,7 @@ function fromCalendarDate(date: CalendarDate): Date {
   return new Date(date.year, date.month - 1, date.day);
 }
 
-const calendarShadow = `0 2px 8px ${theme.floatingShadow}`;
+const calendarShadow = styles.popoverShadow;
 
 const pickerStyles: CSSProperties = {
   '& .react-aria-Calendar': {

@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AlignedText } from '@actual-app/components/aligned-text';
+import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { css } from '@emotion/css';
 import * as d from 'date-fns';
@@ -65,7 +66,7 @@ function CustomTooltip({
       className={css({
         pointerEvents: 'none',
         borderRadius: 2,
-        boxShadow: `0 2px 8px ${theme.floatingShadow}`,
+        boxShadow: styles.popoverShadow,
         backgroundColor: theme.menuBackground,
         color: theme.menuItemText,
         padding: 10,

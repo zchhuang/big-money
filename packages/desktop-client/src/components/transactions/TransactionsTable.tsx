@@ -2178,7 +2178,7 @@ const Transaction = memo(function Transaction({
               backgroundColor: theme.tableBackground,
               borderRadius: 4,
               padding: '8px 16px',
-              boxShadow: `0 2px 8px ${theme.floatingShadow}`,
+              boxShadow: styles.popoverShadow,
               width: '50vw',
               minWidth: 500,
               flexDirection: 'row',
@@ -2997,7 +2997,7 @@ function TransactionTableInner({
               right: 0,
               height: 20,
               backgroundColor: theme.errorText,
-              boxShadow: `0 2px 8px ${theme.floatingShadow}`,
+              boxShadow: styles.popoverShadow,
             }}
           />
         )}

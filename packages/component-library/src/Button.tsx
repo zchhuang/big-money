@@ -229,8 +229,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           WebkitAppRegion: 'no-drag',
           ...styles.smallText,
           ...sizeOverrides,
-          '@media (max-width: 511px)': {
-            '&:not([slot=drag])': { minHeight: 44, minWidth: 44 },
+          [styles.narrowWidthMedia]: {
+            '&:not([slot=drag])': styles.touchTarget,
           },
           '&[data-focus-visible]': {
             outline: `2px solid ${theme.brand}`,

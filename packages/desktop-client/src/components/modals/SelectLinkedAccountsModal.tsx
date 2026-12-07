@@ -30,6 +30,7 @@ import {
   useLinkAccountSimpleFinMutation,
   useUnlinkAccountMutation,
 } from '#accounts';
+import { APP_NAME } from '#appName';
 import { Autocomplete } from '#components/autocomplete/Autocomplete';
 import type { AutocompleteItem } from '#components/autocomplete/Autocomplete';
 import { Modal, ModalCloseButton, ModalHeader } from '#components/common/Modal';
@@ -563,7 +564,10 @@ export function SelectLinkedAccountsModal({
                 <Cell value={t('Institution to Sync')} width={150} />
                 <Cell value={t('Bank Account To Sync')} width={150} />
                 <Cell value={t('Balance')} width={120} />
-                <Cell value={t('Account in Know Thy Wealth')} width="flex" />
+                <Cell
+                  value={t('Account in {{appName}}', { appName: APP_NAME })}
+                  width="flex"
+                />
                 <Cell value={t('Starting Date')} width={120} />
                 <Cell value={t('Starting Balance')} width={120} />
                 <Cell value={t('Actions')} width={150} textAlign="center" />

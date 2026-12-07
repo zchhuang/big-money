@@ -2,14 +2,20 @@ import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation } from 'react-router';
 
 import { theme } from '@actual-app/components/theme';
+import { tokens } from '@actual-app/components/tokens';
 import { css } from '@emotion/css';
+
+import {
+  getPhoneTabs,
+  PHONE_TAB_PATHS,
+} from '#components/navigation/navigationModel';
 
 export const MOBILE_NAV_HEIGHT = 60;
 
 export function MobileNavTabs() {
   const { t } = useTranslation();
   const { pathname } = useLocation();
-  const mainPaths = ['/budget', '/accounts', '/reports'];
+  const phoneTabs = getPhoneTabs(t);
   return (
     <nav
       aria-label={t('Main navigation')}
@@ -23,18 +29,13 @@ export function MobileNavTabs() {
         zIndex: 100,
         backgroundColor: theme.mobileNavBackground,
         borderTop: `1px solid ${theme.tableBorder}`,
-        '@media (min-width: 512px)': { display: 'none' },
+        [`@media (min-width: ${tokens.breakpoint_small})`]: { display: 'none' },
       })}
     >
-      {[
-        ['/budget', t('Budget')],
-        ['/accounts', t('Accounts')],
-        ['/reports', t('Reports')],
-        ['/more', t('More')],
-      ].map(([path, label]) => {
+      {phoneTabs.map(({ path, label }) => {
         const selected =
           path === '/more'
-            ? !mainPaths.some(value => pathname.startsWith(value))
+            ? !PHONE_TAB_PATHS.some(value => pathname.startsWith(value))
             : pathname.startsWith(path);
         return (
           <NavLink

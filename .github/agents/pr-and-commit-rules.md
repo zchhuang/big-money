@@ -21,8 +21,11 @@ in the template (`.github/PULL_REQUEST_TEMPLATE.md`) yourself, in English. The
 `pr-description-required.sh` hook blocks a PR whose body is missing, empty, the
 untouched template, or has no text of its own under Description or Testing. It
 runs on the GitHub MCP tool and, through `git-guard.sh`, on
-`gh pr create --body-file <file>`; other `gh pr create` forms are refused.
-Whether the text is any good is still on you and the reviewer.
+`gh pr create --body-file <file>` and `gh pr edit --body-file <file>`. A
+`gh pr create` without a body file and a `gh pr edit --body` are refused. The
+shell check is best-effort: it does not follow `sh -c` or `eval`
+(`scripts/agent-hooks/gh-pr-body-files.awk` lists what it reads). Whether the
+text is any good is still on you and the reviewer.
 
 - **Description:** what the change does and why, the decisions it makes, and
   anything deliberately left out. Name the workstream (W1–W9) when there is one.

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 
+import { APP_NAME } from '#appName';
 import { getNewestDate, getReleaseToNotify } from '#news/utils';
 import {
   addNotification,
@@ -69,11 +70,12 @@ export function useNewsNotification() {
           type: 'message',
           id: NOTIFICATION_ID,
           sticky: true,
-          title: t("What's new in Know Thy Wealth {{version}}", {
+          title: t("What's new in {{appName}} {{version}}", {
+            appName: APP_NAME,
             version: release.version,
           }),
           message: t(
-            'You are now running a new version of Know Thy Wealth. Take a look at what has changed.',
+            'You are now running a new version of {{appName}}. Take a look at what has changed.',
           ),
           button: {
             title: t("See what's new"),

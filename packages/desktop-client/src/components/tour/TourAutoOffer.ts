@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 
+import { APP_NAME } from '#appName';
 import { useIsTestEnv } from '#hooks/useIsTestEnv';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { addNotification } from '#notifications/notificationsSlice';
@@ -30,10 +31,10 @@ export function TourAutoOffer() {
           id: TOUR_OFFER_NOTIFICATION_ID,
           type: 'message',
           sticky: true,
-          title: t('Welcome to {{appName}}!', { appName: 'Know Thy Wealth' }),
+          title: t('Welcome to {{appName}}!', { appName: APP_NAME }),
           message: t(
             'New to {{appName}}? Take a short tour to learn how budgeting works and find your way around.',
-            { appName: 'Know Thy Wealth' },
+            { appName: APP_NAME },
           ),
           button: {
             title: t('Take the tour'),

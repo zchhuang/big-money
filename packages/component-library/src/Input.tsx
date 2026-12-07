@@ -88,7 +88,10 @@ const buildInputClassName = (
     },
     '::placeholder': { color: theme.formInputTextPlaceholder },
     ...(size ? inputSizeStyles[size] : styles.smallText),
-    '@media (max-width: 511px)': { minHeight: 44, fontSize: 16 },
+    [styles.narrowWidthMedia]: {
+      minHeight: styles.mobileMinHeight,
+      fontSize: 16,
+    },
     ...overrides,
   });
 

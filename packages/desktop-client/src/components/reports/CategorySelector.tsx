@@ -9,6 +9,7 @@ import {
   SvgViewHide,
   SvgViewShow,
 } from '@actual-app/components/icons/v2';
+import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { View } from '@actual-app/components/view';
 import type {
@@ -64,17 +65,17 @@ export function CategorySelector({
   return (
     <View
       className={css({
-        '@media (max-width: 511px)': {
+        [styles.narrowWidthMedia]: {
           '& li:has(> label)': {
             alignItems: 'center',
-            minHeight: 44,
+            minHeight: styles.mobileMinHeight,
             marginBottom: 0,
           },
           '& li > label': {
             display: 'flex',
             alignItems: 'center',
             flex: 1,
-            minHeight: 44,
+            minHeight: styles.mobileMinHeight,
             cursor: 'pointer',
           },
         },

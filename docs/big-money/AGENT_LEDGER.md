@@ -555,3 +555,51 @@ and completed-task reports. Their checks are historical results, not new reruns.
   which now render the same Normal theme, so a third of baselines duplicate
   another. Pruning it renumbers every baseline and is left for later. The PR
   hook still accepts a single character under each heading.
+
+### 2026-12-07 — Third Review Round on Night Shift (PR 7)
+
+- **Workstream/branch:** W7.1 restyle landing (PR 7), `worktree-w2-parallel`.
+- **Inputs:** two adversarial subagent reviews (of `3e1a05a16` and of the
+  first fixes, `9dee91ddb`) and the W2 session's correctness and structural
+  reviews.
+- **Hook:** `gh pr` calls are now found by `gh-pr-body-files.awk`. It joins
+  continuations, masks quoted text, and checks every call. A mention in a
+  title, an echo or a commit message no longer moves or forges the call.
+  Prefixes (`VAR=`, `env`, `command`, `time`, `sudo`, …), gh's global flags,
+  a path to gh, `gh pr new`, and `~/` paths are handled. `gh pr edit --body` is
+  refused and `gh pr edit --body-file` is checked. The redundant
+  pristine-template comparison was removed. Not covered: `sh -c` and `eval`.
+- **Data folder (L005):**
+  - A symlinked `Actual` folder is copied from its target, and Chromium caches
+    are skipped.
+  - "Not copied yet" is decided by the folder's contents (no
+    `global-store.json` or marker), not by whether it exists.
+  - A failed copy leaves a marker, shows an error once the app is ready, and
+    is retried on the next launch.
+- **Sidebar:** removed the dead floating-sidebar state (`floating`,
+  `alwaysFloats`, the pin toggle, `PrimaryButtons`, `PrimaryNav`). The client
+  no longer reads the `floatingSidebar` pref; loot-core still stores it.
+- **Tour:** step targets use test ids, not translated labels. The tour renders
+  into a container marked `data-overlay-ignore`, so the account panel no
+  longer names the tour.
+- **Dead code:** removed `BackgroundImage.tsx`, `sidebar-redesign-light.css` and
+  its export, `usesRedesignSidebarPalette`, and six unused `pageBackground*`
+  tokens. This PR had already removed their last callers.
+- **Shared values instead of copies:**
+  - `styles.popoverShadow` (21 copies), `styles.narrowWidthMedia`,
+    `styles.touchTarget`;
+  - `APP_NAVIGATION_HEIGHT`;
+  - one navigation model for the desktop bar, phone tabs and More page;
+  - one `ReportOptionsToggle`.
+- **useThemeColors:** depends on a theme key that `ThemeStyle` and
+  `CustomThemeStyle` publish, not on a hand-kept pref list.
+- **Translation keys:** product-name strings use `{{appName}}` with `APP_NAME`
+  (`src/appName.ts`).
+- **Recorded, not changed:** the six upstream report and budget files over
+  1,000 lines keep their inline `isNarrowWidth` branches. Splitting them into
+  per-report mobile wrappers would conflict with every upstream change to
+  those files. Revisit when the reports are redesigned for W7.
+- **Waiting on the user:** border radius (6px in code vs "4px, undecided" in
+  DESIGN.md), what a stored `auto` theme becomes, and whether to split the
+  PR-policy hook into its own PR.
+- **Validation:** see the PR's Testing section.

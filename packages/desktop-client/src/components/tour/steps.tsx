@@ -3,16 +3,17 @@ import type { Step } from 'react-joyride';
 
 import * as monthUtils from '@actual-app/core/shared/months';
 
+import { APP_NAME } from '#appName';
 import { Link } from '#components/common/Link';
 
 import type { TourId } from './TourProvider';
 
 export const ADD_ACCOUNT_STEP_ID = 'add-account';
 
-// The Add account button in the account panel: the classic sidebar gives it a
-// test id, the redesigned one an accessible label.
+// The Add account button in the account panel. Both sidebar designs give it
+// the same test id; test ids, unlike labels, do not change with the language.
 const ADD_ACCOUNT_BUTTON_SELECTOR =
-  '[data-testid="sidebar-add-account"], [role="dialog"][aria-label="Account navigation"] button[aria-label="Add account"]';
+  '[data-testid="account-navigation"] [data-testid="sidebar-add-account"]';
 
 export type TourStepDeps = {
   navigate: (to: string) => void;
@@ -75,13 +76,13 @@ function getBudgetTourSteps({
       id: 'welcome',
       target: 'body',
       placement: 'center',
-      title: <Trans>Welcome to {{ appName: 'Know Thy Wealth' }}!</Trans>,
+      title: <Trans>Welcome to {{ appName: APP_NAME }}!</Trans>,
       content: (
         <Trans>
-          {{ appName: 'Know Thy Wealth' }} is a budgeting app that helps you
-          understand exactly where your money goes. This short tour walks you
-          through the basics. It only takes a couple of minutes, and you can
-          leave at any time and replay it later from the Help menu.
+          {{ appName: APP_NAME }} is a budgeting app that helps you understand
+          exactly where your money goes. This short tour walks you through the
+          basics. It only takes a couple of minutes, and you can leave at any
+          time and replay it later from the Help menu.
         </Trans>
       ),
     },
@@ -120,9 +121,9 @@ function getBudgetTourSteps({
           </Trans>
         ) : (
           <Trans>
-            Categories in {{ appName: 'Know Thy Wealth' }} work like virtual
-            envelopes: you assign the money you already have to them, then spend
-            from each envelope. This approach is called{' '}
+            Categories in {{ appName: APP_NAME }} work like virtual envelopes:
+            you assign the money you already have to them, then spend from each
+            envelope. This approach is called{' '}
             <Link
               variant="external"
               to="https://actualbudget.org/docs/getting-started/envelope-budgeting"
@@ -222,8 +223,8 @@ function getBudgetTourSteps({
       content: (
         <Trans>
           Transactions live in accounts, so adding your first account is the
-          best way to get started with {{ appName: 'Know Thy Wealth' }}. Click
-          here to add one. You can enter transactions yourself, or{' '}
+          best way to get started with {{ appName: APP_NAME }}. Click here to
+          add one. You can enter transactions yourself, or{' '}
           <Link
             variant="external"
             to="https://actualbudget.org/docs/advanced/bank-sync"

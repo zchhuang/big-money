@@ -4,6 +4,12 @@ import path from 'path';
 /** The product name Electron used for the data folder before the rebrand. */
 export const LEGACY_PRODUCT_NAME = 'Actual';
 
+/** Written into the new folder once the copy has finished. */
+export const COPIED_MARKER = '.copied-from-actual';
+
+/** Written into the new folder when a copy failed, so the next launch retries. */
+export const FAILED_MARKER = '.copy-from-actual-failed';
+
 /** Chromium caches that are rebuilt on demand; copying them only slows the first launch. */
 const CHROMIUM_CACHE_DIRS = new Set([
   'Cache',
@@ -14,12 +20,30 @@ const CHROMIUM_CACHE_DIRS = new Set([
   'DawnWebGPUCache',
 ]);
 
+export type LegacyCopyResult =
+  | { status: 'copied' }
+  | { status: 'skipped' }
+  | { status: 'failed'; error: unknown };
+
 function isDirectory(dir: string): boolean {
   try {
     return fs.statSync(dir).isDirectory();
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether the new folder already holds this app's data: a finished copy, or
+ * settings this app wrote itself (a fresh install, or a build from before the
+ * marker existed). A failed copy is retried even after the app wrote settings.
+ */
+function hasOwnData(dir: string): boolean {
+  if (fs.existsSync(path.join(dir, FAILED_MARKER))) return false;
+  return (
+    fs.existsSync(path.join(dir, COPIED_MARKER)) ||
+    fs.existsSync(path.join(dir, 'global-store.json'))
+  );
 }
 
 /**
@@ -31,28 +55,28 @@ function isDirectory(dir: string): boolean {
  * On the first launch after the rename, copy the old folder into the new one.
  * Copying rather than sharing keeps the old folder exactly as it was, so an
  * upstream Actual install still using it, or a downgrade, is not handed this
- * fork's sync-server migrations. Must run before Electron creates the new
- * folder, i.e. before `app` is ready.
+ * fork's sync-server migrations. The new folder may already exist (Electron
+ * can create it early, or a failed copy left one), so "not copied yet" is
+ * decided by its contents, not by whether it exists.
  *
- * Returns true when it copied.
+ * Call before `app` is ready. On failure the caller should tell the user once
+ * the app is ready; the next launch tries again.
  */
 export function copyLegacyUserData(
   appDataDir: string,
   currentUserDataDir: string,
-): boolean {
+): LegacyCopyResult {
   const legacyDir = path.join(appDataDir, LEGACY_PRODUCT_NAME);
   if (
     path.resolve(legacyDir) === path.resolve(currentUserDataDir) ||
-    fs.existsSync(currentUserDataDir) ||
+    hasOwnData(currentUserDataDir) ||
     !isDirectory(legacyDir)
   ) {
-    return false;
+    return { status: 'skipped' };
   }
 
-  // Copy beside the target and rename into place, so a copy cut short by a
-  // crash is never mistaken for a finished one on the next launch. A copy that
-  // fails with an error is not retried: Electron then creates the new folder,
-  // and the old one stays as it was.
+  // Copy beside the target first, so a copy cut short by a crash never looks
+  // finished: the marker is written only after everything else is in place.
   const partialDir = `${currentUserDataDir}.copying`;
   fs.rmSync(partialDir, { recursive: true, force: true });
   try {
@@ -66,11 +90,31 @@ export function copyLegacyUserData(
         path.dirname(source) !== sourceDir ||
         !CHROMIUM_CACHE_DIRS.has(path.basename(source)),
     });
-    fs.renameSync(partialDir, currentUserDataDir);
-    return true;
+
+    if (fs.existsSync(currentUserDataDir)) {
+      // Merge over what is already there; the old app's files win.
+      fs.cpSync(partialDir, currentUserDataDir, {
+        recursive: true,
+        force: true,
+        verbatimSymlinks: true,
+      });
+      fs.rmSync(partialDir, { recursive: true, force: true });
+    } else {
+      fs.renameSync(partialDir, currentUserDataDir);
+    }
+    fs.rmSync(path.join(currentUserDataDir, FAILED_MARKER), { force: true });
+    fs.writeFileSync(path.join(currentUserDataDir, COPIED_MARKER), '');
+    return { status: 'copied' };
   } catch (error) {
     fs.rmSync(partialDir, { recursive: true, force: true });
+    try {
+      fs.mkdirSync(currentUserDataDir, { recursive: true });
+      fs.writeFileSync(path.join(currentUserDataDir, FAILED_MARKER), '');
+    } catch {
+      // Without the marker, a later launch retries only if the app has not
+      // written settings yet.
+    }
     console.error('Could not copy the previous Actual data folder:', error);
-    return false;
+    return { status: 'failed', error };
   }
 }

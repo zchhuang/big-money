@@ -54,37 +54,36 @@ case " $cmd " in
     block "Blocked: agents must not create GitHub issues — filing an issue is a human decision (.github/agents/pr-and-commit-rules.md). Share the proposed issue title and body with the user instead." ;;
 esac
 
-# A PR opened from the shell gets the same description check as one opened
-# through the GitHub MCP tool: the body must come from `--body-file PATH` (or
-# `-F PATH`), which pr-description-required.sh then reads. Inline `--body`,
-# `--fill` and editor modes can't be checked reliably here, so they are refused.
-# Only a real invocation counts: `gh pr create` (or its alias `gh pr new`) at
-# the start of a line or after `;`, `&`, `|` or `(`, optionally behind
-# `VAR=value` assignments, `env`, `command`, `time`, `exec` or `nohup`, or with
-# gh given by path. Text that merely mentions it (a commit message, an echo) is
-# not matched. Backslash-newline continuations are joined first, so a call split
-# over lines is read whole. A relative path is resolved from the session's
-# working directory; a `cd` earlier in the same command is not followed, and a
-# body file written by the same command is checked as it was before the command
-# ran. Global gh flags before `pr` and `sh -c` wrappers are not recognised.
-gh_pr_create='(^|[;&|(])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|time|exec|nohup|-[A-Za-z-]+)[[:space:]]+)*([^[:space:];&|()]*/)?gh[[:space:]]+pr[[:space:]]+(create|new)([[:space:]]|$)'
-joined_cmd=$(printf '%s\n' "$cmd" | sed -e ':a' -e '/\\$/N' -e 's/\\\n//' -e 'ta')
-if printf '%s\n' "$joined_cmd" | grep -Eq "$gh_pr_create"; then
-  pr_call=$(printf '%s\n' "$joined_cmd" | grep -E "$gh_pr_create" | tail -n 1 |
-    sed -E 's/.*gh[[:space:]]+pr[[:space:]]+(create|new)//')
-  flag='(^|[[:space:]])(--body-file|-F)(=|[[:space:]]+)'
-  pr_body_file=$(printf '%s\n' "$pr_call" | sed -nE "s/.*$flag\"([^\"]*)\".*/\\4/p")
-  [ -n "$pr_body_file" ] ||
-    pr_body_file=$(printf '%s\n' "$pr_call" | sed -nE "s/.*$flag'([^']*)'.*/\\4/p")
-  [ -n "$pr_body_file" ] ||
-    pr_body_file=$(printf '%s\n' "$pr_call" | sed -nE "s/.*$flag([^[:space:]\"';&|]+).*/\\4/p")
-  [ -n "$pr_body_file" ] ||
-    block "Blocked: open PRs with 'gh pr create --body-file <file>' so the description can be checked (.github/agents/pr-and-commit-rules.md). Write the filled-in template to a file first."
-  case "$pr_body_file" in
-    /*) ;;
-    *) [ -n "$cmd_cwd" ] && pr_body_file="$cmd_cwd/$pr_body_file" ;;
-  esac
-  sh "$(dirname "$0")/pr-description-required.sh" --file "$pr_body_file" || exit 2
+# A PR opened or re-described from the shell gets the same description check as
+# one opened through the GitHub MCP tool: the body must come from
+# `--body-file PATH` (or `-F PATH`), which pr-description-required.sh then
+# reads. A `gh pr create` without one (inline `--body`, `--fill`, the editor)
+# is refused, and so is `gh pr edit --body`; a `gh pr edit` that leaves the
+# body alone is not checked. gh-pr-body-files.awk finds the calls; its header
+# says what counts as a call and what is out of scope. A relative path is
+# resolved from the session's working directory and `~/` from $HOME; a `cd`
+# earlier in the same command is not followed, and a body file written by the
+# same command is checked as it was before the command ran.
+pr_calls=$(printf '%s\n' "$cmd" | awk -f "$(dirname "$0")/gh-pr-body-files.awk") ||
+  block "Blocked: could not read the gh pr command (scripts/agent-hooks/gh-pr-body-files.awk)."
+if [ -n "$pr_calls" ]; then
+  while IFS= read -r pr_call; do
+    pr_kind=${pr_call%% *}
+    pr_body_file=''
+    case "$pr_call" in *" "*) pr_body_file=${pr_call#* } ;; esac
+    [ "$pr_kind" = edit-inline ] &&
+      block "Blocked: change a PR description with 'gh pr edit --body-file <file>' so it can be checked (.github/agents/pr-and-commit-rules.md)."
+    [ -n "$pr_body_file" ] ||
+      block "Blocked: open PRs with 'gh pr create --body-file <file>' so the description can be checked (.github/agents/pr-and-commit-rules.md). Write the filled-in template to a file first."
+    case "$pr_body_file" in
+      /*) ;;
+      "~/"*) pr_body_file="$HOME/${pr_body_file#\~/}" ;;
+      *) [ -n "$cmd_cwd" ] && pr_body_file="$cmd_cwd/$pr_body_file" ;;
+    esac
+    sh "$(dirname "$0")/pr-description-required.sh" --file "$pr_body_file" || exit 2
+  done <<EOF
+$pr_calls
+EOF
 fi
 
 # Everything below only applies to actual git invocations. Match `git` as a

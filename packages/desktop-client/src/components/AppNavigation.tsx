@@ -7,18 +7,17 @@ import { View } from '@actual-app/components/view';
 import * as Platform from '@actual-app/core/shared/platform';
 import { css } from '@emotion/css';
 
-import { useSidebarMenu } from '#hooks/useSidebarMenu';
-
+import { useNavigationModel } from './navigation/useNavigationModel';
 import { EditableBudgetName } from './sidebar/BudgetName';
-import { getSidebarMenuItemPath } from './sidebar/sidebarMenu';
-import { useSidebarMenuItemDetails } from './sidebar/useSidebarMenuItemDetails';
 import { Wordmark } from './Wordmark';
+
+/** Height of the desktop top bar; the account panel opens just below it. */
+export const APP_NAVIGATION_HEIGHT = 52;
 
 export function AppNavigation() {
   const { isNarrowWidth } = useResponsive();
   const { t } = useTranslation();
-  const { sidebarItems } = useSidebarMenu();
-  const itemDetails = useSidebarMenuItemDetails();
+  const { desktop } = useNavigationModel();
   if (isNarrowWidth) return null;
 
   return (
@@ -33,7 +32,7 @@ export function AppNavigation() {
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          minHeight: 52,
+          minHeight: APP_NAVIGATION_HEIGHT,
           padding: '0 20px',
           gap: 28,
           WebkitAppRegion: 'drag',
@@ -56,14 +55,7 @@ export function AppNavigation() {
             '@media (max-width: 900px)': { gap: 16 },
           })}
         >
-          {[
-            ...sidebarItems.map(item => [
-              getSidebarMenuItemPath(item.id, true),
-              itemDetails[item.id].title,
-            ]),
-            ['/accounts', t('Accounts')],
-            ['/settings', t('Settings')],
-          ].map(([path, label]) => (
+          {desktop.map(({ path, label }) => (
             <NavLink
               key={path}
               to={path}

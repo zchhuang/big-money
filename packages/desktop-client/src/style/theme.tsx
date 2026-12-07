@@ -14,6 +14,7 @@ import {
   parseInstalledTheme,
   validateThemeCssSafely,
 } from './customThemes';
+import { usePublishThemeLayer } from './themeKey';
 
 const themes = {
   light: { name: 'Normal', colors: lightThemeCss },
@@ -111,9 +112,21 @@ export function ThemeStyle() {
     getBaseThemeColors(customLightTheme?.baseTheme) ??
     getBaseThemeColors(activeTheme === 'auto' ? 'light' : activeTheme);
 
+  // Let the browser pick the sheet so system theme changes need no re-render.
+  const darkColors =
+    activeTheme === 'auto'
+      ? (getBaseThemeColors(
+          parseInstalledTheme(installedCustomDarkThemeJson)?.baseTheme,
+        ) ??
+        getBaseThemeColors(darkThemePreference) ??
+        themes.dark.colors)
+      : null;
+
+  usePublishThemeLayer('base', `${themeColors ?? ''}\n${darkColors ?? ''}`);
+
   if (!themeColors) return null;
 
-  if (activeTheme !== 'auto') {
+  if (darkColors === null) {
     return (
       <>
         <style>{paletteCss}</style>
@@ -121,14 +134,6 @@ export function ThemeStyle() {
       </>
     );
   }
-
-  // Let the browser pick the sheet so system theme changes need no re-render.
-  const darkColors =
-    getBaseThemeColors(
-      parseInstalledTheme(installedCustomDarkThemeJson)?.baseTheme,
-    ) ??
-    getBaseThemeColors(darkThemePreference) ??
-    themes.dark.colors;
 
   return (
     <>
@@ -199,6 +204,8 @@ export function CustomThemeStyle() {
     installedCustomDarkThemeJson,
     customCssOverride,
   ]);
+
+  usePublishThemeLayer('custom', validatedCss ?? '');
 
   if (!validatedCss) {
     return null;

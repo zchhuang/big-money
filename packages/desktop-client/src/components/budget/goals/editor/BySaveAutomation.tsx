@@ -14,6 +14,7 @@ import type {
   SpendTemplate,
 } from '@actual-app/core/types/models/templates';
 
+import { APP_NAME } from '#appName';
 import { updateTemplate } from '#components/budget/goals/actions';
 import type { Action } from '#components/budget/goals/actions';
 import { TWO_UP_FIELD_FLEX } from '#components/budget/goals/editor/fieldLayout';
@@ -208,7 +209,7 @@ export const BySaveAutomation = ({
                       <Trans>
                         Without this, spending before the target month leaves a
                         gap that the next month's contribution has to make up.
-                        Turn this on to tell Know Thy Wealth spending is
+                        Turn this on to tell {{ appName: APP_NAME }} spending is
                         expected from a chosen month onwards, so it doesn't
                         budget more to recover the shortfall.
                       </Trans>

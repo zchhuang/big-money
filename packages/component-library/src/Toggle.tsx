@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 
 import { css } from '@emotion/css';
 
+import { styles } from './styles';
 import { theme } from './theme';
 import { View } from './View';
 
@@ -57,9 +58,9 @@ export const Toggle = ({
             height: '16px',
             borderRadius: 6,
             position: 'relative',
-            '@media (max-width: 511px)': {
-              width: 44,
-              height: 44,
+            [styles.narrowWidthMedia]: {
+              width: styles.mobileMinHeight,
+              height: styles.mobileMinHeight,
             },
             '::before': {
               content: '""',
