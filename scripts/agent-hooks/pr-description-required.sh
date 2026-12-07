@@ -2,16 +2,16 @@
 # Shared agent guard for pull-request creation, wired for Claude (PreToolUse),
 # Codex (PreToolUse) and Cursor (beforeMCPExecution via adapter).
 #
-# Agents must NOT fill in the PR template: when creating a pull request the body
-# must be the repo's blank template (.github/PULL_REQUEST_TEMPLATE.md),
-# unmodified, so the human who tested the change fills in the Description,
-# Testing and Checklist sections (AGENTS.md / pr-and-commit-rules.md). Reads
-# `.tool_input.body` on stdin and blocks (exit 2 + stderr) if it isn't the
-# pristine template.
+# A pull request is the audit log for a change, so agents must describe it: the
+# body has to fill in the Description and Testing sections of the repo's
+# template (.github/PULL_REQUEST_TEMPLATE.md), with before/after screenshots for
+# visual changes (AGENTS.md / pr-and-commit-rules.md). Reads `.tool_input.body`
+# on stdin and blocks (exit 2 + stderr) if the body is empty or is still the
+# pristine template. Whether a change is visual cannot be checked here; that
+# part of the rule is on the author and the reviewer.
 #
 # Comparison ignores cosmetic differences only: CR/LF, trailing whitespace per
-# line, and leading/trailing blank lines. Any real content (a filled-in section,
-# a checked box, extra prose) makes the body differ and is blocked.
+# line, and leading/trailing blank lines.
 
 block() {
   echo "$1" >&2
@@ -53,6 +53,8 @@ canon() {
     }'
 }
 
-[ "$(canon "$body")" = "$(canon "$(cat "$template")")" ] && exit 0
+message="Blocked: describe the change. Fill in the Description and Testing sections of the PR template (.github/PULL_REQUEST_TEMPLATE.md), and add before/after screenshots for visual changes; leave the Checklist boxes for the human (AGENTS.md). (scripts/agent-hooks/pr-description-required.sh)"
 
-block "Blocked: don't fill in the PR template. Create the pull request with the repo's blank template (.github/PULL_REQUEST_TEMPLATE.md) as the body, unmodified — the human who tested the change fills in the Description, Testing and Checklist sections (AGENTS.md). (scripts/agent-hooks/pr-template-blank.sh)"
+[ -n "$(canon "$body")" ] || block "$message"
+[ "$(canon "$body")" = "$(canon "$(cat "$template")")" ] && block "$message"
+exit 0

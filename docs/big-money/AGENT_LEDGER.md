@@ -364,3 +364,26 @@ and completed-task reports. Their checks are historical results, not new reruns.
   settle the radius; regenerate snapshots; W7.1 journeys and information
   architecture; W7.2 workflows. User-facing naming in agent docs still says Big
   Money while the app says Know Thy Wealth.
+
+### 2026-12-06 — PR Descriptions as Audit Log
+
+- **Workstream/branch:** repository agent guidance, `worktree-w2-parallel`.
+- **Changes/decisions:** the user asked for PRs to carry a description and, for
+  visual changes, before/after proof. Replaced the "leave the PR template
+  blank" rule (and its Chinese exception) in `pr-and-commit-rules.md`, root
+  `AGENTS.md`, the committing skill, and the review rubric: agents now fill in
+  Description and Testing with per-claim status, leave Checklist boxes for the
+  human, and commit before/after screenshot pairs under `docs/pr-evidence/`.
+  The hook `pr-template-blank.sh` became `pr-description-required.sh` and now
+  blocks an empty or untouched-template body instead; wiring updated for
+  Claude, Codex, and Cursor.
+- **Evidence for this PR:** `docs/pr-evidence/night-shift-restyle/`, captured
+  from `main` and this branch with the same demo budget at 1280px and 375px.
+- **Validation:** seven hook cases pass (empty, whitespace, untouched template,
+  template with trailing lines, real description, missing body, bad JSON);
+  `agent_files.py check` and `sync --check` pass.
+- **Open:** in Late mode, the desktop budget page once loaded with its summary
+  card collapsed and month names shortened to single letters; switching to
+  Late live rendered correctly. Seen only in a background browser page, not
+  yet reproduced in a foreground window. The hook cannot tell whether a change
+  is visual, so screenshots rest on the author and reviewer.
