@@ -125,6 +125,31 @@ case "$cmd" in
 esac
 
 # Never force-push or push to main/master.
+#
+# Two checks, and either one blocks. The first is the original whole-command
+# check, so the guard is never weaker than it was: the only change is that
+# gh's own `--base main` / `--head main` (a PR's target, not a push) no longer
+# counts, so `git push -u origin feat && gh pr create --base main` is allowed.
+# The second reads each simple command separately and catches pushes the
+# first misses (a quoted "main", `(git push origin main)`, `git -C dir push`,
+# a word split across lines, xargs fed from stdin). Gaps in the second check
+# can only make the guard less strict than it could be, never less strict
+# than the first check.
+case "$cmd" in
+  *"git push"*)
+    whole_cmd=$(printf '%s\n' "$cmd" |
+      sed -E 's/(--base|--head|-B|-H)(=|[[:space:]]+)(main|master)([^A-Za-z0-9_./-]|$)/\1\2pr-target\4/g')
+    case "$whole_cmd" in
+      *--force* | *" -f "* | *" -f")
+        block "Blocked: force push only on explicit user request. Use --force-with-lease and confirm with the user first." ;;
+    esac
+    case " $whole_cmd " in
+      *" main "* | *" master "* | *":main "* | *":master "* | \
+        *" refs/heads/main "* | *" refs/heads/master "* | \
+        *":refs/heads/main "* | *":refs/heads/master "*)
+        block "Blocked: never push to main/master. Push the feature branch instead." ;;
+    esac ;;
+esac
 # push-words.awk prints each simple command on its own line, read the way the
 # shell reads it (quotes removed, continuations joined, comments dropped,
 # heredoc bodies as plain lines, redirections such as 2>&1 kept inside their
@@ -145,13 +170,19 @@ case "$cmd" in
       # (-C dir, -c key=value, --git-dir=…). Globbing is off so a word is
       # never expanded.
       state=none
+      has_xargs=
       set -f
       for word in $seg; do
         case "$state" in
           none | git)
             case "$state:$word" in
+              none:xargs | none:*/xargs) has_xargs=1 ;;
               *:git | *:*/git) state=git ;;
-              git:push) state=push ;;
+              git:push)
+                state=push
+                # xargs adds refs read from stdin, which this check never
+                # sees as words after `push`.
+                [ -n "$has_xargs" ] && is_push_from_stdin=1 ;;
               git:-C | git:-c | git:--git-dir | git:--work-tree | \
                 git:--namespace | git:--exec-path)
                 state=gitarg ;;
@@ -189,6 +220,13 @@ case "$cmd" in
     done <<EOF
 $push_cmds
 EOF
+    # Under xargs the refs come from stdin (a pipe, here-string or heredoc),
+    # so fall back to main's whole-command check: block if main or master
+    # appears anywhere as a whole name.
+    if [ -n "${is_push_from_stdin:-}" ] &&
+      printf '%s\n' "$cmd" | grep -Eq '(^|[^A-Za-z0-9_./-])(main|master)([^A-Za-z0-9_./-]|$)'; then
+      block "Blocked: never push to main/master. Push the feature branch instead."
+    fi
     ;;
 esac
 

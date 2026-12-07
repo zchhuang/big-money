@@ -90,7 +90,13 @@ function removeStalePartialBackups(dir: string): void {
       name.slice(BACKUP_DIR_PREFIX.length, -'.partial'.length),
     );
     if (Number.isFinite(startedAt) && startedAt < staleBefore) {
-      fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+      // Best-effort cleanup: a locked or read-only folder must not stop
+      // the app from starting (this runs outside the copy's try).
+      try {
+        fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+      } catch (error) {
+        console.warn('Could not remove an unfinished backup', name, error);
+      }
     }
   }
 }

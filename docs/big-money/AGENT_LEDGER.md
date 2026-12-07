@@ -892,6 +892,20 @@ and completed-task reports. Their checks are historical results, not new reruns.
     one shows no case main blocks that this allows, under `sh` and
     `/bin/dash`. Stale `.partial` backups are now swept on every launch,
     including ones that skip the copy.
+  - Coordinator comparison (of `acdb72338`), one regression, fixed: a ref
+    fed through stdin (`echo main | xargs git push origin`, or a `<<< main`
+    here-string) never appears after `push`. A push under `xargs` now falls
+    back to main's whole-command check, and `push-words.awk` reads `<<<` as
+    a here-string instead of a heredoc whose delimiter swallowed the ref.
+  - Sixth review (of `acdb72338`), blocking: the per-command parser still
+    missed shell constructs main's whole-string check caught (escaped `#`,
+    `${…}` contents, heredoc bodies, `$'…'`). The guard now runs main's
+    original whole-command check (with only gh's `--base`/`--head main`
+    neutralised) and the parser, and either blocks, so it can no longer be
+    weaker than main. Both corpora (82 and 83 cases) show no case main
+    blocks that this allows, apart from the intended
+    `git push … && gh pr create --base main`. The stale-backup sweep is
+    best-effort (a locked folder no longer stops startup).
 - **Left as is:**
   - `.impeccable/design.json` still lists `light.css` until it is regenerated.
   - The legacy marker order has no dedicated test.
@@ -909,9 +923,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - `yarn test --no-cache`: `success: 10`.
   - Storybook build succeeds, and a stale `globals=theme:light` URL renders
     Normal in the built Storybook.
-  - Hook tests `pr-description.test.sh`: exit 0, 165 cases. The
+  - Hook tests `pr-description.test.sh`: exit 0, 169 cases. The
     redirection, quoted-separator and continuation cases fail against
-    `b65340cdd`'s guard. A 77-case corpus gives identical results under
+    `b65340cdd`'s guard, and the xargs/here-string cases against
+    `acdb72338`'s. An 82-case corpus gives identical results under
     `sh` and `/bin/dash`, with no case that main's guard blocks and this
     one allows.
   - Agent files check: ok.

@@ -276,6 +276,11 @@ guard_case "echo \${x#'}; git push origin main" 2
 guard_case "sh <<EOF
 git push origin main
 EOF" 2
+# A ref fed through stdin to xargs, or in a here-string, still counts.
+guard_case "echo main | xargs git push origin" 2
+guard_case "xargs git push origin <<< main" 2
+guard_case "printf 'master\\n' | xargs -n1 git push origin" 2
+guard_case "echo feat | xargs git push origin" 0
 # Option values and other refs are not force flags or pushes to main.
 guard_case "git push origin feat -o -xf" 0
 guard_case "git push origin main:feat" 0

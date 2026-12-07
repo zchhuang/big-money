@@ -135,8 +135,14 @@ END {
     }
     if (c == "'" || c == "\"") { quote = c; continue }
     if (c == "\t") { current = current " "; continue }
-    if (c == "<" && substr(text, i + 1, 1) == "<" &&
-        substr(text, i + 2, 1) != "<") {
+    # A here-string (<<<) feeds the next word to the command; it is not a
+    # heredoc. Keep it apart so the word stays in this command.
+    if (c == "<" && substr(text, i + 1, 2) == "<<") {
+      current = current " <<< "
+      i += 2
+      continue
+    }
+    if (c == "<" && substr(text, i + 1, 1) == "<") {
       i += 2
       strip = 0
       if (substr(text, i, 1) == "-") { strip = 1; i++ }
