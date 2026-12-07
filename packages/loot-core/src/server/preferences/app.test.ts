@@ -58,7 +58,7 @@ describe('load-global-prefs', () => {
     expect(again.installedCustomLightTheme).toBe(darkSlot);
   });
 
-  it('removes a slot that the move leaves empty', async () => {
+  it('empties a slot that the move leaves empty', async () => {
     await asyncStorage.multiSet([
       ['theme', 'auto'],
       ['installed-custom-dark-theme', darkSlot],
@@ -68,9 +68,46 @@ describe('load-global-prefs', () => {
 
     expect(prefs.installedCustomLightTheme).toBe(darkSlot);
     expect(prefs.installedCustomDarkTheme).toBeUndefined();
-    expect(await asyncStorage.getItem('installed-custom-dark-theme')).toBe(
-      undefined,
-    );
+    expect(await asyncStorage.getItem('installed-custom-dark-theme')).toBe('');
+    const again = await handlers['load-global-prefs']();
+    expect(again.installedCustomDarkTheme).toBeUndefined();
+  });
+
+  it("keeps the light theme when upstream cleared the dark slot with 'null'", async () => {
+    await asyncStorage.multiSet([
+      ['theme', 'auto'],
+      ['installed-custom-theme', lightSlot],
+      ['installed-custom-dark-theme', 'null'],
+    ]);
+
+    const prefs = await handlers['load-global-prefs']();
+
+    expect({
+      theme: prefs.theme,
+      light: prefs.installedCustomLightTheme,
+      dark: prefs.installedCustomDarkTheme,
+    }).toEqual({ theme: 'dark', light: lightSlot, dark: undefined });
+  });
+
+  it('still loads the migrated prefs when saving them fails', async () => {
+    await asyncStorage.multiSet([
+      ['theme', 'auto'],
+      ['installed-custom-theme', lightSlot],
+      ['installed-custom-dark-theme', darkSlot],
+    ]);
+    const multiSet = vi
+      .spyOn(asyncStorage, 'multiSet')
+      .mockRejectedValueOnce(new Error('disk full'));
+
+    const prefs = await handlers['load-global-prefs']();
+    multiSet.mockRestore();
+
+    expect({
+      theme: prefs.theme,
+      light: prefs.installedCustomLightTheme,
+    }).toEqual({ theme: 'dark', light: darkSlot });
+    // Nothing was written, so the next load migrates again.
+    expect(await asyncStorage.getItem('theme')).toBe('auto');
   });
 
   it('leaves Late and its custom theme alone', async () => {

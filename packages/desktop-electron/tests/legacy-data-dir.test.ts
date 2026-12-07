@@ -228,6 +228,10 @@ describe('copyLegacyUserData', () => {
         fs.readFileSync(path.join(current, name, 'global-store.json'), 'utf8'),
       );
     expect(holdsMine).toEqual(['mine']);
+    // The crashed attempt's unfinished backup is cleared away.
+    expect(
+      fs.existsSync(path.join(current, `${BACKUP_DIR_PREFIX}123.partial`)),
+    ).toBe(false);
   });
 
   it('retries a merge that a crash cut short', () => {

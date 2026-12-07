@@ -51,7 +51,13 @@ function backUpFilesToReplace(
   backupDir: string,
 ): void {
   const partialBackupDir = `${backupDir}.partial`;
-  fs.rmSync(partialBackupDir, { recursive: true, force: true });
+  // Unfinished backups from attempts that crashed hold nothing the merge has
+  // replaced yet (the merge runs after the backup), so they can go.
+  for (const name of fs.readdirSync(targetDir)) {
+    if (name.startsWith(BACKUP_DIR_PREFIX) && name.endsWith('.partial')) {
+      fs.rmSync(path.join(targetDir, name), { recursive: true, force: true });
+    }
+  }
   let hasBackedUp = false;
   for (const entry of fs.readdirSync(sourceDir, {
     recursive: true,

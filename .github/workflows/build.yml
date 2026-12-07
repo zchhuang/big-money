@@ -106,6 +106,7 @@ jobs:
           download-translations: 'false'
       - name: Build Storybook
         run: yarn workspace @actual-app/components run build:storybook
+
   web:
     needs: setup
     runs-on: depot-ubuntu-latest

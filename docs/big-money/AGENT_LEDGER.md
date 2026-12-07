@@ -847,8 +847,23 @@ and completed-task reports. Their checks are historical results, not new reruns.
     branches are gone; `44` literals use `styles.mobileMinHeight`; the
     floating sidebar uses `styles.shadowLarge`. The PR rules doc lists the
     template sections before the privacy section again.
-- **Left as is:** `.impeccable/design.json` still lists `light.css` until it is
-  regenerated; the legacy marker order has no dedicated test.
+  - Second review (of `ac9ae732b`), nothing blocking:
+    - The theme write-back is one `multiSet`, so a crash cannot save the new
+      theme without the swapped slots, and a failed write is logged instead
+      of failing the preference load.
+    - A slot holding upstream's `'null'` (its way of clearing a slot) counts
+      as empty, so it no longer displaces the light-slot theme.
+    - `git-guard` joins backslash-newline continuations before reading a push,
+      closing a bypass the scoping had opened.
+    - Crashed backups' `.partial` folders are removed.
+    - `index.html`'s theme colours are Carbon instead of Actual's purple.
+- **Left as is:**
+  - `.impeccable/design.json` still lists `light.css` until it is regenerated.
+  - The legacy marker order has no dedicated test.
+  - `preferredDarkTheme` is still loaded and saved, but nothing reads it.
+  - A symlinked file in the new folder is written through by the merge, as
+    before this change.
+  - `hasSameContent` reads whole files synchronously.
 - **Validation (verified):** typecheck `success: 7, skipped: 3` (lage cache);
   lint clean; `yarn test --no-cache` `success: 10`; Storybook build succeeds,
   and a stale `globals=theme:light` URL renders Normal in the built Storybook;

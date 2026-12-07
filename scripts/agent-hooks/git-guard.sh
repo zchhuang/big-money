@@ -133,8 +133,18 @@ case "$cmd" in
     # refspecs like `HEAD:refs/heads/main` / `origin refs/heads/master`.
     # Look only at each `git push` command's own words (up to the next
     # ; & | or newline), so a later `gh pr create --base main` in the same
-    # call is not mistaken for a push to main.
+    # call is not mistaken for a push to main. Backslash-newline line
+    # continuations are joined first, so a push split across lines is read
+    # whole.
+    nl='
+'
     rest=$cmd
+    while :; do
+      case "$rest" in
+        *"\\$nl"*) rest="${rest%%"\\$nl"*} ${rest#*"\\$nl"}" ;;
+        *) break ;;
+      esac
+    done
     while :; do
       case "$rest" in
         *"git push"*) rest=${rest#*git push} ;;

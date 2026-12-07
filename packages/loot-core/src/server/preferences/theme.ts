@@ -36,11 +36,30 @@ export function migrateStoredTheme(stored: StoredThemePrefs): {
   hasChanged: boolean;
 } {
   const theme = normalizeStoredTheme(stored.theme);
-  const isSwapped = stored.theme === 'auto' && Boolean(stored.dark);
+  const light = installedThemeOrUndefined(stored.light);
+  const dark = installedThemeOrUndefined(stored.dark);
+  const isSwapped = stored.theme === 'auto' && dark !== undefined;
   return {
     theme,
-    light: (isSwapped ? stored.dark : stored.light) || undefined,
-    dark: (isSwapped ? stored.light : stored.dark) || undefined,
+    light: isSwapped ? dark : light,
+    dark: isSwapped ? light : dark,
     hasChanged: (stored.theme != null && stored.theme !== theme) || isSwapped,
   };
+}
+
+/**
+ * A slot holds a theme only if it is a JSON object. Upstream Actual writes the
+ * string 'null' to clear a slot (for example when a built-in theme is picked
+ * under 'auto'), which must count as empty, like a missing or '' slot.
+ */
+function installedThemeOrUndefined(
+  json: string | null | undefined,
+): string | undefined {
+  if (!json) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return typeof parsed === 'object' && parsed !== null ? json : undefined;
+  } catch {
+    return undefined;
+  }
 }

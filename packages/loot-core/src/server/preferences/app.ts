@@ -1,5 +1,6 @@
 import * as asyncStorage from '#platform/server/asyncStorage';
 import * as fs from '#platform/server/fs';
+import { logger } from '#platform/server/log';
 import { createApp } from '#server/app';
 import * as db from '#server/db';
 import { PostError } from '#server/errors';
@@ -150,17 +151,6 @@ async function saveGlobalPrefs(prefs: GlobalPrefs) {
   return 'ok';
 }
 
-async function saveOrRemove(
-  key: 'installed-custom-theme' | 'installed-custom-dark-theme',
-  value: string | undefined,
-) {
-  if (value === undefined) {
-    await asyncStorage.removeItem(key);
-  } else {
-    await asyncStorage.setItem(key, value);
-  }
-}
-
 async function loadGlobalPrefs(): Promise<GlobalPrefs> {
   const {
     'floating-sidebar': floatingSidebar,
@@ -203,9 +193,20 @@ async function loadGlobalPrefs(): Promise<GlobalPrefs> {
     dark: installedCustomDarkTheme,
   });
   if (storedTheme.hasChanged) {
-    await asyncStorage.setItem('theme', storedTheme.theme);
-    await saveOrRemove('installed-custom-theme', storedTheme.light);
-    await saveOrRemove('installed-custom-dark-theme', storedTheme.dark);
+    // One multiSet is one write on every platform, so a crash cannot persist
+    // the new theme without the swapped slots ('auto' is what marks the swap
+    // as still to do). An empty slot is stored as '', which loads as empty.
+    // A failed write must not fail the load: the migrated values are used
+    // now and the migration runs again next time.
+    try {
+      await asyncStorage.multiSet([
+        ['theme', storedTheme.theme],
+        ['installed-custom-theme', storedTheme.light ?? ''],
+        ['installed-custom-dark-theme', storedTheme.dark ?? ''],
+      ]);
+    } catch (error) {
+      logger.error('Could not save the migrated theme preferences', error);
+    }
   }
   return {
     floatingSidebar: floatingSidebar === 'true',
