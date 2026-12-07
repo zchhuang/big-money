@@ -51,12 +51,10 @@ function batch(patch: Partial<SourceBatch> = {}): SourceBatch {
 beforeEach(() => {
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
-  db.exec(
-    'CREATE TABLE files(id TEXT PRIMARY KEY, deleted INTEGER NOT NULL DEFAULT 0);',
-  );
-  db.prepare('INSERT INTO files(id) VALUES (?)').run('budget-a');
+  db.exec('CREATE TABLE users(id TEXT PRIMARY KEY);');
+  db.prepare('INSERT INTO users(id) VALUES (?)').run('user-a');
   applyFinancialSchema(db);
-  store = createFinancialStore(db, createVault(randomBytes(32)), 'budget-a');
+  store = createFinancialStore(db, createVault(randomBytes(32)), 'user-a');
 });
 afterEach(() => db.close());
 

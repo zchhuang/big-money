@@ -88,13 +88,13 @@ app.use('/plaid', plaidHandlers);
 // API is available exactly when Plaid is configured.
 app.use(
   '/financial',
-  createFinancialRouter(fileId => {
+  createFinancialRouter(userId => {
     const plaid = readPlaidConfig();
     return plaid
       ? createFinancialStore(
           getAccountDb().db,
           createVault(plaid.encryptionKey),
-          fileId,
+          userId,
         )
       : null;
   }),
