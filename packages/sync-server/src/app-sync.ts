@@ -14,7 +14,7 @@ import type { Request, Response } from 'express';
 import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
 
-import { getAccountDb, isAdmin } from './account-db';
+import { getAccountDb } from './account-db';
 import { FileNotFound } from './app-sync/errors';
 import {
   File,
@@ -118,10 +118,10 @@ const verifyFileExists = (
   }
 };
 
+// Big Money: the admin role does not reach other users' budgets; each
+// account owns its own data (docs/big-money/USER_ACCOUNTS.md).
 function requireFileOwner(file: File, userId: string) {
-  const isOwner = file.owner === userId;
-  const isServerAdmin = isAdmin(userId);
-  if (isOwner || isServerAdmin) {
+  if (file.owner === userId) {
     return null;
   }
   return 'file-access-not-allowed';

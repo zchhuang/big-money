@@ -107,7 +107,7 @@ describe('/user-get-key', () => {
     expect(res.text).toEqual('file-access-not-allowed');
   });
 
-  it("allows an admin to get encryption key for another user's file", async () => {
+  it("refuses an admin the encryption key of another user's file", async () => {
     const fileId = crypto.randomBytes(16).toString('hex');
     const encrypt_salt = 'salt';
     const encrypt_keyid = 'key-id';
@@ -122,15 +122,8 @@ describe('/user-get-key', () => {
       .set('x-actual-token', 'valid-token-admin')
       .send({ fileId });
 
-    expect(res.statusCode).toEqual(200);
-    expect(res.body).toEqual({
-      status: 'ok',
-      data: {
-        id: encrypt_keyid,
-        salt: encrypt_salt,
-        test: encrypt_test,
-      },
-    });
+    expect(res.statusCode).toEqual(403);
+    expect(res.text).toEqual('file-access-not-allowed');
   });
 });
 
@@ -187,7 +180,7 @@ describe('/user-create-key', () => {
     expect(res.text).toEqual('file-access-not-allowed');
   });
 
-  it("allows an admin to create encryption key for another user's file", async () => {
+  it("refuses an admin a new encryption key on another user's file", async () => {
     const fileId = crypto.randomBytes(16).toString('hex');
     const old_encrypt_salt = 'old-salt';
     const old_encrypt_keyid = 'old-key';
@@ -216,16 +209,16 @@ describe('/user-create-key', () => {
         testContent: encrypt_test,
       });
 
-    expect(res.statusCode).toEqual(200);
-    expect(res.body).toEqual({ status: 'ok' });
+    expect(res.statusCode).toEqual(403);
+    expect(res.text).toEqual('file-access-not-allowed');
 
     const rows = getAccountDb().all(
       'SELECT encrypt_salt, encrypt_keyid, encrypt_test FROM files WHERE id = ?',
       [fileId],
     );
-    expect(rows[0].encrypt_salt).toEqual(encrypt_salt);
-    expect(rows[0].encrypt_keyid).toEqual(encrypt_keyid);
-    expect(rows[0].encrypt_test).toEqual(encrypt_test);
+    expect(rows[0].encrypt_salt).toEqual(old_encrypt_salt);
+    expect(rows[0].encrypt_keyid).toEqual(old_encrypt_keyid);
+    expect(rows[0].encrypt_test).toEqual(old_encrypt_test);
   });
 
   it('returns 403 when a shared user (user_access only) tries to create a key on a file owned by someone else', async () => {
@@ -272,8 +265,14 @@ describe('/user-create-key', () => {
     const encrypt_test = 'test-encrypt-test';
 
     getAccountDb().mutate(
-      'INSERT INTO files (id, encrypt_salt, encrypt_keyid, encrypt_test) VALUES (?, ?, ?, ?)',
-      [fileId, old_encrypt_salt, old_encrypt_keyid, old_encrypt_test],
+      'INSERT INTO files (id, encrypt_salt, encrypt_keyid, encrypt_test, owner) VALUES (?, ?, ?, ?, ?)',
+      [
+        fileId,
+        old_encrypt_salt,
+        old_encrypt_keyid,
+        old_encrypt_test,
+        'genericAdmin',
+      ],
     );
 
     const res = await request(app)
@@ -379,7 +378,7 @@ describe('/reset-user-file', () => {
     expect(res.text).toEqual('file-access-not-allowed');
   });
 
-  it("allows an admin to reset another user's file", async () => {
+  it("refuses an admin a reset of another user's file", async () => {
     const fileId = crypto.randomBytes(16).toString('hex');
     const groupId = 'admin-reset-group-id';
     getAccountDb().mutate(
@@ -392,13 +391,12 @@ describe('/reset-user-file', () => {
       .set('x-actual-token', 'valid-token-admin')
       .send({ fileId });
 
-    expect(res.statusCode).toEqual(200);
-    expect(res.body).toEqual({ status: 'ok' });
+    expect(res.statusCode).toEqual(403);
 
     const rows = getAccountDb().all('SELECT group_id FROM files WHERE id = ?', [
       fileId,
     ]);
-    expect(rows[0].group_id).toBeNull();
+    expect(rows[0].group_id).toEqual(groupId);
   });
 
   it('returns 403 when a shared user (user_access only) tries to reset a file owned by someone else', async () => {
@@ -579,7 +577,7 @@ describe('/upload-user-file', () => {
 
     // Create the old file version
     getAccountDb().mutate(
-      'INSERT INTO files (id, group_id, sync_version, name, encrypt_meta, encrypt_keyid) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO files (id, group_id, sync_version, name, encrypt_meta, encrypt_keyid, owner) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [
         fileId,
         oldGroupId,
@@ -587,6 +585,7 @@ describe('/upload-user-file', () => {
         oldFileName,
         oldEncryptMeta,
         oldKeyId,
+        'genericAdmin',
       ],
     );
 
@@ -721,7 +720,7 @@ describe('/upload-user-file', () => {
     expect(res.text).toEqual('file-access-not-allowed');
   });
 
-  it("allows an admin to overwrite another user's file", async () => {
+  it("refuses an admin an overwrite of another user's file", async () => {
     const fileId = generateFileId();
     const groupId = 'admin-upload-group-id';
     const keyId = 'key-id';
@@ -758,16 +757,15 @@ describe('/upload-user-file', () => {
       .set('x-actual-encrypt-meta', JSON.stringify({ keyId }))
       .send(Buffer.from(newContent));
 
-    expect(res.statusCode).toEqual(200);
-    expect(res.body).toEqual({ status: 'ok', groupId });
+    expect(res.statusCode).toEqual(403);
 
     expect(fs.readFileSync(getPathForUserFile(fileId), 'utf8')).toEqual(
-      newContent,
+      existingContent,
     );
     const rows = getAccountDb().all('SELECT name FROM files WHERE id = ?', [
       fileId,
     ]);
-    expect(rows[0].name).toEqual('admin-renamed.txt');
+    expect(rows[0].name).toEqual('existing.txt');
   });
 
   it('returns 500 and keeps the existing file when the write fails', async () => {
@@ -780,8 +778,16 @@ describe('/upload-user-file', () => {
     const filePath = getPathForUserFile(fileId);
 
     getAccountDb().mutate(
-      'INSERT INTO files (id, group_id, sync_version, name, encrypt_meta, encrypt_keyid) VALUES (?, ?, ?, ?, ?, ?)',
-      [fileId, groupId, syncVersion, 'failing.txt', encryptMeta, keyId],
+      'INSERT INTO files (id, group_id, sync_version, name, encrypt_meta, encrypt_keyid, owner) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [
+        fileId,
+        groupId,
+        syncVersion,
+        'failing.txt',
+        encryptMeta,
+        keyId,
+        'genericAdmin',
+      ],
     );
     fs.writeFileSync(filePath, originalContent);
     onTestFinished(() => {
@@ -863,8 +869,8 @@ describe('/download-user-file', () => {
 
     it('returns 500 error if the file does not exist on the filesystem', async () => {
       getAccountDb().mutate(
-        'INSERT INTO files (id, deleted) VALUES (?, FALSE)',
-        ['missing-fs-file'],
+        'INSERT INTO files (id, deleted, owner) VALUES (?, FALSE, ?)',
+        ['missing-fs-file', 'genericAdmin'],
       );
 
       const res = await request(app)
@@ -880,8 +886,8 @@ describe('/download-user-file', () => {
       const fileContent = 'content';
       fs.writeFileSync(getPathForUserFile(fileId), fileContent);
       getAccountDb().mutate(
-        'INSERT INTO files (id, deleted) VALUES (?, FALSE)',
-        [fileId],
+        'INSERT INTO files (id, deleted, owner) VALUES (?, FALSE, ?)',
+        [fileId, 'genericAdmin'],
       );
 
       const res = await request(app)
@@ -925,7 +931,7 @@ describe('/download-user-file', () => {
         expect(res.text).toEqual('file-access-not-allowed');
       });
 
-      it("allows an admin to download another user's file", async () => {
+      it("refuses an admin a download of another user's file", async () => {
         const fileId = generateFileId();
         const fileContent = 'admin-downloaded content';
         fs.writeFileSync(getPathForUserFile(fileId), fileContent);
@@ -944,9 +950,8 @@ describe('/download-user-file', () => {
           .set('x-actual-token', 'valid-token-admin')
           .set('x-actual-file-id', fileId);
 
-        expect(res.statusCode).toEqual(200);
-        expect(res.body).toBeInstanceOf(Buffer);
-        expect(res.body.toString('utf8')).toEqual(fileContent);
+        expect(res.statusCode).toEqual(403);
+        expect(JSON.stringify(res.body)).not.toContain(fileContent);
       });
 
       it('allows non-owner with user_access to download via requireFileAccess (UserService.countUserAccess > 0)', async () => {
@@ -1027,8 +1032,8 @@ describe('/update-user-filename', () => {
 
     // Insert a mock file into the database
     getAccountDb().mutate(
-      'INSERT INTO files (id, name, deleted) VALUES (?, ?, FALSE)',
-      [fileId, oldName],
+      'INSERT INTO files (id, name, deleted, owner) VALUES (?, ?, FALSE, ?)',
+      [fileId, oldName, 'genericAdmin'],
     );
 
     const res = await request(app)
@@ -1063,7 +1068,7 @@ describe('/update-user-filename', () => {
     expect(res.text).toEqual('file-access-not-allowed');
   });
 
-  it("allows an admin to rename another user's file", async () => {
+  it("refuses an admin a rename of another user's file", async () => {
     const fileId = crypto.randomBytes(16).toString('hex');
     const originalName = 'original-name';
     const newName = 'admin-renamed-file';
@@ -1077,17 +1082,38 @@ describe('/update-user-filename', () => {
       .set('x-actual-token', 'valid-token-admin')
       .send({ fileId, name: newName });
 
-    expect(res.statusCode).toEqual(200);
-    expect(res.body).toEqual({ status: 'ok' });
+    expect(res.statusCode).toEqual(403);
 
     const rows = getAccountDb().all('SELECT name FROM files WHERE id = ?', [
       fileId,
     ]);
-    expect(rows[0].name).toEqual(newName);
+    expect(rows[0].name).toEqual(originalName);
   });
 });
 
 describe('/list-user-files', () => {
+  it("leaves another user's files out of an admin's list", async () => {
+    const ownFile = crypto.randomBytes(16).toString('hex');
+    const otherFile = crypto.randomBytes(16).toString('hex');
+    getAccountDb().mutate(
+      'INSERT INTO files (id, name, deleted, owner) VALUES (?, ?, FALSE, ?)',
+      [ownFile, 'admin-own-file', 'genericAdmin'],
+    );
+    getAccountDb().mutate(
+      'INSERT INTO files (id, name, deleted, owner) VALUES (?, ?, FALSE, ?)',
+      [otherFile, 'someone-elses-file', OTHER_USER_ID],
+    );
+
+    const res = await request(app)
+      .get('/list-user-files')
+      .set('x-actual-token', 'valid-token-admin');
+
+    expect(res.statusCode).toEqual(200);
+    const ids = res.body.data.map((file: { fileId: string }) => file.fileId);
+    expect(ids).toContain(ownFile);
+    expect(ids).not.toContain(otherFile);
+  });
+
   it('returns 401 if the user is not authenticated', async () => {
     const res = await request(app).get('/list-user-files');
 
@@ -1111,11 +1137,11 @@ describe('/list-user-files', () => {
     // Insert mock files into the database
     getAccountDb().mutate(
       'INSERT INTO files (id, name, deleted, owner) VALUES (?, ?, FALSE, ?)',
-      [fileId1, fileName1, ''],
+      [fileId1, fileName1, 'genericAdmin'],
     );
     getAccountDb().mutate(
       'INSERT INTO files (id, name, deleted, owner) VALUES (?, ?, FALSE, ?)',
-      [fileId2, fileName2, ''],
+      [fileId2, fileName2, 'genericAdmin'],
     );
 
     const res = await request(app)
@@ -1160,13 +1186,14 @@ describe('/get-user-file-info', () => {
     };
 
     getAccountDb().mutate(
-      'INSERT INTO files (id, group_id, name, encrypt_meta, deleted) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO files (id, group_id, name, encrypt_meta, deleted, owner) VALUES (?, ?, ?, ?, ?, ?)',
       [
         fileInfo.id,
         fileInfo.group_id,
         fileInfo.name,
         fileInfo.encrypt_meta,
         fileInfo.deleted,
+        'genericAdmin',
       ],
     );
 
@@ -1186,7 +1213,14 @@ describe('/get-user-file-info', () => {
         groupId: fileInfo.group_id,
         name: fileInfo.name,
         encryptMeta: { key: 'value' },
-        usersWithAccess: [],
+        usersWithAccess: [
+          {
+            displayName: 'admin',
+            owner: true,
+            userId: 'genericAdmin',
+            userName: 'admin',
+          },
+        ],
       },
     });
   });
@@ -1241,7 +1275,7 @@ describe('/get-user-file-info', () => {
     expect(res.text).toEqual('file-access-not-allowed');
   });
 
-  it("allows an admin to get another user's file info", async () => {
+  it("refuses an admin the file info of another user's file", async () => {
     const fileId = crypto.randomBytes(16).toString('hex');
     const groupId = 'admin-file-info-group';
     const name = 'admin-info-file';
@@ -1256,18 +1290,8 @@ describe('/get-user-file-info', () => {
       .set('x-actual-token', 'valid-token-admin')
       .set('x-actual-file-id', fileId);
 
-    expect(res.statusCode).toEqual(200);
-    expect(res.body).toEqual({
-      status: 'ok',
-      data: {
-        deleted: 0,
-        fileId,
-        groupId,
-        name,
-        encryptMeta: { key: 'value' },
-        usersWithAccess: [],
-      },
-    });
+    expect(res.statusCode).toEqual(403);
+    expect(JSON.stringify(res.body)).not.toContain(name);
   });
 });
 
@@ -1323,8 +1347,8 @@ describe('/delete-user-file', () => {
 
     // Insert a file into the database
     accountDb.mutate(
-      'INSERT OR IGNORE INTO files (id, deleted) VALUES (?, FALSE)',
-      [fileId],
+      'INSERT OR IGNORE INTO files (id, deleted, owner) VALUES (?, FALSE, ?)',
+      [fileId, 'genericAdmin'],
     );
 
     const res = await request(app)
@@ -1394,7 +1418,7 @@ describe('/delete-user-file', () => {
     expect(rows[0].deleted).toBe(1);
   });
 
-  it('allows an admin to delete any file', async () => {
+  it("refuses an admin the deletion of another user's file", async () => {
     const accountDb = getAccountDb();
     const fileId = crypto.randomBytes(16).toString('hex');
 
@@ -1410,14 +1434,12 @@ describe('/delete-user-file', () => {
       .set('x-actual-token', 'valid-token-admin')
       .send({ fileId });
 
-    expect(res.statusCode).toEqual(200);
-    expect(res.body).toEqual({ status: 'ok' });
+    expect(res.statusCode).toEqual(403);
 
-    // Verify that the file is deleted
     const rows = accountDb.all('SELECT deleted FROM files WHERE id = ?', [
       fileId,
     ]);
-    expect(rows[0].deleted).toBe(1);
+    expect(rows[0].deleted).toBe(0);
   });
 
   it('returns 403 when a shared user (user_access only) tries to delete a file owned by someone else', async () => {
@@ -1608,7 +1630,7 @@ describe('/sync', () => {
     expect(res.text).toEqual('file-access-not-allowed');
   });
 
-  it("allows an admin to sync another user's file", async () => {
+  it("refuses an admin a sync of another user's file", async () => {
     const fileId = crypto.randomBytes(16).toString('hex');
     const groupId = 'group-id';
     const keyId = 'key-id';
@@ -1626,9 +1648,8 @@ describe('/sync', () => {
 
     const res = await sendSyncRequest(syncRequest, 'valid-token-admin');
 
-    expect(res.statusCode).toEqual(200);
-    expect(res.headers['content-type']).toEqual('application/actual-sync');
-    expect(res.headers['x-actual-sync-method']).toEqual('simple');
+    expect(res.statusCode).toEqual(403);
+    expect(res.headers['content-type']).not.toEqual('application/actual-sync');
   });
 });
 
