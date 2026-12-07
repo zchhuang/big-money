@@ -2,9 +2,10 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  BACKUP_DIR_PREFIX,
   COPIED_MARKER,
   copyLegacyUserData,
   FAILED_MARKER,
@@ -134,14 +135,71 @@ describe('copyLegacyUserData', () => {
     expect(first.status).toBe('failed');
     expect(fs.existsSync(`${current}.copying`)).toBe(false);
 
-    // Meanwhile the app started and wrote default settings.
-    fs.writeFileSync(path.join(current, 'global-store.json'), 'defaults');
+    // Meanwhile the app started and wrote settings of its own.
+    fs.writeFileSync(path.join(current, 'global-store.json'), 'written since');
 
     expect(copyLegacyUserData(appData, current).status).toBe('copied');
     expect(
       fs.readFileSync(path.join(current, 'global-store.json'), 'utf8'),
     ).toBe('old');
     expect(fs.existsSync(path.join(current, FAILED_MARKER))).toBe(false);
+    // What the old files replaced is kept, not lost.
+    const backups = fs
+      .readdirSync(current)
+      .filter(name => name.startsWith(BACKUP_DIR_PREFIX));
+    expect(backups).toHaveLength(1);
+    expect(
+      fs.readFileSync(
+        path.join(current, backups[0], 'global-store.json'),
+        'utf8',
+      ),
+    ).toBe('written since');
+  });
+
+  it('retries a merge that a crash cut short', () => {
+    fs.mkdirSync(path.join(legacy, 'server-files'), { recursive: true });
+    fs.writeFileSync(path.join(legacy, 'global-store.json'), 'old');
+    fs.writeFileSync(path.join(legacy, 'server-files', 'account.sqlite'), 'db');
+    // A folder Electron created early, so the copy merges into it.
+    fs.mkdirSync(path.join(current, 'Crashpad'), { recursive: true });
+
+    // The process dies during the merge, after global-store.json landed:
+    // nothing after that point (the catch block included) gets to write.
+    const realCpSync = fs.cpSync;
+    const realWriteFileSync = fs.writeFileSync;
+    const crash = new Error('process died');
+    const cpSpy = vi
+      .spyOn(fs, 'cpSync')
+      .mockImplementation((source, destination, options) => {
+        if (destination !== current) {
+          return realCpSync(source, destination, options);
+        }
+        realCpSync(
+          path.join(String(source), 'global-store.json'),
+          path.join(current, 'global-store.json'),
+        );
+        writeSpy.mockImplementation(() => {
+          throw crash;
+        });
+        throw crash;
+      });
+    const writeSpy = vi.spyOn(fs, 'writeFileSync');
+    try {
+      copyLegacyUserData(appData, current);
+    } finally {
+      cpSpy.mockRestore();
+      writeSpy.mockRestore();
+    }
+    expect(fs.writeFileSync).toBe(realWriteFileSync);
+    expect(fs.existsSync(path.join(current, 'server-files'))).toBe(false);
+
+    expect(copyLegacyUserData(appData, current).status).toBe('copied');
+    expect(
+      fs.readFileSync(
+        path.join(current, 'server-files', 'account.sqlite'),
+        'utf8',
+      ),
+    ).toBe('db');
   });
 
   it('does not overwrite a new folder that already holds settings', () => {

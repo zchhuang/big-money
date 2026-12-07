@@ -148,8 +148,12 @@ is not carried over, and Chromium's caches are skipped. The copy goes to a
 temporary folder first and the marker is written last, so a copy cut short by a
 crash is redone on the next launch. A copy that fails with an error (no disk
 space, a locked file) leaves a `.copy-from-actual-failed` marker, shows the user
-an error once the app is ready, and is retried on the next launch, overwriting
-any settings the app wrote in between; the old folder is never changed. Two
+an error once the app is ready, and is retried on the next launch. That marker
+is also written before merging into an existing folder, so a crash during the
+merge is retried too. On a merge the old app's files win, and every file they
+replace is first copied to a `.replaced-by-actual-copy-<time>` folder inside
+the new one, so settings written after a failed copy are kept. The old folder
+is never changed. Two
 instances started at once on that first launch can race over the temporary
 folder, since the app takes no single-instance lock. Windows Store installs changed
 package identity and keep their data in a separate container the copy cannot

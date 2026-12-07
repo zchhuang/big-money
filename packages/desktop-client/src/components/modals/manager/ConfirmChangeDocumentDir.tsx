@@ -54,7 +54,9 @@ export function ConfirmChangeDocumentDirModal({
         addNotification({
           notification: {
             type: 'message',
-            message: t("{{appName}}'s data directory successfully changed."),
+            message: t("{{appName}}'s data directory successfully changed.", {
+              appName: APP_NAME,
+            }),
           },
         }),
       );

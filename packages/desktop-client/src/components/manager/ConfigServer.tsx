@@ -317,6 +317,7 @@ export function ConfigServer() {
       default:
         return t(
           'Server does not look like a {{appName}} server. Is it set up correctly?',
+          { appName: APP_NAME },
         );
     }
   }

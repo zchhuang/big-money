@@ -25,6 +25,41 @@ export type LegacyCopyResult =
   | { status: 'skipped' }
   | { status: 'failed'; error: unknown };
 
+/** Files a merge replaces are moved under `<prefix><timestamp>` in the new folder. */
+export const BACKUP_DIR_PREFIX = '.replaced-by-actual-copy-';
+
+/**
+ * Copies every file in `targetDir` that a file in `sourceDir` would replace
+ * into `backupDir`, keeping relative paths. Does nothing if none would be.
+ */
+function backUpFilesToReplace(
+  sourceDir: string,
+  targetDir: string,
+  backupDir: string,
+): void {
+  for (const entry of fs.readdirSync(sourceDir, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (entry.isDirectory()) continue;
+    const relative = path.relative(
+      sourceDir,
+      path.join(entry.parentPath, entry.name),
+    );
+    const existing = path.join(targetDir, relative);
+    let isFile = false;
+    try {
+      isFile = !fs.lstatSync(existing).isDirectory();
+    } catch {
+      continue;
+    }
+    if (!isFile) continue;
+    const backup = path.join(backupDir, relative);
+    fs.mkdirSync(path.dirname(backup), { recursive: true });
+    fs.cpSync(existing, backup, { verbatimSymlinks: true });
+  }
+}
+
 function isDirectory(dir: string): boolean {
   try {
     return fs.statSync(dir).isDirectory();
@@ -92,7 +127,17 @@ export function copyLegacyUserData(
     });
 
     if (fs.existsSync(currentUserDataDir)) {
-      // Merge over what is already there; the old app's files win.
+      // Mark the merge unfinished first, so a crash part-way through it is
+      // retried on the next launch instead of looking done.
+      fs.writeFileSync(path.join(currentUserDataDir, FAILED_MARKER), '');
+      // The old app's files win, but whatever they replace is kept in a
+      // backup folder: after a failed copy the app may have run and written
+      // data of its own.
+      backUpFilesToReplace(
+        partialDir,
+        currentUserDataDir,
+        path.join(currentUserDataDir, `${BACKUP_DIR_PREFIX}${Date.now()}`),
+      );
       fs.cpSync(partialDir, currentUserDataDir, {
         recursive: true,
         force: true,

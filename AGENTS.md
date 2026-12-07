@@ -73,8 +73,8 @@ Before designing, restyling, or reviewing any UI:
    navy sidebar, or light-first look into redesigned surfaces.
 4. Keep colors on the `theme.*` semantic tokens. Never hardcode the DESIGN.md
    hexes in components.
-5. Ask the user before deciding anything DESIGN.md lists as undecided (how Late
-   mode switches on, a light theme, warning and link colors).
+5. Ask the user before deciding anything DESIGN.md lists as undecided (a light
+   theme, warning and link colors). Late mode is manual only, from Settings.
 
 When a design decision changes, update `DESIGN.md` in the same change.
 `DESIGN.json` is a generated sidecar; regenerate it locally with
@@ -177,10 +177,10 @@ useful. Review changes against these responsibilities before publishing; see
 
 ## Commits and Pull Requests
 
-Commit messages and PR titles start with `[AI]`. Write the PR description and
-testing as an audit log, with before/after screenshots for visual changes. Never
-create GitHub issues; prefix anything you post to GitHub with 🤖. Full rules:
-[PR and Commit Rules](.github/agents/pr-and-commit-rules.md).
+Every commit message and pull request title must start with `[AI]`. Leave the PR
+template blank. Never create GitHub issues. Prefix anything you post to GitHub
+with 🤖. Full rules: [PR and Commit Rules](.github/agents/pr-and-commit-rules.md)
+and the `committing-actual-changes` skill.
 
 ## Agent Hooks and Skills
 

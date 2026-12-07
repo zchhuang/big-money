@@ -161,6 +161,7 @@ function AdvancedAbout() {
       title={t('Budget file')}
       description={t(
         'IDs are the names {{appName}} uses to identify your budget internally.',
+        { appName: APP_NAME },
       )}
     >
       <SettingsRow

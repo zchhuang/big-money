@@ -183,6 +183,7 @@ export function FinancesApp() {
                 'true'
                   ? t(
                       'A new version of {{appName}} is available! Update your server to use the new release.',
+                      { appName: APP_NAME },
                     )
                   : t(
                       'Version {{latestVersion}} of {{appName}} was recently released.',

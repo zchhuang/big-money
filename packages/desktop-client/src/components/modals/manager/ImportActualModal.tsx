@@ -35,6 +35,7 @@ export function ImportActualModal() {
       case 'not-zip-file':
         return t(
           'This file is not valid. Please select an unencrypted archive of {{appName}} data.',
+          { appName: APP_NAME },
         );
       case 'invalid-zip-file':
         return t('This archive is not a valid {{appName}} export file.', {

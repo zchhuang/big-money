@@ -6,6 +6,8 @@ import {
 import type { UnsafeZipMeta } from '@actual-app/core/shared/errors';
 import { t } from 'i18next';
 
+import { APP_NAME } from '#appName';
+
 type ErrorWithMeta = {
   reason: string;
   meta?: unknown;
@@ -92,6 +94,7 @@ export function getUploadError({ reason, meta }: ErrorWithMeta) {
 function getSchemaMismatchError() {
   return t(
     'This budget could not be loaded because it uses a newer database schema than this version of {{appName}} supports. Make sure you are using the latest version, then try again.',
+    { appName: APP_NAME },
   );
 }
 
@@ -173,6 +176,7 @@ export function getTestKeyError({ reason }: ErrorWithMeta) {
     case 'old-key-style':
       return t(
         'This file is encrypted with an old unsupported key style. Recreate the key on a device where the file is available, or use an older version of {{appName}} to download it.',
+        { appName: APP_NAME },
       );
     case 'decrypt-failure':
       return t('Unable to decrypt file with this password. Please try again.');

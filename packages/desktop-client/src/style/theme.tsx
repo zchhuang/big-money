@@ -1,7 +1,6 @@
 import { useEffect, useMemo } from 'react';
 
 import darkThemeCss from '@actual-app/components/themes/dark.css?inline';
-import lightThemeCss from '@actual-app/components/themes/light.css?inline';
 import midnightThemeCss from '@actual-app/components/themes/midnight.css?inline';
 import paletteCss from '@actual-app/components/themes/palette.css?inline';
 import type { DarkTheme, Theme } from '@actual-app/core/types/prefs';
@@ -17,15 +16,13 @@ import {
 import { usePublishThemeLayer } from './themeKey';
 
 const themes = {
-  light: { name: 'Normal', colors: lightThemeCss },
   dark: { name: 'Normal', colors: darkThemeCss },
   midnight: { name: 'Late', colors: midnightThemeCss },
-  auto: { name: 'System default' },
 } as const;
 
-export const themeOptions = Object.entries(themes)
-  .filter(([key]) => key !== 'light' && key !== 'auto')
-  .map(([key, { name }]) => [key, name] as [Theme, string]);
+export const themeOptions = Object.entries(themes).map(
+  ([key, { name }]) => [key, name] as [Theme, string],
+);
 
 export const darkThemeOptions = Object.entries({
   dark: themes.dark,
@@ -34,8 +31,8 @@ export const darkThemeOptions = Object.entries({
 
 export function useTheme() {
   const [theme = 'dark', setThemePref] = useGlobalPref('theme');
-  // Keep stored theme identifiers compatible while retiring the light palette.
-  return [theme === 'light' ? 'dark' : theme, setThemePref] as const;
+  // loadGlobalPrefs already maps a stored 'light' or 'auto' to 'dark'.
+  return [theme, setThemePref] as const;
 }
 
 export function usePreferredDarkTheme() {
@@ -90,19 +87,16 @@ function useMigrateLegacyOverride() {
 
 function getBaseThemeColors(baseTheme: string | undefined) {
   // Theme prefs are untrusted strings; unknown values resolve to undefined.
-  return baseTheme !== undefined && isBaseTheme(baseTheme)
-    ? themes[baseTheme].colors
-    : undefined;
+  // Catalog themes built for upstream Actual may name 'light' as their base;
+  // Night Shift has no light palette, so they sit on Normal.
+  if (baseTheme === undefined || !isBaseTheme(baseTheme)) return undefined;
+  return themes[baseTheme === 'light' ? 'dark' : baseTheme].colors;
 }
 
 export function ThemeStyle() {
   const [activeTheme] = useTheme();
-  const [darkThemePreference] = usePreferredDarkTheme();
   const [installedCustomLightThemeJson] = useGlobalPref(
     'installedCustomLightTheme',
-  );
-  const [installedCustomDarkThemeJson] = useGlobalPref(
-    'installedCustomDarkTheme',
   );
 
   // Rendered rather than injected from an effect so the CSS variables exist
@@ -110,36 +104,19 @@ export function ThemeStyle() {
   const customLightTheme = parseInstalledTheme(installedCustomLightThemeJson);
   const themeColors =
     getBaseThemeColors(customLightTheme?.baseTheme) ??
-    getBaseThemeColors(activeTheme === 'auto' ? 'light' : activeTheme);
+    getBaseThemeColors(activeTheme) ??
+    // A value set after load (the test API, an older client) is not
+    // normalized; render Normal rather than no palette at all.
+    themes.dark.colors;
 
-  // Let the browser pick the sheet so system theme changes need no re-render.
-  const darkColors =
-    activeTheme === 'auto'
-      ? (getBaseThemeColors(
-          parseInstalledTheme(installedCustomDarkThemeJson)?.baseTheme,
-        ) ??
-        getBaseThemeColors(darkThemePreference) ??
-        themes.dark.colors)
-      : null;
-
-  usePublishThemeLayer('base', `${themeColors ?? ''}\n${darkColors ?? ''}`);
+  usePublishThemeLayer('base', themeColors ?? '');
 
   if (!themeColors) return null;
-
-  if (darkColors === null) {
-    return (
-      <>
-        <style>{paletteCss}</style>
-        <style>{themeColors}</style>
-      </>
-    );
-  }
 
   return (
     <>
       <style>{paletteCss}</style>
-      <style media="(prefers-color-scheme: light)">{themeColors}</style>
-      <style media="(prefers-color-scheme: dark)">{darkColors}</style>
+      <style>{themeColors}</style>
     </>
   );
 }
@@ -147,18 +124,11 @@ export function ThemeStyle() {
 /**
  * CustomThemeStyle injects CSS from the installed custom theme (if any).
  * This is rendered after ThemeStyle to allow custom themes to override base theme variables.
- *
- * When `theme === 'auto'`, separate custom themes can be set for light and dark modes,
- * injected via @media (prefers-color-scheme) rules. Otherwise, a single custom theme applies.
  */
 export function CustomThemeStyle() {
   useMigrateLegacyOverride();
-  const [activeTheme] = useTheme();
   const [installedCustomLightThemeJson] = useGlobalPref(
     'installedCustomLightTheme',
-  );
-  const [installedCustomDarkThemeJson] = useGlobalPref(
-    'installedCustomDarkTheme',
   );
   const [customCssOverride] = useGlobalPref('customCssOverride');
 
@@ -168,28 +138,10 @@ export function CustomThemeStyle() {
         console.error(errorLabel, { error }),
       );
 
-    let baseCss = '';
-    if (activeTheme === 'auto') {
-      const lightCss = safeValidate(
-        parseInstalledTheme(installedCustomLightThemeJson)?.cssContent,
-        'Invalid custom light theme CSS',
-      );
-      if (lightCss) {
-        baseCss += `@media (prefers-color-scheme: light) { ${lightCss} }\n`;
-      }
-      const darkCss = safeValidate(
-        parseInstalledTheme(installedCustomDarkThemeJson)?.cssContent,
-        'Invalid custom dark theme CSS',
-      );
-      if (darkCss) {
-        baseCss += `@media (prefers-color-scheme: dark) { ${darkCss} }\n`;
-      }
-    } else {
-      baseCss = safeValidate(
-        parseInstalledTheme(installedCustomLightThemeJson)?.cssContent,
-        'Invalid custom theme CSS',
-      );
-    }
+    const baseCss = safeValidate(
+      parseInstalledTheme(installedCustomLightThemeJson)?.cssContent,
+      'Invalid custom theme CSS',
+    );
 
     const overrideLayer = safeValidate(
       customCssOverride,
@@ -198,12 +150,7 @@ export function CustomThemeStyle() {
 
     const combined = [baseCss, overrideLayer].filter(Boolean).join('\n');
     return combined || null;
-  }, [
-    activeTheme,
-    installedCustomLightThemeJson,
-    installedCustomDarkThemeJson,
-    customCssOverride,
-  ]);
+  }, [installedCustomLightThemeJson, customCssOverride]);
 
   usePublishThemeLayer('custom', validatedCss ?? '');
 

@@ -220,6 +220,7 @@ function ChooseDocumentDirButton() {
       setChooseError(
         t(
           "That folder can't be used. Make sure it exists and that {{appName}} is allowed to create files in it.",
+          { appName: APP_NAME },
         ),
       );
       setIsChanging(false);

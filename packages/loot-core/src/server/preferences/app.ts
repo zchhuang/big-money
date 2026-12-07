@@ -16,6 +16,8 @@ import { undoable } from '#server/undo';
 import { stringToInteger } from '#shared/util';
 import type { GlobalPrefs, MetadataPrefs, SyncedPrefs } from '#types/prefs';
 
+import { normalizeStoredTheme } from './theme';
+
 export type PreferencesHandlers = {
   'preferences/save': typeof saveSyncedPrefs;
   'preferences/get': typeof getSyncedPrefs;
@@ -191,13 +193,7 @@ async function loadGlobalPrefs(): Promise<GlobalPrefs> {
     documentDir: documentDir || getDefaultDocumentDir(),
     keyId: encryptKey && JSON.parse(encryptKey).id,
     language,
-    theme:
-      theme === 'light' ||
-      theme === 'dark' ||
-      theme === 'auto' ||
-      theme === 'midnight'
-        ? theme
-        : 'dark',
+    theme: normalizeStoredTheme(theme),
     preferredDarkTheme:
       preferredDarkTheme === 'dark' || preferredDarkTheme === 'midnight'
         ? preferredDarkTheme

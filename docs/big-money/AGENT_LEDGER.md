@@ -601,29 +601,6 @@ and completed-task reports. Their checks are historical results, not new reruns.
   architecture; W7.2 workflows. User-facing naming in agent docs still says Big
   Money while the app says Know Thy Wealth.
 
-### 2026-12-06 — PR Descriptions as Audit Log
-
-- **Workstream/branch:** repository agent guidance, `worktree-w2-parallel`.
-- **Changes/decisions:** the user asked for PRs to carry a description and, for
-  visual changes, before/after proof. Replaced the "leave the PR template
-  blank" rule (and its Chinese exception) in `pr-and-commit-rules.md`, root
-  `AGENTS.md`, the committing skill, and the review rubric: agents now fill in
-  Description and Testing with per-claim status, leave Checklist boxes for the
-  human, and commit before/after screenshot pairs under `docs/pr-evidence/`.
-  The hook `pr-template-blank.sh` became `pr-description-required.sh` and now
-  blocks an empty or untouched-template body instead; wiring updated for
-  Claude, Codex, and Cursor.
-- **Evidence for this PR:** `docs/pr-evidence/night-shift-restyle/`, captured
-  from `main` and this branch with the same demo budget at 1280px and 375px.
-- **Validation:** seven hook cases pass (empty, whitespace, untouched template,
-  template with trailing lines, real description, missing body, bad JSON);
-  `agent_files.py check` and `sync --check` pass.
-- **Open:** in Late mode, the desktop budget page once loaded with its summary
-  card collapsed and month names shortened to single letters; switching to
-  Late live rendered correctly. Seen only in a background browser page, not
-  yet reproduced in a foreground window. The hook cannot tell whether a change
-  is visual, so screenshots rest on the author and reviewer.
-
 ### 2026-12-06 — Adversarial Review Fixes and E2E Suite for Night Shift
 
 - **Workstream/branch:** W7.1 restyle landing (PR 7), `worktree-w2-parallel`.
@@ -634,7 +611,8 @@ and completed-task reports. Their checks are historical results, not new reruns.
   through and accepted any one-character change to the template; it now blocks
   those and requires text of its own under Description and Testing, and
   `git-guard.sh` runs the same check for `gh pr create --body-file` and refuses
-  other `gh pr create` forms. (3) Four README links pointed at pre-move paths.
+  other `gh pr create` forms (moved to the separate PR-policy PR on
+  2026-12-07). (3) Four README links pointed at pre-move paths.
   (4) `DESIGN.md` said Actual's old themes still load; they now map to Normal
   and Late, which the release note also says. Nits taken: the formula editor
   always uses CodeMirror's dark base, the Flathub publish job runs only
@@ -672,6 +650,7 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - **git-guard:** it blocked commands that only mention `gh pr create` and
     broke on quoted paths with spaces. It now matches only a real invocation,
     reads quoted paths, and resolves relative paths from the payload `cwd`.
+    (Moved to the separate PR-policy PR on 2026-12-07.)
   - **Reports test:** its comment overstated what it covers.
   - **E2E retry loop:** `openAccountNavigation` retried the toggle, which
     could hide a toggle that ignores clicks. `goToAccountPage` now waits for
@@ -682,8 +661,7 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Validation:** see the PR's Testing section.
 - **Not changed:** the screenshot fixture still captures `auto` and `dark`,
   which now render the same Normal theme, so a third of baselines duplicate
-  another. Pruning it renumbers every baseline and is left for later. The PR
-  hook still accepts a single character under each heading.
+  another. Pruning it renumbers every baseline and is left for later.
 
 ### 2026-12-07 — Third Review Round on Night Shift (PR 7)
 
@@ -691,13 +669,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Inputs:** two adversarial subagent reviews (of `3e1a05a16` and of the
   first fixes, `9dee91ddb`) and the W2 session's correctness and structural
   reviews.
-- **Hook:** `gh pr` calls are now found by `gh-pr-body-files.awk`. It joins
-  continuations, masks quoted text, and checks every call. A mention in a
-  title, an echo or a commit message no longer moves or forges the call.
-  Prefixes (`VAR=`, `env`, `command`, `time`, `sudo`, …), gh's global flags,
-  a path to gh, `gh pr new`, and `~/` paths are handled. `gh pr edit --body` is
-  refused and `gh pr edit --body-file` is checked. The redundant
-  pristine-template comparison was removed. Not covered: `sh -c` and `eval`.
+- **PR policy split out:** at the user's direction, the PR-description rule,
+  `pr-description-required.sh`, the git-guard `gh pr` body check and this
+  round's fixes to it moved to their own PR off main. PR 7 keeps main's
+  "leave the PR template blank" rule until that PR merges.
 - **Data folder (L006):**
   - A symlinked `Actual` folder is copied from its target, and Chromium caches
     are skipped.
@@ -728,7 +703,48 @@ and completed-task reports. Their checks are historical results, not new reruns.
   1,000 lines keep their inline `isNarrowWidth` branches. Splitting them into
   per-report mobile wrappers would conflict with every upstream change to
   those files. Revisit when the reports are redesigned for W7.
-- **Waiting on the user:** border radius (6px in code vs "4px, undecided" in
-  DESIGN.md), what a stored `auto` theme becomes, and whether to split the
-  PR-policy hook into its own PR.
+- **User decisions (2026-12-07):** the 6px radius is decided. A stored `auto`
+  or `light` theme loads as Normal, and Late turns on only from Settings;
+  this is now normalized once, when global prefs load. The PR-policy change
+  is a separate PR.
 - **Validation:** see the PR's Testing section.
+
+### 2026-12-07 — Fourth Review Round and User Decisions on Night Shift (PR 7)
+
+- **Workstream/branch:** W7.1 restyle landing (PR 7), `worktree-w2-parallel`.
+- **Inputs:** adversarial subagent review of `d62f1d341`; the user's decisions
+  relayed by the W2 coordinator session.
+- **Theme (user decision):** `normalizeStoredTheme` in
+  `loot-core/src/server/preferences/theme.ts` is the one place a stored theme
+  is mapped: `midnight` stays Late, anything else (`light`, `auto`, unknown)
+  loads as Normal. Removed the light/auto handling from `style/theme.tsx`,
+  the system-appearance rows from Settings → Themes, and
+  `component-library/src/themes/light.css` with its export. Custom themes whose
+  base is `light` sit on Normal. A theme value set after load (the e2e
+  `setTheme` API) that names no palette renders Normal rather than no palette;
+  the VRT fixture's first shot now checks that a stale `auto` looks like
+  Normal, which its existing snapshots already showed. Only the Settings
+  snapshot changed (the system-appearance rows are gone). DESIGN.md records
+  Late as manual only and the 6px radius as decided; AGENTS.md no longer lists
+  Late as undecided.
+- **Fixed (blocking):** nine `t()` calls showed a literal `{{appName}}`
+  because they did not pass `appName`. Test: `util/error.test.ts`, red without
+  the fix.
+- **Fixed (should-fix):** a crash during the data-folder merge was not
+  retried, and a retry silently replaced settings written after a failed copy.
+  The failed marker is now written before the merge, and replaced files are
+  backed up (L006). Tests: "retries a merge that a crash cut short" (red
+  without the fix) and the backup assertions in the retry test.
+- **Moved:** the review's hook findings (heredoc apostrophes and
+  double-quoted `$(gh pr create …)` hiding the call, quadratic masking) apply
+  to the PR-policy PR and are fixed there.
+- **Left as is:** loot-core still stores the unused `floatingSidebar` pref;
+  removing a stored pref is out of scope for a restyle.
+- **Validation (verified, 2026-12-07):**
+  - `yarn typecheck`, `yarn lint:fix`, `python3 scripts/agent_files.py check`:
+    clean.
+  - `yarn test --no-cache`: 10 of 10 packages pass; after the last edits,
+    web settings/style/hooks 339 passed, desktop-electron 18 passed,
+    loot-core preferences 8 passed.
+  - Docker e2e (`yarn vrt`, Playwright 1.61.1): 170 passed, 0 failed.
+- **Commit:** see the PR 7 branch head after this entry.

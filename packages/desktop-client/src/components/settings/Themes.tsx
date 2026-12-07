@@ -8,16 +8,11 @@ import { Select } from '@actual-app/components/select';
 import { theme as themeStyle } from '@actual-app/components/theme';
 import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
-import type { DarkTheme, Theme } from '@actual-app/core/types/prefs';
+import type { Theme } from '@actual-app/core/types/prefs';
 import { css } from '@emotion/css';
 
 import { useGlobalPref } from '#hooks/useGlobalPref';
-import {
-  darkThemeOptions,
-  themeOptions,
-  usePreferredDarkTheme,
-  useTheme,
-} from '#style';
+import { themeOptions, useTheme } from '#style';
 import {
   parseInstalledTheme,
   serializeInstalledTheme,
@@ -29,19 +24,14 @@ import { SettingsRow } from './SettingsRow';
 import { ThemeInstaller } from './ThemeInstaller';
 
 const INSTALL_NEW_VALUE = '__install_new__';
-const INSTALL_CUSTOM_LIGHT = '__install_custom_light__';
-const INSTALL_CUSTOM_DARK = '__install_custom_dark__';
 
-type InstallerState = {
-  slot: 'light' | 'dark';
-  catalogMode?: 'light' | 'dark';
-  switchThemeOnSuccess?: Theme;
-} | null;
+// Night Shift has one theme slot: Normal, Late, or a custom theme. Late is
+// chosen here and nowhere else (no system-appearance switching).
+type InstallerState = { slot: 'light' } | null;
 
 export function ThemeSettings() {
   const { t } = useTranslation();
   const [theme, switchTheme] = useTheme();
-  const [darkTheme, switchDarkTheme] = usePreferredDarkTheme();
   const [showInstaller, setShowInstaller] = useState<InstallerState>(null);
   const showInstallerRef = useRef<InstallerState>(null);
   showInstallerRef.current = showInstaller;
@@ -49,7 +39,8 @@ export function ThemeSettings() {
   const [installedLightThemeJson, setInstalledLightThemeJson] = useGlobalPref(
     'installedCustomLightTheme',
   );
-  const [installedDarkThemeJson, setInstalledDarkThemeJson] = useGlobalPref(
+  // Clears a dark-slot theme left by an earlier system-appearance setup.
+  const [, setInstalledDarkThemeJson] = useGlobalPref(
     'installedCustomDarkTheme',
   );
   const [customCssOverride] = useGlobalPref('customCssOverride');
@@ -58,17 +49,13 @@ export function ThemeSettings() {
   const installedCustomLightTheme = parseInstalledTheme(
     installedLightThemeJson,
   );
-  const installedCustomDarkTheme = parseInstalledTheme(installedDarkThemeJson);
 
   const buildOptions = useCallback(() => {
     const options: Array<readonly [string, string] | typeof Menu.line> = [
       ...themeOptions,
-      // Preserve existing system-mode configurations without making automatic
-      // activation part of the Normal/Late mode picker.
-      ...(theme === 'auto' ? ([['auto', t('System default')]] as const) : []),
     ];
 
-    if (theme !== 'auto' && installedCustomLightTheme) {
+    if (installedCustomLightTheme) {
       options.push([
         `custom:${installedCustomLightTheme.id}`,
         installedCustomLightTheme.name,
@@ -78,40 +65,10 @@ export function ThemeSettings() {
     options.push([INSTALL_NEW_VALUE, t('Custom theme')] as const);
 
     return options;
-  }, [installedCustomLightTheme, theme, t]);
-
-  const buildLightOptions = useCallback(() => {
-    const options: Array<readonly [string, string] | typeof Menu.line> = [
-      ['light', t('Normal')],
-    ];
-    if (installedCustomLightTheme) {
-      options.push([
-        `custom-light:${installedCustomLightTheme.id}`,
-        installedCustomLightTheme.name,
-      ] as const);
-    }
-    options.push(Menu.line);
-    options.push([INSTALL_CUSTOM_LIGHT, t('Custom theme')] as const);
-    return options;
   }, [installedCustomLightTheme, t]);
 
-  const buildDarkOptions = useCallback(() => {
-    const options: Array<readonly [string, string] | typeof Menu.line> = [
-      ...darkThemeOptions,
-    ];
-    if (installedCustomDarkTheme) {
-      options.push([
-        `custom-dark:${installedCustomDarkTheme.id}`,
-        installedCustomDarkTheme.name,
-      ] as const);
-    }
-    options.push(Menu.line);
-    options.push([INSTALL_CUSTOM_DARK, t('Custom theme')] as const);
-    return options;
-  }, [installedCustomDarkTheme, t]);
-
   const getCurrentValue = useCallback(() => {
-    if (installedCustomLightTheme && theme !== 'auto') {
+    if (installedCustomLightTheme) {
       return `custom:${installedCustomLightTheme.id}`;
     }
     return theme;
@@ -120,10 +77,7 @@ export function ThemeSettings() {
   const handleThemeChange = useCallback(
     (value: string) => {
       if (value === INSTALL_NEW_VALUE) {
-        setShowInstaller({
-          slot: 'light',
-          switchThemeOnSuccess: theme === 'auto' ? 'light' : undefined,
-        });
+        setShowInstaller({ slot: 'light' });
         return;
       }
 
@@ -133,52 +87,17 @@ export function ThemeSettings() {
         switchTheme(value as Theme);
       }
     },
-    [theme, setInstalledLightThemeJson, setInstalledDarkThemeJson, switchTheme],
-  );
-
-  const handleLightThemeChange = useCallback(
-    (value: string) => {
-      if (value === INSTALL_CUSTOM_LIGHT) {
-        setShowInstaller({ slot: 'light', catalogMode: 'light' });
-        return;
-      }
-      if (value === 'light') {
-        setInstalledLightThemeJson(serializeInstalledTheme(null));
-      }
-    },
-    [setInstalledLightThemeJson],
-  );
-
-  const handleDarkThemeChange = useCallback(
-    (value: string) => {
-      if (value === INSTALL_CUSTOM_DARK) {
-        setShowInstaller({ slot: 'dark', catalogMode: 'dark' });
-        return;
-      }
-      if (!value.startsWith('custom-dark:')) {
-        setInstalledDarkThemeJson(serializeInstalledTheme(null));
-        switchDarkTheme(value as DarkTheme);
-      }
-    },
-    [setInstalledDarkThemeJson, switchDarkTheme],
+    [setInstalledLightThemeJson, setInstalledDarkThemeJson, switchTheme],
   );
 
   const handleInstall = useCallback(
     (newTheme: InstalledTheme) => {
       // Read via ref so a late-resolving install (dialog already closed) is
       // dropped instead of writing to a stale slot.
-      const current = showInstallerRef.current;
-      if (!current) return;
-      if (current.slot === 'dark') {
-        setInstalledDarkThemeJson(serializeInstalledTheme(newTheme));
-      } else {
-        setInstalledLightThemeJson(serializeInstalledTheme(newTheme));
-      }
-      if (current.switchThemeOnSuccess) {
-        switchTheme(current.switchThemeOnSuccess);
-      }
+      if (!showInstallerRef.current) return;
+      setInstalledLightThemeJson(serializeInstalledTheme(newTheme));
     },
-    [setInstalledLightThemeJson, setInstalledDarkThemeJson, switchTheme],
+    [setInstalledLightThemeJson],
   );
 
   const handleInstallerClose = useCallback(() => {
@@ -186,12 +105,8 @@ export function ThemeSettings() {
   }, []);
 
   const handleEditOverride = useCallback(() => {
-    setShowInstaller(
-      theme === 'auto'
-        ? { slot: 'light', catalogMode: 'light' }
-        : { slot: 'light' },
-    );
-  }, [theme]);
+    setShowInstaller({ slot: 'light' });
+  }, []);
 
   if (showInstaller) {
     return (
@@ -207,12 +122,7 @@ export function ThemeSettings() {
           <ThemeInstaller
             onInstall={handleInstall}
             onClose={handleInstallerClose}
-            installedTheme={
-              showInstaller.slot === 'dark'
-                ? installedCustomDarkTheme
-                : installedCustomLightTheme
-            }
-            mode={showInstaller.catalogMode}
+            installedTheme={installedCustomLightTheme}
           />
         </View>
       </SettingsGroup>
@@ -244,50 +154,6 @@ export function ThemeSettings() {
           />
         }
       />
-      {theme === 'auto' && (
-        <SettingsRow
-          title={t('When system appearance is light')}
-          control={
-            <Select<string>
-              onChange={handleLightThemeChange}
-              value={
-                installedCustomLightTheme
-                  ? `custom-light:${installedCustomLightTheme.id}`
-                  : 'light'
-              }
-              options={buildLightOptions()}
-              className={css({
-                '&[data-hovered]': {
-                  backgroundColor: themeStyle.buttonNormalBackgroundHover,
-                },
-                maxWidth: '100%',
-              })}
-            />
-          }
-        />
-      )}
-      {theme === 'auto' && (
-        <SettingsRow
-          title={t('When system appearance is dark')}
-          control={
-            <Select<string>
-              onChange={handleDarkThemeChange}
-              value={
-                installedCustomDarkTheme
-                  ? `custom-dark:${installedCustomDarkTheme.id}`
-                  : darkTheme
-              }
-              options={buildDarkOptions()}
-              className={css({
-                '&[data-hovered]': {
-                  backgroundColor: themeStyle.buttonNormalBackgroundHover,
-                },
-                maxWidth: '100%',
-              })}
-            />
-          }
-        />
-      )}
       {hasCustomCssOverride && (
         <SettingsRow
           title={t('Custom CSS is active')}

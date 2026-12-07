@@ -86,17 +86,14 @@ This document is the **target** design system for Big Money, decided on
 in Normal and Late modes (`packages/component-library/src/themes/night-shift.css`),
 IBM Plex Sans and Mono, flat bordered surfaces, desktop top navigation, and the
 phone tab bar. New installs default to Normal. Actual's own light, dark, and
-midnight palettes are gone: a stored `light`, `auto`, or `dark` choice now
-shows Normal, and `midnight` shows Late. Custom themes still load on top.
+midnight palettes are gone: when preferences load, a stored `light` or `auto`
+choice becomes Normal (`dark`), and `midnight` stays Late. Custom themes still
+load on top.
 
 Where the code differs from this document, this document is the target:
 
 - **Wordmark.** The code ships `$knowthywealth` and an open-K icon (see
   [BRAND.md](BRAND.md)). The cursor monogram in section 3 is not built.
-- **Radius.** The code uses 4px on buttons, cards, and inputs; this document
-  says 6px. Undecided which stays; ask the user.
-- **Late mode** is a manual choice in Settings → General → Themes. Whether it
-  should also follow a schedule is still open.
 - **Stat Strip, Source Health, and the Review Queue** (section 5) are not built.
 - `.impeccable/design.json` was generated from the earlier implementation
   write-up, not from this file. Regenerate it before relying on it.
@@ -171,8 +168,10 @@ bright. Nothing changes meaning.
 | Money in / healthy | `#8FBF8A` |
 | Money out / error  | `#E08A6A` |
 
-How Late turns on (a schedule, a manual switch, or both) is **not decided**. Ask
-the user before building it.
+Late turns on only from Settings → General → Themes (decided 2026-12-07). It
+never follows the system appearance or a schedule; a stored `auto` loads as
+Normal. Radius is 6px on buttons, cards, inputs, and panels (decided the same
+day).
 
 ### Not yet designed
 

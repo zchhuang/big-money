@@ -76,6 +76,7 @@ export function useNewsNotification() {
           }),
           message: t(
             'You are now running a new version of {{appName}}. Take a look at what has changed.',
+            { appName: APP_NAME },
           ),
           button: {
             title: t("See what's new"),
