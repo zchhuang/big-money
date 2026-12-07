@@ -171,6 +171,16 @@ requires a future re-encryption migration; do not replace the key in place.
 The new endpoints sanitize SDK failures rather than returning request configs
 (which contain secrets). Do not turn on HTTP body/header logging for Plaid routes.
 
+Account refreshes, transaction syncs, and Link completion also feed that Item's
+stored records into the financial module, and their response carries an
+`ingestion` field: `{status: "ok", ...}` with the Item's summary (accounts,
+created, updated, unchanged, removed, ignored, rejected), or
+`{status: "failed", source, reason}`. A failed ingestion does not fail the
+request, because the Plaid data is already stored; running it again repeats the
+ingestion safely. A repeated completion call on an already-complete session
+runs ingestion again, which retries one that failed and otherwise reports
+everything `unchanged`. Rejections list the source IDs of the records refused. See [FINANCIAL_DATA.md](FINANCIAL_DATA.md#source-adapters).
+
 ## Scope and Next Steps
 
 This is a foundation for the primary account-based financial data products,

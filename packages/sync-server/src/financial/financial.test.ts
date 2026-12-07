@@ -7,8 +7,11 @@ import { createVault } from '#plaid/vault';
 
 import type { AccountDefinition, Observation, Source } from './models';
 import { actualAmount, decimalToMoney } from './money';
-import { plaidTransaction } from './plaid';
-import { createFinancialSchema, dropFinancialSchema } from './schema';
+import {
+  applyFinancialSchema,
+  dropFinancialSchema,
+  dropImportStartDate,
+} from './schema';
 import { createFinancialStore } from './store';
 
 const currency = { code: 'USD', scale: 2 };
@@ -49,7 +52,7 @@ beforeEach(() => {
     'budget-a',
     'budget-b',
   );
-  createFinancialSchema(db);
+  applyFinancialSchema(db);
   store = createFinancialStore(db, vault, 'budget-a');
   accountId = store.registerAccount(source, 'account-1', definition()).id;
 });
@@ -76,6 +79,52 @@ describe('exact money', () => {
   });
 });
 
+describe('account mapping and import start date', () => {
+  it('keeps transactions before the start date out of the ledger plan', () => {
+    store.ingest(source, [
+      observation({ externalId: 'old', date: '2026-10-31' }),
+      observation({ externalId: 'first-day', date: '2026-11-01' }),
+    ]);
+    expect(store.mapAccount(accountId, 'actual-bank', '2026-11-01')).toEqual(
+      expect.objectContaining({
+        actualAccountId: 'actual-bank',
+        importStartDate: '2026-11-01',
+      }),
+    );
+    const plan = store.projection('USD');
+    const old = store.transactions().find(tx => tx.externalId === 'old');
+    expect(plan.upserts.map(row => row.transaction.date)).toEqual([
+      '2026-11-01',
+    ]);
+    expect(plan.excluded).toEqual([
+      { canonicalId: old?.id, reason: 'before-import-start' },
+    ]);
+  });
+
+  it('changes the start date for the same Actual account and refuses a different one', () => {
+    store.mapAccount(accountId, 'actual-bank', '2026-11-01');
+    store.mapAccount(accountId, 'actual-bank', null);
+    expect(store.account(accountId)).toMatchObject({
+      actualAccountId: 'actual-bank',
+      importStartDate: null,
+    });
+    expect(() =>
+      store.mapAccount(accountId, 'other-bank', '2026-11-01'),
+    ).toThrow('financial-account-already-mapped');
+    expect(() =>
+      store.mapAccount(accountId, 'actual-bank', '2026-02-30'),
+    ).toThrow('invalid-financial-date');
+    expect(store.account(accountId).actualAccountId).toBe('actual-bank');
+  });
+
+  it("lists only the authorized budget's accounts", () => {
+    const other = createFinancialStore(db, vault, 'budget-b');
+    other.registerAccount(source, 'account-1', definition('credit_card'));
+    expect(store.accounts().map(acct => acct.id)).toEqual([accountId]);
+    expect(other.accounts().map(acct => acct.type)).toEqual(['credit_card']);
+  });
+});
+
 describe('accounts and ownership', () => {
   it('keeps identities stable across retries and explicitly maps a second source to the same account', () => {
     expect(store.registerAccount(source, 'account-1', definition()).id).toBe(
@@ -85,9 +134,9 @@ describe('accounts and ownership', () => {
     expect(
       store.registerAccount(csv, 'export-account', definition(), accountId).id,
     ).toBe(accountId);
-    store.mapAccount(accountId, 'actual-bank');
+    store.mapAccount(accountId, 'actual-bank', null);
     expect(store.account(accountId).actualAccountId).toBe('actual-bank');
-    expect(() => store.mapAccount(accountId, 'different-bank')).toThrow(
+    expect(() => store.mapAccount(accountId, 'different-bank', null)).toThrow(
       'already-mapped',
     );
     expect(() =>
@@ -191,7 +240,7 @@ describe('atomic source ingestion', () => {
     const pending = store.ingest(source, [
       observation({ externalId: 'pending', status: 'pending' }),
     ])[0];
-    store.mapAccount(accountId, 'actual-bank');
+    store.mapAccount(accountId, 'actual-bank', null);
     expect(store.projection('USD').upserts).toHaveLength(0);
     const posted = store.ingest(source, [
       observation({
@@ -298,6 +347,7 @@ describe('atomic source ingestion', () => {
     expect(db.prepare('SELECT * FROM financial_observations').all()).toEqual(
       [],
     );
+    dropImportStartDate(db);
     dropFinancialSchema(db);
     expect(
       db
@@ -330,7 +380,7 @@ describe('ledger projection', () => {
               'source-account',
               definition(types[i]),
             );
-      store.mapAccount(account.id, `actual-${i}`);
+      store.mapAccount(account.id, `actual-${i}`, null);
       const input = observation({
         accountId: account.id,
         sourceAccountId: i === 0 ? 'account-1' : 'source-account',
@@ -354,7 +404,7 @@ describe('ledger projection', () => {
   it('excludes pending, unverified, unmapped and incompatible-currency data explicitly', () => {
     store.ingest(source, [observation()]);
     expect(store.projection('USD').excluded[0].reason).toBe('unmapped-account');
-    store.mapAccount(accountId, 'actual-bank');
+    store.mapAccount(accountId, 'actual-bank', null);
     expect(store.projection('EUR').excluded[0].reason).toBe(
       'currency-mismatch',
     );
@@ -370,27 +420,5 @@ describe('ledger projection', () => {
     const plan = store.projection('USD');
     expect(plan.deletions).toEqual([]);
     expect(plan.excluded[0].reason).toBe('unverified');
-  });
-  it("normalizes Plaid's cash-flow signs and explicit pending relationship", () => {
-    const account = store.account(accountId);
-    const transaction = {
-      transaction_id: 'posted',
-      account_id: 'source-account',
-      date: '2026-11-11',
-      datetime: null,
-      amount: 12.99,
-      name: 'Test',
-      merchant_name: null,
-      iso_currency_code: 'USD',
-      unofficial_currency_code: null,
-      pending: false,
-      pending_transaction_id: 'pending',
-    };
-    // The SDK has many unrelated enrichment fields. Fixture only the input fields
-    // this normalization reads; no actual Plaid network request is made.
-    const value = plaidTransaction(transaction, account, 1, time);
-    expect(value.amount.minor).toBe('-1299');
-    expect(value.replacesExternalId).toBe('pending');
-    expect(value.raw).toMatchObject({ amount: 12.99 });
   });
 });

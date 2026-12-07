@@ -9,8 +9,14 @@ export type {
   Money,
   Observation,
   Source,
+  SourceAdapter,
+  SourceBatch,
+  SourceIngestionResult,
+  SourceIngestionSummary,
+  SourceRejection,
+  SourceTransaction,
   Vault,
 } from './models';
 export { actualAmount, decimalToMoney } from './money';
-export { plaidAccount, plaidTransaction } from './plaid';
+export { runSourceIngestion } from './ingestion';
 export { createFinancialStore } from './store';

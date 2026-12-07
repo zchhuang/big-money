@@ -13,6 +13,7 @@ const account: FinancialAccount = {
   type: 'bank',
   currency: { code: 'USD', scale: 2 },
   actualAccountId: 'actual-bank',
+  importStartDate: null,
 };
 const value: FinancialTransaction = {
   id: 'purchase',

@@ -1,23 +1,57 @@
 # W2 Financial Data Contract
 
 W2.1 supplies the connector-neutral model and durable ingestion module in
-`packages/sync-server/src/financial/index.ts`. It is internal infrastructure;
-there are no new public HTTP routes or automatic writes to Actual's ledger.
-W1 callers can use this contract without implementing their own identity, source
-revision, money conversion, or pending/posted logic.
+`packages/sync-server/src/financial/index.ts`. Clients reach it through the
+authenticated `/financial` API (see Financial API); nothing writes to Actual's
+ledger automatically yet.
+Sources reach it through one adapter interface (see Source Adapters), so a
+connector does not implement its own identity, source revision, money
+conversion, or pending/posted logic. Plaid is the first adapter and runs after
+each Plaid account or transaction sync.
 
 ## Module Structure
 
 `models.ts` contains data contracts; `schema.ts` and the migration define storage.
 `repository.ts` owns scoped SQL, encryption, and atomic persistence primitives.
 `service.ts` owns validation, account mappings, revision/pending decisions, and the
-atomic ingestion operation. `projection.ts` converts domain records to an Actual
-ledger plan using only supplied records/accounts. `plaid.ts` normalizes provider
-data; `money.ts` performs exact calculations. `store.ts` preserves the original
+atomic ingestion operations, including `ingestBatch`. `projection.ts` converts
+domain records to an Actual ledger plan using only supplied records/accounts.
+`money.ts` performs exact calculations. `store.ts` preserves the original
 `createFinancialStore` entry point by composing repository and service.
+`ingestion.ts` runs a source adapter's batches through the service. The module
+has no provider knowledge: each connector's normalization lives beside the
+connector (Plaid's in `plaid/normalize.ts`).
 
-There is no HTTP router until an authenticated endpoint is actually needed.
-Connector/job callers continue using the existing public interface in `index.ts`.
+`router.ts` is the HTTP transport. Connector and job callers use the public
+interface in `index.ts`.
+
+## Financial API
+
+Mounted at `/financial` on the sync server, and available only when Plaid is
+configured, because financial records are sealed with the Plaid encryption key.
+Without it every route answers 503 `financial-not-configured`, and with a key
+that cannot be read, 503 `financial-invalid-configuration`. Every route needs
+a session (`X-ACTUAL-TOKEN`) and an `X-Actual-File-Id` the user can access; the
+store is opened only after both checks pass. Responses are `no-store`.
+
+| Route                              | Body                                 | Returns                         |
+| ---------------------------------- | ------------------------------------ | ------------------------------- |
+| `POST /financial/accounts`         | `{}`                                 | The budget's financial accounts |
+| `POST /financial/accounts/:id/map` | `{actualAccountId, importStartDate}` | The account after mapping       |
+
+`importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
+Mapping again to the same Actual account changes only the start date; a
+different Actual account is refused with 409 `financial-account-already-mapped`,
+and an Actual account another financial account already uses is refused with
+409 `financial-actual-account-already-mapped`. The account shape is
+`FinancialAccountEntity` in loot-core, which the sync server reuses.
+An account from another budget answers 404, and a malformed body answers 400.
+
+loot-core calls these through the `financial-accounts-get` and
+`financial-account-map` handlers (`packages/loot-core/src/server/financial/app.ts`),
+which check that the Actual account exists and is open before calling the
+server. The ledger plan and acknowledgement routes arrive with the ledger
+coordinator that calls them.
 
 ## Scope and Storage
 
@@ -41,7 +75,77 @@ Data stays on the server until a client explicitly requests/applies a projection
 Existing budget exports do not include these new server records; full backup
 must include the server database and the separately protected encryption key.
 
+## Source Adapters
+
+A source implements `SourceAdapter` (`models.ts`): a `read()` that returns one
+`SourceBatch` per connection. An adapter only normalizes. It does not resolve
+canonical accounts, decide what changed, or write anything.
+`runSourceIngestion(store, adapter)` hands each batch to the service's
+`ingestBatch` in its own transaction and returns one result per batch:
+`{status: "ok", ...summary}` or `{status: "failed", source, reason}`. One
+connection's failure does not stop the others, and an adapter that cannot read
+returns a single failed result.
+
+A batch carries:
+
+- `source` and a `version` that only increases for that connection and is the
+  same when the same source state is read again.
+- `accounts`: each source account with its type and explicit currency precision.
+- `transactions`: normalized transactions, without a canonical account ID or
+  version.
+- `coverage`: `{kind: "full"}` when the transactions plus the rejected
+  transactions are everything the connection currently holds, so any other
+  known transaction has been removed at the source; or
+  `{kind: "partial", removed}` when only the listed transactions changed and
+  removals are listed explicitly.
+- `rejected`: records the adapter could not normalize, each with a reason.
+
+`ingestBatch` registers the accounts, ingests each transaction at the batch
+version, and then records removals, all in one transaction. A record the service
+refuses (an account whose type changed, an empty name, an impossible date, an
+investment account) is rolled back to its own savepoint and added to `rejected`;
+the rest of the batch still commits. Transactions on an account that was
+rejected or is missing from the batch are rejected too.
+
+Rejected transactions are never treated as removed. A transaction that was
+ingested earlier and fails normalization now (for example, its account dropped
+out of a refresh) keeps its last good state. Adapters report a rejected
+record under the source ID it was stored with, so a record whose payload can no
+longer be read is still held. A batch with an invalid version or receipt time
+fails whole before anything is written.
+
+An observation that repeats what the source last said about that transaction,
+apart from its version, receipt time, and raw document, is `unchanged` and
+writes nothing; a raw payload difference alone is not a change. This holds for
+`ingest()` as well as `ingestBatch`, so a later version with the same content
+adds no observation to the history. Removals are
+decided after ingestion, so a pending charge replaced by its posted version is
+not mistaken for a deletion. A repeated or interrupted run is safe: the batch
+either committed or did not. The summary counts created, updated, unchanged,
+removed, and ignored (stale or superseded) transactions, and lists every
+rejection.
+
+The Plaid adapter is `createPlaidSource` in `packages/sync-server/src/plaid/source.ts`.
+It makes no provider request: it reads one Item's stored account and transaction
+records in one consistent read, uses the Item's revision as the batch version,
+and reports full coverage. Full coverage means each run reads and decrypts the
+Item's whole stored record set and every transaction already known for it; that
+cost is accepted for retry safety and is the first thing to revisit if syncs
+slow down. Currency precision comes from an explicit table that
+holds only USD today; accounts in any other currency, and their transactions,
+are rejected with a reason and not stored in the financial module.
+`createPlaidIngestion` composes the adapter with the store for an authorized
+budget. The Plaid service runs it for the affected Item after every account
+refresh, transaction sync, and Link completion.
+
+To add a source, write its adapter beside its connector and pass it to
+`runSourceIngestion`. No change to `financial/` should be needed; if one is, the
+interface is missing something and should be extended for every source.
+
 ## Connector Sequence
+
+The steps below are what the ingestion job does for an adapter, and what a
+caller using the store directly must do itself.
 
 1. Define a `Source` with stable `provider` and `connectionId`. Include the
    environment in a connector's connection identity when IDs can overlap across
@@ -72,9 +176,9 @@ and authoritative source versions. Removed observations retain the original
 account/date/money context and use status `removed`; an unknown deletion requires
 backfill/review rather than inventing account or amount data.
 
-`plaidAccount` and `plaidTransaction` normalize Plaid account metadata and cash
-transactions. The latter reverses Plaid's expense-positive sign and retains the
-pending predecessor ID. Supply an explicit currency scale. Other connectors use
+`plaidAccount` and `plaidSourceTransaction` in `plaid/normalize.ts` normalize
+Plaid account metadata and cash transactions. The latter reverses Plaid's
+expense-positive sign and retains the pending predecessor ID. Supply an explicit currency scale. Other connectors use
 this same model; Gmail/Venmo and PayPal fixtures do not imply working connectors.
 Investment account definitions are supported, but securities activity is excluded
 from the cash transaction model and remains in the portfolio product models.
@@ -109,8 +213,9 @@ settled ledger writes or destructive deletion instructions.
 ## Actual Ledger Projection
 
 After the user/client verifies the target account exists in the selected local
-budget, persist its ID with `mapAccount`. Account/transaction mappings are unique
-within a budget and refuse reassignment. Corrections/merge/undo need the explicit
+budget, persist its ID and the import start date with `mapAccount`.
+Account/transaction mappings are unique within a budget and refuse reassignment
+to a different Actual account. Corrections/merge/undo need the explicit
 reconciliation workflow planned in W2.2.
 
 `projection(budgetCurrency)` returns an explicit plan:
@@ -119,8 +224,10 @@ reconciliation workflow planned in W2.2.
   hundredths, stable imported ID, original description, and cleared state, plus
   canonical and previously acknowledged Actual IDs.
 - `deletions`: verified source tombstones with an acknowledged Actual transaction.
-- `excluded`: pending, unverified, unmapped-account, currency-mismatch, and
-  precision/overflow cases, with reasons.
+- `excluded`: pending, unverified, unmapped-account, before-import-start (dated
+  before the account's start date), currency-mismatch, and precision/overflow
+  cases, with reasons. A transaction already written to the ledger and later
+  excluded by a new start date is left in place, not deleted.
 
 Canonical integer units are converted to Actual's fixed hundredths only when
 exact and safely representable. The caller supplies the budget currency; Actual

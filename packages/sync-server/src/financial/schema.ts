@@ -57,3 +57,17 @@ export function dropFinancialSchema(db: Database.Database) {
     'DROP TABLE financial_observations; DROP TABLE financial_transaction_sources; DROP TABLE financial_transactions; DROP TABLE financial_account_sources; DROP TABLE financial_accounts;',
   );
 }
+
+// Version 2: the first ledger date the user chose for each mapped account.
+// Version 1 above stays as shipped, because its migration already ran.
+export function addImportStartDate(db: Database.Database) {
+  db.exec('ALTER TABLE financial_accounts ADD COLUMN import_start_date TEXT;');
+}
+export function dropImportStartDate(db: Database.Database) {
+  db.exec('ALTER TABLE financial_accounts DROP COLUMN import_start_date;');
+}
+// The current schema, for tests and fresh databases built outside migrations.
+export function applyFinancialSchema(db: Database.Database) {
+  createFinancialSchema(db);
+  addImportStartDate(db);
+}

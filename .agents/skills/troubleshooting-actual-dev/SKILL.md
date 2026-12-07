@@ -40,6 +40,9 @@ yarn build:server    # sync server (builds the browser first)
 **Tests behave unexpectedly**
 
 1. Clear the lage cache: `rm -rf .lage`.
+   After adding a sync-server migration, also clear Vitest's transform cache:
+   `rm -rf node_modules/.vitest-cache`. A cached `src/migrations.ts` keeps the
+   old migration list, so the test database silently lacks the new schema.
 2. Check the environment. Vitest uses `vitest.config.ts` (node) or
    `vitest.web.config.ts` (browser); Playwright uses `playwright.config.ts`.
 3. `yarn test` uses `--continue`, so every package runs even after one fails.

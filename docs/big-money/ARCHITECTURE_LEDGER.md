@@ -64,7 +64,17 @@ retaining provider evidence. It adds a separate store and mapping lifecycle that
 must be maintained. Projection excludes records that cannot safely enter the
 ledger, including pending, unverified, unmapped, and incompatible amounts.
 It preserves user-owned categorization fields. No automatic client-ledger writes
-or public financial HTTP endpoints exist yet. See
+exist yet. Since 2026-12-06 an authenticated `/financial` API lists accounts and
+maps them to Actual accounts with an import start date; loot-core is its caller.
+It reuses the Plaid encryption key, so it exists only when Plaid is configured.
+
+Sources enter through one `SourceAdapter` interface and one ingestion job
+(2026-12-06). An adapter lives beside its connector and only normalizes;
+`financial/` owns account registration, change detection, versions, removals,
+and the atomic scope of each batch, and holds no provider knowledge. Plaid is
+the first adapter. The Plaid service runs it for the affected Item after every
+account refresh, transaction sync, and Link completion, so `plaid/` depends on
+`financial/` and never the reverse. See
 [FINANCIAL_DATA.md](FINANCIAL_DATA.md) for the contract and test evidence.
 Implementation:
 [dde7015ed](https://github.com/zchhuang/big-money/commit/dde7015edf18dc959cf8f0ebf97168780e634e53).
