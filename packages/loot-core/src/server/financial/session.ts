@@ -5,7 +5,7 @@ import { getServer } from '#server/server-config';
 
 export type FinancialResult<T> = { data: T } | { error: string };
 
-export type ServerConfig = NonNullable<ReturnType<typeof getServer>>;
+type ServerConfig = NonNullable<ReturnType<typeof getServer>>;
 export type Session = {
   server: ServerConfig;
   headers: { 'X-ACTUAL-TOKEN': string; 'X-Actual-File-Id': string };

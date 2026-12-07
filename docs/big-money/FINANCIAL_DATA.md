@@ -262,8 +262,11 @@ and is driven by the `financial-sync` handler in
      the budget's open accounts, it returns rows to add, bank-field updates,
      deletions, acknowledgements, and held rows with a reason (`locked`,
      `deleted-by-user`, `missing-row`, `duplicate-rows`, `mapping-conflict`,
-     `split`, `account-unavailable`). A new row whose mapped account was closed
-     or deleted is held as `account-unavailable`.
+     `split`, `account-unavailable`). A new row, bank change or removal in an
+     account that is closed or deleted is held as `account-unavailable`
+     (Actual closes accounts only at zero, so a write would change a closed
+     balance). A removal is held as `duplicate-rows` when another live row
+     carries its import ID, so no copy is left behind unreported.
    - Passes 1 and 2 run inside one `runMutator`, as Actual's own bank sync
      does; the acknowledgement is sent after it.
    - Pass 1 adds missing rows through Actual's `reconcileTransactions`, so a

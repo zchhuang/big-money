@@ -467,3 +467,18 @@ and completed-task reports. Their checks are historical results, not new reruns.
   sync-server, api) and lint clean. The `runMutator` wrap has no test of its
   own (it changes no outcome a test can see); the suites run through it.
 - **Remaining:** unchanged from the entry above.
+- **Re-review of c19af5021 (slice 2 session):** no blocking issues; Sandbox
+  run with real Sandbox data through ingestion, plan and `decideSync` passed.
+  Fixed its should-fixes, each with a test that failed first: bank changes
+  and removals on rows in a closed account are now held `account-unavailable`
+  (a removal held this way is not acknowledged); a removal whose import ID is
+  on another live row is held `duplicate-rows` instead of deleting one copy
+  and leaving the other. The acknowledged-removal branch is folded into the
+  one removal chain. Nits: `countAdds` uses a map; `ServerConfig` is no
+  longer exported.
+  Final runs: loot-core 1439 passed, 2 skipped; sync-server 864 passed;
+  desktop-client 1400 passed, 1 skipped; typecheck (core, web, sync-server,
+  api) and lint clean; mutating each new hold turns its tests red. End to end
+  on the c19af5021 build: a sync with an acknowledged removal in the plan
+  reported "up to date"; after the removed row came back live, Bank Sync
+  removed it again without a second acknowledgement.

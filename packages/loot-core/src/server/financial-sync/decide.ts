@@ -34,6 +34,26 @@ function findByImportedId(
   return live[0] ?? matches[0];
 }
 
+// The row a removal applies to: the acknowledged row when there is one,
+// otherwise the row with the import ID. Any other live row with the import ID
+// (two devices adding it at once) makes it ambiguous, so no copy is left
+// behind unreported.
+function findRemovedRow(
+  rows: readonly BudgetRow[],
+  actualTransactionId: string | null,
+  importedId: string,
+): BudgetRow | 'ambiguous' | undefined {
+  if (!actualTransactionId) return findByImportedId(rows, importedId);
+  const others = rows.filter(
+    r =>
+      r.imported_id === importedId &&
+      !r.tombstone &&
+      r.id !== actualTransactionId,
+  );
+  if (others.length > 0) return 'ambiguous';
+  return rows.find(r => r.id === actualTransactionId);
+}
+
 /**
  * Compare the server's ledger plan with what the budget holds and decide
  * what to write. Pure: no storage or network, so a rerun after any
@@ -114,7 +134,15 @@ export function decideSync(
     const changes = bankChanges(existing, transaction);
     if (Object.keys(changes).length === 0) continue;
 
-    if (existing.reconciled) {
+    if (!openAccounts.has(existing.account)) {
+      // Actual closes an account only at a zero balance; a bank change would
+      // break that without the user seeing it.
+      decision.held.push({
+        canonicalId,
+        id: existing.id,
+        reason: 'account-unavailable',
+      });
+    } else if (existing.reconciled) {
       decision.held.push({ canonicalId, id: existing.id, reason: 'locked' });
     } else if (existing.is_parent && changes.amount !== undefined) {
       // The children's amounts must add up to the parent's; only the user
@@ -136,46 +164,41 @@ export function decideSync(
     importedId,
     removalAcknowledged,
   } of plan.deletions) {
-    const existing = actualTransactionId
-      ? rows.find(r => r.id === actualTransactionId)
-      : findByImportedId(rows, importedId);
-
-    if (removalAcknowledged) {
-      // Already done once. Only a row that reached this budget since, such as
-      // one synced late from another device, is left to delete.
-      if (existing === 'ambiguous') {
-        decision.held.push({ canonicalId, id: null, reason: 'duplicate-rows' });
-      } else if (existing && !existing.tombstone) {
-        if (existing.reconciled) {
-          decision.held.push({
-            canonicalId,
-            id: existing.id,
-            reason: 'locked',
-          });
-        } else {
-          decision.deletes.push({ canonicalId, id: existing.id });
-        }
+    const existing = findRemovedRow(rows, actualTransactionId, importedId);
+    // An acknowledged removal was already done once. Only a row that reached
+    // this budget since, such as one synced late from another device, is left
+    // to delete, and nothing is acknowledged again.
+    const acknowledge = () => {
+      if (!removalAcknowledged) {
+        decision.acknowledgedDeletions.push(canonicalId);
       }
-      continue;
-    }
+    };
 
     if (existing === 'ambiguous') {
       decision.held.push({ canonicalId, id: null, reason: 'duplicate-rows' });
     } else if (!existing && actualTransactionId) {
       // Written by another device that this budget has not synced with.
       // Acknowledging now would leave that row in place once it arrives.
+      if (!removalAcknowledged) {
+        decision.held.push({
+          canonicalId,
+          id: actualTransactionId,
+          reason: 'missing-row',
+        });
+      }
+    } else if (!existing || existing.tombstone) {
+      acknowledge();
+    } else if (!openAccounts.has(existing.account)) {
       decision.held.push({
         canonicalId,
-        id: actualTransactionId,
-        reason: 'missing-row',
+        id: existing.id,
+        reason: 'account-unavailable',
       });
-    } else if (!existing || existing.tombstone) {
-      decision.acknowledgedDeletions.push(canonicalId);
     } else if (existing.reconciled) {
       decision.held.push({ canonicalId, id: existing.id, reason: 'locked' });
     } else {
       decision.deletes.push({ canonicalId, id: existing.id });
-      decision.acknowledgedDeletions.push(canonicalId);
+      acknowledge();
     }
   }
 

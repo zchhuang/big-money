@@ -3,7 +3,7 @@ import type { LedgerPlan, PlannedTransaction } from '#types/models';
 import { decideSync as decideWith } from './decide';
 import type { BudgetRow } from './models';
 
-const openAccounts = new Set(['checking']);
+const openAccounts = new Set(['checking', 'savings']);
 function decideSync(plan: LedgerPlan, rows: BudgetRow[]) {
   return decideWith(plan, rows, openAccounts);
 }
@@ -71,6 +71,19 @@ const nothing = {
 };
 
 describe('decideSync', () => {
+  it('holds a bank change to a row in a closed account', () => {
+    expect(
+      decideSync(upsert(planned({ amount: -1550 }), 'row-1'), [
+        row({ account: 'closed-account' }),
+      ]),
+    ).toEqual({
+      ...nothing,
+      held: [
+        { canonicalId: 'tx-1', id: 'row-1', reason: 'account-unavailable' },
+      ],
+    });
+  });
+
   it('holds a new row whose account is closed, deleted or missing', () => {
     expect(
       decideSync(upsert(planned({ account: 'closed-account' })), []),
@@ -314,6 +327,32 @@ describe('decideSync', () => {
       plan: removal(null),
       rows: [],
       expected: { acknowledgedDeletions: ['tx-1'] },
+    },
+    {
+      name: 'holds, without acknowledging, the removal of a row in a closed account',
+      plan: removal('row-1'),
+      rows: [row({ account: 'closed-account' })],
+      expected: {
+        held: [
+          { canonicalId: 'tx-1', id: 'row-1', reason: 'account-unavailable' },
+        ],
+      },
+    },
+    {
+      name: 'holds the removal when another live row carries the import ID',
+      plan: removal('row-1'),
+      rows: [row(), row({ id: 'row-2' })],
+      expected: {
+        held: [{ canonicalId: 'tx-1', id: null, reason: 'duplicate-rows' }],
+      },
+    },
+    {
+      name: 'holds the removal when the acknowledged row is deleted but another live row carries the import ID',
+      plan: removal('row-1'),
+      rows: [row({ tombstone: true }), row({ id: 'row-2' })],
+      expected: {
+        held: [{ canonicalId: 'tx-1', id: null, reason: 'duplicate-rows' }],
+      },
     },
     {
       name: 'never deletes a locked row',

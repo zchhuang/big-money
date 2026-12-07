@@ -127,12 +127,13 @@ function countAdds(
   rows: readonly BudgetRow[],
   addedIds: ReadonlySet<string>,
 ) {
+  const live = new Map(
+    rows.filter(r => !r.tombstone).map(r => [r.imported_id, r] as const),
+  );
   let added = 0;
   let merged = 0;
   for (const { transaction } of adds) {
-    const row = rows.find(
-      r => r.imported_id === transaction.imported_id && !r.tombstone,
-    );
+    const row = live.get(transaction.imported_id);
     if (!row) continue;
     if (addedIds.has(row.id)) added++;
     else merged++;
