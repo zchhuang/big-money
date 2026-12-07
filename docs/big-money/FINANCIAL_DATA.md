@@ -1,8 +1,9 @@
 # W2 Financial Data Contract
 
 W2.1 supplies the connector-neutral model and durable ingestion module in
-`packages/sync-server/src/financial/index.ts`. It is internal infrastructure;
-there are no financial HTTP routes or automatic writes to Actual's ledger.
+`packages/sync-server/src/financial/index.ts`. Clients reach it through the
+authenticated `/financial` API (see Financial API); nothing writes to Actual's
+ledger automatically yet.
 Sources reach it through one adapter interface (see Source Adapters), so a
 connector does not implement its own identity, source revision, money
 conversion, or pending/posted logic. Plaid is the first adapter and runs after
@@ -21,8 +22,36 @@ domain records to an Actual ledger plan using only supplied records/accounts.
 has no provider knowledge: each connector's normalization lives beside the
 connector (Plaid's in `plaid/normalize.ts`).
 
-There is no HTTP router until an authenticated endpoint is actually needed.
-Connector/job callers continue using the existing public interface in `index.ts`.
+`router.ts` is the HTTP transport. Connector and job callers use the public
+interface in `index.ts`.
+
+## Financial API
+
+Mounted at `/financial` on the sync server, and available only when Plaid is
+configured, because financial records are sealed with the Plaid encryption key.
+Without it every route answers 503 `financial-not-configured`, and with a key
+that cannot be read, 503 `financial-invalid-configuration`. Every route needs
+a session (`X-ACTUAL-TOKEN`) and an `X-Actual-File-Id` the user can access; the
+store is opened only after both checks pass. Responses are `no-store`.
+
+| Route                              | Body                                 | Returns                         |
+| ---------------------------------- | ------------------------------------ | ------------------------------- |
+| `POST /financial/accounts`         | `{}`                                 | The budget's financial accounts |
+| `POST /financial/accounts/:id/map` | `{actualAccountId, importStartDate}` | The account after mapping       |
+
+`importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
+Mapping again to the same Actual account changes only the start date; a
+different Actual account is refused with 409 `financial-account-already-mapped`,
+and an Actual account another financial account already uses is refused with
+409 `financial-actual-account-already-mapped`. The account shape is
+`FinancialAccountEntity` in loot-core, which the sync server reuses.
+An account from another budget answers 404, and a malformed body answers 400.
+
+loot-core calls these through the `financial-accounts-get` and
+`financial-account-map` handlers (`packages/loot-core/src/server/financial/app.ts`),
+which check that the Actual account exists and is open before calling the
+server. The ledger plan and acknowledgement routes arrive with the ledger
+coordinator that calls them.
 
 ## Scope and Storage
 
@@ -184,8 +213,9 @@ settled ledger writes or destructive deletion instructions.
 ## Actual Ledger Projection
 
 After the user/client verifies the target account exists in the selected local
-budget, persist its ID with `mapAccount`. Account/transaction mappings are unique
-within a budget and refuse reassignment. Corrections/merge/undo need the explicit
+budget, persist its ID and the import start date with `mapAccount`.
+Account/transaction mappings are unique within a budget and refuse reassignment
+to a different Actual account. Corrections/merge/undo need the explicit
 reconciliation workflow planned in W2.2.
 
 `projection(budgetCurrency)` returns an explicit plan:
@@ -194,8 +224,10 @@ reconciliation workflow planned in W2.2.
   hundredths, stable imported ID, original description, and cleared state, plus
   canonical and previously acknowledged Actual IDs.
 - `deletions`: verified source tombstones with an acknowledged Actual transaction.
-- `excluded`: pending, unverified, unmapped-account, currency-mismatch, and
-  precision/overflow cases, with reasons.
+- `excluded`: pending, unverified, unmapped-account, before-import-start (dated
+  before the account's start date), currency-mismatch, and precision/overflow
+  cases, with reasons. A transaction already written to the ledger and later
+  excluded by a new start date is left in place, not deleted.
 
 Canonical integer units are converted to Actual's fixed hundredths only when
 exact and safely representable. The caller supplies the budget currency; Actual

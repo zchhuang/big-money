@@ -12,7 +12,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getAccountDb } from '#account-db';
-import { createFinancialSchema } from '#financial/schema';
+import { applyFinancialSchema } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
 
 import { readPlaidConfig } from './config';
@@ -540,7 +540,7 @@ describe('signed webhooks', () => {
 describe('financial ingestion after Plaid changes', () => {
   it('ingests an Item when its Link session completes', async () => {
     db.exec('ALTER TABLE files ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
-    createFinancialSchema(db);
+    applyFinancialSchema(db);
     respond = path =>
       path === '/accounts/get'
         ? {
@@ -642,7 +642,7 @@ describe('HTTP authorization', () => {
       [fileId, 'genericAdmin'],
     );
     db.exec('ALTER TABLE files ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
-    createFinancialSchema(db);
+    applyFinancialSchema(db);
     try {
       seed();
       respond = () => ({

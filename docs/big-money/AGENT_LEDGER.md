@@ -309,3 +309,47 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** the `classifyObservation` extraction; a posted record sorted
   before its pending record in one new snapshot creates two rows until the next
   sync (rare, because Plaid removes the pending record in the same sync).
+
+### 2026-12-06 — W2 Slice 2: Financial API and Import Start Date
+
+- **Workstream/branch:** W2.1, `w2-financial-api`, stacked on
+  `w2-source-adapters` (PR #6).
+- **Changes/decisions:** financial accounts now carry an import start date,
+  added by a new migration (the original financial migration is unchanged).
+  `mapAccount` takes the start date; mapping again to the same Actual account
+  changes only the date. The ledger plan excludes earlier transactions as
+  `before-import-start`. New authenticated `/financial` router with
+  `POST /accounts` and `POST /accounts/:id/map`, available only when Plaid is
+  configured because it reuses the Plaid encryption key. The file-access check
+  moved from the Plaid router into a shared `requireActiveFileMiddleware`.
+  loot-core gains `financial-accounts-get` and `financial-account-map` handlers
+  (the routes' caller), which refuse a missing or closed Actual account before
+  calling the server. Plan and acknowledgement routes are left for the
+  coordinator slice, so no route ships without a caller.
+- **Validation:** `yarn typecheck` and `yarn lint:fix` clean. Sync-server: 71
+  files, 846 tests passed (two consecutive runs). loot-core: node and web
+  suites passed (96 files, 1,376 tests node). Four deliberate breaks (start
+  date ignored, no file-access check, remap allowed, closed account allowed)
+  each turned a test red.
+- **Remaining:** the mapping screen (slice 3) and the ledger coordinator
+  (slice 4). Locally, a stale `node_modules/.vitest-cache` hid the new migration
+  from the test database; the troubleshooting skill now says to clear it.
+
+### 2026-12-06 — W2 Slice 2: Pre-Merge Review Fixes
+
+- **Scope:** branch `w2-financial-api` (PR #8), after a correctness review and a
+  strict structural review in fresh contexts, plus the slice 1 fixes merged in.
+- **Fixed:** mapping a second financial account to an Actual account already in
+  use hit the `UNIQUE(file_id, actual_account_id)` constraint and answered 500;
+  it now answers 409 `financial-actual-account-already-mapped` and changes
+  nothing. A store that cannot be opened (an unreadable key) answered 500; it
+  now answers 503 `financial-invalid-configuration`. The account wire shape is
+  defined once, as loot-core's `FinancialAccountEntity`, and the sync server's
+  `FinancialAccount` and `AccountDefinition` derive from it. Each fix has a test
+  that failed before it.
+- **Declined, with reasons:** a shared router helper for the Plaid and financial
+  routers (two routers do not yet justify one; revisit with a third); moving
+  store composition out of `app.ts` (it is the composition root, and the status
+  mismatch the reviewer raised is fixed in the router).
+- **Validation:** typecheck, lint, the sync-server suite, and the loot-core
+  financial tests were run after the merge.

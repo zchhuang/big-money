@@ -3,6 +3,9 @@ import type { NextFunction, Request, Response } from 'express';
 import * as expressWinston from 'express-winston';
 import * as winston from 'winston';
 
+import { canAccessActiveFile } from '#services/user-service';
+
+import { isValidFileId } from './paths';
 import { validateSession } from './validate-user';
 
 async function errorMiddleware(
@@ -50,6 +53,26 @@ const validateSessionMiddleware = async (
   next();
 };
 
+// Requires an X-Actual-File-Id the signed-in user can access, and exposes it as
+// res.locals.fileId. Use after validateSessionMiddleware.
+const requireActiveFileMiddleware = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  const fileId = req.get('X-Actual-File-Id');
+  if (!fileId || !isValidFileId(fileId)) {
+    res.status(400).send({ status: 'error', reason: 'invalid-file-id' });
+    return;
+  }
+  if (!canAccessActiveFile(fileId, res.locals.user_id)) {
+    res.status(403).send({ status: 'error', reason: 'file-access-denied' });
+    return;
+  }
+  res.locals.fileId = fileId;
+  next();
+};
+
 const requestLoggerMiddleware = expressWinston.logger({
   transports: [new winston.transports.Console()],
   msg: 'HTTP request',
@@ -71,4 +94,9 @@ const requestLoggerMiddleware = expressWinston.logger({
   ),
 });
 
-export { validateSessionMiddleware, errorMiddleware, requestLoggerMiddleware };
+export {
+  validateSessionMiddleware,
+  requireActiveFileMiddleware,
+  errorMiddleware,
+  requestLoggerMiddleware,
+};

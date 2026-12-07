@@ -7,7 +7,7 @@ import { createVault } from '#plaid/vault';
 
 import { runSourceIngestion } from './ingestion';
 import type { SourceAdapter, SourceBatch, SourceTransaction } from './models';
-import { createFinancialSchema } from './schema';
+import { applyFinancialSchema } from './schema';
 import { createFinancialStore } from './store';
 
 const currency = { code: 'USD', scale: 2 };
@@ -55,7 +55,7 @@ beforeEach(() => {
     'CREATE TABLE files(id TEXT PRIMARY KEY, deleted INTEGER NOT NULL DEFAULT 0);',
   );
   db.prepare('INSERT INTO files(id) VALUES (?)').run('budget-a');
-  createFinancialSchema(db);
+  applyFinancialSchema(db);
   store = createFinancialStore(db, createVault(randomBytes(32)), 'budget-a');
 });
 afterEach(() => db.close());

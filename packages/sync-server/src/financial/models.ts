@@ -1,4 +1,7 @@
-import type { ImportTransactionEntity } from '@actual-app/core/types/models';
+import type {
+  FinancialAccountEntity,
+  ImportTransactionEntity,
+} from '@actual-app/core/types/models';
 
 export type Json =
   | null
@@ -11,15 +14,13 @@ export type Source = { provider: string; connectionId: string };
 export type Currency = { code: string; scale: number };
 // Signed integer minor units serialized as text: inflows positive, outflows negative.
 export type Money = Currency & { minor: string };
-export type AccountDefinition = {
-  name: string;
-  type: 'bank' | 'credit_card' | 'wallet' | 'loan' | 'investment' | 'other';
-  currency: Currency;
-};
-export type FinancialAccount = AccountDefinition & {
-  id: string;
-  actualAccountId: string | null;
-};
+// The account shape is the wire contract of the /financial API, so it is
+// defined once, in loot-core, where the client reads it.
+export type FinancialAccount = FinancialAccountEntity;
+export type AccountDefinition = Pick<
+  FinancialAccountEntity,
+  'name' | 'type' | 'currency'
+>;
 export type Observation = {
   externalId: string;
   accountId: string; // Canonical account ID, resolved before ingestion.
@@ -65,6 +66,7 @@ export type LedgerProjection = {
       | 'pending'
       | 'unverified'
       | 'unmapped-account'
+      | 'before-import-start'
       | 'currency-mismatch'
       | 'amount-not-representable';
   }[];

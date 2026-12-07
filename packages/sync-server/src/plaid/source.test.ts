@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { createFinancialSchema } from '#financial/schema';
+import { applyFinancialSchema } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
 
 import type { FinancialRecord } from './models';
@@ -92,7 +92,7 @@ beforeEach(() => {
   );
   db.prepare('INSERT INTO files(id) VALUES (?), (?)').run(fileId, otherFileId);
   createPlaidSchema(db);
-  createFinancialSchema(db);
+  applyFinancialSchema(db);
   store = createPlaidStore(db, key, 'sandbox');
   ingest = createPlaidIngestion(db, key, store);
   store.saveItem(fileId, itemId, 'access-sandbox-fixture', {});

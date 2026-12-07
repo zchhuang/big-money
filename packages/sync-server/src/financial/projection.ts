@@ -43,6 +43,13 @@ export function buildLedgerProjection(
       });
       continue;
     }
+    if (acct.importStartDate !== null && value.date < acct.importStartDate) {
+      plan.excluded.push({
+        canonicalId: value.id,
+        reason: 'before-import-start',
+      });
+      continue;
+    }
     if (value.amount.code !== budgetCurrency) {
       plan.excluded.push({
         canonicalId: value.id,

@@ -7,7 +7,7 @@ import createDebug from 'debug';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 
-import { bootstrap } from './account-db';
+import { bootstrap, getAccountDb } from './account-db';
 import * as accountApp from './app-account';
 import * as adminApp from './app-admin';
 import * as akahuApp from './app-akahu/app-akahu.js';
@@ -19,11 +19,15 @@ import * as pluggai from './app-pluggyai/app-pluggyai';
 import * as secretApp from './app-secrets';
 import * as simpleFinApp from './app-simplefin/app-simplefin';
 import * as syncApp from './app-sync';
+import { createFinancialRouter } from './financial/router';
+import { createFinancialStore } from './financial/store';
 import { config } from './load-config';
+import { readPlaidConfig } from './plaid/config';
 import {
   handlers as plaidHandlers,
   webhookHandlers as plaidWebhookHandlers,
 } from './plaid/router';
+import { createVault } from './plaid/vault';
 
 const debugSensitive = createDebug('actual-sensitive:server');
 
@@ -76,6 +80,21 @@ app.use('/akahu', akahuApp.handlers);
 app.use('/enablebanking', enableBankingApp.handlers);
 app.use('/secret', secretApp.handlers);
 app.use('/plaid', plaidHandlers);
+// Financial records are sealed with the Plaid encryption key, so the financial
+// API is available exactly when Plaid is configured.
+app.use(
+  '/financial',
+  createFinancialRouter(fileId => {
+    const plaid = readPlaidConfig();
+    return plaid
+      ? createFinancialStore(
+          getAccountDb().db,
+          createVault(plaid.encryptionKey),
+          fileId,
+        )
+      : null;
+  }),
+);
 
 if (config.get('corsProxy.enabled')) {
   app.use('/cors-proxy', corsApp.handlers);
