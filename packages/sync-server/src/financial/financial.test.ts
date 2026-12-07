@@ -7,7 +7,6 @@ import { createVault } from '#plaid/vault';
 
 import type { AccountDefinition, Observation, Source } from './models';
 import { actualAmount, decimalToMoney } from './money';
-import { plaidTransaction } from './plaid';
 import { createFinancialSchema, dropFinancialSchema } from './schema';
 import { createFinancialStore } from './store';
 
@@ -370,27 +369,5 @@ describe('ledger projection', () => {
     const plan = store.projection('USD');
     expect(plan.deletions).toEqual([]);
     expect(plan.excluded[0].reason).toBe('unverified');
-  });
-  it("normalizes Plaid's cash-flow signs and explicit pending relationship", () => {
-    const account = store.account(accountId);
-    const transaction = {
-      transaction_id: 'posted',
-      account_id: 'source-account',
-      date: '2026-11-11',
-      datetime: null,
-      amount: 12.99,
-      name: 'Test',
-      merchant_name: null,
-      iso_currency_code: 'USD',
-      unofficial_currency_code: null,
-      pending: false,
-      pending_transaction_id: 'pending',
-    };
-    // The SDK has many unrelated enrichment fields. Fixture only the input fields
-    // this normalization reads; no actual Plaid network request is made.
-    const value = plaidTransaction(transaction, account, 1, time);
-    expect(value.amount.minor).toBe('-1299');
-    expect(value.replacesExternalId).toBe('pending');
-    expect(value.raw).toMatchObject({ amount: 12.99 });
   });
 });

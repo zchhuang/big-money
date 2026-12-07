@@ -60,6 +60,21 @@ export function createPlaidStore(
       new Date().toISOString(),
     );
   }
+  function readRecords(
+    fileId: string,
+    itemId: string,
+    kind: RecordKind,
+    page = { limit: -1, offset: 0 },
+  ): unknown[] {
+    return db
+      .prepare<unknown[], { id: string; payload: string }>(
+        'SELECT id, payload FROM plaid_records WHERE item_id = ? AND kind = ? ORDER BY id LIMIT ? OFFSET ?',
+      )
+      .all(itemId, kind, page.limit, page.offset)
+      .map(row =>
+        vault.open(row.payload, `${fileId}:${itemId}:${kind}:${row.id}`),
+      );
+  }
   return {
     item,
     token(fileId: string, id: string): string {
@@ -187,14 +202,16 @@ export function createPlaidStore(
       offset: number,
     ) {
       item(fileId, itemId);
-      const rows = db
-        .prepare<unknown[], { id: string; payload: string }>(
-          'SELECT id, payload FROM plaid_records WHERE item_id = ? AND kind = ? ORDER BY id LIMIT ? OFFSET ?',
-        )
-        .all(itemId, kind, limit, offset);
-      return rows.map(row =>
-        vault.open(row.payload, `${fileId}:${itemId}:${kind}:${row.id}`),
-      );
+      return readRecords(fileId, itemId, kind, { limit, offset });
+    },
+    // One consistent read of an Item's accounts and transactions together with
+    // the revision they belong to. The revision increases on every applied sync.
+    sourceSnapshot(fileId: string, itemId: string) {
+      return db.transaction(() => ({
+        revision: item(fileId, itemId).revision,
+        accounts: readRecords(fileId, itemId, 'account'),
+        transactions: readRecords(fileId, itemId, 'transaction'),
+      }))();
     },
     remove(fileId: string, itemId: string) {
       item(fileId, itemId);

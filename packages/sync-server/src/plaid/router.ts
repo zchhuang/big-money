@@ -9,6 +9,7 @@ import { isValidFileId } from '#util/paths';
 import { createPlaidClient } from './client';
 import { readPlaidConfig } from './config';
 import { createPlaidService, plaidErrorCode } from './service';
+import { createPlaidIngestion } from './source';
 import { createPlaidStore } from './store';
 import type { RecordKind } from './store';
 import { receivePlaidWebhook } from './webhook';
@@ -37,7 +38,12 @@ function createRuntime() {
     config,
     client,
     store,
-    service: createPlaidService(client, store, config),
+    service: createPlaidService(
+      client,
+      store,
+      config,
+      createPlaidIngestion(getAccountDb().db, config.encryptionKey, store),
+    ),
   };
 }
 function getRuntime() {

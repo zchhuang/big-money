@@ -246,3 +246,39 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** the guard hook, PR skills, `add-docs`, and four generic
   guidelines are still held back. Upstream merges that touch the moved Actual
   skills will need the paths reconciled.
+
+### 2026-12-06 — W2 Slice 1: Source Adapter Interface and Plaid Adapter
+
+- **Workstream/branch:** W2.1, `w2-source-adapters`.
+- **Changes/decisions:** the user decided W2's open questions: sources plug in
+  through one adapter interface; pending transactions will appear, marked with a
+  dedicated pending marker, with totals with and without pending; imports start
+  from a chosen date per account; transfer matching is exact only; USD only; the
+  ledger coordinator runs in the app for now. This slice adds `SourceAdapter`,
+  `SourceBatch` (with `coverage` full or partial), `runSourceIngestion`, and a
+  service-level `ingestBatch` that runs one batch in one transaction, turns
+  per-record data errors into savepoint-scoped rejections, never treats a
+  rejected transaction as removed, and records a repeated observation as
+  unchanged. Plaid normalization moved from `financial/plaid.ts` to
+  `plaid/normalize.ts`, and `plaidTransaction` was removed. `plaid/source.ts`
+  is the Plaid adapter (stored records, Item revision as version). The Plaid
+  service runs ingestion for the affected Item after account refresh,
+  transaction sync, and Link completion; the router is unchanged apart from
+  wiring.
+- **Review:** an independent correctness review and a structural review ran in
+  fresh contexts before commit. Both found that a rejected record in a full
+  batch was recorded as removed; the correctness review also found that one
+  refused record stopped ingestion for the whole budget. Both were reproduced as
+  failing tests before the fix. The structural must-fixes (orchestration in the
+  router, Plaid code in `financial/`) and the should-fixes were applied.
+- **Validation:** `yarn typecheck` and `yarn lint:fix` clean. Sync-server suite:
+  70 files, 836 tests passed. Four deliberate breaks (rejected not held, no
+  per-record savepoint, no unchanged rule, Link completion without ingestion)
+  each turned tests red. Not run against Plaid Sandbox: no `.env.plaid` on this
+  machine.
+- **Remaining:** slices 2 to 4 (financial API, account mapping with a start
+  date, ledger coordinator with pending). Non-USD records are rejected and
+  reported, not stored. Pending rows are still excluded by the projection until
+  the coordinator slice. Each batch decrypts all of its source's known
+  transactions to decide removals; fine at personal scale, revisit if an Item
+  holds years of history. No release note: nothing here is visible in the app.

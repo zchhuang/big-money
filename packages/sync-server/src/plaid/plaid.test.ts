@@ -12,12 +12,15 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getAccountDb } from '#account-db';
+import { createFinancialSchema } from '#financial/schema';
+import { createFinancialStore } from '#financial/store';
 
 import { readPlaidConfig } from './config';
 import type { PlaidConfig } from './config';
 import { createPlaidRouter } from './router';
 import { createPlaidSchema, dropPlaidSchema } from './schema';
 import { createPlaidService } from './service';
+import { createPlaidIngestion } from './source';
 import { createPlaidStore } from './store';
 import { createVault } from './vault';
 import { receivePlaidWebhook } from './webhook';
@@ -83,7 +86,12 @@ function client() {
   );
 }
 function service() {
-  return createPlaidService(client(), store, configuration());
+  return createPlaidService(
+    client(),
+    store,
+    configuration(),
+    createPlaidIngestion(db, key, store),
+  );
 }
 function seed() {
   store.saveItem(fileId, itemId, accessToken, {
@@ -188,7 +196,7 @@ describe('Link lifecycle and persistence', () => {
       optional_products: ['investments', 'liabilities'],
     });
     expect(calls[0].body).not.toHaveProperty('account_filters');
-    expect(await api.complete(fileId, 'user-1', link.sessionId)).toEqual({
+    expect(await api.complete(fileId, 'user-1', link.sessionId)).toMatchObject({
       itemId,
     });
     expect(store.records(fileId, itemId, 'account', 100, 0)).toEqual([account]);
@@ -196,7 +204,7 @@ describe('Link lifecycle and persistence', () => {
     expect(
       JSON.stringify(db.prepare('SELECT * FROM plaid_items').all()),
     ).not.toContain(accessToken);
-    expect(await api.complete(fileId, 'user-1', link.sessionId)).toEqual({
+    expect(await api.complete(fileId, 'user-1', link.sessionId)).toMatchObject({
       itemId,
     });
     expect(
@@ -529,6 +537,35 @@ describe('signed webhooks', () => {
   });
 });
 
+describe('financial ingestion after Plaid changes', () => {
+  it('ingests an Item when its Link session completes', async () => {
+    db.exec('ALTER TABLE files ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
+    createFinancialSchema(db);
+    respond = path =>
+      path === '/accounts/get'
+        ? {
+            accounts: [{ ...account, type: 'depository', subtype: 'checking' }],
+          }
+        : defaults(path);
+    const api = service();
+    const link = await api.createLink(fileId, 'user-1');
+    expect(await api.complete(fileId, 'user-1', link.sessionId)).toEqual({
+      itemId,
+      ingestion: expect.objectContaining({
+        status: 'ok',
+        accounts: 1,
+        rejected: [],
+      }),
+    });
+    expect(
+      createFinancialStore(db, createVault(key), fileId).resolveAccount(
+        { provider: 'plaid', connectionId: itemId },
+        'account-1',
+      ),
+    ).toMatchObject({ type: 'bank', name: 'Brokerage' });
+  });
+});
+
 describe('HTTP authorization', () => {
   function app() {
     const current = {
@@ -594,6 +631,113 @@ describe('HTTP authorization', () => {
         .expect(502);
       expect(JSON.stringify(result.body)).not.toContain('private-secret');
       expect(result.body.code).toBe('ITEM_LOGIN_REQUIRED');
+    } finally {
+      accountDb.mutate('DELETE FROM files WHERE id = ?', [fileId]);
+    }
+  });
+  it('feeds a transaction sync into the financial module and reports the result', async () => {
+    const accountDb = getAccountDb();
+    accountDb.mutate(
+      'INSERT INTO files (id, owner, deleted) VALUES (?, ?, 0)',
+      [fileId, 'genericAdmin'],
+    );
+    db.exec('ALTER TABLE files ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
+    createFinancialSchema(db);
+    try {
+      seed();
+      respond = () => ({
+        accounts: [{ ...account, type: 'depository', subtype: 'checking' }],
+      });
+      const accounts = await request(app())
+        .post(`/items/${itemId}/accounts`)
+        .set('x-actual-token', 'valid-token')
+        .set('x-actual-file-id', fileId)
+        .expect(200);
+      expect(accounts.body.data).toEqual({
+        ingestion: expect.objectContaining({
+          status: 'ok',
+          source: { provider: 'plaid', connectionId: itemId },
+          accounts: 1,
+          created: 0,
+          rejected: [],
+        }),
+      });
+      respond = () => ({
+        added: [
+          {
+            transaction_id: 'synced-purchase',
+            account_id: 'account-1',
+            date: '2026-11-11',
+            amount: 42.5,
+            name: 'Fixture store',
+            iso_currency_code: 'USD',
+            unofficial_currency_code: null,
+            pending: false,
+          },
+        ],
+        modified: [],
+        removed: [],
+        has_more: false,
+        next_cursor: 'cursor-1',
+      });
+      const send = () =>
+        request(app())
+          .post(`/items/${itemId}/transactions`)
+          .set('x-actual-token', 'valid-token')
+          .set('x-actual-file-id', fileId)
+          .expect(200);
+      const first = await send();
+      expect(first.body.data).toMatchObject({
+        updated: 1,
+        ingestion: { status: 'ok', accounts: 1, created: 1, rejected: [] },
+      });
+      const canonical = () =>
+        createFinancialStore(db, createVault(key), fileId).transactions();
+      expect(canonical()).toMatchObject([
+        { externalId: 'synced-purchase', amount: { minor: '-4250' } },
+      ]);
+      const second = await send();
+      expect(second.body.data.ingestion).toMatchObject({
+        created: 0,
+        updated: 0,
+        unchanged: 1,
+      });
+      expect(canonical()).toHaveLength(1);
+    } finally {
+      accountDb.mutate('DELETE FROM files WHERE id = ?', [fileId]);
+    }
+  });
+  it('still reports a stored sync when financial ingestion cannot run', async () => {
+    const accountDb = getAccountDb();
+    accountDb.mutate(
+      'INSERT INTO files (id, owner, deleted) VALUES (?, ?, 0)',
+      [fileId, 'genericAdmin'],
+    );
+    try {
+      seed();
+      respond = () => ({
+        added: [],
+        modified: [],
+        removed: [],
+        has_more: false,
+        next_cursor: 'cursor-1',
+      });
+      // This database has no financial tables, so ingestion fails after the sync.
+      const result = await request(app())
+        .post(`/items/${itemId}/transactions`)
+        .set('x-actual-token', 'valid-token')
+        .set('x-actual-file-id', fileId)
+        .expect(200);
+      expect(result.body.data).toEqual({
+        updated: 0,
+        removed: 0,
+        ingestion: {
+          status: 'failed',
+          source: { provider: 'plaid', connectionId: itemId },
+          reason: 'financial-ingestion-failed',
+        },
+      });
+      expect(store.item(fileId, itemId).cursor).toBe('cursor-1');
     } finally {
       accountDb.mutate('DELETE FROM files WHERE id = ?', [fileId]);
     }
