@@ -271,6 +271,21 @@ describe('source batch ingestion', () => {
     expect(store.transactions()).toHaveLength(2);
   });
 
+  it.each([
+    ['a negative version', { version: -1 }, 'invalid-financial-version'],
+    [
+      'an observation time without a zone',
+      { observedAt: '2026-11-12T12:00:00' },
+      'invalid-financial-timestamp',
+    ],
+  ])('fails a batch with %s whole, writing nothing', (_case, patch, reason) => {
+    expect(() => store.ingestBatch(batch(patch))).toThrow(reason);
+    expect(
+      db.prepare('SELECT COUNT(*) AS count FROM financial_accounts').get(),
+    ).toEqual({ count: 0 });
+    expect(store.transactions()).toEqual([]);
+  });
+
   it('reports an adapter that cannot read without writing anything', () => {
     const adapter: SourceAdapter = {
       read: () => {

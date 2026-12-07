@@ -177,7 +177,9 @@ stored records into the financial module, and their response carries an
 created, updated, unchanged, removed, ignored, rejected), or
 `{status: "failed", source, reason}`. A failed ingestion does not fail the
 request, because the Plaid data is already stored; running it again repeats the
-ingestion safely. See [FINANCIAL_DATA.md](FINANCIAL_DATA.md#source-adapters).
+ingestion safely. A repeated completion call on an already-complete session
+runs ingestion again, which retries one that failed and otherwise reports
+everything `unchanged`. Rejections list the source IDs of the records refused. See [FINANCIAL_DATA.md](FINANCIAL_DATA.md#source-adapters).
 
 ## Scope and Next Steps
 

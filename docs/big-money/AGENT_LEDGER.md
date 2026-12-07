@@ -282,3 +282,30 @@ and completed-task reports. Their checks are historical results, not new reruns.
   the coordinator slice. Each batch decrypts all of its source's known
   transactions to decide removals; fine at personal scale, revisit if an Item
   holds years of history. No release note: nothing here is visible in the app.
+
+### 2026-12-06 — W2 Slice 1: Pre-Merge Review Fixes
+
+- **Scope:** branch `w2-source-adapters` (PR #6), after a second pair of
+  adversarial reviews (correctness and strict structural) in fresh contexts.
+- **Fixed:** the Plaid adapter classified financial data errors with its own
+  prefix check, so `invalid-financial-*` errors became `normalization-failed`;
+  it now reuses `isFinancialDataError`. A stored record whose payload failed its
+  check was rejected under `unknown`, so a full batch would have marked that
+  transaction removed; the store's snapshot now carries each record's stored ID
+  and rejections use it. A batch with an invalid version or receipt time now
+  fails whole before writing, instead of committing its accounts and rejecting
+  every transaction. The unused `currencies` parameter of `createPlaidSource`
+  was removed. Each fix has a test that failed before it.
+- **Declined, with reasons:** narrowing `read()` to one batch and dropping
+  partial coverage (the interface is meant for further sources, and partial
+  coverage is the shape a file import needs); extracting a pure
+  `classifyObservation` (worth doing, but a refactor of the densest function is
+  better as its own change than as a pre-merge fix); not re-ingesting on a
+  repeated Link completion (the run is idempotent and doubles as a retry). The
+  `ingest()` behavior, the full-coverage cost, and the repeat-completion run are
+  now documented in FINANCIAL_DATA.md and PLAID.md.
+- **Validation:** see the commit; typecheck, lint, and the sync-server suite
+  were run after the last change.
+- **Remaining:** the `classifyObservation` extraction; a posted record sorted
+  before its pending record in one new snapshot creates two rows until the next
+  sync (rare, because Plaid removes the pending record in the same sync).

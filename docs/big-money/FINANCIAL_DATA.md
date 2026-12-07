@@ -80,11 +80,16 @@ rejected or is missing from the batch are rejected too.
 
 Rejected transactions are never treated as removed. A transaction that was
 ingested earlier and fails normalization now (for example, its account dropped
-out of a refresh) keeps its last good state.
+out of a refresh) keeps its last good state. Adapters report a rejected
+record under the source ID it was stored with, so a record whose payload can no
+longer be read is still held. A batch with an invalid version or receipt time
+fails whole before anything is written.
 
 An observation that repeats what the source last said about that transaction,
 apart from its version, receipt time, and raw document, is `unchanged` and
-writes nothing; a raw payload difference alone is not a change. Removals are
+writes nothing; a raw payload difference alone is not a change. This holds for
+`ingest()` as well as `ingestBatch`, so a later version with the same content
+adds no observation to the history. Removals are
 decided after ingestion, so a pending charge replaced by its posted version is
 not mistaken for a deletion. A repeated or interrupted run is safe: the batch
 either committed or did not. The summary counts created, updated, unchanged,
@@ -94,7 +99,10 @@ rejection.
 The Plaid adapter is `createPlaidSource` in `packages/sync-server/src/plaid/source.ts`.
 It makes no provider request: it reads one Item's stored account and transaction
 records in one consistent read, uses the Item's revision as the batch version,
-and reports full coverage. Currency precision comes from an explicit table that
+and reports full coverage. Full coverage means each run reads and decrypts the
+Item's whole stored record set and every transaction already known for it; that
+cost is accepted for retry safety and is the first thing to revisit if syncs
+slow down. Currency precision comes from an explicit table that
 holds only USD today; accounts in any other currency, and their transactions,
 are rejected with a reason and not stored in the financial module.
 `createPlaidIngestion` composes the adapter with the store for an authorized

@@ -65,15 +65,16 @@ export function createPlaidStore(
     itemId: string,
     kind: RecordKind,
     page = { limit: -1, offset: 0 },
-  ): unknown[] {
+  ): { id: string; value: unknown }[] {
     return db
       .prepare<unknown[], { id: string; payload: string }>(
         'SELECT id, payload FROM plaid_records WHERE item_id = ? AND kind = ? ORDER BY id LIMIT ? OFFSET ?',
       )
       .all(itemId, kind, page.limit, page.offset)
-      .map(row =>
-        vault.open(row.payload, `${fileId}:${itemId}:${kind}:${row.id}`),
-      );
+      .map(row => ({
+        id: row.id,
+        value: vault.open(row.payload, `${fileId}:${itemId}:${kind}:${row.id}`),
+      }));
   }
   return {
     item,
@@ -202,7 +203,9 @@ export function createPlaidStore(
       offset: number,
     ) {
       item(fileId, itemId);
-      return readRecords(fileId, itemId, kind, { limit, offset });
+      return readRecords(fileId, itemId, kind, { limit, offset }).map(
+        record => record.value,
+      );
     },
     // One consistent read of an Item's accounts and transactions together with
     // the revision they belong to. The revision increases on every applied sync.
