@@ -9,16 +9,27 @@
 # Used by git-guard.sh. Run as: awk -f gh-pr-body-files.awk (command on stdin).
 #
 # The command is read whole. Backslash-newline continuations are joined, then
-# quoted text and heredoc bodies are masked, so a mention of `gh pr create`
-# inside a quoted string (a commit message, an echo, a PR title) or a heredoc
-# is not a call, and a flag spelled inside a quoted title is not a flag.
-# `$(…)` and backticks inside double quotes stay visible. A call counts at the
-# start of a line or after `;`, `&`, `|`, `(`, `{` or a backtick, optionally
-# behind `VAR=value` assignments, `env`, `command`, `time`, `exec`, `nohup`,
-# `sudo` or `nice` (with their flags, but not flag values such as
-# `sudo -u name`), `then`, `do`, `else` or `!`, with gh given by path, and
-# with gh's global flags before `pr`. Best-effort, not evasion-proof:
-# `sh -c "…"` and `eval` are not followed.
+# quoted text, heredoc bodies and `#` comments are masked, so a mention of
+# `gh pr create` inside a quoted string (a commit message, an echo, a PR
+# title), a heredoc or a comment is not a call, and a flag spelled inside a
+# quoted title is not a flag. `$(…)` and backticks inside double quotes stay
+# visible, and a `<<` inside `((…))` or a `<<<` here-string is not a heredoc.
+# A call counts at the start of a line or after `;`, `&`, `|`, `(`, `)` (a
+# `case` arm), `{` or a backtick, optionally behind `VAR=value` assignments,
+# `env`, `command`, `time`, `timeout`, `xargs`, `exec`, `nohup`, `sudo` or
+# `nice` (with their flags and numeric operands such as `timeout 60` or
+# `xargs -n 1`), `then`, `do`, `else` or `!`, with gh given by path, and with
+# gh's global flags before `pr`. `-F -` (body from stdin) has no file to check
+# and is refused.
+#
+# Best-effort, not evasion-proof. This list is fixed: extend it only by moving
+# an item into the recognised forms above, with a test.
+#   - `sh -c "…"`, `bash -c`, `eval`, `watch`, `parallel`
+#   - wrapper options that take a non-numeric value (`sudo -u name`,
+#     `env -u VAR`)
+#   - a quoted or variable command word (`"gh" pr create`, `$GH pr create`)
+#   - combined short flags (`-bhi` for `-b hi`)
+#   - `gh api` requests to the pulls endpoints (create or PATCH with a body)
 
 BEGIN { RS = "\001" }
 
@@ -43,9 +54,9 @@ function emit(t) {
 # Replace the contents of quoted strings and heredoc bodies with "x", keeping
 # every offset and newline. Inside double quotes, `$(…)` and backticks are code
 # and stay visible. `$'…'` is a quote with backslash escapes.
-function mask(s,    i, c, q, len, sp, qs, pd, hd, hdtab, pending, pendtab, \
+function mask(s,    i, c, q, len, sp, qs, pd, ar, pending, pendtab, \
               j, d, line, nl, cmp) {
-  out = ""; buf = ""; q = ""; len = length(s); sp = 0; pending = ""
+  out = ""; buf = ""; q = ""; len = length(s); sp = 0; pending = ""; ar = 0
   for (i = 1; i <= len; i++) {
     c = substr(s, i, 1)
     if (q == "") {
@@ -66,16 +77,29 @@ function mask(s,    i, c, q, len, sp, qs, pd, hd, hdtab, pending, pendtab, \
         continue
       }
       if (c == "\\" && i < len) { emit(c substr(s, i + 1, 1)); i++; continue }
-      if (c == "<" && substr(s, i, 2) == "<<" && substr(s, i + 2, 1) != "<") {
-        # Read the heredoc delimiter: <<[-] [quote]word[quote].
+      if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t\n;&|(]/)) {
+        # A comment runs to the end of the line; quotes in it mean nothing.
+        nl = index(substr(s, i), "\n")
+        line = nl ? substr(s, i, nl - 1) : substr(s, i)
+        gsub(/./, "x", line); emit(line)
+        i += length(line) - 1
+        continue
+      }
+      # Arithmetic `((…))` and `$((…))`: a `<<` inside is a shift.
+      if (substr(s, i, 2) == "((") { ar++; emit("(("); i++; continue }
+      if (ar > 0 && substr(s, i, 2) == "))") { ar--; emit("))"); i++; continue }
+      if (c == "<" && ar == 0 && substr(s, i, 2) == "<<" &&
+          substr(s, i + 2, 1) != "<" && (i == 1 || substr(s, i - 1, 1) != "<")) {
+        # Read the heredoc delimiter: <<[-] then 'word', "word", \word or word.
         j = i + 2; pendtab = 0
         if (substr(s, j, 1) == "-") { pendtab = 1; j++ }
         while (substr(s, j, 1) ~ /[ \t]/) j++
         d = substr(s, j)
-        # A word starting with a letter, so `$((1<<2))` is not a heredoc.
-        if (match(d, /^'[^']*'|^"[^"]*"|^[A-Za-z_][A-Za-z0-9_.-]*/) && RLENGTH > 0) {
+        # A word starting with a letter, so `1<<2` is not a heredoc.
+        if (match(d, /^'[^']*'|^"[^"]*"|^\\?[A-Za-z_][A-Za-z0-9_.-]*/) && RLENGTH > 0) {
           pending = substr(d, 1, RLENGTH)
           if (pending ~ /^['"]/) pending = substr(pending, 2, length(pending) - 2)
+          else sub(/^\\/, "", pending)
           emit(substr(s, i, j - i + RLENGTH)); i = j + RLENGTH - 1
           continue
         }
@@ -111,7 +135,9 @@ function mask(s,    i, c, q, len, sp, qs, pd, hd, hdtab, pending, pendtab, \
 }
 
 function scan(line, mline,    pre, call, start, seg, mseg, end, kind) {
-  pre = "(^|[;&|(`{])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|time|exec|nohup|sudo|nice|then|do|else|!|-[^[:space:]]*)[[:space:]]+)*([^[:space:];&|()`]*/)?gh([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:];&|][^[:space:];&|]*)?)*[[:space:]]+pr[[:space:]]+"
+  # A wrapper's numeric operand (`timeout 60`, `xargs -n 1`, `nice -n 5`) is
+  # skipped like a flag.
+  pre = "(^|[;&|()`{])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|time|timeout|xargs|exec|nohup|sudo|nice|then|do|else|!|-[^[:space:]]*|[0-9][0-9.]*[smhd]?)[[:space:]]+)*([^[:space:];&|()`]*/)?gh([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:];&|][^[:space:];&|]*)?)*[[:space:]]+pr[[:space:]]+"
   call = pre "(create|new|edit)([[:space:]]|$)"
   while (match(mline, call)) {
     start = RSTART + RLENGTH
@@ -127,7 +153,8 @@ function scan(line, mline,    pre, call, start, seg, mseg, end, kind) {
 }
 
 function report(kind, args, margs,    flag, rest, value, inline) {
-  flag = "(^|[[:space:]])(--body-file|-F)(=|[[:space:]]+)"
+  # `--body-file=x`, `--body-file x`, `-F x`, `-F=x` and `-Fx`.
+  flag = "(^|[[:space:]])(--body-file(=|[[:space:]]+)|-F(=|[[:space:]]+)?)"
   if (match(margs, flag)) {
     rest = substr(args, RSTART + RLENGTH)
     if (rest ~ /^"/) { rest = substr(rest, 2); value = substr(rest, 1, index(rest, "\"") - 1) }

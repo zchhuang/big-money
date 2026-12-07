@@ -1,7 +1,10 @@
 #!/bin/sh
-# Shared agent guard for pull-request creation, wired for Claude (PreToolUse),
-# Codex (PreToolUse) and Cursor (beforeMCPExecution via adapter), and called by
-# git-guard.sh for `gh pr create --body-file PATH`.
+# Shared agent guard for pull-request descriptions, wired for Claude
+# (PreToolUse), Codex (PreToolUse) and Cursor (beforeMCPExecution via adapter)
+# on the GitHub MCP `create_pull_request` and `update_pull_request` tools (an
+# update is checked only when it sets a body), and called by git-guard.sh for
+# `gh pr create`/`edit --body-file PATH`. `gh api` requests to the pulls
+# endpoints are not checked.
 #
 # A pull request is the audit log for a change, so agents must describe it: the
 # body has to fill in the Description and Testing sections of the repo's
@@ -36,6 +39,11 @@ else
   # with no body (absent or null) is a PR with no description, which is what
   # this hook exists to stop.
   printf '%s' "$input" | jq -e . >/dev/null 2>&1 || exit 0
+  # An update that leaves the description alone has nothing to check.
+  if [ "$(printf '%s' "$input" | jq -r '.tool_name // ""')" = mcp__github__update_pull_request ] &&
+    [ "$(printf '%s' "$input" | jq -r '.tool_input | has("body") and .body != null')" != true ]; then
+    exit 0
+  fi
   body=$(printf '%s' "$input" | jq -r '.tool_input.body // ""')
 fi
 

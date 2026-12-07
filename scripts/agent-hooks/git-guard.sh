@@ -9,7 +9,8 @@
 #
 # Best-effort by design: it catches the honest mistakes agents actually make
 # (plain push-to-main, a forgotten [AI] commit prefix, --no-verify, yarn in a
-# workspace). It does NOT try to defend against deliberate evasion via unusual
+# workspace, a `gh pr create`/`edit` whose body is not a described change,
+# checked through pr-description-required.sh). It does NOT try to defend against deliberate evasion via unusual
 # shell forms (git global options before the subcommand, `git commit -F`/`-C`/
 # `--amend`, etc.) — CI and branch protection are the real gates for what lands.
 
@@ -61,7 +62,8 @@ esac
 # is refused, and so is `gh pr edit --body`; a `gh pr edit` that leaves the
 # body alone is not checked. gh-pr-body-files.awk finds the calls; its header
 # says what counts as a call and what is out of scope. A relative path is
-# resolved from the session's working directory and `~/` from $HOME; a `cd`
+# resolved from the session's working directory, and a leading `~/`, `$HOME/`,
+# `${HOME}/`, `$TMPDIR/` or `${TMPDIR}/` is expanded; other variables are not. A `cd`
 # earlier in the same command is not followed, and a body file written by the
 # same command is checked as it was before the command ran.
 pr_calls=$(printf '%s\n' "$cmd" | awk -f "$(dirname "$0")/gh-pr-body-files.awk") ||
@@ -78,6 +80,10 @@ if [ -n "$pr_calls" ]; then
     case "$pr_body_file" in
       /*) ;;
       "~/"*) pr_body_file="$HOME/${pr_body_file#\~/}" ;;
+      '$HOME/'*) pr_body_file="$HOME/${pr_body_file#\$HOME/}" ;;
+      '${HOME}/'*) pr_body_file="$HOME/${pr_body_file#\$\{HOME\}/}" ;;
+      '$TMPDIR/'*) pr_body_file="${TMPDIR:-/tmp}/${pr_body_file#\$TMPDIR/}" ;;
+      '${TMPDIR}/'*) pr_body_file="${TMPDIR:-/tmp}/${pr_body_file#\$\{TMPDIR\}/}" ;;
       *) [ -n "$cmd_cwd" ] && pr_body_file="$cmd_cwd/$pr_body_file" ;;
     esac
     sh "$(dirname "$0")/pr-description-required.sh" --file "$pr_body_file" || exit 2

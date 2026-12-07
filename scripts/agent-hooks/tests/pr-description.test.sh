@@ -39,6 +39,10 @@ body_case "$(json_body '
   ')" 2 "whitespace-only body"
 body_case '{}' 2 "no body field"
 body_case '{"tool_input":{"body":null}}' 2 "null body"
+# update_pull_request: a new body is checked; an update without one is not.
+body_case '{"tool_name":"mcp__github__update_pull_request","tool_input":{"title":"x"}}' 0 "update without a body"
+body_case "$(jq -n --arg b "$T" '{tool_name:"mcp__github__update_pull_request",tool_input:{body:$b}}')" 2 "update to the untouched template"
+body_case "$(jq -n --arg b "$GOOD" '{tool_name:"mcp__github__update_pull_request",tool_input:{body:$b}}')" 0 "update to a real description"
 body_case "$(json_body 'x')" 2 "body with no sections"
 body_case "$(json_body "$T")" 2 "untouched template"
 body_case "$(json_body "$T
@@ -144,6 +148,49 @@ guard_case "url=\"\$(gh pr create --title x --body-file $tmp)\"" 0
 guard_case "echo \"\$(date) gh pr create is mentioned\"" 0
 # ANSI-C quoting.
 guard_case "echo \$'\\'' ; gh pr create --body hi" 2
+# Comments: an apostrophe in a comment does not hide a later call, and a
+# mention inside a comment is not a call. `$#` is not a comment.
+guard_case "# We'll open the PR now
+gh pr create --title x --body hi" 2
+guard_case "echo hi # don't worry
+gh pr create --title x --body hi" 2
+guard_case "# gh pr create --title x --body hi" 0
+guard_case "echo \$# 'a'; gh pr create --title x --body hi" 2
+# An attached -F value, and $HOME / $TMPDIR at the start of the path.
+guard_case "gh pr create --title x -F$tmp" 0
+guard_case "gh pr create --title x -F.github/PULL_REQUEST_TEMPLATE.md" 2
+env_body="$HOME/.git-guard-env-body.$$.md"
+cp "$tmp" "$env_body"
+guard_case "gh pr create --title x --body-file \$HOME/.git-guard-env-body.$$.md" 0
+guard_case "gh pr create --title x --body-file \"\${HOME}/.git-guard-env-body.$$.md\"" 0
+rm -f "$env_body"
+tmpdir_body="${TMPDIR:-/tmp}/git-guard-tmpdir-body.$$.md"
+cp "$tmp" "$tmpdir_body"
+TMPDIR=${TMPDIR:-/tmp} guard_case "gh pr create --title x --body-file \"\$TMPDIR/git-guard-tmpdir-body.$$.md\"" 0
+rm -f "$tmpdir_body"
+# Comments elsewhere on a line, and a comment apostrophe before a commit.
+guard_case "echo hi  # see (gh pr create docs)" 0
+guard_case "ls # then; gh pr create later" 0
+guard_case "# Push first (gh pr create comes after review)
+git status" 0
+guard_case "# it's done
+git commit -m \"[AI] Don't block (gh pr create calls) in messages\"" 0
+# A backslash-quoted heredoc delimiter, here-strings and arithmetic shifts.
+guard_case "cat > x.sh <<\\EOF
+gh pr create --fill
+EOF" 0
+guard_case "cat <<< hi
+gh pr create --fill" 2
+guard_case "echo \$((a<<b))
+gh pr create --fill" 2
+guard_case "(( x = 1 << y ))
+gh pr create --fill" 2
+# timeout, xargs and case arms.
+guard_case "timeout 60 gh pr create --fill" 2
+guard_case "timeout -k 5 60s gh pr create --fill" 2
+guard_case "echo | xargs gh pr create --fill" 2
+guard_case "echo | xargs -n 1 gh pr create --fill" 2
+guard_case "case 1 in 1) gh pr create --fill;; esac" 2
 # Shell keywords before the call.
 guard_case "if true; then gh pr create --title x --body hi; fi" 2
 guard_case "for i in 1; do gh pr create --title x --body hi; done" 2
@@ -173,6 +220,10 @@ printf '%s' "$T" > "$spaced_dir/template.md"
 jq -n --arg c "gh pr create --title x --body-file template.md" --arg d "$spaced_dir" \
   '{cwd:$d, tool_input:{command:$c}}' | sh "$guard" >/dev/null 2>&1
 report $? 2 "git-guard: relative template body file resolved from cwd"
+# The Cursor adapter forwards cwd, so the same relative path works there.
+cursor_out=$(jq -n --arg c "gh pr create --title x --body-file 'my body.md'" --arg d "$spaced_dir" \
+  '{cwd:$d, command:$c}' | sh .cursor/hooks/guard-shell.sh | jq -r .permission)
+report "$cursor_out" allow "cursor adapter: relative body file resolved from cwd"
 rm -rf "$spaced_dir"
 
 rm -f "$tmp"

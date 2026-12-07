@@ -177,10 +177,10 @@ useful. Review changes against these responsibilities before publishing; see
 
 ## Commits and Pull Requests
 
-Commit messages and PR titles start with `[AI]`. Write the PR description and
-testing as an audit log, with before/after screenshots for visual changes. Never
-create GitHub issues; prefix anything you post to GitHub with 🤖. Full rules:
-[PR and Commit Rules](.github/agents/pr-and-commit-rules.md).
+Commit messages and PR titles start with `[AI]`. The PR description is the audit
+log: what changed, testing, before/after screenshots, no real data or secrets.
+No GitHub issues; prefix GitHub posts with 🤖. Rules: [PR and Commit
+Rules](.github/agents/pr-and-commit-rules.md), `committing-actual-changes` skill.
 
 ## Agent Hooks and Skills
 

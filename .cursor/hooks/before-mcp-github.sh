@@ -4,8 +4,8 @@
 # Dispatches github MCP calls to the matching shared guard(s) in
 # scripts/agent-hooks/: comment/review/issue writers must be 🤖-prefixed
 # (github-comment-style.sh), issue_write must not create issues
-# (no-issue-create.sh), and create_pull_request must describe the change
-# (pr-description-required.sh).
+# (no-issue-create.sh), and create_pull_request / update_pull_request must
+# describe the change (pr-description-required.sh).
 # Cursor input on stdin: { tool_name, tool_input, ... }. Output on stdout:
 # { permission: "allow" | "deny", userMessage, agentMessage }.
 
@@ -46,7 +46,7 @@ case "$tool" in
     mcp__github__pull_request_review_write | \
     mcp__github__sub_issue_write)
     guards=github-comment-style.sh ;;
-  mcp__github__create_pull_request)
+  mcp__github__create_pull_request | mcp__github__update_pull_request)
     guards=pr-description-required.sh ;;
   *) allow ;;
 esac
@@ -55,8 +55,10 @@ esac
 # unchanged; the first guard to object wins. Exit 0 allows, exit 2 + stderr is a
 # real policy denial. Fail closed on any other exit (matching guard-shell.sh) so
 # a broken/missing guard can't silently disable enforcement; the message marks
-# it as an execution problem. (Each guard fails closed on an unreadable payload
-# and exit-0s only when there's genuinely nothing to enforce.)
+# it as an execution problem. (Each guard exit-0s when there is nothing to
+# enforce. On a payload jq cannot parse, github-comment-style.sh and
+# no-issue-create.sh fail closed, while pr-description-required.sh fails open;
+# the tool_name read above has already refused such a payload here.)
 for guard in $guards; do
   status=0
   err=$(printf '%s' "$input" | "$ROOT/scripts/agent-hooks/$guard" 2>&1) || status=$?

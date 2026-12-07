@@ -28,3 +28,6 @@ jobs:
         run: python3 scripts/agent_files.py sync --check --harness claude
       - name: Tests for the checker
         run: python3 scripts/test_agent_files.py
+      # ubuntu-latest's awk is mawk; macOS runs the BSD awk locally.
+      - name: Tests for the PR-description hooks
+        run: sh scripts/agent-hooks/tests/pr-description.test.sh
