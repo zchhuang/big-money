@@ -1,4 +1,5 @@
 import * as asyncStorage from '#platform/server/asyncStorage';
+import * as connection from '#platform/server/connection';
 import { createApp } from '#server/app';
 import * as db from '#server/db';
 import { PostError } from '#server/errors';
@@ -149,6 +150,15 @@ async function runSync(): Promise<FinancialResult<FinancialSyncResult>> {
   const plan = await request<LedgerPlan>('/plan', { budgetCurrency: 'USD' });
   if ('error' in plan) return plan;
 
+  // Open transaction lists and balances refresh on this event, as they do
+  // after Actual's own bank sync.
+  function announceChanges() {
+    connection.send('sync-event', {
+      type: 'success',
+      tables: ['transactions', 'accounts'],
+    });
+  }
+
   try {
     const ledger = await applyLedgerPlan(
       plan.data,
@@ -170,6 +180,9 @@ async function runSync(): Promise<FinancialResult<FinancialSyncResult>> {
       return { error: 'financial-sync-incomplete' };
     }
     throw error;
+  } finally {
+    // Rows may have been written even when the run stopped partway.
+    announceChanges();
   }
 }
 

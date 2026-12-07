@@ -208,51 +208,89 @@ reconciliation workflow planned in W2.2.
 
 `projection(budgetCurrency)` returns an explicit plan:
 
-- `upserts`: Actual-compatible account, financial date, signed amount in Actual's
-  hundredths, stable imported ID, original description, and cleared state, plus
-  canonical and previously acknowledged Actual IDs.
-- `deletions`: verified source tombstones with an acknowledged Actual transaction.
-- `excluded`: pending, unverified, unmapped-account, before-import-start (dated
-  before the account's start date), currency-mismatch, and precision/overflow
-  cases, with reasons. A transaction already written to the ledger and later
-  excluded by a new start date is left in place, not deleted.
+The plan's type is the shared `LedgerPlan` contract in
+`packages/loot-core/src/types/models/ledger-plan.ts`, so the server and the app
+cannot drift:
+
+- `upserts`: Actual account, financial date, signed amount in Actual's
+  hundredths, stable imported ID (`big-money:<canonical id>`), original
+  description, and `pending`, plus the canonical ID and any acknowledged Actual
+  transaction ID. Pending transactions are planned and marked, not excluded.
+- `deletions`: removed transactions in a mapped account whose removal the app has
+  not yet acknowledged, with the acknowledged Actual ID when there is one and the
+  imported ID either way. Listing removals by imported ID lets the app delete a
+  row it wrote but never managed to acknowledge.
+- `excluded`: unverified, unmapped-account, before-import-start (dated before the
+  account's start date), currency-mismatch, and amount-not-representable cases,
+  with reasons. A transaction already written to the ledger and later excluded by
+  a new start date is left in place, not deleted.
 
 Canonical integer units are converted to Actual's fixed hundredths only when
 exact and safely representable. The caller supplies the budget currency; Actual
-transactions do not carry their own FX context.
+transactions do not carry their own FX context. The plan deliberately omits
+category, user payee, notes, and transfer fields so provider refreshes do not
+overwrite user categorization and reconciliation.
 
-A client-side coordinator still needs to apply this plan using Actual's existing
-mutation/import machinery. It must verify account/transaction membership, use the
-stable imported ID to recover from a crash before acknowledgment, apply removals,
-and call `acknowledgeProjection` with the resulting Actual transaction ID. Existing
-rows use explicit IDs; do not rerun fuzzy import matching on every update.
-The plan deliberately omits category, user payee, notes, and transfer fields so
-provider refreshes do not overwrite user categorization and reconciliation.
-Reimporting raw records without this coordinator is not a completed ledger import.
+## Ledger Coordinator
 
-## Ledger Coordinator (in progress)
+The coordinator runs in the app (`packages/loot-core/src/server/financial-sync/`)
+and is driven by the `financial-sync` handler in
+`packages/loot-core/src/server/financial/app.ts`. One run:
 
-The coordinator lives in `packages/loot-core/src/server/financial-sync/`. Built so
-far:
+1. Refreshes every Plaid connection of the budget (`GET /plaid/items`, then
+   `POST /plaid/items/:id/transactions` one at a time). A server without Plaid,
+   a list failure, or one failed connection is reported and does not stop the
+   run: the plan reflects whatever the server already stored.
+2. Reads the plan: `POST /financial/plan` with `{ budgetCurrency }` (USD until
+   budgets have a currency setting). A failure here changes nothing.
+3. Applies it with `applyLedgerPlan(plan, acknowledge)`:
+   - `decideSync(plan, rows)` is pure. Given the plan and every budget row that
+     carries one of its import IDs (deleted rows included), it returns rows to
+     add, bank-field updates, deletions, acknowledgements, and held rows with a
+     reason (`locked`, `deleted-by-user`, `missing-row`, `duplicate-rows`,
+     `mapping-conflict`, `split`).
+   - Pass 1 adds missing rows through Actual's `reconcileTransactions`, so a
+     hand-entered row with the same amount near the date is merged rather than
+     duplicated, and import rules run. `reimportDeleted` is off.
+   - Pass 2 reads the rows again and writes bank-field updates and deletions
+     through `batchUpdateTransactions`. A split parent's date and status are
+     copied to its children; an amount change on a split is held.
+4. Acknowledges what it wrote: `POST /financial/acknowledge` with
+   `{ transactions: [{ canonicalId, actualTransactionId }], removals: [id] }`.
+   The server refuses the whole acknowledgement if any entry would map a
+   transaction or budget row twice, or acknowledges a removal of a transaction
+   that is not removed.
 
-- **Pending marker.** Budget transactions carry a `pending` boolean, separate from
-  `cleared`. It reuses the `transactions.pending` column that every budget has had
-  since migration `1582384163573` and that Actual never read or wrote, so no
-  migration is needed and older clients already have the column. It syncs between
-  devices like any other transaction field.
-- **Decision function.** `decideSync(plan, rows)` is pure: given the ledger plan
-  and the budget rows that carry the plan's import IDs (deleted rows included), it
-  returns rows to add, bank-field updates, deletions, acknowledgements, and held
-  rows with a reason (`locked`, `deleted-by-user`, `missing-row`,
-  `duplicate-rows`). The bank owns amount, date, and pending status; posting sets
-  `cleared` once. Category, payee, and notes are never compared or changed. A
-  reconciled row is never changed or deleted. A row the server has acknowledged
-  but this budget lacks is held, not re-added, so an unsynced second device cannot
-  cause a duplicate.
+Writes come before the acknowledgement, so an interruption at any point leaves
+rows the next run finds by imported ID and only acknowledges: never a duplicate,
+never a lost row. The handler reports a failed acknowledgement as
+`financial-sync-incomplete`, and runs one sync at a time per device.
 
-The decision function expects each planned row to carry `pending`; the server's
-projection still excludes pending rows and has no deletion acknowledgement. Both
-are step 1 of the slice 4 plan. The applier, server calls, and interface follow.
+Ownership when the bank and the user disagree: the bank owns amount, date, and
+pending status (posting sets `cleared` once, and leaves a user's own uncleared
+choice alone); the user owns category, payee, and notes, which are never
+compared or changed. A reconciled row is never changed or deleted, and a row the
+user deleted is not brought back. A row the server has acknowledged but this
+budget lacks is held, not re-added, so an unsynced second device cannot cause a
+duplicate.
+
+**Pending marker.** Budget transactions carry a `pending` boolean, separate from
+`cleared`. It reuses the `transactions.pending` column that every budget has had
+since migration `1582384163573` and that Actual never read or wrote, so no
+migration is needed and older clients already have the column. It syncs between
+devices like any other transaction field. The transaction list shows a pending
+row with a clock in the status column.
+
+**Interface.** Bank Sync appears on budget accounts that are mapped to a bank
+account and covers them alongside Actual's own connectors: a single account, a
+group, or all accounts. The summary says how many rows were added, matched,
+updated, and removed; held rows, connections that could not be refreshed, and
+errors stay on screen until dismissed. The list of held rows with reasons, and
+totals with and without pending, are slice 5.
+
+Known limits: a transaction the source brings back after a removal is held as
+`deleted-by-user`; two devices adding the same row at the same moment can still
+both write it, which the next sync holds as `duplicate-rows`.
 
 ## Verification and Remaining Milestones
 
@@ -266,5 +304,6 @@ W2.1's internal model/storage contract is implemented. W2.2 remains responsible
 for cross-source payment matching, linked transfers/card settlements, wallet
 funding, refunds/reimbursements, splits, evidence, and undo. W2.3 remains responsible
 for import/backfill previews, reconciliation balances, source replacement, and
-history discrepancy review. The full W2 acceptance gate remains open until the
-client ledger coordinator and those workflows are exercised end to end.
+history discrepancy review. The client ledger coordinator (slice 4) is in place;
+the full W2 acceptance gate remains open until those workflows are exercised end
+to end.

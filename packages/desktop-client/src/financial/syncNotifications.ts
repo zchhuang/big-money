@@ -9,6 +9,15 @@ type SyncOutcome = { data: FinancialSyncResult } | { error: string };
 export function financialSyncNotifications(
   outcome: SyncOutcome,
 ): Notification[] {
+  // Problems stay until dismissed; the routine summary fades on its own.
+  return describe(outcome).map(notification =>
+    notification.type === 'message'
+      ? notification
+      : { ...notification, sticky: true },
+  );
+}
+
+function describe(outcome: SyncOutcome): Notification[] {
   if ('error' in outcome) return [errorNotification(outcome.error)];
 
   const { refresh, ledger } = outcome.data;

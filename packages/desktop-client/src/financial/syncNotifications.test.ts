@@ -71,6 +71,7 @@ describe('financialSyncNotifications', () => {
     expect(notifications.slice(1)).toEqual([
       expect.objectContaining({
         type: 'warning',
+        sticky: true,
         message: expect.stringMatching(/^2 bank transactions were held back/),
       }),
       expect.objectContaining({
@@ -87,11 +88,15 @@ describe('financialSyncNotifications', () => {
     ['token-expired', 'error', /Sign in to the server again/],
     ['financial-invalid-budget-currency', 'error', /Nothing was changed/],
   ])('explains the %s error', (error, type, message) => {
-    expect(financialSyncNotifications({ error })).toEqual([
+    const [notification, ...rest] = financialSyncNotifications({ error });
+    expect(rest).toEqual([]);
+    expect(notification).toEqual(
       expect.objectContaining({
         type,
         message: expect.stringMatching(message),
       }),
-    ]);
+    );
+    // Problems stay on screen until the user dismisses them.
+    expect(notification.sticky).toBe(type === 'message' ? undefined : true);
   });
 });

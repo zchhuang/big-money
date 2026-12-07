@@ -1,4 +1,5 @@
 import * as asyncStorage from '#platform/server/asyncStorage';
+import * as connection from '#platform/server/connection';
 import * as db from '#server/db';
 import { PostError } from '#server/errors';
 import * as requests from '#server/post';
@@ -169,7 +170,13 @@ describe('financial sync handler', () => {
 
   it('refreshes each connection, writes the plan to the budget and acknowledges the row it wrote', async () => {
     const fake = server();
+    const events = vi.spyOn(connection, 'send');
     const result = await sync();
+    // Open transaction lists refresh on this event.
+    expect(events).toHaveBeenCalledWith('sync-event', {
+      type: 'success',
+      tables: ['transactions', 'accounts'],
+    });
 
     expect(fake.path('/items/item-a/transactions')).toHaveLength(1);
     expect(fake.path('/items/item-b/transactions')).toHaveLength(1);

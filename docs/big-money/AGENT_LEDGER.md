@@ -332,3 +332,39 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** step 1 (server plan carries `pending`, accepts deletion
   acknowledgements) should land after slice 1; then the applier (step 4),
   server calls (step 5), and interface (step 6).
+
+### 2026-12-06 — W2 Slice 4: Ledger Applier, Sync Handler, and Bank Sync
+
+- **Workstream/branch:** W2 slice 4 (ledger coordinator), steps 1 and 4–7;
+  `worktree-w2-slice4-coordinator`.
+- **Changes/decisions:** the server plan now carries pending rows (marked, not
+  excluded) and lists removals by imported ID until the app acknowledges them
+  (`financial_transactions.removal_acknowledged`, additive migration). New
+  `POST /financial/plan` and `POST /financial/acknowledge`; an acknowledgement
+  that would map a transaction or row twice, or acknowledge a removal of a
+  transaction that is not removed, is refused whole. The plan type is a shared
+  contract (`loot-core/src/types/models/ledger-plan.ts`). `applyLedgerPlan`
+  adds through `reconcileTransactions` (merging hand-entered rows, no
+  reimport of deleted rows), then re-reads and writes bank-field updates and
+  deletions through `batchUpdateTransactions`, then acknowledges. The
+  `financial-sync` handler refreshes Plaid connections, reads the plan, applies
+  it, announces the change so open lists refresh, and runs one sync at a time.
+  Bank Sync appears on mapped accounts; pending rows show a clock; problems
+  stay on screen until dismissed. Added `getJSON` to `server/post.ts` and
+  `PLAID_SERVER` to the server config.
+- **Validation:** loot-core 1420 passed, 2 skipped; sync-server 857 passed;
+  desktop-client 1393 passed, 1 skipped (before the last fixes; rerun below).
+  Mutations caught: acknowledging from pass 1, skipping split children,
+  dropping the second pass, the concurrency guard, the refresh, per-item
+  failure reporting, and the change announcement. End to end in Chromium
+  against the built app and a local server with Plaid on and fixture bank data
+  (no Sandbox keys were available): mapped an account, Bank Sync added three
+  rows with the pending one marked; a second sync reported up to date; after a
+  second bank batch it posted the pending charge in place at the new amount
+  keeping the user's note, removed the reversed charge, and added a new
+  pending one, and the open list refreshed without a reload. Not exercised:
+  Plaid refresh with real connections (unit-tested only), mobile.
+- **Remaining:** held-row list with reasons and totals with/without pending
+  (slice 5); the mapping screen (slice 3) — mapping is API-only for now;
+  per-connection "sign in again" messages need the provider error code passed
+  through the Plaid routes; a currency setting to replace the USD default.

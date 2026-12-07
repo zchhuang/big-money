@@ -37,8 +37,8 @@ HTTP and storage.
 - **Money is exact.** Use integer minor units with explicit currency and scale
   via `financial/money.ts`. No floating-point arithmetic on amounts.
 - **Projection stays pure.** `financial/projection.ts` has no SQL, network
-  calls, or side effects, and excludes pending, unverified, unmapped, and
-  incompatible records.
+  calls, or side effects. It marks pending records and excludes unverified,
+  unmapped, and incompatible ones.
 - **Secrets stay sealed.** Provider tokens and financial payloads go through
   the vault. Do not log them, and do not put credentials, tokens, or real
   financial data in tests, fixtures, or docs.
