@@ -219,6 +219,28 @@ guard_case "git pu\\
 sh origin main" 2
 guard_case "git push origin	main" 2
 guard_case "git push origin \"main\"" 2
+# Redirections and quoted separators are part of the push, not its end.
+guard_case "git push 2>&1 origin main" 2
+guard_case "git push &>/dev/null origin main" 2
+guard_case "git push --push-option='a;b' origin main" 2
+guard_case "git push --push-option=\"a|b\" origin main" 2
+guard_case "git push origin feat 2>&1 && gh pr create --base main --title x --body-file $tmp" 0
+guard_case "git commit -m \"[AI] fix main; push later\" && git push origin feat" 0
+guard_case "git push origin feat 2>&1 | tee push.log" 0
+guard_case "git push origin feat \\\\
+main" 0
+guard_case "git push -f origin feat" 2
+guard_case "git push origin feat; git push --force origin feat" 2
+guard_case "git push -uf origin feat" 2
+guard_case "git push origin +main" 2
+guard_case "(git push origin main)" 2
+guard_case "GIT_TRACE=1 git push origin main" 2
+# Words inside other commands or inside quotes are not push arguments.
+guard_case "git commit -m \"[AI] Do not git push to main\" && git push origin feat" 0
+guard_case "git commit -m \"[AI] Add -f\" && git push origin feat" 0
+guard_case "git log --grep=\"git push -f\"" 0
+guard_case "git push origin feat -o \"x -f\"" 0
+guard_case "git push --follow-tags origin feat" 0
 # Shell keywords before the call.
 guard_case "if true; then gh pr create --title x --body hi; fi" 2
 guard_case "for i in 1; do gh pr create --title x --body hi; done" 2

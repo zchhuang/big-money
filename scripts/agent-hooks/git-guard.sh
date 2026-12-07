@@ -98,10 +98,12 @@ fi
 is_git=0
 set -f
 for tok in $cmd; do
-  [ "$tok" = "git" ] && {
-    is_git=1
-    break
-  }
+  # Also `(git`, `$(git` and `` `git `` (a subshell or substitution).
+  case "$tok" in
+    git | *"(git" | '`git')
+      is_git=1
+      break ;;
+  esac
 done
 set +f
 [ "$is_git" -eq 1 ] || exit 0
@@ -122,46 +124,66 @@ case "$cmd" in
 esac
 
 # Never force-push or push to main/master.
-# Read the command the way the shell will: backslash-newline continuations
-# are removed (joined with nothing, so `ma\<newline>in` is `main`), tabs
-# separate words like spaces, and quotes around a ref do not hide it.
-nl='
-'
-push_cmd=$cmd
-while :; do
-  case "$push_cmd" in
-    *"\\$nl"*) push_cmd="${push_cmd%%"\\$nl"*}${push_cmd#*"\\$nl"}" ;;
-    *) break ;;
-  esac
-done
-push_cmd=$(printf '%s' "$push_cmd" | tr '\t' ' ' | tr -d "\"'")
-case "$push_cmd" in
-  *"git push"*)
-    case "$push_cmd" in
-      *--force* | *" -f "* | *" -f")
-        block "Blocked: force push only on explicit user request. Use --force-with-lease and confirm with the user first." ;;
-    esac
-    # Match main/master only as a whole ref/token (padding avoids matching
-    # branches like "maintenance" or "main-feature"). Also catch explicit
-    # refspecs like `HEAD:refs/heads/main` / `origin refs/heads/master`.
-    # Look only at each `git push` command's own words (up to the next
-    # ; & | or newline), so a later `gh pr create --base main` in the same
-    # call is not mistaken for a push to main.
-    rest=$push_cmd
-    while :; do
-      case "$rest" in
-        *"git push"*) rest=${rest#*git push} ;;
-        *) break ;;
+# push-words.awk prints each simple command on its own line, read the way the
+# shell reads it (quotes removed, continuations joined, redirections such as
+# 2>&1 kept inside their command), so only a `git push` command's own words
+# are checked: a later `gh pr create --base main` in the same call is not a
+# push to main, and `git push 2>&1 origin main` still is.
+case "$cmd" in
+  # Not *push*: a continuation can split the word (`pu\<newline>sh`).
+  *git*)
+    push_cmds=$(printf '%s\n' "$cmd" | awk -f "$(dirname "$0")/push-words.awk") ||
+      block "Blocked: could not read the git push command (scripts/agent-hooks/push-words.awk)."
+    while IFS= read -r seg; do
+      # Only a command that IS a push counts (text such as a commit message
+      # mentioning "git push … main" is not): drop leading spaces and
+      # VAR=value prefixes, then require `git push` first.
+      while :; do
+        case "$seg" in
+          " "*) seg=${seg# } ;;
+          [A-Za-z_]*=*" "*)
+            word=${seg%% *}
+            case "$word" in
+              *=*) seg=${seg#"$word"} ;;
+              *) break ;;
+            esac ;;
+          *) break ;;
+        esac
+      done
+      case "$seg" in
+        "git push" | "git push "*) seg=${seg#git push} ;;
+        *) continue ;;
       esac
-      seg=${rest%%[;&|
-]*}
-      case " $seg " in
-        *" main "* | *" master "* | *":main "* | *":master "* | \
-          *" refs/heads/main "* | *" refs/heads/master "* | \
-          *":refs/heads/main "* | *":refs/heads/master "*)
-          block "Blocked: never push to main/master. Push the feature branch instead." ;;
-      esac
-    done ;;
+      # Check each word (quoted phrases are one word: push-words.awk joins
+      # their spaces with \037). Globbing is off so a word is never expanded.
+      set -f
+      for word in $seg; do
+        case "$word" in
+          # Force: --force*, -f alone or among combined short flags (-uf),
+          # or a +refspec (`git push origin +feat` force-pushes that ref).
+          --force*) is_force=1 ;;
+          --*) ;;
+          -*f* | +*) is_force=1 ;;
+        esac
+        # main/master only as a whole ref (not "maintenance"), including
+        # refspecs like `HEAD:refs/heads/main` or `origin refs/heads/master`.
+        case "$word" in
+          main | master | *:main | *:master | refs/heads/main | \
+            refs/heads/master | *:refs/heads/main | *:refs/heads/master)
+            is_main=1 ;;
+        esac
+      done
+      set +f
+      if [ -n "${is_force:-}" ]; then
+        block "Blocked: force push only on explicit user request. Use --force-with-lease and confirm with the user first."
+      fi
+      if [ -n "${is_main:-}" ]; then
+        block "Blocked: never push to main/master. Push the feature branch instead."
+      fi
+    done <<EOF
+$push_cmds
+EOF
+    ;;
 esac
 
 # Commit messages must start with [AI].

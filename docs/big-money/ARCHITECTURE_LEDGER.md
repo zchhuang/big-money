@@ -156,8 +156,12 @@ the new one, so settings written after a failed copy are kept. Each merge
 attempt makes its own backup, holding only files that differ from the old
 app's copy, so retries do not pile up backups of the old app's own files but
 data written between two attempts is still kept. A backup is built in a
-`.partial` folder and renamed into place only when complete, so a crash never
-leaves a half-made one. The finished marker is written before the failed one
+`.partial` folder and renamed into place only when complete, so a crash leaves
+only a `.partial` folder, never one that looks finished. The merge starts only
+after the rename, so a `.partial` folder holds nothing the merge replaced; a
+later attempt removes it once it is over an hour old (younger ones may belong
+to another launch running at the same time). Files are compared in chunks, so
+a large budget file is never read whole. The finished marker is written before the failed one
 is removed. The old folder is never changed. Two
 instances started at once on that first launch can race over the temporary
 folder, since the app takes no single-instance lock. Windows Store installs changed

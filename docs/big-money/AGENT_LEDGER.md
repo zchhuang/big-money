@@ -845,7 +845,9 @@ and completed-task reports. Their checks are historical results, not new reruns.
     purple fallback; `usePreferredDarkTheme`, `darkThemeOptions`, the
     `prefers-color-scheme` listener in `useThemeColors` and ThemeStyle's dead
     branches are gone; `44` literals use `styles.mobileMinHeight`; the
-    floating sidebar uses `styles.shadowLarge`. The PR rules doc lists the
+    floating sidebar uses `styles.shadowLarge`, which makes its shadow
+    lighter (`floatingShadow`, 25%, instead of `overlayBackground`, 65%).
+    The PR rules doc lists the
     template sections before the privacy section again.
   - Second review (of `ac9ae732b`), nothing blocking:
     - The theme write-back is one `multiSet`, so a crash cannot save the new
@@ -855,29 +857,52 @@ and completed-task reports. Their checks are historical results, not new reruns.
       as empty, so it no longer displaces the light-slot theme.
     - `git-guard` joins backslash-newline continuations before reading a push,
       closing a bypass the scoping had opened.
-    - Crashed backups' `.partial` folders are removed once over an hour old
-      (the app has no single-instance lock, so a recent one may be another
-      launch's backup in progress).
+    - Crashed backups' `.partial` folders are removed.
     - `index.html`'s theme colours are Carbon instead of Actual's purple.
   - Third review (of `b65340cdd`), nothing blocking:
-    - `git-guard` joins continuations with nothing, as the shell does, turns
-      tabs into spaces and ignores quotes before reading a push.
-    - The `.partial` sweep spares recent folders.
+    - `git-guard` joined continuations with a space; the shell joins them with
+      nothing, so a word split across lines got through.
+    - The `.partial` sweep removed every unfinished backup, including one
+      another launch was still writing (no single-instance lock); it now
+      removes only those whose name shows they started over an hour ago.
     - A JSON array no longer counts as an installed theme.
+  - Coordinator review (of `b65340cdd`), one blocking item, fixed: the
+    push-to-main check cut a push at the `&` of a redirection (`2>&1`, `&>`)
+    or at a quoted `;`, so `git push 2>&1 origin main` passed. The new
+    `scripts/agent-hooks/push-words.awk` splits the command into simple
+    commands the way the shell does (quotes, escapes, continuations,
+    redirections, subshells), replacing the quote-unaware splitter. Also
+    from that review: `hasSameContent` compares in 1 MiB chunks (a same-size
+    file over 2 GiB made every copy fail), and the L006 wording on `.partial`
+    folders is exact.
+  - Fourth review (of `b3f51d305`), nothing blocking: stripping quotes made
+    commit messages such as "Do not git push to main" or "Add -f" read as
+    pushes. A push now counts only when `git push` starts a simple command
+    (after `VAR=value` prefixes), flags are checked word by word, and a quoted
+    phrase stays one word. `(git push origin main)`, `git push origin +main`
+    and `git push -uf origin feat` are now blocked too.
 - **Left as is:**
   - `.impeccable/design.json` still lists `light.css` until it is regenerated.
   - The legacy marker order has no dedicated test.
   - `preferredDarkTheme` is still loaded and saved, but nothing reads it.
   - A symlinked file in the new folder is written through by the merge, as
     before this change.
-  - `hasSameContent` reads whole files synchronously.
+  - `hasSameContent` reads synchronously, before the app window opens.
   - The desktop app takes no single-instance lock, so two launches at once
     can still race over the legacy copy (`.copying` folder), as before.
-  - The push-to-main guard does not catch `git -C <dir> push … main`.
-- **Validation (verified):** typecheck `success: 7, skipped: 3` (lage cache);
-  lint clean; `yarn test --no-cache` `success: 10`; Storybook build succeeds,
-  and a stale `globals=theme:light` URL renders Normal in the built Storybook;
-  hook tests `pr-description.test.sh` exit 0 (109 cases); agent files check ok;
-  the new migration, backup, and scanner tests fail without their fixes.
-  Playwright/VRT not rerun on this branch (unverified: the Docker e2e setup
-  serves another worktree).
+  - The push-to-main guard is best-effort: it does not catch
+    `git -C <dir> push … main`, `git  push` with two spaces, a push run via
+    `sh -c`, `eval` or an alias, or a ref named by a variable. It blocks
+    `--force-with-lease` too, which still needs the user's confirmation.
+- **Validation (verified):**
+  - Typecheck and lint are clean.
+  - `yarn test --no-cache`: `success: 10`.
+  - Storybook build succeeds, and a stale `globals=theme:light` URL renders
+    Normal in the built Storybook.
+  - Hook tests `pr-description.test.sh`: exit 0, 134 cases. The
+    redirection, quoted-separator and continuation cases fail against
+    `b65340cdd`'s guard. Key cases give the same result under `/bin/dash`.
+  - Agent files check: ok.
+  - The new migration, backup and scanner tests fail without their fixes.
+  - Docker Playwright/VRT on `b65340cdd`: `170 passed`, no flakes, no
+    snapshot changes. Later commits touch no rendered UI.

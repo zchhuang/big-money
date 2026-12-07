@@ -19,6 +19,20 @@ describe('migrateStoredTheme', () => {
   const lightSlot = '{"id":"light-one"}';
   const darkSlot = '{"id":"dark-one"}';
 
+  it.each(['null', '[]', '"text"', 'not json'])(
+    'treats a %s dark slot as empty rather than swapping it into use',
+    dark => {
+      expect(
+        migrateStoredTheme({ theme: 'auto', light: lightSlot, dark }),
+      ).toEqual({
+        theme: 'dark',
+        light: lightSlot,
+        dark: undefined,
+        hasChanged: true,
+      });
+    },
+  );
+
   it('moves the dark-slot theme of an old system-appearance setup into use', () => {
     expect(
       migrateStoredTheme({ theme: 'auto', light: null, dark: darkSlot }),

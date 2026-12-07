@@ -31,12 +31,38 @@ export const BACKUP_DIR_PREFIX = '.replaced-by-actual-copy-';
 /** An unfinished backup older than this is left over from a crash. */
 const STALE_PARTIAL_BACKUP_MS = 60 * 60 * 1000;
 
-/** Whether two files hold the same bytes (sizes first, so most differ fast). */
+const COMPARE_CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * Whether two files hold the same bytes. Sizes first, so most differ fast;
+ * then chunk by chunk, so a large budget file is never read whole (Node
+ * cannot read a file over 2 GiB into one buffer).
+ */
 function hasSameContent(a: string, b: string): boolean {
-  const statA = fs.statSync(a);
-  const statB = fs.statSync(b);
-  if (statA.size !== statB.size) return false;
-  return fs.readFileSync(a).equals(fs.readFileSync(b));
+  const size = fs.statSync(a).size;
+  if (size !== fs.statSync(b).size) return false;
+  const fdA = fs.openSync(a, 'r');
+  try {
+    const fdB = fs.openSync(b, 'r');
+    try {
+      const bufA = Buffer.alloc(COMPARE_CHUNK_BYTES);
+      const bufB = Buffer.alloc(COMPARE_CHUNK_BYTES);
+      for (let offset = 0; offset < size; offset += COMPARE_CHUNK_BYTES) {
+        const length = Math.min(COMPARE_CHUNK_BYTES, size - offset);
+        const readA = fs.readSync(fdA, bufA, 0, length, offset);
+        const readB = fs.readSync(fdB, bufB, 0, length, offset);
+        if (readA !== readB) return false;
+        if (!bufA.subarray(0, readA).equals(bufB.subarray(0, readB))) {
+          return false;
+        }
+      }
+      return true;
+    } finally {
+      fs.closeSync(fdB);
+    }
+  } finally {
+    fs.closeSync(fdA);
+  }
 }
 
 /**
@@ -59,14 +85,17 @@ function backUpFilesToReplace(
   // takes no single-instance lock, so a recent one may belong to another
   // launch still running: only those older than an hour are removed.
   fs.rmSync(partialBackupDir, { recursive: true, force: true });
+  // The folder name holds the time its backup started.
   const staleBefore = Date.now() - STALE_PARTIAL_BACKUP_MS;
   for (const name of fs.readdirSync(targetDir)) {
     if (!name.startsWith(BACKUP_DIR_PREFIX) || !name.endsWith('.partial')) {
       continue;
     }
-    const dir = path.join(targetDir, name);
-    if (fs.statSync(dir).mtimeMs < staleBefore) {
-      fs.rmSync(dir, { recursive: true, force: true });
+    const startedAt = Number(
+      name.slice(BACKUP_DIR_PREFIX.length, -'.partial'.length),
+    );
+    if (Number.isFinite(startedAt) && startedAt < staleBefore) {
+      fs.rmSync(path.join(targetDir, name), { recursive: true, force: true });
     }
   }
   let hasBackedUp = false;

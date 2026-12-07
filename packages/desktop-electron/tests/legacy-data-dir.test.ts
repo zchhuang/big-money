@@ -156,6 +156,35 @@ describe('copyLegacyUserData', () => {
     ).toBe('written since');
   });
 
+  it('backs up a same-size file that differs only after the first megabyte', () => {
+    const size = 1024 * 1024 + 10;
+    const old = Buffer.alloc(size, 1);
+    const mine = Buffer.alloc(size, 1);
+    mine[size - 1] = 2;
+    fs.mkdirSync(path.join(legacy, 'server-files'), { recursive: true });
+    fs.writeFileSync(path.join(legacy, 'server-files', 'account.sqlite'), old);
+    fs.mkdirSync(path.join(current, 'server-files'), { recursive: true });
+    fs.writeFileSync(path.join(current, FAILED_MARKER), '');
+    fs.writeFileSync(
+      path.join(current, 'server-files', 'account.sqlite'),
+      mine,
+    );
+
+    expect(copyLegacyUserData(appData, current).status).toBe('copied');
+
+    const backups = fs
+      .readdirSync(current)
+      .filter(name => name.startsWith(BACKUP_DIR_PREFIX));
+    expect(backups).toHaveLength(1);
+    expect(
+      fs
+        .readFileSync(
+          path.join(current, backups[0], 'server-files', 'account.sqlite'),
+        )
+        .equals(mine),
+    ).toBe(true);
+  });
+
   it('adds no backup when nothing changed since the last failed attempt', () => {
     fs.mkdirSync(path.join(legacy, 'server-files'), { recursive: true });
     fs.writeFileSync(path.join(legacy, 'global-store.json'), 'old');
@@ -213,12 +242,18 @@ describe('copyLegacyUserData', () => {
     fs.mkdirSync(current);
     fs.writeFileSync(path.join(current, FAILED_MARKER), '');
     fs.writeFileSync(path.join(current, 'global-store.json'), 'mine');
-    const crashed = path.join(current, `${BACKUP_DIR_PREFIX}123.partial`);
+    // Names carry the time a backup started.
+    const twoHoursAgo = Date.now() - 2 * 60 * 60 * 1000;
+    const crashed = path.join(
+      current,
+      `${BACKUP_DIR_PREFIX}${twoHoursAgo}.partial`,
+    );
     fs.mkdirSync(crashed);
-    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
-    fs.utimesSync(crashed, twoHoursAgo, twoHoursAgo);
-    // Another launch's backup, still being written.
-    const running = path.join(current, `${BACKUP_DIR_PREFIX}789.partial`);
+    // Another launch's backup, started a minute ago and still being written.
+    const running = path.join(
+      current,
+      `${BACKUP_DIR_PREFIX}${Date.now() - 60 * 1000}.partial`,
+    );
     fs.mkdirSync(running);
     fs.mkdirSync(path.join(current, `${BACKUP_DIR_PREFIX}456`));
 
