@@ -14,15 +14,70 @@ yourself.
 - `[AI] Fix type error in account validation`
 - `Fix type error in account validation` (MISSING PREFIX — NOT ALLOWED)
 
-### Do not fill in the PR template
+### Describe the change: the PR is the audit log
 
-- **NEVER fill in the PR template** (`.github/PULL_REQUEST_TEMPLATE.md`). Create
-  the PR with that template as the body, unmodified — leave all blank spaces and
-  placeholder comments as-is, and leave every checklist box unchecked. The human
-  who tested the change fills in the Description, Related issue(s), Testing, and
-  Checklist sections.
-- **Exception**: if a human **explicitly asks** you to fill it out, do so **in
-  Chinese**, using Chinese characters (简体中文) for all content you add.
+A pull request is the record of what changed, why, and how it was checked. Fill
+in the template (`.github/PULL_REQUEST_TEMPLATE.md`) yourself, in English. The
+`pr-description-required.sh` hook blocks a PR whose body is missing, empty, the
+untouched template, or has no text of its own under Description or Testing. It
+runs on the GitHub MCP tools (`create_pull_request`, and `update_pull_request`
+when it sets a body) and, through `git-guard.sh`, on
+`gh pr create --body-file <file>` and `gh pr edit --body-file <file>`. A
+`gh pr create` without a body file and a `gh pr edit --body` are refused. The
+shell check is best-effort: `gh api` requests to the pulls endpoints, `sh -c`
+and `eval` are not checked (`scripts/agent-hooks/gh-pr-body-files.awk` lists
+what it reads and what is out of scope). Whether the text is any good is still
+on you and the reviewer.
+
+### Keep private data out of the PR
+
+This repository is public, and a PR body, its screenshots, and the evidence
+files it links are published the moment they are posted. Everything in them
+uses demo or fixture data ("Try the demo" in the app). Never include:
+
+- real accounts, balances, transactions, payees, or other personal details;
+- secrets: passwords, API keys, access tokens, Plaid secrets, `.env` values;
+- Plaid item IDs, account IDs, or access tokens, even from a sandbox;
+- output from a run against a real budget or a real bank link
+  (`actual categorize`, Plaid syncs). Rerun on the demo budget, or describe the
+  result without the data.
+
+When the Testing section quotes command output, check each pasted line against
+this list first.
+
+- **Description:** what the change does and why, the decisions it makes, and
+  anything deliberately left out. Name the workstream (W1–W9) when there is one.
+- **Related issue(s):** link any that exist; otherwise write "None".
+- **Testing:** every claim with a status, as in the Definition of Done:
+  `verified` with the command or the steps you took, `unverified` with the
+  reason, or `awaiting results` with what it waits on. Paste the result lines
+  that matter (for example the test summary), not whole logs.
+- **Checklist:** leave every box unchecked. The boxes are the human's own
+  attestation that they reviewed and tested the change.
+
+### Visual proof for anything a user can see
+
+Any change to what renders (layout, color, type, copy on screen, icons, a new
+or changed screen) needs before and after screenshots in the PR body.
+
+- **Pairs:** the same screen, viewport, mode, and data before and after. Take
+  "before" from the base branch, not from memory or an old capture.
+- **Coverage:** desktop and phone widths when both are affected, and both
+  Normal and Late modes when colors change. Label each image with screen,
+  width, and mode.
+- **Data:** demo or fixture data only, as in
+  [Keep private data out of the PR](#keep-private-data-out-of-the-pr).
+- **Storage:** commit the images under `docs/pr-evidence/<short-change-name>/`
+  as `before-<screen>-<width>.jpg` and `after-<screen>-<width>.jpg` (add
+  `-late` for Late mode; PNG is fine too), and embed
+  them in the PR body with links pinned to that commit
+  (`https://github.com/<owner>/<repo>/blob/<sha>/<path>?raw=true`), so the
+  record survives later changes.
+- **When you can't:** if a screen can't be reached (for example it needs a real
+  bank login), say so in Testing and mark that screen `unverified`.
+
+Pure refactors and server-only changes need no screenshots; say "No visual
+change" in Testing.
 
 ## Do not create GitHub issues
 
@@ -38,8 +93,9 @@ commenting on them) remains allowed.
 **Prefix everything you post to GitHub with the robot emoji 🤖** — pull-request
 and issue comments, pull-request reviews (including inline review comments), and
 the title and body of issues you edit. This keeps agent-authored content
-visibly marked. It does **not** change PR titles (still `[AI] …`) or commit
-messages (still `[AI] …`).
+visibly marked. It does **not** change PR titles (still `[AI] …`), PR
+descriptions (they follow the template and end with the generated-by line), or
+commit messages (still `[AI] …`).
 
 Write the text normally; just make sure 🤖 is the first character (for issues,
 on both the title and the body).

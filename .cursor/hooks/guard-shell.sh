@@ -44,7 +44,8 @@ esac
 # Delegate the git-safety checks to the shared guard (reads .tool_input.command).
 # Fail closed: deny on a block (exit 2) AND on any unexpected guard failure.
 status=0
-err=$(printf '{"tool_input":{"command":%s}}' "$(jq -n --arg c "$cmd" '$c')" |
+# Forward cwd too, so a relative `--body-file` resolves where the command runs.
+err=$(jq -n --arg c "$cmd" --arg d "$cwd" '{cwd:$d, tool_input:{command:$c}}' |
   "$ROOT/scripts/agent-hooks/git-guard.sh" 2>&1) || status=$?
 case "$status" in
   0) allow ;;
