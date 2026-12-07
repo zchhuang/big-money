@@ -12,6 +12,7 @@ import {
   useSetMultiuserEnabled,
   useSetServerURL,
 } from '#components/ServerContext';
+import { Wordmark } from '#components/Wordmark';
 import { useNavigate } from '#hooks/useNavigate';
 import { useDispatch } from '#redux';
 import { loggedIn } from '#users/usersSlice';
@@ -145,15 +146,18 @@ type TitleProps = {
 };
 export function Title({ text }: TitleProps) {
   return (
-    <h1
-      style={{
-        fontSize: 40,
-        fontWeight: 700,
-        color: theme.pageTextPositive,
-        marginBottom: 20,
-      }}
-    >
-      {text}
-    </h1>
+    <div>
+      <Wordmark />
+      <h1
+        style={{
+          fontSize: 30,
+          fontWeight: 600,
+          color: theme.pageText,
+          marginBottom: 20,
+        }}
+      >
+        {text}
+      </h1>
+    </div>
   );
 }

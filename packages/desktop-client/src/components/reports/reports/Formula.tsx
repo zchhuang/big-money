@@ -264,6 +264,7 @@ function FormulaInner({ widget }: FormulaInnerProps) {
         <View
           style={{
             padding: 20,
+            flexShrink: 0,
             display: 'flex',
             justifyContent: 'flex-end',
             flexDirection: 'row',
@@ -282,15 +283,16 @@ function FormulaInner({ widget }: FormulaInnerProps) {
       <View
         style={{
           width: '100%',
-          height: '100%',
+          flex: '1 0 auto',
           background: theme.pageBackground,
           display: 'flex',
-          flexDirection: 'row',
+          flexDirection: isNarrowWidth ? 'column' : 'row',
         }}
       >
         <View
           style={{
-            flex: 1,
+            flex: isNarrowWidth ? '0 0 auto' : 1,
+            minWidth: 0,
             display: 'flex',
             flexDirection: 'column',
           }}
@@ -337,6 +339,7 @@ function FormulaInner({ widget }: FormulaInnerProps) {
                 overflow: 'auto',
                 backgroundColor: theme.cardBackground,
                 borderRadius: 6,
+                border: `1px solid ${theme.tableBorder}`,
                 ...styles.horizontalScrollbar,
                 '::-webkit-scrollbar': {
                   height: '8px',
@@ -355,8 +358,8 @@ function FormulaInner({ widget }: FormulaInnerProps) {
           </View>
           <View
             style={{
-              flex: 1,
-              minHeight: 50,
+              flex: isNarrowWidth ? '0 0 auto' : 1,
+              minHeight: 180,
               margin: 20,
               overflow: 'hidden',
             }}
@@ -372,6 +375,7 @@ function FormulaInner({ widget }: FormulaInnerProps) {
             </div>
             <Suspense fallback={<div style={{ padding: 10 }}>Loading...</div>}>
               <FormulaEditor
+                height="150px"
                 value={formula}
                 onChange={setFormula}
                 mode="query"
@@ -489,6 +493,7 @@ function FormulaInner({ widget }: FormulaInnerProps) {
         <View
           style={{
             overflowY: 'auto',
+            flexShrink: 0,
           }}
         >
           <QueryManager

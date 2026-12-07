@@ -21,18 +21,19 @@ export function ModeButton({
 }: ModeButtonProps) {
   return (
     <Button
-      variant="bare"
+      variant={selected ? 'menuSelected' : 'bare'}
+      aria-pressed={selected}
       className={css({
         padding: '5px 10px',
         backgroundColor: theme.menuBackground,
         fontSize: 'inherit',
         ...style,
         ...(selected && {
-          backgroundColor: theme.buttonPrimaryBackground,
-          color: theme.buttonPrimaryText,
+          backgroundColor: theme.buttonMenuSelectedBackground,
+          color: theme.buttonMenuSelectedText,
           ':hover': {
-            backgroundColor: theme.buttonPrimaryBackgroundHover,
-            color: theme.buttonPrimaryTextHover,
+            backgroundColor: theme.buttonMenuSelectedBackgroundHover,
+            color: theme.buttonMenuSelectedTextHover,
           },
         }),
       })}

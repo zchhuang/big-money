@@ -213,7 +213,7 @@ function Notification({
         opacity: spring.opacity,
         pointerEvents: isInteractive ? 'auto' : 'none',
         color: positive
-          ? theme.noticeText
+          ? theme.pageText
           : error
             ? theme.errorTextDark
             : theme.warningTextDark,
@@ -230,7 +230,7 @@ function Notification({
           borderRadius: 8,
           ...styles.mediumText,
           backgroundColor: positive
-            ? theme.noticeBackgroundLight
+            ? theme.cardBackground
             : error
               ? theme.errorBackground
               : theme.warningBackground,
@@ -333,7 +333,7 @@ function Notification({
                     whiteSpace: 'pre-wrap',
                     fontFamily: 'monospace',
                     fontSize: 12,
-                    backgroundColor: 'rgba(0, 0, 0, .05)',
+                    backgroundColor: theme.pageBackground,
                     padding: 10,
                     borderRadius: 4,
                     width: '100%',
@@ -383,7 +383,9 @@ export function Notifications({ style }: { style?: CSSProperties }) {
     <View
       style={{
         position: 'fixed',
-        bottom: notificationInset?.bottom || 20,
+        bottom:
+          notificationInset?.bottom ??
+          (isNarrowWidth ? 'calc(76px + env(safe-area-inset-bottom))' : 20),
         top: notificationInset?.top,
         right: notificationInset?.right || 13,
         left: notificationInset?.left || (isNarrowWidth ? 13 : undefined),

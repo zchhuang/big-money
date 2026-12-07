@@ -80,6 +80,7 @@ export function AccountsHeaderRow({
         Icon={SvgAdd}
         label={t('Add account')}
         onPress={onAddAccount}
+        dataTestId="sidebar-add-account"
       />
       <View style={{ flex: 1 }} />
       <Link

@@ -8,9 +8,11 @@ import {
   SvgViewHide,
   SvgViewShow,
 } from '@actual-app/components/icons/v2';
+import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { View } from '@actual-app/components/view';
 import type { AccountEntity } from '@actual-app/core/types/models';
+import { css } from '@emotion/css';
 
 import { Checkbox } from '#components/forms';
 
@@ -63,7 +65,24 @@ export function AccountSelector({
   const allAccountsUnselected = !selectedAccountIds.length;
 
   return (
-    <View>
+    <View
+      className={css({
+        [styles.narrowWidthMedia]: {
+          '& li:has(> label)': {
+            alignItems: 'center',
+            minHeight: styles.mobileMinHeight,
+            marginBottom: 0,
+          },
+          '& li > label': {
+            display: 'flex',
+            alignItems: 'center',
+            flex: 1,
+            minHeight: styles.mobileMinHeight,
+            cursor: 'pointer',
+          },
+        },
+      })}
+    >
       <View
         style={{
           flexDirection: 'row',

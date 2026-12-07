@@ -15,6 +15,7 @@ import { listen } from '@actual-app/core/platform/client/connection';
 import { isElectron } from '@actual-app/core/shared/environment';
 
 import { getLatestAppVersion } from '#app/appSlice';
+import { APP_NAME } from '#appName';
 import { closeBudget } from '#budgetfiles/budgetfilesSlice';
 import { Link } from '#components/common/Link';
 import { Checkbox, FormField, FormLabel } from '#components/forms';
@@ -62,9 +63,11 @@ function About() {
     <SettingsGroup
       title={t('About')}
       description={
-        <Trans>
-          <span>Actual</span> is a super fast privacy-focused app for managing
-          your finances.
+        <Trans values={{ appName: APP_NAME }}>
+          <span>{'{{appName}}'}</span> is your local-first personal finance
+          workspace. Built on the open-source Actual Budget engine, with an
+          independent identity and roadmap. Original copyright and license
+          notices are retained in the project license.
         </Trans>
       }
     >
@@ -102,7 +105,7 @@ function About() {
           <View style={{ flexDirection: 'row', gap: spacing.md }}>
             <Link
               variant="external"
-              to="https://actualbudget.org/docs/releases"
+              to="https://github.com/zchhuang/big-money/releases"
               linkColor="purple"
             >
               <Trans>Release Notes</Trans>
@@ -157,7 +160,8 @@ function AdvancedAbout() {
     <SettingsGroup
       title={t('Budget file')}
       description={t(
-        'IDs are the names Actual uses to identify your budget internally.',
+        'IDs are the names {{appName}} uses to identify your budget internally.',
+        { appName: APP_NAME },
       )}
     >
       <SettingsRow

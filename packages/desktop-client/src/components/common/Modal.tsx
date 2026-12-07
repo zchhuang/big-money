@@ -188,14 +188,7 @@ export const Modal = ({
           inset: 0,
           zIndex: MODAL_Z_INDEX,
           fontSize: 14,
-          // on mobile, we disable the blurred background for performance reasons
-          ...(isNarrowWidth
-            ? {
-                backgroundColor: 'rgba(0, 0, 0, 0.4)',
-              }
-            : {
-                backdropFilter: 'blur(1px) brightness(0.9)',
-              }),
+          backgroundColor: theme.overlayBackground,
           ...style,
         }}
         {...props}
@@ -534,8 +527,8 @@ export function ModalTitle({
     <Input
       ref={inputRef}
       style={{
-        fontSize: 25,
-        fontWeight: 700,
+        fontSize: 20,
+        fontWeight: 600,
         textAlign: 'center',
         ...style,
       }}
@@ -558,11 +551,11 @@ export function ModalTitle({
         <AutoTextSize
           as={Text}
           minFontSizePx={15}
-          maxFontSizePx={25}
+          maxFontSizePx={20}
           onClick={onTitleClick}
           style={{
-            fontSize: 25,
-            fontWeight: 700,
+            fontSize: 20,
+            fontWeight: 600,
             textAlign: 'center',
             ...(isEditable && styles.underlinedText),
             ...style,
@@ -574,8 +567,8 @@ export function ModalTitle({
         <TextOneLine
           onClick={onTitleClick}
           style={{
-            fontSize: 25,
-            fontWeight: 700,
+            fontSize: 20,
+            fontWeight: 600,
             textAlign: 'center',
             ...(isEditable && styles.underlinedText),
             ...style,

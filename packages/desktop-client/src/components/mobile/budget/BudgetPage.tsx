@@ -11,6 +11,7 @@ import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
 import { Card } from '@actual-app/components/card';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { AnimatedLoading } from '@actual-app/components/icons/AnimatedLoading';
 import { SvgLogo } from '@actual-app/components/icons/logo';
 import {
@@ -65,7 +66,7 @@ import { uncategorizedTransactions } from '#queries';
 import { useDispatch } from '#redux';
 import { envelopeBudget } from '#spreadsheet/bindings';
 
-import { BudgetTable, PILL_STYLE } from './BudgetTable';
+import { BudgetTable, CELL_BUTTON_STYLE } from './BudgetTable';
 
 function isBudgetType(input?: string): input is 'envelope' | 'tracking' {
   return ['envelope', 'tracking'].includes(input);
@@ -697,7 +698,7 @@ function UncategorizedTransactionsBanner(props) {
           </Text>
           <Button
             onPress={() => navigate('/categories/uncategorized')}
-            style={PILL_STYLE}
+            style={CELL_BUTTON_STYLE}
           >
             <Text>
               <Trans>Categorize</Trans>
@@ -786,7 +787,10 @@ function OverbudgetedBanner({ month, onBudgetAction, ...props }) {
               </Text>
             </View>
           </View>
-          <Button onPress={openCoverOverbudgetedModal} style={PILL_STYLE}>
+          <Button
+            onPress={openCoverOverbudgetedModal}
+            style={CELL_BUTTON_STYLE}
+          >
             <Trans>Cover</Trans>
           </Button>
         </View>
@@ -938,7 +942,10 @@ function OverspendingBanner({ month, onBudgetAction, budgetType, ...props }) {
               )
             </Trans>
           </Text>
-          <Button onPress={onOpenCategorySelectionModal} style={PILL_STYLE}>
+          <Button
+            onPress={onOpenCategorySelectionModal}
+            style={CELL_BUTTON_STYLE}
+          >
             {budgetType === 'envelope' && <Trans>Cover</Trans>}
             {budgetType === 'tracking' && <Trans>View</Trans>}
           </Button>
@@ -956,13 +963,15 @@ function MonthSelector({
   onNextMonth,
 }) {
   const locale = useLocale();
+  const { width } = useResponsive();
   const { t } = useTranslation();
   const prevEnabled = month > monthBounds.start;
   const nextEnabled = month < monthUtils.subMonths(monthBounds.end, 1);
 
   const arrowButtonStyle = {
-    padding: 10,
-    margin: 2,
+    padding: 0,
+    width: 44,
+    minWidth: 44,
   };
 
   return (
@@ -996,7 +1005,11 @@ function MonthSelector({
         data-month={month}
       >
         <Text style={styles.underlinedText}>
-          {monthUtils.format(month, "MMMM ''yy", locale)}
+          {monthUtils.format(
+            month,
+            width < 360 ? "MMM ''yy" : "MMMM ''yy",
+            locale,
+          )}
         </Text>
       </Button>
       <Button

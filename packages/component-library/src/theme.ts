@@ -1,11 +1,7 @@
 export const theme = {
+  brand: 'var(--color-brand)',
+  floatingShadow: 'var(--color-floatingShadow)',
   pageBackground: 'var(--color-pageBackground)',
-  pageBackgroundModalActive: 'var(--color-pageBackgroundModalActive)',
-  pageBackgroundTopLeft: 'var(--color-pageBackgroundTopLeft)',
-  pageBackgroundBottomRight: 'var(--color-pageBackgroundBottomRight)',
-  pageBackgroundLineTop: 'var(--color-pageBackgroundLineTop)',
-  pageBackgroundLineMid: 'var(--color-pageBackgroundLineMid)',
-  pageBackgroundLineBottom: 'var(--color-pageBackgroundLineBottom)',
   pageText: 'var(--color-pageText)',
   pageTextLight: 'var(--color-pageTextLight)',
   pageTextSubdued: 'var(--color-pageTextSubdued)',

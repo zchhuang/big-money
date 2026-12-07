@@ -18,8 +18,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
           marginRight: 5,
           borderRadius: 6,
           backgroundColor: theme.cardBackground,
-          borderColor: theme.cardBorder,
-          boxShadow: '0 1px 2px #9594A8',
+          border: `1px solid ${theme.cardBorder}`,
           ...props.style,
         }}
       >

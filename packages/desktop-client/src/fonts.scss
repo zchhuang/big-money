@@ -1,3 +1,10 @@
 @use '@fontsource/redacted-script';
-@use '@fontsource-variable/inter/wght.css' as *;
-@use '@fontsource-variable/inter/wght-italic.css' as *;
+@use '@fontsource/ibm-plex-sans/400.css' as plex_sans_400;
+@use '@fontsource/ibm-plex-sans/500.css' as plex_sans_500;
+@use '@fontsource/ibm-plex-sans/600.css' as plex_sans_600;
+@use '@fontsource/ibm-plex-sans/700.css' as plex_sans_700;
+@use '@fontsource/ibm-plex-mono/400.css' as plex_mono_400;
+@use '@fontsource/ibm-plex-mono/500.css' as plex_mono_500;
+@use '@fontsource/ibm-plex-mono/600.css' as plex_mono_600;
+@use '@fontsource/ibm-plex-mono/700.css' as plex_mono_700;
+@use '@fontsource/ibm-plex-sans/400-italic.css' as plex_sans_italic;

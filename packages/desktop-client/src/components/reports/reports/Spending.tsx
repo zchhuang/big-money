@@ -325,7 +325,7 @@ function SpendingInternal({ widget }: SpendingInternalProps) {
         {!isNarrowWidth && (
           <SpaceBetween gap={0}>
             <Button
-              variant={isLive ? 'primary' : 'normal'}
+              variant={isLive ? 'menuSelected' : 'normal'}
               onPress={onToggleIsLive}
             >
               {isLive ? t('Live') : t('Static')}

@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Button } from '@actual-app/components/button';
 import { DateRangePicker } from '@actual-app/components/date-range-picker';
 import type { DateRangePreset } from '@actual-app/components/date-range-picker';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { SvgCopy, SvgTrash } from '@actual-app/components/icons/v1';
 import { SvgDownloadThickBottom } from '@actual-app/components/icons/v2';
 import { Input } from '@actual-app/components/input';
@@ -138,6 +139,7 @@ type QueryManagerProps = {
 };
 
 export function QueryManager({ queries, onQueriesChange }: QueryManagerProps) {
+  const { isNarrowWidth } = useResponsive();
   const { t } = useTranslation();
   const [newQueryName, setNewQueryName] = useState('');
   const [isAddingQuery, setIsAddingQuery] = useState(false);
@@ -189,7 +191,15 @@ export function QueryManager({ queries, onQueriesChange }: QueryManagerProps) {
   }
 
   return (
-    <View style={{ padding: 20, flex: 1, minWidth: 400 }}>
+    <View
+      style={{
+        padding: 20,
+        flex: 1,
+        minWidth: 0,
+        width: isNarrowWidth ? '100%' : 440,
+        maxWidth: '100%',
+      }}
+    >
       <View
         style={{
           display: 'flex',
@@ -199,13 +209,10 @@ export function QueryManager({ queries, onQueriesChange }: QueryManagerProps) {
           marginBottom: 16,
         }}
       >
-        <Text style={{ fontSize: 18, fontWeight: 600 }}>
+        <Text style={{ fontSize: 15, fontWeight: 600 }}>
           <Trans>Query Definitions</Trans>
         </Text>
-        <Button
-          variant="primary"
-          onPress={() => setIsAddingQuery(!isAddingQuery)}
-        >
+        <Button onPress={() => setIsAddingQuery(!isAddingQuery)}>
           {isAddingQuery ? <Trans>Cancel</Trans> : <Trans>Add Query</Trans>}
         </Button>
       </View>
@@ -220,7 +227,14 @@ export function QueryManager({ queries, onQueriesChange }: QueryManagerProps) {
             backgroundColor: theme.tableBackground,
           }}
         >
-          <View style={{ display: 'flex', flexDirection: 'row', gap: 8 }}>
+          <View
+            style={{
+              display: 'flex',
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              gap: 8,
+            }}
+          >
             <Input
               placeholder={t("Query name (e.g., 'expenses', 'income')")}
               value={newQueryName}
@@ -230,9 +244,9 @@ export function QueryManager({ queries, onQueriesChange }: QueryManagerProps) {
                   handleAddQuery();
                 }
               }}
-              style={{ flex: 1 }}
+              style={{ flex: '1 1 150px', minWidth: 0 }}
             />
-            <Button variant="primary" onPress={handleAddQuery}>
+            <Button onPress={handleAddQuery}>
               <Trans>Create</Trans>
             </Button>
           </View>
@@ -655,7 +669,12 @@ function QueryItem({
               </Button>
               <Popover>
                 <Dialog>
-                  <View style={{ padding: 16, minWidth: 400 }}>
+                  <View
+                    style={{
+                      padding: 16,
+                      width: 'min(400px, calc(100vw - 32px))',
+                    }}
+                  >
                     <Text
                       style={{
                         fontSize: 14,
@@ -748,7 +767,7 @@ function QueryItem({
         >
           <Button
             style={{ minWidth: 50 }}
-            variant={timeRangeMode === 'static' ? 'normal' : 'primary'}
+            variant={timeRangeMode === 'static' ? 'normal' : 'menuSelected'}
             onPress={() => {
               const newMode =
                 timeRangeMode === 'static' ? 'sliding-window' : 'static';

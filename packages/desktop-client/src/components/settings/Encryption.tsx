@@ -6,6 +6,7 @@ import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 
+import { APP_NAME } from '#appName';
 import { Link } from '#components/common/Link';
 import { useServerURL } from '#components/ServerContext';
 import { useMetadataPref } from '#hooks/useMetadataPref';
@@ -82,7 +83,8 @@ export function EncryptionSettings() {
             <span>End-to-end encryption</span> is not available when making an
             unencrypted connection to a remote server. You'll need to enable
             HTTPS on your server to use end-to-end encryption. This problem may
-            also occur if your browser is too old to work with Actual.
+            also occur if your browser is too old to work with{' '}
+            {{ appName: APP_NAME }}.
           </Trans>{' '}
           <Link
             variant="external"

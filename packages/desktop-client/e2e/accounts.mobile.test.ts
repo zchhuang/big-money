@@ -60,6 +60,10 @@ test.describe('Mobile Accounts', () => {
 
     await accountPage.searchByText('Kroger');
     await expect(accountPage.transactions).not.toHaveCount(0);
+    // The unfiltered list is also non-empty, so wait until only matches remain.
+    await expect(
+      accountPage.transactions.filter({ hasNotText: 'Kroger' }),
+    ).toHaveCount(0);
     await expect(page).toMatchThemeScreenshots();
   });
 

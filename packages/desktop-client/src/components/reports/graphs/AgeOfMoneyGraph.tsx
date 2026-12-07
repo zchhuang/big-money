@@ -1,7 +1,7 @@
-import { useId } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import type { CSSProperties } from '@actual-app/components/styles';
+import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { css } from '@emotion/css';
 import {
@@ -40,7 +40,7 @@ function CustomTooltip({ active, payload }: CustomTooltipProps) {
           zIndex: 1000,
           pointerEvents: 'none',
           borderRadius: 2,
-          boxShadow: '0 1px 6px rgba(0, 0, 0, .20)',
+          boxShadow: styles.popoverShadow,
           backgroundColor: theme.menuBackground,
           color: theme.menuItemText,
           padding: 10,
@@ -79,8 +79,6 @@ export function AgeOfMoneyGraph({
   const { t } = useTranslation();
   const animationProps = useRechartsAnimation();
   const privacyMode = usePrivacyMode();
-  const id = useId();
-  const gradientId = `aom-gradient-${id}`;
 
   // Calculate the maximum value for Y axis scaling
   const maxAge = Math.max(...data.map(d => d.ageOfMoney), 30);
@@ -112,20 +110,6 @@ export function AgeOfMoneyGraph({
                 bottom: 10,
               }}
             >
-              <defs>
-                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                  <stop
-                    offset="0%"
-                    stopColor={theme.reportsChartFill}
-                    stopOpacity={0.3}
-                  />
-                  <stop
-                    offset="100%"
-                    stopColor={theme.reportsChartFill}
-                    stopOpacity={0.05}
-                  />
-                </linearGradient>
-              </defs>
               {!compact && (
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
               )}
@@ -168,8 +152,8 @@ export function AgeOfMoneyGraph({
                 dataKey="ageOfMoney"
                 stroke={theme.reportsChartFill}
                 strokeWidth={2}
-                fill={`url(#${gradientId})`}
-                fillOpacity={1}
+                fill={theme.reportsChartFill}
+                fillOpacity={0.16}
                 dot={!compact && data.length <= 90}
                 activeDot={{ r: 6, fill: theme.reportsChartFill }}
                 {...animationProps}

@@ -63,8 +63,8 @@ export function DashboardHeader({ dashboard }: DashboardHeaderProps) {
     >
       <View
         style={{
-          fontSize: 25,
-          fontWeight: 500,
+          fontSize: 20,
+          fontWeight: 600,
           flexGrow: 0,
           flexShrink: 0,
           flexBasis: 'auto',
@@ -80,8 +80,8 @@ export function DashboardHeader({ dashboard }: DashboardHeaderProps) {
             onUpdate={handleSaveName}
             onEscape={() => setEditingName(false)}
             style={{
-              fontSize: 25,
-              fontWeight: 500,
+              fontSize: 20,
+              fontWeight: 600,
               marginTop: -3,
               marginBottom: -4,
               paddingTop: 2,
@@ -93,8 +93,8 @@ export function DashboardHeader({ dashboard }: DashboardHeaderProps) {
         <>
           <View
             style={{
-              fontSize: 25,
-              fontWeight: 500,
+              fontSize: 20,
+              fontWeight: 600,
               marginRight: 5,
               flexGrow: 0,
               flexShrink: 1,

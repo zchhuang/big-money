@@ -46,6 +46,7 @@ import {
   ReportOptions,
 } from '#components/reports/ReportOptions';
 import type { dateRangeProps } from '#components/reports/ReportOptions';
+import { ReportOptionsToggle } from '#components/reports/ReportOptionsToggle';
 import { ReportSidebar } from '#components/reports/ReportSidebar';
 import { ReportSummary } from '#components/reports/ReportSummary';
 import { ReportTopbar } from '#components/reports/ReportTopbar';
@@ -154,6 +155,7 @@ function CustomReportInner({
   const { data: categories = { grouped: [], list: [] } } = useCategories();
   const { data: tags = [] } = useTags();
   const { isNarrowWidth } = useResponsive();
+  const [showOptions, setShowOptions] = useState(false);
   const [_firstDayOfWeekIdx] = useSyncedPref('firstDayOfWeekIdx');
   const firstDayOfWeekIdx = _firstDayOfWeekIdx || '0';
 
@@ -870,7 +872,7 @@ function CustomReportInner({
         isNarrowWidth ? (
           <MobilePageHeader
             title={t('Custom Report: {{name}}', {
-              name: report.name ?? t('Unsaved report'),
+              name: report.name || t('Unsaved report'),
             })}
             leftContent={<MobileBackButton onPress={onBackClick} />}
           />
@@ -898,14 +900,23 @@ function CustomReportInner({
       }
       padding={0}
     >
+      {isNarrowWidth && (
+        <View style={{ padding: 12 }}>
+          <ReportOptionsToggle
+            controls="custom-report-options"
+            isExpanded={showOptions}
+            onToggle={() => setShowOptions(!showOptions)}
+          />
+        </View>
+      )}
       <View
         style={{
-          flexDirection: 'row',
+          flexDirection: isNarrowWidth ? 'column' : 'row',
           paddingLeft: !isNarrowWidth ? 20 : undefined,
           flex: 1,
         }}
       >
-        {!isNarrowWidth && (
+        {(!isNarrowWidth || showOptions) && (
           <ReportSidebar
             customReportItems={customReportItems}
             selectedCategories={selectedCategories}
@@ -946,7 +957,7 @@ function CustomReportInner({
             flex: 1,
           }}
         >
-          {!isNarrowWidth && (
+          {(!isNarrowWidth || showOptions) && (
             <ReportTopbar
               customReportItems={customReportItems}
               report={report}

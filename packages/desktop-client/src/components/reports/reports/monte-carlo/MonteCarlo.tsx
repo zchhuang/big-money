@@ -479,7 +479,12 @@ export function MonteCarlo() {
             }}
           >
             <View
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 15 }}
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 15,
+              }}
             >
               <Text style={{ ...styles.mediumText, fontWeight: 600 }}>
                 {resultsView === 'chart' ? (
@@ -531,7 +536,7 @@ export function MonteCarlo() {
                   ['median', t('Median scenario (50th percentile)')],
                   ['optimistic', t('Optimistic scenario (70th percentile)')],
                 ]}
-                style={{ width: 280 }}
+                style={{ width: 280, maxWidth: '100%' }}
               />
             )}
             {showsScenarioRun && (
@@ -539,7 +544,7 @@ export function MonteCarlo() {
                 value={String(scenarioPercentile)}
                 onChange={value => setScenarioPercentile(Number(value))}
                 options={getRunPercentileOptions(t)}
-                style={{ width: 200 }}
+                style={{ width: 200, maxWidth: '100%' }}
               />
             )}
           </View>

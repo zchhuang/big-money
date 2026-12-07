@@ -29,8 +29,8 @@ export function PageHeader({ title, style }: PageHeaderProps) {
       <View
         style={{
           flexDirection: 'row',
-          fontSize: 25,
-          fontWeight: 500,
+          fontSize: 20,
+          fontWeight: 600,
         }}
       >
         {typeof title === 'string' ? <Text>{title}</Text> : title}
@@ -74,7 +74,8 @@ export function MobilePageHeader({
     >
       <View
         style={{
-          flexBasis: '25%',
+          flex: '0 0 auto',
+          minWidth: 44,
           justifyContent: 'flex-start',
           flexDirection: 'row',
         }}
@@ -87,10 +88,11 @@ export function MobilePageHeader({
           alignItems: 'center',
           justifyContent: 'center',
           flexDirection: 'row',
-          flexBasis: '50%',
+          flex: 1,
+          minWidth: 0,
           fontSize: 17,
           fontWeight: 500,
-          overflowY: 'auto',
+          overflowWrap: 'anywhere',
           display: 'flex',
           margin: 0,
           padding: 0,
@@ -100,7 +102,8 @@ export function MobilePageHeader({
       </h1>
       <View
         style={{
-          flexBasis: '25%',
+          flex: '0 0 auto',
+          minWidth: 44,
           justifyContent: 'flex-end',
           flexDirection: 'row',
         }}

@@ -1,5 +1,6 @@
 // @ts-strict-ignore
 import { styles } from '@actual-app/components/styles';
+import { theme } from '@actual-app/components/theme';
 import * as Platform from '@actual-app/core/shared/platform';
 
 let hiddenScrollbars = false;
@@ -19,14 +20,14 @@ function onScrollbarChange() {
       borderRadius: 30,
       backgroundClip: 'padding-box',
       border: '2px solid rgba(0, 0, 0, 0)',
-      backgroundColor: '#d0d0d0',
+      backgroundColor: theme.pageTextSubdued,
     },
   };
 
   styles.lightScrollbar = !hiddenScrollbars && {
     '& ::-webkit-scrollbar': {
       width: 11,
-      backgroundColor: 'rgba(200, 200, 200, .2)',
+      backgroundColor: theme.pageBackground,
     },
     '& ::-webkit-scrollbar-thumb': {
       width: 7,
@@ -35,7 +36,7 @@ function onScrollbarChange() {
       border: '2px solid rgba(0, 0, 0, 0)',
     },
     '& ::-webkit-scrollbar-thumb:vertical': {
-      backgroundColor: '#d0d0d0',
+      backgroundColor: theme.pageTextSubdued,
     },
   };
 
@@ -48,7 +49,7 @@ function onScrollbarChange() {
       width: 7,
       borderRadius: 30,
       backgroundClip: 'padding-box',
-      backgroundColor: 'rgba(200, 200, 200, .5)',
+      backgroundColor: theme.pageTextSubdued,
       border: '2px solid rgba(0, 0, 0, 0)',
     },
   };

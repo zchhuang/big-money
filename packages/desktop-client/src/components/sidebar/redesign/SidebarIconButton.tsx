@@ -15,6 +15,7 @@ type SidebarIconButtonProps = {
   isToggledOn?: boolean;
   isDisabled?: boolean;
   onPress: ComponentProps<typeof Button>['onPress'];
+  dataTestId?: string;
 };
 
 export function SidebarIconButton({
@@ -23,6 +24,7 @@ export function SidebarIconButton({
   isToggledOn,
   isDisabled,
   onPress,
+  dataTestId,
 }: SidebarIconButtonProps) {
   return (
     <Tooltip
@@ -35,6 +37,7 @@ export function SidebarIconButton({
         variant="bare"
         aria-label={label}
         aria-pressed={isToggledOn}
+        data-testid={dataTestId}
         isDisabled={isDisabled}
         onPress={onPress}
         className={css({

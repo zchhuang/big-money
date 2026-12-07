@@ -909,7 +909,8 @@ function SankeyInner({ widget }: SankeyInnerProps) {
       <View
         style={{
           backgroundColor: theme.tableBackground,
-          padding: 20,
+          minWidth: 0,
+          padding: isNarrowWidth ? 10 : 20,
           paddingTop: 0,
           flex: '1 0 auto',
           overflowY: 'visible',
@@ -921,17 +922,20 @@ function SankeyInner({ widget }: SankeyInnerProps) {
             flexDirection: 'row',
             paddingTop: 0,
             flexGrow: 1,
+            minWidth: 0,
           }}
         >
           <View
             style={{
               flexGrow: 1,
+              minWidth: 0,
             }}
           >
             <View
               style={{
                 backgroundColor: theme.tableBackground,
-                padding: 20,
+                minWidth: 0,
+                padding: isNarrowWidth ? 0 : 20,
                 paddingTop: 0,
                 flex: '1 0 auto',
                 overflowY: 'auto',
@@ -941,7 +945,8 @@ function SankeyInner({ widget }: SankeyInnerProps) {
                 style={{
                   flexDirection: 'column',
                   flexGrow: 1,
-                  padding: 10,
+                  minWidth: 0,
+                  padding: isNarrowWidth ? 0 : 10,
                   paddingTop: 10,
                 }}
               >
@@ -950,13 +955,34 @@ function SankeyInner({ widget }: SankeyInnerProps) {
                 displayData.links.length > 0 ? (
                   <View
                     ref={containerRef}
+                    role="region"
+                    aria-label={t('Money flow diagram')}
+                    tabIndex={isNarrowWidth ? 0 : undefined}
                     style={{
                       flexDirection: 'column',
-                      flexGrow: 1,
+                      flexGrow: isNarrowWidth ? 0 : 1,
+                      minWidth: 0,
+                      minHeight: isNarrowWidth ? 500 : undefined,
+                      overflowX: 'auto',
+                      overflowY: 'hidden',
                     }}
                   >
+                    {isNarrowWidth && (
+                      <Text
+                        style={{
+                          color: theme.pageTextSubdued,
+                          paddingBottom: 12,
+                        }}
+                      >
+                        <Trans>Swipe across to follow the flow.</Trans>
+                      </Text>
+                    )}
                     <SankeyGraph
-                      style={{ flexGrow: 1 }}
+                      style={{
+                        flexGrow: isNarrowWidth ? 0 : 1,
+                        height: isNarrowWidth ? 450 : undefined,
+                        minWidth: isNarrowWidth ? 900 : undefined,
+                      }}
                       data={displayData}
                       showPercentages={showPercentages}
                     />

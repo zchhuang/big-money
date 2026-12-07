@@ -50,6 +50,7 @@ function ExpenseCategoryName({
     <View
       style={{
         flex: 1,
+        minWidth: 0,
         justifyContent: 'center',
         alignItems: 'flex-start',
       }}
@@ -69,6 +70,9 @@ function ExpenseCategoryName({
         variant="bare"
         style={{
           maxWidth: sidebarColumnWidth,
+          minWidth: 0,
+          flex: 1,
+          padding: '0 4px',
         }}
         onPress={() => onEditCategory?.(category.id)}
       >
@@ -77,12 +81,15 @@ function ExpenseCategoryName({
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'flex-start',
+            minWidth: 0,
+            width: '100%',
           }}
         >
           <Text
             style={{
               ...styles.lineClamp(2),
-              width: sidebarColumnWidth,
+              flex: 1,
+              minWidth: 0,
               textAlign: 'left',
               ...styles.smallText,
             }}

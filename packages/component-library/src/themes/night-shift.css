@@ -1,0 +1,293 @@
+/* Shared semantic roles for Night Shift Normal and Late. */
+:root {
+  color-scheme: dark;
+  --font-family:
+    'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-family-figure:
+    'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --night-hover: color-mix(in srgb, var(--night-text) 7%, var(--night-panel));
+  --night-selection: color-mix(
+    in srgb,
+    var(--night-accent) 12%,
+    var(--night-panel)
+  );
+  --color-brand: var(--night-accent);
+  --color-floatingShadow: rgb(0 0 0 / 25%);
+  --color-pageBackground: var(--night-ground);
+  --color-pageText: var(--night-text);
+  --color-pageTextLight: var(--night-dim);
+  --color-pageTextSubdued: var(--night-dim);
+  --color-pageTextDark: var(--night-text);
+  --color-pageTextPositive: var(--night-text);
+  --color-pageTextLink: var(--night-text);
+  --color-pageTextLinkLight: var(--night-dim);
+  --color-cardBackground: var(--night-panel);
+  --color-cardBorder: var(--night-line);
+  --color-cardShadow: transparent;
+  --color-tableBackground: var(--night-panel);
+  --color-tableRowBackgroundAlternate: var(--night-panel);
+  --color-tableRowBackgroundHover: var(--night-hover);
+  --color-tableText: var(--night-text);
+  --color-tableTextItemAdded: var(--night-text);
+  --color-tableTextLight: var(--night-dim);
+  --color-tableTextSubdued: var(--night-dim);
+  --color-tableTextSelected: var(--night-text);
+  --color-tableTextHover: var(--night-text);
+  --color-tableTextInactive: var(--night-dim);
+  --color-tableHeaderText: var(--night-dim);
+  --color-tableHeaderBackground: var(--night-panel);
+  --color-tableBorder: var(--night-line);
+  --color-tableBorderSelected: var(--night-accent);
+  --color-tableBorderHover: var(--night-accent);
+  --color-tableBorderSeparator: var(--night-line);
+  --color-tableRowBackgroundHighlight: var(--night-selection);
+  --color-tableRowBackgroundHighlightText: var(--night-selection);
+  --color-tableRowHeaderBackground: var(--night-panel);
+  --color-tableRowHeaderText: var(--night-dim);
+  --color-numberPositive: var(--night-inflow);
+  --color-numberNegative: var(--night-outflow);
+  --color-numberNeutral: var(--night-text);
+  --color-budgetNumberNegative: var(--night-outflow);
+  --color-budgetNumberZero: var(--color-tableTextSubdued);
+  --color-budgetNumberNeutral: var(--color-tableText);
+  --color-budgetNumberPositive: var(--night-inflow);
+  --color-templateNumberFunded: var(--night-inflow);
+  --color-templateNumberUnderFunded: var(--night-accent);
+  --color-toBudgetPositive: var(--night-inflow);
+  --color-toBudgetZero: var(--night-text);
+  --color-toBudgetNegative: var(--night-outflow);
+  --color-sidebarBackground: var(--night-panel);
+  --color-sidebarItemBackgroundPending: color-mix(
+    in srgb,
+    var(--night-accent) 10%,
+    var(--night-panel)
+  );
+  --color-sidebarItemBackgroundPositive: color-mix(
+    in srgb,
+    var(--night-inflow) 12%,
+    var(--night-panel)
+  );
+  --color-sidebarItemBackgroundFailed: color-mix(
+    in srgb,
+    var(--night-outflow) 12%,
+    var(--night-panel)
+  );
+  --color-sidebarItemAccentSelected: var(--night-accent);
+  --color-sidebarItemBackgroundHover: var(--night-hover);
+  --color-sidebarItemBackgroundSelected: var(--night-selection);
+  --color-sidebarItemText: var(--night-text);
+  --color-sidebarItemTextUpdated: var(--night-text);
+  --color-sidebarItemTextSelected: var(--night-text);
+  --color-sidebarBudgetName: var(--night-dim);
+  --color-sidebarHeaderText: var(--night-dim);
+  --color-sidebarTextSubdued: var(--night-dim);
+  --color-sidebarTextMuted: var(--night-dim);
+  --color-sidebarTextPositive: var(--night-inflow);
+  --color-sidebarTextFailed: var(--night-outflow);
+  --color-sidebarBackgroundFailedSubtle: color-mix(
+    in srgb,
+    var(--night-outflow) 12%,
+    var(--night-panel)
+  );
+  --color-sidebarBorder: var(--night-line);
+  --color-sidebarControlBackground: var(--night-panel);
+  --color-sidebarBrand: var(--night-accent);
+  --color-settingsCardBackground: var(--night-panel);
+  --color-settingsCardBorder: var(--night-line);
+  --color-settingsCardText: var(--night-text);
+  --color-settingsCardTextSubdued: var(--night-dim);
+  --color-settingsNavItemText: var(--night-text);
+  --color-settingsNavItemBackgroundHover: var(--night-hover);
+  --color-settingsNavItemAccentSelected: var(--night-accent);
+  --color-settingsNavItemTextSelected: var(--night-text);
+  --color-settingsNavItemBackgroundSelected: var(--night-selection);
+  --color-menuBackground: var(--night-panel);
+  --color-menuItemBackground: var(--night-panel);
+  --color-menuItemBackgroundHover: var(--night-hover);
+  --color-menuItemText: var(--night-text);
+  --color-menuItemTextHover: var(--night-text);
+  --color-menuItemTextSelected: var(--night-text);
+  --color-menuItemTextHeader: var(--night-dim);
+  --color-menuBorder: var(--night-line);
+  --color-menuBorderHover: var(--night-accent);
+  --color-menuKeybindingText: var(--night-dim);
+  --color-menuAutoCompleteBackground: var(--night-panel);
+  --color-menuAutoCompleteBackgroundHover: var(--night-hover);
+  --color-menuAutoCompleteText: var(--night-text);
+  --color-menuAutoCompleteTextHeader: var(--night-dim);
+  --color-menuAutoCompleteItemText: var(--night-text);
+  --color-modalBackground: var(--night-panel);
+  --color-modalBorder: var(--night-line);
+  --color-mobileHeaderBackground: var(--night-panel);
+  --color-mobileHeaderText: var(--night-text);
+  --color-mobileHeaderTextSubdued: var(--night-dim);
+  --color-mobileHeaderTextHover: var(--night-hover);
+  --color-mobilePageBackground: var(--night-ground);
+  --color-mobileNavBackground: var(--night-panel);
+  --color-mobileNavItem: var(--night-dim);
+  --color-mobileNavItemSelected: var(--night-text);
+  --color-mobileAccountShadow: transparent;
+  --color-mobileAccountText: var(--night-text);
+  --color-mobileTransactionSelected: var(--night-selection);
+  --color-mobileViewTheme: var(--night-ground);
+  --color-mobileConfigServerViewTheme: var(--night-ground);
+  --color-markdownNormal: var(--night-panel);
+  --color-markdownDark: var(--night-panel);
+  --color-markdownLight: var(--night-panel);
+  --color-buttonMenuText: var(--night-text);
+  --color-buttonMenuTextHover: var(--night-text);
+  --color-buttonMenuBackground: transparent;
+  --color-buttonMenuBackgroundHover: var(--night-hover);
+  --color-buttonMenuBorder: var(--night-line);
+  --color-buttonMenuSelectedText: var(--night-text);
+  --color-buttonMenuSelectedTextHover: var(--night-text);
+  --color-buttonMenuSelectedBackground: var(--night-selection);
+  --color-buttonMenuSelectedBackgroundHover: var(--night-selection);
+  --color-buttonMenuSelectedBorder: var(--night-accent);
+  --color-buttonPrimaryText: var(--night-onAccent);
+  --color-buttonPrimaryTextHover: var(--night-onAccent);
+  --color-buttonPrimaryBackground: var(--night-accent);
+  --color-buttonPrimaryBackgroundHover: color-mix(
+    in srgb,
+    var(--night-accent) 88%,
+    var(--night-text)
+  );
+  --color-buttonPrimaryBorder: var(--night-accent);
+  --color-buttonPrimaryShadow: transparent;
+  --color-buttonPrimaryDisabledText: var(--night-dim);
+  --color-buttonPrimaryDisabledBackground: var(--night-panel);
+  --color-buttonPrimaryDisabledBorder: var(--night-line);
+  --color-buttonNormalText: var(--night-text);
+  --color-buttonNormalTextHover: var(--night-text);
+  --color-buttonNormalBackground: transparent;
+  --color-buttonNormalBackgroundHover: var(--night-hover);
+  --color-buttonNormalBorder: var(--night-dim);
+  --color-buttonNormalShadow: transparent;
+  --color-buttonNormalSelectedText: var(--night-text);
+  --color-buttonNormalSelectedBackground: var(--night-selection);
+  --color-buttonNormalDisabledText: var(--night-dim);
+  --color-buttonNormalDisabledBackground: var(--night-panel);
+  --color-buttonNormalDisabledBorder: var(--night-line);
+  --color-calendarText: var(--night-text);
+  --color-calendarBackground: var(--night-ground);
+  --color-calendarItemText: var(--night-text);
+  --color-calendarItemBackground: var(--night-panel);
+  --color-calendarSelectedBackground: var(--night-selection);
+  --color-datePickerRangeBackground: var(--night-selection);
+  --color-buttonBareText: var(--night-text);
+  --color-buttonBareTextHover: var(--night-text);
+  --color-buttonBareDisabledText: var(--night-dim);
+  --color-buttonBareBackground: transparent;
+  --color-buttonBareDisabledBackground: var(--night-panel);
+  --color-buttonBareBackgroundHover: var(--night-hover);
+  --color-buttonBareBackgroundActive: var(--night-hover);
+  --color-noticeBackground: color-mix(
+    in srgb,
+    var(--night-inflow) 12%,
+    var(--night-panel)
+  );
+  --color-noticeBackgroundLight: color-mix(
+    in srgb,
+    var(--night-inflow) 12%,
+    var(--night-panel)
+  );
+  --color-noticeBackgroundDark: color-mix(
+    in srgb,
+    var(--night-inflow) 12%,
+    var(--night-panel)
+  );
+  --color-noticeText: var(--night-inflow);
+  --color-noticeTextLight: var(--night-inflow);
+  --color-noticeTextDark: var(--night-inflow);
+  --color-noticeTextMenu: var(--night-inflow);
+  --color-noticeBorder: var(--night-line);
+  --color-warningBackground: color-mix(
+    in srgb,
+    var(--night-accent) 10%,
+    var(--night-panel)
+  );
+  --color-warningText: var(--night-accent);
+  --color-warningTextLight: var(--night-accent);
+  --color-warningTextDark: var(--night-accent);
+  --color-warningBorder: var(--night-line);
+  --color-errorBackground: color-mix(
+    in srgb,
+    var(--night-outflow) 12%,
+    var(--night-panel)
+  );
+  --color-errorText: var(--night-outflow);
+  --color-errorTextDark: var(--night-outflow);
+  --color-errorTextDarker: var(--night-outflow);
+  --color-errorTextMenu: var(--night-outflow);
+  --color-errorBorder: var(--night-line);
+  --color-upcomingBackground: var(--night-panel);
+  --color-upcomingText: var(--night-text);
+  --color-upcomingBorder: var(--night-line);
+  --color-formLabelText: var(--night-text);
+  --color-formLabelBackground: var(--night-panel);
+  --color-formInputBackground: var(--night-ground);
+  --color-formInputBackgroundSelected: var(--night-selection);
+  --color-formInputBackgroundSelection: var(--night-accent);
+  --color-formInputBorder: var(--night-line);
+  --color-formInputTextReadOnlySelection: var(--night-onAccent);
+  --color-formInputBorderSelected: var(--night-accent);
+  --color-formInputText: var(--night-text);
+  --color-formInputTextSelected: var(--night-text);
+  --color-formInputTextPlaceholder: var(--night-dim);
+  --color-formInputTextPlaceholderSelected: var(--night-dim);
+  --color-formInputTextSelection: var(--night-onAccent);
+  --color-formInputShadowSelected: transparent;
+  --color-formInputTextHighlight: var(--night-accent);
+  --color-checkboxText: var(--night-onAccent);
+  --color-checkboxBackgroundSelected: var(--night-accent);
+  --color-checkboxBorderSelected: var(--night-accent);
+  --color-checkboxShadowSelected: transparent;
+  --color-checkboxToggleBackground: var(--night-panel);
+  --color-checkboxToggleBackgroundSelected: var(--night-accent);
+  --color-checkboxToggleDisabled: var(--night-dim);
+  --color-pillBackground: var(--night-panel);
+  --color-pillBackgroundLight: var(--night-ground);
+  --color-pillText: var(--night-text);
+  --color-pillTextHighlighted: var(--night-dim);
+  --color-pillBorder: var(--night-line);
+  --color-pillBorderDark: var(--night-line);
+  --color-pillBackgroundSelected: var(--night-selection);
+  --color-pillTextSelected: var(--night-text);
+  --color-pillBorderSelected: var(--night-accent);
+  --color-pillTextSubdued: var(--night-dim);
+  --color-reportsRed: var(--night-outflow);
+  --color-reportsBlue: var(--night-dim);
+  --color-reportsGreen: var(--night-inflow);
+  --color-reportsGray: var(--night-text);
+  --color-reportsLabel: var(--night-text);
+  --color-reportsInnerLabel: var(--night-onAccent);
+  --color-reportsNumberPositive: var(--night-inflow);
+  --color-reportsNumberNegative: var(--night-outflow);
+  --color-reportsNumberNeutral: var(--color-numberNeutral);
+  --color-reportsChartFill: var(--night-inflow);
+  --color-noteTagBackground: var(--night-panel);
+  --color-noteTagBackgroundHover: var(--night-hover);
+  --color-noteTagDefault: var(--night-panel);
+  --color-noteTagText: var(--night-text);
+  --color-budgetOtherMonth: var(--night-ground);
+  --color-budgetCurrentMonth: var(--color-tableBackground);
+  --color-budgetHeaderOtherMonth: var(--night-panel);
+  --color-budgetHeaderCurrentMonth: var(--color-tableHeaderBackground);
+  --color-floatingActionBarBackground: var(--night-panel);
+  --color-floatingActionBarBorder: var(--night-line);
+  --color-floatingActionBarText: var(--night-text);
+  --color-tooltipText: var(--night-text);
+  --color-tooltipBackground: var(--night-panel);
+  --color-tooltipBorder: var(--night-line);
+  --color-calendarCellBackground: var(--night-ground);
+  --color-overlayBackground: rgb(0 0 0 / 65%);
+  --color-chartQual1: var(--palette-chartQual1);
+  --color-chartQual2: var(--palette-chartQual2);
+  --color-chartQual3: var(--palette-chartQual3);
+  --color-chartQual4: var(--palette-chartQual4);
+  --color-chartQual5: var(--palette-chartQual5);
+  --color-chartQual6: var(--palette-chartQual6);
+  --color-chartQual7: var(--palette-chartQual7);
+  --color-chartQual8: var(--palette-chartQual8);
+  --color-chartQual9: var(--palette-chartQual9);
+}

@@ -166,16 +166,30 @@ export function Overview({ dashboard }: OverviewProps) {
     });
 
     let currentY = 0;
+    let summaryColumn = 0;
     return sortedDesktopItems.map(widget => {
+      const isSummary = widget.type === 'summary-card';
+      // Pair compact metrics on phones; charts retain the full available width.
+      if (!isSummary && summaryColumn === 1) {
+        currentY += 2;
+        summaryColumn = 0;
+      }
       const itemY = currentY;
-      currentY += widget.height;
+      const itemX = isSummary ? summaryColumn : 0;
+      const height = isSummary ? 2 : widget.height;
+      if (isSummary) {
+        summaryColumn = (summaryColumn + 1) % 2;
+        if (summaryColumn === 0) currentY += height;
+      } else {
+        currentY += height;
+      }
 
       return {
         i: widget.id,
-        x: 0,
-        y: itemY, // Calculate correct y co-ordinate to prevent react-grid-layout's auto-compacting behaviour
-        w: 1,
-        h: widget.height,
+        x: itemX,
+        y: itemY,
+        w: isSummary ? 1 : 2,
+        h: height,
       };
     });
   }, [widgets]);
@@ -772,8 +786,8 @@ export function Overview({ dashboard }: OverviewProps) {
                 width={containerWidth}
                 layout={currentLayout}
                 gridConfig={{
-                  cols: currentBreakpoint === 'desktop' ? 12 : 1,
-                  rowHeight: 100,
+                  cols: currentBreakpoint === 'desktop' ? 12 : 2,
+                  rowHeight: isNarrowWidth ? 75 : 100,
                 }}
                 dragConfig={{
                   enabled: currentBreakpoint === 'desktop' && isEditing,

@@ -659,8 +659,8 @@ function AccountNameField({
               onUpdate={handleSave}
               onEscape={() => setEditingName(false)}
               style={{
-                fontSize: 25,
-                fontWeight: 500,
+                fontSize: 20,
+                fontWeight: 600,
                 marginTop: -3,
                 marginBottom: -4,
                 marginLeft: -6,
@@ -692,8 +692,8 @@ function AccountNameField({
         >
           <View
             style={{
-              fontSize: 25,
-              fontWeight: 500,
+              fontSize: 20,
+              fontWeight: 600,
               marginRight: 5,
               marginBottom: -1,
             }}

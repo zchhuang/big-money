@@ -66,7 +66,7 @@ import {
 } from '@actual-app/core/shared/transactions';
 import {
   amountToCurrency,
-  currencyToAmount,
+  currencyToInteger,
   integerToCurrency,
   titleFirst,
 } from '@actual-app/core/shared/util';
@@ -141,6 +141,7 @@ import { addNotification } from '#notifications/notificationsSlice';
 import { getPayeesById } from '#payees';
 import { aqlQuery } from '#queries/aqlQuery';
 import { useDispatch } from '#redux';
+import { formatSignedAmount } from '#util/formatSignedAmount';
 import { getStatusLabel } from '#util/schedule';
 import {
   calculateFutureTransactionInfo,
@@ -184,7 +185,7 @@ export const DEFAULT_AMOUNT_COLUMN_WIDTHS: AmountColumnWidths = {
 // Tabular numerals (styles.tnum) make every digit glyph the same width, so a
 // per-character estimate is a good enough proxy for the pixel width for a
 // formatted amount. This would need to be adjusted with the font size.
-const AMOUNT_COLUMN_CHAR_WIDTH = 7;
+const AMOUNT_COLUMN_CHAR_WIDTH = 8;
 const AMOUNT_COLUMN_PADDING = 16;
 
 function measureAmountColumnWidth(values: string[], minWidth: number) {
@@ -205,7 +206,7 @@ export function useAmountColumnWidths(
   balances: Record<TransactionEntity['id'], IntegerAmount> | null,
 ): AmountColumnWidths {
   const debitCreditValues = transactions.map(t =>
-    integerToCurrency(Math.abs(t.amount ?? 0)),
+    formatSignedAmount(t.amount ?? 0),
   );
   const balanceValues = balances
     ? Object.values(balances).map(balance => integerToCurrency(balance))
@@ -1999,10 +2000,9 @@ const Transaction = memo(function Transaction({
             focused={focusedField === 'debit'}
             value={debit === '' && credit === '' ? amountToCurrency(0) : debit}
             formatter={value =>
-              // reformat value so since we might have kept decimals
-              value ? amountToCurrency(currencyToAmount(value) || 0) : ''
+              value ? formatSignedAmount(-(currencyToInteger(value) || 0)) : ''
             }
-            valueStyle={valueStyle}
+            valueStyle={{ ...valueStyle, color: theme.numberNegative }}
             textAlign="right"
             title={debit}
             onExpose={name => !isPreview && onEdit(id, name)}
@@ -2034,10 +2034,9 @@ const Transaction = memo(function Transaction({
             focused={focusedField === 'credit'}
             value={credit}
             formatter={value =>
-              // reformat value so since we might have kept decimals
-              value ? amountToCurrency(currencyToAmount(value) || 0) : ''
+              value ? formatSignedAmount(currencyToInteger(value) || 0) : ''
             }
-            valueStyle={valueStyle}
+            valueStyle={{ ...valueStyle, color: theme.numberPositive }}
             textAlign="right"
             title={credit}
             onExpose={name => !isPreview && onEdit(id, name)}
@@ -2188,7 +2187,7 @@ const Transaction = memo(function Transaction({
               backgroundColor: theme.tableBackground,
               borderRadius: 4,
               padding: '8px 16px',
-              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.3)',
+              boxShadow: styles.popoverShadow,
               width: '50vw',
               minWidth: 500,
               flexDirection: 'row',
@@ -3007,7 +3006,7 @@ function TransactionTableInner({
               right: 0,
               height: 20,
               backgroundColor: theme.errorText,
-              boxShadow: '0 0 6px rgba(0, 0, 0, .20)',
+              boxShadow: styles.popoverShadow,
             }}
           />
         )}

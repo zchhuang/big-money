@@ -1126,45 +1126,45 @@ const autocompletePopoverPointerHandler = ViewPlugin.define(view => {
 
 // Custom theme for categorized function highlighting (light)
 const functionCategoryTheme = EditorView.baseTheme({
-  '&light .cm-keyword': { color: '#0066CC' }, // Math functions in blue
-  '&light .cm-className': { color: '#267F99' }, // Logical functions in teal
-  '&light .cm-namespace': { color: '#AF00DB' }, // Text functions in purple
-  '&light .cm-typeName': { color: '#098658' }, // Date functions in green
-  '&light .cm-propertyName': { color: '#D73A49' }, // Query functions in red
+  '&light .cm-keyword': { color: theme.pageText },
+  '&light .cm-className': { color: theme.pageText },
+  '&light .cm-namespace': { color: theme.pageText },
+  '&light .cm-typeName': { color: theme.numberPositive },
+  '&light .cm-propertyName': { color: theme.pageText },
 });
 
 // Syntax highlighting for Excel formulas
 export const excelFormulaHighlighting = syntaxHighlighting(
   HighlightStyle.define([
-    { tag: tags.function(tags.variableName), color: '#795E26' }, // Generic functions in brown/gold
+    { tag: tags.function(tags.variableName), color: theme.pageText },
     // Other syntax elements
-    { tag: tags.string, color: '#A31515' }, // Strings in red
-    { tag: tags.number, color: '#098658' }, // Numbers in green
-    { tag: tags.operator, color: '#000000' }, // Operators in black
-    { tag: tags.variableName, color: '#001080' }, // Variables in dark blue
-    { tag: tags.special(tags.variableName), color: '#0070C1' }, // Special variables (transaction fields) in bright blue
+    { tag: tags.string, color: theme.pageTextSubdued },
+    { tag: tags.number, color: theme.numberPositive },
+    { tag: tags.operator, color: theme.pageText },
+    { tag: tags.variableName, color: theme.pageText },
+    { tag: tags.special(tags.variableName), color: theme.pageText },
   ]),
 );
 
 // Custom theme for categorized function highlighting (dark)
 const functionCategoryThemeDark = EditorView.baseTheme({
-  '&dark .cm-keyword': { color: '#4FC1FF' }, // Math functions in bright cyan
-  '&dark .cm-className': { color: '#4EC9B0' }, // Logical functions in teal
-  '&dark .cm-namespace': { color: '#C586C0' }, // Text functions in light purple
-  '&dark .cm-typeName': { color: '#B5CEA8' }, // Date functions in light green
-  '&dark .cm-propertyName': { color: '#F97583' }, // Query functions in light red
+  '&dark .cm-keyword': { color: theme.pageText },
+  '&dark .cm-className': { color: theme.pageText },
+  '&dark .cm-namespace': { color: theme.pageText },
+  '&dark .cm-typeName': { color: theme.numberPositive },
+  '&dark .cm-propertyName': { color: theme.pageText },
 });
 
 // Dark theme syntax highlighting
 export const excelFormulaDarkHighlighting = syntaxHighlighting(
   HighlightStyle.define([
-    { tag: tags.function(tags.variableName), color: '#DCDCAA' }, // Generic functions in light yellow
+    { tag: tags.function(tags.variableName), color: theme.pageText },
     // Other syntax elements
-    { tag: tags.string, color: '#CE9178' }, // Strings in orange
-    { tag: tags.number, color: '#B5CEA8' }, // Numbers in light green
-    { tag: tags.operator, color: '#D4D4D4' }, // Operators in light gray
-    { tag: tags.variableName, color: '#9CDCFE' }, // Variables in light blue
-    { tag: tags.special(tags.variableName), color: '#4FC1FF' }, // Special variables in bright cyan
+    { tag: tags.string, color: theme.pageTextSubdued },
+    { tag: tags.number, color: theme.numberPositive },
+    { tag: tags.operator, color: theme.pageText },
+    { tag: tags.variableName, color: theme.pageText },
+    { tag: tags.special(tags.variableName), color: theme.pageText },
   ]),
 );
 

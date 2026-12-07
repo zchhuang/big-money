@@ -71,6 +71,7 @@ import {
   parseISO,
 } from 'date-fns';
 
+import { APP_NAME } from '#appName';
 import { NoteInsertHashButton } from '#components/autocomplete/NoteInsertHashButton';
 import { NoteTagAutocomplete } from '#components/autocomplete/NoteTagAutocomplete';
 import { MobileBackButton } from '#components/mobile/MobileBackButton';
@@ -670,7 +671,7 @@ const TransactionEditInner = memo<TransactionEditInnerProps>(
 
     useEffect(() => {
       if (window.history.length === 1) {
-        window.history.replaceState(null, 'Actual Budget', '/');
+        window.history.replaceState(null, APP_NAME, '/');
         window.history.pushState(null, 'Add Transaction', '/transactions/new');
       }
     }, []);

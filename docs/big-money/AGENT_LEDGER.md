@@ -181,6 +181,98 @@ and completed-task reports. Their checks are historical results, not new reruns.
   internal infrastructure; automatic ledger application and broader reconciliation
   remain planned as described in FINANCIAL_DATA.md and ROADMAP.md.
 
+### 2026-11-13 — Know Thy Wealth Rebrand
+
+- **Workstream/branch:** identity and W7 groundwork, `codex/big-money-rebrand`.
+- **Changes/decisions:** adopted the user's chosen name, Know Thy Wealth; replaced
+  visible app branding, onboarding, app icons, native display/install metadata,
+  support/news endpoints, and current product context. Preserved upstream license
+  attribution, package/protocol/config identifiers, mobile bundle IDs, and existing
+  budget paths. `BRAND.md` records compatibility and asset-generation conventions.
+- **Architecture:** presentation and packaging changes only; Plaid Link client names
+  changed in existing service/adapter paths. No storage, financial rules, provider
+  requests, authorization, or transaction boundaries changed. Integrated current main
+  through `24471590a`, retaining other workstreams and their ledger entries.
+- **Validation:** full typecheck and browser/server builds passed after integration;
+  27 Plaid tests passed. Earlier web run passed 1,385 tests with one skipped. Scoped
+  lint and rendered onboarding checks completed; native installers/signing not built.
+- **Remaining:** broader visual redesign and planned financial features remain
+  separate workstreams; this change establishes the identity and reusable assets.
+
+### 2026-11-14 — Reconcile Fresh Design Direction and Naming
+
+- **Scope/branch:** W7 design documentation, `codex/big-money-rebrand`.
+- **Changes/decisions:** imported the user's latest uncommitted design iteration
+  from the main checkout, renamed product references and the proposed wordmark to
+  Know Thy Wealth, and retained Night Shift/Bullion Normal and Late as the target.
+  Archived exploration artboards and updated agent, brand, product, and roadmap
+  context. Source checkout and unrelated hook changes remain untouched.
+- **Validation:** documentation formatting, naming/link checks, full typecheck,
+  and commit hooks; no app code or rendered UI changed in this task.
+- **References/remaining:** builds on rebrand `06a205a71`; implementing the target,
+  deciding Late activation/light/warning/link colors, and W7 workflows remain open.
+
+### 2026-11-14 — Night Shift Restyle and Mobile Review
+
+- **Scope/branch:** W7 presentation foundation, `codex/big-money-rebrand`, following
+  design direction `11476b744` and rebrand `06a205a71`.
+- **Changes/decisions:** implemented carbon/bullion Normal and warmer Late modes,
+  IBM Plex Sans/Mono, flat semantic surfaces, new wordmark and generated icons,
+  desktop navigation/account drawer and mobile More navigation. Late is a manual
+  Settings choice. Preserved stored theme IDs, custom themes, data colors,
+  compatibility identifiers, and existing authorization/storage boundaries.
+- **Mobile:** corrected budget and report headers, report editors and options,
+  calendar/Sankey scrolling, tags/payees, admin layouts, and touch targets.
+  Signed transaction displays retain existing editable amount formats.
+- **Validation:** full typecheck, browser/server builds, translation generation,
+  1,391 web tests (one skipped), 29 component tests, scoped lint with no errors,
+  formatting, and rendered desktop/tablet/phone checks. Independent review resolved
+  all seven interface findings; documentation refresh remains pending the required
+  user choice. See [review evidence](../../design/night-shift-review/README.md).
+- **Architecture:** presentation/navigation and a pure display formatter; the only
+  core preference change defaults new themes to Normal. No financial calculations,
+  storage ownership, provider requests, or transaction boundaries changed.
+- **Remaining:** apply the prepared DESIGN.md refresh and generate its sidecar
+  after the pending refresh/merge/overwrite choice. Live provider/authentication
+  flows and native installers were not tested; planned W7 workflows remain open.
+
+### 2026-11-14 — Night Shift Asset Provenance Audit
+
+- **Scope/branch:** W7 completion audit, `codex/big-money-rebrand`, following
+  restyle `9a4417ea2`.
+- **Changes:** embedded origin metadata in 55 web/native PNG assets and review
+  captures. Generated icons point to the authored SVG and generator; screenshots
+  identify synthetic browser fixtures; preserved upstream assets record their
+  original Git blobs.
+- **Validation:** all 55 assets retain identical decoded pixels, dimensions, and
+  channel counts. The provenance scan reports zero missing origins. Typecheck,
+  formatting, and commit hooks passed; no rendered or runtime code changed.
+- **Remaining:** the DESIGN.md refresh and sidecar still await the required
+  refresh/merge/overwrite choice; the published UI findings remain resolved.
+
+### 2026-11-14 — Night Shift Documentation and Review Completion
+
+- **Scope/branch:** W7 presentation documentation, `codex/big-money-rebrand`,
+  following restyle `9a4417ea2` and provenance audit `16575bcc0`.
+- **Changes/decisions:** applied the user's approved DESIGN.md refresh, retaining
+  Night Shift/Bullion and recording source-backed tokens, manual Late selection,
+  theme compatibility, signed nonzero transaction displays, and 44px phone
+  overrides. Generated `.impeccable/design.json` with ten component specimens.
+  Updated W7.1 progress and the review evidence; Source Health, Review Queue,
+  and future W7.2 workflows remain planned.
+- **Validation:** full typecheck passed with cached workspace targets; server
+  build, documentation formatting, YAML/JSON parsing, canonical section order,
+  token/component/source references, CSS snippet parsing, narrative parity,
+  local links, and whitespace checks passed. No runtime or pixel changes; the
+  published restyle's browser tests and rendered evidence remain applicable.
+- **Review:** the same independent reviewer scored documentation finding 4
+  resolved and returned `ship`; all eight scored findings are resolved within
+  the recorded review scope. See [review evidence](../../design/night-shift-review/README.md).
+- **Remaining:** no restyle documentation gate remains. Live provider flows,
+  authenticated multi-user administration, native installers, and Docker visual
+  regression snapshots remain unassessed. The inherited toggle thumb position
+  animation was not promoted into the documented motion rules or changed here.
+
 ### 2026-12-06 — Agent Documentation Restructure
 
 - **Workstream/branch:** repository agent guidance, `main` working tree
@@ -482,6 +574,180 @@ and completed-task reports. Their checks are historical results, not new reruns.
   on the c19af5021 build: a sync with an acknowledged removal in the plan
   reported "up to date"; after the removed row came back live, Bank Sync
   removed it again without a second acknowledgement.
+
+### 2026-12-06 — Land Night Shift Restyle on Current Main
+
+- **Workstream/branch:** W7.1, worktree branch `worktree-w2-parallel`, merging
+  `codex/big-money-rebrand` (`87d16deb2`) into current `main` (`55d97c87e`).
+- **Changes/decisions:** the user approved the restyle after comparing
+  before/after captures. Merged the rebrand and restyle code unchanged. All
+  conflicts were documentation: kept `main`'s `AGENTS.md`, `PRODUCT.md`,
+  `DESIGN.md`, roadmap, mockup archive, and `.agents/skills/` layout, and merged
+  both sides' ledger entries by date. `DESIGN.md` section 0, the roadmap's W7.1
+  note, and the root and desktop-client guides now say the theme and navigation
+  are implemented and list where code and target differ: the shipped wordmark is
+  `$knowthywealth` rather than the chosen cursor monogram, radius is 4px against
+  a documented 6px, and Late is manual only.
+- **Validation:** `yarn typecheck` passed for all 10 packages; `yarn test` passed
+  for all 10 packages; `agent_files.py check` and `sync --check` passed. The dev
+  build was opened with the demo budget: budget, reports, and settings rendered
+  in Normal and Late at desktop width, and the budget page at 375px.
+- **Not verified:** Docker visual regression snapshots were not regenerated and
+  will not match. One 404 appeared in the browser console and was not traced.
+  Native installers, real provider sign-in, and multi-user admin were not run.
+  `.impeccable/design.json` describes the branch's earlier `DESIGN.md`.
+- **Remaining:** build the cursor-monogram wordmark or change the decision;
+  settle the radius; regenerate snapshots; W7.1 journeys and information
+  architecture; W7.2 workflows. User-facing naming in agent docs still says Big
+  Money while the app says Know Thy Wealth.
+
+### 2026-12-06 — Adversarial Review Fixes and E2E Suite for Night Shift
+
+- **Workstream/branch:** W7.1 restyle landing (PR 7), `worktree-w2-parallel`.
+- **Review findings fixed:** an adversarial review of PR 7 found four
+  should-fix issues. (1) Renaming the desktop app moved Electron's data folder;
+  `legacy-data-dir.ts` keeps using an existing `Actual` folder (architecture
+  ledger L006). (2) `pr-description-required.sh` let a missing or null body
+  through and accepted any one-character change to the template; it now blocks
+  those and requires text of its own under Description and Testing, and
+  `git-guard.sh` runs the same check for `gh pr create --body-file` and refuses
+  other `gh pr create` forms (moved to the separate PR-policy PR on
+  2026-12-07). (3) Four README links pointed at pre-move paths.
+  (4) `DESIGN.md` said Actual's old themes still load; they now map to Normal
+  and Late, which the release note also says. Nits taken: the formula editor
+  always uses CodeMirror's dark base, the Flathub publish job runs only
+  upstream, and PR descriptions are named as exempt from the 🤖 prefix.
+- **E2E suite:** first run since the restyle; 90 of 167 tests failed. Page
+  models now open the floating account panel, use the phone tab bar and More
+  page, and expect signed amounts (`+`/U+2212), the renamed copy, the Normal and
+  Late picker, and the short month header below 360px. The report-card test
+  now checks the figure stays inside its card, since Night Shift caps its size.
+  The tour's "Getting Around" and "Add Your Accounts" steps pointed at sidebar
+  elements that no longer render; they now target the top navigation and the
+  account-panel button. Screenshot baselines were regenerated in Docker for the
+  whole app, as the restyle changes every screen.
+- **Late-mode collapse:** not a defect. A clean headless browser at 1280px
+  showed Late after reload identical to Normal; the earlier capture came from a
+  hidden browser pane.
+- **Validation:** see the PR's Testing section for the final commands and
+  counts.
+- **Remaining:** the hook still cannot judge whether a description is good or
+  whether a change is visual. CI cannot run on this fork (Depot runners).
+
+### 2026-12-06 — Second Review Round on Night Shift (PR 7)
+
+- **Workstream/branch:** W7.1 restyle landing (PR 7), `worktree-w2-parallel`.
+- **Findings fixed:** a second adversarial review of the fixes found:
+  - **Tour:** the "Add Your Accounts" step could not be completed: it
+    spotlit the panel toggle, and the panel opened under the tour overlay. The
+    step now opens the account panel and spotlights its Add account button.
+    The tour closes the panel when it moves on, and the panel ignores presses
+    on the tour's own buttons.
+  - **Data folder:** the fallback would have shared upstream Actual's `Actual`
+    folder, whose embedded server then fails on this fork's recorded
+    migrations. The app now copies the folder once instead (architecture
+    ledger L006, updated with the trade-off and the Windows Store gap).
+  - **git-guard:** it blocked commands that only mention `gh pr create` and
+    broke on quoted paths with spaces. It now matches only a real invocation,
+    reads quoted paths, and resolves relative paths from the payload `cwd`.
+    (Moved to the separate PR-policy PR on 2026-12-07.)
+  - **Reports test:** its comment overstated what it covers.
+  - **E2E retry loop:** `openAccountNavigation` retried the toggle, which
+    could hide a toggle that ignores clicks. `goToAccountPage` now waits for
+    the route to settle, and one press must open the panel.
+- **Also fixed:** the mobile account filtering test could take its screenshot
+  before the search applied (it only checked the list was non-empty); it now
+  waits until only matching rows remain.
+- **Validation:** see the PR's Testing section.
+- **Not changed:** the screenshot fixture still captures `auto` and `dark`,
+  which now render the same Normal theme, so a third of baselines duplicate
+  another. Pruning it renumbers every baseline and is left for later.
+
+### 2026-12-07 — Third Review Round on Night Shift (PR 7)
+
+- **Workstream/branch:** W7.1 restyle landing (PR 7), `worktree-w2-parallel`.
+- **Inputs:** two adversarial subagent reviews (of `3e1a05a16` and of the
+  first fixes, `9dee91ddb`) and the W2 session's correctness and structural
+  reviews.
+- **PR policy split out:** at the user's direction, the PR-description rule,
+  `pr-description-required.sh`, the git-guard `gh pr` body check and this
+  round's fixes to it moved to their own PR off main. PR 7 keeps main's
+  "leave the PR template blank" rule until that PR merges.
+- **Data folder (L006):**
+  - A symlinked `Actual` folder is copied from its target, and Chromium caches
+    are skipped.
+  - "Not copied yet" is decided by the folder's contents (no
+    `global-store.json` or marker), not by whether it exists.
+  - A failed copy leaves a marker, shows an error once the app is ready, and
+    is retried on the next launch.
+- **Sidebar:** removed the dead floating-sidebar state (`floating`,
+  `alwaysFloats`, the pin toggle, `PrimaryButtons`, `PrimaryNav`). The client
+  no longer reads the `floatingSidebar` pref; loot-core still stores it.
+- **Tour:** step targets use test ids, not translated labels. The tour renders
+  into a container marked `data-overlay-ignore`, so the account panel no
+  longer names the tour.
+- **Dead code:** removed `BackgroundImage.tsx`, `sidebar-redesign-light.css` and
+  its export, `usesRedesignSidebarPalette`, and six unused `pageBackground*`
+  tokens. This PR had already removed their last callers.
+- **Shared values instead of copies:**
+  - `styles.popoverShadow` (21 copies), `styles.narrowWidthMedia`,
+    `styles.touchTarget`;
+  - `APP_NAVIGATION_HEIGHT`;
+  - one navigation model for the desktop bar, phone tabs and More page;
+  - one `ReportOptionsToggle`.
+- **useThemeColors:** depends on a theme key that `ThemeStyle` and
+  `CustomThemeStyle` publish, not on a hand-kept pref list.
+- **Translation keys:** product-name strings use `{{appName}}` with `APP_NAME`
+  (`src/appName.ts`).
+- **Recorded, not changed:** the six upstream report and budget files over
+  1,000 lines keep their inline `isNarrowWidth` branches. Splitting them into
+  per-report mobile wrappers would conflict with every upstream change to
+  those files. Revisit when the reports are redesigned for W7.
+- **User decisions (2026-12-07):** the 6px radius is decided. A stored `auto`
+  or `light` theme loads as Normal, and Late turns on only from Settings;
+  this is now normalized once, when global prefs load. The PR-policy change
+  is a separate PR.
+- **Validation:** see the PR's Testing section.
+
+### 2026-12-07 — Fourth Review Round and User Decisions on Night Shift (PR 7)
+
+- **Workstream/branch:** W7.1 restyle landing (PR 7), `worktree-w2-parallel`.
+- **Inputs:** adversarial subagent review of `d62f1d341`; the user's decisions
+  relayed by the W2 coordinator session.
+- **Theme (user decision):** `normalizeStoredTheme` in
+  `loot-core/src/server/preferences/theme.ts` is the one place a stored theme
+  is mapped: `midnight` stays Late, anything else (`light`, `auto`, unknown)
+  loads as Normal. Removed the light/auto handling from `style/theme.tsx`,
+  the system-appearance rows from Settings → Themes, and
+  `component-library/src/themes/light.css` with its export. Custom themes whose
+  base is `light` sit on Normal. A theme value set after load (the e2e
+  `setTheme` API) that names no palette renders Normal rather than no palette;
+  the VRT fixture's first shot now checks that a stale `auto` looks like
+  Normal, which its existing snapshots already showed. Only the Settings
+  snapshot changed (the system-appearance rows are gone). DESIGN.md records
+  Late as manual only and the 6px radius as decided; AGENTS.md no longer lists
+  Late as undecided.
+- **Fixed (blocking):** nine `t()` calls showed a literal `{{appName}}`
+  because they did not pass `appName`. Test: `util/error.test.ts`, red without
+  the fix.
+- **Fixed (should-fix):** a crash during the data-folder merge was not
+  retried, and a retry silently replaced settings written after a failed copy.
+  The failed marker is now written before the merge, and replaced files are
+  backed up (L006). Tests: "retries a merge that a crash cut short" (red
+  without the fix) and the backup assertions in the retry test.
+- **Moved:** the review's hook findings (heredoc apostrophes and
+  double-quoted `$(gh pr create …)` hiding the call, quadratic masking) apply
+  to the PR-policy PR and are fixed there.
+- **Left as is:** loot-core still stores the unused `floatingSidebar` pref;
+  removing a stored pref is out of scope for a restyle.
+- **Validation (verified, 2026-12-07):**
+  - `yarn typecheck`, `yarn lint:fix`, `python3 scripts/agent_files.py check`:
+    clean.
+  - `yarn test --no-cache`: 10 of 10 packages pass; after the last edits,
+    web settings/style/hooks 339 passed, desktop-electron 18 passed,
+    loot-core preferences 8 passed.
+  - Docker e2e (`yarn vrt`, Playwright 1.61.1): 170 passed, 0 failed.
+- **Commit:** see the PR 7 branch head after this entry.
 
 ### 2026-12-07 — PR Descriptions as Audit Log
 
