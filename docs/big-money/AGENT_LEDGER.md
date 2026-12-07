@@ -748,3 +748,69 @@ and completed-task reports. Their checks are historical results, not new reruns.
     loot-core preferences 8 passed.
   - Docker e2e (`yarn vrt`, Playwright 1.61.1): 170 passed, 0 failed.
 - **Commit:** see the PR 7 branch head after this entry.
+
+### 2026-12-07 — PR Descriptions as Audit Log
+
+- **Workstream/branch:** repository agent guidance, `ai/pr-description-policy`
+  (split out of the Night Shift PR at the user's direction).
+- **Changes/decisions:** the user asked for PRs to carry a description and, for
+  visual changes, before/after proof. Replaced the "leave the PR template
+  blank" rule (and its Chinese exception) in `pr-and-commit-rules.md`, root
+  `AGENTS.md`, the committing skill, and the review rubric: agents fill in
+  Description and Testing with a status per claim, leave Checklist boxes for
+  the human, and commit before/after screenshot pairs under
+  `docs/pr-evidence/`. `pr-template-blank.sh` became
+  `pr-description-required.sh`, which blocks an empty or untouched-template
+  body; wiring updated for Claude, Codex, and Cursor.
+- **Shell check:** `git-guard.sh` checks the body file of every
+  `gh pr create`/`new`/`edit` call it finds, refuses a create without a body
+  file and an edit with an inline `--body`. `gh-pr-body-files.awk` finds the
+  calls.
+- **Review fixes (adversarial reviews of the earlier versions):**
+  - Call detection moved from greedy sed to an awk scanner that joins
+    continuations, masks quoted text, and checks each call.
+  - Heredoc bodies are masked, so an apostrophe in a heredoc no longer hides a
+    later `gh pr create`, and a mention inside a heredoc is not a call.
+  - `$(…)` and backticks inside double quotes are code, so
+    `url="$(gh pr create …)"` is checked; `$'…'` quoting is understood; the
+    call ends at the `)` closing a substitution.
+  - `then`, `do`, `else`, `{` and `!` before a call are recognised.
+  - Masking output is built in chunks; a 300 KB command takes 1.6 s instead
+    of 4 s.
+- **Validation:** `sh scripts/agent-hooks/tests/pr-description.test.sh`: 73 ok,
+  0 FAIL; with the previous scanner, 9 of the 13 new cases fail.
+- **Known limits:** `sh -c`, `eval`, and flag values such as `sudo -u name`
+  are not followed. The hook cannot tell whether a change is visual, so
+  screenshots rest on the author and reviewer.
+
+### 2026-12-07 — PR-Policy PR: Coordinator and Adversarial Review Fixes
+
+- **Workstream/branch:** repository agent guidance, `ai/pr-description-policy`
+  (PR 10).
+- **Inputs:** the W2 coordinator's review of `fe681c998` and an adversarial
+  subagent review of the same head.
+- **Scanner (`gh-pr-body-files.awk`):** `#` comments are masked, so a comment
+  apostrophe no longer hides later calls or blocks ordinary commands; `<<\EOF`
+  delimiters, `<<<` here-strings and `<<` inside `((…))` are handled; calls
+  after `)` (case arms), `timeout` and `xargs`, and numeric wrapper operands
+  are recognised; `-Fpath` is read. The header now holds a fixed out-of-scope
+  list (`sh -c`, `eval`, non-numeric wrapper values, quoted or variable
+  command words, combined short flags, `gh api` pulls requests).
+- **git-guard:** expands a leading `$HOME/`, `${HOME}/`, `$TMPDIR/` and
+  `${TMPDIR}/` in a body-file path; its header names the PR-body check.
+- **MCP:** `update_pull_request` is wired for Claude, Codex and Cursor;
+  `pr-description-required.sh` checks it only when it sets a body.
+- **Cursor:** `guard-shell.sh` forwards `cwd`, so relative body files resolve
+  as they do under Claude. Corrected the "fails closed" comment in
+  `before-mcp-github.sh`.
+- **Docs:** a "Keep private data out of the PR" section covers the whole PR
+  body (secrets, tokens, Plaid item and account IDs, output from runs against a
+  real budget), and AGENTS.md points at it and at the committing skill again.
+- **CI:** `agent-files.yml` runs `pr-description.test.sh` on ubuntu-latest
+  (mawk).
+- **Validation:** `sh scripts/agent-hooks/tests/pr-description.test.sh`: 99
+  ok, 0 FAIL. The 26 new cases include 17 that failed before these fixes
+  (16 on the old scanner and hooks, plus the Cursor case on the old adapter). `python3 scripts/agent_files.py
+  check`: ok. The reviewer's probe scripts pass except the documented
+  `sudo -u name` gap. A 300 KB command scans in 1.5 s.
+- **Not run:** mawk and gawk locally (neither installed); CI covers mawk.
