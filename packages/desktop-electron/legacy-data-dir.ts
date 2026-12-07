@@ -4,6 +4,16 @@ import path from 'path';
 /** The product name Electron used for the data folder before the rebrand. */
 export const LEGACY_PRODUCT_NAME = 'Actual';
 
+/** Chromium caches that are rebuilt on demand; copying them only slows the first launch. */
+const CHROMIUM_CACHE_DIRS = new Set([
+  'Cache',
+  'Code Cache',
+  'GPUCache',
+  'DawnCache',
+  'DawnGraphiteCache',
+  'DawnWebGPUCache',
+]);
+
 function isDirectory(dir: string): boolean {
   try {
     return fs.statSync(dir).isDirectory();
@@ -39,14 +49,22 @@ export function copyLegacyUserData(
     return false;
   }
 
-  // Copy beside the target and rename into place, so an interrupted copy is
-  // never mistaken for a finished one on the next launch.
+  // Copy beside the target and rename into place, so a copy cut short by a
+  // crash is never mistaken for a finished one on the next launch. A copy that
+  // fails with an error is not retried: Electron then creates the new folder,
+  // and the old one stays as it was.
   const partialDir = `${currentUserDataDir}.copying`;
   fs.rmSync(partialDir, { recursive: true, force: true });
   try {
-    fs.cpSync(legacyDir, partialDir, {
+    // Copy what a symlinked folder points at, not the link itself; a copied
+    // link would share the data again.
+    const sourceDir = fs.realpathSync(legacyDir);
+    fs.cpSync(sourceDir, partialDir, {
       recursive: true,
       verbatimSymlinks: true,
+      filter: source =>
+        path.dirname(source) !== sourceDir ||
+        !CHROMIUM_CACHE_DIRS.has(path.basename(source)),
     });
     fs.renameSync(partialDir, currentUserDataDir);
     return true;

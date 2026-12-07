@@ -27,10 +27,11 @@ export function FloatableSidebar() {
       isDismissable: true,
       onClose: () => setHidden(true),
       // The tour opens this panel for its add-account step and closes it
-      // itself, so pressing the tour's buttons must not close it mid-press.
+      // itself, so pressing the tour's buttons or its dimmed overlay must not
+      // close it.
       shouldCloseOnInteractOutside: element =>
         !element.closest(
-          '#account-navigation-trigger, [data-testid="tour-tooltip"]',
+          '#account-navigation-trigger, [data-testid="tour-tooltip"], .react-joyride__overlay',
         ),
     },
     ref,

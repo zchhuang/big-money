@@ -89,6 +89,21 @@ guard_case "git status; gh pr create --title x --body hi" 2
 # Text that only mentions the command is not an invocation.
 guard_case "git commit -m \"[AI] Make gh pr create require a body file\"" 0
 guard_case "echo 'run gh pr create later'" 0
+# Prefixed and aliased forms are still real invocations.
+guard_case "GH_REPO=a/b gh pr create --title x --body hi" 2
+guard_case "env GH_DEBUG=1 gh pr create --title x --body hi" 2
+guard_case "command gh pr create --title x --body hi" 2
+guard_case "time gh pr create --title x --body hi" 2
+guard_case "/opt/homebrew/bin/gh pr create --title x --body hi" 2
+guard_case "gh pr new --title x --body hi" 2
+guard_case "GH_REPO=a/b gh pr create --title x --body-file $tmp" 0
+# A call split over lines is read whole.
+guard_case "gh pr create \\
+  --title x \\
+  --body-file $tmp" 0
+guard_case "gh pr create \\
+  --title x \\
+  --body hi" 2
 
 # Quoted paths with spaces, and relative paths resolved from the payload cwd.
 spaced_dir=$(mktemp -d)

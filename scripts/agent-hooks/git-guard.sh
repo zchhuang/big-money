@@ -58,15 +58,20 @@ esac
 # through the GitHub MCP tool: the body must come from `--body-file PATH` (or
 # `-F PATH`), which pr-description-required.sh then reads. Inline `--body`,
 # `--fill` and editor modes can't be checked reliably here, so they are refused.
-# Only a real invocation counts: `gh pr create` at the start of a line or after
-# `;`, `&`, `|` or `(`, so text that merely mentions it (a commit message, an
-# echo) is not matched. A relative path is resolved from the session's working
-# directory; a `cd` earlier in the same command is not followed, and a body file
-# written by the same command is checked as it was before the command ran.
-gh_pr_create='(^|[;&|(])[[:space:]]*gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)'
-if printf '%s\n' "$cmd" | grep -Eq "$gh_pr_create"; then
-  pr_call=$(printf '%s\n' "$cmd" | grep -E "$gh_pr_create" | tail -n 1 |
-    sed -E 's/.*(^|[;&|(])[[:space:]]*(gh[[:space:]]+pr[[:space:]]+create)/\2/')
+# Only a real invocation counts: `gh pr create` (or its alias `gh pr new`) at
+# the start of a line or after `;`, `&`, `|` or `(`, optionally behind
+# `VAR=value` assignments, `env`, `command`, `time`, `exec` or `nohup`, or with
+# gh given by path. Text that merely mentions it (a commit message, an echo) is
+# not matched. Backslash-newline continuations are joined first, so a call split
+# over lines is read whole. A relative path is resolved from the session's
+# working directory; a `cd` earlier in the same command is not followed, and a
+# body file written by the same command is checked as it was before the command
+# ran. Global gh flags before `pr` and `sh -c` wrappers are not recognised.
+gh_pr_create='(^|[;&|(])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|time|exec|nohup|-[A-Za-z-]+)[[:space:]]+)*([^[:space:];&|()]*/)?gh[[:space:]]+pr[[:space:]]+(create|new)([[:space:]]|$)'
+joined_cmd=$(printf '%s\n' "$cmd" | sed -e ':a' -e '/\\$/N' -e 's/\\\n//' -e 'ta')
+if printf '%s\n' "$joined_cmd" | grep -Eq "$gh_pr_create"; then
+  pr_call=$(printf '%s\n' "$joined_cmd" | grep -E "$gh_pr_create" | tail -n 1 |
+    sed -E 's/.*gh[[:space:]]+pr[[:space:]]+(create|new)//')
   flag='(^|[[:space:]])(--body-file|-F)(=|[[:space:]]+)'
   pr_body_file=$(printf '%s\n' "$pr_call" | sed -nE "s/.*$flag\"([^\"]*)\".*/\\4/p")
   [ -n "$pr_body_file" ] ||

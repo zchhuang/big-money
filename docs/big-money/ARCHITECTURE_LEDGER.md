@@ -114,8 +114,13 @@ Copying rather than sharing is deliberate. Upstream Actual still uses the
 `Actual` folder, and this fork's sync-server migrations (Plaid, financial data)
 recorded there would stop upstream's embedded server, or a downgrade, from
 starting. The cost is that changes made in one app after the copy do not reach
-the other. The copy goes to a temporary folder and is renamed into place, so an
-interrupted copy is retried on the next launch. Windows Store installs changed
+the other. A symlinked `Actual` folder is copied from its target, so the link
+is not carried over, and Chromium's caches are skipped. The copy goes to a
+temporary folder and is renamed into place, so a copy cut short by a crash is
+redone on the next launch. A copy that fails with an error (no disk space, a
+locked file) is logged and not retried: the app starts with an empty folder and
+the old one is left intact for a manual copy. Two instances started at once on
+that first launch can race over the temporary folder. Windows Store installs changed
 package identity and keep their data in a separate container the copy cannot
 reach. Budgets in the default documents folder are unaffected: `loot-core` still
 names it `Actual`. Source: `packages/desktop-electron/legacy-data-dir.ts`.

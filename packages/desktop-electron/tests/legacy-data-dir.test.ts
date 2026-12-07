@@ -48,6 +48,40 @@ describe('copyLegacyUserData', () => {
     expect(fs.existsSync(`${current}.copying`)).toBe(false);
   });
 
+  it('copies the contents of a symlinked Actual folder, not the link', () => {
+    const elsewhere = path.join(appData, 'Dropbox', 'Actual');
+    fs.mkdirSync(elsewhere, { recursive: true });
+    fs.writeFileSync(path.join(elsewhere, 'global-store.json'), 'old');
+    fs.symlinkSync(elsewhere, legacy, 'dir');
+
+    expect(copyLegacyUserData(appData, current)).toBe(true);
+
+    expect(fs.lstatSync(current).isSymbolicLink()).toBe(false);
+    fs.writeFileSync(path.join(current, 'global-store.json'), 'new');
+    expect(
+      fs.readFileSync(path.join(elsewhere, 'global-store.json'), 'utf8'),
+    ).toBe('old');
+  });
+
+  it('skips the Chromium caches at the top of the folder', () => {
+    fs.mkdirSync(path.join(legacy, 'Code Cache'), { recursive: true });
+    fs.writeFileSync(path.join(legacy, 'Code Cache', 'blob'), 'x');
+    fs.mkdirSync(path.join(legacy, 'server-files', 'Cache'), {
+      recursive: true,
+    });
+    fs.writeFileSync(path.join(legacy, 'server-files', 'Cache', 'keep'), 'y');
+
+    expect(copyLegacyUserData(appData, current)).toBe(true);
+
+    expect(fs.existsSync(path.join(current, 'Code Cache'))).toBe(false);
+    expect(
+      fs.readFileSync(
+        path.join(current, 'server-files', 'Cache', 'keep'),
+        'utf8',
+      ),
+    ).toBe('y');
+  });
+
   it('does nothing on a fresh install', () => {
     expect(copyLegacyUserData(appData, current)).toBe(false);
     expect(fs.existsSync(current)).toBe(false);

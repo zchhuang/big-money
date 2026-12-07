@@ -88,6 +88,22 @@ test.describe('Tour', () => {
     await expect(panel).toHaveCount(0);
   });
 
+  test('clicking the dimmed overlay on the add-account step keeps the account panel open', async () => {
+    const tooltip = await startTourFromHelpMenu();
+    await expect(tooltip).toBeVisible();
+    await advanceToAddAccountStep(tooltip);
+    const panel = page.getByRole('dialog', { name: 'Account navigation' });
+    await expect(panel).toBeVisible();
+
+    // The bottom-right corner is outside the panel, the tooltip and the
+    // spotlight, so the click lands on the tour's overlay.
+    const viewport = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.mouse.click(viewport.width - 5, viewport.height - 5);
+
+    await expect(panel).toBeVisible();
+    await expect(tooltip.getByText('Add Your Accounts')).toBeVisible();
+  });
+
   test('skipping the tour dismisses it', async () => {
     const tooltip = await startTourFromHelpMenu();
 
