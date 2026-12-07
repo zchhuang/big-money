@@ -158,9 +158,11 @@ app's copy, so retries do not pile up backups of the old app's own files but
 data written between two attempts is still kept. A backup is built in a
 `.partial` folder and renamed into place only when complete, so a crash leaves
 only a `.partial` folder, never one that looks finished. The merge starts only
-after the rename, so a `.partial` folder holds nothing the merge replaced; a
-later attempt removes it once it is over an hour old (younger ones may belong
-to another launch running at the same time). Files are compared in chunks, so
+after the rename, so a `.partial` folder holds nothing the merge replaced;
+every launch removes one whose name shows it started over an hour ago. A
+younger one is kept, in case another launch is still writing it, though
+launches at the same moment can still disturb each other through the shared
+`.copying` folder. Files are compared in chunks, so
 a large budget file is never read whole. The finished marker is written before the failed one
 is removed. The old folder is never changed. Two
 instances started at once on that first launch can race over the temporary

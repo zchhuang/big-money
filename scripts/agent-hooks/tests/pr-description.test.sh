@@ -241,6 +241,45 @@ guard_case "git commit -m \"[AI] Add -f\" && git push origin feat" 0
 guard_case "git log --grep=\"git push -f\"" 0
 guard_case "git push origin feat -o \"x -f\"" 0
 guard_case "git push --follow-tags origin feat" 0
+# Wrappers and keywords do not hide a push.
+for wrapped in "sudo git push origin main" "env git push origin main" \
+  "env FOO=1 git push origin main" "command git push origin main" \
+  "exec git push origin main" "nohup git push origin main" \
+  "time git push origin main" "timeout 60 git push origin main" \
+  "! git push origin main" "echo x | xargs git push origin main" \
+  "if true; then git push origin main && echo ok; fi" \
+  "for b in x; do git push origin main && echo; done" \
+  "{ git push origin main || true; }" \
+  "if git push origin main && true; then :; fi" \
+  "sudo git push -f origin feat" "time git push --force origin feat" \
+  "xargs git push --force origin feat" "! git push --force origin feat" \
+  "if true; then git push --force origin feat; fi" \
+  "git -C ../repo push origin main" "/usr/bin/git push origin main" \
+  "git push origin main>/dev/null"; do
+  guard_case "$wrapped" 2
+done
+# An apostrophe in a comment or heredoc does not swallow a later push.
+guard_case "# it's time
+git push origin main" 2
+guard_case "echo hi # don't worry
+git push origin main" 2
+guard_case "cat > f <<EOF
+it's fine
+EOF
+git push origin main" 2
+guard_case "cat > f <<'EOF'
+it's fine
+EOF
+git push --force origin feat" 2
+guard_case "echo \${x#'}; git push origin main" 2
+# A heredoc body can be run by a shell, so a push in it still counts.
+guard_case "sh <<EOF
+git push origin main
+EOF" 2
+# Option values and other refs are not force flags or pushes to main.
+guard_case "git push origin feat -o -xf" 0
+guard_case "git push origin main:feat" 0
+guard_case "git -c core.x=1 push origin feat" 0
 # Shell keywords before the call.
 guard_case "if true; then gh pr create --title x --body hi; fi" 2
 guard_case "for i in 1; do gh pr create --title x --body hi; done" 2

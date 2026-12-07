@@ -66,6 +66,36 @@ function hasSameContent(a: string, b: string): boolean {
 }
 
 /**
+ * Removes unfinished backups left by merges that crashed. They hold nothing
+ * the merge replaced (the merge runs only after a backup is renamed into
+ * place), so they can go. A backup's folder name holds the time it started;
+ * only those over an hour old are removed, since a recent one may belong to
+ * another launch still writing it. Runs on every launch, including those
+ * that skip the copy, so a leftover is not kept for good once a retry
+ * succeeds.
+ */
+function removeStalePartialBackups(dir: string): void {
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return;
+  }
+  const staleBefore = Date.now() - STALE_PARTIAL_BACKUP_MS;
+  for (const name of names) {
+    if (!name.startsWith(BACKUP_DIR_PREFIX) || !name.endsWith('.partial')) {
+      continue;
+    }
+    const startedAt = Number(
+      name.slice(BACKUP_DIR_PREFIX.length, -'.partial'.length),
+    );
+    if (Number.isFinite(startedAt) && startedAt < staleBefore) {
+      fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+    }
+  }
+}
+
+/**
  * Copies every file in `targetDir` that a file in `sourceDir` would replace
  * with different content into `backupDir`, keeping relative paths. A file
  * that already matches the old app's copy (left by an earlier attempt) holds
@@ -80,24 +110,7 @@ function backUpFilesToReplace(
   backupDir: string,
 ): void {
   const partialBackupDir = `${backupDir}.partial`;
-  // Unfinished backups from attempts that crashed hold nothing the merge has
-  // replaced yet (the merge runs after the backup), so they can go. The app
-  // takes no single-instance lock, so a recent one may belong to another
-  // launch still running: only those older than an hour are removed.
   fs.rmSync(partialBackupDir, { recursive: true, force: true });
-  // The folder name holds the time its backup started.
-  const staleBefore = Date.now() - STALE_PARTIAL_BACKUP_MS;
-  for (const name of fs.readdirSync(targetDir)) {
-    if (!name.startsWith(BACKUP_DIR_PREFIX) || !name.endsWith('.partial')) {
-      continue;
-    }
-    const startedAt = Number(
-      name.slice(BACKUP_DIR_PREFIX.length, -'.partial'.length),
-    );
-    if (Number.isFinite(startedAt) && startedAt < staleBefore) {
-      fs.rmSync(path.join(targetDir, name), { recursive: true, force: true });
-    }
-  }
   let hasBackedUp = false;
   for (const entry of fs.readdirSync(sourceDir, {
     recursive: true,
@@ -177,6 +190,7 @@ export function copyLegacyUserData(
   currentUserDataDir: string,
 ): LegacyCopyResult {
   const legacyDir = path.join(appDataDir, LEGACY_PRODUCT_NAME);
+  removeStalePartialBackups(currentUserDataDir);
   if (
     path.resolve(legacyDir) === path.resolve(currentUserDataDir) ||
     hasOwnData(currentUserDataDir) ||

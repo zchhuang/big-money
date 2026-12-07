@@ -156,6 +156,20 @@ describe('copyLegacyUserData', () => {
     ).toBe('written since');
   });
 
+  it('clears a stale unfinished backup even once the copy is finished', () => {
+    fs.mkdirSync(legacy);
+    fs.mkdirSync(current);
+    fs.writeFileSync(path.join(current, COPIED_MARKER), '');
+    const stale = path.join(
+      current,
+      `${BACKUP_DIR_PREFIX}${Date.now() - 2 * 60 * 60 * 1000}.partial`,
+    );
+    fs.mkdirSync(stale);
+
+    expect(copyLegacyUserData(appData, current).status).toBe('skipped');
+    expect(fs.existsSync(stale)).toBe(false);
+  });
+
   it('backs up a same-size file that differs only after the first megabyte', () => {
     const size = 1024 * 1024 + 10;
     const old = Buffer.alloc(size, 1);

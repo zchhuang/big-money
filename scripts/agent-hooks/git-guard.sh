@@ -98,9 +98,10 @@ fi
 is_git=0
 set -f
 for tok in $cmd; do
-  # Also `(git`, `$(git` and `` `git `` (a subshell or substitution).
+  # Also `(git`, `$(git`, `` `git `` (a subshell or substitution) and a path
+  # such as /usr/bin/git.
   case "$tok" in
-    git | *"(git" | '`git')
+    git | *"(git" | '`git' | */git)
       is_git=1
       break ;;
   esac
@@ -125,52 +126,57 @@ esac
 
 # Never force-push or push to main/master.
 # push-words.awk prints each simple command on its own line, read the way the
-# shell reads it (quotes removed, continuations joined, redirections such as
-# 2>&1 kept inside their command), so only a `git push` command's own words
-# are checked: a later `gh pr create --base main` in the same call is not a
-# push to main, and `git push 2>&1 origin main` still is.
+# shell reads it (quotes removed, continuations joined, comments dropped,
+# heredoc bodies as plain lines, redirections such as 2>&1 kept inside their
+# command), so only a push command's own words are checked: a later
+# `gh pr create --base main` in the same call is not a push to main, and
+# `git push 2>&1 origin main` still is.
 case "$cmd" in
   # Not *push*: a continuation can split the word (`pu\<newline>sh`).
   *git*)
     push_cmds=$(printf '%s\n' "$cmd" | awk -f "$(dirname "$0")/push-words.awk") ||
       block "Blocked: could not read the git push command (scripts/agent-hooks/push-words.awk)."
     while IFS= read -r seg; do
-      # Only a command that IS a push counts (text such as a commit message
-      # mentioning "git push … main" is not): drop leading spaces and
-      # VAR=value prefixes, then require `git push` first.
-      while :; do
-        case "$seg" in
-          " "*) seg=${seg# } ;;
-          [A-Za-z_]*=*" "*)
-            word=${seg%% *}
-            case "$word" in
-              *=*) seg=${seg#"$word"} ;;
-              *) break ;;
-            esac ;;
-          *) break ;;
-        esac
-      done
-      case "$seg" in
-        "git push" | "git push "*) seg=${seg#git push} ;;
-        *) continue ;;
-      esac
-      # Check each word (quoted phrases are one word: push-words.awk joins
-      # their spaces with \037). Globbing is off so a word is never expanded.
+      # Find the words `git … push` anywhere in the command, so wrappers
+      # (sudo, env, time, xargs, !, if/then/do, {) do not hide a push. A
+      # quoted phrase is one word (push-words.awk joins its spaces with
+      # \037), so a commit message that mentions "git push … main" is not
+      # read as a push. Between git and push, git's own options are skipped
+      # (-C dir, -c key=value, --git-dir=…). Globbing is off so a word is
+      # never expanded.
+      state=none
       set -f
       for word in $seg; do
-        case "$word" in
-          # Force: --force*, -f alone or among combined short flags (-uf),
-          # or a +refspec (`git push origin +feat` force-pushes that ref).
-          --force*) is_force=1 ;;
-          --*) ;;
-          -*f* | +*) is_force=1 ;;
-        esac
-        # main/master only as a whole ref (not "maintenance"), including
-        # refspecs like `HEAD:refs/heads/main` or `origin refs/heads/master`.
-        case "$word" in
-          main | master | *:main | *:master | refs/heads/main | \
-            refs/heads/master | *:refs/heads/main | *:refs/heads/master)
-            is_main=1 ;;
+        case "$state" in
+          none | git)
+            case "$state:$word" in
+              *:git | *:*/git) state=git ;;
+              git:push) state=push ;;
+              git:-C | git:-c | git:--git-dir | git:--work-tree | \
+                git:--namespace | git:--exec-path)
+                state=gitarg ;;
+              git:-*) ;;
+              *) state=none ;;
+            esac ;;
+          gitarg) state=git ;;
+          optarg) state=push ;;
+          push)
+            case "$word" in
+              # The next word is an option's value, not a ref or a flag.
+              -o | --push-option | --repo | --receive-pack | --exec)
+                state=optarg ;;
+              # Force: --force*, -f alone or among combined short flags
+              # (-uf), or a +refspec (`git push origin +feat` force-pushes).
+              --force*) is_force=1 ;;
+              --*) ;;
+              -*f* | +*) is_force=1 ;;
+              # main/master only as a whole ref (not "maintenance"),
+              # including refspecs like `HEAD:refs/heads/main`.
+              main | master | *:main | *:master | refs/heads/main | \
+                refs/heads/master | *:refs/heads/main | \
+                *:refs/heads/master)
+                is_main=1 ;;
+            esac ;;
         esac
       done
       set +f

@@ -881,6 +881,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
     (after `VAR=value` prefixes), flags are checked word by word, and a quoted
     phrase stays one word. `(git push origin main)`, `git push origin +main`
     and `git push -uf origin feat` are now blocked too.
+  - Fifth review (of `e6288addf`), one blocking item, fixed: requiring
+    `git push` to start a simple command let wrapped pushes through that
+    main's guard blocks (`sudo`, `env`, `time`, `xargs`, `!`, `if … then`,
+    `{ … }`), and an apostrophe in a `#` comment or heredoc swallowed a later
+    push. The guard now finds the words `git … push` anywhere in a simple
+    command (skipping git's own options, so `git -C dir push` counts), and
+    `push-words.awk` drops comments, reads heredoc bodies as plain lines and
+    keeps `${…}` literal. A 77-case corpus run through main's guard and this
+    one shows no case main blocks that this allows, under `sh` and
+    `/bin/dash`. Stale `.partial` backups are now swept on every launch,
+    including ones that skip the copy.
 - **Left as is:**
   - `.impeccable/design.json` still lists `light.css` until it is regenerated.
   - The legacy marker order has no dedicated test.
@@ -890,18 +901,19 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - `hasSameContent` reads synchronously, before the app window opens.
   - The desktop app takes no single-instance lock, so two launches at once
     can still race over the legacy copy (`.copying` folder), as before.
-  - The push-to-main guard is best-effort: it does not catch
-    `git -C <dir> push … main`, `git  push` with two spaces, a push run via
-    `sh -c`, `eval` or an alias, or a ref named by a variable. It blocks
+  - The push-to-main guard is best-effort: it does not catch a push run via
+    `sh -c '…'`, `eval` or an alias, or a ref named by a variable. It blocks
     `--force-with-lease` too, which still needs the user's confirmation.
 - **Validation (verified):**
   - Typecheck and lint are clean.
   - `yarn test --no-cache`: `success: 10`.
   - Storybook build succeeds, and a stale `globals=theme:light` URL renders
     Normal in the built Storybook.
-  - Hook tests `pr-description.test.sh`: exit 0, 134 cases. The
+  - Hook tests `pr-description.test.sh`: exit 0, 165 cases. The
     redirection, quoted-separator and continuation cases fail against
-    `b65340cdd`'s guard. Key cases give the same result under `/bin/dash`.
+    `b65340cdd`'s guard. A 77-case corpus gives identical results under
+    `sh` and `/bin/dash`, with no case that main's guard blocks and this
+    one allows.
   - Agent files check: ok.
   - The new migration, backup and scanner tests fail without their fixes.
   - Docker Playwright/VRT on `b65340cdd`: `170 passed`, no flakes, no
