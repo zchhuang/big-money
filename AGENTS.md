@@ -177,10 +177,10 @@ useful. Review changes against these responsibilities before publishing; see
 
 ## Commits and Pull Requests
 
-Every commit message and pull request title must start with `[AI]`. Leave the PR
-template blank. Never create GitHub issues. Prefix anything you post to GitHub
-with 🤖. Full rules: [PR and Commit Rules](.github/agents/pr-and-commit-rules.md)
-and the `committing-actual-changes` skill.
+Commit messages and PR titles start with `[AI]`. Write the PR description and
+testing as an audit log, with before/after screenshots for visual changes. Never
+create GitHub issues; prefix anything you post to GitHub with 🤖. Full rules:
+[PR and Commit Rules](.github/agents/pr-and-commit-rules.md).
 
 ## Agent Hooks and Skills
 

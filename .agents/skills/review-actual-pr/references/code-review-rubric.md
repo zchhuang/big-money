@@ -60,7 +60,8 @@ These are mandatory for AI-authored PRs. Verify and flag misses as Important.
 
 - Commit messages prefixed with `[AI]`.
 - PR title prefixed with `[AI]` (the `"AI generated"` label is auto-applied based on this prefix, so no need to verify it separately).
-- PR template **not** filled in (unless a human explicitly asked for it, in which case it must be in Chinese — yes, really).
+- PR description and Testing filled in, with each claim marked verified, unverified, or awaiting results; Checklist boxes left for the human.
+- Visual changes carry before/after screenshot pairs (same screen, width, mode, and data; demo data only), committed under `docs/pr-evidence/`.
 - No `--no-verify`, `--no-gpg-sign`, force-pushes to main, or destructive git ops.
 
 ## Specific files / paths to give extra scrutiny
