@@ -814,3 +814,26 @@ and completed-task reports. Their checks are historical results, not new reruns.
   check`: ok. The reviewer's probe scripts pass except the documented
   `sudo -u name` gap. A 300 KB command scans in 1.5 s.
 - **Not run:** mawk and gawk locally (neither installed); CI covers mawk.
+
+### 2026-12-07 — Night Shift Follow-ups After PR 7 Landed
+
+- **Workstream/branch:** W7.1 restyle, `ai/night-shift-followups` (off main
+  after PR 7 and PR 10).
+- **Inputs:** adversarial subagent review of PR 7's final head `0d6314de6`,
+  which finished after PR 7 merged.
+- **Fixed:**
+  - Storybook imported the deleted `light.css` and failed to build; its
+    toolbar now offers Normal and Late.
+  - `activeCustomTheme` (beside `normalizeStoredTheme`) keeps a custom theme
+    installed in the old dark-appearance slot: under a stored `auto` the dark
+    slot wins, otherwise the main slot. Installing a custom theme clears the
+    dark slot.
+  - A legacy data merge that keeps failing keeps only its first backup; the
+    finished marker is written before the failed one is removed (L006).
+- **Left as is:** `usePreferredDarkTheme`, `darkThemeOptions` and the dark
+  dependencies in `useMetaThemeColor` are dead code; `.impeccable/design.json`
+  still lists `light.css` until it is regenerated.
+- **Validation (verified):** typecheck `success: 10`; lint clean;
+  `yarn test --no-cache` 10 of 10 packages; Storybook build succeeds; the three
+  new tests fail without their fixes. Playwright/VRT not rerun on this branch
+  (unverified: the Docker e2e setup serves another worktree).
