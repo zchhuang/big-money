@@ -29,7 +29,8 @@ interface in `index.ts`.
 
 Mounted at `/financial` on the sync server, and available only when Plaid is
 configured, because financial records are sealed with the Plaid encryption key.
-Without it every route answers 503 `financial-not-configured`. Every route needs
+Without it every route answers 503 `financial-not-configured`, and with a key
+that cannot be read, 503 `financial-invalid-configuration`. Every route needs
 a session (`X-ACTUAL-TOKEN`) and an `X-Actual-File-Id` the user can access; the
 store is opened only after both checks pass. Responses are `no-store`.
 
@@ -40,7 +41,10 @@ store is opened only after both checks pass. Responses are `no-store`.
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
-different Actual account is refused with 409 `financial-account-already-mapped`.
+different Actual account is refused with 409 `financial-account-already-mapped`,
+and an Actual account another financial account already uses is refused with
+409 `financial-actual-account-already-mapped`. The account shape is
+`FinancialAccountEntity` in loot-core, which the sync server reuses.
 An account from another budget answers 404, and a malformed body answers 400.
 
 loot-core calls these through the `financial-accounts-get` and
@@ -105,11 +109,16 @@ rejected or is missing from the batch are rejected too.
 
 Rejected transactions are never treated as removed. A transaction that was
 ingested earlier and fails normalization now (for example, its account dropped
-out of a refresh) keeps its last good state.
+out of a refresh) keeps its last good state. Adapters report a rejected
+record under the source ID it was stored with, so a record whose payload can no
+longer be read is still held. A batch with an invalid version or receipt time
+fails whole before anything is written.
 
 An observation that repeats what the source last said about that transaction,
 apart from its version, receipt time, and raw document, is `unchanged` and
-writes nothing; a raw payload difference alone is not a change. Removals are
+writes nothing; a raw payload difference alone is not a change. This holds for
+`ingest()` as well as `ingestBatch`, so a later version with the same content
+adds no observation to the history. Removals are
 decided after ingestion, so a pending charge replaced by its posted version is
 not mistaken for a deletion. A repeated or interrupted run is safe: the batch
 either committed or did not. The summary counts created, updated, unchanged,
@@ -119,7 +128,10 @@ rejection.
 The Plaid adapter is `createPlaidSource` in `packages/sync-server/src/plaid/source.ts`.
 It makes no provider request: it reads one Item's stored account and transaction
 records in one consistent read, uses the Item's revision as the batch version,
-and reports full coverage. Currency precision comes from an explicit table that
+and reports full coverage. Full coverage means each run reads and decrypts the
+Item's whole stored record set and every transaction already known for it; that
+cost is accepted for retry safety and is the first thing to revisit if syncs
+slow down. Currency precision comes from an explicit table that
 holds only USD today; accounts in any other currency, and their transactions,
 are rejected with a reason and not stored in the financial module.
 `createPlaidIngestion` composes the adapter with the store for an authorized

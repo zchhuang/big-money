@@ -18,13 +18,33 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-not-found': 404,
   'financial-budget-not-active': 404,
   'financial-account-already-mapped': 409,
+  'financial-actual-account-already-mapped': 409,
   'financial-transaction-not-found': 404,
   'financial-transaction-already-mapped': 409,
   'financial-transaction-not-removed': 409,
 };
-// One sync acknowledges at most this many rows; a larger plan is applied over
-// several syncs.
+// The server's limit per acknowledgement; the app sends larger ones in
+// batches.
 const MAX_ACKNOWLEDGEMENTS = 10_000;
+// A store that cannot be opened (an unreadable key, say) is a configuration
+// problem, reported like a missing key rather than as an internal failure.
+function open(openStore: OpenFinancialStore, fileId: string, res: Response) {
+  let store;
+  try {
+    store = openStore(fileId);
+  } catch {
+    res
+      .status(503)
+      .send({ status: 'error', reason: 'financial-invalid-configuration' });
+    return null;
+  }
+  if (!store) {
+    res
+      .status(503)
+      .send({ status: 'error', reason: 'financial-not-configured' });
+  }
+  return store;
+}
 function isOptionalDate(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
 }
@@ -94,14 +114,9 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     action: (req: Request, store: FinancialService) => unknown,
   ) {
     router.post(path, (req, res) => {
+      const store = open(openStore, res.locals.fileId, res);
+      if (!store) return;
       try {
-        const store = openStore(res.locals.fileId);
-        if (!store) {
-          res
-            .status(503)
-            .send({ status: 'error', reason: 'financial-not-configured' });
-          return;
-        }
         res.send({ status: 'ok', data: action(req, store) ?? null });
       } catch (error) {
         failure(error, res);

@@ -181,6 +181,7 @@ describe('Plaid source adapter', () => {
       transactionRecord('foreign-on-usd', { iso_currency_code: 'CAD' }),
       transactionRecord('sub-cent', { amount: 1.001 }),
       transactionRecord('broken', { amount: 'twelve' }),
+      transactionRecord('exponent', { amount: 1e21 }),
     ]);
     const summary = run();
     expect(summary.created).toBe(1);
@@ -195,6 +196,11 @@ describe('Plaid source adapter', () => {
         kind: 'transaction',
         externalId: 'croissant',
         reason: 'account-unavailable',
+      },
+      {
+        kind: 'transaction',
+        externalId: 'exponent',
+        reason: 'invalid-financial-decimal',
       },
       {
         kind: 'transaction',
@@ -243,6 +249,10 @@ describe('Plaid source adapter after a record stops normalizing', () => {
     [
       'an amount that loses precision',
       () => apply([transactionRecord('coffee', { amount: 12.995 })]),
+    ],
+    [
+      'its stored payload losing its transaction ID',
+      () => apply([transactionRecord('coffee', { transaction_id: undefined })]),
     ],
     [
       'its account dropping out of a refresh',

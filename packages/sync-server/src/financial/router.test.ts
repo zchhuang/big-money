@@ -103,6 +103,19 @@ describe('financial API authorization', () => {
       .expect(503);
     expect(response.body.reason).toBe('financial-not-configured');
   });
+
+  it('reports a server whose financial key cannot be read as unavailable', async () => {
+    const response = await request(
+      app(() => {
+        throw new Error('PLAID_ENCRYPTION_KEY must be a base64-encoded key');
+      }),
+    )
+      .post('/accounts')
+      .set('x-actual-token', 'valid-token')
+      .set('x-actual-file-id', fileId)
+      .expect(503);
+    expect(response.body.reason).toBe('financial-invalid-configuration');
+  });
 });
 
 describe('financial API accounts', () => {
@@ -171,6 +184,31 @@ describe('financial API accounts', () => {
       actualAccountId: 'actual-checking',
       importStartDate: '2026-11-01',
     });
+  });
+
+  it('refuses an Actual account another financial account already uses', async () => {
+    const first = store(fileId).registerAccount(
+      source,
+      'account-1',
+      definition,
+    );
+    const second = store(fileId).registerAccount(
+      source,
+      'account-2',
+      definition,
+    );
+    store(fileId).mapAccount(first.id, 'actual-checking', null);
+    const response = await send(`/accounts/${second.id}/map`, {
+      actualAccountId: 'actual-checking',
+      importStartDate: null,
+    }).expect(409);
+    expect(response.body.reason).toBe(
+      'financial-actual-account-already-mapped',
+    );
+    expect(store(fileId).account(first.id).actualAccountId).toBe(
+      'actual-checking',
+    );
+    expect(store(fileId).account(second.id).actualAccountId).toBeNull();
   });
 });
 

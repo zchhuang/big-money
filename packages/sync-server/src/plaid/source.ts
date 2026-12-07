@@ -10,6 +10,7 @@ import type {
   SourceRejection,
   SourceTransaction,
 } from '#financial/models';
+import { isFinancialDataError } from '#financial/service';
 import { createFinancialStore } from '#financial/store';
 
 import { plaidAccount, plaidSourceTransaction } from './normalize';
@@ -61,14 +62,8 @@ function isStoredTransaction(value: unknown): value is PlaidTransactionInput {
     isOptionalString(value.pending_transaction_id)
   );
 }
-function identity(value: unknown, key: string) {
-  const id = isRecord(value) ? value[key] : undefined;
-  return typeof id === 'string' ? id : 'unknown';
-}
 function reason(error: unknown) {
-  return error instanceof Error && error.message.startsWith('financial-')
-    ? error.message
-    : 'normalization-failed';
+  return isFinancialDataError(error) ? error.message : 'normalization-failed';
 }
 
 function readItem(
@@ -82,11 +77,13 @@ function readItem(
   const rejected: SourceRejection[] = [];
   const accounts: { externalId: string; definition: AccountDefinition }[] = [];
   const currencyByAccount = new Map<string, Currency>();
-  for (const stored of snapshot.accounts) {
+  // A record that fails its check is reported under its stored ID, which is
+  // the Plaid ID it was written with, so it is still held, never removed.
+  for (const { id, value: stored } of snapshot.accounts) {
     if (!isStoredAccount(stored)) {
       rejected.push({
         kind: 'account',
-        externalId: identity(stored, 'account_id'),
+        externalId: id,
         reason: 'malformed-record',
       });
       continue;
@@ -111,11 +108,11 @@ function readItem(
     });
   }
   const transactions: SourceTransaction[] = [];
-  for (const stored of snapshot.transactions) {
+  for (const { id, value: stored } of snapshot.transactions) {
     if (!isStoredTransaction(stored)) {
       rejected.push({
         kind: 'transaction',
-        externalId: identity(stored, 'transaction_id'),
+        externalId: id,
         reason: 'malformed-record',
       });
       continue;
@@ -158,13 +155,12 @@ export function createPlaidSource(
   store: PlaidStore,
   fileId: string,
   itemIds: readonly string[],
-  currencies: Readonly<Record<string, number>> = supportedCurrencies,
 ): SourceAdapter {
   return {
     read() {
       const observedAt = new Date().toISOString();
       return itemIds.map(itemId =>
-        readItem(store, fileId, itemId, observedAt, currencies),
+        readItem(store, fileId, itemId, observedAt, supportedCurrencies),
       );
     },
   };
