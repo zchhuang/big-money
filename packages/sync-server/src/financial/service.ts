@@ -446,6 +446,13 @@ export function createFinancialService(repository: FinancialRepository) {
       if (existing.actualAccountId && existing.actualAccountId !== actualId) {
         throw new Error('financial-account-already-mapped');
       }
+      if (
+        repository
+          .accounts()
+          .some(other => other.id !== id && other.actualAccountId === actualId)
+      ) {
+        throw new Error('financial-actual-account-already-mapped');
+      }
       repository.mapAccount(id, actualId, importStartDate);
       return account(id);
     },

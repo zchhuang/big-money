@@ -29,7 +29,8 @@ interface in `index.ts`.
 
 Mounted at `/financial` on the sync server, and available only when Plaid is
 configured, because financial records are sealed with the Plaid encryption key.
-Without it every route answers 503 `financial-not-configured`. Every route needs
+Without it every route answers 503 `financial-not-configured`, and with a key
+that cannot be read, 503 `financial-invalid-configuration`. Every route needs
 a session (`X-ACTUAL-TOKEN`) and an `X-Actual-File-Id` the user can access; the
 store is opened only after both checks pass. Responses are `no-store`.
 
@@ -40,7 +41,10 @@ store is opened only after both checks pass. Responses are `no-store`.
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
-different Actual account is refused with 409 `financial-account-already-mapped`.
+different Actual account is refused with 409 `financial-account-already-mapped`,
+and an Actual account another financial account already uses is refused with
+409 `financial-actual-account-already-mapped`. The account shape is
+`FinancialAccountEntity` in loot-core, which the sync server reuses.
 An account from another budget answers 404, and a malformed body answers 400.
 
 loot-core calls these through the `financial-accounts-get` and
