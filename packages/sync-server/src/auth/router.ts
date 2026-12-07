@@ -56,7 +56,9 @@ export function createAuthRouter(rateLimiter: RequestHandler) {
             active: 1,
           },
         ],
-        multiuser: true,
+        // Accounts are separate, not shared: the client hides Actual's user
+        // directory, access sharing and OpenID settings when this is false.
+        multiuser: false,
         ...accountStatus(),
       },
     });

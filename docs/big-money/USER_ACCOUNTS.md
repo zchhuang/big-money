@@ -36,9 +36,11 @@ first one.
    login, argon2id hash), managed by a new `src/auth/` module in the sync server. Trade-off:
    upstream's `auth` table holds one shared password for the whole server. Reusing it would mean
    rewriting upstream code. A separate table keeps our change additive.
-2. **Legacy sign-in.** Decision: `/account/bootstrap` and `/account/login` (shared password,
-   header and OpenID) answer `410 legacy-login-disabled`, and the admin user directory routes
-   (`/admin`) are not mounted. Trade-off: departs from upstream behavior. Leaving them on would let
+2. **Legacy sign-in.** Decision: `/account/login` takes an email and password only; the shared
+   password, header and OpenID sign-in are gone. `/account/bootstrap` answers
+   `410 legacy-login-disabled`, and the admin user directory (`/admin`) and `/openid` routes are not
+   mounted. `needs-bootstrap` reports `multiuser: false`, so the client hides Actual's user
+   directory, access sharing and OpenID settings. Trade-off: departs from upstream behavior. Leaving them on would let
    anyone set a shared password on a fresh server and act as the anonymous admin.
 3. **Who can reach data.** Decision: a file is reachable by its owner, or by a user listed in
    `user_access`. The admin role no longer bypasses this in `canAccessActiveFile`, `FilesService`,
@@ -56,8 +58,8 @@ first one.
    `financial_*` table are keyed by `user_id` instead of `file_id`. A financial account is mapped
    to one Actual account in one budget (`actual_file_id`, `actual_account_id`). A budget's ledger
    plan covers the accounts mapped to it, plus unmapped ones, which are held as before. An
-   acknowledgement for a transaction mapped to another budget is refused. The `/plaid` and
-   `/financial` routes still require an accessible active budget for its context.
+   acknowledgement for a transaction mapped to another budget is refused. `/plaid` routes need a session
+   but no budget; `/financial` routes still require an accessible active budget for its context.
    Trade-off: a schema and ciphertext migration, because encryption contexts change from file to
    user. Rejected: keeping file keys and only checking the owner, which links each bank once per
    budget.
@@ -66,14 +68,20 @@ first one.
    user id. Plaid and financial rows move to the owner of their file, and their ciphertexts are
    re-sealed with `PLAID_ENCRYPTION_KEY`. The migration fails, and changes nothing, if such rows
    exist and the key is missing. Trade-off: the upgrade needs the key in its environment.
-8. **Client.** Decision: the server address comes from the build (`VITE_BIG_MONEY_SERVER_URL`),
-   falling back to the page's own origin. The app shows Log in and Sign up instead of server setup.
-   Local budget copies record the user id that created or downloaded them, and the budget list shows
-   only the signed-in user's copies. Older copies with no owner go to the first user who signs in.
-   The local-only and demo path moves to the developer-only route `/dev/local`, which e2e tests use.
+8. **Client.** Decision: the server address comes from the build
+   (`REACT_APP_BIG_MONEY_SERVER_URL`), falling back to the page's own origin, or to
+   `http://localhost:5006` in the desktop app. The app shows Log in and Sign up instead of server
+   setup. Local budget copies record the account that created, downloaded or first opened them
+   (`accountUserId` in `metadata.json`); the budget list shows only the signed-in account's copies,
+   and opening another account's copy fails as `budget-not-found`. Copies with no owner go to the
+   next account that signs in. Budgeting without a server, the demo and the server-choice screen
+   stay for the dev build and Playwright runs only (`isLocalModeAllowed`), which is how the existing
+   e2e suite keeps running; a production build that cannot reach its server shows an error.
    Trade-off: hiding a local copy is not encryption; anyone with access to the device can read it.
+   Rejected: a separate `/dev/local` route, which would have meant changing every e2e test's entry
+   point.
 9. **Password reset.** Decision: `yarn workspace @actual-app/sync-server run reset-user-password
-   <login>` prompts for a new password on the server machine and ends every session of that user.
+   <email>` prompts for a new password on the server machine and ends every session of that user.
 
 ## Milestones
 
@@ -101,8 +109,8 @@ first one.
 
 ### 4. Client sign-up and log-in
 
-- Change: Log in and Sign up screens, a fixed server URL, per-user local budget lists, and the
-  `/dev/local` route.
+- Change: Log in and Sign up screens, a fixed server URL, per-user local budget lists, and local
+  mode limited to development and Playwright.
 - Acceptance: a new visitor signs up, sees an empty budget list, creates a budget, logs out, and a
   second user does not see it.
 - Verification: the e2e `accounts-auth.test.ts` in Docker per `running-vrts`.

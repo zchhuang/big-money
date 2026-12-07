@@ -30,10 +30,15 @@ HTTP and storage.
   `runSourceIngestion`. Adapters only normalize, and provider normalization
   stays with the connector (`plaid/normalize.ts`); `financial/` has no provider
   knowledge.
-- **Scope every query to the authorized budget file.** Construct
-  `createFinancialStore(database, vault, authorizedFileId)` only after the
-  caller is authenticated and authorized. Never expose it through an endpoint
-  that accepts an unchecked file ID.
+- **Scope every query to the signed-in user.** Plaid and financial data belong
+  to a user, not a budget ([USER_ACCOUNTS.md](../../docs/big-money/USER_ACCOUNTS.md)).
+  Construct `createFinancialStore(database, vault, userId)` with
+  `res.locals.user_id` from a validated session; pass a budget's file ID only
+  after `requireActiveFileMiddleware` has checked it. Never accept an unchecked
+  user or file ID.
+- **No admin bypass.** A budget file is reachable by its owner (or an inherited
+  `user_access` row), whatever the role. Accounts live in `src/auth/`; do not
+  revive the shared server password, `/admin` or `/openid`.
 - **Money is exact.** Use integer minor units with explicit currency and scale
   via `financial/money.ts`. No floating-point arithmetic on amounts.
 - **Projection stays pure.** `financial/projection.ts` has no SQL, network
@@ -44,9 +49,10 @@ HTTP and storage.
   financial data in tests, fixtures, or docs.
 - **No new HTTP route without a real caller.** Each `/financial` route ships
   with the loot-core handler that calls it.
-- **Routers use the shared middleware.** `validateSessionMiddleware` then
-  `requireActiveFileMiddleware` (`#util/middlewares`), which sets
-  `res.locals.fileId`. Do not re-implement the file-access check.
+- **Routers use the shared middleware.** `validateSessionMiddleware`, then
+  `requireActiveFileMiddleware` (`#util/middlewares`, sets `res.locals.fileId`)
+  for routes that act on one budget. `/plaid` needs no budget. Do not
+  re-implement the file-access check.
 - **Plaid is opt-in.** The server must start and behave as stock Actual when
   `PLAID_ENABLED` is unset.
 

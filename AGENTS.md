@@ -97,8 +97,8 @@ yarn start:desktop      # Electron app
 ```
 
 Requires Node.js >=22 and Yarn ^4.9.1. If `yarn` is not on PATH, use
-`node .yarn/releases/yarn-4.17.1.cjs <command>`. To look at the app, choose
-"Don't use a server" then **"View demo"** for a populated test budget.
+`node .yarn/releases/yarn-4.17.1.cjs <command>`. To look at the app, `yarn start`
+opens local mode (dev only); **"Try the demo"** gives a populated test budget.
 
 ## Definition of Done
 

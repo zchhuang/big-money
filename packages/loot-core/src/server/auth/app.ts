@@ -1,6 +1,10 @@
 import * as asyncStorage from '#platform/server/asyncStorage';
 import { logger } from '#platform/server/log';
 import { createApp } from '#server/app';
+import {
+  claimUntaggedBudgets,
+  getCurrentAccountUserId,
+} from '#server/budgetfiles/ownership';
 import * as encryption from '#server/encryption';
 import { PostError } from '#server/errors';
 import { get, post } from '#server/post';
@@ -15,6 +19,7 @@ export type AuthHandlers = {
   'subscribe-get-user': typeof getUser;
   'subscribe-change-password': typeof changePassword;
   'subscribe-sign-in': typeof signIn;
+  'subscribe-sign-up': typeof signUp;
   'subscribe-sign-out': typeof signOut;
   'subscribe-set-token': typeof setToken;
   'enable-openid': typeof enableOpenId;
@@ -30,6 +35,7 @@ app.method('subscribe-get-login-methods', getLoginMethods);
 app.method('subscribe-get-user', getUser);
 app.method('subscribe-change-password', changePassword);
 app.method('subscribe-sign-in', signIn);
+app.method('subscribe-sign-up', signUp);
 app.method('subscribe-sign-out', signOut);
 app.method('subscribe-set-token', setToken);
 app.method('enable-openid', enableOpenId);
@@ -74,6 +80,8 @@ async function needsBootstrap({ url }: { url?: string } = {}) {
         active: boolean;
       }>;
       multiuser: boolean;
+      hasAccounts?: boolean;
+      needsClaim?: boolean;
     };
   };
 
@@ -89,6 +97,8 @@ async function needsBootstrap({ url }: { url?: string } = {}) {
       { method: 'password', active: true, displayName: 'Password' },
     ],
     multiuser: res.data.multiuser || false,
+    hasAccounts: res.data.hasAccounts ?? false,
+    needsClaim: res.data.needsClaim ?? false,
     hasServer: true,
   };
 }
@@ -221,11 +231,15 @@ async function changePassword({
     if (!serverConfig) {
       throw new Error('No sync server configured.');
     }
-    await post(serverConfig.SIGNUP_SERVER + '/change-password', {
-      token: userToken,
-      password,
-      currentPassword,
-    });
+    // The server ends every session of the account and returns a new one
+    // for this device.
+    const res: { token?: string } = await post(
+      serverConfig.SIGNUP_SERVER + '/change-password',
+      { token: userToken, password, currentPassword },
+    );
+    if (res?.token) {
+      await asyncStorage.setItem('user-token', res.token);
+    }
   } catch (err) {
     if (err instanceof PostError) {
       return {
@@ -239,23 +253,40 @@ async function changePassword({
   return {};
 }
 
-async function signIn(
-  loginInfo:
-    | {
-        password: string;
-        loginMethod?: string;
-      }
-    | {
-        returnUrl: string;
-        loginMethod?: 'openid';
-      },
-) {
-  if (
-    typeof loginInfo.loginMethod !== 'string' ||
-    loginInfo.loginMethod == null
-  ) {
-    loginInfo.loginMethod = 'password';
-  }
+type SignInInfo =
+  | { email: string; password: string; loginMethod?: 'account' }
+  | { password: string; loginMethod?: string }
+  | { returnUrl: string; loginMethod?: 'openid' };
+
+async function signIn(loginInfo: SignInInfo) {
+  const body =
+    'email' in loginInfo
+      ? { email: loginInfo.email, password: loginInfo.password }
+      : { loginMethod: 'password', ...loginInfo };
+  return startSession('/login', body);
+}
+
+async function signUp({
+  email,
+  password,
+  legacyPassword,
+}: {
+  email: string;
+  password: string;
+  legacyPassword?: string;
+}) {
+  return startSession('/signup', { email, password, legacyPassword });
+}
+
+/**
+ * Posts credentials, then stores the session token and the account it
+ * belongs to. Local budget copies are filtered by that account, and untagged
+ * copies are given to it.
+ */
+async function startSession(
+  path: '/login' | '/signup',
+  body: Record<string, unknown>,
+): Promise<{ error?: string; redirectUrl?: string }> {
   let res: {
     token?: string;
     returnUrl?: string;
@@ -266,7 +297,7 @@ async function signIn(
     if (!serverConfig) {
       throw new Error('No sync server configured.');
     }
-    res = await post(serverConfig.SIGNUP_SERVER + '/login', loginInfo);
+    res = await post(serverConfig.SIGNUP_SERVER + path, body);
   } catch (err) {
     if (err instanceof PostError) {
       return {
@@ -286,6 +317,19 @@ async function signIn(
   }
 
   await asyncStorage.setItem('user-token', res.token);
+  const user = await getUser();
+  if (!user || !('userId' in user) || !user.userId) {
+    await asyncStorage.removeItem('user-token');
+    return { error: 'network-failure' };
+  }
+  if (user.userId !== (await getCurrentAccountUserId())) {
+    // Another account was signed in on this device: its keys and last
+    // budget must not carry over.
+    encryption.unloadAllKeys();
+    await asyncStorage.multiRemove(['encrypt-keys', 'lastBudget', 'readOnly']);
+  }
+  await asyncStorage.setItem('account-user-id', user.userId);
+  await claimUntaggedBudgets(user.userId);
   return {};
 }
 
@@ -304,6 +348,7 @@ async function signOut() {
   encryption.unloadAllKeys();
   await asyncStorage.multiRemove([
     'user-token',
+    'account-user-id',
     'encrypt-keys',
     'lastBudget',
     'readOnly',

@@ -1,11 +1,8 @@
 // @ts-strict-ignore
 import React, { useEffect, useState } from 'react';
-import { useLocation } from 'react-router';
 
 import { theme } from '@actual-app/components/theme';
 import { send } from '@actual-app/core/platform/client/connection';
-import { isElectron } from '@actual-app/core/shared/environment';
-import type { Handlers } from '@actual-app/core/types/handlers';
 
 import {
   useSetLoginMethods,
@@ -17,19 +14,21 @@ import { useNavigate } from '#hooks/useNavigate';
 import { useDispatch } from '#redux';
 import { loggedIn } from '#users/usersSlice';
 
-// There are two URLs that dance with each other: `/login` and
-// `/bootstrap`. Both of these URLs check the state of the the server
-// and make sure the user is looking at the right page. For example,
-// it doesn't make sense to show the login page if the server doesn't
-// have any accounts yet. It also doesn't make sense to show the
-// bootstrap page if the server already has been set up with a
-// password. Both pages will redirect to the other depending on state;
-// they will also potentially redirect to other pages which do *not*
-// do any checks.
-export function useBootstrapped(redirect = true) {
-  const [checked, setChecked] = useState(false);
+import { getAccountServerURL, isLocalModeAllowed } from './accountServer';
+
+type AccountServerState =
+  | { checked: false }
+  | { checked: true; hasAccounts: boolean; needsClaim: boolean };
+
+/**
+ * Points the app at the account server and reports whether it has accounts
+ * yet. The log-in and sign-up screens wait for `checked`. When no server
+ * answers, a production build shows the error screen; the dev build and
+ * Playwright fall back to budgeting without a server.
+ */
+export function useAccountServer(): AccountServerState {
+  const [state, setState] = useState<AccountServerState>({ checked: false });
   const navigate = useNavigate();
-  const location = useLocation();
   const dispatch = useDispatch();
   const setServerURL = useSetServerURL();
   const setMultiuserEnabled = useSetMultiuserEnabled();
@@ -38,107 +37,77 @@ export function useBootstrapped(redirect = true) {
   useEffect(() => {
     let isCancelled = false;
 
-    async function run() {
-      const ensure = url => {
-        if (location.pathname !== url) {
-          if (redirect) {
-            void navigate(url);
-          }
-        } else {
-          setChecked(true);
-        }
-      };
-
-      const url = await send('get-server-url');
-      const bootstrapped = await send('get-did-bootstrap');
+    async function switchToLocalMode() {
+      await setServerURL(null, { validate: false });
       if (isCancelled) {
         return;
       }
-      if (url == null && !bootstrapped) {
-        // A server hasn't been specified yet
-        const serverURL = window.location.origin;
-        const result: Awaited<
-          ReturnType<Handlers['subscribe-needs-bootstrap']>
-        > = await send('subscribe-needs-bootstrap', {
+      await dispatch(loggedIn());
+      if (!isCancelled) {
+        void navigate('/');
+      }
+    }
+
+    async function run() {
+      const storedURL = await send('get-server-url');
+      if (isCancelled) {
+        return;
+      }
+      const serverURL = getAccountServerURL();
+      const localModeAllowed = isLocalModeAllowed();
+
+      // A developer may point the dev build at another server through the
+      // old server screen; a production build always uses the fixed one.
+      if (storedURL == null || (!localModeAllowed && storedURL !== serverURL)) {
+        const probe = await send('subscribe-needs-bootstrap', {
           url: serverURL,
         });
         if (isCancelled) {
           return;
         }
-
-        if ('error' in result || !result.hasServer) {
-          console.log('error' in result && result.error);
-
-          const isTransientFailure =
-            'error' in result && result.error === 'network-failure';
-          if (isElectron() || isTransientFailure) {
-            void navigate('/config-server');
+        if ('error' in probe || !probe.hasServer) {
+          if (localModeAllowed) {
+            await switchToLocalMode();
             return;
           }
-
-          await setServerURL(null, { validate: false });
-          if (isCancelled) {
-            return;
-          }
-          await dispatch(loggedIn());
-          if (isCancelled) {
-            return;
-          }
-          void navigate('/');
+          void navigate('/error', {
+            state: { error: 'error' in probe ? probe.error : 'no-server' },
+          });
           return;
         }
-
         await setServerURL(serverURL, { validate: false });
         if (isCancelled) {
           return;
         }
-
-        setMultiuserEnabled(result.multiuser);
-        setLoginMethods(result.availableLoginMethods);
-
-        if (result.bootstrapped) {
-          ensure(`/login`);
-        } else {
-          ensure('/bootstrap');
-        }
-      } else {
-        const result: Awaited<
-          ReturnType<Handlers['subscribe-needs-bootstrap']>
-        > = await send('subscribe-needs-bootstrap');
-        if (isCancelled) {
-          return;
-        }
-
-        if ('error' in result) {
-          void navigate('/error', { state: { error: result.error } });
-        } else if (result.bootstrapped) {
-          ensure(`/login`);
-
-          if ('hasServer' in result && result.hasServer) {
-            setMultiuserEnabled(result.multiuser);
-            setLoginMethods(result.availableLoginMethods);
-          }
-        } else {
-          ensure('/bootstrap');
-        }
       }
+
+      const result = await send('subscribe-needs-bootstrap');
+      if (isCancelled) {
+        return;
+      }
+      if ('error' in result || !('hasAccounts' in result)) {
+        void navigate('/error', {
+          state: { error: 'error' in result ? result.error : 'no-server' },
+        });
+        return;
+      }
+
+      setMultiuserEnabled(result.multiuser);
+      setLoginMethods(result.availableLoginMethods);
+      setState({
+        checked: true,
+        hasAccounts: result.hasAccounts,
+        needsClaim: result.needsClaim,
+      });
     }
     void run();
 
     return () => {
       isCancelled = true;
     };
-  }, [
-    dispatch,
-    location,
-    navigate,
-    redirect,
-    setLoginMethods,
-    setMultiuserEnabled,
-    setServerURL,
-  ]);
+  }, [dispatch, navigate, setLoginMethods, setMultiuserEnabled, setServerURL]);
 
-  return { checked };
+  return state;
 }
 
 type TitleProps = {
