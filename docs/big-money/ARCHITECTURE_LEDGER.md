@@ -105,11 +105,20 @@ Implementation:
 The desktop app's `productName` is now "Know Thy Wealth", and Electron names
 the per-user data folder after it. That folder holds `global-store.json`
 (settings, a custom budget folder, sync-server config) and the embedded sync
-server's `server-files/` and `user-files/`. If the old `Actual` folder exists
-and the new one does not, the app keeps using `Actual`; fresh installs use the
-new name. Nothing is copied or moved, so downgrading still finds the data.
-Budgets in the default documents folder are unaffected: `loot-core` still names
-it `Actual`. Source: `packages/desktop-electron/legacy-data-dir.ts`.
+server's `server-files/` and `user-files/`. On the first launch after the
+rename, if the old `Actual` folder exists and the new one does not, the app
+copies it into the new folder before Electron starts; fresh installs start
+empty.
+
+Copying rather than sharing is deliberate. Upstream Actual still uses the
+`Actual` folder, and this fork's sync-server migrations (Plaid, financial data)
+recorded there would stop upstream's embedded server, or a downgrade, from
+starting. The cost is that changes made in one app after the copy do not reach
+the other. The copy goes to a temporary folder and is renamed into place, so an
+interrupted copy is retried on the next launch. Windows Store installs changed
+package identity and keep their data in a separate container the copy cannot
+reach. Budgets in the default documents folder are unaffected: `loot-core` still
+names it `Actual`. Source: `packages/desktop-electron/legacy-data-dir.ts`.
 
 ## Boundaries still to decide
 

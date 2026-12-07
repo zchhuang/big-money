@@ -83,6 +83,26 @@ guard_case "gh pr create --body-file \"$tmp\"" 0
 guard_case "gh pr create --body-file=.github/PULL_REQUEST_TEMPLATE.md" 2
 guard_case "gh pr create --body-file /nonexistent" 2
 guard_case "gh pr view 7" 0
+guard_case "git status && gh pr create --title x --body-file $tmp" 0
+guard_case "git status; gh pr create --title x --body hi" 2
+
+# Text that only mentions the command is not an invocation.
+guard_case "git commit -m \"[AI] Make gh pr create require a body file\"" 0
+guard_case "echo 'run gh pr create later'" 0
+
+# Quoted paths with spaces, and relative paths resolved from the payload cwd.
+spaced_dir=$(mktemp -d)
+printf '%s' "$GOOD" > "$spaced_dir/my body.md"
+guard_case "gh pr create --title x --body-file \"$spaced_dir/my body.md\"" 0
+guard_case "gh pr create --title x -F '$spaced_dir/my body.md'" 0
+jq -n --arg c "gh pr create --title x --body-file 'my body.md'" --arg d "$spaced_dir" \
+  '{cwd:$d, tool_input:{command:$c}}' | sh "$guard" >/dev/null 2>&1
+report $? 0 "git-guard: relative body file resolved from cwd"
+printf '%s' "$T" > "$spaced_dir/template.md"
+jq -n --arg c "gh pr create --title x --body-file template.md" --arg d "$spaced_dir" \
+  '{cwd:$d, tool_input:{command:$c}}' | sh "$guard" >/dev/null 2>&1
+report $? 2 "git-guard: relative template body file resolved from cwd"
+rm -rf "$spaced_dir"
 
 rm -f "$tmp"
 exit $fail

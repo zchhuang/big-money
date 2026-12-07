@@ -24,9 +24,12 @@ block() {
 require_jq
 
 # Fail closed: a malformed payload (jq parse failure) blocks rather than allows.
-cmd=$(jq -r '.tool_input.command // empty' 2>/dev/null) ||
+payload=$(cat)
+cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null) ||
   block "Blocked: could not parse the hook payload (.tool_input.command)."
 [ -z "$cmd" ] && exit 0
+# The directory the command runs in, when the harness says (Claude: `.cwd`).
+cmd_cwd=$(printf '%s' "$payload" | jq -r '.cwd // empty' 2>/dev/null)
 
 # Enforce: always run yarn from the repo root, never in a child workspace.
 # Catch cd/pushd into a package dir, or `yarn --cwd packages/...`.
@@ -55,28 +58,29 @@ esac
 # through the GitHub MCP tool: the body must come from `--body-file PATH` (or
 # `-F PATH`), which pr-description-required.sh then reads. Inline `--body`,
 # `--fill` and editor modes can't be checked reliably here, so they are refused.
-case " $cmd " in
-  *" gh "*"pr create"*)
-    pr_body_file=
-    pr_prev=
-    set -f
-    for tok in $cmd; do
-      case "$pr_prev" in
-        --body-file | -F) pr_body_file=$tok ;;
-      esac
-      case "$tok" in
-        --body-file=*) pr_body_file=${tok#--body-file=} ;;
-      esac
-      pr_prev=$tok
-    done
-    set +f
-    pr_body_file=${pr_body_file#[\"\']}
-    pr_body_file=${pr_body_file%[\"\']}
-    [ -n "$pr_body_file" ] ||
-      block "Blocked: open PRs with 'gh pr create --body-file <file>' so the description can be checked (.github/agents/pr-and-commit-rules.md). Write the filled-in template to a file first."
-    sh "$(dirname "$0")/pr-description-required.sh" --file "$pr_body_file" || exit 2
-    ;;
-esac
+# Only a real invocation counts: `gh pr create` at the start of a line or after
+# `;`, `&`, `|` or `(`, so text that merely mentions it (a commit message, an
+# echo) is not matched. A relative path is resolved from the session's working
+# directory; a `cd` earlier in the same command is not followed, and a body file
+# written by the same command is checked as it was before the command ran.
+gh_pr_create='(^|[;&|(])[[:space:]]*gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)'
+if printf '%s\n' "$cmd" | grep -Eq "$gh_pr_create"; then
+  pr_call=$(printf '%s\n' "$cmd" | grep -E "$gh_pr_create" | tail -n 1 |
+    sed -E 's/.*(^|[;&|(])[[:space:]]*(gh[[:space:]]+pr[[:space:]]+create)/\2/')
+  flag='(^|[[:space:]])(--body-file|-F)(=|[[:space:]]+)'
+  pr_body_file=$(printf '%s\n' "$pr_call" | sed -nE "s/.*$flag\"([^\"]*)\".*/\\4/p")
+  [ -n "$pr_body_file" ] ||
+    pr_body_file=$(printf '%s\n' "$pr_call" | sed -nE "s/.*$flag'([^']*)'.*/\\4/p")
+  [ -n "$pr_body_file" ] ||
+    pr_body_file=$(printf '%s\n' "$pr_call" | sed -nE "s/.*$flag([^[:space:]\"';&|]+).*/\\4/p")
+  [ -n "$pr_body_file" ] ||
+    block "Blocked: open PRs with 'gh pr create --body-file <file>' so the description can be checked (.github/agents/pr-and-commit-rules.md). Write the filled-in template to a file first."
+  case "$pr_body_file" in
+    /*) ;;
+    *) [ -n "$cmd_cwd" ] && pr_body_file="$cmd_cwd/$pr_body_file" ;;
+  esac
+  sh "$(dirname "$0")/pr-description-required.sh" --file "$pr_body_file" || exit 2
+fi
 
 # Everything below only applies to actual git invocations. Match `git` as a
 # whole token (not a substring) so commands that merely mention git — e.g.

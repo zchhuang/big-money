@@ -9,9 +9,15 @@ import type { TourId } from './TourProvider';
 
 export const ADD_ACCOUNT_STEP_ID = 'add-account';
 
+// The Add account button in the account panel: the classic sidebar gives it a
+// test id, the redesigned one an accessible label.
+const ADD_ACCOUNT_BUTTON_SELECTOR =
+  '[data-testid="sidebar-add-account"], [role="dialog"][aria-label="Account navigation"] button[aria-label="Add account"]';
+
 export type TourStepDeps = {
   navigate: (to: string) => void;
   budgetType: 'envelope' | 'tracking';
+  openAccountNavigation: () => void;
 };
 
 function getDisplayedMonths(): string[] {
@@ -59,7 +65,11 @@ function waitForElement(selector: string, timeoutMs = 4000): Promise<void> {
   });
 }
 
-function getBudgetTourSteps({ navigate, budgetType }: TourStepDeps): Step[] {
+function getBudgetTourSteps({
+  navigate,
+  budgetType,
+  openAccountNavigation,
+}: TourStepDeps): Step[] {
   return [
     {
       id: 'welcome',
@@ -199,15 +209,21 @@ function getBudgetTourSteps({ navigate, budgetType }: TourStepDeps): Step[] {
     },
     {
       id: ADD_ACCOUNT_STEP_ID,
-      target: '#account-navigation-trigger',
-      placement: 'bottom-start',
+      // Accounts live in the floating account panel, so open it first and
+      // spotlight its Add account button; clicking it through the spotlight
+      // opens the add-account modal, which completes the tour (TourHost).
+      target: ADD_ACCOUNT_BUTTON_SELECTOR,
+      placement: 'right',
+      before: async () => {
+        openAccountNavigation();
+        await waitForElement(ADD_ACCOUNT_BUTTON_SELECTOR);
+      },
       title: <Trans>Add Your Accounts</Trans>,
       content: (
         <Trans>
           Transactions live in accounts, so adding your first account is the
-          best way to get started with {{ appName: 'Know Thy Wealth' }}. Open
-          your accounts here, then choose <strong>Add account</strong>. You can
-          enter transactions yourself, or{' '}
+          best way to get started with {{ appName: 'Know Thy Wealth' }}. Click
+          here to add one. You can enter transactions yourself, or{' '}
           <Link
             variant="external"
             to="https://actualbudget.org/docs/advanced/bank-sync"

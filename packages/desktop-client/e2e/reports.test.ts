@@ -48,8 +48,10 @@ test.describe('Reports', () => {
     await expect(page).toMatchThemeScreenshots();
   });
 
-  // Night Shift caps card figures at a calm fixed size instead of filling the
-  // card, so the figure only shrinks when its card is too narrow to hold it.
+  // Night Shift caps card figures at 22px instead of filling the card, so at
+  // these widths the demo figure stays the same size. This checks it renders
+  // inside its card at both; the shrink-to-fit path for very narrow cards is
+  // not reached by the demo data and is not covered here.
   test('keeps number card figures inside their card at each viewport', async () => {
     const number = page.locator('[aria-label*="amount:"]').first();
     const numberText = number.locator('span').first();

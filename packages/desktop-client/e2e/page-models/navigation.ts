@@ -83,14 +83,13 @@ export class Navigation {
     const panel = this.page.getByRole('dialog', {
       name: 'Account navigation',
     });
-    // Right after a route change the panel is still closing and focus is
-    // returning to the toggle, so one press can be lost; retry until it shows.
-    await expect(async () => {
-      if (!(await panel.isVisible())) {
-        await toggle.click();
-      }
-      await expect(panel).toBeVisible({ timeout: 2000 });
-    }).toPass({ timeout: 20000 });
+    // One press must open it. Callers that navigate wait for the new route
+    // first (see goToAccountPage), because the panel closes on every route
+    // change and would swallow a press made while one is still pending.
+    if (!(await panel.isVisible())) {
+      await toggle.click();
+    }
+    await expect(panel).toBeVisible();
     return panel;
   }
 
@@ -106,11 +105,22 @@ export class Navigation {
 
   async goToAccountPage(accountName: string) {
     const panel = await this.openAccountNavigation();
+    const link = panel.getByRole('link', {
+      name: new RegExp(`^${accountName}`),
+    });
+    await expect(link).toBeVisible();
+    const href = await link.getAttribute('href');
     // Click in the browser: the account rows re-render while balances load,
     // so Playwright's stability check can keep retrying a normal click.
-    await panel
-      .getByRole('link', { name: new RegExp(`^${accountName}`) })
-      .evaluate((el: HTMLElement) => el.click());
+    await link.evaluate((el: HTMLElement) => el.click());
+
+    // Wait for the route to settle (a route change also closes the panel) so
+    // the next step does not race the navigation. Opening the account already
+    // shown changes no route, so close the panel in that case.
+    if (href) {
+      await this.page.waitForURL(url => url.pathname === href);
+    }
+    await this.closeAccountNavigation();
 
     return new AccountPage(this.page);
   }

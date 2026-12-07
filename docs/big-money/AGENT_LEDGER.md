@@ -526,3 +526,32 @@ and completed-task reports. Their checks are historical results, not new reruns.
   counts.
 - **Remaining:** the hook still cannot judge whether a description is good or
   whether a change is visual. CI cannot run on this fork (Depot runners).
+
+### 2026-12-06 — Second Review Round on Night Shift (PR 7)
+
+- **Workstream/branch:** W7.1 restyle landing (PR 7), `worktree-w2-parallel`.
+- **Findings fixed:** a second adversarial review of the fixes found:
+  - **Tour:** the "Add Your Accounts" step could not be completed: it
+    spotlit the panel toggle, and the panel opened under the tour overlay. The
+    step now opens the account panel and spotlights its Add account button.
+    The tour closes the panel when it moves on, and the panel ignores presses
+    on the tour's own buttons.
+  - **Data folder:** the fallback would have shared upstream Actual's `Actual`
+    folder, whose embedded server then fails on this fork's recorded
+    migrations. The app now copies the folder once instead (architecture
+    ledger L005, updated with the trade-off and the Windows Store gap).
+  - **git-guard:** it blocked commands that only mention `gh pr create` and
+    broke on quoted paths with spaces. It now matches only a real invocation,
+    reads quoted paths, and resolves relative paths from the payload `cwd`.
+  - **Reports test:** its comment overstated what it covers.
+  - **E2E retry loop:** `openAccountNavigation` retried the toggle, which
+    could hide a toggle that ignores clicks. `goToAccountPage` now waits for
+    the route to settle, and one press must open the panel.
+- **Also fixed:** the mobile account filtering test could take its screenshot
+  before the search applied (it only checked the list was non-empty); it now
+  waits until only matching rows remain.
+- **Validation:** see the PR's Testing section.
+- **Not changed:** the screenshot fixture still captures `auto` and `dark`,
+  which now render the same Normal theme, so a third of baselines duplicate
+  another. Pruning it renumbers every baseline and is left for later. The PR
+  hook still accepts a single character under each heading.

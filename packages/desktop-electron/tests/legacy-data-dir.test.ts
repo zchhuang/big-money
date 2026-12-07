@@ -4,9 +4,9 @@ import path from 'path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { resolveUserDataDir } from '../legacy-data-dir';
+import { copyLegacyUserData } from '../legacy-data-dir';
 
-describe('resolveUserDataDir', () => {
+describe('copyLegacyUserData', () => {
   let appData: string;
   let current: string;
   let legacy: string;
@@ -21,21 +21,67 @@ describe('resolveUserDataDir', () => {
     fs.rmSync(appData, { recursive: true, force: true });
   });
 
-  it('keeps using the old Actual folder when only it exists', () => {
-    fs.mkdirSync(legacy);
-    fs.writeFileSync(path.join(legacy, 'global-store.json'), '{}');
+  it('copies the old Actual folder into the new one and leaves the old one untouched', () => {
+    fs.mkdirSync(path.join(legacy, 'server-files'), { recursive: true });
+    fs.writeFileSync(
+      path.join(legacy, 'global-store.json'),
+      '{"theme":"dark"}',
+    );
+    fs.writeFileSync(path.join(legacy, 'server-files', 'account.sqlite'), 'db');
 
-    expect(resolveUserDataDir(appData, current)).toBe(legacy);
+    expect(copyLegacyUserData(appData, current)).toBe(true);
+
+    expect(
+      fs.readFileSync(path.join(current, 'global-store.json'), 'utf8'),
+    ).toBe('{"theme":"dark"}');
+    expect(
+      fs.readFileSync(
+        path.join(current, 'server-files', 'account.sqlite'),
+        'utf8',
+      ),
+    ).toBe('db');
+    // A later write to the new folder must not reach the old one.
+    fs.writeFileSync(path.join(current, 'global-store.json'), '{}');
+    expect(
+      fs.readFileSync(path.join(legacy, 'global-store.json'), 'utf8'),
+    ).toBe('{"theme":"dark"}');
+    expect(fs.existsSync(`${current}.copying`)).toBe(false);
   });
 
-  it('uses the new folder on a fresh install', () => {
-    expect(resolveUserDataDir(appData, current)).toBe(current);
+  it('does nothing on a fresh install', () => {
+    expect(copyLegacyUserData(appData, current)).toBe(false);
+    expect(fs.existsSync(current)).toBe(false);
   });
 
-  it('prefers the new folder once it exists, even if the old one remains', () => {
+  it('does not overwrite a new folder that already exists', () => {
     fs.mkdirSync(legacy);
+    fs.writeFileSync(path.join(legacy, 'global-store.json'), 'old');
     fs.mkdirSync(current);
+    fs.writeFileSync(path.join(current, 'global-store.json'), 'new');
 
-    expect(resolveUserDataDir(appData, current)).toBe(current);
+    expect(copyLegacyUserData(appData, current)).toBe(false);
+    expect(
+      fs.readFileSync(path.join(current, 'global-store.json'), 'utf8'),
+    ).toBe('new');
+  });
+
+  it('ignores a file, rather than a folder, named Actual', () => {
+    fs.writeFileSync(legacy, 'not a folder');
+
+    expect(copyLegacyUserData(appData, current)).toBe(false);
+    expect(fs.existsSync(current)).toBe(false);
+  });
+
+  it('replaces a copy left half-done by an earlier launch', () => {
+    fs.mkdirSync(legacy);
+    fs.writeFileSync(path.join(legacy, 'global-store.json'), 'old');
+    fs.mkdirSync(`${current}.copying`);
+    fs.writeFileSync(path.join(`${current}.copying`, 'partial'), 'x');
+
+    expect(copyLegacyUserData(appData, current)).toBe(true);
+    expect(fs.existsSync(path.join(current, 'partial'))).toBe(false);
+    expect(
+      fs.readFileSync(path.join(current, 'global-store.json'), 'utf8'),
+    ).toBe('old');
   });
 });
