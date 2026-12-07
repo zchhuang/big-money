@@ -1,27 +1,9 @@
-// Big Money ledger coordinator: the contract between the sync server's ledger
-// plan and the budget. See docs/big-money/FINANCIAL_DATA.md.
+// Big Money ledger coordinator: applies the sync server's ledger plan to the
+// budget. The plan contract is shared with the server in
+// types/models/ledger-plan.ts. See docs/big-money/FINANCIAL_DATA.md.
+import type { LedgerPlan, PlannedTransaction } from '#types/models';
 
-/** A row the server wants in the budget, as the ledger plan sends it. */
-export type PlannedTransaction = {
-  account: string;
-  date: string;
-  /** Integer hundredths, Actual's representation. */
-  amount: number;
-  /** `big-money:<canonical id>`; stable across pending-to-posted. */
-  imported_id: string;
-  imported_payee: string;
-  pending: boolean;
-};
-
-export type LedgerPlan = {
-  upserts: Array<{
-    canonicalId: string;
-    /** The budget row the server was last told about, if any. */
-    actualTransactionId: string | null;
-    transaction: PlannedTransaction;
-  }>;
-  deletions: Array<{ canonicalId: string; actualTransactionId: string }>;
-};
+export type { LedgerPlan, PlannedTransaction };
 
 /** What the budget currently holds for a row, deleted rows included. */
 export type BudgetRow = {
@@ -34,6 +16,8 @@ export type BudgetRow = {
   pending: boolean;
   reconciled: boolean;
   tombstone: boolean;
+  /** The user split this transaction; its children carry the amounts. */
+  is_parent: boolean;
 };
 
 /** Only the fields the bank owns. Category, payee and notes stay the user's. */
@@ -49,12 +33,16 @@ export type HeldReason =
   /** The server knows a row this budget does not have yet: sync first. */
   | 'missing-row'
   /** Two live rows carry the same import ID. */
-  | 'duplicate-rows';
+  | 'duplicate-rows'
+  /** The server has this transaction tied to a different budget row. */
+  | 'mapping-conflict'
+  /** The bank changed the amount of a row the user split. */
+  | 'split';
 
 /**
  * The operations a sync performs. Writes happen first; acknowledgements are
- * sent only after the writes are saved. Added rows are acknowledged by the
- * applier once their new IDs are known.
+ * sent only after the writes are saved. Added rows are acknowledged once
+ * their new IDs are known.
  */
 export type SyncDecision = {
   adds: Array<{ canonicalId: string; transaction: PlannedTransaction }>;
@@ -62,6 +50,8 @@ export type SyncDecision = {
     canonicalId: string;
     id: string;
     changes: BankFieldChanges;
+    /** Changes the children of a split row must follow. */
+    isParent: boolean;
   }>;
   deletes: Array<{ canonicalId: string; id: string }>;
   acknowledgements: Array<{ canonicalId: string; id: string }>;

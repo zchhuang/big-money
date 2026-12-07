@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 
+import type { LedgerAcknowledgement } from '@actual-app/core/types/models';
+
 import type {
   AccountDefinition,
   FinancialAccount,
@@ -143,6 +145,22 @@ export function createFinancialService(repository: FinancialRepository) {
     const result = repository.transactionRecord(id);
     if (!result) throw new Error('financial-transaction-not-found');
     return result;
+  }
+  // One canonical transaction per budget row, and one budget row per
+  // canonical transaction; repeating the same pair is harmless.
+  function acknowledgeTransaction(id: string, actualTransactionId: string) {
+    identifier(id);
+    identifier(actualTransactionId);
+    const existing = transaction(id);
+    const holder = repository.transactionForActual(actualTransactionId);
+    if (
+      (existing.actualTransactionId &&
+        existing.actualTransactionId !== actualTransactionId) ||
+      (holder && holder !== id)
+    ) {
+      throw new Error('financial-transaction-already-mapped');
+    }
+    repository.mapTransaction(id, actualTransactionId);
   }
   function writeAlias(source: Source, externalId: string, id: string) {
     const previous = repository.transactionSource(source, externalId);
@@ -468,15 +486,23 @@ export function createFinancialService(repository: FinancialRepository) {
     },
     acknowledgeProjection(id: string, actualTransactionId: string) {
       repository.assertActiveBudget();
-      identifier(actualTransactionId);
-      const existing = transaction(id);
-      if (
-        existing.actualTransactionId &&
-        existing.actualTransactionId !== actualTransactionId
-      ) {
-        throw new Error('financial-transaction-already-mapped');
-      }
-      repository.mapTransaction(id, actualTransactionId);
+      acknowledgeTransaction(id, actualTransactionId);
+    },
+    // Everything one sync applied, recorded together or not at all.
+    acknowledgeLedger({ transactions, removals }: LedgerAcknowledgement) {
+      repository.assertActiveBudget();
+      repository.atomic(() => {
+        for (const { canonicalId, actualTransactionId } of transactions) {
+          acknowledgeTransaction(canonicalId, actualTransactionId);
+        }
+        for (const canonicalId of removals) {
+          identifier(canonicalId);
+          if (transaction(canonicalId).value.status !== 'removed') {
+            throw new Error('financial-transaction-not-removed');
+          }
+          repository.acknowledgeRemoval(canonicalId);
+        }
+      });
     },
     projection(budgetCurrency: string) {
       repository.assertActiveBudget();

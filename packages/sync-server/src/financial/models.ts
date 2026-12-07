@@ -1,4 +1,4 @@
-import type { ImportTransactionEntity } from '@actual-app/core/types/models';
+import type { LedgerPlan } from '@actual-app/core/types/models';
 
 export type Json =
   | null
@@ -48,30 +48,17 @@ export type FinancialTransaction = Omit<
 export type StoredFinancialTransaction = {
   value: FinancialTransaction;
   actualTransactionId: string | null;
+  // The app reported that the removed transaction has no row in the budget.
+  removalAcknowledged: boolean;
 };
 export type IngestionResult = {
   externalId: string;
   id: string;
   outcome: 'created' | 'updated' | 'unchanged' | 'stale' | 'superseded';
 };
-export type LedgerProjection = {
-  upserts: {
-    canonicalId: string;
-    actualTransactionId: string | null;
-    transaction: ImportTransactionEntity;
-  }[];
-  deletions: { canonicalId: string; actualTransactionId: string }[];
-  excluded: {
-    canonicalId: string;
-    reason:
-      | 'pending'
-      | 'unverified'
-      | 'unmapped-account'
-      | 'before-import-start'
-      | 'currency-mismatch'
-      | 'amount-not-representable';
-  }[];
-};
+// The plan the app's ledger coordinator applies. The contract is shared with
+// the app so the two sides cannot drift.
+export type LedgerProjection = LedgerPlan;
 // What a source knows about a transaction before the financial module has
 // resolved its account or assigned the batch version.
 export type SourceTransaction = Omit<

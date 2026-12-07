@@ -241,7 +241,9 @@ describe('atomic source ingestion', () => {
       observation({ externalId: 'pending', status: 'pending' }),
     ])[0];
     store.mapAccount(accountId, 'actual-bank', null);
-    expect(store.projection('USD').upserts).toHaveLength(0);
+    expect(store.projection('USD').upserts).toMatchObject([
+      { canonicalId: pending.id, transaction: { pending: true } },
+    ]);
     const posted = store.ingest(source, [
       observation({
         externalId: 'posted',
@@ -260,12 +262,17 @@ describe('atomic source ingestion', () => {
     expect(store.projection('USD').upserts[0]).toMatchObject({
       canonicalId: pending.id,
       actualTransactionId: 'actual-transaction',
+      transaction: { pending: false },
     });
     store.ingest(source, [
       observation({ externalId: 'posted', version: 4, status: 'removed' }),
     ]);
     expect(store.projection('USD').deletions).toEqual([
-      { canonicalId: pending.id, actualTransactionId: 'actual-transaction' },
+      {
+        canonicalId: pending.id,
+        actualTransactionId: 'actual-transaction',
+        importedId: `big-money:${pending.id}`,
+      },
     ]);
   });
   it('accepts a posted replacement after pending removal in the same sync batch', () => {

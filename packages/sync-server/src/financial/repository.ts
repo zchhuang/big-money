@@ -20,6 +20,7 @@ type TransactionRow = {
   id: string;
   payload: string;
   actual_transaction_id: string | null;
+  removal_acknowledged: 0 | 1;
 };
 
 // SQL, encryption, and budget scoping only. The service owns financial decisions.
@@ -47,6 +48,7 @@ export function createFinancialRepository(
     return {
       value: open<FinancialTransaction>(row.payload, 'transaction', row.id),
       actualTransactionId: row.actual_transaction_id,
+      removalAcknowledged: row.removal_acknowledged === 1,
     };
   }
   return {
@@ -102,7 +104,7 @@ export function createFinancialRepository(
     transactionRecord(id: string) {
       const row = db
         .prepare<unknown[], TransactionRow>(
-          'SELECT id,payload,actual_transaction_id FROM financial_transactions WHERE file_id=? AND id=?',
+          'SELECT id,payload,actual_transaction_id,removal_acknowledged FROM financial_transactions WHERE file_id=? AND id=?',
         )
         .get(fileId, id);
       return row ? transactionValue(row) : undefined;
@@ -110,7 +112,7 @@ export function createFinancialRepository(
     transactions() {
       return db
         .prepare<unknown[], TransactionRow>(
-          'SELECT id,payload,actual_transaction_id FROM financial_transactions WHERE file_id=? ORDER BY id',
+          'SELECT id,payload,actual_transaction_id,removal_acknowledged FROM financial_transactions WHERE file_id=? ORDER BY id',
         )
         .all(fileId)
         .map(transactionValue);
@@ -119,7 +121,7 @@ export function createFinancialRepository(
     transactionsForSource(source: Source) {
       return db
         .prepare<unknown[], TransactionRow>(
-          `SELECT id,payload,actual_transaction_id FROM financial_transactions
+          `SELECT id,payload,actual_transaction_id,removal_acknowledged FROM financial_transactions
            WHERE file_id=? AND id IN (
              SELECT transaction_id FROM financial_transaction_sources
              WHERE file_id=? AND provider=? AND connection_id=?)
@@ -229,6 +231,19 @@ export function createFinancialRepository(
       db.prepare(
         'UPDATE financial_transactions SET actual_transaction_id=? WHERE file_id=? AND id=?',
       ).run(actualId, fileId, id);
+    },
+    // The canonical transaction a budget row is acknowledged for, if any.
+    transactionForActual(actualId: string) {
+      return db
+        .prepare<unknown[], { id: string }>(
+          'SELECT id FROM financial_transactions WHERE file_id=? AND actual_transaction_id=?',
+        )
+        .get(fileId, actualId)?.id;
+    },
+    acknowledgeRemoval(id: string) {
+      db.prepare(
+        'UPDATE financial_transactions SET removal_acknowledged=1 WHERE file_id=? AND id=?',
+      ).run(fileId, id);
     },
   };
 }

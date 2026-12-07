@@ -23,6 +23,7 @@ function row(patch: Partial<BudgetRow> = {}): BudgetRow {
     pending: false,
     reconciled: false,
     tombstone: false,
+    is_parent: false,
     ...patch,
   };
 }
@@ -33,6 +34,20 @@ function upsert(
   return {
     upserts: [{ canonicalId: 'tx-1', actualTransactionId, transaction }],
     deletions: [],
+    excluded: [],
+  };
+}
+function removal(actualTransactionId: string | null): LedgerPlan {
+  return {
+    upserts: [],
+    deletions: [
+      {
+        canonicalId: 'tx-1',
+        actualTransactionId,
+        importedId: 'big-money:tx-1',
+      },
+    ],
+    excluded: [],
   };
 }
 const nothing = {
@@ -74,7 +89,12 @@ describe('decideSync', () => {
     expect(decision).toEqual({
       ...nothing,
       updates: [
-        { canonicalId: 'tx-1', id: 'row-1', changes: { amount: -1550 } },
+        {
+          canonicalId: 'tx-1',
+          id: 'row-1',
+          changes: { amount: -1550 },
+          isParent: false,
+        },
       ],
     });
   });
@@ -97,6 +117,7 @@ describe('decideSync', () => {
             pending: false,
             cleared: true,
           },
+          isParent: false,
         },
       ],
     });
@@ -157,18 +178,75 @@ describe('decideSync', () => {
     });
   });
 
-  it('matches only rows in the planned account', () => {
+  it('holds when the server ties the transaction to a different budget row', () => {
     expect(
-      decideSync(upsert(planned()), [row({ account: 'savings' })]),
+      decideSync(upsert(planned({ amount: -1550 }), 'row-old'), [row()]),
     ).toEqual({
       ...nothing,
-      adds: [{ canonicalId: 'tx-1', transaction: planned() }],
+      held: [{ canonicalId: 'tx-1', id: 'row-1', reason: 'mapping-conflict' }],
+    });
+  });
+
+  it('follows a row the user moved to another account instead of adding it again', () => {
+    expect(
+      decideSync(upsert(planned({ amount: -1550 }), 'row-1'), [
+        row({ account: 'savings' }),
+      ]),
+    ).toEqual({
+      ...nothing,
+      updates: [
+        {
+          canonicalId: 'tx-1',
+          id: 'row-1',
+          changes: { amount: -1550 },
+          isParent: false,
+        },
+      ],
+    });
+  });
+
+  it('holds an amount change on a row the user split', () => {
+    expect(
+      decideSync(upsert(planned({ amount: -1550 }), 'row-1'), [
+        row({ is_parent: true }),
+      ]),
+    ).toEqual({
+      ...nothing,
+      held: [{ canonicalId: 'tx-1', id: 'row-1', reason: 'split' }],
+    });
+  });
+
+  it('posts a split row in place when only its pending status changes', () => {
+    expect(
+      decideSync(upsert(planned(), 'row-1'), [
+        row({ is_parent: true, pending: true, cleared: false }),
+      ]),
+    ).toEqual({
+      ...nothing,
+      updates: [
+        {
+          canonicalId: 'tx-1',
+          id: 'row-1',
+          changes: { pending: false, cleared: true },
+          isParent: true,
+        },
+      ],
     });
   });
 
   it.each([
     {
-      name: 'deletes a live row, then acknowledges the deletion',
+      name: 'deletes the acknowledged row, then acknowledges the removal',
+      plan: removal('row-1'),
+      rows: [row()],
+      expected: {
+        deletes: [{ canonicalId: 'tx-1', id: 'row-1' }],
+        acknowledgedDeletions: ['tx-1'],
+      },
+    },
+    {
+      name: 'finds a row written before an interrupted sync by its import ID',
+      plan: removal(null),
       rows: [row()],
       expected: {
         deletes: [{ canonicalId: 'tx-1', id: 'row-1' }],
@@ -177,27 +255,33 @@ describe('decideSync', () => {
     },
     {
       name: 'only acknowledges a row that is already deleted',
+      plan: removal('row-1'),
       rows: [row({ tombstone: true })],
       expected: { acknowledgedDeletions: ['tx-1'] },
     },
     {
-      name: 'only acknowledges a row that is gone',
+      name: 'only acknowledges a removal that was never written',
+      plan: removal(null),
       rows: [],
       expected: { acknowledgedDeletions: ['tx-1'] },
     },
     {
       name: 'never deletes a locked row',
+      plan: removal('row-1'),
       rows: [row({ reconciled: true })],
       expected: {
         held: [{ canonicalId: 'tx-1', id: 'row-1', reason: 'locked' }],
       },
     },
-  ])('removal: $name', ({ rows, expected }) => {
-    const plan: LedgerPlan = {
-      upserts: [],
-      deletions: [{ canonicalId: 'tx-1', actualTransactionId: 'row-1' }],
-    };
-
+    {
+      name: 'does not guess between two rows with the import ID',
+      plan: removal(null),
+      rows: [row(), row({ id: 'row-2' })],
+      expected: {
+        held: [{ canonicalId: 'tx-1', id: null, reason: 'duplicate-rows' }],
+      },
+    },
+  ])('removal: $name', ({ plan, rows, expected }) => {
     expect(decideSync(plan, rows)).toEqual({ ...nothing, ...expected });
   });
 });

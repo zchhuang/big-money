@@ -66,8 +66,21 @@ export function addImportStartDate(db: Database.Database) {
 export function dropImportStartDate(db: Database.Database) {
   db.exec('ALTER TABLE financial_accounts DROP COLUMN import_start_date;');
 }
+// Version 3: the app has deleted (or found no) budget row for a transaction
+// the source removed, so the ledger plan stops listing the removal.
+export function addRemovalAcknowledged(db: Database.Database) {
+  db.exec(
+    'ALTER TABLE financial_transactions ADD COLUMN removal_acknowledged INTEGER NOT NULL DEFAULT 0;',
+  );
+}
+export function dropRemovalAcknowledged(db: Database.Database) {
+  db.exec(
+    'ALTER TABLE financial_transactions DROP COLUMN removal_acknowledged;',
+  );
+}
 // The current schema, for tests and fresh databases built outside migrations.
 export function applyFinancialSchema(db: Database.Database) {
   createFinancialSchema(db);
   addImportStartDate(db);
+  addRemovalAcknowledged(db);
 }

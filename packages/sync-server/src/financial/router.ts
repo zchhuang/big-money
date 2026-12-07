@@ -1,3 +1,4 @@
+import type { LedgerAcknowledgement } from '@actual-app/core/types/models';
 import type { Request, Response } from 'express';
 import express from 'express';
 
@@ -17,9 +18,55 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-not-found': 404,
   'financial-budget-not-active': 404,
   'financial-account-already-mapped': 409,
+  'financial-transaction-not-found': 404,
+  'financial-transaction-already-mapped': 409,
+  'financial-transaction-not-removed': 409,
 };
+// One sync acknowledges at most this many rows; a larger plan is applied over
+// several syncs.
+const MAX_ACKNOWLEDGEMENTS = 10_000;
 function isOptionalDate(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
+}
+function isString(value: unknown): value is string {
+  return typeof value === 'string';
+}
+function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
+  const transactions: unknown =
+    typeof body === 'object' && body !== null && 'transactions' in body
+      ? body.transactions
+      : undefined;
+  const removals: unknown =
+    typeof body === 'object' && body !== null && 'removals' in body
+      ? body.removals
+      : undefined;
+  if (
+    !Array.isArray(transactions) ||
+    !Array.isArray(removals) ||
+    transactions.length + removals.length > MAX_ACKNOWLEDGEMENTS ||
+    !removals.every(isString)
+  ) {
+    throw new Error('invalid-acknowledgement');
+  }
+  return {
+    transactions: transactions.map((entry: unknown) => {
+      if (
+        typeof entry !== 'object' ||
+        entry === null ||
+        !('canonicalId' in entry) ||
+        !('actualTransactionId' in entry) ||
+        !isString(entry.canonicalId) ||
+        !isString(entry.actualTransactionId)
+      ) {
+        throw new Error('invalid-acknowledgement');
+      }
+      return {
+        canonicalId: entry.canonicalId,
+        actualTransactionId: entry.actualTransactionId,
+      };
+    }),
+    removals,
+  };
 }
 function failure(error: unknown, res: Response) {
   const reason = error instanceof Error ? error.message : '';
@@ -78,5 +125,17 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
       importStartDate,
     );
   });
+  // The ledger plan and its acknowledgement are the coordinator's two calls:
+  // read what the budget should contain, then report what was written.
+  route('/plan', (req, store) => {
+    const budgetCurrency: unknown = req.body?.budgetCurrency;
+    if (!isString(budgetCurrency) || !/^[A-Z]{3}$/.test(budgetCurrency)) {
+      throw new Error('invalid-budget-currency');
+    }
+    return store.projection(budgetCurrency);
+  });
+  route('/acknowledge', (req, store) =>
+    store.acknowledgeLedger(parseAcknowledgement(req.body)),
+  );
   return router;
 }

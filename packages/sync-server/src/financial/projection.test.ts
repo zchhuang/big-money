@@ -33,8 +33,13 @@ const value: FinancialTransaction = {
 function record(
   patch: Partial<FinancialTransaction> = {},
   actualTransactionId: string | null = null,
+  removalAcknowledged = false,
 ): StoredFinancialTransaction {
-  return { value: { ...value, ...patch }, actualTransactionId };
+  return {
+    value: { ...value, ...patch },
+    actualTransactionId,
+    removalAcknowledged,
+  };
 }
 describe('pure ledger projection', () => {
   it('uses only supplied values, keeps inputs unchanged, and preserves user-owned fields', () => {
@@ -57,25 +62,74 @@ describe('pure ledger projection', () => {
     expect(JSON.stringify([entries, [...accounts]])).toBe(before);
     expect(buildLedgerProjection(entries, accounts, 'USD')).toEqual(plan);
   });
-  it('returns pending/unverified exclusions and safe deletion instructions without storage', () => {
+  it('plans pending transactions marked as pending, and posted ones as not', () => {
     const result = buildLedgerProjection(
       [
-        record({ id: 'pending', status: 'pending' }),
+        record({ id: 'pending', status: 'pending', settlement: 'pending' }),
+        record({ id: 'posted' }),
+      ],
+      new Map([[account.id, account]]),
+      'USD',
+    );
+    expect(result.upserts.map(u => [u.canonicalId, u.transaction])).toEqual([
+      [
+        'pending',
+        {
+          account: 'actual-bank',
+          date: '2026-11-11',
+          amount: -1299,
+          imported_id: 'big-money:pending',
+          imported_payee: 'Fixture purchase',
+          pending: true,
+        },
+      ],
+      [
+        'posted',
+        {
+          account: 'actual-bank',
+          date: '2026-11-11',
+          amount: -1299,
+          imported_id: 'big-money:posted',
+          imported_payee: 'Fixture purchase',
+          pending: false,
+        },
+      ],
+    ]);
+    expect(result.excluded).toEqual([]);
+  });
+  it('lists every unacknowledged removal in a mapped account, written or not, and excludes unverified evidence', () => {
+    const result = buildLedgerProjection(
+      [
         record(
           { id: 'unverified', status: 'removed', verification: 'unverified' },
           'existing',
         ),
         record({ id: 'removed', status: 'removed' }, 'existing-removed'),
+        // Written before an interrupted sync and never acknowledged.
+        record({ id: 'unacknowledged', status: 'removed' }),
+        record({ id: 'done', status: 'removed' }, 'existing-done', true),
+        record({ id: 'unmapped', status: 'removed', accountId: 'unmapped' }),
       ],
-      new Map(),
+      new Map([
+        [account.id, account],
+        ['unmapped', { ...account, id: 'unmapped', actualAccountId: null }],
+      ]),
       'USD',
     );
     expect(result.excluded).toEqual([
-      { canonicalId: 'pending', reason: 'pending' },
       { canonicalId: 'unverified', reason: 'unverified' },
     ]);
     expect(result.deletions).toEqual([
-      { canonicalId: 'removed', actualTransactionId: 'existing-removed' },
+      {
+        canonicalId: 'removed',
+        actualTransactionId: 'existing-removed',
+        importedId: 'big-money:removed',
+      },
+      {
+        canonicalId: 'unacknowledged',
+        actualTransactionId: null,
+        importedId: 'big-money:unacknowledged',
+      },
     ]);
     expect(result.upserts).toEqual([]);
   });
