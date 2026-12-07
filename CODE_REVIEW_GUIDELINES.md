@@ -8,7 +8,7 @@ Apply the **Module Responsibilities** section of [AGENTS.md](AGENTS.md) to new o
 substantially changed modules. Before approving/publishing:
 
 - Verify architecture changes are recorded in
-  [ARCHITECTURE_LEDGER.md](ARCHITECTURE_LEDGER.md), with implemented status and
+  [ARCHITECTURE_LEDGER.md](docs/big-money/ARCHITECTURE_LEDGER.md), with implemented status and
   evidence matching the code.
 - Trace the changed request/job path through transport, service, and persistence;
   verify each operation lives in its assigned layer.

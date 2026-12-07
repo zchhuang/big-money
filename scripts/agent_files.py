@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+"""Checks and syncs a repository's agent instruction files. Standard library only.
+
+Source of truth (harness-neutral):
+  AGENTS.md                      orientation, commands, definition of done
+  .agents/guidelines/*.md        declarative rules, scoped by `paths:` globs
+  .agents/skills/<name>/SKILL.md procedures
+  **/CONTEXT.md                  per-module design notes
+
+Commands:
+  check     Validate the files above. Exit 1 on any error.
+  sync      Link each skill into the harness folders and render guidelines into path-scoped
+            rule files. With --check, change nothing and exit 1 if anything is out of date.
+  freeze    Record the current size of every over-limit file as its ceiling. For adoption:
+            existing files are grandfathered, and a ceiling can never be raised afterwards.
+  tighten   Lower ceilings that files have shrunk below; drop ceilings no longer needed.
+
+Why sizes are limited: every line in these files is read on every relevant task. A file that
+only grows stops being read carefully, by people and by models.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+SKILLS_DIR = '.agents/skills'
+GUIDELINES_DIR = '.agents/guidelines'
+BASELINE = '.agents/check-baseline.json'
+GENERATED_MARK = '<!-- Generated from '
+CONFLICT = 'exists and was not created by this tool; left as it is'
+
+SKILL_LINES = 500
+DESCRIPTION_CHARS = 1024
+GUIDELINE_LINES = 300
+AGENTS_LINES = 200
+CONTEXT_LINES = 100
+
+SKIP_DIRS = {'.git', 'node_modules', '.venv', 'venv', 'dist', 'build', '.next', '__pycache__', 'target', 'vendor'}
+REQUIRED_AGENTS_HEADINGS = ('Commands', 'Definition of done')
+PATH_TOKEN = re.compile(r'[\w.@-]+(?:/[\w.@-]+)+/?')
+FILE_LIKE = re.compile(r'(?:/|\.[A-Za-z0-9]{1,5})$')
+
+
+# ---------------------------------------------------------------------------- parsing
+
+
+def unquote(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in '\'"':
+        return value[1:-1]
+    return value
+
+
+def parse_frontmatter(text: str) -> tuple[dict[str, str | list[str]], str]:
+    """Parses the YAML subset these files use: scalars, block scalars and flat lists."""
+    if not text.startswith('---\n'):
+        return {}, text
+    end = text.find('\n---', 3)
+    if end == -1:
+        return {}, text
+    block, body = text[4:end], text[end + 4:].lstrip('\n')
+    data: dict[str, str | list[str]] = {}
+    key = ''
+    for line in block.split('\n'):
+        if line.strip() == '' or line.lstrip().startswith('#'):
+            continue
+        match = re.match(r'^([A-Za-z_][\w-]*):\s*(.*)$', line)
+        if match is not None:
+            key, value = match.group(1), match.group(2).strip()
+            if value in ('', '|', '>', '|-', '>-', '|+', '>+'):
+                data[key] = []
+            elif value.startswith('[') and value.endswith(']'):
+                data[key] = [unquote(item) for item in value[1:-1].split(',') if item.strip()]
+            else:
+                data[key] = unquote(value)
+            continue
+        if key == '':
+            continue
+        stripped = line.strip()
+        current = data[key]
+        if isinstance(current, list) and stripped.startswith('- '):
+            current.append(unquote(stripped[2:]))
+        elif isinstance(current, list) and not current:
+            data[key] = stripped
+        elif isinstance(current, str):
+            data[key] = f'{current} {stripped}'
+    return data, body
+
+
+def as_text(value: str | list[str] | None) -> str:
+    if value is None:
+        return ''
+    return ' '.join(value) if isinstance(value, list) else value
+
+
+def as_list(value: str | list[str] | None) -> list[str]:
+    if value is None or value == '':
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def strip_fences(text: str) -> str:
+    return re.sub(r'^(```|~~~).*?^\1[^\n]*$', '', text, flags=re.S | re.M)
+
+
+def line_count(text: str) -> int:
+    return len(text.splitlines())
+
+
+# ---------------------------------------------------------------------------- repository
+
+
+def find_root(start: Path) -> Path:
+    try:
+        result = subprocess.run(
+            ['git', 'rev-parse', '--show-toplevel'], cwd=start, capture_output=True, text=True, timeout=5, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return start
+    return Path(result.stdout.strip()) if result.returncode == 0 and result.stdout.strip() else start
+
+
+def walk(root: Path, name: str) -> list[Path]:
+    found = []
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        if name in files:
+            found.append(Path(folder) / name)
+    return sorted(found)
+
+
+def repo_paths(root: Path) -> dict[str, list[str]]:
+    """Maps a last path segment to every file and directory in the repository that ends with it."""
+    try:
+        result = subprocess.run(
+            ['git', 'ls-files', '--cached', '--others', '--exclude-standard'],
+            cwd=root, capture_output=True, text=True, timeout=60, check=False,
+        )
+        files = result.stdout.splitlines() if result.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError):
+        files = []
+    if not files:
+        for folder, dirs, names in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            files += [(Path(folder) / name).relative_to(root).as_posix() for name in names]
+    paths = set(files)
+    for file in files:
+        parts = file.split('/')
+        paths.update('/'.join(parts[:i]) for i in range(1, len(parts)))
+    index: dict[str, list[str]] = {}
+    for path in paths:
+        index.setdefault(path.rsplit('/', 1)[-1], []).append(path)
+    return index
+
+
+def git_ignored(root: Path, paths: list[Path]) -> set[Path]:
+    """Returns the paths git ignores. Outside a git repository, or on any git error, nothing is ignored."""
+    if not paths:
+        return set()
+    try:
+        result = subprocess.run(
+            ['git', 'check-ignore', '--', *(path.relative_to(root).as_posix() for path in paths)],
+            cwd=root, capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    if result.returncode != 0:
+        return set()
+    return {root / line for line in result.stdout.splitlines() if line}
+
+
+def skill_folders(root: Path) -> list[Path]:
+    """Skill folders the repository owns. A folder git ignores is a locally installed payload, and is left out."""
+    base = root / SKILLS_DIR
+    if not base.is_dir():
+        return []
+    folders = sorted(p for p in base.iterdir() if p.is_dir() and not p.name.startswith(('_', '.')))
+    ignored = git_ignored(root=root, paths=folders)
+    return [folder for folder in folders if folder not in ignored]
+
+
+def guideline_files(root: Path) -> list[Path]:
+    base = root / GUIDELINES_DIR
+    if not base.is_dir():
+        return []
+    return sorted(p for p in base.glob('*.md') if p.name not in ('README.md', 'TEMPLATE.md'))
+
+
+def load_baseline(root: Path) -> dict:
+    path = root / BASELINE
+    data = json.loads(path.read_text()) if path.is_file() else {}
+    data.setdefault('size_ceilings', {})
+    data.setdefault('stale_path_ignore', [])
+    return data
+
+
+def save_baseline(root: Path, baseline: dict) -> None:
+    path = root / BASELINE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(baseline, indent=2, sort_keys=True) + '\n')
+
+
+def sized_files(root: Path) -> list[tuple[str, int, int]]:
+    """Returns (repo-relative path, line count, limit) for every file that has a size limit."""
+    out: list[tuple[str, int, int]] = []
+
+    def add(path: Path, limit: int) -> None:
+        out.append((path.relative_to(root).as_posix(), line_count(path.read_text()), limit))
+
+    for folder in skill_folders(root=root):
+        if (folder / 'SKILL.md').is_file():
+            add(path=folder / 'SKILL.md', limit=SKILL_LINES)
+    for path in guideline_files(root=root):
+        add(path=path, limit=GUIDELINE_LINES)
+    for path in walk(root=root, name='AGENTS.md'):
+        add(path=path, limit=AGENTS_LINES)
+    for path in walk(root=root, name='CONTEXT.md'):
+        add(path=path, limit=CONTEXT_LINES)
+    return out
+
+
+# ---------------------------------------------------------------------------- check
+
+
+def check_sizes(root: Path, baseline: dict) -> list[str]:
+    errors = []
+    ceilings = baseline['size_ceilings']
+    for rel, lines, limit in sized_files(root=root):
+        if lines <= limit:
+            continue
+        ceiling = ceilings.get(rel)
+        if ceiling is None:
+            errors.append(f'{rel}: {lines} lines, limit {limit}. Split it: move detail into references/ or a docs/ topic file.')
+        elif lines > ceiling:
+            errors.append(f'{rel}: {lines} lines, over its recorded ceiling of {ceiling}. Ceilings only go down.')
+    return errors
+
+
+def check_skills(root: Path) -> list[str]:
+    errors = []
+    for folder in skill_folders(root=root):
+        skill = folder / 'SKILL.md'
+        rel = folder.relative_to(root).as_posix()
+        if not skill.is_file():
+            errors.append(f'{rel}: no SKILL.md')
+            continue
+        rel = f'{rel}/SKILL.md'
+        meta, body = parse_frontmatter(text=skill.read_text())
+        if not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', folder.name):
+            errors.append(f'{rel}: folder name must be lowercase words joined by hyphens')
+        if as_text(meta.get('name')) != folder.name:
+            errors.append(f'{rel}: frontmatter `name` must equal the folder name `{folder.name}`')
+        trigger_text = f"{as_text(meta.get('description'))} {as_text(meta.get('when_to_use'))}".strip()
+        if as_text(meta.get('description')) == '':
+            errors.append(f'{rel}: frontmatter `description` is missing')
+        elif len(trigger_text) > DESCRIPTION_CHARS:
+            errors.append(f'{rel}: description is {len(trigger_text)} characters, limit {DESCRIPTION_CHARS}')
+        elif not re.search(r'\b(?:use|triggers?)\b', trigger_text, flags=re.I):
+            errors.append(f'{rel}: description must say when to use the skill ("Use when ...", "Triggers - ...")')
+        if body.strip() == '':
+            errors.append(f'{rel}: body is empty')
+        for target in re.findall(r'\]\(([^)#\s]+)(?:#[^)]*)?\)', strip_fences(text=body)):
+            if '://' not in target and not target.startswith(('mailto:', '<')) and not (folder / target).exists():
+                errors.append(f'{rel}: link target `{target}` does not exist')
+        for extra in sorted(folder.rglob('*')):
+            parts = extra.relative_to(folder).parts
+            if extra.is_file() and parts[0] in ('references', 'scripts') and extra.relative_to(folder).as_posix() not in body:
+                errors.append(f'{rel}: `{extra.relative_to(folder).as_posix()}` is never mentioned, so nothing will open it')
+    return errors
+
+
+def check_guidelines(root: Path) -> list[str]:
+    errors = []
+    for path in guideline_files(root=root):
+        rel = path.relative_to(root).as_posix()
+        meta, body = parse_frontmatter(text=path.read_text())
+        always = as_text(meta.get('always')).lower() == 'true'
+        if as_text(meta.get('description')) == '':
+            errors.append(f'{rel}: frontmatter `description` is missing')
+        if not always and not as_list(meta.get('paths')):
+            errors.append(f'{rel}: needs `paths:` (a list of globs) or `always: true`')
+        if as_text(meta.get('applies_to')) == '':
+            errors.append(f'{rel}: needs `applies_to:` (when a person or agent should read this)')
+        if body.strip() == '':
+            errors.append(f'{rel}: body is empty')
+    return errors
+
+
+def check_agents_md(root: Path) -> list[str]:
+    path = root / 'AGENTS.md'
+    if not path.is_file():
+        return ['AGENTS.md: missing. Skills read the project commands and the definition of done from it.']
+    text = strip_fences(text=path.read_text())
+    return [
+        f'AGENTS.md: needs a "{heading}" heading. Skills read that section.'
+        for heading in REQUIRED_AGENTS_HEADINGS
+        if not re.search(rf'^#+\s+{re.escape(heading)}\b', text, flags=re.I | re.M)
+    ]
+
+
+def project_docs(root: Path) -> list[Path]:
+    """Files whose backticked paths must exist. Skills are left out: they hold illustrative examples."""
+    docs = walk(root=root, name='AGENTS.md') + walk(root=root, name='CONTEXT.md') + guideline_files(root=root)
+    review = root / '.agents/review'
+    if review.is_dir():
+        docs += sorted(review.glob('*.md'))
+    return docs
+
+
+def check_stale_paths(root: Path, baseline: dict) -> list[str]:
+    """Flags a backticked file or folder path that exists nowhere in the repository.
+
+    Built to stay quiet unless it is sure. A token is checked only when it looks like a file
+    (has an extension) or a folder (ends with a slash), and only when its first segment exists,
+    which leaves out examples such as `a/b/c.py` and names such as a lint rule or a CI job. It
+    counts as present when it resolves from the repository root or from the document's folder,
+    or when any path in the repository ends with it, since module documents often write paths
+    relative to a sub-folder.
+    """
+    errors = []
+    ignore = set(baseline['stale_path_ignore'])
+    index = repo_paths(root=root)
+    for doc in project_docs(root=root):
+        rel = doc.relative_to(root).as_posix()
+        seen: set[str] = set()
+        for raw in re.findall(r'`([^`\n]+)`', strip_fences(text=doc.read_text())):
+            token = re.sub(r':\d+(?:-\d+)?$', '', raw.strip())
+            if token in seen or token in ignore or PATH_TOKEN.fullmatch(token) is None or FILE_LIKE.search(token) is None:
+                continue
+            if any(set(segment) == {'.'} for segment in token.split('/')):
+                continue
+            seen.add(token)
+            first = token.split('/')[0]
+            bases = [base for base in (root, doc.parent) if (base / first).exists()]
+            if not bases or any((base / token).exists() for base in bases):
+                continue
+            bare = token.rstrip('/')
+            if any(path == bare or path.endswith(f'/{bare}') for path in index.get(bare.rsplit('/', 1)[-1], [])):
+                continue
+            errors.append(f'{rel}: names `{token}`, which does not exist')
+    return errors
+
+
+def run_check(root: Path) -> list[str]:
+    baseline = load_baseline(root=root)
+    return [
+        *check_agents_md(root=root),
+        *check_skills(root=root),
+        *check_guidelines(root=root),
+        *check_sizes(root=root, baseline=baseline),
+        *check_stale_paths(root=root, baseline=baseline),
+    ]
+
+
+# ---------------------------------------------------------------------------- sync
+
+
+def render_rule(root: Path, guideline: Path, harness: str) -> str:
+    meta, body = parse_frontmatter(text=guideline.read_text())
+    always = as_text(meta.get('always')).lower() == 'true'
+    paths = as_list(meta.get('paths'))
+    source = guideline.relative_to(root).as_posix()
+    note = f'{GENERATED_MARK}{source}. Edit that file, then run `python3 scripts/agent_files.py sync`. -->'
+    if harness == 'cursor':
+        head = [f"description: {as_text(meta.get('description'))}"]
+        if paths and not always:
+            head += ['globs:', *(f'  - {glob}' for glob in paths)]
+        head.append(f'alwaysApply: {str(always).lower()}')
+    else:
+        head = [] if always or not paths else ['paths:', *(f"  - '{glob}'" for glob in paths)]
+    front = ['---', *head, '---', ''] if head else []
+    return '\n'.join([*front, note, '', body.rstrip(), ''])
+
+
+def default_harnesses(root: Path) -> list[str]:
+    return ['claude', *(name for name in ('codex', 'cursor') if (root / f'.{name}').is_dir())]
+
+
+def is_own_link(root: Path, link: Path) -> bool:
+    """Reports whether `link` is a symlink this tool made: one that points into the skills folder."""
+    if not link.is_symlink():
+        return False
+    return (link.parent / os.readlink(link)).resolve().parent == (root / SKILLS_DIR).resolve()
+
+
+def run_sync(root: Path, harnesses: list[str], check: bool) -> list[str]:
+    """Applies (or, with `check`, only lists) the changes that bring harness folders up to date.
+
+    It only ever replaces what it created: a link into the skills folder, or a rule file that
+    carries the generated marker. Anything else with the same name is reported and left alone.
+    """
+    changes: list[str] = []
+    skills = skill_folders(root=root)
+    for harness in harnesses:
+        links_dir = root / f'.{harness}' / 'skills'
+        wanted = {folder.name: os.path.relpath(folder, links_dir) for folder in skills}
+        for name, target in wanted.items():
+            link = links_dir / name
+            rel = link.relative_to(root).as_posix()
+            if link.is_symlink() and os.readlink(link) == target:
+                continue
+            if (link.is_symlink() or link.exists()) and not is_own_link(root=root, link=link):
+                changes.append(f'{rel}: {CONFLICT}. Rename it, or move that skill into {SKILLS_DIR}/')
+                continue
+            changes.append(f'{rel}: link to {SKILLS_DIR}/{name}')
+            if not check:
+                links_dir.mkdir(parents=True, exist_ok=True)
+                if link.is_symlink():
+                    link.unlink()
+                link.symlink_to(target)
+        if links_dir.is_dir():
+            for link in sorted(links_dir.iterdir()):
+                if link.name not in wanted and is_own_link(root=root, link=link):
+                    changes.append(f'{link.relative_to(root).as_posix()}: remove link to a deleted skill')
+                    if not check:
+                        link.unlink()
+
+        if harness not in ('claude', 'cursor'):
+            continue
+        rules_dir = root / f'.{harness}' / 'rules'
+        suffix = '.mdc' if harness == 'cursor' else '.md'
+        wanted_rules = {f'{path.stem}{suffix}': render_rule(root=root, guideline=path, harness=harness) for path in guideline_files(root=root)}
+        for name, content in wanted_rules.items():
+            out = rules_dir / name
+            existing = out.read_text() if out.is_file() else None
+            if existing == content:
+                continue
+            if existing is not None and GENERATED_MARK not in existing:
+                changes.append(f'{out.relative_to(root).as_posix()}: {CONFLICT}. Rename it or delete it, then sync again')
+                continue
+            changes.append(f'{out.relative_to(root).as_posix()}: render from {GUIDELINES_DIR}/{Path(name).stem}.md')
+            if not check:
+                rules_dir.mkdir(parents=True, exist_ok=True)
+                out.write_text(content)
+        if rules_dir.is_dir():
+            for out in sorted(rules_dir.glob(f'*{suffix}')):
+                if out.name not in wanted_rules and GENERATED_MARK in out.read_text():
+                    changes.append(f'{out.relative_to(root).as_posix()}: remove rule whose guideline was deleted')
+                    if not check:
+                        out.unlink()
+    return changes
+
+
+# ---------------------------------------------------------------------------- ceilings
+
+
+def run_freeze(root: Path) -> list[str]:
+    baseline = load_baseline(root=root)
+    ceilings = baseline['size_ceilings']
+    added = []
+    for rel, lines, limit in sized_files(root=root):
+        if lines > limit and rel not in ceilings:
+            ceilings[rel] = lines
+            added.append(f'{rel}: ceiling {lines} (limit {limit})')
+    if added:
+        save_baseline(root=root, baseline=baseline)
+    return added
+
+
+def run_tighten(root: Path) -> list[str]:
+    baseline = load_baseline(root=root)
+    ceilings = baseline['size_ceilings']
+    sizes = {rel: (lines, limit) for rel, lines, limit in sized_files(root=root)}
+    changed = []
+    for rel in sorted(ceilings):
+        lines, limit = sizes.get(rel, (0, 0))
+        if rel not in sizes or lines <= limit:
+            del ceilings[rel]
+            changed.append(f'{rel}: ceiling removed')
+        elif lines < ceilings[rel]:
+            changed.append(f'{rel}: ceiling {ceilings[rel]} -> {lines}')
+            ceilings[rel] = lines
+    if changed:
+        save_baseline(root=root, baseline=baseline)
+    return changed
+
+
+# ---------------------------------------------------------------------------- cli
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('command', choices=['check', 'sync', 'freeze', 'tighten'])
+    parser.add_argument('--root', type=Path, default=None, help='repository root (default: the git toplevel of the current directory)')
+    parser.add_argument('--check', action='store_true', help='with sync: report what is out of date and change nothing')
+    parser.add_argument('--harness', action='append', choices=['claude', 'codex', 'cursor'], help='with sync: repeatable; default is claude plus any of .codex/.cursor that exist')
+    args = parser.parse_args(argv)
+    root = (args.root or find_root(start=Path.cwd())).resolve()
+
+    if args.command == 'check':
+        errors = run_check(root=root)
+        for error in errors:
+            print(error)
+        print(f'agent files: {len(errors)} problem(s)' if errors else 'agent files: ok')
+        return 1 if errors else 0
+    if args.command == 'sync':
+        changes = run_sync(root=root, harnesses=args.harness or default_harnesses(root=root), check=args.check)
+        for change in changes:
+            print(change)
+        if args.check and changes:
+            print('agent files: out of date. Run `python3 scripts/agent_files.py sync`.')
+            return 1
+        blocked = [change for change in changes if CONFLICT in change]
+        print(f'agent files: {len(changes)} change(s)' if changes else 'agent files: in sync')
+        return 1 if blocked else 0
+    lines = run_freeze(root=root) if args.command == 'freeze' else run_tighten(root=root)
+    for line in lines:
+        print(line)
+    print(f'{args.command}: {len(lines)} ceiling(s) changed')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

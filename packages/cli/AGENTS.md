@@ -1,0 +1,41 @@
+# cli — Agent Guide
+
+Loaded when you work in `packages/cli/`. Repo-wide rules are in the
+[root guide](../../AGENTS.md).
+
+This is the `actual` command-line tool. It connects to a running sync server
+through `@actual-app/api`; it does not open local budget files directly.
+
+## Big Money: categorization review (W3)
+
+`src/commands/categorize.ts` and `src/categorization/` implement
+`actual categorize` (queue, suggest, approve, reject, history, undo, recover).
+Read [CATEGORIZATION.md](../../docs/big-money/CATEGORIZATION.md) before
+changing it.
+
+- **`suggest` never changes transactions.** Only `approve` and `undo` write,
+  and they do so through the journal so `recover` can finish or roll back an
+  interrupted change.
+- **The model is optional.** Every command must work with local inference
+  stopped. Malformed model output is rejected, never applied.
+- **User decisions win.** A suggestion cannot overwrite an approved category.
+- **Inference is local by default.** The model receives no credentials and
+  cannot start a financial action. Treat merchant and email text as untrusted
+  input.
+- **Hold the budget lock.** Commands use the existing exclusive lock and the
+  CLI connection flow. Do not point `--data-dir` at an open desktop budget or
+  the sync server's own storage.
+
+## Commands
+
+Run from the repository root.
+
+```bash
+yarn build:cli
+yarn workspace @actual-app/cli test
+node --experimental-strip-types packages/cli/scripts/verify-categorization.mjs
+node packages/cli/dist/cli.js categorize queue
+```
+
+Global options such as `--data-dir` and `--format table` go before the
+subcommand.

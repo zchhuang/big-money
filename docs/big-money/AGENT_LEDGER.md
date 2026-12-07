@@ -18,7 +18,7 @@ produce findings or decisions. Record:
 
 Keep entries concise and factual. Distinguish plans from completed work. Preserve
 past entries; make corrections in a new entry. Include this update in the task's
-commit. The commit containing an entry is available through `git log -- AGENT_LEDGER.md`;
+commit. The commit containing an entry is available through `git log --follow -- docs/big-money/AGENT_LEDGER.md`;
 there is no need to amend an entry to insert its own commit hash after publishing.
 Keep credentials, personal financial data, email contents, and private session
 information out of this file. Link implementation/docs rather than duplicating them.
@@ -180,3 +180,69 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** exact-head Codex review and PR checks gate publication. W2.1 is
   internal infrastructure; automatic ledger application and broader reconciliation
   remain planned as described in FINANCIAL_DATA.md and ROADMAP.md.
+
+### 2026-12-06 — Agent Documentation Restructure
+
+- **Workstream/branch:** repository agent guidance, `main` working tree
+  (uncommitted at time of writing).
+- **Changes/decisions:** fast-forwarded local main to `24471590a`. Moved the six
+  Big Money reference docs (roadmap, both ledgers, Plaid, financial data,
+  categorization) from the repository root into `docs/big-money/` and updated
+  every cross-link. Reduced root `AGENTS.md` from 687 to 180 lines: it now holds
+  repo-wide rules and an index. Added on-demand package guides (`AGENTS.md` plus a
+  one-line `CLAUDE.md` import) for sync-server, cli, desktop-client, and
+  loot-core. Moved troubleshooting, test, and build reference into the
+  `troubleshooting-actual-dev` skill with its `.agents/skills/` symlink. Follows
+  Anthropic's Claude Code memory guidance: under 200 lines per instruction file,
+  nested files for package rules, skills for procedures. `PRODUCT.md` and
+  `DESIGN.md` stay at the root for the impeccable skill.
+- **Validation:** scripted check of relative links and heading anchors across the
+  changed docs found no broken targets; `oxfmt --check` passed on them. No code
+  changed; tests, typecheck, and lint were not run.
+- **Remaining:** changes are uncommitted alongside the existing W7 design-doc
+  work. Whether agents should read this ledger before every task, or only for
+  Big Money workstream tasks, is an open question for the user.
+
+### 2026-12-06 — Agent Practices Kit, First Pass
+
+- **Workstream/branch:** repository agent guidance, `main` working tree
+  (uncommitted at time of writing).
+- **Changes/decisions:** reviewed an external agent-practices kit and added the
+  parts that fit without a policy decision: 14 skills (`verify-done`,
+  `design-first`, `debug`, `test-first`, `receive-review`, `review-diff`,
+  `tidy-diff`, `strict-review`, `security-pass`, `explain-diff`, `write-tests`,
+  `teach-rule`, `write-skill`, `plan-review`) in `.claude/skills/` with
+  `.agents/skills/` symlinks; `.agents/review/` rules; the testing guideline in
+  `.agents/guidelines/`, symlinked into `.claude/rules/`; plan, delegation, and
+  routine templates. Adapted to this repository: 🤖 reply prefix, colocated
+  Vitest layout, hook locations. Added a Definition of Done to root `AGENTS.md`
+  and ignored `notes/`. Corrected the loot-core guide's source layout.
+- **Held back, pending the user:** the guard hook and settings, the
+  `agent_files.py` checker and its CI workflow, the PR skills (`commit`,
+  `open-pr`, `split-pr`, `shepherd-pr`, `ready-check`), `add-docs` with the
+  `CONTEXT.md` standard, the eval tool, and four generic guidelines. Each
+  conflicts with an existing rule or layout here.
+- **Validation:** the kit's three test suites passed (117 tests, Python 3.9.6).
+  Its checker, run read-only against this repository, reports only the
+  untracked third-party impeccable skill. No broken links or symlinks; formatter
+  clean. No skill has been exercised in a live task.
+
+### 2026-12-06 — Skills Layout and Instruction-File Checker
+
+- **Workstream/branch:** repository agent guidance, `main` working tree
+  (uncommitted at time of writing).
+- **Changes/decisions:** the user chose the kit's layout. Skills now live in
+  `.agents/skills/` (the five upstream Actual skills moved there too) and
+  `.claude/skills/` holds generated symlinks. Added `scripts/agent_files.py` with
+  its tests and an `Agent files` CI workflow running `check`, `sync --check`, and
+  the tests. Two changes to the kit's tool: skill folders that git ignores (the
+  locally installed impeccable payload) are skipped, and rendered rules use the
+  quote style the repository formatter keeps, so generated files do not drift
+  after the pre-commit format. `.claude/rules/testing.md` is now generated.
+  Added an empty `evals/` with a README reserving it for local-model evals.
+- **Validation:** 42 checker tests pass; each tool change was broken on purpose
+  and a test failed. `check` reports ok, `sync --check` reports in sync, and
+  `oxfmt --check .` is clean. The workflow has not run on GitHub.
+- **Remaining:** the guard hook, PR skills, `add-docs`, and four generic
+  guidelines are still held back. Upstream merges that touch the moved Actual
+  skills will need the paths reconciled.
