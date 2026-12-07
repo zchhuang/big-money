@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getAccountDb } from '#account-db';
 import { createVault } from '#plaid/vault';
 
+import type { Observation } from './models';
 import { createFinancialRouter } from './router';
 import type { OpenFinancialStore } from './router';
 import { createFinancialStore } from './store';
@@ -208,5 +209,196 @@ describe('financial API accounts', () => {
       'actual-checking',
     );
     expect(store(fileId).account(second.id).actualAccountId).toBeNull();
+  });
+});
+
+describe('financial API ledger plan', () => {
+  function observation(
+    accountId: string,
+    externalId: string,
+    patch: Partial<Observation> = {},
+  ): Observation {
+    return {
+      externalId,
+      accountId,
+      sourceAccountId: 'account-1',
+      version: 1,
+      observedAt: '2026-11-12T12:00:00Z',
+      date: '2026-11-11',
+      amount: { code: 'USD', scale: 2, minor: '-1299' },
+      description: 'Fixture purchase',
+      status: 'posted',
+      verification: 'verified',
+      raw: { fixture: true },
+      ...patch,
+    };
+  }
+  // A mapped account holding one posted, one pending, and one removed
+  // transaction. Returns their canonical IDs.
+  function seed(budget: string) {
+    const budgetStore = store(budget);
+    const account = budgetStore.registerAccount(
+      source,
+      'account-1',
+      definition,
+    );
+    budgetStore.mapAccount(account.id, `actual-${budget}`, null);
+    const [posted, pending, removed] = budgetStore.ingest(source, [
+      observation(account.id, 'posted'),
+      observation(account.id, 'pending', { status: 'pending' }),
+      observation(account.id, 'removed'),
+    ]);
+    budgetStore.ingest(source, [
+      observation(account.id, 'removed', { version: 2, status: 'removed' }),
+    ]);
+    return { posted: posted.id, pending: pending.id, removed: removed.id };
+  }
+  function acknowledgedRows(budget: string) {
+    return store(budget)
+      .projection('USD')
+      .upserts.filter(u => u.actualTransactionId !== null);
+  }
+
+  it("returns this budget's plan, with pending rows marked and removals listed", async () => {
+    const ids = seed(fileId);
+    seed(otherFileId);
+
+    const response = await send('/plan', { budgetCurrency: 'USD' }).expect(200);
+
+    const upserts = response.body.data.upserts.map(
+      (u: { canonicalId: string; transaction: { pending: boolean } }) => [
+        u.canonicalId,
+        u.transaction.pending,
+      ],
+    );
+    expect(upserts).toHaveLength(2);
+    expect(upserts).toEqual(
+      expect.arrayContaining([
+        [ids.posted, false],
+        [ids.pending, true],
+      ]),
+    );
+    expect(response.body.data.deletions).toEqual([
+      {
+        canonicalId: ids.removed,
+        actualTransactionId: null,
+        importedId: `big-money:${ids.removed}`,
+        removalAcknowledged: false,
+      },
+    ]);
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it.each([
+    ['a missing currency', {}],
+    ['a lowercase currency', { budgetCurrency: 'usd' }],
+  ])('refuses a plan request with %s', async (_case, body) => {
+    const response = await send('/plan', body).expect(400);
+    expect(response.body.reason).toBe('invalid-budget-currency');
+  });
+
+  it('records acknowledged rows and completed removals, so the next plan reflects them', async () => {
+    const ids = seed(fileId);
+    const body = {
+      transactions: [
+        { canonicalId: ids.posted, actualTransactionId: 'row-posted' },
+      ],
+      removals: [ids.removed],
+    };
+
+    await send('/acknowledge', body).expect(200);
+    // Repeating an acknowledgement is harmless.
+    await send('/acknowledge', body).expect(200);
+
+    const plan = store(fileId).projection('USD');
+    expect(
+      plan.upserts.find(u => u.canonicalId === ids.posted)?.actualTransactionId,
+    ).toBe('row-posted');
+    expect(plan.deletions).toEqual([
+      expect.objectContaining({
+        canonicalId: ids.removed,
+        removalAcknowledged: true,
+      }),
+    ]);
+  });
+
+  it.each([
+    [
+      'an unknown transaction',
+      (ids: ReturnType<typeof seed>) => ({
+        transactions: [
+          { canonicalId: ids.posted, actualTransactionId: 'row-posted' },
+          { canonicalId: 'unknown', actualTransactionId: 'row-unknown' },
+        ],
+        removals: [],
+      }),
+      404,
+      'financial-transaction-not-found',
+    ],
+    [
+      'a removal for a transaction that was not removed',
+      (ids: ReturnType<typeof seed>) => ({
+        transactions: [
+          { canonicalId: ids.posted, actualTransactionId: 'row-posted' },
+        ],
+        removals: [ids.pending],
+      }),
+      409,
+      'financial-transaction-not-removed',
+    ],
+    [
+      'a second budget row for one transaction',
+      (ids: ReturnType<typeof seed>) => ({
+        transactions: [
+          { canonicalId: ids.posted, actualTransactionId: 'row-posted' },
+          { canonicalId: ids.posted, actualTransactionId: 'row-other' },
+        ],
+        removals: [],
+      }),
+      409,
+      'financial-transaction-already-mapped',
+    ],
+    [
+      'one budget row for two transactions',
+      (ids: ReturnType<typeof seed>) => ({
+        transactions: [
+          { canonicalId: ids.posted, actualTransactionId: 'row-shared' },
+          { canonicalId: ids.pending, actualTransactionId: 'row-shared' },
+        ],
+        removals: [],
+      }),
+      409,
+      'financial-transaction-already-mapped',
+    ],
+    [
+      'a malformed body',
+      () => ({ transactions: [{ canonicalId: 1 }], removals: [] }),
+      400,
+      'invalid-acknowledgement',
+    ],
+  ])('refuses %s and records nothing', async (_case, body, code, reason) => {
+    const ids = seed(fileId);
+
+    const response = await send('/acknowledge', body(ids)).expect(code);
+
+    expect(response.body.reason).toBe(reason);
+    expect(acknowledgedRows(fileId)).toEqual([]);
+    expect(store(fileId).projection('USD').deletions).toHaveLength(1);
+  });
+
+  it("cannot acknowledge another budget's transactions", async () => {
+    const theirs = seed(otherFileId);
+    seed(fileId);
+
+    const response = await send('/acknowledge', {
+      transactions: [
+        { canonicalId: theirs.posted, actualTransactionId: 'row-posted' },
+      ],
+      removals: [theirs.removed],
+    }).expect(404);
+
+    expect(response.body.reason).toBe('financial-transaction-not-found');
+    expect(acknowledgedRows(otherFileId)).toEqual([]);
+    expect(store(otherFileId).projection('USD').deletions).toHaveLength(1);
   });
 });

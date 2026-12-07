@@ -33,6 +33,7 @@ import type {
   TransactionEntity,
   TransactionFilterEntity,
 } from '@actual-app/core/types/models';
+import { useQuery } from '@tanstack/react-query';
 import { format as formatDate } from 'date-fns';
 
 import { isAccountFailedSync } from '#accounts/syncStatus';
@@ -43,6 +44,7 @@ import { FiltersStack } from '#components/filters/FiltersStack';
 import type { SavedFilter } from '#components/filters/SavedFilterMenuButton';
 import { NotesButton } from '#components/NotesButton';
 import { SelectedTransactionsButton } from '#components/transactions/SelectedTransactionsButton';
+import { financialQueries, mappedAccountIds } from '#financial/queries';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
 import { useLocale } from '#hooks/useLocale';
@@ -200,10 +202,19 @@ export function AccountHeader({
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
   const locale = useLocale();
 
-  let canSync = !!(account?.account_id && isUsingServer);
+  const { data: financialAccounts = [] } = useQuery({
+    ...financialQueries.accounts(),
+    enabled: isUsingServer,
+  });
+  const mappedIds = mappedAccountIds(financialAccounts);
+  function isSyncable(candidate: AccountEntity) {
+    return !!candidate.account_id || mappedIds.includes(candidate.id);
+  }
+
+  let canSync = !!(account && isSyncable(account) && isUsingServer);
   if (!account) {
     // All accounts - check for any syncable account
-    canSync = !!accounts.find(account => !!account.account_id) && isUsingServer;
+    canSync = accounts.some(isSyncable) && isUsingServer;
   }
 
   // Only show the ability to make linked transfers on multi-account views.

@@ -1,5 +1,6 @@
 import React from 'react';
 
+import { SvgTime } from '@actual-app/components/icons/v1';
 import {
   SvgAlertTriangle,
   SvgCalendar3,
@@ -23,7 +24,9 @@ export type StatusTypes =
   | ScheduleStatusType
   | 'cleared'
   | 'pending'
-  | 'reconciled';
+  | 'reconciled'
+  // A bank-imported transaction the bank has not posted yet (Big Money).
+  | 'bank-pending';
 
 export const defaultStatusProps = {
   color: theme.buttonNormalDisabledText,
@@ -80,6 +83,12 @@ export function getStatusProps(status: StatusTypes | null | undefined) {
         color: theme.noticeTextLight,
         backgroundColor: theme.tableRowHeaderBackground,
         Icon: SvgCheckCircle1,
+      };
+    case 'bank-pending':
+      return {
+        color: theme.pageTextSubdued,
+        backgroundColor: theme.tableRowHeaderBackground,
+        Icon: SvgTime,
       };
     case 'reconciled':
       return {

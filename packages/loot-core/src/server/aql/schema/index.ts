@@ -54,6 +54,9 @@ export const schema = {
     tombstone: f('boolean'),
     schedule: f('id', { ref: 'schedules' }),
     raw_synced_data: f('string'),
+    // Big Money: bank-pending marker. The column has existed since migration
+    // 1582384163573 and was unused; it is separate from `cleared`.
+    pending: f('boolean', { default: false }),
     // subtransactions is a special field added if the table has the
     // `splits: grouped` option
   },

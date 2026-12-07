@@ -46,6 +46,8 @@ export function makeChild<T extends GenericTransactionEntity>(
     date: parent.date,
     cleared: parent.cleared != null ? parent.cleared : null,
     reconciled: parent.reconciled != null ? parent.reconciled : null,
+    // Big Money: a line of a pending split is pending too.
+    ...(parent.pending != null && { pending: parent.pending }),
     starting_balance_flag:
       parent.starting_balance_flag != null
         ? parent.starting_balance_flag
@@ -410,6 +412,22 @@ export function realizeTempTransactions(
         }) satisfies TransactionEntity,
     ),
   ];
+}
+
+/**
+ * Copies of a transaction, splits included, ready to add. A copy is the
+ * user's own row: it starts uncleared, unreconciled and not pending, whatever
+ * the bank said about the original.
+ */
+export function duplicateTransaction(
+  transaction: TransactionEntity,
+): TransactionEntity[] {
+  return realizeTempTransactions(ungroupTransaction(transaction)).map(t => ({
+    ...t,
+    cleared: false,
+    reconciled: false,
+    pending: false,
+  }));
 }
 
 export function makeAsNonChildTransactions(

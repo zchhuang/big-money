@@ -51,7 +51,8 @@ See [PLAID.md](PLAID.md) for supported flows and limitations. Implementation:
 
 ### L003 — Separate source observations, canonical records, and ledger output
 
-**Status:** W2.1 implemented internally; ledger application and reconciliation remain open.
+**Status:** W2.1 implemented; the app applies the ledger plan (slice 4, see
+L005). Cross-source matching and reconciliation remain open.
 
 Connectors normalize into a shared financial model rather than writing directly
 to Actual transactions. Durable source identities and observations preserve
@@ -62,10 +63,12 @@ currency and scale. Conversion to Actual's amount representation must be exact.
 This boundary lets bank, card, and wallet ingestion share financial rules while
 retaining provider evidence. It adds a separate store and mapping lifecycle that
 must be maintained. Projection excludes records that cannot safely enter the
-ledger, including pending, unverified, unmapped, and incompatible amounts.
-It preserves user-owned categorization fields. No automatic client-ledger writes
-exist yet. Since 2026-12-06 an authenticated `/financial` API lists accounts and
-maps them to Actual accounts with an import start date; loot-core is its caller.
+ledger (unverified, unmapped, and incompatible amounts) and marks pending ones.
+It preserves user-owned categorization fields. Since 2026-12-06 an authenticated
+`/financial` API lists accounts and maps them to Actual accounts with an import
+start date, serves the ledger plan (`/plan`), and records what the app wrote
+(`/acknowledge`); loot-core is its only caller. The plan type is a shared
+contract in `loot-core/src/types/models/ledger-plan.ts`.
 It reuses the Plaid encryption key, so it exists only when Plaid is configured.
 
 Sources enter through one `SourceAdapter` interface and one ingestion job
@@ -98,7 +101,31 @@ The authoritative rules are in
 Implementation:
 [80aabb531](https://github.com/zchhuang/big-money/commit/80aabb5313ea16df01178c56dc582c557ae819f8).
 
-### L005 — Keep the desktop data folder across the rebrand
+### L005 — Mark bank-pending transactions in the budget's existing `pending` column
+
+**Status:** Implemented (slice 4): marker, pure sync decision, crash-safe
+applier, `financial-sync` handler, Bank Sync for mapped accounts, and the
+pending clock in the transaction list. Exercised end to end against a local
+server with fixture bank data; not yet against Plaid Sandbox.
+
+Decided 2026-12-06: pending transactions appear in the budget, marked by a
+dedicated marker rather than Actual's `cleared` flag, so hand-entered uncleared
+transactions are never mistaken for bank-pending ones and pending rows can be
+found and cleaned up as a group. The marker is the `transactions.pending` column,
+present in every budget since migration `1582384163573` and previously unused,
+now exposed in the query schema. Reusing it avoids a migration and keeps
+cross-version sync additive; the cost is that upstream Actual could start using
+the column with a different meaning, which a merge would need to catch.
+
+The ledger coordinator runs in the app for now (kept open for a CLI or server
+runner later). Its decision logic is a pure function so any runner can reuse it.
+On disagreement the user owns category, payee, and notes; the bank owns amount,
+date, and pending status; reconciled rows are never changed by a sync. Writes
+precede the acknowledgement, and removals are listed by imported ID until their
+removal is acknowledged, so an interrupted sync never duplicates or loses a row.
+See [FINANCIAL_DATA.md](FINANCIAL_DATA.md#ledger-coordinator).
+
+### L006 — Keep the desktop data folder across the rebrand
 
 **Status:** Implemented (2026-12-06, PR 7).
 

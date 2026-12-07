@@ -35,5 +35,7 @@ export type TransactionEntity = {
     difference: number;
   } | null;
   raw_synced_data?: string | undefined;
+  /** Big Money: reported as pending by the bank. Separate from `cleared`. */
+  pending?: boolean;
   _ruleErrors?: string[];
 };
