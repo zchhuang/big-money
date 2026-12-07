@@ -60,6 +60,11 @@ function backUpFilesToReplace(
   }
 }
 
+/** Whether an earlier merge already backed up files in `dir`. */
+function hasBackup(dir: string): boolean {
+  return fs.readdirSync(dir).some(name => name.startsWith(BACKUP_DIR_PREFIX));
+}
+
 function isDirectory(dir: string): boolean {
   try {
     return fs.statSync(dir).isDirectory();
@@ -132,12 +137,15 @@ export function copyLegacyUserData(
       fs.writeFileSync(path.join(currentUserDataDir, FAILED_MARKER), '');
       // The old app's files win, but whatever they replace is kept in a
       // backup folder: after a failed copy the app may have run and written
-      // data of its own.
-      backUpFilesToReplace(
-        partialDir,
-        currentUserDataDir,
-        path.join(currentUserDataDir, `${BACKUP_DIR_PREFIX}${Date.now()}`),
-      );
+      // data of its own. Only the first attempt's backup holds those files;
+      // a later retry would back up the old app's copies, so it makes none.
+      if (!hasBackup(currentUserDataDir)) {
+        backUpFilesToReplace(
+          partialDir,
+          currentUserDataDir,
+          path.join(currentUserDataDir, `${BACKUP_DIR_PREFIX}${Date.now()}`),
+        );
+      }
       fs.cpSync(partialDir, currentUserDataDir, {
         recursive: true,
         force: true,
@@ -147,8 +155,10 @@ export function copyLegacyUserData(
     } else {
       fs.renameSync(partialDir, currentUserDataDir);
     }
-    fs.rmSync(path.join(currentUserDataDir, FAILED_MARKER), { force: true });
+    // Finished marker first: until the failed marker is gone, a crash here
+    // still means "retry", and the retry is harmless.
     fs.writeFileSync(path.join(currentUserDataDir, COPIED_MARKER), '');
+    fs.rmSync(path.join(currentUserDataDir, FAILED_MARKER), { force: true });
     return { status: 'copied' };
   } catch (error) {
     fs.rmSync(partialDir, { recursive: true, force: true });

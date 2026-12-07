@@ -156,6 +156,32 @@ describe('copyLegacyUserData', () => {
     ).toBe('written since');
   });
 
+  it('keeps one backup, the first, when a merge keeps failing', () => {
+    fs.mkdirSync(path.join(legacy, 'server-files'), { recursive: true });
+    fs.writeFileSync(path.join(legacy, 'global-store.json'), 'old');
+    fs.writeFileSync(path.join(legacy, 'server-files', 'account.sqlite'), 'db');
+    fs.mkdirSync(current);
+    fs.writeFileSync(path.join(current, FAILED_MARKER), '');
+    fs.writeFileSync(path.join(current, 'global-store.json'), 'mine');
+    // A file where the old folder has a directory: every merge fails.
+    fs.writeFileSync(path.join(current, 'server-files'), 'in the way');
+
+    for (let launch = 0; launch < 3; launch++) {
+      expect(copyLegacyUserData(appData, current).status).toBe('failed');
+    }
+
+    const backups = fs
+      .readdirSync(current)
+      .filter(name => name.startsWith(BACKUP_DIR_PREFIX));
+    expect(backups).toHaveLength(1);
+    expect(
+      fs.readFileSync(
+        path.join(current, backups[0], 'global-store.json'),
+        'utf8',
+      ),
+    ).toBe('mine');
+  });
+
   it('retries a merge that a crash cut short', () => {
     fs.mkdirSync(path.join(legacy, 'server-files'), { recursive: true });
     fs.writeFileSync(path.join(legacy, 'global-store.json'), 'old');

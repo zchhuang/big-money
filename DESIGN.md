@@ -88,7 +88,8 @@ IBM Plex Sans and Mono, flat bordered surfaces, desktop top navigation, and the
 phone tab bar. New installs default to Normal. Actual's own light, dark, and
 midnight palettes are gone: when preferences load, a stored `light` or `auto`
 choice becomes Normal (`dark`), and `midnight` stays Late. Custom themes still
-load on top.
+load on top; under a stored `auto`, the theme installed for dark system
+appearance is the one shown.
 
 Where the code differs from this document, this document is the target:
 

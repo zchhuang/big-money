@@ -16,7 +16,7 @@ import { undoable } from '#server/undo';
 import { stringToInteger } from '#shared/util';
 import type { GlobalPrefs, MetadataPrefs, SyncedPrefs } from '#types/prefs';
 
-import { normalizeStoredTheme } from './theme';
+import { activeCustomTheme, normalizeStoredTheme } from './theme';
 
 export type PreferencesHandlers = {
   'preferences/save': typeof saveSyncedPrefs;
@@ -198,7 +198,11 @@ async function loadGlobalPrefs(): Promise<GlobalPrefs> {
       preferredDarkTheme === 'dark' || preferredDarkTheme === 'midnight'
         ? preferredDarkTheme
         : 'dark',
-    installedCustomLightTheme: installedCustomLightTheme || undefined,
+    installedCustomLightTheme: activeCustomTheme(
+      theme,
+      installedCustomLightTheme,
+      installedCustomDarkTheme,
+    ),
     installedCustomDarkTheme: installedCustomDarkTheme || undefined,
     customCssOverride: customCssOverride || undefined,
     serverSelfSignedCert: serverSelfSignedCert || undefined,

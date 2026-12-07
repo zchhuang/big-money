@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as StyleModule from '#style';
 
@@ -41,8 +41,14 @@ vi.mock('#style', async () => {
   };
 });
 
+let mockCatalog: Array<{
+  name: string;
+  repo: string;
+  mode: 'dark' | 'light';
+}> = [];
+
 vi.mock('#hooks/useThemeCatalog', () => ({
-  useThemeCatalog: () => ({ data: [], isLoading: false, error: null }),
+  useThemeCatalog: () => ({ data: mockCatalog, isLoading: false, error: null }),
 }));
 
 describe('ThemeSettings', () => {
@@ -52,6 +58,49 @@ describe('ThemeSettings', () => {
     mockInstalledLight = undefined;
     mockInstalledDark = undefined;
     mockCustomCssOverride = undefined;
+    mockCatalog = [];
+  });
+
+  describe('installing a custom theme', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('clears a dark-slot theme left by a system-appearance setup', async () => {
+      const user = userEvent.setup();
+      mockInstalledDark = JSON.stringify({
+        id: 'old-dark',
+        name: 'Old Dark',
+        repo: 'someone/old-dark',
+        cssContent: ':root { --color-pageText: #eeeeee; }',
+      });
+      mockCatalog = [
+        { name: 'Ocean', repo: 'someone/ocean-theme', mode: 'dark' },
+      ];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          async () =>
+            new Response(':root { --color-pageText: #ffffff; }', {
+              status: 200,
+            }),
+        ),
+      );
+      render(<ThemeSettings />);
+
+      await user.click(screen.getByRole('button', { name: 'Normal' }));
+      await user.click(
+        await screen.findByRole('button', { name: 'Custom theme' }),
+      );
+      await user.click(await screen.findByRole('button', { name: 'Ocean' }));
+
+      await vi.waitFor(() => expect(mockSetLight).toHaveBeenCalled());
+      expect(JSON.parse(mockSetLight.mock.calls.at(-1)?.[0])).toMatchObject({
+        name: 'Ocean',
+        repo: 'https://github.com/someone/ocean-theme',
+      });
+      expect(mockSetDark).toHaveBeenCalledWith('null');
+    });
   });
 
   describe('custom CSS override indicator', () => {
