@@ -98,6 +98,26 @@ The authoritative rules are in
 Implementation:
 [80aabb531](https://github.com/zchhuang/big-money/commit/80aabb5313ea16df01178c56dc582c557ae819f8).
 
+### L005 — Mark bank-pending transactions in the budget's existing `pending` column
+
+**Status:** Marker and pure sync decision implemented in loot-core; applier and
+interface not yet built.
+
+Decided 2026-12-06: pending transactions appear in the budget, marked by a
+dedicated marker rather than Actual's `cleared` flag, so hand-entered uncleared
+transactions are never mistaken for bank-pending ones and pending rows can be
+found and cleaned up as a group. The marker is the `transactions.pending` column,
+present in every budget since migration `1582384163573` and previously unused,
+now exposed in the query schema. Reusing it avoids a migration and keeps
+cross-version sync additive; the cost is that upstream Actual could start using
+the column with a different meaning, which a merge would need to catch.
+
+The ledger coordinator runs in the app for now (kept open for a CLI or server
+runner later). Its decision logic is a pure function so any runner can reuse it.
+On disagreement the user owns category, payee, and notes; the bank owns amount,
+date, and pending status; reconciled rows are never changed by a sync. See
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#ledger-coordinator-in-progress).
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

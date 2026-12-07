@@ -230,6 +230,30 @@ The plan deliberately omits category, user payee, notes, and transfer fields so
 provider refreshes do not overwrite user categorization and reconciliation.
 Reimporting raw records without this coordinator is not a completed ledger import.
 
+## Ledger Coordinator (in progress)
+
+The coordinator lives in `packages/loot-core/src/server/financial-sync/`. Built so
+far:
+
+- **Pending marker.** Budget transactions carry a `pending` boolean, separate from
+  `cleared`. It reuses the `transactions.pending` column that every budget has had
+  since migration `1582384163573` and that Actual never read or wrote, so no
+  migration is needed and older clients already have the column. It syncs between
+  devices like any other transaction field.
+- **Decision function.** `decideSync(plan, rows)` is pure: given the ledger plan
+  and the budget rows that carry the plan's import IDs (deleted rows included), it
+  returns rows to add, bank-field updates, deletions, acknowledgements, and held
+  rows with a reason (`locked`, `deleted-by-user`, `missing-row`,
+  `duplicate-rows`). The bank owns amount, date, and pending status; posting sets
+  `cleared` once. Category, payee, and notes are never compared or changed. A
+  reconciled row is never changed or deleted. A row the server has acknowledged
+  but this budget lacks is held, not re-added, so an unsynced second device cannot
+  cause a duplicate.
+
+The decision function expects each planned row to carry `pending`; the server's
+projection still excludes pending rows and has no deletion acknowledgement. Both
+are step 1 of the slice 4 plan. The applier, server calls, and interface follow.
+
 ## Verification and Remaining Milestones
 
 Automated tests cover bank/card/Venmo/PayPal-shaped observations, exact replay,

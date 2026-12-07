@@ -307,3 +307,28 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** the mapping screen (slice 3) and the ledger coordinator
   (slice 4). Locally, a stale `node_modules/.vitest-cache` hid the new migration
   from the test database; the troubleshooting skill now says to clear it.
+
+### 2026-12-06 — W2 Slice 4, Pending Marker and Sync Decision
+
+- **Workstream/branch:** W2 slice 4 (ledger coordinator), steps 2 and 3;
+  `worktree-w2-slice4-coordinator`.
+- **Changes/decisions:** exposed the existing, previously unused
+  `transactions.pending` column in the loot-core query schema and transaction
+  types as the bank-pending marker (no migration; recorded as L005). Added
+  `packages/loot-core/src/server/financial-sync/` with the coordinator models and
+  `decideSync`, a pure function that turns a ledger plan plus budget rows into
+  adds, bank-field updates, deletions, acknowledgements, and held rows. Rules
+  follow the user decisions of 2026-12-06: bank owns amount, date, pending;
+  user owns category, payee, notes; reconciled rows are never changed; deleted
+  rows stay deleted; an acknowledged row missing locally is held, not re-added.
+  Updated snapshots in `sync.test.ts` and `transfer.test.ts` only to add
+  `"pending": 0` to transaction rows.
+- **Validation:** loot-core suite 1392 passed, 2 skipped; the 21 new tests cover
+  the marker (default, round trip, independence from cleared, sync message,
+  applying a remote message) and 16 decision cases. Removing the missing-row
+  guard and the locked-deletion guard each failed its test. `yarn typecheck`
+  and `yarn lint:fix` clean. Not exercised in the running app; nothing calls
+  `decideSync` yet.
+- **Remaining:** step 1 (server plan carries `pending`, accepts deletion
+  acknowledgements) should land after slice 1; then the applier (step 4),
+  server calls (step 5), and interface (step 6).
