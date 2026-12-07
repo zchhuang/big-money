@@ -59,13 +59,24 @@ function isCalendarDate(value: unknown): value is string {
     new Date(value).toISOString().slice(0, 10) === value
   );
 }
+function validateVersion(version: number) {
+  if (!Number.isSafeInteger(version) || version < 0) {
+    throw new Error('invalid-financial-version');
+  }
+}
+function validateTimestamp(value: string) {
+  if (
+    !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
+    Number.isNaN(Date.parse(value))
+  ) {
+    throw new Error('invalid-financial-timestamp');
+  }
+}
 function validateObservation(observation: Observation) {
   identifier(observation.externalId);
   identifier(observation.accountId);
   identifier(observation.sourceAccountId);
-  if (!Number.isSafeInteger(observation.version) || observation.version < 0) {
-    throw new Error('invalid-financial-version');
-  }
+  validateVersion(observation.version);
   if (!isCalendarDate(observation.date)) {
     throw new Error('invalid-financial-date');
   }
@@ -76,13 +87,7 @@ function validateObservation(observation: Observation) {
     throw new Error('financial-pending-link-conflict');
   }
   for (const value of [observation.observedAt, observation.bookedAt]) {
-    if (
-      value !== undefined &&
-      (!/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
-        Number.isNaN(Date.parse(value)))
-    ) {
-      throw new Error('invalid-financial-timestamp');
-    }
+    if (value !== undefined) validateTimestamp(value);
   }
   if (
     !['pending', 'posted', 'removed'].includes(observation.status) ||
@@ -416,6 +421,13 @@ export function createFinancialService(repository: FinancialRepository) {
     ingestBatch(batch: SourceBatch): SourceIngestionSummary {
       repository.assertActiveBudget();
       validateSource(batch.source);
+      // Checked once here so a malformed batch fails whole, before any of it
+      // is written, instead of record by record.
+      validateVersion(batch.version);
+      if (typeof batch.observedAt !== 'string') {
+        throw new Error('invalid-financial-timestamp');
+      }
+      validateTimestamp(batch.observedAt);
       return ingestBatch(batch);
     },
     resolveAccount(source: Source, externalId: string): FinancialAccount {

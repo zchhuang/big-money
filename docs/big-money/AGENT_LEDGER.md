@@ -283,6 +283,33 @@ and completed-task reports. Their checks are historical results, not new reruns.
   transactions to decide removals; fine at personal scale, revisit if an Item
   holds years of history. No release note: nothing here is visible in the app.
 
+### 2026-12-06 — W2 Slice 1: Pre-Merge Review Fixes
+
+- **Scope:** branch `w2-source-adapters` (PR #6), after a second pair of
+  adversarial reviews (correctness and strict structural) in fresh contexts.
+- **Fixed:** the Plaid adapter classified financial data errors with its own
+  prefix check, so `invalid-financial-*` errors became `normalization-failed`;
+  it now reuses `isFinancialDataError`. A stored record whose payload failed its
+  check was rejected under `unknown`, so a full batch would have marked that
+  transaction removed; the store's snapshot now carries each record's stored ID
+  and rejections use it. A batch with an invalid version or receipt time now
+  fails whole before writing, instead of committing its accounts and rejecting
+  every transaction. The unused `currencies` parameter of `createPlaidSource`
+  was removed. Each fix has a test that failed before it.
+- **Declined, with reasons:** narrowing `read()` to one batch and dropping
+  partial coverage (the interface is meant for further sources, and partial
+  coverage is the shape a file import needs); extracting a pure
+  `classifyObservation` (worth doing, but a refactor of the densest function is
+  better as its own change than as a pre-merge fix); not re-ingesting on a
+  repeated Link completion (the run is idempotent and doubles as a retry). The
+  `ingest()` behavior, the full-coverage cost, and the repeat-completion run are
+  now documented in FINANCIAL_DATA.md and PLAID.md.
+- **Validation:** see the commit; typecheck, lint, and the sync-server suite
+  were run after the last change.
+- **Remaining:** the `classifyObservation` extraction; a posted record sorted
+  before its pending record in one new snapshot creates two rows until the next
+  sync (rare, because Plaid removes the pending record in the same sync).
+
 ### 2026-12-06 — W2 Slice 2: Financial API and Import Start Date
 
 - **Workstream/branch:** W2.1, `w2-financial-api`, stacked on
@@ -307,3 +334,22 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** the mapping screen (slice 3) and the ledger coordinator
   (slice 4). Locally, a stale `node_modules/.vitest-cache` hid the new migration
   from the test database; the troubleshooting skill now says to clear it.
+
+### 2026-12-06 — W2 Slice 2: Pre-Merge Review Fixes
+
+- **Scope:** branch `w2-financial-api` (PR #8), after a correctness review and a
+  strict structural review in fresh contexts, plus the slice 1 fixes merged in.
+- **Fixed:** mapping a second financial account to an Actual account already in
+  use hit the `UNIQUE(file_id, actual_account_id)` constraint and answered 500;
+  it now answers 409 `financial-actual-account-already-mapped` and changes
+  nothing. A store that cannot be opened (an unreadable key) answered 500; it
+  now answers 503 `financial-invalid-configuration`. The account wire shape is
+  defined once, as loot-core's `FinancialAccountEntity`, and the sync server's
+  `FinancialAccount` and `AccountDefinition` derive from it. Each fix has a test
+  that failed before it.
+- **Declined, with reasons:** a shared router helper for the Plaid and financial
+  routers (two routers do not yet justify one; revisit with a third); moving
+  store composition out of `app.ts` (it is the composition root, and the status
+  mismatch the reviewer raised is fixed in the router).
+- **Validation:** typecheck, lint, the sync-server suite, and the loot-core
+  financial tests were run after the merge.
