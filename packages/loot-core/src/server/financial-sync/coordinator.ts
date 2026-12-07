@@ -1,16 +1,16 @@
 import { reconcileTransactions } from '#server/accounts/sync';
 import * as db from '#server/db';
+import { runMutator } from '#server/mutators';
 import { batchUpdateTransactions } from '#server/transactions';
-import type { LedgerAcknowledgement, TransactionEntity } from '#types/models';
-
-import { decideSync } from './decide';
 import type {
-  BudgetRow,
-  HeldReason,
+  LedgerAcknowledgement,
   LedgerPlan,
   PlannedTransaction,
-  SyncDecision,
-} from './models';
+  TransactionEntity,
+} from '#types/models';
+
+import { decideSync } from './decide';
+import type { BudgetRow, HeldReason, SyncDecision } from './models';
 
 export type LedgerSyncResult = {
   /** New rows written to the budget. */
@@ -82,6 +82,13 @@ export async function readBudgetRows(plan: LedgerPlan): Promise<BudgetRow[]> {
   return [...found.values()];
 }
 
+async function readOpenAccounts(): Promise<Set<string>> {
+  const accounts = await db.all<{ id: string }>(
+    'SELECT id FROM accounts WHERE closed = 0 AND tombstone = 0',
+  );
+  return new Set(accounts.map(a => a.id));
+}
+
 // New rows go through Actual's import path, so the user's rules run and a
 // matching hand-entered row is merged instead of duplicated.
 async function addRows(adds: SyncDecision['adds']) {
@@ -91,8 +98,7 @@ async function addRows(adds: SyncDecision['adds']) {
     list.push(transaction);
     byAccount.set(transaction.account, list);
   }
-  let added = 0;
-  let merged = 0;
+  const addedIds = new Set<string>();
   for (const [account, transactions] of byAccount) {
     const result = await reconcileTransactions(
       account,
@@ -109,8 +115,27 @@ async function addRows(adds: SyncDecision['adds']) {
       // Never bring back a row the user deleted.
       { reimportDeleted: false, matchSplitChildren: false },
     );
-    added += result.added.length;
-    merged += result.updated.length;
+    for (const id of result.added) addedIds.add(id);
+  }
+  return addedIds;
+}
+
+// Counted from the rows themselves: Actual's import also reports the lines of
+// a split it wrote or matched, which are not transactions of their own.
+function countAdds(
+  adds: SyncDecision['adds'],
+  rows: readonly BudgetRow[],
+  addedIds: ReadonlySet<string>,
+) {
+  let added = 0;
+  let merged = 0;
+  for (const { transaction } of adds) {
+    const row = rows.find(
+      r => r.imported_id === transaction.imported_id && !r.tombstone,
+    );
+    if (!row) continue;
+    if (addedIds.has(row.id)) added++;
+    else merged++;
   }
   return { added, merged };
 }
@@ -135,6 +160,10 @@ async function writeChanges(decision: SyncDecision) {
   }
 }
 
+// Well under the server's MAX_ACKNOWLEDGEMENTS (10,000 entries per request),
+// so each request stays small.
+const ACKNOWLEDGEMENT_BATCH = 1000;
+
 /**
  * Apply a ledger plan to the open budget, then report what was written.
  *
@@ -142,45 +171,61 @@ async function writeChanges(decision: SyncDecision) {
  * any point leaves rows that the next run finds by import ID and only
  * acknowledges: never a duplicate, never a lost row.
  */
-// The server accepts at most 10,000 entries per acknowledgement.
-const ACKNOWLEDGEMENT_BATCH = 1000;
-
 export async function applyLedgerPlan(
   plan: LedgerPlan,
   acknowledge: (acknowledgement: LedgerAcknowledgement) => Promise<void>,
   { acknowledgementBatch = ACKNOWLEDGEMENT_BATCH } = {},
 ): Promise<LedgerSyncResult> {
-  // Pass 1: add what the budget does not have.
-  const first = decideSync(plan, await readBudgetRows(plan));
-  const { added, merged } = await addRows(first.adds);
+  // The budget writes run as one mutation, like Actual's own bank sync, so
+  // they do not interleave with other changes. The acknowledgement is a
+  // network call and stays outside it.
+  const { second, added, merged } = await runMutator(async () => {
+    const openAccounts = await readOpenAccounts();
 
-  // Pass 2: with every row in place (and merged rows now carrying their
-  // import IDs), bring each to the bank's version and collect the
-  // acknowledgements, added rows included.
-  const second = decideSync(plan, await readBudgetRows(plan));
-  await writeChanges(second);
+    // Pass 1: add what the budget does not have.
+    const first = decideSync(plan, await readBudgetRows(plan), openAccounts);
+    const addedIds = await addRows(first.adds);
+
+    // Pass 2: with every row in place (and merged rows now carrying their
+    // import IDs), bring each to the bank's version and collect the
+    // acknowledgements, added rows included.
+    const rows = await readBudgetRows(plan);
+    const second = decideSync(plan, rows, openAccounts);
+    await writeChanges(second);
+    return { second, ...countAdds(first.adds, rows, addedIds) };
+  });
 
   // In batches, so a first sync of a long history stays under the server's
   // limit. Each batch is recorded on its own; a failure part way leaves the
   // rest for the next run, which finds the rows by import ID.
-  const transactions = second.acknowledgements.map(({ canonicalId, id }) => ({
-    canonicalId,
-    actualTransactionId: id,
-  }));
-  const removals = second.acknowledgedDeletions;
-  for (
-    let start = 0;
-    start < transactions.length + removals.length;
-    start += acknowledgementBatch
-  ) {
-    const end = start + acknowledgementBatch;
-    await acknowledge({
-      transactions: transactions.slice(start, end),
-      removals: removals.slice(
-        Math.max(0, start - transactions.length),
-        Math.max(0, end - transactions.length),
-      ),
-    });
+  const entries = [
+    ...second.acknowledgements.map(({ canonicalId, id }) => ({
+      kind: 'transaction' as const,
+      canonicalId,
+      actualTransactionId: id,
+    })),
+    ...second.acknowledgedDeletions.map(canonicalId => ({
+      kind: 'removal' as const,
+      canonicalId,
+    })),
+  ];
+  const batch = Math.max(1, acknowledgementBatch);
+  for (let start = 0; start < entries.length; start += batch) {
+    const acknowledgement: LedgerAcknowledgement = {
+      transactions: [],
+      removals: [],
+    };
+    for (const entry of entries.slice(start, start + batch)) {
+      if (entry.kind === 'transaction') {
+        acknowledgement.transactions.push({
+          canonicalId: entry.canonicalId,
+          actualTransactionId: entry.actualTransactionId,
+        });
+      } else {
+        acknowledgement.removals.push(entry.canonicalId);
+      }
+    }
+    await acknowledge(acknowledgement);
   }
 
   return {

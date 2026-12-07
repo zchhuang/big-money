@@ -31,7 +31,11 @@ export function mappedAccountIds(
   );
 }
 
-/** The mapped accounts a Bank Sync of `id` (an account, a group, or all) covers. */
+/**
+ * The mapped accounts a Bank Sync of `id` (an account, a group, or all)
+ * covers. Mirrors the scope rules of useSyncAccountsMutation; change both
+ * together.
+ */
 export function mappedAccountsInScope(
   id: AccountEntity['id'] | undefined,
   accounts: Array<

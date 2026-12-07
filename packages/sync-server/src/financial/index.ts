@@ -5,7 +5,6 @@ export type {
   FinancialTransaction,
   IngestionResult,
   Json,
-  LedgerProjection,
   Money,
   Observation,
   Source,

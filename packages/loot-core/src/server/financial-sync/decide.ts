@@ -1,10 +1,6 @@
-import type {
-  BankFieldChanges,
-  BudgetRow,
-  LedgerPlan,
-  PlannedTransaction,
-  SyncDecision,
-} from './models';
+import type { LedgerPlan, PlannedTransaction } from '#types/models';
+
+import type { BankFieldChanges, BudgetRow, SyncDecision } from './models';
 
 // Fields the bank owns. Category, payee, notes and account belong to the user
 // and are never compared or changed here.
@@ -44,11 +40,13 @@ function findByImportedId(
  * interruption reaches the same budget.
  *
  * `rows` must include every budget row, deleted ones too, whose ID or import
- * ID appears in the plan.
+ * ID appears in the plan. `openAccounts` holds the IDs of the budget's open
+ * accounts; a new row is only written to one of them.
  */
 export function decideSync(
   plan: LedgerPlan,
   rows: readonly BudgetRow[],
+  openAccounts: ReadonlySet<string>,
 ): SyncDecision {
   const decision: SyncDecision = {
     adds: [],
@@ -78,6 +76,13 @@ export function decideSync(
           canonicalId,
           id: actualTransactionId,
           reason: 'missing-row',
+        });
+      } else if (!openAccounts.has(transaction.account)) {
+        // The user closed or deleted the mapped account after mapping it.
+        decision.held.push({
+          canonicalId,
+          id: null,
+          reason: 'account-unavailable',
         });
       } else {
         decision.adds.push({ canonicalId, transaction });
@@ -129,10 +134,30 @@ export function decideSync(
     canonicalId,
     actualTransactionId,
     importedId,
+    removalAcknowledged,
   } of plan.deletions) {
     const existing = actualTransactionId
       ? rows.find(r => r.id === actualTransactionId)
       : findByImportedId(rows, importedId);
+
+    if (removalAcknowledged) {
+      // Already done once. Only a row that reached this budget since, such as
+      // one synced late from another device, is left to delete.
+      if (existing === 'ambiguous') {
+        decision.held.push({ canonicalId, id: null, reason: 'duplicate-rows' });
+      } else if (existing && !existing.tombstone) {
+        if (existing.reconciled) {
+          decision.held.push({
+            canonicalId,
+            id: existing.id,
+            reason: 'locked',
+          });
+        } else {
+          decision.deletes.push({ canonicalId, id: existing.id });
+        }
+      }
+      continue;
+    }
 
     if (existing === 'ambiguous') {
       decision.held.push({ canonicalId, id: null, reason: 'duplicate-rows' });

@@ -257,11 +257,15 @@ and is driven by the `financial-sync` handler in
 2. Reads the plan: `POST /financial/plan` with `{ budgetCurrency }` (USD until
    budgets have a currency setting). A failure here changes nothing.
 3. Applies it with `applyLedgerPlan(plan, acknowledge)`:
-   - `decideSync(plan, rows)` is pure. Given the plan and every budget row that
-     carries one of its import IDs (deleted rows included), it returns rows to
-     add, bank-field updates, deletions, acknowledgements, and held rows with a
-     reason (`locked`, `deleted-by-user`, `missing-row`, `duplicate-rows`,
-     `mapping-conflict`, `split`).
+   - `decideSync(plan, rows, openAccounts)` is pure. Given the plan, every
+     budget row that carries one of its import IDs (deleted rows included), and
+     the budget's open accounts, it returns rows to add, bank-field updates,
+     deletions, acknowledgements, and held rows with a reason (`locked`,
+     `deleted-by-user`, `missing-row`, `duplicate-rows`, `mapping-conflict`,
+     `split`, `account-unavailable`). A new row whose mapped account was closed
+     or deleted is held as `account-unavailable`.
+   - Passes 1 and 2 run inside one `runMutator`, as Actual's own bank sync
+     does; the acknowledgement is sent after it.
    - Pass 1 adds missing rows through Actual's `reconcileTransactions`, so a
      hand-entered row with the same amount near the date is merged rather than
      duplicated, and import rules run. `reimportDeleted` is off.
@@ -271,6 +275,10 @@ and is driven by the `financial-sync` handler in
      is never merged into one line of a split.
    - A removal whose acknowledged row this budget has not received yet is held
      as `missing-row`, not acknowledged, so the row is deleted once it arrives.
+   - Removals stay in the plan after they are acknowledged, marked
+     `removalAcknowledged`. For those, a live row that reached this budget
+     since (a late sync from another device) is deleted without a second
+     acknowledgement; a deleted or absent row needs nothing.
 4. Acknowledges what it wrote: `POST /financial/acknowledge` with
    `{ transactions: [{ canonicalId, actualTransactionId }], removals: [id] }`,
    in batches of 1,000 (the server accepts up to 10,000 per request).
@@ -306,7 +314,8 @@ errors stay on screen until dismissed. The list of held rows with reasons, and
 totals with and without pending, are slice 5.
 
 A transaction the source removes, brings back, and removes again is deleted
-again: the server clears its removal acknowledgement whenever it comes back.
+again: the server clears its removal acknowledgement whenever a later
+observation of it is not a removal.
 
 Known limits:
 
@@ -324,7 +333,15 @@ Known limits:
   pending one, the pending row is deleted with the user's edits and the posted
   one added.
 - Deleting a removed row that is a transfer also deletes its counterpart in the
-  other account, as Actual does for any transfer.
+  other account, as Actual does for any transfer. Likewise, a bank amount or
+  date change to a transfer row is copied to its counterpart, even when that
+  counterpart is reconciled.
+- A budget restored from a backup that predates rows the server has
+  acknowledged holds those transactions as `missing-row` on every sync; the
+  held list in slice 5 is where the user sees them.
+- Duplicating a bank row copies its import ID, so the next sync holds that
+  transaction as `duplicate-rows` until one copy is deleted. The copy is not
+  pending.
 
 ## Verification and Remaining Milestones
 

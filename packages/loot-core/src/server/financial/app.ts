@@ -1,57 +1,28 @@
-import * as asyncStorage from '#platform/server/asyncStorage';
 import * as connection from '#platform/server/connection';
 import { createApp } from '#server/app';
 import * as db from '#server/db';
 import { PostError } from '#server/errors';
 import { applyLedgerPlan } from '#server/financial-sync/coordinator';
 import type { LedgerSyncResult } from '#server/financial-sync/coordinator';
-import { getJSON, post } from '#server/post';
-import { getPrefs } from '#server/prefs';
-import { getServer } from '#server/server-config';
+import { post } from '#server/post';
 import type {
   FinancialAccountEntity,
   LedgerAcknowledgement,
   LedgerPlan,
 } from '#types/models';
 
+import { refreshBanks } from './bank-refresh';
+import type { BankRefresh } from './bank-refresh';
+import { session, settle } from './session';
+import type { FinancialResult } from './session';
+
+export type { BankRefresh };
+
 export type FinancialHandlers = {
   'financial-accounts-get': typeof getFinancialAccounts;
   'financial-account-map': typeof mapFinancialAccount;
   'financial-sync': typeof syncFinancialLedger;
 };
-
-type FinancialResult<T> = { data: T } | { error: string };
-
-type ServerConfig = NonNullable<ReturnType<typeof getServer>>;
-type Session = {
-  server: ServerConfig;
-  headers: { 'X-ACTUAL-TOKEN': string; 'X-Actual-File-Id': string };
-};
-
-// The sync server's financial and Plaid modules are scoped to one synced
-// budget, so every request carries the user's session and this budget's
-// cloud file ID.
-async function session(): Promise<Session | { error: string }> {
-  const userToken = await asyncStorage.getItem('user-token');
-  if (!userToken) return { error: 'unauthorized' };
-  const fileId = getPrefs()?.cloudFileId;
-  if (!fileId) return { error: 'budget-not-synced' };
-  const server = getServer();
-  if (!server) return { error: 'no-server' };
-  return {
-    server,
-    headers: { 'X-ACTUAL-TOKEN': userToken, 'X-Actual-File-Id': fileId },
-  };
-}
-
-async function settle<T>(send: () => Promise<T>): Promise<FinancialResult<T>> {
-  try {
-    return { data: await send() };
-  } catch (error) {
-    if (error instanceof PostError) return { error: error.reason };
-    throw error;
-  }
-}
 
 async function request<T>(
   path: string,
@@ -87,14 +58,6 @@ async function mapFinancialAccount({
   );
 }
 
-export type BankRefresh = {
-  /** False when the server has no Plaid configured; nothing was refreshed. */
-  configured: boolean;
-  refreshed: number;
-  /** itemId is null when the connections could not be listed at all. */
-  failed: Array<{ itemId: string | null; error: string }>;
-};
-
 export type FinancialSyncResult = {
   refresh: BankRefresh;
   ledger: LedgerSyncResult;
@@ -105,41 +68,6 @@ export type FinancialSyncResult = {
  * the server's ledger plan. A failed refresh does not stop the budget update:
  * the plan reflects whatever the server already stored.
  */
-async function refreshBanks(current: Session): Promise<BankRefresh> {
-  const plaid = current.server.PLAID_SERVER;
-  const items = await settle<Array<{ id: string }>>(() =>
-    getJSON(plaid + '/items', current.headers),
-  );
-  if ('error' in items) {
-    return {
-      configured: items.error !== 'plaid-not-configured',
-      refreshed: 0,
-      failed:
-        items.error === 'plaid-not-configured'
-          ? []
-          : [{ itemId: null, error: items.error }],
-    };
-  }
-  const refresh: BankRefresh = { configured: true, refreshed: 0, failed: [] };
-  // One at a time: each refresh holds the server's lock for its connection
-  // and makes provider requests, so there is nothing to gain from overlap.
-  for (const { id } of items.data) {
-    const result = await settle(() =>
-      post(
-        `${plaid}/items/${encodeURIComponent(id)}/transactions`,
-        {},
-        current.headers,
-      ),
-    );
-    if ('error' in result) {
-      refresh.failed.push({ itemId: id, error: result.error });
-    } else {
-      refresh.refreshed++;
-    }
-  }
-  return refresh;
-}
-
 async function runSync(): Promise<FinancialResult<FinancialSyncResult>> {
   const current = await session();
   if ('error' in current) return current;

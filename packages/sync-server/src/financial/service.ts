@@ -279,6 +279,11 @@ export function createFinancialService(repository: FinancialRepository) {
             : observation.status,
       };
       repository.saveTransaction(value);
+      // A transaction the source brings back is live again, so a later
+      // removal must be acknowledged anew.
+      if (observation.status !== 'removed') {
+        repository.clearRemovalAcknowledgement(id);
+      }
     }
     writeAlias(source, observation.externalId, id);
     if (observation.replacesExternalId) {
@@ -503,11 +508,8 @@ export function createFinancialService(repository: FinancialRepository) {
       identifier(externalId);
       return repository.history(source, externalId);
     },
-    acknowledgeProjection(id: string, actualTransactionId: string) {
-      repository.assertActiveBudget();
-      acknowledgeTransaction(id, actualTransactionId);
-    },
-    // Everything one sync applied, recorded together or not at all.
+    // One batch of what a sync applied, recorded together or not at all. A
+    // large sync sends several batches; each stands on its own.
     acknowledgeLedger({ transactions, removals }: LedgerAcknowledgement) {
       repository.assertActiveBudget();
       repository.atomic(() => {

@@ -432,3 +432,38 @@ and completed-task reports. Their checks are historical results, not new reruns.
   (slice 5); the mapping screen (slice 3) — mapping is API-only for now;
   per-connection "sign in again" messages need the provider error code passed
   through the Plaid routes; a currency setting to replace the USD default.
+
+### 2026-12-06 — W2 Slice 4: Second Review Round
+
+- **Workstream/branch:** W2 slice 4 (ledger coordinator), fixes from a second
+  self-review and the peer slice 2 session's adversarial review;
+  `worktree-w2-slice4-coordinator` (PR #9).
+- **Changes/decisions:** the server now clears a removal acknowledgement in the
+  service whenever a later observation is not a removal (the repository upsert
+  is plain again), and keeps acknowledged removals in the plan with
+  `removalAcknowledged: true`; the app deletes a live row that reaches the
+  budget after that (a late sync from another device) without acknowledging
+  again. New hold `account-unavailable` for a new row whose mapped account was
+  closed or deleted. The budget writes of `applyLedgerPlan` run in one
+  `runMutator`, with the acknowledgement outside it. Acknowledgement batching
+  walks one tagged list (batch size at least 1). Added and matched counts come
+  from the rows themselves, so a split's lines are no longer counted.
+  Duplicating a pending row gives a non-pending copy (`duplicateTransaction`
+  in `shared/transactions.ts`). Removed the server's unused
+  `acknowledgeProjection` and `LedgerProjection` alias and the loot-core
+  re-export of the plan types. `refreshBanks` moved to
+  `server/financial/bank-refresh.ts` and the session helpers to `session.ts`.
+  `hasLedgerChanges` is shared by the notifications and the Bank Sync
+  mutation. Declined: deriving `ACKNOWLEDGEMENT_BATCH` from the server's
+  `MAX_ACKNOWLEDGEMENTS` (separate packages; a comment links them). New
+  documented limits: backup restore holds `missing-row` rows, a bank change to
+  a transfer row reaches a reconciled counterpart, a duplicated bank row is
+  held `duplicate-rows`.
+- **Validation:** each bug fix has a test that failed first (removal reset,
+  acknowledged-removal deletion, unavailable accounts, split count,
+  duplicate pending, mixed batch), and mutating each new branch turns its
+  tests red. Final runs: loot-core 1435 passed, 2 skipped; sync-server 864
+  passed; desktop-client 1400 passed, 1 skipped; typecheck (core, web,
+  sync-server, api) and lint clean. The `runMutator` wrap has no test of its
+  own (it changes no outcome a test can see); the suites run through it.
+- **Remaining:** unchanged from the entry above.

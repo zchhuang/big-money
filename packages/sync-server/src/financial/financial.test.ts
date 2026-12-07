@@ -281,7 +281,12 @@ describe('atomic source ingestion', () => {
       }),
     ])[0];
     expect(posted.id).toBe(pending.id);
-    store.acknowledgeProjection(posted.id, 'actual-transaction');
+    store.acknowledgeLedger({
+      transactions: [
+        { canonicalId: posted.id, actualTransactionId: 'actual-transaction' },
+      ],
+      removals: [],
+    });
     expect(
       store.ingest(source, [
         observation({ externalId: 'pending', version: 3, status: 'removed' }),
@@ -301,6 +306,7 @@ describe('atomic source ingestion', () => {
         canonicalId: pending.id,
         actualTransactionId: 'actual-transaction',
         importedId: `big-money:${pending.id}`,
+        removalAcknowledged: false,
       },
     ]);
   });
@@ -445,7 +451,12 @@ describe('ledger projection', () => {
       'currency-mismatch',
     );
     const current = store.transactions()[0];
-    store.acknowledgeProjection(current.id, 'actual-tx');
+    store.acknowledgeLedger({
+      transactions: [
+        { canonicalId: current.id, actualTransactionId: 'actual-tx' },
+      ],
+      removals: [],
+    });
     store.ingest(source, [
       observation({
         version: 2,
@@ -470,7 +481,13 @@ describe('removal acknowledgement', () => {
     ]);
     // The app had written no row, so it acknowledges the removal alone.
     store.acknowledgeLedger({ transactions: [], removals: [tx.id] });
-    expect(store.projection('USD').deletions).toEqual([]);
+    // It stays listed, so a budget that receives the row late still deletes it.
+    expect(store.projection('USD').deletions).toEqual([
+      expect.objectContaining({
+        canonicalId: tx.id,
+        removalAcknowledged: true,
+      }),
+    ]);
 
     // The bank brings it back as posted; the app writes a row for it.
     store.ingest(source, [observation({ status: 'posted', version: 3 })]);
@@ -485,6 +502,7 @@ describe('removal acknowledgement', () => {
         canonicalId: tx.id,
         actualTransactionId: 'row-1',
         importedId: `big-money:${tx.id}`,
+        removalAcknowledged: false,
       },
     ]);
   });

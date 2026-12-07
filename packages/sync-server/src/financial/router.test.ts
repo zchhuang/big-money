@@ -283,6 +283,7 @@ describe('financial API ledger plan', () => {
         canonicalId: ids.removed,
         actualTransactionId: null,
         importedId: `big-money:${ids.removed}`,
+        removalAcknowledged: false,
       },
     ]);
     expect(response.headers['cache-control']).toBe('no-store');
@@ -313,7 +314,12 @@ describe('financial API ledger plan', () => {
     expect(
       plan.upserts.find(u => u.canonicalId === ids.posted)?.actualTransactionId,
     ).toBe('row-posted');
-    expect(plan.deletions).toEqual([]);
+    expect(plan.deletions).toEqual([
+      expect.objectContaining({
+        canonicalId: ids.removed,
+        removalAcknowledged: true,
+      }),
+    ]);
   });
 
   it.each([

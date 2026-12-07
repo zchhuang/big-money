@@ -414,6 +414,22 @@ export function realizeTempTransactions(
   ];
 }
 
+/**
+ * Copies of a transaction, splits included, ready to add. A copy is the
+ * user's own row: it starts uncleared, unreconciled and not pending, whatever
+ * the bank said about the original.
+ */
+export function duplicateTransaction(
+  transaction: TransactionEntity,
+): TransactionEntity[] {
+  return realizeTempTransactions(ungroupTransaction(transaction)).map(t => ({
+    ...t,
+    cleared: false,
+    reconciled: false,
+    pending: false,
+  }));
+}
+
 export function makeAsNonChildTransactions(
   childTransactionsToUpdate: TransactionEntity[],
   transactions: TransactionEntity[],

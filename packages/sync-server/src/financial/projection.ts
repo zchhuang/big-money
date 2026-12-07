@@ -1,8 +1,6 @@
-import type {
-  FinancialAccount,
-  LedgerProjection,
-  StoredFinancialTransaction,
-} from './models';
+import type { LedgerPlan } from '@actual-app/core/types/models';
+
+import type { FinancialAccount, StoredFinancialTransaction } from './models';
 import { actualAmount } from './money';
 
 function importedId(canonicalId: string) {
@@ -14,8 +12,8 @@ export function buildLedgerProjection(
   entries: readonly StoredFinancialTransaction[],
   accounts: ReadonlyMap<string, FinancialAccount>,
   budgetCurrency: string,
-): LedgerProjection {
-  const plan: LedgerProjection = {
+): LedgerPlan {
+  const plan: LedgerPlan = {
     upserts: [],
     deletions: [],
     excluded: [],
@@ -28,14 +26,16 @@ export function buildLedgerProjection(
     const acct = accounts.get(value.accountId);
     if (!acct) throw new Error('financial-account-not-found');
     if (value.status === 'removed') {
-      // Listed until the app reports the row gone, even when no row was ever
-      // acknowledged: one may have been written before an interrupted sync.
-      // An unmapped account can never have had a row written.
-      if (!removalAcknowledged && acct.actualAccountId) {
+      // Listed even when no row was ever acknowledged (one may have been
+      // written before an interrupted sync) and after the removal is
+      // acknowledged (a row may still arrive from another device). An
+      // unmapped account can never have had a row written.
+      if (acct.actualAccountId) {
         plan.deletions.push({
           canonicalId: value.id,
           actualTransactionId,
           importedId: importedId(value.id),
+          removalAcknowledged,
         });
       }
       continue;

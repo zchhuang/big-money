@@ -1,7 +1,4 @@
-import type {
-  FinancialAccountEntity,
-  LedgerPlan,
-} from '@actual-app/core/types/models';
+import type { FinancialAccountEntity } from '@actual-app/core/types/models';
 
 export type Json =
   | null
@@ -55,9 +52,6 @@ export type IngestionResult = {
   id: string;
   outcome: 'created' | 'updated' | 'unchanged' | 'stale' | 'superseded';
 };
-// The plan the app's ledger coordinator applies. The contract is shared with
-// the app so the two sides cannot drift.
-export type LedgerProjection = LedgerPlan;
 // What a source knows about a transaction before the financial module has
 // resolved its account or assigned the batch version.
 export type SourceTransaction = Omit<

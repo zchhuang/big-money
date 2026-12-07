@@ -34,14 +34,17 @@ export type LedgerPlan = {
     transaction: PlannedTransaction;
   }>;
   /**
-   * Transactions the source removed whose removal the app has not yet
-   * acknowledged. `actualTransactionId` is null when no row was acknowledged;
-   * the row, if one was written, is found by `importedId`.
+   * Transactions the source removed in a mapped account. `actualTransactionId`
+   * is null when no row was acknowledged; the row, if one was written, is
+   * found by `importedId`. Removals stay listed after they are acknowledged
+   * (`removalAcknowledged`), so a row that reaches this budget late, from a
+   * device whose sync had not finished, is still deleted.
    */
   deletions: Array<{
     canonicalId: string;
     actualTransactionId: string | null;
     importedId: string;
+    removalAcknowledged: boolean;
   }>;
   excluded: Array<{ canonicalId: string; reason: LedgerPlanExclusionReason }>;
 };

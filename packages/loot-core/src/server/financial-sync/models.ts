@@ -1,9 +1,7 @@
 // Big Money ledger coordinator: applies the sync server's ledger plan to the
 // budget. The plan contract is shared with the server in
 // types/models/ledger-plan.ts. See docs/big-money/FINANCIAL_DATA.md.
-import type { LedgerPlan, PlannedTransaction } from '#types/models';
-
-export type { LedgerPlan, PlannedTransaction };
+import type { PlannedTransaction } from '#types/models';
 
 /** What the budget currently holds for a row, deleted rows included. */
 export type BudgetRow = {
@@ -38,6 +36,8 @@ export type HeldReason =
   | 'mapping-conflict'
   /** The bank changed the amount of a row the user split. */
   | 'split'
+  /** The row's account is closed, deleted or not in this budget. */
+  | 'account-unavailable'
   /** Actual's import did not write the row (applier only). */
   | 'not-imported';
 

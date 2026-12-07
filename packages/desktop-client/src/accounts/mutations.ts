@@ -23,7 +23,10 @@ import {
   mappedAccountIds,
   mappedAccountsInScope,
 } from '#financial/queries';
-import { financialSyncNotifications } from '#financial/syncNotifications';
+import {
+  financialSyncNotifications,
+  hasLedgerChanges,
+} from '#financial/syncNotifications';
 import { useAccounts } from '#hooks/useAccounts';
 import { addNotification } from '#notifications/notificationsSlice';
 import { payeeQueries } from '#payees';
@@ -827,15 +830,7 @@ export function useSyncAndDownloadMutation() {
       for (const notification of financialSyncNotifications(outcome)) {
         dispatch(addNotification({ notification }));
       }
-      let changed: boolean;
-      if ('error' in outcome) {
-        // A sync that stopped after writing may still have changed rows.
-        changed = outcome.error === 'financial-sync-incomplete';
-      } else {
-        const { ledger } = outcome.data;
-        changed =
-          ledger.added + ledger.merged + ledger.updated + ledger.removed > 0;
-      }
+      const changed = hasLedgerChanges(outcome);
       if (changed) dispatch(markUpdatedAccounts({ ids }));
       return changed;
     } finally {

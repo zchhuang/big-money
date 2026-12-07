@@ -6,6 +6,7 @@ import type { TransactionEntity } from '#types/models';
 import {
   addSplitTransaction,
   deleteTransaction,
+  duplicateTransaction,
   makeAsNonChildTransactions,
   makeChild,
   makeEmptySplitSubtransactions,
@@ -431,5 +432,26 @@ describe('Transactions', () => {
     // The new child rows are inserted, and every one must carry the account.
     expect(diff.added).toHaveLength(2);
     expect(diff.added.every(t => t.account === 'acc-id-1')).toBe(true);
+  });
+
+  it("duplicates a pending, cleared bank row as the user's own uncleared, not-pending row", () => {
+    const original = makeTransaction({
+      id: 'bank-row',
+      cleared: true,
+      reconciled: true,
+      pending: true,
+      notes: 'road trip',
+    });
+
+    const [copy] = duplicateTransaction(original);
+
+    expect(copy).toMatchObject({
+      cleared: false,
+      reconciled: false,
+      pending: false,
+      amount: 2422,
+      notes: 'road trip',
+    });
+    expect(copy.id).not.toBe('bank-row');
   });
 });

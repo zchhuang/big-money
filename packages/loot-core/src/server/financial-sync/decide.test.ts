@@ -1,5 +1,12 @@
-import { decideSync } from './decide';
-import type { BudgetRow, LedgerPlan, PlannedTransaction } from './models';
+import type { LedgerPlan, PlannedTransaction } from '#types/models';
+
+import { decideSync as decideWith } from './decide';
+import type { BudgetRow } from './models';
+
+const openAccounts = new Set(['checking']);
+function decideSync(plan: LedgerPlan, rows: BudgetRow[]) {
+  return decideWith(plan, rows, openAccounts);
+}
 
 function planned(patch: Partial<PlannedTransaction> = {}): PlannedTransaction {
   return {
@@ -37,7 +44,10 @@ function upsert(
     excluded: [],
   };
 }
-function removal(actualTransactionId: string | null): LedgerPlan {
+function removal(
+  actualTransactionId: string | null,
+  removalAcknowledged = false,
+): LedgerPlan {
   return {
     upserts: [],
     deletions: [
@@ -45,6 +55,7 @@ function removal(actualTransactionId: string | null): LedgerPlan {
         canonicalId: 'tx-1',
         actualTransactionId,
         importedId: 'big-money:tx-1',
+        removalAcknowledged,
       },
     ],
     excluded: [],
@@ -60,6 +71,15 @@ const nothing = {
 };
 
 describe('decideSync', () => {
+  it('holds a new row whose account is closed, deleted or missing', () => {
+    expect(
+      decideSync(upsert(planned({ account: 'closed-account' })), []),
+    ).toEqual({
+      ...nothing,
+      held: [{ canonicalId: 'tx-1', id: null, reason: 'account-unavailable' }],
+    });
+  });
+
   it('adds a transaction the budget does not have', () => {
     const transaction = planned({ pending: true });
 
@@ -309,6 +329,32 @@ describe('decideSync', () => {
       rows: [row(), row({ id: 'row-2' })],
       expected: {
         held: [{ canonicalId: 'tx-1', id: null, reason: 'duplicate-rows' }],
+      },
+    },
+    {
+      name: 'deletes a row that arrives after its removal was acknowledged, without acknowledging again',
+      plan: removal(null, true),
+      rows: [row()],
+      expected: { deletes: [{ canonicalId: 'tx-1', id: 'row-1' }] },
+    },
+    {
+      name: 'does nothing for an acknowledged removal whose row is deleted',
+      plan: removal('row-1', true),
+      rows: [row({ tombstone: true })],
+      expected: {},
+    },
+    {
+      name: 'does nothing for an acknowledged removal whose row this budget never had',
+      plan: removal('row-from-another-device', true),
+      rows: [],
+      expected: {},
+    },
+    {
+      name: 'still never deletes a locked row after the removal was acknowledged',
+      plan: removal('row-1', true),
+      rows: [row({ reconciled: true })],
+      expected: {
+        held: [{ canonicalId: 'tx-1', id: 'row-1', reason: 'locked' }],
       },
     },
   ])('removal: $name', ({ plan, rows, expected }) => {

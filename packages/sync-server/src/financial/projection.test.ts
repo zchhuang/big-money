@@ -97,7 +97,7 @@ describe('pure ledger projection', () => {
     ]);
     expect(result.excluded).toEqual([]);
   });
-  it('lists every unacknowledged removal in a mapped account, written or not, and excludes unverified evidence', () => {
+  it('lists every removal in a mapped account, written or not and acknowledged or not, and excludes unverified evidence', () => {
     const result = buildLedgerProjection(
       [
         record(
@@ -124,11 +124,19 @@ describe('pure ledger projection', () => {
         canonicalId: 'removed',
         actualTransactionId: 'existing-removed',
         importedId: 'big-money:removed',
+        removalAcknowledged: false,
       },
       {
         canonicalId: 'unacknowledged',
         actualTransactionId: null,
         importedId: 'big-money:unacknowledged',
+        removalAcknowledged: false,
+      },
+      {
+        canonicalId: 'done',
+        actualTransactionId: 'existing-done',
+        importedId: 'big-money:done',
+        removalAcknowledged: true,
       },
     ]);
     expect(result.upserts).toEqual([]);

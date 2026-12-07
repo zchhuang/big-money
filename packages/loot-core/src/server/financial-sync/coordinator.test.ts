@@ -1,8 +1,11 @@
 import * as db from '#server/db';
-import type { LedgerAcknowledgement } from '#types/models';
+import type {
+  LedgerAcknowledgement,
+  LedgerPlan,
+  PlannedTransaction,
+} from '#types/models';
 
 import { applyLedgerPlan } from './coordinator';
-import type { LedgerPlan, PlannedTransaction } from './models';
 
 // Integration tests against a real test budget. Only the sync server is
 // stood in for: `acknowledge` records what would be sent, and the plans are
@@ -89,11 +92,12 @@ function server(initial: Array<[string, PlannedTransaction]>) {
             transaction: e.transaction,
           })),
         deletions: entries
-          .filter(([, e]) => e.removed && !e.removalAcknowledged)
+          .filter(([, e]) => e.removed)
           .map(([canonicalId, e]) => ({
             canonicalId,
             actualTransactionId: e.actualTransactionId,
             importedId: e.transaction.imported_id,
+            removalAcknowledged: e.removalAcknowledged,
           })),
         excluded: [],
       };
@@ -227,7 +231,52 @@ describe('applyLedgerPlan', () => {
     expect(result).toMatchObject({ removed: 1 });
     expect(await liveRows()).toEqual([]);
     expect(s.sent.at(-1)).toEqual({ transactions: [], removals: ['tx'] });
-    expect(s.plan().deletions).toEqual([]);
+    expect(s.plan().deletions).toEqual([
+      expect.objectContaining({ canonicalId: 'tx', removalAcknowledged: true }),
+    ]);
+
+    // Later syncs neither send it again nor report anything.
+    const again = await sync(s);
+    expect(again).toMatchObject({ removed: 0, held: [] });
+    expect(s.sent).toHaveLength(2);
+  });
+
+  it('deletes a row that reaches this budget after its removal was acknowledged', async () => {
+    const s = server([['tx', planned('tx', { pending: true })]]);
+    s.remove('tx');
+    await sync(s);
+    expect(s.sent).toEqual([{ transactions: [], removals: ['tx'] }]);
+
+    // Another device wrote the row before the removal and syncs it here late.
+    await db.insertTransaction({
+      account: 'checking',
+      date: '2026-11-10',
+      amount: -1299,
+      imported_id: 'big-money:tx',
+    });
+    const result = await sync(s);
+
+    expect(result).toMatchObject({ removed: 1, held: [] });
+    expect(await liveRows()).toEqual([]);
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it.each([
+    ['closed', { id: 'closed', name: 'Closed', closed: 1 }],
+    ['deleted', { id: 'deleted', name: 'Deleted', tombstone: 1 }],
+    ['missing', null],
+  ])('holds a new row whose account is %s', async (state, account) => {
+    if (account) await db.insertAccount(account);
+    const s = server([['tx', planned('tx', { account: state })]]);
+
+    const result = await sync(s);
+
+    expect(result).toMatchObject({
+      added: 0,
+      held: [{ canonicalId: 'tx', id: null, reason: 'account-unavailable' }],
+    });
+    expect(await liveRows()).toEqual([]);
+    expect(s.sent).toEqual([]);
   });
 
   it('deletes a removed row that was written but never acknowledged', async () => {
@@ -317,6 +366,34 @@ describe('applyLedgerPlan', () => {
     expect(after.every(r => r.date === db.toDateRepr('2026-11-11'))).toBe(true);
   });
 
+  it('counts a bank row merged into a hand-entered split once', async () => {
+    const parent = await db.insertTransaction({
+      account: 'checking',
+      date: '2026-11-10',
+      amount: -2000,
+      is_parent: true,
+      cleared: false,
+    });
+    for (const amount of [-1500, -500]) {
+      await db.insertTransaction({
+        account: 'checking',
+        date: '2026-11-10',
+        amount,
+        parent_id: parent,
+        is_child: true,
+        cleared: false,
+      });
+    }
+    const s = server([['tx', planned('tx', { amount: -2000 })]]);
+
+    const result = await sync(s);
+
+    expect(result).toMatchObject({ added: 0, merged: 1 });
+    expect(s.sent[0].transactions).toEqual([
+      { canonicalId: 'tx', actualTransactionId: parent },
+    ]);
+  });
+
   it('adds a bank row beside a split instead of merging it into one of the split lines', async () => {
     const parent = await db.insertTransaction({
       account: 'checking',
@@ -351,14 +428,26 @@ describe('applyLedgerPlan', () => {
 
   it('sends acknowledgements in batches the server accepts', async () => {
     const s = server(
-      ['a', 'b', 'c'].map((id, i) => [id, planned(id, { amount: -100 - i })]),
+      ['a', 'b', 'c', 'd'].map((id, i) => [
+        id,
+        planned(id, { amount: -100 - i }),
+      ]),
     );
+    s.remove('d');
 
     await applyLedgerPlan(s.plan(), ack => s.acknowledge(ack), {
       acknowledgementBatch: 2,
     });
 
-    expect(s.sent.map(ack => ack.transactions.length)).toEqual([2, 1]);
+    expect(
+      s.sent.map(ack => [
+        ack.transactions.map(t => t.canonicalId),
+        ack.removals,
+      ]),
+    ).toEqual([
+      [['a', 'b'], []],
+      [['c'], ['d']],
+    ]);
     expect(s.plan().upserts.every(u => u.actualTransactionId)).toBe(true);
   });
 });

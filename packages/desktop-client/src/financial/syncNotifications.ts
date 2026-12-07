@@ -5,6 +5,14 @@ import type { Notification } from '#notifications/notificationsSlice';
 
 type SyncOutcome = { data: FinancialSyncResult } | { error: string };
 
+/** Whether a sync wrote anything to the budget. */
+export function hasLedgerChanges(outcome: SyncOutcome): boolean {
+  // A sync that stopped after writing may still have changed rows.
+  if ('error' in outcome) return outcome.error === 'financial-sync-incomplete';
+  const { ledger } = outcome.data;
+  return ledger.added + ledger.merged + ledger.updated + ledger.removed > 0;
+}
+
 /** What the user is told after a bank sync of mapped accounts. */
 export function financialSyncNotifications(
   outcome: SyncOutcome,
@@ -22,8 +30,7 @@ function describe(outcome: SyncOutcome): Notification[] {
 
   const { refresh, ledger } = outcome.data;
   const notifications: Notification[] = [];
-  const changed =
-    ledger.added + ledger.merged + ledger.updated + ledger.removed > 0;
+  const changed = hasLedgerChanges(outcome);
   notifications.push({
     type: 'message',
     message: changed
