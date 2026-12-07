@@ -12,23 +12,25 @@ const THEMES = {
   midnight: midnightThemeCss,
 } as const;
 
-type ThemeName = keyof typeof THEMES;
+function isThemeName(value: unknown): value is keyof typeof THEMES {
+  return typeof value === 'string' && Object.hasOwn(THEMES, value);
+}
 
 const ThemedStory = ({
   themeName,
   children,
 }: {
-  themeName?: ThemeName;
+  themeName?: unknown;
   children?: ReactNode;
 }) => {
-  if (!themeName || !THEMES[themeName]) {
-    throw new Error(`No theme specified`);
-  }
+  // A stale URL or saved global (e.g. Actual's old `theme:light`) falls back
+  // to Normal rather than breaking every story.
+  const themeCss = isThemeName(themeName) ? THEMES[themeName] : THEMES.dark;
 
   return (
     <div>
       <style>{paletteCss}</style>
-      <style>{THEMES[themeName]}</style>
+      <style>{themeCss}</style>
       {children}
     </div>
   );

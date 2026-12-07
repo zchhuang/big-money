@@ -96,11 +96,8 @@ export function ThemeSettings() {
       // dropped instead of writing to a stale slot.
       if (!showInstallerRef.current) return;
       setInstalledLightThemeJson(serializeInstalledTheme(newTheme));
-      // A dark-slot theme from an old system-appearance setup would otherwise
-      // keep winning over the one just installed (see activeCustomTheme).
-      setInstalledDarkThemeJson(serializeInstalledTheme(null));
     },
-    [setInstalledLightThemeJson, setInstalledDarkThemeJson],
+    [setInstalledLightThemeJson],
   );
 
   const handleInstallerClose = useCallback(() => {

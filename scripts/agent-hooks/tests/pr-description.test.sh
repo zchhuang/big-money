@@ -191,6 +191,23 @@ guard_case "timeout -k 5 60s gh pr create --fill" 2
 guard_case "echo | xargs gh pr create --fill" 2
 guard_case "echo | xargs -n 1 gh pr create --fill" 2
 guard_case "case 1 in 1) gh pr create --fill;; esac" 2
+# The `)` closing an unquoted `$(…)` ends a call but does not start one.
+guard_case "echo \$(date) gh pr create" 0
+guard_case "url=\$(gh pr create --title x --body-file $tmp)" 0
+guard_case "url=\$(gh pr create --title x --body hi)" 2
+# An escaped space before `#` is not a comment; `#` inside `\${…}` is not one.
+guard_case "gh pr create --title Fix\\ #123 --body-file $tmp" 0
+guard_case "gh pr create --title Fix\\ #123 --body hi" 2
+guard_case "echo \${x// #/y}; gh pr create --fill" 2
+# A stray `((` (nested subshells) does not stop a later heredoc being masked.
+guard_case "((cd a) && (cd b) )
+cat > notes.md <<EOF
+gh pr create --fill
+EOF" 0
+# Pushing a branch and opening its PR against main in one command.
+guard_case "git push -u origin feat && gh pr create --base main --title x --body-file $tmp" 0
+guard_case "git push origin main && gh pr create --title x --body-file $tmp" 2
+guard_case "git push origin feat; git push origin main" 2
 # Shell keywords before the call.
 guard_case "if true; then gh pr create --title x --body hi; fi" 2
 guard_case "for i in 1; do gh pr create --title x --body hi; done" 2

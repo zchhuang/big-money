@@ -152,9 +152,13 @@ an error once the app is ready, and is retried on the next launch. That marker
 is also written before merging into an existing folder, so a crash during the
 merge is retried too. On a merge the old app's files win, and every file they
 replace is first copied to a `.replaced-by-actual-copy-<time>` folder inside
-the new one, so settings written after a failed copy are kept. Only the first
-merge makes a backup; later retries would back up the old app's copies. The
-old folder is never changed. Two
+the new one, so settings written after a failed copy are kept. Each merge
+attempt makes its own backup, holding only files that differ from the old
+app's copy, so retries do not pile up backups of the old app's own files but
+data written between two attempts is still kept. A backup is built in a
+`.partial` folder and renamed into place only when complete, so a crash never
+leaves a half-made one. The finished marker is written before the failed one
+is removed. The old folder is never changed. Two
 instances started at once on that first launch can race over the temporary
 folder, since the app takes no single-instance lock. Windows Store installs changed
 package identity and keep their data in a separate container the copy cannot

@@ -40,7 +40,7 @@ export const CELL_BUTTON_STYLE: CSSProperties = {
   borderRadius: 6,
   alignItems: 'center',
   justifyContent: 'center',
-  minHeight: 44,
+  minHeight: styles.mobileMinHeight,
   padding: '0 5px',
   color: theme.tableText,
   backgroundColor: 'transparent',

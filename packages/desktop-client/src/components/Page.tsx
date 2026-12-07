@@ -75,7 +75,7 @@ export function MobilePageHeader({
       <View
         style={{
           flex: '0 0 auto',
-          minWidth: 44,
+          minWidth: styles.mobileMinHeight,
           justifyContent: 'flex-start',
           flexDirection: 'row',
         }}
@@ -103,7 +103,7 @@ export function MobilePageHeader({
       <View
         style={{
           flex: '0 0 auto',
-          minWidth: 44,
+          minWidth: styles.mobileMinHeight,
           justifyContent: 'flex-end',
           flexDirection: 'row',
         }}

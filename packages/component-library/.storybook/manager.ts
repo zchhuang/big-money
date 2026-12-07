@@ -1,58 +1,56 @@
 import { addons } from 'storybook/manager-api';
 import { create } from 'storybook/theming/create';
 
-// Colors from the Actual Budget light theme palette
-const purple500 = '#8719e0';
-const purple400 = '#9a3de8';
-const navy900 = '#102a43';
-const navy700 = '#334e68';
-const navy600 = '#486581';
-const navy150 = '#d9e2ec';
-const navy100 = '#e8ecf0';
-const white = '#ffffff';
+// Storybook's own chrome, in Night Shift's Normal mode. Storybook's manager
+// theme takes literal colours, not CSS variables, so these mirror the
+// DESIGN.md tokens; components themselves use the theme.* tokens.
+const bullion = '#F2B84B';
+const onBullion = '#1A1300';
+const carbon = '#0E1014';
+const graphite = '#161A20';
+const graphiteLine = '#2A313B';
+const chalk = '#ECEEF1';
+const chalkDim = '#9AA3AF';
 
-// Create a custom Storybook theme matching Actual Budget's light theme
 const theme = create({
-  base: 'light',
-  brandTitle: 'Actual Budget',
-  brandUrl: 'https://actualbudget.org',
-  brandTarget: '_blank',
+  base: 'dark',
+  brandTitle: 'Big Money components',
 
   // UI colors
-  colorPrimary: purple500,
-  colorSecondary: purple400,
+  colorPrimary: bullion,
+  colorSecondary: bullion,
 
   // App chrome
-  appBg: navy100,
-  appContentBg: white,
-  appPreviewBg: white,
-  appBorderColor: navy150,
+  appBg: carbon,
+  appContentBg: graphite,
+  appPreviewBg: carbon,
+  appBorderColor: graphiteLine,
   appBorderRadius: 4,
 
   // Fonts
   fontBase:
-    '"Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", Helvetica, Arial, sans-serif',
-  fontCode: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace',
+    '"IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+  fontCode: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
 
   // Text colors
-  textColor: navy900,
-  textInverseColor: white,
-  textMutedColor: navy600,
+  textColor: chalk,
+  textInverseColor: onBullion,
+  textMutedColor: chalkDim,
 
   // Toolbar
-  barTextColor: navy700,
-  barHoverColor: purple500,
-  barSelectedColor: purple500,
-  barBg: white,
+  barTextColor: chalkDim,
+  barHoverColor: bullion,
+  barSelectedColor: bullion,
+  barBg: graphite,
 
   // Form colors
-  buttonBg: white,
-  buttonBorder: navy900,
-  booleanBg: navy150,
-  booleanSelectedBg: purple500,
-  inputBg: white,
-  inputBorder: navy900,
-  inputTextColor: navy900,
+  buttonBg: graphite,
+  buttonBorder: graphiteLine,
+  booleanBg: carbon,
+  booleanSelectedBg: bullion,
+  inputBg: carbon,
+  inputBorder: graphiteLine,
+  inputTextColor: chalk,
   inputBorderRadius: 4,
 });
 

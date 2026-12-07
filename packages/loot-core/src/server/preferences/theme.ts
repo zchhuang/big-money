@@ -12,19 +12,35 @@ export function normalizeStoredTheme(
   return stored === 'midnight' ? 'midnight' : 'dark';
 }
 
+type StoredThemePrefs = {
+  theme: string | null | undefined;
+  /** `installed-custom-theme`: the one custom theme Night Shift applies. */
+  light: string | null | undefined;
+  /** `installed-custom-dark-theme`: used only by Actual's 'auto' mode. */
+  dark: string | null | undefined;
+};
+
 /**
- * The custom theme to apply, as the installed-theme JSON. Night Shift has one
- * custom-theme slot (`installedCustomLightTheme`). Actual's system-appearance
- * mode ('auto') also had a dark slot; a theme installed there was the one a
- * dark screen showed, so under a stored 'auto' it wins (Night Shift is dark),
- * and the light slot is used only when the dark one is empty. Nothing is
- * written back: the stored slots stay until the user picks a theme.
+ * The one-time move of stored theme prefs to Night Shift, run when global
+ * prefs load. The theme becomes Normal unless it is Late. Under Actual's
+ * system-appearance mode ('auto') the theme installed for dark appearance was
+ * the one a dark screen showed, and Night Shift is always dark, so it moves
+ * into the applied slot; the other one moves to the dark slot rather than
+ * being lost. `hasChanged` says the caller must write the result back, so
+ * every later reader (the legacy-override migration, Settings) sees it.
  */
-export function activeCustomTheme(
-  storedTheme: string | null | undefined,
-  lightSlot: string | null | undefined,
-  darkSlot: string | null | undefined,
-): string | undefined {
-  if (storedTheme === 'auto' && darkSlot) return darkSlot;
-  return lightSlot || undefined;
+export function migrateStoredTheme(stored: StoredThemePrefs): {
+  theme: DarkTheme;
+  light: string | undefined;
+  dark: string | undefined;
+  hasChanged: boolean;
+} {
+  const theme = normalizeStoredTheme(stored.theme);
+  const isSwapped = stored.theme === 'auto' && Boolean(stored.dark);
+  return {
+    theme,
+    light: (isSwapped ? stored.dark : stored.light) || undefined,
+    dark: (isSwapped ? stored.light : stored.dark) || undefined,
+    hasChanged: (stored.theme != null && stored.theme !== theme) || isSwapped,
+  };
 }

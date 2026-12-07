@@ -156,7 +156,7 @@ describe('copyLegacyUserData', () => {
     ).toBe('written since');
   });
 
-  it('keeps one backup, the first, when a merge keeps failing', () => {
+  it('adds no backup when nothing changed since the last failed attempt', () => {
     fs.mkdirSync(path.join(legacy, 'server-files'), { recursive: true });
     fs.writeFileSync(path.join(legacy, 'global-store.json'), 'old');
     fs.writeFileSync(path.join(legacy, 'server-files', 'account.sqlite'), 'db');
@@ -180,6 +180,54 @@ describe('copyLegacyUserData', () => {
         'utf8',
       ),
     ).toBe('mine');
+  });
+
+  it('backs up data the app wrote between two merge attempts', () => {
+    fs.mkdirSync(path.join(legacy, 'server-files'), { recursive: true });
+    fs.writeFileSync(path.join(legacy, 'global-store.json'), 'old');
+    fs.writeFileSync(path.join(legacy, 'server-files', 'account.sqlite'), 'db');
+    fs.mkdirSync(current);
+    fs.writeFileSync(path.join(current, FAILED_MARKER), '');
+    fs.writeFileSync(path.join(current, 'global-store.json'), 'mine1');
+    fs.writeFileSync(path.join(current, 'server-files'), 'in the way');
+    expect(copyLegacyUserData(appData, current).status).toBe('failed');
+
+    // The app runs again and saves new settings; then the clash goes away.
+    fs.writeFileSync(path.join(current, 'global-store.json'), 'mine2');
+    fs.rmSync(path.join(current, 'server-files'));
+    expect(copyLegacyUserData(appData, current).status).toBe('copied');
+
+    const backedUp = fs
+      .readdirSync(current)
+      .filter(name => name.startsWith(BACKUP_DIR_PREFIX))
+      .map(name =>
+        fs.readFileSync(path.join(current, name, 'global-store.json'), 'utf8'),
+      )
+      .sort();
+    expect(backedUp).toEqual(['mine1', 'mine2']);
+  });
+
+  it('is not stopped from backing up by a backup a crash left half-made', () => {
+    fs.mkdirSync(legacy);
+    fs.writeFileSync(path.join(legacy, 'global-store.json'), 'old');
+    fs.mkdirSync(current);
+    fs.writeFileSync(path.join(current, FAILED_MARKER), '');
+    fs.writeFileSync(path.join(current, 'global-store.json'), 'mine');
+    fs.mkdirSync(path.join(current, `${BACKUP_DIR_PREFIX}123.partial`));
+    fs.mkdirSync(path.join(current, `${BACKUP_DIR_PREFIX}456`));
+
+    expect(copyLegacyUserData(appData, current).status).toBe('copied');
+
+    const holdsMine = fs
+      .readdirSync(current)
+      .filter(name => name.startsWith(BACKUP_DIR_PREFIX))
+      .filter(name =>
+        fs.existsSync(path.join(current, name, 'global-store.json')),
+      )
+      .map(name =>
+        fs.readFileSync(path.join(current, name, 'global-store.json'), 'utf8'),
+      );
+    expect(holdsMine).toEqual(['mine']);
   });
 
   it('retries a merge that a crash cut short', () => {

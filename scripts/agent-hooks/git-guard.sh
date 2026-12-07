@@ -131,12 +131,24 @@ case "$cmd" in
     # Match main/master only as a whole ref/token (padding avoids matching
     # branches like "maintenance" or "main-feature"). Also catch explicit
     # refspecs like `HEAD:refs/heads/main` / `origin refs/heads/master`.
-    case " $cmd " in
-      *" main "* | *" master "* | *":main "* | *":master "* | \
-        *" refs/heads/main "* | *" refs/heads/master "* | \
-        *":refs/heads/main "* | *":refs/heads/master "*)
-        block "Blocked: never push to main/master. Push the feature branch instead." ;;
-    esac ;;
+    # Look only at each `git push` command's own words (up to the next
+    # ; & | or newline), so a later `gh pr create --base main` in the same
+    # call is not mistaken for a push to main.
+    rest=$cmd
+    while :; do
+      case "$rest" in
+        *"git push"*) rest=${rest#*git push} ;;
+        *) break ;;
+      esac
+      seg=${rest%%[;&|
+]*}
+      case " $seg " in
+        *" main "* | *" master "* | *":main "* | *":master "* | \
+          *" refs/heads/main "* | *" refs/heads/master "* | \
+          *":refs/heads/main "* | *":refs/heads/master "*)
+          block "Blocked: never push to main/master. Push the feature branch instead." ;;
+      esac
+    done ;;
 esac
 
 # Commit messages must start with [AI].

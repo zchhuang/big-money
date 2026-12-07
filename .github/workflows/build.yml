@@ -91,6 +91,21 @@ jobs:
           name: crdt-build-stats
           path: crdt-stats.json
 
+  storybook:
+    # Builds the component library's Storybook so a broken story or theme
+    # import fails the PR instead of the next person to run Storybook.
+    needs: setup
+    runs-on: depot-ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up environment
+        uses: ./.github/actions/setup
+        with:
+          download-translations: 'false'
+      - name: Build Storybook
+        run: yarn workspace @actual-app/components run build:storybook
   web:
     needs: setup
     runs-on: depot-ubuntu-latest

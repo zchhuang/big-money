@@ -28,15 +28,31 @@ export type LegacyCopyResult =
 /** Files a merge replaces are moved under `<prefix><timestamp>` in the new folder. */
 export const BACKUP_DIR_PREFIX = '.replaced-by-actual-copy-';
 
+/** Whether two files hold the same bytes (sizes first, so most differ fast). */
+function hasSameContent(a: string, b: string): boolean {
+  const statA = fs.statSync(a);
+  const statB = fs.statSync(b);
+  if (statA.size !== statB.size) return false;
+  return fs.readFileSync(a).equals(fs.readFileSync(b));
+}
+
 /**
  * Copies every file in `targetDir` that a file in `sourceDir` would replace
- * into `backupDir`, keeping relative paths. Does nothing if none would be.
+ * with different content into `backupDir`, keeping relative paths. A file
+ * that already matches the old app's copy (left by an earlier attempt) holds
+ * nothing to lose and is skipped, so repeated attempts back up only what the
+ * app wrote in between. The backup is built under a temporary name and
+ * renamed once complete, so a crash never leaves a partial backup behind
+ * that looks finished. Makes no folder when nothing needs keeping.
  */
 function backUpFilesToReplace(
   sourceDir: string,
   targetDir: string,
   backupDir: string,
 ): void {
+  const partialBackupDir = `${backupDir}.partial`;
+  fs.rmSync(partialBackupDir, { recursive: true, force: true });
+  let hasBackedUp = false;
   for (const entry of fs.readdirSync(sourceDir, {
     recursive: true,
     withFileTypes: true,
@@ -54,15 +70,23 @@ function backUpFilesToReplace(
       continue;
     }
     if (!isFile) continue;
-    const backup = path.join(backupDir, relative);
+    const source = path.join(sourceDir, relative);
+    if (
+      !fs.lstatSync(existing).isSymbolicLink() &&
+      !fs.lstatSync(source).isSymbolicLink() &&
+      hasSameContent(existing, source)
+    ) {
+      continue;
+    }
+    const backup = path.join(partialBackupDir, relative);
     fs.mkdirSync(path.dirname(backup), { recursive: true });
     fs.cpSync(existing, backup, { verbatimSymlinks: true });
+    hasBackedUp = true;
   }
-}
-
-/** Whether an earlier merge already backed up files in `dir`. */
-function hasBackup(dir: string): boolean {
-  return fs.readdirSync(dir).some(name => name.startsWith(BACKUP_DIR_PREFIX));
+  if (!hasBackedUp) return;
+  let finalDir = backupDir;
+  for (let n = 1; fs.existsSync(finalDir); n++) finalDir = `${backupDir}-${n}`;
+  fs.renameSync(partialBackupDir, finalDir);
 }
 
 function isDirectory(dir: string): boolean {
@@ -137,15 +161,12 @@ export function copyLegacyUserData(
       fs.writeFileSync(path.join(currentUserDataDir, FAILED_MARKER), '');
       // The old app's files win, but whatever they replace is kept in a
       // backup folder: after a failed copy the app may have run and written
-      // data of its own. Only the first attempt's backup holds those files;
-      // a later retry would back up the old app's copies, so it makes none.
-      if (!hasBackup(currentUserDataDir)) {
-        backUpFilesToReplace(
-          partialDir,
-          currentUserDataDir,
-          path.join(currentUserDataDir, `${BACKUP_DIR_PREFIX}${Date.now()}`),
-        );
-      }
+      // data of its own.
+      backUpFilesToReplace(
+        partialDir,
+        currentUserDataDir,
+        path.join(currentUserDataDir, `${BACKUP_DIR_PREFIX}${Date.now()}`),
+      );
       fs.cpSync(partialDir, currentUserDataDir, {
         recursive: true,
         force: true,

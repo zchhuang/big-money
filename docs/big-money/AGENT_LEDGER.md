@@ -820,20 +820,39 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Workstream/branch:** W7.1 restyle, `ai/night-shift-followups` (off main
   after PR 7 and PR 10).
 - **Inputs:** adversarial subagent review of PR 7's final head `0d6314de6`,
-  which finished after PR 7 merged.
+  which finished after PR 7 merged; the coordinator session's PR 7 re-review
+  cleanup list; a second adversarial review of this PR.
 - **Fixed:**
   - Storybook imported the deleted `light.css` and failed to build; its
-    toolbar now offers Normal and Late.
-  - `activeCustomTheme` (beside `normalizeStoredTheme`) keeps a custom theme
-    installed in the old dark-appearance slot: under a stored `auto` the dark
-    slot wins, otherwise the main slot. Installing a custom theme clears the
-    dark slot.
-  - A legacy data merge that keeps failing keeps only its first backup; the
-    finished marker is written before the failed one is removed (L006).
-- **Left as is:** `usePreferredDarkTheme`, `darkThemeOptions` and the dark
-  dependencies in `useMetaThemeColor` are dead code; `.impeccable/design.json`
-  still lists `light.css` until it is regenerated.
-- **Validation (verified):** typecheck `success: 10`; lint clean;
-  `yarn test --no-cache` 10 of 10 packages; Storybook build succeeds; the three
-  new tests fail without their fixes. Playwright/VRT not rerun on this branch
-  (unverified: the Docker e2e setup serves another worktree).
+    toolbar now offers Normal and Late, an unknown theme global falls back to
+    Normal, and Storybook's own chrome is Night Shift. CI's build workflow now
+    builds Storybook.
+  - `migrateStoredTheme` (loot-core `preferences/theme.ts`) runs when global
+    preferences load: under a stored `auto` with a theme in the old
+    dark-appearance slot, the slots swap so that theme is the one shown, and
+    the result is written back. Preferring the dark slot under `auto` was
+    approved by the coordinator session.
+  - Legacy data merges back up per attempt, skipping files identical to the
+    old app's copy, building each backup in a `.partial` folder; the first
+    version (keep only the first backup) could lose data written between two
+    attempts. The finished marker is written before the failed one is
+    removed (L006).
+  - PR body scanner: `$(…)` command substitutions, escaped spaces before `#`,
+    `${x// #/y}`, and an unclosed `((` no longer confuse it. `git-guard`'s
+    push-to-main check now reads only each `git push` command's own words, so
+    `git push … && gh pr create --base main` is allowed.
+  - Coordinator cleanup: `useMetaThemeColor` keys on `useThemeKey()` with no
+    purple fallback; `usePreferredDarkTheme`, `darkThemeOptions`, the
+    `prefers-color-scheme` listener in `useThemeColors` and ThemeStyle's dead
+    branches are gone; `44` literals use `styles.mobileMinHeight`; the
+    floating sidebar uses `styles.shadowLarge`. The PR rules doc lists the
+    template sections before the privacy section again.
+- **Left as is:** `.impeccable/design.json` still lists `light.css` until it is
+  regenerated; the legacy marker order has no dedicated test.
+- **Validation (verified):** typecheck `success: 7, skipped: 3` (lage cache);
+  lint clean; `yarn test --no-cache` `success: 10`; Storybook build succeeds,
+  and a stale `globals=theme:light` URL renders Normal in the built Storybook;
+  hook tests `pr-description.test.sh` exit 0 (109 cases); agent files check ok;
+  the new migration, backup, and scanner tests fail without their fixes.
+  Playwright/VRT not rerun on this branch (unverified: the Docker e2e setup
+  serves another worktree).

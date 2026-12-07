@@ -16,7 +16,7 @@ import { undoable } from '#server/undo';
 import { stringToInteger } from '#shared/util';
 import type { GlobalPrefs, MetadataPrefs, SyncedPrefs } from '#types/prefs';
 
-import { activeCustomTheme, normalizeStoredTheme } from './theme';
+import { migrateStoredTheme } from './theme';
 
 export type PreferencesHandlers = {
   'preferences/save': typeof saveSyncedPrefs;
@@ -150,6 +150,17 @@ async function saveGlobalPrefs(prefs: GlobalPrefs) {
   return 'ok';
 }
 
+async function saveOrRemove(
+  key: 'installed-custom-theme' | 'installed-custom-dark-theme',
+  value: string | undefined,
+) {
+  if (value === undefined) {
+    await asyncStorage.removeItem(key);
+  } else {
+    await asyncStorage.setItem(key, value);
+  }
+}
+
 async function loadGlobalPrefs(): Promise<GlobalPrefs> {
   const {
     'floating-sidebar': floatingSidebar,
@@ -186,6 +197,16 @@ async function loadGlobalPrefs(): Promise<GlobalPrefs> {
     'lastSeenNewsDate',
     'showNewsFeed',
   ] as const);
+  const storedTheme = migrateStoredTheme({
+    theme,
+    light: installedCustomLightTheme,
+    dark: installedCustomDarkTheme,
+  });
+  if (storedTheme.hasChanged) {
+    await asyncStorage.setItem('theme', storedTheme.theme);
+    await saveOrRemove('installed-custom-theme', storedTheme.light);
+    await saveOrRemove('installed-custom-dark-theme', storedTheme.dark);
+  }
   return {
     floatingSidebar: floatingSidebar === 'true',
     categoryExpandedState: stringToInteger(categoryExpandedState || '') || 0,
@@ -193,17 +214,13 @@ async function loadGlobalPrefs(): Promise<GlobalPrefs> {
     documentDir: documentDir || getDefaultDocumentDir(),
     keyId: encryptKey && JSON.parse(encryptKey).id,
     language,
-    theme: normalizeStoredTheme(theme),
+    theme: storedTheme.theme,
     preferredDarkTheme:
       preferredDarkTheme === 'dark' || preferredDarkTheme === 'midnight'
         ? preferredDarkTheme
         : 'dark',
-    installedCustomLightTheme: activeCustomTheme(
-      theme,
-      installedCustomLightTheme,
-      installedCustomDarkTheme,
-    ),
-    installedCustomDarkTheme: installedCustomDarkTheme || undefined,
+    installedCustomLightTheme: storedTheme.light,
+    installedCustomDarkTheme: storedTheme.dark,
     customCssOverride: customCssOverride || undefined,
     serverSelfSignedCert: serverSelfSignedCert || undefined,
     syncServerConfig: syncServerConfig || undefined,

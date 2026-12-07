@@ -29,6 +29,16 @@ and `eval` are not checked (`scripts/agent-hooks/gh-pr-body-files.awk` lists
 what it reads and what is out of scope). Whether the text is any good is still
 on you and the reviewer.
 
+- **Description:** what the change does and why, the decisions it makes, and
+  anything deliberately left out. Name the workstream (W1–W9) when there is one.
+- **Related issue(s):** link any that exist; otherwise write "None".
+- **Testing:** every claim with a status, as in the Definition of Done:
+  `verified` with the command or the steps you took, `unverified` with the
+  reason, or `awaiting results` with what it waits on. Paste the result lines
+  that matter (for example the test summary), not whole logs.
+- **Checklist:** leave every box unchecked. The boxes are the human's own
+  attestation that they reviewed and tested the change.
+
 ### Keep private data out of the PR
 
 This repository is public, and a PR body, its screenshots, and the evidence
@@ -44,16 +54,6 @@ uses demo or fixture data ("Try the demo" in the app). Never include:
 
 When the Testing section quotes command output, check each pasted line against
 this list first.
-
-- **Description:** what the change does and why, the decisions it makes, and
-  anything deliberately left out. Name the workstream (W1–W9) when there is one.
-- **Related issue(s):** link any that exist; otherwise write "None".
-- **Testing:** every claim with a status, as in the Definition of Done:
-  `verified` with the command or the steps you took, `unverified` with the
-  reason, or `awaiting results` with what it waits on. Paste the result lines
-  that matter (for example the test summary), not whole logs.
-- **Checklist:** leave every box unchecked. The boxes are the human's own
-  attestation that they reviewed and tested the change.
 
 ### Visual proof for anything a user can see
 
