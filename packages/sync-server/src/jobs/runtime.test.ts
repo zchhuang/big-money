@@ -27,13 +27,11 @@ afterEach(async () => {
 
 describe('server jobs', () => {
   it('stays off with no registered job types', () => {
-    expect(serverJobsHealth()).toEqual({
-      enabled: false,
-      error: 'not-started',
-    });
-    startServerJobs(db);
+    expect(serverJobsHealth()).toBeNull();
+    const jobs = startServerJobs(db);
 
-    expect(serverJobsHealth()).toMatchObject({
+    expect(serverJobsHealth()).toBeNull();
+    expect(jobs.health()).toMatchObject({
       enabled: false,
       running: false,
       types: [],

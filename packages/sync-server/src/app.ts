@@ -154,7 +154,8 @@ app.get('/info', (_req, res) => {
 });
 
 app.get('/health', (_req, res) => {
-  res.status(200).json({ status: 'UP', jobs: serverJobsHealth() });
+  const jobs = serverJobsHealth();
+  res.status(200).json(jobs ? { status: 'UP', jobs } : { status: 'UP' });
 });
 
 app.get('/metrics', (_req, res) => {

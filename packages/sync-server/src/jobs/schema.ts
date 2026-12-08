@@ -19,6 +19,7 @@ export function applyJobsSchema(db: Database.Database) {
       run_at INTEGER NOT NULL,
       lease_owner TEXT,
       lease_expires_at INTEGER,
+      run_id INTEGER,
       cancel_requested INTEGER NOT NULL DEFAULT 0,
       rerun_requested INTEGER NOT NULL DEFAULT 0,
       error_code TEXT,

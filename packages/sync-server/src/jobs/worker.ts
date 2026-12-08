@@ -49,9 +49,16 @@ export function createJobWorker(deps: {
 }) {
   const { repository, service, definitions, options } = deps;
   const { now } = options;
+  // Keyed by run, not job: a job recovered from a stale run of this worker
+  // must not overwrite or drop that run's entry.
   const active = new Map<
-    string,
-    { controller: AbortController; done: Promise<void>; stopTimers: () => void }
+    number,
+    {
+      controller: AbortController;
+      done: Promise<void>;
+      renew: () => void;
+      stopTimers: () => void;
+    }
   >();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running = false;
@@ -104,27 +111,28 @@ export function createJobWorker(deps: {
     return { outcome, state: 'queued', runAt: now() + delay, error: info };
   }
 
-  function execute(row: JobRow, definition: AnyJobDefinition) {
+  function execute(row: JobRow, runId: number, definition: AnyJobDefinition) {
     const controller = new AbortController();
     const timeout = setTimeout(
       () => abort(controller, 'timeout'),
       definition.timeoutMs ?? DEFAULTS.timeoutMs,
     );
+    function renew() {
+      try {
+        const lease = repository.heartbeat(
+          row.id,
+          runId,
+          now(),
+          options.leaseMs,
+        );
+        if (!lease.held) abort(controller, 'lost');
+        else if (lease.cancelRequested) abort(controller, 'cancel');
+      } catch (error) {
+        debugSensitive('Job heartbeat failed: %O', error);
+      }
+    }
     const heartbeat = setInterval(
-      () => {
-        try {
-          const lease = repository.heartbeat(
-            row.id,
-            options.workerId,
-            now(),
-            options.leaseMs,
-          );
-          if (!lease.held) abort(controller, 'lost');
-          else if (lease.cancelRequested) abort(controller, 'cancel');
-        } catch (error) {
-          debugSensitive('Job heartbeat failed: %O', error);
-        }
-      },
+      renew,
       Math.max(Math.floor(options.leaseMs / 3), 1),
     );
     function stopTimers() {
@@ -133,8 +141,23 @@ export function createJobWorker(deps: {
     }
 
     async function run(): Promise<Completion | null> {
+      let payload: unknown;
       try {
-        const payload = definition.parsePayload(JSON.parse(row.payload));
+        payload = definition.parsePayload(JSON.parse(row.payload));
+      } catch {
+        // Stored before a change to the job's payload: retrying cannot help.
+        return {
+          outcome: 'error',
+          state: 'failed',
+          runAt: now(),
+          error: {
+            code: 'INVALID_PAYLOAD',
+            action: null,
+            message: 'The job was queued with data this version cannot read.',
+          },
+        };
+      }
+      try {
         await definition.run({
           jobId: row.id,
           payload,
@@ -159,10 +182,10 @@ export function createJobWorker(deps: {
 
     const done = run().then(completion => {
       stopTimers();
-      active.delete(row.id);
+      active.delete(runId);
       if (closed || completion === null) return;
       try {
-        repository.finish(row.id, options.workerId, now(), completion);
+        repository.finish(row.id, runId, now(), completion);
       } catch (error) {
         // The lease will expire and another tick will recover the job.
         debugSensitive('Recording job %s failed: %O', row.id, error);
@@ -174,7 +197,7 @@ export function createJobWorker(deps: {
         );
       }
     });
-    active.set(row.id, { controller, done, stopTimers });
+    active.set(runId, { controller, done, renew, stopTimers });
   }
 
   function tick() {
@@ -182,6 +205,9 @@ export function createJobWorker(deps: {
     if (!running) return;
     lastTickAt = now();
     try {
+      // Renew this worker's own leases first: after a stall (a laptop asleep)
+      // they may have run out, and recovery would hand its jobs out again.
+      for (const run of active.values()) run.renew();
       repository.recoverExpired(now());
       service.enqueueDueSchedules();
       const claimed = repository.claimDue({
@@ -193,7 +219,9 @@ export function createJobWorker(deps: {
       });
       for (const row of claimed) {
         const definition = definitions.get(row.type);
-        if (definition) execute(row, definition);
+        if (definition && row.run_id !== null) {
+          execute(row, row.run_id, definition);
+        }
       }
     } catch (error) {
       debugSensitive('Job tick failed: %O', error);

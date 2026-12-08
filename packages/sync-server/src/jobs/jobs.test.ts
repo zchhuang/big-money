@@ -293,6 +293,133 @@ describe('jobs', () => {
     expect(two.length).toBeGreaterThan(0);
   }, 30_000);
 
+  it('keeps a long run leased past its lease length and runs it once', async () => {
+    const attempts: number[] = [];
+    const runner = jobs([
+      definition(
+        async ctx => {
+          attempts.push(ctx.attempt);
+          await new Promise<void>(resolve => setTimeout(resolve, 100_000));
+        },
+        { timeoutMs: 300_000 },
+      ),
+    ]);
+    const { jobId } = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    runner.start();
+    await vi.advanceTimersByTimeAsync(101_000);
+
+    expect(attempts).toEqual([1]);
+    expect(runner.getJob(jobId, alice)?.state).toBe('succeeded');
+    expect(rows('job_runs')).toHaveLength(1);
+  });
+
+  it('does not reclaim its own job after the process stalls past the lease', async () => {
+    let release = (): void => undefined;
+    let calls = 0;
+    const runner = jobs([
+      definition(async () => {
+        calls++;
+        await new Promise<void>(resolve => (release = resolve));
+      }),
+    ]);
+    const { jobId } = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    runner.start();
+    await settle();
+    // As if the laptop slept: the lease ran out while nothing could renew it.
+    open().prepare('UPDATE jobs SET lease_expires_at = 0').run();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(calls).toBe(1);
+    expect(runner.getJob(jobId, alice)?.state).toBe('running');
+    release();
+    await settle();
+    expect(runner.getJob(jobId, alice)?.state).toBe('succeeded');
+    expect(
+      rows('job_runs').map(run => (run as { outcome: string }).outcome),
+    ).toEqual(['succeeded']);
+  });
+
+  it('aborts a run whose job another worker took over, and drops its result', async () => {
+    const reasons: string[] = [];
+    let finishStale = (): void => undefined;
+    const stale = jobs(
+      [
+        definition(
+          ctx =>
+            new Promise<void>(resolve => {
+              finishStale = resolve;
+              ctx.signal.addEventListener('abort', () =>
+                reasons.push(String(ctx.signal.reason)),
+              );
+            }),
+        ),
+      ],
+      { workerId: 'stale' },
+    );
+    const { jobId } = stale.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    stale.start();
+    await settle();
+    // The stale worker froze long enough for another worker to recover it.
+    open().prepare('UPDATE jobs SET lease_expires_at = 0').run();
+    let fresh = 0;
+    const other = jobs(
+      [
+        definition(async () => {
+          fresh++;
+        }),
+      ],
+      { workerId: 'fresh' },
+    );
+    other.start();
+    await settle();
+    expect(fresh).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(reasons).toEqual(['JobAborted: Job aborted: lost']);
+    finishStale();
+    await settle();
+
+    expect(other.getJob(jobId, alice)).toMatchObject({
+      state: 'succeeded',
+      attempts: 2,
+    });
+    expect(
+      rows('job_runs').map(run => [
+        (run as { worker_id: string }).worker_id,
+        (run as { outcome: string }).outcome,
+      ]),
+    ).toEqual([
+      ['stale', 'lost'],
+      ['fresh', 'succeeded'],
+    ]);
+  });
+
+  it('fails a stored payload that no longer parses without retrying', async () => {
+    const runner = jobs([definition(async () => undefined)]);
+    const { jobId } = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    open().prepare(`UPDATE jobs SET payload = '{"old":1}'`).run();
+    runner.start();
+    await settle();
+
+    expect(runner.getJob(jobId, alice)).toMatchObject({
+      state: 'failed',
+      attempts: 1,
+      lastError: { code: 'INVALID_PAYLOAD', action: null },
+    });
+  });
+
   it('recovers a job whose worker crashed once its lease expires', async () => {
     const { jobId } = jobs([definition(async () => undefined)]).enqueue(
       'test.refresh',

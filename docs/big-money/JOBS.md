@@ -16,8 +16,12 @@ later without a rewrite, because locking is done in the database.
   before a restart runs after it.
 - **One worker per job.** A worker claims a job by taking a lease in an
   `IMMEDIATE` transaction, so two workers (connections or processes) never
-  claim the same job. The worker renews the lease every third of its length
-  (60 s by default) and records the result only while it holds the lease.
+  claim the same job. The lease belongs to that claim's run: renewing it and
+  recording the result are fenced on the run id, so a stale run of a job that
+  was recovered since is aborted (`lost`) and its result dropped. A worker
+  renews its own leases every third of the lease length (60 s by default) and
+  at the start of every tick, so a worker waking from a stall does not
+  recover and rerun its own jobs.
 - **One live job per key.** At most one `queued` or `running` job exists per
   type, owner, and key (a partial unique index). Enqueueing the same key again
   joins that job. After it finishes, the next enqueue makes a new job.
@@ -151,12 +155,15 @@ Stored and shown errors are `{code, action, message}`:
   errors go to the `actual-sensitive:jobs` debug channel, which is off unless
   `DEBUG` enables it.
 
-Framework codes: `TIMED_OUT`, `WORKER_LOST`, `JOB_FAILED`.
+Framework codes: `TIMED_OUT`, `WORKER_LOST`, `JOB_FAILED`, and
+`INVALID_PAYLOAD` (a stored payload the job's current `parsePayload`
+rejects; it fails without retrying).
 
 ## Health
 
-`GET /health` adds `jobs` without needing a session, so it holds only
-aggregates: whether jobs are enabled and the worker is running, the
+`GET /health` adds `jobs` when a job type is registered. With none, the
+route is exactly as in stock Actual and runs no query. It needs no session,
+so `jobs` holds only aggregates: whether jobs are enabled and the worker is running, the
 registered types, queued and running counts, `overdue` (due for over five
 minutes, or running on an expired lease), `dead` and `failed` counts for the
 last 24 hours, and the last scheduler tick. No owners, keys, or errors.
@@ -171,7 +178,10 @@ pruning is not implemented yet.
 ## Tests
 
 `src/jobs/jobs.test.ts` runs on real SQLite files with a fake clock: restart
-recovery, two workers on separate connections, two separate processes
+recovery, two workers on separate connections, a run kept leased past its
+lease length, a stalled worker that must not rerun its own job, a stale run
+aborted and its result dropped after another worker took over, a stale
+payload, two separate processes
 claiming 200 jobs (fails when the claim is not atomic), lease expiry after a
 crash, backoff and the attempt cap, cron schedules in a timezone with
 downtime catch-up, invalid cron, `retryAfterMs`, permanent errors, error

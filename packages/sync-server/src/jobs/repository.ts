@@ -25,6 +25,8 @@ export type JobRow = {
   max_attempts: number;
   run_at: number;
   lease_owner: string | null;
+  /** The run that holds the lease; heartbeat and finish are fenced on it. */
+  run_id: number | null;
   lease_expires_at: number | null;
   cancel_requested: number;
   rerun_requested: number;
@@ -128,7 +130,7 @@ export function createJobRepository(db: Database.Database) {
   }
 
   function closeRun(
-    jobId: string,
+    runId: number | null,
     now: number,
     outcome: RunOutcome,
     error: JobErrorInfo | null,
@@ -136,15 +138,14 @@ export function createJobRepository(db: Database.Database) {
     db.prepare(
       `UPDATE job_runs SET finished_at = ?, outcome = ?, error_code = ?,
          error_action = ?, error_message = ?
-       WHERE id = (SELECT MAX(id) FROM job_runs WHERE job_id = ?)
-         AND finished_at IS NULL`,
+       WHERE id = ? AND finished_at IS NULL`,
     ).run(
       now,
       outcome,
       error?.code ?? null,
       error?.action ?? null,
       error?.message ?? null,
-      jobId,
+      runId,
     );
   }
 
@@ -183,25 +184,35 @@ export function createJobRepository(db: Database.Database) {
             | JobRow
             | undefined;
           if (!row) continue;
-          db.prepare(
-            `INSERT INTO job_runs (job_id, attempt, worker_id, started_at)
-             VALUES (?, ?, ?, ?)`,
-          ).run(row.id, row.attempts, input.workerId, input.now);
-          claimed.push(row);
+          const run = db
+            .prepare(
+              `INSERT INTO job_runs (job_id, attempt, worker_id, started_at)
+               VALUES (?, ?, ?, ?)`,
+            )
+            .run(row.id, row.attempts, input.workerId, input.now);
+          const runId = Number(run.lastInsertRowid);
+          db.prepare('UPDATE jobs SET run_id = ? WHERE id = ?').run(
+            runId,
+            row.id,
+          );
+          claimed.push({ ...row, run_id: runId });
         }
         return claimed;
       });
     },
 
-    /** Extends a lease the worker still holds; reports a cancel request. */
-    heartbeat(jobId: string, workerId: string, now: number, leaseMs: number) {
+    /**
+     * Extends the lease of a run that still holds it; reports a cancel
+     * request. Fenced on the run, so a stale run of a reclaimed job fails.
+     */
+    heartbeat(jobId: string, runId: number, now: number, leaseMs: number) {
       const row = db
         .prepare(
           `UPDATE jobs SET lease_expires_at = ?
-           WHERE id = ? AND lease_owner = ? AND state = 'running'
+           WHERE id = ? AND run_id = ? AND state = 'running'
            RETURNING cancel_requested`,
         )
-        .get(now + leaseMs, jobId, workerId) as
+        .get(now + leaseMs, jobId, runId) as
         | { cancel_requested: number }
         | undefined;
       return {
@@ -211,21 +222,16 @@ export function createJobRepository(db: Database.Database) {
     },
 
     /**
-     * Records an attempt's result, only if this worker still holds the lease.
-     * Returns false when another worker has taken the job over.
+     * Records an attempt's result, only if this run still holds the lease.
+     * Returns false when the job was recovered or taken over since.
      */
-    finish(
-      jobId: string,
-      workerId: string,
-      now: number,
-      completion: Completion,
-    ) {
+    finish(jobId: string, runId: number, now: number, completion: Completion) {
       return immediate(() => {
         const row = db
           .prepare(
-            `SELECT * FROM jobs WHERE id = ? AND state = 'running' AND lease_owner = ?`,
+            `SELECT * FROM jobs WHERE id = ? AND state = 'running' AND run_id = ?`,
           )
-          .get(jobId, workerId) as JobRow | undefined;
+          .get(jobId, runId) as JobRow | undefined;
         if (!row) return false;
         // A cancel requested during the run wins over anything but success.
         if (row.cancel_requested && completion.outcome !== 'succeeded') {
@@ -246,13 +252,13 @@ export function createJobRepository(db: Database.Database) {
                WHERE id = ?`,
             ).run(now, jobId);
           }
-          closeRun(jobId, now, 'succeeded', null);
+          closeRun(runId, now, 'succeeded', null);
         } else if (completion.outcome === 'cancelled') {
           db.prepare(
             `UPDATE jobs SET state = 'cancelled', finished_at = ?
              WHERE id = ?`,
           ).run(now, jobId);
-          closeRun(jobId, now, 'cancelled', null);
+          closeRun(runId, now, 'cancelled', null);
         } else if (completion.outcome === 'interrupted') {
           // Shutdown is not the job's fault: hand it back unspent.
           db.prepare(
@@ -260,7 +266,7 @@ export function createJobRepository(db: Database.Database) {
                run_at = ?
              WHERE id = ?`,
           ).run(now, jobId);
-          closeRun(jobId, now, 'interrupted', null);
+          closeRun(runId, now, 'interrupted', null);
         } else {
           const { error } = completion;
           db.prepare(
@@ -276,11 +282,11 @@ export function createJobRepository(db: Database.Database) {
             error.message,
             jobId,
           );
-          closeRun(jobId, now, completion.outcome, error);
+          closeRun(runId, now, completion.outcome, error);
         }
         db.prepare(
           `UPDATE jobs SET lease_owner = NULL, lease_expires_at = NULL,
-             updated_at = ? WHERE id = ?`,
+             run_id = NULL, updated_at = ? WHERE id = ?`,
         ).run(now, jobId);
         return true;
       });
@@ -309,9 +315,13 @@ export function createJobRepository(db: Database.Database) {
             : row.attempts >= row.max_attempts
               ? 'dead'
               : 'queued';
+          // A requeued job runs again anyway, so a pending rerun is spent.
+          // A cancelled one records the cancel, not the lost worker.
+          const stored = state === 'cancelled' ? null : error;
           db.prepare(
             `UPDATE jobs SET state = ?, run_at = ?, finished_at = ?,
-               lease_owner = NULL, lease_expires_at = NULL, updated_at = ?,
+               lease_owner = NULL, lease_expires_at = NULL, run_id = NULL,
+               rerun_requested = 0, updated_at = ?,
                error_code = ?, error_action = NULL, error_message = ?
              WHERE id = ?`,
           ).run(
@@ -319,11 +329,11 @@ export function createJobRepository(db: Database.Database) {
             now,
             state === 'queued' ? null : now,
             now,
-            error.code,
-            error.message,
+            stored?.code ?? null,
+            stored?.message ?? null,
             row.id,
           );
-          closeRun(row.id, now, 'lost', error);
+          closeRun(row.run_id, now, 'lost', error);
         }
         return expired.length;
       });

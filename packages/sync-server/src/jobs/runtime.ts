@@ -37,14 +37,16 @@ export async function stopServerJobs(graceMs: number) {
   await instance?.stop({ graceMs });
 }
 
-export function serverJobsHealth():
-  | JobsHealth
-  | { enabled: boolean; error: string } {
-  if (!instance) return { enabled: false, error: 'not-started' };
+/**
+ * The jobs summary for `/health`, or null when no job type is registered, so
+ * the route stays exactly as in stock Actual and runs no query.
+ */
+export function serverJobsHealth(): JobsHealth | { error: string } | null {
+  if (!instance || registered.length === 0) return null;
   try {
     return instance.health();
   } catch {
-    return { enabled: registered.length > 0, error: 'unavailable' };
+    return { error: 'unavailable' };
   }
 }
 
