@@ -1,97 +1,67 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { resetTestProviders, TestProviders } from '#mocks';
-import { mergeGlobalPrefs } from '#prefs/prefsSlice';
-import { useStore } from '#redux';
-import { usePreferredDarkTheme, useTheme } from '#style/theme';
+import { usePublishThemeLayer } from '#style/themeKey';
 
 import { useMetaThemeColor } from './useMetaThemeColor';
 
-const DEFAULT_THEME_COLOR = '#5c3dbb';
-const originalMatchMedia = window.matchMedia;
+// The published layer store is module-global, so every render publishes CSS
+// no earlier test has used.
+let cssCounter = 0;
+function nextCss() {
+  cssCounter++;
+  return `:root { --test-layer: ${cssCounter}; }`;
+}
 
 function renderThemeColor(color?: string) {
   return renderHook(
-    () => {
+    ({ css }: { css: string }) => {
+      usePublishThemeLayer('base', css);
       useMetaThemeColor(color);
-      return useStore();
     },
-    { wrapper: TestProviders },
+    { initialProps: { css: nextCss() } },
   );
 }
-
-vi.mock('#style/theme', () => ({
-  useTheme: vi.fn(),
-  usePreferredDarkTheme: vi.fn(),
-}));
 
 function getThemeColorMeta() {
   const meta = document.querySelector('meta[name="theme-color"]');
   return meta?.getAttribute('content') ?? null;
 }
 
-function removeThemeColorMeta() {
-  document.querySelector('meta[name="theme-color"]')?.remove();
-}
-
 function setCssVar(name: string, value: string) {
   document.documentElement.style.setProperty(name, value);
 }
 
-function clearCssVar(name: string) {
-  document.documentElement.style.removeProperty(name);
-}
-
 beforeEach(() => {
-  resetTestProviders();
-  vi.mocked(useTheme).mockReturnValue(['light', vi.fn()]);
-  vi.mocked(usePreferredDarkTheme).mockReturnValue(['dark', vi.fn()]);
   document.body.style.backgroundColor = '';
-  document.documentElement.style.backgroundColor = '';
-  removeThemeColorMeta();
-  clearCssVar('--color-mobileViewTheme');
-});
-
-afterEach(() => {
-  vi.clearAllMocks();
-  Object.defineProperty(window, 'matchMedia', {
-    configurable: true,
-    writable: true,
-    value: originalMatchMedia,
-  });
+  document.querySelector('meta[name="theme-color"]')?.remove();
+  document.documentElement.style.removeProperty('--color-mobileViewTheme');
 });
 
 describe('useMetaThemeColor', () => {
   describe('when color is undefined', () => {
-    it('does not set theme-color meta tag', () => {
+    it('sets neither the theme-color meta tag nor the body background', () => {
       renderThemeColor(undefined);
-      expect(getThemeColorMeta()).toBeNull();
-    });
-
-    it('does not set body background-color', () => {
-      renderThemeColor(undefined);
-      expect(document.body.style.backgroundColor).toBe('');
+      expect({
+        meta: getThemeColorMeta(),
+        background: document.body.style.backgroundColor,
+      }).toEqual({ meta: null, background: '' });
     });
   });
 
   describe('when color is a literal hex value', () => {
-    it('sets theme-color meta content and body background to that color', () => {
+    it('creates the meta tag and sets it and the body background', () => {
       renderThemeColor('#1a2b3c');
-      expect(getThemeColorMeta()).toBe('#1a2b3c');
-      // jsdom normalizes assigned hex to rgb()
-      expect(document.body.style.backgroundColor).toBe('rgb(26, 43, 60)');
-    });
-
-    it('creates theme-color meta tag if missing', () => {
-      expect(getThemeColorMeta()).toBeNull();
-      renderThemeColor('#abc');
-      expect(getThemeColorMeta()).toBe('#abc');
+      // jsdom normalizes an assigned hex to rgb()
+      expect({
+        meta: getThemeColorMeta(),
+        background: document.body.style.backgroundColor,
+      }).toEqual({ meta: '#1a2b3c', background: 'rgb(26, 43, 60)' });
     });
   });
 
   describe('when color is a CSS var()', () => {
-    it('resolves the var via getComputedStyle and sets meta and body', () => {
+    it('resolves the var via getComputedStyle', () => {
       setCssVar('--color-mobileViewTheme', '  #fedcba  ');
       const getComputedStyleSpy = vi.spyOn(window, 'getComputedStyle');
 
@@ -100,57 +70,29 @@ describe('useMetaThemeColor', () => {
       expect(getComputedStyleSpy).toHaveBeenCalledWith(
         document.documentElement,
       );
-      expect(getThemeColorMeta()).toBe('#fedcba');
-      expect(document.body.style.backgroundColor).toBe('rgb(254, 220, 186)');
+      expect({
+        meta: getThemeColorMeta(),
+        background: document.body.style.backgroundColor,
+      }).toEqual({ meta: '#fedcba', background: 'rgb(254, 220, 186)' });
     });
 
-    it('uses default when resolved var is empty', () => {
+    it('leaves the meta tag and body alone while the var is unset', () => {
       renderThemeColor('var(--color-mobileViewTheme)');
-
-      expect(getThemeColorMeta()).toBe(DEFAULT_THEME_COLOR);
-      expect(document.body.style.backgroundColor).toBe('rgb(92, 61, 187)');
+      expect({
+        meta: getThemeColorMeta(),
+        background: document.body.style.backgroundColor,
+      }).toEqual({ meta: null, background: '' });
     });
   });
 
   describe('theme reactivity', () => {
-    it('re-runs effect when activeTheme changes', () => {
+    it('re-reads the colour when the rendered theme CSS changes', () => {
       setCssVar('--color-mobileViewTheme', '#111');
       const { rerender } = renderThemeColor('var(--color-mobileViewTheme)');
       expect(document.body.style.backgroundColor).toBe('rgb(17, 17, 17)');
 
       setCssVar('--color-mobileViewTheme', '#222');
-      vi.mocked(useTheme).mockReturnValue(['dark', vi.fn()]);
-      rerender();
-      expect(document.body.style.backgroundColor).toBe('rgb(34, 34, 34)');
-    });
-
-    it('re-runs effect when darkThemePreference changes', () => {
-      setCssVar('--color-mobileViewTheme', '#aaa');
-      const { rerender } = renderThemeColor('var(--color-mobileViewTheme)');
-      expect(document.body.style.backgroundColor).toBe('rgb(170, 170, 170)');
-
-      setCssVar('--color-mobileViewTheme', '#bbb');
-      vi.mocked(usePreferredDarkTheme).mockReturnValue(['midnight', vi.fn()]);
-      rerender();
-      expect(document.body.style.backgroundColor).toBe('rgb(187, 187, 187)');
-    });
-
-    it('refreshes meta colour and body background when customCssOverride changes while mounted', () => {
-      setCssVar('--color-mobileViewTheme', '#111');
-      const { result } = renderThemeColor('var(--color-mobileViewTheme)');
-      expect(getThemeColorMeta()).toBe('#111');
-      expect(document.body.style.backgroundColor).toBe('rgb(17, 17, 17)');
-
-      act(() => {
-        // Supply the updated CSS; the preference subscription must trigger
-        // the colour refresh without remounting or changing the hook argument.
-        setCssVar('--color-mobileViewTheme', '#222');
-        result.current.dispatch(
-          mergeGlobalPrefs({
-            customCssOverride: ':root { --color-mobileViewTheme: #222; }',
-          }),
-        );
-      });
+      rerender({ css: nextCss() });
 
       expect({
         meta: getThemeColorMeta(),
@@ -158,45 +100,16 @@ describe('useMetaThemeColor', () => {
       }).toEqual({ meta: '#222', background: 'rgb(34, 34, 34)' });
     });
 
-    it('re-runs effect when system color scheme changes', async () => {
-      let matches = false;
-      const listeners = new Set<() => void>();
-      Object.defineProperty(window, 'matchMedia', {
-        configurable: true,
-        value: vi.fn().mockImplementation((query: string) => ({
-          get matches() {
-            return matches;
-          },
-          media: query,
-          onchange: null,
-          addEventListener: vi.fn((event: string, listener: () => void) => {
-            if (event === 'change') {
-              listeners.add(listener);
-            }
-          }),
-          removeEventListener: vi.fn((event: string, listener: () => void) => {
-            if (event === 'change') {
-              listeners.delete(listener);
-            }
-          }),
-          dispatchEvent: vi.fn(),
-        })),
-      });
-
+    it('does not re-read the colour while the theme CSS is unchanged', () => {
       setCssVar('--color-mobileViewTheme', '#111');
-      renderThemeColor('var(--color-mobileViewTheme)');
-      expect(document.body.style.backgroundColor).toBe('rgb(17, 17, 17)');
-      expect(listeners.size).toBe(1);
+      const { rerender } = renderThemeColor('var(--color-mobileViewTheme)');
+      const css = nextCss();
+      rerender({ css });
 
       setCssVar('--color-mobileViewTheme', '#222');
-      matches = true;
-      act(() => {
-        listeners.forEach(listener => listener());
-      });
+      rerender({ css });
 
-      await waitFor(() => {
-        expect(document.body.style.backgroundColor).toBe('rgb(34, 34, 34)');
-      });
+      expect(document.body.style.backgroundColor).toBe('rgb(17, 17, 17)');
     });
   });
 });

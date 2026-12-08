@@ -191,6 +191,117 @@ guard_case "timeout -k 5 60s gh pr create --fill" 2
 guard_case "echo | xargs gh pr create --fill" 2
 guard_case "echo | xargs -n 1 gh pr create --fill" 2
 guard_case "case 1 in 1) gh pr create --fill;; esac" 2
+# The `)` closing an unquoted `$(…)` ends a call but does not start one.
+guard_case "echo \$(date) gh pr create" 0
+guard_case "url=\$(gh pr create --title x --body-file $tmp)" 0
+guard_case "url=\$(gh pr create --title x --body hi)" 2
+# An escaped space before `#` is not a comment; `#` inside `\${…}` is not one.
+guard_case "gh pr create --title Fix\\ #123 --body-file $tmp" 0
+guard_case "gh pr create --title Fix\\ #123 --body hi" 2
+guard_case "echo \${x// #/y}; gh pr create --fill" 2
+# A stray `((` (nested subshells) does not stop a later heredoc being masked.
+guard_case "((cd a) && (cd b) )
+cat > notes.md <<EOF
+gh pr create --fill
+EOF" 0
+# Pushing a branch and opening its PR against main in one command reads as a
+# push to main (as on main): run the push and `gh pr create` separately.
+guard_case "git push -u origin feat && gh pr create --base main --title x --body-file $tmp" 2
+guard_case "git push origin main && gh pr create --title x --body-file $tmp" 2
+guard_case "git push origin feat; git push origin main" 2
+guard_case "git push origin \\
+  main" 2
+guard_case "git push -u origin \\
+  feat && gh pr create --base main --title x --body-file $tmp" 2
+# A continuation inside a word joins it, as the shell does.
+guard_case "git push origin ma\\
+in" 2
+guard_case "git pu\\
+sh origin main" 2
+guard_case "git push origin	main" 2
+guard_case "git push origin \"main\"" 2
+# Redirections and quoted separators are part of the push, not its end.
+guard_case "git push 2>&1 origin main" 2
+guard_case "git push &>/dev/null origin main" 2
+guard_case "git push --push-option='a;b' origin main" 2
+guard_case "git push --push-option=\"a|b\" origin main" 2
+guard_case "git push origin feat 2>&1 && gh pr create --base main --title x --body-file $tmp" 2
+guard_case "git commit -m \"[AI] fix main; push later\" && git push origin feat" 0
+guard_case "git push origin feat 2>&1 | tee push.log" 0
+guard_case "git push origin feat \\\\
+main" 0
+guard_case "git push -f origin feat" 2
+guard_case "git push origin feat; git push --force origin feat" 2
+guard_case "git push -uf origin feat" 2
+guard_case "git push origin +main" 2
+guard_case "(git push origin main)" 2
+guard_case "GIT_TRACE=1 git push origin main" 2
+# Words inside other commands or inside quotes are not push arguments.
+guard_case "git commit -m \"[AI] Do not git push to main\" && git push origin feat" 0
+guard_case "git commit -m \"[AI] Add -f\" && git push origin feat" 0
+guard_case "git log --grep=\"git push -f\"" 0
+guard_case "git push origin feat -o \"x -f\"" 0
+guard_case "git push --follow-tags origin feat" 0
+# Wrappers and keywords do not hide a push.
+for wrapped in "sudo git push origin main" "env git push origin main" \
+  "env FOO=1 git push origin main" "command git push origin main" \
+  "exec git push origin main" "nohup git push origin main" \
+  "time git push origin main" "timeout 60 git push origin main" \
+  "! git push origin main" "echo x | xargs git push origin main" \
+  "if true; then git push origin main && echo ok; fi" \
+  "for b in x; do git push origin main && echo; done" \
+  "{ git push origin main || true; }" \
+  "if git push origin main && true; then :; fi" \
+  "sudo git push -f origin feat" "time git push --force origin feat" \
+  "xargs git push --force origin feat" "! git push --force origin feat" \
+  "if true; then git push --force origin feat; fi" \
+  "git -C ../repo push origin main" "/usr/bin/git push origin main" \
+  "git push origin main>/dev/null"; do
+  guard_case "$wrapped" 2
+done
+# An apostrophe in a comment or heredoc does not swallow a later push.
+guard_case "# it's time
+git push origin main" 2
+guard_case "echo hi # don't worry
+git push origin main" 2
+guard_case "cat > f <<EOF
+it's fine
+EOF
+git push origin main" 2
+guard_case "cat > f <<'EOF'
+it's fine
+EOF
+git push --force origin feat" 2
+guard_case "echo \${x#'}; git push origin main" 2
+# A heredoc body can be run by a shell, so a push in it still counts.
+guard_case "sh <<EOF
+git push origin main
+EOF" 2
+# A ref fed through stdin to xargs, or in a here-string, still counts.
+guard_case "echo main | xargs git push origin" 2
+guard_case "xargs git push origin <<< main" 2
+guard_case "printf 'master\\n' | xargs -n1 git push origin" 2
+guard_case "echo feat | xargs git push origin" 0
+# The whole-command floor catches pushes the per-command reader misparses
+# ($'…\'…' leaves it inside a quote). Nothing is exempt from it, so option
+# values that pose as a gh command (`--repo gh --repo pr --repo -B main`)
+# cannot hide the ref.
+guard_case "echo \$'it\\'s'; git push origin main" 2
+guard_case "echo \$'it\\'s'; git push origin --set-upstream my-B main" 2
+guard_case "echo \$'it\\'s'; git push origin -o -H main" 2
+guard_case "git status; bash -c 'git push origin wip-B main ; true'" 2
+guard_case "git status; eval \"git push origin -o --base main \"" 2
+guard_case "gh pr create --base main --body-file $tmp; bash -c 'git push origin -o -B main '" 2
+guard_case "git branch --show-current | xargs git push -u origin && gh pr create --base main --body-file $tmp" 2
+guard_case "echo --repo gh --repo pr --repo -B main | xargs git push origin" 2
+guard_case "echo \$'it\\'s'; git push origin --repo gh --repo pr --repo -B main" 2
+guard_case "git status; eval \"git push origin -o gh -o pr -o -H main \"" 2
+# Opening the PR against main in its own command is fine.
+guard_case "gh pr create --base main --title x --body-file $tmp" 0
+# Option values and other refs are not force flags or pushes to main.
+guard_case "git push origin feat -o -xf" 0
+guard_case "git push origin main:feat" 0
+guard_case "git -c core.x=1 push origin feat" 0
 # Shell keywords before the call.
 guard_case "if true; then gh pr create --title x --body hi; fi" 2
 guard_case "for i in 1; do gh pr create --title x --body hi; done" 2

@@ -814,3 +814,150 @@ and completed-task reports. Their checks are historical results, not new reruns.
   check`: ok. The reviewer's probe scripts pass except the documented
   `sudo -u name` gap. A 300 KB command scans in 1.5 s.
 - **Not run:** mawk and gawk locally (neither installed); CI covers mawk.
+
+### 2026-12-07 — Night Shift Follow-ups After PR 7 Landed
+
+- **Workstream/branch:** W7.1 restyle, `ai/night-shift-followups` (off main
+  after PR 7 and PR 10).
+- **Inputs:** adversarial subagent review of PR 7's final head `0d6314de6`,
+  which finished after PR 7 merged; the coordinator session's PR 7 re-review
+  cleanup list; a second adversarial review of this PR.
+- **Fixed:**
+  - Storybook imported the deleted `light.css` and failed to build; its
+    toolbar now offers Normal and Late, an unknown theme global falls back to
+    Normal, and Storybook's own chrome is Night Shift. CI's build workflow now
+    builds Storybook.
+  - `migrateStoredTheme` (loot-core `preferences/theme.ts`) runs when global
+    preferences load: under a stored `auto` with a theme in the old
+    dark-appearance slot, the slots swap so that theme is the one shown, and
+    the result is written back. Preferring the dark slot under `auto` was
+    approved by the coordinator session.
+  - Legacy data merges back up per attempt, skipping files identical to the
+    old app's copy, building each backup in a `.partial` folder; the first
+    version (keep only the first backup) could lose data written between two
+    attempts. The finished marker is written before the failed one is
+    removed (L006).
+  - PR body scanner: `$(…)` command substitutions, escaped spaces before `#`,
+    `${x// #/y}`, and an unclosed `((` no longer confuse it. `git-guard`'s
+    push-to-main check also reads each `git push` command's own words, on top
+    of main's whole-command check (see the eighth review below: one command
+    holding both a push and `gh pr create --base main` is still blocked).
+  - Coordinator cleanup: `useMetaThemeColor` keys on `useThemeKey()` with no
+    purple fallback; `usePreferredDarkTheme`, `darkThemeOptions`, the
+    `prefers-color-scheme` listener in `useThemeColors` and ThemeStyle's dead
+    branches are gone; `44` literals use `styles.mobileMinHeight`; the
+    floating sidebar uses `styles.shadowLarge`, which makes its shadow
+    lighter (`floatingShadow`, 25%, instead of `overlayBackground`, 65%).
+    The PR rules doc lists the
+    template sections before the privacy section again.
+  - Second review (of `ac9ae732b`), nothing blocking:
+    - The theme write-back is one `multiSet`, so a crash cannot save the new
+      theme without the swapped slots, and a failed write is logged instead
+      of failing the preference load.
+    - A slot holding upstream's `'null'` (its way of clearing a slot) counts
+      as empty, so it no longer displaces the light-slot theme.
+    - `git-guard` joins backslash-newline continuations before reading a push,
+      closing a bypass the scoping had opened.
+    - Crashed backups' `.partial` folders are removed.
+    - `index.html`'s theme colours are Carbon instead of Actual's purple.
+  - Third review (of `b65340cdd`), nothing blocking:
+    - `git-guard` joined continuations with a space; the shell joins them with
+      nothing, so a word split across lines got through.
+    - The `.partial` sweep removed every unfinished backup, including one
+      another launch was still writing (no single-instance lock); it now
+      removes only those whose name shows they started over an hour ago.
+    - A JSON array no longer counts as an installed theme.
+  - Coordinator review (of `b65340cdd`), one blocking item, fixed: the
+    push-to-main check cut a push at the `&` of a redirection (`2>&1`, `&>`)
+    or at a quoted `;`, so `git push 2>&1 origin main` passed. The new
+    `scripts/agent-hooks/push-words.awk` splits the command into simple
+    commands the way the shell does (quotes, escapes, continuations,
+    redirections, subshells), replacing the quote-unaware splitter. Also
+    from that review: `hasSameContent` compares in 1 MiB chunks (a same-size
+    file over 2 GiB made every copy fail), and the L006 wording on `.partial`
+    folders is exact.
+  - Fourth review (of `b3f51d305`), nothing blocking: stripping quotes made
+    commit messages such as "Do not git push to main" or "Add -f" read as
+    pushes. A push now counts only when `git push` starts a simple command
+    (after `VAR=value` prefixes), flags are checked word by word, and a quoted
+    phrase stays one word. `(git push origin main)`, `git push origin +main`
+    and `git push -uf origin feat` are now blocked too.
+  - Fifth review (of `e6288addf`), one blocking item, fixed: requiring
+    `git push` to start a simple command let wrapped pushes through that
+    main's guard blocks (`sudo`, `env`, `time`, `xargs`, `!`, `if … then`,
+    `{ … }`), and an apostrophe in a `#` comment or heredoc swallowed a later
+    push. The guard now finds the words `git … push` anywhere in a simple
+    command (skipping git's own options, so `git -C dir push` counts), and
+    `push-words.awk` drops comments, reads heredoc bodies as plain lines and
+    keeps `${…}` literal. A 77-case corpus run through main's guard and this
+    one shows no case main blocks that this allows, under `sh` and
+    `/bin/dash`. Stale `.partial` backups are now swept on every launch,
+    including ones that skip the copy.
+  - Coordinator comparison (of `acdb72338`), one regression, fixed: a ref
+    fed through stdin (`echo main | xargs git push origin`, or a `<<< main`
+    here-string) never appears after `push`. A push under `xargs` now falls
+    back to main's whole-command check, and `push-words.awk` reads `<<<` as
+    a here-string instead of a heredoc whose delimiter swallowed the ref.
+  - Sixth review (of `acdb72338`), blocking: the per-command parser still
+    missed shell constructs main's whole-string check caught (escaped `#`,
+    `${…}` contents, heredoc bodies, `$'…'`). The guard now runs main's
+    original whole-command check (with only gh's `--base`/`--head main`
+    neutralised) and the parser, and either blocks, so it can no longer be
+    weaker than main. Both corpora (82 and 83 cases) show no case main
+    blocks that this allows, apart from the intended
+    `git push … && gh pr create --base main`. The stale-backup sweep is
+    best-effort (a locked folder no longer stops startup).
+  - Seventh review (of `62a2ba3f3`, fresh-context subagent), one should-fix,
+    fixed by the coordinator: the `--base`/`--head main` neutralisation had no
+    left boundary and was not limited to gh, so `feat-B main`, `-o -H main` or
+    `-o --base main` inside a pushed command were rewritten too, and a push to
+    main hidden behind a `$'…'` misparse or a quoted `bash -c`/`eval` got
+    through (main 2, this 0). The rewrite now applies only to a flag that is
+    its own word inside a `gh … pr …` command with no `;`, `&`, `|` or newline
+    in between. The xargs fallback reads that rewritten command, so
+    `git branch --show-current | xargs git push -u origin && gh pr create --base main`
+    is allowed. The is_git gate also accepts `'git` and `"git` (a quoted
+    `bash -c 'git push …'` with no other git word was skipped, on main too).
+    Seven new hook cases; six fail against `62a2ba3f3`. The reviewer's 52
+    cases and the coordinator's 61 show no case main blocks that this allows
+    apart from the intended `gh pr create --base main` relaxations; the earlier
+    "never weaker than main" claims above held only for those corpora.
+  - Eighth review (of `d051013d6`, fresh-context subagent), blocking, fixed by
+    the coordinator: the gh exemption had no command-position anchor, so
+    option values inside a push (`--repo gh --repo pr --repo -B main`, or
+    `-o gh -o pr -o -H main`) posed as a gh command and hid the real ref; the
+    reviewer confirmed a real push to a local bare remote. Each narrowing of
+    the exemption reopened a bypass, so it is gone: the whole-command check is
+    main's own, unchanged, and the per-command reader only adds blocks. As on
+    main, `git push … && gh pr create --base main` in one command is blocked;
+    run the two separately. Four new hook cases (three bypasses, one
+    standalone `gh pr create --base main` allowed); 180 ok. Across the
+    coordinator's 61 cases and the reviewers' 52 and 94, no command main
+    blocks is allowed here.
+- **Left as is:**
+  - `.impeccable/design.json` still lists `light.css` until it is regenerated.
+  - The legacy marker order has no dedicated test.
+  - `preferredDarkTheme` is still loaded and saved, but nothing reads it.
+  - A symlinked file in the new folder is written through by the merge, as
+    before this change.
+  - `hasSameContent` reads synchronously, before the app window opens.
+  - The desktop app takes no single-instance lock, so two launches at once
+    can still race over the legacy copy (`.copying` folder), as before.
+  - The push-to-main guard is best-effort: it does not catch a push run via
+    `sh -c '…'`, `eval` or an alias, or a ref named by a variable. It blocks
+    `--force-with-lease` too, which still needs the user's confirmation.
+- **Validation (verified):**
+  - Typecheck and lint are clean.
+  - `yarn test --no-cache`: `success: 10`.
+  - Storybook build succeeds, and a stale `globals=theme:light` URL renders
+    Normal in the built Storybook.
+  - Hook tests `pr-description.test.sh`: exit 0, 169 cases. The
+    redirection, quoted-separator and continuation cases fail against
+    `b65340cdd`'s guard, and the xargs/here-string cases against
+    `acdb72338`'s. An 82-case corpus gives identical results under
+    `sh` and `/bin/dash`, with no case that main's guard blocks and this
+    one allows.
+  - Agent files check: ok.
+  - The new migration, backup and scanner tests fail without their fixes.
+  - Docker Playwright/VRT on `b65340cdd`: `170 passed`, no flakes, no
+    snapshot changes. Later commits touch no rendered UI.

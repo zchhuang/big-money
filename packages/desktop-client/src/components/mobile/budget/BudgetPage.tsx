@@ -970,8 +970,8 @@ function MonthSelector({
 
   const arrowButtonStyle = {
     padding: 0,
-    width: 44,
-    minWidth: 44,
+    width: styles.mobileMinHeight,
+    minWidth: styles.mobileMinHeight,
   };
 
   return (

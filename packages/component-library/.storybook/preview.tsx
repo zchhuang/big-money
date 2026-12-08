@@ -3,33 +3,34 @@ import { type ReactNode } from 'react';
 import type { Preview } from '@storybook/react-vite';
 
 import darkThemeCss from '../src/themes/dark.css?inline';
-import lightThemeCss from '../src/themes/light.css?inline';
 import midnightThemeCss from '../src/themes/midnight.css?inline';
 import paletteCss from '../src/themes/palette.css?inline';
 
+// Night Shift's two modes: Normal (dark) and Late (midnight).
 const THEMES = {
-  light: lightThemeCss,
   dark: darkThemeCss,
   midnight: midnightThemeCss,
 } as const;
 
-type ThemeName = keyof typeof THEMES;
+function isThemeName(value: unknown): value is keyof typeof THEMES {
+  return typeof value === 'string' && Object.hasOwn(THEMES, value);
+}
 
 const ThemedStory = ({
   themeName,
   children,
 }: {
-  themeName?: ThemeName;
+  themeName?: unknown;
   children?: ReactNode;
 }) => {
-  if (!themeName || !THEMES[themeName]) {
-    throw new Error(`No theme specified`);
-  }
+  // A stale URL or saved global (e.g. Actual's old `theme:light`) falls back
+  // to Normal rather than breaking every story.
+  const themeCss = isThemeName(themeName) ? THEMES[themeName] : THEMES.dark;
 
   return (
     <div>
       <style>{paletteCss}</style>
-      <style>{THEMES[themeName]}</style>
+      <style>{themeCss}</style>
       {children}
     </div>
   );
@@ -51,13 +52,12 @@ const preview: Preview = {
     theme: {
       name: 'Theme',
       description: 'Global theme for components',
-      defaultValue: 'light',
+      defaultValue: 'dark',
       toolbar: {
         icon: 'circlehollow',
         items: [
-          { value: 'light', title: 'Light' },
-          { value: 'dark', title: 'Dark' },
-          { value: 'midnight', title: 'Midnight' },
+          { value: 'dark', title: 'Normal' },
+          { value: 'midnight', title: 'Late' },
         ],
       },
     },

@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { usePublishThemeLayer } from '#style/themeKey';
 
@@ -25,17 +25,6 @@ function App({ css }: { css: string }) {
 }
 
 describe('useThemeColors', () => {
-  beforeAll(() => {
-    // jsdom has no matchMedia; the hook only listens to it.
-    window.matchMedia ??= (query: string) =>
-      ({
-        matches: false,
-        media: query,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      }) as unknown as MediaQueryList;
-  });
-
   it('re-reads the theme variables when the rendered theme CSS changes', () => {
     const { rerender } = render(
       <App css=":root { --color-pageText: #010101; }" />,

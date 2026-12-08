@@ -22,17 +22,13 @@ function readThemeColors(): Record<string, string> {
 export function useThemeColors(): Record<string, string> {
   // Changes whenever ThemeStyle or CustomThemeStyle render different CSS.
   const themeKey = useThemeKey();
-  const [colors, setColors] = useState<Record<string, string>>({});
+  const [colors, setColors] = useState(readThemeColors);
 
   useLayoutEffect(() => {
     // The theme key changes after the new variables are committed, so this
-    // reads them as soon as a mode or custom theme changes. A system
-    // light/dark switch changes which stylesheet applies without new CSS.
-    const update = () => setColors(readThemeColors());
-    update();
-    const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
-    systemTheme.addEventListener('change', update);
-    return () => systemTheme.removeEventListener('change', update);
+    // reads them as soon as the mode or a custom theme changes. Night Shift
+    // has no light palette, so the system colour scheme changes nothing.
+    setColors(readThemeColors());
   }, [themeKey]);
 
   return colors;

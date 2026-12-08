@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
+import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
@@ -57,7 +58,7 @@ export function FloatableSidebar() {
           border: `1px solid ${theme.tableBorder}`,
           borderRadius: '0 6px 6px 0',
           overflow: 'hidden',
-          boxShadow: `0 8px 24px ${theme.overlayBackground}`,
+          ...styles.shadowLarge,
         }}
       >
         {newSidebarUIEnabled ? <SidebarRedesign /> : <Sidebar />}
