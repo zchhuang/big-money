@@ -3,10 +3,10 @@ import { hostname } from 'node:os';
 
 import type Database from 'better-sqlite3';
 
-import type { Jobs, JobsHealth, OwnerCheck } from './models';
+import type { Jobs, JobsHealth } from './models';
 import { createJobRepository } from './repository';
 import { createJobService } from './service';
-import type { AnyJobDefinition } from './service';
+import type { AnyJobDefinition, OwnerChecks } from './service';
 import { createJobWorker } from './worker';
 
 export { PermanentJobError, RetryableJobError } from './errors';
@@ -18,7 +18,7 @@ export type JobsOptions = {
   db: Database.Database;
   definitions: AnyJobDefinition[];
   /** Run-time owner checks by kind; a kind without one is not checked. */
-  ownerChecks?: Partial<Record<'profile' | 'file' | 'user', OwnerCheck>>;
+  ownerChecks?: OwnerChecks;
   workerId?: string;
   pollMs?: number;
   leaseMs?: number;
@@ -43,12 +43,17 @@ export function createJobs(options: JobsOptions): Jobs {
   const pollMs = options.pollMs ?? 1_000;
   const leaseMs = options.leaseMs ?? 60_000;
   const repository = createJobRepository(options.db);
-  const service = createJobService({ repository, definitions, now, pollMs });
+  const service = createJobService({
+    repository,
+    definitions,
+    ownerChecks: options.ownerChecks ?? {},
+    now,
+    pollMs,
+  });
   const worker = createJobWorker({
     repository,
     service,
     definitions,
-    ownerChecks: options.ownerChecks ?? {},
     options: {
       workerId:
         options.workerId ?? `${hostname()}:${process.pid}:${randomUUID()}`,

@@ -3,7 +3,7 @@
 import createDebug from 'debug';
 
 import { PermanentJobError, RetryableJobError, toErrorInfo } from './errors';
-import type { JobErrorInfo, OwnerCheck } from './models';
+import type { JobErrorInfo } from './models';
 import type { Completion, JobRepository, JobRow } from './repository';
 import type { AnyJobDefinition, JobService } from './service';
 import { DEFAULTS, ownerOf } from './service';
@@ -45,10 +45,9 @@ export function createJobWorker(deps: {
   repository: JobRepository;
   service: JobService;
   definitions: Map<string, AnyJobDefinition>;
-  ownerChecks: Partial<Record<'profile' | 'file' | 'user', OwnerCheck>>;
   options: WorkerOptions;
 }) {
-  const { repository, service, definitions, ownerChecks, options } = deps;
+  const { repository, service, definitions, options } = deps;
   const { now } = options;
   // Keyed by run, not job: a job recovered from a stale run of this worker
   // must not overwrite or drop that run's entry.
@@ -94,8 +93,9 @@ export function createJobWorker(deps: {
     if (!timedOut && error instanceof PermanentJobError) {
       return { outcome, state: 'failed', runAt: now(), error: info };
     }
-    const maxAttempts = definition.maxAttempts ?? DEFAULTS.maxAttempts;
-    if (row.attempts >= maxAttempts) {
+    // The cap stored with the job, so a changed definition does not disagree
+    // with what recovery and the job's view use.
+    if (row.attempts >= row.max_attempts) {
       return { outcome, state: 'dead', runAt: now(), error: info };
     }
     const delay =
@@ -142,17 +142,20 @@ export function createJobWorker(deps: {
     }
 
     async function run(): Promise<Completion | null> {
-      // Fail closed when the owner is gone or disabled: never run, never retry.
-      const check =
-        row.owner_kind === 'system' ? undefined : ownerChecks[row.owner_kind];
-      let ownerActive = true;
-      try {
-        ownerActive = check ? check(row.owner_id) : true;
-      } catch (error) {
-        debugSensitive('Job owner check failed: %O', error);
-        ownerActive = false;
+      // Fail closed: never run for an owner that is gone or disabled.
+      const owner = service.ownerState(row.owner_kind, row.owner_id);
+      if (owner === 'unknown') {
+        return decide(
+          row,
+          definition,
+          new RetryableJobError({
+            code: 'OWNER_CHECK_FAILED',
+            message: 'Could not confirm the owner of this job; will retry.',
+          }),
+          controller.signal,
+        );
       }
-      if (!ownerActive) {
+      if (owner === 'inactive') {
         return {
           outcome: 'error',
           state: 'failed',
@@ -232,7 +235,13 @@ export function createJobWorker(deps: {
       // they may have run out, and recovery would hand its jobs out again.
       for (const run of active.values()) run.renew();
       repository.recoverExpired(now());
-      service.enqueueDueSchedules();
+      try {
+        service.enqueueDueSchedules();
+      } catch (error) {
+        // A broken schedule must not stop queued jobs from running.
+        debugSensitive('Queueing due schedules failed: %O', error);
+        console.warn('Job schedules could not be queued; retrying next tick');
+      }
       const claimed = repository.claimDue({
         workerId: options.workerId,
         now: now(),

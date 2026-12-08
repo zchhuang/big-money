@@ -22,6 +22,7 @@ import * as syncApp from './app-sync';
 import { createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
 import {
+  hasRegisteredJobs,
   serverJobsHealth,
   startServerJobs,
   stopServerJobs,
@@ -226,8 +227,8 @@ export function parseHTTPSConfig(value: string) {
 // Background jobs run only when a module registered a job type. Only then does
 // the server take over SIGTERM and SIGINT, to hand running jobs back first.
 function startBackgroundJobs() {
-  const jobs = startServerJobs(getAccountDb().db);
-  if (!jobs.health().enabled) return;
+  startServerJobs(getAccountDb().db);
+  if (!hasRegisteredJobs()) return;
   let stopping = false;
   const shutdown = (signal: NodeJS.Signals) => {
     if (stopping) return;

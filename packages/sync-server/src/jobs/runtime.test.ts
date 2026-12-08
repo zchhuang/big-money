@@ -119,4 +119,60 @@ describe('server jobs', () => {
       jobs.cancelOwner({ kind: 'profile', id: 'profile-unknown' }),
     ).not.toThrow();
   });
+
+  it('retries, without running, a job whose owner check throws', async () => {
+    let ran = 0;
+    registerJob({
+      type: 'test.ping',
+      parsePayload: raw => String(raw),
+      run: async () => {
+        ran++;
+      },
+    });
+    registerOwnerCheck('profile', () => {
+      throw new Error('database is locked');
+    });
+    const jobs = startServerJobs(db);
+    const owner = { kind: 'profile', id: 'profile-busy' } as const;
+    const { jobId } = jobs.enqueue('test.ping', { owner, payload: 'x' });
+    await jobs.waitFor(jobId, owner, { timeoutMs: 1_500 });
+
+    expect(ran).toBe(0);
+    expect(jobs.getJob(jobId, owner)).toMatchObject({
+      state: 'queued',
+      attempts: 1,
+      lastError: { code: 'OWNER_CHECK_FAILED' },
+    });
+  });
+
+  it('skips the schedules of an inactive owner without queueing jobs', async () => {
+    registerJob({
+      type: 'test.ping',
+      parsePayload: raw => String(raw),
+      run: async () => undefined,
+    });
+    registerOwnerCheck('profile', id => id === 'profile-active');
+    const jobs = startServerJobs(db);
+    for (const id of ['profile-active', 'profile-gone']) {
+      jobs.schedule({
+        id: 'hourly',
+        type: 'test.ping',
+        owner: { kind: 'profile', id },
+        payload: id,
+        everyMs: 3_600_000,
+      });
+    }
+    await new Promise(resolve => setTimeout(resolve, 1_500));
+
+    expect(
+      db.prepare('SELECT owner_id FROM jobs ORDER BY owner_id').pluck().all(),
+    ).toEqual(['profile-active']);
+    expect(
+      jobs.status(
+        { kind: 'profile', id: 'profile-gone' },
+        'test.ping',
+        'schedule:hourly',
+      ).nextRunAt,
+    ).not.toBeNull();
+  });
 });

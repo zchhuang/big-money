@@ -99,10 +99,14 @@ financial records), `{kind: 'file', id}` (a budget), `{kind: 'user', id}`, or
 - Jobs that touch bank or financial data use the `profile` kind, never
   `file` or `user` (agreed with W6). `file` is for budget-file maintenance.
 - **Run-time owner check.** `registerOwnerCheck(kind, check)` (from
-  `#jobs/runtime`) sets one check per owner kind, run before every attempt.
-  W6 registers `profiles.isActive` for `profile`. When the check says no, or
-  throws, the job fails closed as `OWNER_INACTIVE` without running or
-  retrying. Handlers need not repeat it.
+  `#jobs/runtime`) sets one check per owner kind, run before every attempt
+  and before a due schedule queues a job. W6 registers `profiles.isActive`
+  for `profile`. When the check says no, the job fails as `OWNER_INACTIVE`
+  without running or retrying, and the owner's schedules queue nothing (they
+  keep their times and resume if the owner comes back). When the check
+  throws (a busy database), the job does not run that attempt and is retried
+  with backoff as `OWNER_CHECK_FAILED`; a schedule skips that run. Handlers
+  need not repeat the check.
 - The caller authorizes the owner before enqueueing; the framework does not
   check membership.
 - The handler receives `ctx.owner` and must scope every store to it. It must
@@ -163,7 +167,7 @@ Stored and shown errors are `{code, action, message}`:
   `DEBUG` enables it.
 
 Framework codes: `TIMED_OUT`, `WORKER_LOST`, `JOB_FAILED`, and
-`OWNER_INACTIVE` (see Owners), and `INVALID_PAYLOAD` (a stored payload the job's current `parsePayload`
+`OWNER_INACTIVE` and `OWNER_CHECK_FAILED` (see Owners), and `INVALID_PAYLOAD` (a stored payload the job's current `parsePayload`
 rejects; it fails without retrying).
 
 ## Health

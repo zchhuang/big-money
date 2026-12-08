@@ -421,12 +421,13 @@ export function createJobRepository(db: Database.Database) {
     },
 
     /**
-     * Queues one job for each schedule that is due, and moves the schedule to
-     * the run `next` gives. A schedule with no next run is removed.
+     * Queues one job for each schedule that is due (unless `build` returns
+     * null), and moves the schedule to the run `next` gives. A schedule with
+     * no next run is removed.
      */
     enqueueDueSchedules(
       now: number,
-      build: (schedule: ScheduleRow) => NewJob,
+      build: (schedule: ScheduleRow) => NewJob | null,
       next: (schedule: ScheduleRow) => number | null,
     ) {
       return immediate(() => {
@@ -434,7 +435,8 @@ export function createJobRepository(db: Database.Database) {
           .prepare('SELECT * FROM job_schedules WHERE next_run_at <= ?')
           .all(now) as ScheduleRow[];
         for (const schedule of due) {
-          insertOrJoinUnlocked(build(schedule), now);
+          const job = build(schedule);
+          if (job) insertOrJoinUnlocked(job, now);
           const nextRunAt = next(schedule);
           const where = 'WHERE owner_kind = ? AND owner_id = ? AND id = ?';
           const ids = [schedule.owner_kind, schedule.owner_id, schedule.id];

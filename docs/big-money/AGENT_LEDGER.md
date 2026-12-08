@@ -982,6 +982,15 @@ and completed-task reports. Their checks are historical results, not new reruns.
   this ledger entry was missing. Nits fixed: a lost job keeps no pending
   rerun, a cancelled lost job stores no error, a stale payload fails as
   `INVALID_PAYLOAD`, `/health` is unchanged when jobs are off.
+- **Owner check (W6 request):** `registerOwnerCheck(kind, check)` runs before
+  every attempt and before a schedule queues a job. An inactive owner's jobs
+  fail as `OWNER_INACTIVE` without running; a check that throws retries as
+  `OWNER_CHECK_FAILED`; inactive owners' schedules queue nothing.
+- **Second review (fresh-context subagent):** no blocking findings. Fixed:
+  schedules kept creating failing jobs for a disabled owner; no test for a
+  throwing check; ledgers not updated for the owner check. Nits fixed: the
+  attempt cap comes from the stored job, a failing schedule no longer stops
+  claims, startup runs no health query when jobs are off.
 - **Validation:** see the PR's Testing section.
 - **Remaining:** a real job through the framework (W1's refresh), pruning of
   finished jobs, an authenticated status route with its first caller, startup

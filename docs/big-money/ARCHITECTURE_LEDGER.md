@@ -194,8 +194,12 @@ can overlap with the one that recovered its job, so handlers must be
 idempotent.
 
 Every job carries an owner (`profile`, `file`, `user`, or `system`) fixed at
-enqueue; handlers scope their stores to it, and every read takes it. Owners
-have no foreign key, so deleting an owner must call `cancelOwner`. With no job
+enqueue; handlers scope their stores to it, and every read takes it. Jobs on
+bank or financial data use the `profile` kind (agreed with W6). Before each
+attempt, and before a schedule queues a job, the framework runs the owner
+kind's registered check (W6's `profiles.isActive`) and fails closed: an
+inactive owner's jobs fail without running and its schedules queue nothing.
+Owners have no foreign key, so deleting an owner must call `cancelOwner`. With no job
 type registered the server starts no timers and behaves as stock Actual.
 Stored errors are a code, an action, and a message the handler wrote; other
 error text is never stored or logged outside the sensitive debug channel.

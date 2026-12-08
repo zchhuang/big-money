@@ -46,6 +46,11 @@ export function startServerJobs(db: Database.Database): Jobs {
   return instance;
 }
 
+/** Whether any module registered a job type (no query). */
+export function hasRegisteredJobs() {
+  return registered.length > 0;
+}
+
 /** The running job system, for enqueueing from routes and webhooks. */
 export function getServerJobs(): Jobs | null {
   return instance;

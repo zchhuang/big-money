@@ -2,13 +2,17 @@
 // use from any process: it never runs handlers.
 import { randomUUID } from 'node:crypto';
 
+import createDebug from 'debug';
+
 import type {
   EnqueueInput,
   EnqueueResult,
   JobDefinition,
   JobOwner,
+  JobOwnerKind,
   JobStatus,
   JobView,
+  OwnerCheck,
   ScheduleInput,
   WaitResult,
 } from './models';
@@ -20,6 +24,12 @@ import type {
 } from './repository';
 import { nextRunAfter, parseTiming } from './timing';
 import type { ScheduleTiming } from './timing';
+
+const debugSensitive = createDebug('actual-sensitive:jobs');
+
+export type OwnerChecks = Partial<
+  Record<Exclude<JobOwnerKind, 'system'>, OwnerCheck>
+>;
 
 export const DEFAULTS = {
   timeoutMs: 5 * 60_000,
@@ -94,10 +104,29 @@ export function toView(row: JobRow): JobView {
 export function createJobService(deps: {
   repository: JobRepository;
   definitions: Map<string, AnyJobDefinition>;
+  ownerChecks: OwnerChecks;
   now: () => number;
   pollMs: number;
 }) {
-  const { repository, definitions, now } = deps;
+  const { repository, definitions, ownerChecks, now } = deps;
+
+  /**
+   * Whether jobs may run for an owner now. `unknown` means the check threw
+   * (a busy database): treat it as inactive for now, but try again later.
+   */
+  function ownerState(
+    kind: JobOwnerKind,
+    id: string,
+  ): 'active' | 'inactive' | 'unknown' {
+    const check = kind === 'system' ? undefined : ownerChecks[kind];
+    if (!check) return 'active';
+    try {
+      return check(id) ? 'active' : 'inactive';
+    } catch (error) {
+      debugSensitive('Job owner check failed: %O', error);
+      return 'unknown';
+    }
+  }
 
   function definitionOf(type: string) {
     const definition = definitions.get(type);
@@ -185,21 +214,29 @@ export function createJobService(deps: {
     enqueueDueSchedules: () => {
       return repository.enqueueDueSchedules(
         now(),
-        schedule => ({
-          id: randomUUID(),
-          type: schedule.type,
-          owner: { kind: schedule.owner_kind, id: schedule.owner_id },
-          key: schedule.job_key,
-          payload: schedule.payload,
-          maxAttempts:
-            definitions.get(schedule.type)?.maxAttempts ?? DEFAULTS.maxAttempts,
-          runAt: now(),
-          rerunIfRunning: false,
-        }),
+        // An owner that is gone or disabled gets no jobs; its schedule keeps
+        // its rhythm and resumes if the owner comes back.
+        schedule =>
+          ownerState(schedule.owner_kind, schedule.owner_id) !== 'active'
+            ? null
+            : {
+                id: randomUUID(),
+                type: schedule.type,
+                owner: { kind: schedule.owner_kind, id: schedule.owner_id },
+                key: schedule.job_key,
+                payload: schedule.payload,
+                maxAttempts:
+                  definitions.get(schedule.type)?.maxAttempts ??
+                  DEFAULTS.maxAttempts,
+                runAt: now(),
+                rerunIfRunning: false,
+              },
         schedule =>
           nextRunAfter(timingOf(schedule), now(), schedule.next_run_at),
       );
     },
+
+    ownerState,
 
     getJob,
 
