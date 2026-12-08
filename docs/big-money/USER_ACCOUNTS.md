@@ -53,7 +53,9 @@ first one.
 5. **Passwords.** Decision: at least 12 characters, no composition rules, argon2id (the existing
    options), and the same `invalid-login` answer for an unknown login and a wrong password. An
    unknown login still runs a hash check, so timing doesn't reveal which logins exist. The auth
-   rate limiter applies to sign-up and log-in.
+   rate limiter applies to sign-up and log-in. Sign-up still answers that an email is taken, so
+   it can confirm an email has an account; the rate limiter slows that down, and on one
+   household's server this is accepted.
 6. **Bank data ownership.** Decision: `plaid_items`, `plaid_link_sessions` and every
    `financial_*` table are keyed by `user_id` instead of `file_id`. A financial account is mapped
    to one Actual account in one budget (`actual_file_id`, `actual_account_id`). A budget's ledger
@@ -119,7 +121,12 @@ first one.
 
 - No email verification, no self-service reset, and no sharing. `user_access` rows from Actual's
   OpenID mode still grant access, and nothing creates new ones.
-- Server-wide bank-sync secrets inherited from Actual (GoCardless, SimpleFIN and others) are not
-  per user. Big Money uses Plaid; those connectors need their own decision before more than one
-  person uses them.
+- Server-wide bank-sync secrets inherited from Actual (GoCardless, SimpleFIN, Pluggy, Akahu and
+  Enable Banking) are not per user, so their routes and their global secrets are admin-only: the
+  first account. Big Money uses Plaid; those connectors need their own decision before anyone
+  else uses them.
+- Outside the dev build, the app reopens the last budget at startup only when an account is
+  signed in on the device.
+- Rolling back the migrations is not supported. The down migration drops the accounts, and the
+  server then has no way to sign in. Restore a backup of the server data instead.
 - Local copies of budgets on a shared device are hidden from other users, not encrypted.

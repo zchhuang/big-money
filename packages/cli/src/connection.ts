@@ -57,12 +57,13 @@ export async function withConnection<T>(
     await api.init({
       serverURL: config.serverUrl,
       dataDir: config.dataDir,
+      email: config.email,
       password: config.password,
       verbose: globalOpts.verbose,
     });
   } else {
     throw new Error(
-      'Authentication required. Provide --password or --session-token, or set ACTUAL_PASSWORD / ACTUAL_SESSION_TOKEN.',
+      'Authentication required. Provide --email and --password, or --session-token.',
     );
   }
 

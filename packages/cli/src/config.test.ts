@@ -24,6 +24,7 @@ describe('resolveConfig', () => {
   const savedEnv: Record<string, string | undefined> = {};
   const baseEnvKeys = [
     'ACTUAL_SERVER_URL',
+    'ACTUAL_EMAIL',
     'ACTUAL_PASSWORD',
     'ACTUAL_SESSION_TOKEN',
     'ACTUAL_SYNC_ID',
@@ -40,6 +41,9 @@ describe('resolveConfig', () => {
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
+    // A password always comes with the account's email; the tests below that
+    // are about other settings rely on this default.
+    process.env.ACTUAL_EMAIL = 'cli@example.test';
     mockConfigFile(null);
   });
 
@@ -153,14 +157,32 @@ describe('resolveConfig', () => {
       expect(config.password).toBeUndefined();
     });
 
-    it('accepts password without sessionToken', async () => {
+    it('accepts an email and password without sessionToken', async () => {
       const config = await resolveConfig({
         serverUrl: 'http://test',
         password: 'pw',
       });
 
+      expect(config.email).toBe('cli@example.test');
       expect(config.password).toBe('pw');
       expect(config.sessionToken).toBeUndefined();
+    });
+
+    it('throws when a password comes without an email', async () => {
+      delete process.env.ACTUAL_EMAIL;
+      await expect(
+        resolveConfig({ serverUrl: 'http://test', password: 'pw' }),
+      ).rejects.toThrow('An email is required with a password');
+    });
+
+    it('takes the email from the CLI flag before the environment', async () => {
+      const config = await resolveConfig({
+        serverUrl: 'http://test',
+        email: 'flag@example.test',
+        password: 'pw',
+      });
+
+      expect(config.email).toBe('flag@example.test');
     });
   });
 

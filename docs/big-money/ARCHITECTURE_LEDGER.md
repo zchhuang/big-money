@@ -189,7 +189,9 @@ developer tool for the dev build and Playwright.
 The cost: Actual's sharing, user directory and OpenID are gone; an account is
 one person; hiding a local copy is not encryption; and server-wide secrets for
 Actual's other bank-sync providers are still shared. Passwords are reset only by
-the server command `reset-user-password`.
+the server command `reset-user-password`. Until they have per-user secrets,
+the routes and global secrets of Actual's other bank-sync providers are open
+only to the admin (the first account); per-budget secrets are owner-only.
 
 ## Boundaries still to decide
 

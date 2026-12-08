@@ -273,17 +273,21 @@ type ServerInitConfig = BaseInitConfig & {
 };
 
 type PasswordAuthConfig = ServerInitConfig & {
+  /** The account's email; a Big Money server logs in by email and password. */
+  email?: string;
   password: string;
   sessionToken?: never;
 };
 
 type SessionTokenAuthConfig = ServerInitConfig & {
   sessionToken: string;
+  email?: never;
   password?: never;
 };
 
 type NoServerConfig = BaseInitConfig & {
   serverURL?: undefined;
+  email?: never;
   password?: never;
   sessionToken?: never;
 };
@@ -341,8 +345,21 @@ export async function init(config: InitConfig) {
           'network-failure',
         );
       }
+      // Local budget copies open only for the account they belong to.
+      if ('userId' in user && user.userId) {
+        await asyncStorage.setItem('account-user-id', user.userId);
+      }
     } else if ('password' in config && config.password) {
+      if (!config.email) {
+        throw withErrorCode(
+          new Error(
+            'Authentication failed: an email is required with a password',
+          ),
+          'email-required',
+        );
+      }
       const result = await runHandler(handlers['subscribe-sign-in'], {
+        email: config.email,
         password: config.password,
       });
       if (result?.error) {

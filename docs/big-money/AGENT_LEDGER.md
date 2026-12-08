@@ -814,3 +814,40 @@ and completed-task reports. Their checks are historical results, not new reruns.
   check`: ok. The reviewer's probe scripts pass except the documented
   `sudo -u name` gap. A 300 KB command scans in 1.5 s.
 - **Not run:** mawk and gawk locally (neither installed); CI covers mawk.
+
+### 2026-12-08 — User Accounts: Sign Up, Log In and Per-User Data (W6.1a)
+
+- **Workstream/branch:** W6.1a, `user-accounts` (base `3ad562d7a`).
+- **Decisions (user):** built-in accounts on one locally hosted server at a
+  fixed address; bank data per user, shared by that user's budgets; password
+  reset only by a server command; no email verification, sharing or
+  self-service reset; budgeting without a server stays a developer tool.
+- **Server:** `src/auth/` adds email and argon2id accounts, hashed 30-day
+  sessions, sign-up, log-in and log-out, rate limited. The first account is the
+  admin. Actual's shared password, header and OpenID sign-in, `/admin` and
+  `/openid` are off. Budget files are owner-only, with no admin bypass,
+  `/secret` included. Plaid and `financial_*` rows are keyed by `user_id` and
+  re-sealed by migration. The legacy bank-sync connectors (GoCardless,
+  SimpleFIN, Pluggy, Akahu, Enable Banking) and their global secrets are
+  admin-only. `reset-user-password` is a server command.
+- **Client:** Log in and Sign up replace server setup. Local budget copies are
+  tagged with the account (`accountUserId`), listed only to it, and refused to
+  others. Outside local mode the last budget reopens at startup only with an
+  account on the device. Session tokens are kept out of `metadata.json`,
+  exports and imports.
+- **CLI/API:** a password login needs an email (`--email`, `ACTUAL_EMAIL`). A
+  session-token login records its account so tagged budgets open.
+- **Review:** an adversarial fresh-context review raised 10 findings. All are
+  fixed or documented: tokens in metadata, global connector secrets, the
+  `/secret` admin bypass, CLI/API login, import tags, startup auto-open, email
+  enumeration on sign-up (accepted), the e2e skipped by default, the PLAID.md
+  setup text, and downgrade (unsupported).
+- **Validation:** `yarn typecheck` and `yarn lint:fix` are clean. Tests
+  passed: sync-server 906; loot-core 1454 (2 skipped) plus 15; desktop-client
+  1406 (1 skipped); cli 220; api 42. `accounts-auth` e2e passes 2 on the host
+  against an HTTPS server. The new deny and scrub tests were mutation-checked.
+- **Not verified:** the e2e in Docker (containers never left "Created"), and
+  the interactive prompt of `reset-user-password` (its logic is covered by
+  `auth.test`).
+- **Remaining:** household sharing and per-user secrets for the legacy
+  connectors (W6), and an e2e run in CI once one exists.
