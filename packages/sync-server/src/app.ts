@@ -78,15 +78,13 @@ app.use(
 
 app.use('/sync', syncApp.handlers);
 app.use('/account', accountApp.handlers);
-app.use('/gocardless', requireAdminSessionMiddleware, goCardlessApp.handlers);
+// GoCardless and Enable Banking check the admin inside their routers, after
+// their public bank-redirect routes.
+app.use('/gocardless', goCardlessApp.handlers);
 app.use('/simplefin', requireAdminSessionMiddleware, simpleFinApp.handlers);
 app.use('/pluggyai', requireAdminSessionMiddleware, pluggai.handlers);
 app.use('/akahu', requireAdminSessionMiddleware, akahuApp.handlers);
-app.use(
-  '/enablebanking',
-  requireAdminSessionMiddleware,
-  enableBankingApp.handlers,
-);
+app.use('/enablebanking', enableBankingApp.handlers);
 app.use('/secret', secretApp.handlers);
 app.use('/plaid', plaidHandlers);
 // Financial records are sealed with the Plaid encryption key, so the financial

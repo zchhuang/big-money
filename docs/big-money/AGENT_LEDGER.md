@@ -1058,8 +1058,20 @@ and completed-task reports. Their checks are historical results, not new reruns.
   `/secret` admin bypass, CLI/API login, import tags, startup auto-open, email
   enumeration on sign-up (accepted), the e2e skipped by default, the PLAID.md
   setup text, and downgrade (unsupported).
+- **Coordinator security review (of `ccc9966b3`):**
+  - The bank-redirect routes `GET /gocardless/link` and
+    `/enablebanking/auth_callback` are public again. The admin check now runs
+    inside those routers, after the redirects.
+  - Sign-up answers `needs-operator` on a server that used OpenID.
+  - The `reset-password`, `enable-openid` and `disable-openid` scripts are
+    removed.
+  - The decoy hash is computed at load.
+  - Log-in and the claim cap password length.
+  - Sign-up, log-in and password changes have separate rate limiters.
+  - New: an upgrade test from a database built by stock Actual's migrations
+    and password bootstrap.
 - **Validation:** `yarn typecheck` and `yarn lint:fix` are clean. Tests
-  passed: sync-server 906; loot-core 1454 (2 skipped) plus 15; desktop-client
+  passed: sync-server 906 (911 after the security review); loot-core 1454 (2 skipped) plus 15; desktop-client
   1406 (1 skipped); cli 220; api 42. `accounts-auth` e2e passes 2 on the host
   against an HTTPS server. The new deny and scrub tests were mutation-checked.
 - **Not verified:** the e2e in Docker (containers never left "Created"), and

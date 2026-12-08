@@ -34,3 +34,14 @@ describe.each([
     expect(res.status).not.toBe(401);
   });
 });
+
+// The bank redirects back to these without a session, so they stay public.
+describe.each([
+  ['/gocardless/link', 200],
+  ['/enablebanking/auth_callback', 400],
+])('the public bank redirect %s', (path, status) => {
+  it('answers without a session', async () => {
+    const res = await request(app).get(path);
+    expect(res.status).toBe(status);
+  });
+});

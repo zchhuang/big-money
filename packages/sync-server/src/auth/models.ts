@@ -16,6 +16,7 @@ export type AuthError =
   | 'invalid-current-password'
   | 'email-taken'
   | 'claim-password-required'
+  | 'needs-operator'
   | 'account-not-found';
 
 export type AuthResult<T = object> = T | { error: AuthError };
@@ -31,6 +32,9 @@ export type AccountStatus = {
   // The server still has Actual's shared password and its anonymous user, so
   // the first sign-up must prove that password to take over the user's data.
   needsClaim: boolean;
+  // The server was set up before accounts in a way sign-up cannot take over
+  // (OpenID, or a shared password without its user). Sign-up is refused.
+  needsOperator: boolean;
 };
 
 export function normalizeEmail(value: unknown): string | null {

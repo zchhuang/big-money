@@ -45,21 +45,9 @@ export default defineConfig({
           __dirname,
           'src/scripts/check-plaid-sandbox.ts',
         ),
-        'scripts/reset-password': path.resolve(
-          __dirname,
-          'src/scripts/reset-password.js',
-        ),
         'scripts/reset-user-password': path.resolve(
           __dirname,
           'src/scripts/reset-user-password.ts',
-        ),
-        'scripts/disable-openid': path.resolve(
-          __dirname,
-          'src/scripts/disable-openid.js',
-        ),
-        'scripts/enable-openid': path.resolve(
-          __dirname,
-          'src/scripts/enable-openid.js',
         ),
         'scripts/health-check': path.resolve(
           __dirname,

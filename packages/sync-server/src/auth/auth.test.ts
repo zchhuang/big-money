@@ -3,7 +3,7 @@ import request from 'supertest';
 
 import { getAccountDb, getSession } from '#account-db';
 import { hashPassword } from '#accounts/password';
-import { handlers as accountApp, authRateLimiter } from '#app-account';
+import { handlers as accountApp, resetAuthRateLimits } from '#app-account';
 import { validateSessionMiddleware } from '#util/middlewares';
 
 import { MIN_PASSWORD_LENGTH, SESSION_TTL_SECONDS } from './models';
@@ -39,7 +39,8 @@ function clearAccounts() {
   }
   db().mutate("DELETE FROM sessions WHERE user_id = 'legacy-anonymous'");
   db().mutate("DELETE FROM users WHERE id = 'legacy-anonymous'");
-  db().mutate("DELETE FROM auth WHERE method = 'password'");
+  // Each test starts as a fresh install, with no login method configured.
+  db().mutate('DELETE FROM auth');
 }
 
 async function signUp(email: string, password = PASSWORD, extra = {}) {
@@ -53,8 +54,8 @@ async function logIn(email: string, password = PASSWORD) {
 }
 
 beforeEach(() => {
-  authRateLimiter.resetKey('127.0.0.1');
-  authRateLimiter.resetKey('::ffff:127.0.0.1');
+  resetAuthRateLimits('127.0.0.1');
+  resetAuthRateLimits('::ffff:127.0.0.1');
   clearAccounts();
 });
 
@@ -218,6 +219,25 @@ describe('taking over an existing server', () => {
   });
 });
 
+describe('a server that used OpenID', () => {
+  it('refuses every sign-up until the operator moves it over', async () => {
+    db().mutate(
+      "INSERT INTO auth (method, display_name, extra_data, active) VALUES ('openid', 'OpenID', '{}', 1)",
+    );
+    const status = await request(accountApp).get('/needs-bootstrap');
+    const res = await signUp('stranger@example.com');
+
+    expect(status.body.data).toMatchObject({
+      hasAccounts: false,
+      needsClaim: false,
+      needsOperator: true,
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.body.reason).toBe('needs-operator');
+    expect(credentialedUserIds()).toHaveLength(0);
+  });
+});
+
 describe('log in', () => {
   it('returns a new session for the right password, ignoring email case', async () => {
     await signUp('ada@example.com');
@@ -261,6 +281,9 @@ describe('log in', () => {
     }
     const res = await logIn('ada@example.com', 'wrong password!!');
     expect(res.statusCode).toBe(429);
+    // Failed log-ins do not lock out sign-up from the same address.
+    const signUpRes = await signUp('grace@example.com');
+    expect(signUpRes.statusCode).toBe(200);
   });
 
   it('keeps the shared-password, header and OpenID logins off', async () => {

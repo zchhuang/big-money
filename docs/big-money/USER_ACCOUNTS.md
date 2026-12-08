@@ -41,10 +41,15 @@ first one.
    `410 legacy-login-disabled`, and the admin user directory (`/admin`) and `/openid` routes are not
    mounted. `needs-bootstrap` reports `multiuser: false`, so the client hides Actual's user
    directory, access sharing and OpenID settings. Trade-off: departs from upstream behavior. Leaving them on would let
-   anyone set a shared password on a fresh server and act as the anonymous admin.
+   anyone set a shared password on a fresh server and act as the anonymous admin. The code
+   behind `/admin` and `/openid` (`app-admin.js`, `app-openid.ts`, `accounts/openid.ts`) stays in
+   the tree to keep upstream merges small, but nothing mounts it. The `reset-password`,
+   `enable-openid` and `disable-openid` scripts are removed: `disable-openid` deleted every named
+   user, which would now delete every account's bank data.
 3. **Who can reach data.** Decision: a file is reachable by its owner, or by a user listed in
-   `user_access`. The admin role no longer bypasses this in `canAccessActiveFile`, `FilesService`,
-   `app-sync` or `getUserAccess`. Nothing can add `user_access` rows any more. Trade-off: the
+   `user_access`. The admin role no longer bypasses this in `canAccessActiveFile`, `FilesService`
+   or `app-sync`. `getUserAccess` still takes an admin flag, but its only caller is the unmounted
+   `/admin` router. Nothing can add `user_access` rows any more. Trade-off: the
    first user is still `ADMIN` for server settings, but cannot read others' budgets.
 4. **Sessions.** Decision: a random 32-byte token. The `sessions` table stores only its SHA-256
    hash, and the session expires after 30 days, renewing on use. Logout deletes the session, and
@@ -127,6 +132,11 @@ first one.
   else uses them.
 - Outside the dev build, the app reopens the last budget at startup only when an account is
   signed in on the device.
+- A server that used OpenID, or that has a login method but no shared-password user to claim,
+  cannot be upgraded by signing up: sign-up answers `needs-operator`, so a stranger cannot become
+  its admin. There is no migration path for it yet; start a fresh server.
+- Sign-up limits failed attempts per address (5 per 15 minutes, counted apart from log-in and
+  password changes). Successful sign-ups are not limited.
 - Rolling back the migrations is not supported. The down migration drops the accounts, and the
   server then has no way to sign in. Restore a backup of the server data instead.
 - Local copies of budgets on a shared device are hidden from other users, not encrypted.

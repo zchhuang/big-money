@@ -28,12 +28,12 @@ actual-server [options]
 
 **Available options**
 
-| Command             | Description                  |
-| ------------------- | ---------------------------- |
-| `-h` or `--help`    | Print this list and exit.    |
-| `-v` or `--version` | Print this version and exit. |
-| `--config`          | Path to the config file.     |
-| `--reset-password`  | Reset your password          |
+| Command             | Description                                 |
+| ------------------- | ------------------------------------------- |
+| `-h` or `--help`    | Print this list and exit.                   |
+| `-v` or `--version` | Print this version and exit.                |
+| `--config`          | Path to the config file.                    |
+| `--reset-password`  | Explains how to reset an account's password |
 
 **Examples**
 
@@ -49,10 +49,10 @@ Run with custom configuration
 actual-server --config ./config.json
 ```
 
-Reset your password
+Reset one account's password (it signs that account out everywhere)
 
 ```bash
-actual-server --reset-password
+yarn workspace @actual-app/sync-server reset-user-password <email>
 ```
 
 ### Documentation

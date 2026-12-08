@@ -4,6 +4,7 @@ import type { AccountStatus, AuthResult } from './models';
 import {
   ACCOUNT_AUTH_METHOD,
   isAcceptablePassword,
+  MAX_PASSWORD_LENGTH,
   normalizeEmail,
   SESSION_RENEW_AFTER_SECONDS,
   SESSION_TTL_SECONDS,
@@ -14,11 +15,8 @@ type TokenResult = AuthResult<{ token: string }>;
 
 // Verified against when the email is unknown, so a failed login takes about
 // as long whether or not the account exists.
-let dummyHash: Promise<string> | undefined;
-function decoyHash() {
-  dummyHash ??= hashPassword('big-money-decoy-password');
-  return dummyHash;
-}
+// Computed at load, so the first unknown-email login is not slower.
+const decoyHash = hashPassword('big-money-decoy-password');
 
 export function accountStatus(): AccountStatus {
   return createAuthRepository().status();
@@ -34,13 +32,14 @@ export async function signUp(
   if (!isAcceptablePassword(password)) return { error: 'invalid-password' };
 
   const repository = createAuthRepository();
-  const claim = repository.status().needsClaim
-    ? repository.claimable()
-    : undefined;
+  const status = repository.status();
+  if (status.needsOperator) return { error: 'needs-operator' };
+  const claim = status.needsClaim ? repository.claimable() : undefined;
   if (
     claim &&
     !(
       typeof legacyPassword === 'string' &&
+      legacyPassword.length <= MAX_PASSWORD_LENGTH &&
       (await verifyPassword(legacyPassword, claim.legacyHash))
     )
   ) {
@@ -53,6 +52,7 @@ export async function signUp(
     // Re-read inside the transaction: a sign-up that raced this one may
     // already have claimed the server.
     const current = repository.status();
+    if (current.needsOperator) return { error: 'needs-operator' };
     let userId: string;
     if (claim) {
       if (!current.needsClaim) return { error: 'claim-password-required' };
@@ -73,10 +73,15 @@ export async function logIn(
   const email = normalizeEmail(emailInput);
   const repository = createAuthRepository();
   const credential = email ? repository.credentialByEmail(email) : undefined;
-  const candidate = typeof password === 'string' ? password : '';
+  // An oversized password is checked as an empty one: it can never match,
+  // and argon2 is not run on megabytes of input.
+  const candidate =
+    typeof password === 'string' && password.length <= MAX_PASSWORD_LENGTH
+      ? password
+      : '';
   const verified = await verifyPassword(
     candidate,
-    credential?.passwordHash ?? (await decoyHash()),
+    credential?.passwordHash ?? (await decoyHash),
   );
   if (!credential || !verified) return { error: 'invalid-login' };
   return repository.atomic((): TokenResult => {

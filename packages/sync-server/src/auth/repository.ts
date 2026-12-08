@@ -37,7 +37,13 @@ export function createAuthRepository() {
     },
     status(): AccountStatus {
       const hasAccounts = !!db.first('SELECT 1 FROM user_credentials LIMIT 1');
-      return { hasAccounts, needsClaim: !hasAccounts && !!this.claimable() };
+      const needsClaim = !hasAccounts && !!this.claimable();
+      // A server set up before accounts that cannot be claimed with the shared
+      // password (for example one that used OpenID): a stranger's sign-up
+      // would become its admin, so the operator has to move it over first.
+      const needsOperator =
+        !hasAccounts && !needsClaim && !!db.first('SELECT 1 FROM auth LIMIT 1');
+      return { hasAccounts, needsClaim, needsOperator };
     },
     // The shared password and the anonymous user it signs in as, when a
     // server from before accounts still has them.

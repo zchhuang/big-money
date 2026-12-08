@@ -20,6 +20,7 @@ const statusByError: Readonly<Record<AuthError, number>> = {
   'invalid-current-password': 400,
   'email-taken': 409,
   'claim-password-required': 403,
+  'needs-operator': 403,
   'account-not-found': 404,
 };
 
@@ -36,7 +37,11 @@ function send(res: Response, result: { error: AuthError } | object) {
 // Big Money's sign-up and log-in, mounted on /account. Actual's shared
 // password, header and OpenID logins are off: they would sign anyone in as
 // one shared user.
-export function createAuthRouter(rateLimiter: RequestHandler) {
+export function createAuthRouter(rateLimiters: {
+  signUp: RequestHandler;
+  logIn: RequestHandler;
+  changePassword: RequestHandler;
+}) {
   const router = express.Router();
   router.use((_req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -81,7 +86,7 @@ export function createAuthRouter(rateLimiter: RequestHandler) {
     res.status(410).send({ status: 'error', reason: 'legacy-login-disabled' });
   });
 
-  router.post('/signup', rateLimiter, async (req, res) => {
+  router.post('/signup', rateLimiters.signUp, async (req, res) => {
     send(
       res,
       await signUp(
@@ -92,7 +97,7 @@ export function createAuthRouter(rateLimiter: RequestHandler) {
     );
   });
 
-  router.post('/login', rateLimiter, async (req, res) => {
+  router.post('/login', rateLimiters.logIn, async (req, res) => {
     send(res, await logIn(req.body?.email, req.body?.password));
   });
 
@@ -106,18 +111,22 @@ export function createAuthRouter(rateLimiter: RequestHandler) {
     res.send({ status: 'ok', data: {} });
   });
 
-  router.post('/change-password', rateLimiter, async (req, res) => {
-    const session = validateSession(req, res);
-    if (!session) return;
-    send(
-      res,
-      await changePassword(
-        session.user_id,
-        req.body?.currentPassword,
-        req.body?.password,
-      ),
-    );
-  });
+  router.post(
+    '/change-password',
+    rateLimiters.changePassword,
+    async (req, res) => {
+      const session = validateSession(req, res);
+      if (!session) return;
+      send(
+        res,
+        await changePassword(
+          session.user_id,
+          req.body?.currentPassword,
+          req.body?.password,
+        ),
+      );
+    },
+  );
 
   return router;
 }

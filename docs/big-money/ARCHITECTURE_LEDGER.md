@@ -231,6 +231,9 @@ with the signed-in account (`accountUserId` in `metadata.json`), listed only to
 it, and refuse to open for another account. Budgeting without a server stays a
 developer tool for the dev build and Playwright.
 
+A server that used OpenID refuses sign-up (`needs-operator`) instead of letting
+the first stranger become its admin.
+
 The cost: Actual's sharing, user directory and OpenID are gone; an account is
 one person; hiding a local copy is not encryption; and server-wide secrets for
 Actual's other bank-sync providers are still shared. Passwords are reset only by
