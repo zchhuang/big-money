@@ -281,6 +281,16 @@ guard_case "echo main | xargs git push origin" 2
 guard_case "xargs git push origin <<< main" 2
 guard_case "printf 'master\\n' | xargs -n1 git push origin" 2
 guard_case "echo feat | xargs git push origin" 0
+# The whole-command floor catches pushes the per-command reader misparses
+# ($'…\'…' leaves it inside a quote), and only gh's own --base/--head main is
+# exempt from it: a word ending in -B/-H or a push option is not.
+guard_case "echo \$'it\\'s'; git push origin main" 2
+guard_case "echo \$'it\\'s'; git push origin --set-upstream my-B main" 2
+guard_case "echo \$'it\\'s'; git push origin -o -H main" 2
+guard_case "git status; bash -c 'git push origin wip-B main ; true'" 2
+guard_case "git status; eval \"git push origin -o --base main \"" 2
+guard_case "gh pr create --base main --body-file $tmp; bash -c 'git push origin -o -B main '" 2
+guard_case "git branch --show-current | xargs git push -u origin && gh pr create --base main --body-file $tmp" 0
 # Option values and other refs are not force flags or pushes to main.
 guard_case "git push origin feat -o -xf" 0
 guard_case "git push origin main:feat" 0

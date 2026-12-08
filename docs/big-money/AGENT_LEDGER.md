@@ -906,6 +906,21 @@ and completed-task reports. Their checks are historical results, not new reruns.
     blocks that this allows, apart from the intended
     `git push … && gh pr create --base main`. The stale-backup sweep is
     best-effort (a locked folder no longer stops startup).
+  - Seventh review (of `62a2ba3f3`, fresh-context subagent), one should-fix,
+    fixed by the coordinator: the `--base`/`--head main` neutralisation had no
+    left boundary and was not limited to gh, so `feat-B main`, `-o -H main` or
+    `-o --base main` inside a pushed command were rewritten too, and a push to
+    main hidden behind a `$'…'` misparse or a quoted `bash -c`/`eval` got
+    through (main 2, this 0). The rewrite now applies only to a flag that is
+    its own word inside a `gh … pr …` command with no `;`, `&`, `|` or newline
+    in between. The xargs fallback reads that rewritten command, so
+    `git branch --show-current | xargs git push -u origin && gh pr create --base main`
+    is allowed. The is_git gate also accepts `'git` and `"git` (a quoted
+    `bash -c 'git push …'` with no other git word was skipped, on main too).
+    Seven new hook cases; six fail against `62a2ba3f3`. The reviewer's 52
+    cases and the coordinator's 61 show no case main blocks that this allows
+    apart from the intended `gh pr create --base main` relaxations; the earlier
+    "never weaker than main" claims above held only for those corpora.
 - **Left as is:**
   - `.impeccable/design.json` still lists `light.css` until it is regenerated.
   - The legacy marker order has no dedicated test.

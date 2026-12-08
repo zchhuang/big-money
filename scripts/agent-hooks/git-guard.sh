@@ -99,9 +99,9 @@ is_git=0
 set -f
 for tok in $cmd; do
   # Also `(git`, `$(git`, `` `git `` (a subshell or substitution) and a path
-  # such as /usr/bin/git.
+  # such as /usr/bin/git, or a quoted command (`bash -c 'git …'`).
   case "$tok" in
-    git | *"(git" | '`git' | */git)
+    git | *"(git" | '`git' | */git | "'git" | '"git')
       is_git=1
       break ;;
   esac
@@ -137,8 +137,14 @@ esac
 # than the first check.
 case "$cmd" in
   *"git push"*)
+    # Only a flag that is its own word inside a `gh … pr …` command, with no
+    # `;`, `&`, `|` or newline between them, is a PR target. A word that merely
+    # ends in -B/-H (`feat-B main`) or a flag in a git push (`-o -H main`) is
+    # left alone. The loop rewrites one flag per pass until none is left.
     whole_cmd=$(printf '%s\n' "$cmd" |
-      sed -E 's/(--base|--head|-B|-H)(=|[[:space:]]+)(main|master)([^A-Za-z0-9_./-]|$)/\1\2pr-target\4/g')
+      sed -E -e ':a' \
+        -e 's/((^|[^A-Za-z0-9_./-])gh[[:space:]]([^;&|]*[[:space:]])?pr[[:space:]]([^;&|]*[[:space:]])?)(--base|--head|-B|-H)(=|[[:space:]]+)(main|master)([^A-Za-z0-9_./-]|$)/\1\5\6pr-target\8/' \
+        -e 'ta')
     case "$whole_cmd" in
       *--force* | *" -f "* | *" -f")
         block "Blocked: force push only on explicit user request. Use --force-with-lease and confirm with the user first." ;;
@@ -224,7 +230,7 @@ EOF
     # so fall back to main's whole-command check: block if main or master
     # appears anywhere as a whole name.
     if [ -n "${is_push_from_stdin:-}" ] &&
-      printf '%s\n' "$cmd" | grep -Eq '(^|[^A-Za-z0-9_./-])(main|master)([^A-Za-z0-9_./-]|$)'; then
+      printf '%s\n' "${whole_cmd:-$cmd}" | grep -Eq '(^|[^A-Za-z0-9_./-])(main|master)([^A-Za-z0-9_./-]|$)'; then
       block "Blocked: never push to main/master. Push the feature branch instead."
     fi
     ;;
