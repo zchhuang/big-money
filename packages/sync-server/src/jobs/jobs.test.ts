@@ -751,6 +751,58 @@ describe('jobs', () => {
     expect(rows('job_schedules')).toHaveLength(0);
   });
 
+  it('keeps running queued jobs when a schedule cannot be queued', async () => {
+    let ran = 0;
+    const runner = jobs([
+      definition(async () => {
+        ran++;
+      }),
+    ]);
+    // A schedule row this version cannot evaluate.
+    open()
+      .prepare(
+        `INSERT INTO job_schedules (owner_kind, owner_id, id, type, job_key,
+           payload, cron, next_run_at, created_at, updated_at)
+         VALUES ('profile', 'profile-alice', 'broken', 'test.refresh', 'k',
+           '{"connectionId":"c"}', 'not a cron', 0, 0, 0)`,
+      )
+      .run();
+    runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    runner.start();
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(ran).toBe(1);
+  });
+
+  it('keeps the attempt cap a job was queued with when its definition changes', async () => {
+    const before = jobs([
+      definition(async () => undefined, { maxAttempts: 1 }),
+    ]);
+    const { jobId } = before.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    const after = jobs([
+      definition(
+        async () => {
+          throw new RetryableJobError({ code: 'FLAKY' });
+        },
+        { maxAttempts: 5 },
+      ),
+    ]);
+    after.start();
+    await settle();
+
+    expect(after.getJob(jobId, alice)).toMatchObject({
+      state: 'dead',
+      attempts: 1,
+      maxAttempts: 1,
+    });
+  });
+
   it('scopes reads to the owner', async () => {
     const runner = jobs([definition(async () => undefined)]);
     const mine = runner.enqueue('test.refresh', {

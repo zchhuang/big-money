@@ -175,4 +175,35 @@ describe('server jobs', () => {
       ).nextRunAt,
     ).not.toBeNull();
   });
+
+  it('still queues a schedule whose owner check throws, for the job to retry', async () => {
+    let ran = 0;
+    registerJob({
+      type: 'test.ping',
+      parsePayload: raw => String(raw),
+      run: async () => {
+        ran++;
+      },
+    });
+    registerOwnerCheck('profile', () => {
+      throw new Error('database is locked');
+    });
+    const jobs = startServerJobs(db);
+    const owner = { kind: 'profile', id: 'profile-busy' } as const;
+    jobs.schedule({
+      id: 'daily',
+      type: 'test.ping',
+      owner,
+      payload: 'x',
+      cron: '0 6 * * *',
+      firstRunAt: Date.now(),
+    });
+    await new Promise(resolve => setTimeout(resolve, 1_500));
+
+    expect(ran).toBe(0);
+    expect(jobs.status(owner, 'test.ping', 'schedule:daily')).toMatchObject({
+      state: 'queued',
+      lastError: { code: 'OWNER_CHECK_FAILED' },
+    });
+  });
 });

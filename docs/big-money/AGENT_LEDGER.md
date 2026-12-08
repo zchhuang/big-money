@@ -991,6 +991,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
   throwing check; ledgers not updated for the owner check. Nits fixed: the
   attempt cap comes from the stored job, a failing schedule no longer stops
   claims, startup runs no health query when jobs are off.
+- **Third review (last commit only):** no blocking findings. Added tests for
+  the stored attempt cap and a broken schedule (each fails with its fix
+  reverted); a due schedule whose owner check throws now queues its job for
+  the worker to retry instead of skipping the run.
 - **Validation:** see the PR's Testing section.
 - **Remaining:** a real job through the framework (W1's refresh), pruning of
   finished jobs, an authenticated status route with its first caller, startup

@@ -21,6 +21,9 @@ export function registerJob<P>(definition: JobDefinition<P>) {
 }
 
 /**
+ * Keep the check fast and synchronous: it runs inside the scheduler's write
+ * transaction, once per due schedule, and before every attempt.
+ *
  * Sets the run-time check for one owner kind, for example W6's
  * `profiles.isActive` for `profile`. Call before the server starts.
  */

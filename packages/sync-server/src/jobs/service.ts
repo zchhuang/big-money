@@ -215,9 +215,11 @@ export function createJobService(deps: {
       return repository.enqueueDueSchedules(
         now(),
         // An owner that is gone or disabled gets no jobs; its schedule keeps
-        // its rhythm and resumes if the owner comes back.
+        // its rhythm and resumes if the owner comes back. When the check
+        // throws, the job is queued anyway: the worker checks again before
+        // running it and retries, so a busy moment does not cost a whole run.
         schedule =>
-          ownerState(schedule.owner_kind, schedule.owner_id) !== 'active'
+          ownerState(schedule.owner_kind, schedule.owner_id) === 'inactive'
             ? null
             : {
                 id: randomUUID(),

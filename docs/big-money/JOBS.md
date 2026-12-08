@@ -105,8 +105,10 @@ financial records), `{kind: 'file', id}` (a budget), `{kind: 'user', id}`, or
   without running or retrying, and the owner's schedules queue nothing (they
   keep their times and resume if the owner comes back). When the check
   throws (a busy database), the job does not run that attempt and is retried
-  with backoff as `OWNER_CHECK_FAILED`; a schedule skips that run. Handlers
-  need not repeat the check.
+  with backoff as `OWNER_CHECK_FAILED`; a due schedule still queues its job,
+  which then retries the same way. Keep the check fast and synchronous: it
+  runs inside the scheduler's write transaction, once per due schedule.
+  Handlers need not repeat the check.
 - The caller authorizes the owner before enqueueing; the framework does not
   check membership.
 - The handler receives `ctx.owner` and must scope every store to it. It must
