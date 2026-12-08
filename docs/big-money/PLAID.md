@@ -26,7 +26,7 @@ Start both the local web app and sync server:
 node --env-file=.env.plaid .yarn/releases/yarn-4.17.1.cjs start:server-dev
 ```
 
-Open `http://127.0.0.1:5006`, set an Actual server password, and create/upload a
+Open `http://127.0.0.1:5006`, sign up for an account, and create/upload a
 budget to the server. The initial local-only budget mode is not sufficient for
 these server routes. Server storage lives in `.local-data/`. The frontend dev
 server also runs on port 3001; use port 5006 for the same-origin server endpoints.

@@ -183,6 +183,10 @@ export async function exportBuffer() {
     );
 
     meta.resetClock = true;
+    // Neither a session token (older `userId`) nor this device's account tag
+    // belongs in a file that leaves the device.
+    delete meta.userId;
+    delete meta.accountUserId;
     const metaContent = Buffer.from(JSON.stringify(meta), 'utf8');
 
     const entries = {
@@ -265,8 +269,15 @@ export async function importBuffer(fileData, buffer, localId?: string) {
     }
   }
 
+  // The archive's account tag and any stored token are not trusted: the copy
+  // is tagged for the signed-in account when it is opened.
+  const {
+    userId: _storedToken,
+    accountUserId: _archiveAccount,
+    ...archiveMeta
+  } = meta;
   meta = {
-    ...meta,
+    ...archiveMeta,
     id,
     cloudFileId: fileData.fileId,
     groupId: fileData.groupId,

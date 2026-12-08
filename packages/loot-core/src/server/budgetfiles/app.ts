@@ -391,6 +391,7 @@ async function duplicateBudget({
     'lastUploaded',
     'encryptKeyId',
     'lastSyncedTimestamp',
+    'userId',
   ].forEach(item => {
     if (metadata[item]) delete metadata[item];
   });
@@ -629,11 +630,10 @@ async function _loadBudget(id: Budget['id']): Promise<{
     await prefs.savePrefs({ accountUserId: currentUserId });
   }
 
-  // Older versions didn't tag the file with the current user, so do
-  // so now
-  if (!prefs.getPrefs().userId) {
-    const userId = await asyncStorage.getItem('user-token');
-    await prefs.savePrefs({ userId });
+  // Older versions stored the session token here as `userId`. A session is a
+  // login, so it must not sit in a file that is uploaded and exported.
+  if (prefs.getPrefs().userId) {
+    await prefs.savePrefs({ userId: undefined });
   }
 
   try {
@@ -773,7 +773,14 @@ async function makeBackup({ id }) {
   await _makeBackup(id);
 }
 
-async function getLastOpenedBackup() {
+// Outside local mode a budget opens only for a signed-in account, so the app
+// asks for the last budget with requireAccount and goes to Log in without one.
+async function getLastOpenedBackup({
+  requireAccount = false,
+}: { requireAccount?: boolean } = {}) {
+  if (requireAccount && !(await getCurrentAccountUserId())) {
+    return null;
+  }
   const id = await asyncStorage.getItem('lastBudget');
   if (id && id !== '') {
     const budgetDir = fs.getBudgetDir(id);

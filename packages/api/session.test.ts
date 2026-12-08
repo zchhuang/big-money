@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -22,12 +22,13 @@ beforeEach(async () => {
     for await (const chunk of req) body += chunk;
     if (req.url === '/account/logout') logouts.push(JSON.parse(body));
     res.setHeader('Content-Type', 'application/json');
-    res.end(
-      JSON.stringify({
-        status: 'ok',
-        data: req.url === '/account/login' ? { token: 'owned-session' } : {},
-      }),
-    );
+    const data =
+      req.url === '/account/login'
+        ? { token: 'owned-session' }
+        : req.url === '/account/validate'
+          ? { validated: true, userId: 'api-user', loginMethod: 'account' }
+          : {};
+    res.end(JSON.stringify({ status: 'ok', data }));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -50,6 +51,7 @@ it.each([false, true])(
     const instance = await api.init({
       dataDir,
       serverURL,
+      email: 'api@example.test',
       password: 'password',
     });
     if (failClose) {
@@ -87,8 +89,39 @@ it('revokes the current token on explicit sign-out', async () => {
 });
 
 it('clears local credentials when the server is offline', async () => {
-  const instance = await api.init({ dataDir, serverURL, password: 'password' });
+  const instance = await api.init({
+    dataDir,
+    serverURL,
+    email: 'api@example.test',
+    password: 'password',
+  });
   await new Promise<void>(resolve => server.close(() => resolve()));
   await expect(instance.send('subscribe-sign-out')).resolves.toBe('ok');
   expect(await instance.send('subscribe-get-user')).toBeNull();
+});
+
+it('refuses a password without an email', async () => {
+  await expect(
+    api.init({ dataDir, serverURL, password: 'password' }),
+  ).rejects.toThrow('an email is required');
+});
+
+it('lists only the budgets of the account a session token belongs to', async () => {
+  for (const [id, accountUserId] of [
+    ['mine', 'api-user'],
+    ['theirs', 'another-user'],
+  ]) {
+    await mkdir(join(dataDir, id));
+    await writeFile(
+      join(dataDir, id, 'metadata.json'),
+      JSON.stringify({ id, budgetName: id, accountUserId }),
+    );
+  }
+  const instance = await api.init({
+    dataDir,
+    serverURL,
+    sessionToken: 'borrowed-session',
+  });
+  const budgets = await instance.send('get-budgets');
+  expect(budgets.map(budget => budget.id)).toEqual(['mine']);
 });

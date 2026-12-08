@@ -16,7 +16,8 @@ node .yarn/releases/yarn-4.17.1.cjs build --scope=@actual-app/cli
 ```
 
 Use the CLI's existing Actual connection configuration: `ACTUAL_SERVER_URL`,
-`ACTUAL_SYNC_ID`, and either `ACTUAL_SESSION_TOKEN` or `ACTUAL_PASSWORD_FILE`.
+`ACTUAL_SYNC_ID`, and either `ACTUAL_SESSION_TOKEN` or `ACTUAL_EMAIL` with
+`ACTUAL_PASSWORD_FILE` (the account you log in to Big Money with).
 Encrypted budgets also need `ACTUAL_ENCRYPTION_PASSWORD_FILE`. Use a dedicated
 CLI data directory via `--data-dir`; do not point it at an open desktop budget or
 the sync server's own storage. See `actual --help` for current connection options.

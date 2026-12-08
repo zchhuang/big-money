@@ -32,6 +32,7 @@ import {
   webhookHandlers as plaidWebhookHandlers,
 } from './plaid/router';
 import { createVault } from './plaid/vault';
+import { requireAdminSessionMiddleware } from './util/middlewares';
 
 const debugSensitive = createDebug('actual-sensitive:server');
 
@@ -77,11 +78,15 @@ app.use(
 
 app.use('/sync', syncApp.handlers);
 app.use('/account', accountApp.handlers);
-app.use('/gocardless', goCardlessApp.handlers);
-app.use('/simplefin', simpleFinApp.handlers);
-app.use('/pluggyai', pluggai.handlers);
-app.use('/akahu', akahuApp.handlers);
-app.use('/enablebanking', enableBankingApp.handlers);
+app.use('/gocardless', requireAdminSessionMiddleware, goCardlessApp.handlers);
+app.use('/simplefin', requireAdminSessionMiddleware, simpleFinApp.handlers);
+app.use('/pluggyai', requireAdminSessionMiddleware, pluggai.handlers);
+app.use('/akahu', requireAdminSessionMiddleware, akahuApp.handlers);
+app.use(
+  '/enablebanking',
+  requireAdminSessionMiddleware,
+  enableBankingApp.handlers,
+);
 app.use('/secret', secretApp.handlers);
 app.use('/plaid', plaidHandlers);
 // Financial records are sealed with the Plaid encryption key, so the financial
@@ -213,6 +218,9 @@ if (isDev) {
     res.sendFile('index.html', { root: config.get('webRoot') }),
   );
 }
+
+// Exported for route-level tests.
+export { app };
 
 export function parseHTTPSConfig(value: string) {
   if (value.startsWith('-----BEGIN')) {

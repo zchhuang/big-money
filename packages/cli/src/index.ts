@@ -24,7 +24,8 @@ program
   .description('CLI for Actual Budget')
   .version(__CLI_VERSION__)
   .option('--server-url <url>', 'Actual server URL (env: ACTUAL_SERVER_URL)')
-  .option('--password <password>', 'Server password (env: ACTUAL_PASSWORD)')
+  .option('--email <email>', 'Account email (env: ACTUAL_EMAIL)')
+  .option('--password <password>', 'Account password (env: ACTUAL_PASSWORD)')
   .option(
     '--session-token <token>',
     'Session token (env: ACTUAL_SESSION_TOKEN)',
