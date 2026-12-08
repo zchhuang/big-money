@@ -3,7 +3,7 @@ import { hostname } from 'node:os';
 
 import type Database from 'better-sqlite3';
 
-import type { Jobs, JobsHealth } from './models';
+import type { Jobs, JobsHealth, OwnerCheck } from './models';
 import { createJobRepository } from './repository';
 import { createJobService } from './service';
 import type { AnyJobDefinition } from './service';
@@ -17,6 +17,8 @@ const TYPE = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
 export type JobsOptions = {
   db: Database.Database;
   definitions: AnyJobDefinition[];
+  /** Run-time owner checks by kind; a kind without one is not checked. */
+  ownerChecks?: Partial<Record<'profile' | 'file' | 'user', OwnerCheck>>;
   workerId?: string;
   pollMs?: number;
   leaseMs?: number;
@@ -46,6 +48,7 @@ export function createJobs(options: JobsOptions): Jobs {
     repository,
     service,
     definitions,
+    ownerChecks: options.ownerChecks ?? {},
     options: {
       workerId:
         options.workerId ?? `${hostname()}:${process.pid}:${randomUUID()}`,

@@ -3,7 +3,7 @@
 import createDebug from 'debug';
 
 import { PermanentJobError, RetryableJobError, toErrorInfo } from './errors';
-import type { JobErrorInfo } from './models';
+import type { JobErrorInfo, OwnerCheck } from './models';
 import type { Completion, JobRepository, JobRow } from './repository';
 import type { AnyJobDefinition, JobService } from './service';
 import { DEFAULTS, ownerOf } from './service';
@@ -45,9 +45,10 @@ export function createJobWorker(deps: {
   repository: JobRepository;
   service: JobService;
   definitions: Map<string, AnyJobDefinition>;
+  ownerChecks: Partial<Record<'profile' | 'file' | 'user', OwnerCheck>>;
   options: WorkerOptions;
 }) {
-  const { repository, service, definitions, options } = deps;
+  const { repository, service, definitions, ownerChecks, options } = deps;
   const { now } = options;
   // Keyed by run, not job: a job recovered from a stale run of this worker
   // must not overwrite or drop that run's entry.
@@ -141,6 +142,28 @@ export function createJobWorker(deps: {
     }
 
     async function run(): Promise<Completion | null> {
+      // Fail closed when the owner is gone or disabled: never run, never retry.
+      const check =
+        row.owner_kind === 'system' ? undefined : ownerChecks[row.owner_kind];
+      let ownerActive = true;
+      try {
+        ownerActive = check ? check(row.owner_id) : true;
+      } catch (error) {
+        debugSensitive('Job owner check failed: %O', error);
+        ownerActive = false;
+      }
+      if (!ownerActive) {
+        return {
+          outcome: 'error',
+          state: 'failed',
+          runAt: now(),
+          error: {
+            code: 'OWNER_INACTIVE',
+            action: null,
+            message: 'The owner of this job no longer exists or is disabled.',
+          },
+        };
+      }
       let payload: unknown;
       try {
         payload = definition.parsePayload(JSON.parse(row.payload));

@@ -13,6 +13,12 @@ export type JobOwner =
 
 export type JobOwnerKind = JobOwner['kind'];
 
+/**
+ * Answers whether an owner of one kind may still have jobs run for it (for a
+ * profile: it exists and has an enabled member). Checked before every run.
+ */
+export type OwnerCheck = (id: string) => boolean;
+
 export type JobState =
   | 'queued'
   | 'running'

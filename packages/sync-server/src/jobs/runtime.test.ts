@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   getServerJobs,
   registerJob,
+  registerOwnerCheck,
   resetServerJobsForTests,
   serverJobsHealth,
   startServerJobs,
@@ -72,5 +73,50 @@ describe('server jobs', () => {
         run: async () => undefined,
       }),
     ).toThrow(/before the server starts/);
+  });
+
+  it('fails a job without running it when its owner is no longer active', async () => {
+    const ran: string[] = [];
+    registerJob({
+      type: 'test.ping',
+      parsePayload: raw => String(raw),
+      run: async ctx => {
+        ran.push(ctx.payload);
+      },
+    });
+    registerOwnerCheck('profile', id => id === 'profile-active');
+    const jobs = startServerJobs(db);
+    const active = jobs.enqueue('test.ping', {
+      owner: { kind: 'profile', id: 'profile-active' },
+      payload: 'kept',
+    });
+    const gone = jobs.enqueue('test.ping', {
+      owner: { kind: 'profile', id: 'profile-gone' },
+      payload: 'skipped',
+    });
+    const system = jobs.enqueue('test.ping', {
+      owner: { kind: 'system' },
+      payload: 'system',
+    });
+    for (const [jobId, owner] of [
+      [active.jobId, { kind: 'profile', id: 'profile-active' }],
+      [gone.jobId, { kind: 'profile', id: 'profile-gone' }],
+      [system.jobId, { kind: 'system' }],
+    ] as const) {
+      await jobs.waitFor(jobId, owner, { timeoutMs: 5_000 });
+    }
+
+    expect(ran.sort()).toEqual(['kept', 'system']);
+    expect(
+      jobs.getJob(gone.jobId, { kind: 'profile', id: 'profile-gone' }),
+    ).toMatchObject({
+      state: 'failed',
+      attempts: 1,
+      lastError: { code: 'OWNER_INACTIVE' },
+    });
+    // Cancelling everything of an owner that has nothing is a no-op.
+    expect(() =>
+      jobs.cancelOwner({ kind: 'profile', id: 'profile-unknown' }),
+    ).not.toThrow();
   });
 });

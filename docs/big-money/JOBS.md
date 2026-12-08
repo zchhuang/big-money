@@ -96,6 +96,13 @@ Every job and schedule has an owner, fixed at enqueue time:
 financial records), `{kind: 'file', id}` (a budget), `{kind: 'user', id}`, or
 `{kind: 'system'}` for housekeeping that touches no one's data.
 
+- Jobs that touch bank or financial data use the `profile` kind, never
+  `file` or `user` (agreed with W6). `file` is for budget-file maintenance.
+- **Run-time owner check.** `registerOwnerCheck(kind, check)` (from
+  `#jobs/runtime`) sets one check per owner kind, run before every attempt.
+  W6 registers `profiles.isActive` for `profile`. When the check says no, or
+  throws, the job fails closed as `OWNER_INACTIVE` without running or
+  retrying. Handlers need not repeat it.
 - The caller authorizes the owner before enqueueing; the framework does not
   check membership.
 - The handler receives `ctx.owner` and must scope every store to it. It must
@@ -104,7 +111,7 @@ financial records), `{kind: 'file', id}` (a budget), `{kind: 'user', id}`, or
   the owner and returns nothing for another owner's job.
 - Jobs have no foreign key to their owner, because owners are of several
   kinds. Whoever deletes an owner calls `cancelOwner(owner)`, which cancels
-  its live jobs and removes its schedules. A handler that finds its owner
+  its live jobs and removes its schedules (a no-op for an owner with none). A handler that finds its owner
   gone throws a `PermanentJobError`.
 
 ## API
@@ -156,7 +163,7 @@ Stored and shown errors are `{code, action, message}`:
   `DEBUG` enables it.
 
 Framework codes: `TIMED_OUT`, `WORKER_LOST`, `JOB_FAILED`, and
-`INVALID_PAYLOAD` (a stored payload the job's current `parsePayload`
+`OWNER_INACTIVE` (see Owners), and `INVALID_PAYLOAD` (a stored payload the job's current `parsePayload`
 rejects; it fails without retrying).
 
 ## Health
