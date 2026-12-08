@@ -43,7 +43,9 @@ export type ScheduleRow = {
   type: string;
   job_key: string;
   payload: string;
-  every_ms: number;
+  every_ms: number | null;
+  cron: string | null;
+  timezone: string | null;
   next_run_at: number;
 };
 
@@ -362,16 +364,24 @@ export function createJobRepository(db: Database.Database) {
       });
     },
 
-    upsertSchedule(schedule: ScheduleRow, now: number) {
-      // A changed interval can bring the next run earlier, never push it out.
+    /**
+     * Creates a schedule at `next_run_at`, or updates one. An update can bring
+     * the next run earlier (to `nextRunOnUpdate`), never push it out.
+     */
+    upsertSchedule(
+      schedule: ScheduleRow,
+      nextRunOnUpdate: number,
+      now: number,
+    ) {
       db.prepare(
         `INSERT INTO job_schedules (owner_kind, owner_id, id, type, job_key,
-           payload, every_ms, next_run_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           payload, every_ms, cron, timezone, next_run_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (owner_kind, owner_id, id) DO UPDATE SET
            type = excluded.type, job_key = excluded.job_key,
            payload = excluded.payload, every_ms = excluded.every_ms,
-           next_run_at = MIN(next_run_at, ? + excluded.every_ms),
+           cron = excluded.cron, timezone = excluded.timezone,
+           next_run_at = MIN(next_run_at, ?),
            updated_at = excluded.updated_at`,
       ).run(
         schedule.owner_kind,
@@ -381,10 +391,12 @@ export function createJobRepository(db: Database.Database) {
         schedule.job_key,
         schedule.payload,
         schedule.every_ms,
+        schedule.cron,
+        schedule.timezone,
         schedule.next_run_at,
         now,
         now,
-        now,
+        nextRunOnUpdate,
       );
     },
 
@@ -399,24 +411,30 @@ export function createJobRepository(db: Database.Database) {
     },
 
     /**
-     * Queues one job for each schedule that is due. Missed intervals collapse
-     * into that one run; the next run is a whole interval after now.
+     * Queues one job for each schedule that is due, and moves the schedule to
+     * the run `next` gives. A schedule with no next run is removed.
      */
-    enqueueDueSchedules(now: number, build: (schedule: ScheduleRow) => NewJob) {
+    enqueueDueSchedules(
+      now: number,
+      build: (schedule: ScheduleRow) => NewJob,
+      next: (schedule: ScheduleRow) => number | null,
+    ) {
       return immediate(() => {
         const due = db
           .prepare('SELECT * FROM job_schedules WHERE next_run_at <= ?')
           .all(now) as ScheduleRow[];
         for (const schedule of due) {
           insertOrJoinUnlocked(build(schedule), now);
-          const next =
-            schedule.next_run_at + schedule.every_ms > now
-              ? schedule.next_run_at + schedule.every_ms
-              : now + schedule.every_ms;
-          db.prepare(
-            `UPDATE job_schedules SET next_run_at = ?, updated_at = ?
-             WHERE owner_kind = ? AND owner_id = ? AND id = ?`,
-          ).run(next, now, schedule.owner_kind, schedule.owner_id, schedule.id);
+          const nextRunAt = next(schedule);
+          const where = 'WHERE owner_kind = ? AND owner_id = ? AND id = ?';
+          const ids = [schedule.owner_kind, schedule.owner_id, schedule.id];
+          if (nextRunAt === null) {
+            db.prepare(`DELETE FROM job_schedules ${where}`).run(...ids);
+          } else {
+            db.prepare(
+              `UPDATE job_schedules SET next_run_at = ?, updated_at = ? ${where}`,
+            ).run(nextRunAt, now, ...ids);
+          }
         }
         return due.length;
       });

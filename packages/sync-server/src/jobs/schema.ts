@@ -54,11 +54,15 @@ export function applyJobsSchema(db: Database.Database) {
       type TEXT NOT NULL,
       job_key TEXT NOT NULL,
       payload TEXT NOT NULL,
-      every_ms INTEGER NOT NULL CHECK (every_ms > 0),
+      every_ms INTEGER,
+      cron TEXT,
+      timezone TEXT,
       next_run_at INTEGER NOT NULL,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
-      PRIMARY KEY (owner_kind, owner_id, id)
+      PRIMARY KEY (owner_kind, owner_id, id),
+      CHECK ((every_ms > 0 AND cron IS NULL AND timezone IS NULL)
+        OR (every_ms IS NULL AND cron IS NOT NULL))
     );
     CREATE INDEX job_schedules_due ON job_schedules (next_run_at);
   `);

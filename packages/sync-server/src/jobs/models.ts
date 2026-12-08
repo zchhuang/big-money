@@ -83,10 +83,21 @@ export type ScheduleInput = {
   payload: unknown;
   /** Defaults to `schedule:<id>`. Share it with on-demand enqueues to coalesce. */
   key?: string;
-  everyMs: number;
-  /** Epoch ms of the first run for a new schedule; defaults to now. */
+  /**
+   * Epoch ms of the first run for a new schedule. Defaults to now for an
+   * interval and to the next matching time for a cron expression.
+   */
   firstRunAt?: number;
-};
+} & (
+  | { everyMs: number; cron?: never; timezone?: never }
+  | {
+      /** Five or six fields (seconds first), evaluated by croner. */
+      cron: string;
+      /** IANA name, for example `America/New_York`; defaults to the server's. */
+      timezone?: string;
+      everyMs?: never;
+    }
+);
 
 export type JobView = {
   id: string;

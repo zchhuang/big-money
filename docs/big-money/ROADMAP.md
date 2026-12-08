@@ -239,10 +239,10 @@ stable contracts and working feature slices from the relevant workstream.
 **Progress (2026-12-08):** W8.1's job framework is implemented in
 `packages/sync-server/src/jobs/` (see [JOBS.md](JOBS.md)): persisted jobs and
 schedules in SQLite, leases so two workers never claim one job, one live job
-per key, retries with backoff and a cap, timeouts, cancellation, clean
+per key, retries with backoff and a cap, interval and cron schedules, timeouts, cancellation, clean
 shutdown, owner scoping, and a `/health` summary. Tests cover restart recovery,
 two processes racing, retry/backoff, and owner scoping. A real job running
-through it (W1's connector refresh), cron expressions, pruning, and the rest of
+through it (W1's connector refresh), pruning, and the rest of
 W8 (startup docs, schema/version tracking, W8.2) remain open.
 
 **Owns:** dependable startup, scheduled jobs, backups, credential lifecycle, upgrades,

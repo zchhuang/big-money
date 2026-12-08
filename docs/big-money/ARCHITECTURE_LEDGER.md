@@ -181,7 +181,9 @@ The user chose an in-process scheduler over a library with its own database
 (BullMQ with Redis, pg-boss with Postgres) and over a separate worker process.
 Jobs, runs, and schedules are rows in `account.sqlite`, beside the data they
 act on, so one backup covers both and the desktop app's built-in server runs
-jobs the same way. No maintained Node job library stores its queue in SQLite.
+jobs the same way. No maintained Node job library stores its queue in SQLite. Cron
+expressions are evaluated by `croner` (the user needs them; no dependencies of
+its own), which only computes times: our worker does the scheduling.
 
 Workers claim jobs with leases taken in `IMMEDIATE` transactions, and a partial
 unique index allows one live job per type, owner, and key. Because locking is

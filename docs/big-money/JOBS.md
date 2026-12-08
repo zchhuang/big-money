@@ -108,15 +108,15 @@ financial records), `{kind: 'file', id}` (a budget), `{kind: 'user', id}`, or
 `getServerJobs()` returns the server's `Jobs`; `createJobs()` builds one over
 any connection (tests, scripts).
 
-| Call                                                               | Does                                                                                               |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| `enqueue(type, {owner, payload, key?, runAt?, rerunIfRunning?})`   | Queues a job or joins the live one with the same key. Returns `{jobId, joined}`.                   |
-| `waitFor(jobId, owner, {timeoutMs, signal?})`                      | Resolves `{timedOut, job}` when the job finishes or the wait ends. The job keeps running.          |
-| `cancel(jobId, owner)`                                             | Cancels a queued job, or asks a running one to stop.                                               |
-| `schedule({id, type, owner, payload, key?, everyMs, firstRunAt?})` | Creates or updates an interval schedule.                                                           |
-| `unschedule(id, owner)`, `cancelOwner(owner)`                      | Removes a schedule; cancels everything an owner has.                                               |
-| `getJob`, `listJobs`, `status(owner, type, key)`                   | Owner-scoped views. `status` gives state, last success, last failure, the error, and the next run. |
-| `health()`                                                         | Aggregate counts for `/health`.                                                                    |
+| Call                                                                                  | Does                                                                                               |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `enqueue(type, {owner, payload, key?, runAt?, rerunIfRunning?})`                      | Queues a job or joins the live one with the same key. Returns `{jobId, joined}`.                   |
+| `waitFor(jobId, owner, {timeoutMs, signal?})`                                         | Resolves `{timedOut, job}` when the job finishes or the wait ends. The job keeps running.          |
+| `cancel(jobId, owner)`                                                                | Cancels a queued job, or asks a running one to stop.                                               |
+| `schedule({id, type, owner, payload, key?, everyMs \| cron, timezone?, firstRunAt?})` | Creates or updates a schedule: an interval or a cron expression.                                   |
+| `unschedule(id, owner)`, `cancelOwner(owner)`                                         | Removes a schedule; cancels everything an owner has.                                               |
+| `getJob`, `listJobs`, `status(owner, type, key)`                                      | Owner-scoped views. `status` gives state, last success, last failure, the error, and the next run. |
+| `health()`                                                                            | Aggregate counts for `/health`.                                                                    |
 
 Joining rules: joining a queued job moves its `run_at` earlier when the new
 request is sooner (an on-demand refresh skips a pending backoff), never later.
@@ -126,7 +126,13 @@ succeeds; use this for a webhook saying new data arrived mid-run.
 Schedules use the same keys: give a schedule and on-demand enqueues the same
 `key` and they coalesce. A schedule that was due several times while the
 server was down runs once, then continues a whole interval after that run.
-Cron expressions are not supported yet.
+A schedule takes either `everyMs` (at least 1 s) or `cron` with an optional
+IANA `timezone` (default: the server's). Cron expressions have five fields, or
+six with seconds first, and are evaluated by
+[croner](https://github.com/Hexagon/croner) (pinned, no dependencies of its
+own). An invalid expression or timezone fails `schedule()`. A cron schedule
+first runs at its next matching time; after downtime it runs once, then at the
+next matching time after now. Daylight-saving changes follow croner's rules.
 
 ## Errors and Logs
 
@@ -158,7 +164,8 @@ last 24 hours, and the last scheduler tick. No owners, keys, or errors.
 ## Storage
 
 Tables `jobs`, `job_runs`, and `job_schedules` (migration
-`1796808600000-jobs`). Times are epoch milliseconds. Finished jobs are kept;
+`1796808600000-jobs`). A schedule row holds `every_ms` or `cron` and
+`timezone`, never both. Times are epoch milliseconds. Finished jobs are kept;
 pruning is not implemented yet.
 
 ## Tests
@@ -166,14 +173,14 @@ pruning is not implemented yet.
 `src/jobs/jobs.test.ts` runs on real SQLite files with a fake clock: restart
 recovery, two workers on separate connections, two separate processes
 claiming 200 jobs (fails when the claim is not atomic), lease expiry after a
-crash, backoff and the attempt cap, `retryAfterMs`, permanent errors, error
+crash, backoff and the attempt cap, cron schedules in a timezone with
+downtime catch-up, invalid cron, `retryAfterMs`, permanent errors, error
 redaction, timeouts, cancellation, shutdown, schedules across a restart,
 owner scoping, `waitFor`, and the disabled state. `runtime.test.ts` covers the
 server registry.
 
 ## Not Yet
 
-- Cron expressions (intervals only).
 - Pruning old finished jobs and runs.
 - An authenticated status route and a UI: add them with their first caller.
 - A separate worker process.

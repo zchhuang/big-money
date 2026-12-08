@@ -60,13 +60,13 @@ function definition(
 
 function jobs(
   definitions: JobDefinition<Payload>[],
-  options: { workerId?: string; db?: Database.Database } = {},
+  options: { workerId?: string; db?: Database.Database; pollMs?: number } = {},
 ) {
   const created = createJobs({
     db: options.db ?? open(),
     definitions,
     workerId: options.workerId ?? 'worker-a',
-    pollMs: 1_000,
+    pollMs: options.pollMs ?? 1_000,
     leaseMs: 30_000,
     concurrency: 4,
     random: () => 1,
@@ -559,6 +559,69 @@ describe('jobs', () => {
       lastSuccessAt: new Date(start + 7 * 3_600_000).toISOString(),
       nextRunAt: new Date(start + 8 * 3_600_000).toISOString(),
     });
+  });
+
+  it('runs cron schedules in their timezone, catching up once after downtime', async () => {
+    const day = 24 * 3_600_000;
+    // 12:00 UTC is 07:00 in New York, so 06:00 New York is tomorrow 11:00 UTC.
+    const firstRun = Date.parse('2026-12-09T11:00:00Z');
+    const times: string[] = [];
+    const record = definition(async () => {
+      times.push(new Date(Date.now()).toISOString());
+    });
+    const before = jobs([record], { pollMs: 60_000 });
+    before.schedule({
+      id: 'morning-refresh',
+      type: 'test.refresh',
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+      key: 'conn-1',
+      cron: '0 6 * * *',
+      timezone: 'America/New_York',
+    });
+    expect(before.status(alice, 'test.refresh', 'conn-1').nextRunAt).toBe(
+      new Date(firstRun).toISOString(),
+    );
+    before.start();
+    await vi.advanceTimersByTimeAsync(firstRun - start + 60_000);
+    expect(times).toEqual(['2026-12-09T11:00:00.000Z']);
+    await before.stop({ graceMs: 0 });
+
+    // Down for three mornings: one catch-up run, then the next 06:00.
+    await vi.advanceTimersByTimeAsync(3 * day);
+    const after = jobs([record], { pollMs: 60_000 });
+    after.start();
+    await settle();
+
+    expect(times).toHaveLength(2);
+    expect(after.status(alice, 'test.refresh', 'conn-1')).toMatchObject({
+      state: 'succeeded',
+      nextRunAt: '2026-12-13T11:00:00.000Z',
+    });
+  });
+
+  it('rejects a schedule with a bad cron expression or two timings', () => {
+    const runner = jobs([definition(async () => undefined)]);
+    const base = {
+      id: 'bad',
+      type: 'test.refresh',
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    };
+    expect(() => runner.schedule({ ...base, cron: 'every morning' })).toThrow(
+      /cron/i,
+    );
+    expect(() =>
+      runner.schedule({ ...base, cron: '0 6 * * *', timezone: 'Mars/Base' }),
+    ).toThrow(/cron/i);
+    expect(() =>
+      runner.schedule({
+        ...base,
+        cron: '0 6 * * *',
+        everyMs: 60_000,
+      } as never),
+    ).toThrow(/either/);
+    expect(rows('job_schedules')).toHaveLength(0);
   });
 
   it('scopes reads to the owner', async () => {

@@ -12,7 +12,14 @@ import type {
   ScheduleInput,
   WaitResult,
 } from './models';
-import type { JobRepository, JobRow, OwnerRef } from './repository';
+import type {
+  JobRepository,
+  JobRow,
+  OwnerRef,
+  ScheduleRow,
+} from './repository';
+import { nextRunAfter, parseTiming } from './timing';
+import type { ScheduleTiming } from './timing';
 
 export const DEFAULTS = {
   timeoutMs: 5 * 60_000,
@@ -46,6 +53,12 @@ export function ownerOf(
   return row.owner_kind === 'system'
     ? { kind: 'system' }
     : { kind: row.owner_kind, id: row.owner_id };
+}
+
+function timingOf(schedule: ScheduleRow): ScheduleTiming {
+  return schedule.every_ms !== null
+    ? { everyMs: schedule.every_ms, cron: null, timezone: null }
+    : { everyMs: null, cron: schedule.cron ?? '', timezone: schedule.timezone };
 }
 
 function iso(ms: number | null) {
@@ -141,10 +154,10 @@ export function createJobService(deps: {
 
     schedule: (input: ScheduleInput) => {
       const definition = definitionOf(input.type);
-      if (!Number.isSafeInteger(input.everyMs) || input.everyMs < 1_000) {
-        throw new Error('Job schedules run at most once a second');
-      }
+      const timing = parseTiming(input);
       const owner = ownerRef(input.owner);
+      const at = now();
+      const upcoming = nextRunAfter(timing, at, null) ?? at;
       repository.upsertSchedule(
         {
           owner_kind: owner.kind,
@@ -153,10 +166,14 @@ export function createJobService(deps: {
           type: input.type,
           job_key: checkKey(input.key ?? `schedule:${input.id}`),
           payload: serialize(definition, input.payload),
-          every_ms: input.everyMs,
-          next_run_at: input.firstRunAt ?? now(),
+          every_ms: timing.everyMs,
+          cron: timing.cron,
+          timezone: timing.timezone,
+          next_run_at:
+            input.firstRunAt ?? (timing.everyMs !== null ? at : upcoming),
         },
-        now(),
+        upcoming,
+        at,
       );
     },
 
@@ -166,17 +183,22 @@ export function createJobService(deps: {
 
     /** Queues due schedules; called by the worker on each tick. */
     enqueueDueSchedules: () => {
-      return repository.enqueueDueSchedules(now(), schedule => ({
-        id: randomUUID(),
-        type: schedule.type,
-        owner: { kind: schedule.owner_kind, id: schedule.owner_id },
-        key: schedule.job_key,
-        payload: schedule.payload,
-        maxAttempts:
-          definitions.get(schedule.type)?.maxAttempts ?? DEFAULTS.maxAttempts,
-        runAt: now(),
-        rerunIfRunning: false,
-      }));
+      return repository.enqueueDueSchedules(
+        now(),
+        schedule => ({
+          id: randomUUID(),
+          type: schedule.type,
+          owner: { kind: schedule.owner_kind, id: schedule.owner_id },
+          key: schedule.job_key,
+          payload: schedule.payload,
+          maxAttempts:
+            definitions.get(schedule.type)?.maxAttempts ?? DEFAULTS.maxAttempts,
+          runAt: now(),
+          rerunIfRunning: false,
+        }),
+        schedule =>
+          nextRunAfter(timingOf(schedule), now(), schedule.next_run_at),
+      );
     },
 
     getJob,
