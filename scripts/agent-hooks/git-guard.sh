@@ -127,29 +127,24 @@ esac
 # Never force-push or push to main/master.
 #
 # Two checks, and either one blocks. The first is the original whole-command
-# check, so the guard is never weaker than it was: the only change is that
-# gh's own `--base main` / `--head main` (a PR's target, not a push) no longer
-# counts, so `git push -u origin feat && gh pr create --base main` is allowed.
+# check, unchanged, so the guard is never weaker than it was. It also blocks
+# `git push -u origin feat && gh pr create --base main` (the PR target reads
+# as main): run the push and `gh pr create` as separate commands. Exempting
+# gh's own --base/--head was tried and reverted: option values inside a push
+# (`--repo gh --repo pr --repo -B main`) could pose as a gh command.
 # The second reads each simple command separately and catches pushes the
 # first misses (a quoted "main", `(git push origin main)`, `git -C dir push`,
-# a word split across lines, xargs fed from stdin). Gaps in the second check
-# can only make the guard less strict than it could be, never less strict
-# than the first check.
+# a word split across lines, xargs fed from stdin).
 case "$cmd" in
   *"git push"*)
-    # Only a flag that is its own word inside a `gh … pr …` command, with no
-    # `;`, `&`, `|` or newline between them, is a PR target. A word that merely
-    # ends in -B/-H (`feat-B main`) or a flag in a git push (`-o -H main`) is
-    # left alone. The loop rewrites one flag per pass until none is left.
-    whole_cmd=$(printf '%s\n' "$cmd" |
-      sed -E -e ':a' \
-        -e 's/((^|[^A-Za-z0-9_./-])gh[[:space:]]([^;&|]*[[:space:]])?pr[[:space:]]([^;&|]*[[:space:]])?)(--base|--head|-B|-H)(=|[[:space:]]+)(main|master)([^A-Za-z0-9_./-]|$)/\1\5\6pr-target\8/' \
-        -e 'ta')
-    case "$whole_cmd" in
+    case "$cmd" in
       *--force* | *" -f "* | *" -f")
         block "Blocked: force push only on explicit user request. Use --force-with-lease and confirm with the user first." ;;
     esac
-    case " $whole_cmd " in
+    # Match main/master only as a whole ref/token (padding avoids matching
+    # branches like "maintenance" or "main-feature"). Also catch explicit
+    # refspecs like `HEAD:refs/heads/main` / `origin refs/heads/master`.
+    case " $cmd " in
       *" main "* | *" master "* | *":main "* | *":master "* | \
         *" refs/heads/main "* | *" refs/heads/master "* | \
         *":refs/heads/main "* | *":refs/heads/master "*)
@@ -159,9 +154,9 @@ esac
 # push-words.awk prints each simple command on its own line, read the way the
 # shell reads it (quotes removed, continuations joined, comments dropped,
 # heredoc bodies as plain lines, redirections such as 2>&1 kept inside their
-# command), so only a push command's own words are checked: a later
-# `gh pr create --base main` in the same call is not a push to main, and
-# `git push 2>&1 origin main` still is.
+# command), so a push command's own words are checked:
+# `git push 2>&1 origin main` is a push to main even when the whole-command
+# check above misses it.
 case "$cmd" in
   # Not *push*: a continuation can split the word (`pu\<newline>sh`).
   *git*)
@@ -230,7 +225,7 @@ EOF
     # so fall back to main's whole-command check: block if main or master
     # appears anywhere as a whole name.
     if [ -n "${is_push_from_stdin:-}" ] &&
-      printf '%s\n' "${whole_cmd:-$cmd}" | grep -Eq '(^|[^A-Za-z0-9_./-])(main|master)([^A-Za-z0-9_./-]|$)'; then
+      printf '%s\n' "$cmd" | grep -Eq '(^|[^A-Za-z0-9_./-])(main|master)([^A-Za-z0-9_./-]|$)'; then
       block "Blocked: never push to main/master. Push the feature branch instead."
     fi
     ;;

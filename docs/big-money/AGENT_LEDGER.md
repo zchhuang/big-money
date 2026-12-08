@@ -839,8 +839,9 @@ and completed-task reports. Their checks are historical results, not new reruns.
     removed (L006).
   - PR body scanner: `$(…)` command substitutions, escaped spaces before `#`,
     `${x// #/y}`, and an unclosed `((` no longer confuse it. `git-guard`'s
-    push-to-main check now reads only each `git push` command's own words, so
-    `git push … && gh pr create --base main` is allowed.
+    push-to-main check also reads each `git push` command's own words, on top
+    of main's whole-command check (see the eighth review below: one command
+    holding both a push and `gh pr create --base main` is still blocked).
   - Coordinator cleanup: `useMetaThemeColor` keys on `useThemeKey()` with no
     purple fallback; `usePreferredDarkTheme`, `darkThemeOptions`, the
     `prefers-color-scheme` listener in `useThemeColors` and ThemeStyle's dead
@@ -921,6 +922,18 @@ and completed-task reports. Their checks are historical results, not new reruns.
     cases and the coordinator's 61 show no case main blocks that this allows
     apart from the intended `gh pr create --base main` relaxations; the earlier
     "never weaker than main" claims above held only for those corpora.
+  - Eighth review (of `d051013d6`, fresh-context subagent), blocking, fixed by
+    the coordinator: the gh exemption had no command-position anchor, so
+    option values inside a push (`--repo gh --repo pr --repo -B main`, or
+    `-o gh -o pr -o -H main`) posed as a gh command and hid the real ref; the
+    reviewer confirmed a real push to a local bare remote. Each narrowing of
+    the exemption reopened a bypass, so it is gone: the whole-command check is
+    main's own, unchanged, and the per-command reader only adds blocks. As on
+    main, `git push … && gh pr create --base main` in one command is blocked;
+    run the two separately. Four new hook cases (three bypasses, one
+    standalone `gh pr create --base main` allowed); 180 ok. Across the
+    coordinator's 61 cases and the reviewers' 52 and 94, no command main
+    blocks is allowed here.
 - **Left as is:**
   - `.impeccable/design.json` still lists `light.css` until it is regenerated.
   - The legacy marker order has no dedicated test.

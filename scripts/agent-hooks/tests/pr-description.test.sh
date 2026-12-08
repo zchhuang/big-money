@@ -204,14 +204,15 @@ guard_case "((cd a) && (cd b) )
 cat > notes.md <<EOF
 gh pr create --fill
 EOF" 0
-# Pushing a branch and opening its PR against main in one command.
-guard_case "git push -u origin feat && gh pr create --base main --title x --body-file $tmp" 0
+# Pushing a branch and opening its PR against main in one command reads as a
+# push to main (as on main): run the push and `gh pr create` separately.
+guard_case "git push -u origin feat && gh pr create --base main --title x --body-file $tmp" 2
 guard_case "git push origin main && gh pr create --title x --body-file $tmp" 2
 guard_case "git push origin feat; git push origin main" 2
 guard_case "git push origin \\
   main" 2
 guard_case "git push -u origin \\
-  feat && gh pr create --base main --title x --body-file $tmp" 0
+  feat && gh pr create --base main --title x --body-file $tmp" 2
 # A continuation inside a word joins it, as the shell does.
 guard_case "git push origin ma\\
 in" 2
@@ -224,7 +225,7 @@ guard_case "git push 2>&1 origin main" 2
 guard_case "git push &>/dev/null origin main" 2
 guard_case "git push --push-option='a;b' origin main" 2
 guard_case "git push --push-option=\"a|b\" origin main" 2
-guard_case "git push origin feat 2>&1 && gh pr create --base main --title x --body-file $tmp" 0
+guard_case "git push origin feat 2>&1 && gh pr create --base main --title x --body-file $tmp" 2
 guard_case "git commit -m \"[AI] fix main; push later\" && git push origin feat" 0
 guard_case "git push origin feat 2>&1 | tee push.log" 0
 guard_case "git push origin feat \\\\
@@ -282,15 +283,21 @@ guard_case "xargs git push origin <<< main" 2
 guard_case "printf 'master\\n' | xargs -n1 git push origin" 2
 guard_case "echo feat | xargs git push origin" 0
 # The whole-command floor catches pushes the per-command reader misparses
-# ($'…\'…' leaves it inside a quote), and only gh's own --base/--head main is
-# exempt from it: a word ending in -B/-H or a push option is not.
+# ($'…\'…' leaves it inside a quote). Nothing is exempt from it, so option
+# values that pose as a gh command (`--repo gh --repo pr --repo -B main`)
+# cannot hide the ref.
 guard_case "echo \$'it\\'s'; git push origin main" 2
 guard_case "echo \$'it\\'s'; git push origin --set-upstream my-B main" 2
 guard_case "echo \$'it\\'s'; git push origin -o -H main" 2
 guard_case "git status; bash -c 'git push origin wip-B main ; true'" 2
 guard_case "git status; eval \"git push origin -o --base main \"" 2
 guard_case "gh pr create --base main --body-file $tmp; bash -c 'git push origin -o -B main '" 2
-guard_case "git branch --show-current | xargs git push -u origin && gh pr create --base main --body-file $tmp" 0
+guard_case "git branch --show-current | xargs git push -u origin && gh pr create --base main --body-file $tmp" 2
+guard_case "echo --repo gh --repo pr --repo -B main | xargs git push origin" 2
+guard_case "echo \$'it\\'s'; git push origin --repo gh --repo pr --repo -B main" 2
+guard_case "git status; eval \"git push origin -o gh -o pr -o -H main \"" 2
+# Opening the PR against main in its own command is fine.
+guard_case "gh pr create --base main --title x --body-file $tmp" 0
 # Option values and other refs are not force flags or pushes to main.
 guard_case "git push origin feat -o -xf" 0
 guard_case "git push origin main:feat" 0
