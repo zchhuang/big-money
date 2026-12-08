@@ -1,0 +1,55 @@
+// The sync server's one job system. Modules register their job types at
+// import time; app.ts starts it after migrations and stops it on shutdown.
+import type Database from 'better-sqlite3';
+
+import type { JobDefinition, Jobs, JobsHealth } from './models';
+import type { AnyJobDefinition } from './service';
+
+import { createJobs } from './index';
+
+const registered: AnyJobDefinition[] = [];
+let instance: Jobs | null = null;
+
+/** Adds a job type. Call before the server starts. */
+export function registerJob<P>(definition: JobDefinition<P>) {
+  if (instance) {
+    throw new Error(`Register job ${definition.type} before the server starts`);
+  }
+  registered.push(definition);
+}
+
+/**
+ * Creates the server's job system and starts its worker when any job type is
+ * registered. With none, no timer runs and the server behaves as stock Actual.
+ */
+export function startServerJobs(db: Database.Database): Jobs {
+  instance ??= createJobs({ db, definitions: registered });
+  instance.start();
+  return instance;
+}
+
+/** The running job system, for enqueueing from routes and webhooks. */
+export function getServerJobs(): Jobs | null {
+  return instance;
+}
+
+export async function stopServerJobs(graceMs: number) {
+  await instance?.stop({ graceMs });
+}
+
+export function serverJobsHealth():
+  | JobsHealth
+  | { enabled: boolean; error: string } {
+  if (!instance) return { enabled: false, error: 'not-started' };
+  try {
+    return instance.health();
+  } catch {
+    return { enabled: registered.length > 0, error: 'unavailable' };
+  }
+}
+
+/** For tests only: forget the instance and registrations. */
+export function resetServerJobsForTests() {
+  instance = null;
+  registered.length = 0;
+}

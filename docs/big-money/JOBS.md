@@ -1,0 +1,179 @@
+# Background Jobs Contract
+
+W8.1's job framework runs scheduled and on-demand work in the sync server,
+with no browser open. It lives in `packages/sync-server/src/jobs/` and stores
+everything in the server's `account.sqlite`. Any module can use it; the first
+consumer is the connector refresh job (W1).
+
+Decided 2026-12-08: an in-process scheduler on SQLite (architecture ledger
+L007). A library with Redis or Postgres would add a second database to back up
+and would not run in the desktop app. A separate worker process stays possible
+later without a rewrite, because locking is done in the database.
+
+## Guarantees
+
+- **Survives restarts.** Jobs, runs, and schedules are rows. A job queued
+  before a restart runs after it.
+- **One worker per job.** A worker claims a job by taking a lease in an
+  `IMMEDIATE` transaction, so two workers (connections or processes) never
+  claim the same job. The worker renews the lease every third of its length
+  (60 s by default) and records the result only while it holds the lease.
+- **One live job per key.** At most one `queued` or `running` job exists per
+  type, owner, and key (a partial unique index). Enqueueing the same key again
+  joins that job. After it finishes, the next enqueue makes a new job.
+- **Crash recovery.** A job whose lease expires (the worker died) is handed
+  back as a `lost` run and counts as an attempt. Handlers must therefore be
+  idempotent: a worker that freezes past its lease (a laptop asleep) can
+  overlap with the worker that recovered its job.
+- **Retries.** A failed attempt is retried after
+  `min(maxMs, baseMs × 2^(attempt−1))`, minus up to 50% jitter (defaults:
+  30 s base, 1 h cap, 5 attempts). A handler can ask for a delay instead
+  (`retryAfterMs`). At the attempt cap the job is `dead`.
+- **Timeouts and cancellation.** Each type has a timeout (default 5 min).
+  Timeout, cancellation, a lost lease, and shutdown abort `ctx.signal`. A
+  timed-out attempt is retried. A handler that ignores the signal keeps its
+  lease until it settles, so its job is never run twice in the same process.
+- **Clean shutdown.** `stop()` stops claiming, aborts running handlers, and
+  waits up to 10 s. Jobs interrupted this way go back to `queued` without
+  spending an attempt. A handler still running after that keeps its lease
+  until it expires, and the next start recovers the job.
+- **Off by default.** With no job type registered, no timer runs, nothing is
+  claimed, and the server behaves as stock Actual. The tables still exist.
+
+## States
+
+| State       | Meaning                                                |
+| ----------- | ------------------------------------------------------ |
+| `queued`    | Waiting for `run_at`. Also a job between retries.      |
+| `running`   | Leased to a worker.                                    |
+| `succeeded` | Finished. Terminal.                                    |
+| `failed`    | A `PermanentJobError`: retrying cannot help. Terminal. |
+| `dead`      | A retryable failure at the attempt cap. Terminal.      |
+| `cancelled` | Cancelled by its owner, or by `cancelOwner`. Terminal. |
+
+Each attempt is a `job_runs` row with an outcome: `succeeded`, `error`,
+`timed_out`, `cancelled`, `lost` (the lease expired), or `interrupted`
+(shutdown).
+
+## Defining a Job
+
+```ts
+import { PermanentJobError, RetryableJobError } from '#jobs/index';
+import { registerJob } from '#jobs/runtime';
+
+registerJob({
+  type: 'connectors.refresh', // lowercase, dot-namespaced
+  parsePayload: raw => parseRefreshPayload(raw), // throws on bad input
+  timeoutMs: 120_000,
+  maxAttempts: 5,
+  async run({ payload, owner, attempt, signal }) {
+    // Build stores from `owner`, never from the payload.
+    // Check `signal` between pages; pass it to fetch.
+    throw new PermanentJobError({
+      code: 'ITEM_LOGIN_REQUIRED',
+      action: 'reauthorize',
+      message: 'Sign in to the bank again.',
+    });
+  },
+});
+```
+
+Register at import time, before `app.ts` starts the server. A module that is
+off (Plaid without `PLAID_ENABLED`) registers nothing.
+
+Payloads are JSON up to 4 KB, stored in plain text. Put identifiers in them,
+never tokens, credentials, or financial data. They are parsed at enqueue time,
+so a bad payload fails the caller rather than a worker.
+
+## Owners
+
+Every job and schedule has an owner, fixed at enqueue time:
+`{kind: 'profile', id}` (a W6 financial profile, which owns connections and
+financial records), `{kind: 'file', id}` (a budget), `{kind: 'user', id}`, or
+`{kind: 'system'}` for housekeeping that touches no one's data.
+
+- The caller authorizes the owner before enqueueing; the framework does not
+  check membership.
+- The handler receives `ctx.owner` and must scope every store to it. It must
+  not trust an owner or scope found in the payload.
+- Every read (`getJob`, `listJobs`, `status`, `waitFor`) and `cancel` takes
+  the owner and returns nothing for another owner's job.
+- Jobs have no foreign key to their owner, because owners are of several
+  kinds. Whoever deletes an owner calls `cancelOwner(owner)`, which cancels
+  its live jobs and removes its schedules. A handler that finds its owner
+  gone throws a `PermanentJobError`.
+
+## API
+
+`getServerJobs()` returns the server's `Jobs`; `createJobs()` builds one over
+any connection (tests, scripts).
+
+| Call                                                               | Does                                                                                               |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `enqueue(type, {owner, payload, key?, runAt?, rerunIfRunning?})`   | Queues a job or joins the live one with the same key. Returns `{jobId, joined}`.                   |
+| `waitFor(jobId, owner, {timeoutMs, signal?})`                      | Resolves `{timedOut, job}` when the job finishes or the wait ends. The job keeps running.          |
+| `cancel(jobId, owner)`                                             | Cancels a queued job, or asks a running one to stop.                                               |
+| `schedule({id, type, owner, payload, key?, everyMs, firstRunAt?})` | Creates or updates an interval schedule.                                                           |
+| `unschedule(id, owner)`, `cancelOwner(owner)`                      | Removes a schedule; cancels everything an owner has.                                               |
+| `getJob`, `listJobs`, `status(owner, type, key)`                   | Owner-scoped views. `status` gives state, last success, last failure, the error, and the next run. |
+| `health()`                                                         | Aggregate counts for `/health`.                                                                    |
+
+Joining rules: joining a queued job moves its `run_at` earlier when the new
+request is sooner (an on-demand refresh skips a pending backoff), never later.
+With `rerunIfRunning`, joining a running job makes it run once more after it
+succeeds; use this for a webhook saying new data arrived mid-run.
+
+Schedules use the same keys: give a schedule and on-demand enqueues the same
+`key` and they coalesce. A schedule that was due several times while the
+server was down runs once, then continues a whole interval after that run.
+Cron expressions are not supported yet.
+
+## Errors and Logs
+
+Stored and shown errors are `{code, action, message}`:
+
+- `RetryableJobError({code, message?, retryAfterMs?})` retries.
+- `PermanentJobError({code, action?, message?})` stops; `action` says what the
+  user must do (for example `reauthorize`, `reconnect`, `fix_input`).
+- Any other thrown value is retried and stored only as `JOB_FAILED` with a
+  generic message. Its text never reaches the database or the console, because
+  provider and library errors can carry tokens or amounts.
+- `code` must match `[A-Za-z0-9_.-]{1,64}` and `action` `[a-z_]{1,32}`;
+  messages are cut to 200 characters. Write messages yourself; never pass a
+  provider's message through.
+- Console lines carry only the job type, id, attempt, outcome, and code. Full
+  errors go to the `actual-sensitive:jobs` debug channel, which is off unless
+  `DEBUG` enables it.
+
+Framework codes: `TIMED_OUT`, `WORKER_LOST`, `JOB_FAILED`.
+
+## Health
+
+`GET /health` adds `jobs` without needing a session, so it holds only
+aggregates: whether jobs are enabled and the worker is running, the
+registered types, queued and running counts, `overdue` (due for over five
+minutes, or running on an expired lease), `dead` and `failed` counts for the
+last 24 hours, and the last scheduler tick. No owners, keys, or errors.
+
+## Storage
+
+Tables `jobs`, `job_runs`, and `job_schedules` (migration
+`1796808600000-jobs`). Times are epoch milliseconds. Finished jobs are kept;
+pruning is not implemented yet.
+
+## Tests
+
+`src/jobs/jobs.test.ts` runs on real SQLite files with a fake clock: restart
+recovery, two workers on separate connections, two separate processes
+claiming 200 jobs (fails when the claim is not atomic), lease expiry after a
+crash, backoff and the attempt cap, `retryAfterMs`, permanent errors, error
+redaction, timeouts, cancellation, shutdown, schedules across a restart,
+owner scoping, `waitFor`, and the disabled state. `runtime.test.ts` covers the
+server registry.
+
+## Not Yet
+
+- Cron expressions (intervals only).
+- Pruning old finished jobs and runs.
+- An authenticated status route and a UI: add them with their first caller.
+- A separate worker process.

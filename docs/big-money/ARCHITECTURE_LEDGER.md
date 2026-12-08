@@ -12,6 +12,7 @@ until merged.
 | Actual engine and clients           | Local budget ledger, budgeting, UI, and synchronization inherited from Actual                           | [Agent package guide](../../AGENTS.md#architecture--package-structure) |
 | Plaid module in the sync server     | Authenticated connection lifecycle, provider requests, encrypted provider records, webhook verification | [Plaid infrastructure](PLAID.md)                                       |
 | Financial module in the sync server | Connector-neutral accounts, transaction observations, durable ingestion, and pure ledger projection     | [Financial data contract](FINANCIAL_DATA.md)                           |
+| Job framework in the sync server    | Persisted scheduled and on-demand background jobs with leases, retries, owner scoping, and health       | [Background jobs](JOBS.md)                                             |
 | Future product work                 | Additional connectors, categorization, subscriptions, portfolios, profiles, and redesign                | [Workstreams and acceptance criteria](ROADMAP.md)                      |
 
 The server's provider and canonical financial stores are separate from Actual's
@@ -171,6 +172,33 @@ package identity and keep their data in a separate container the copy cannot
 reach. Budgets in the default documents folder are unaffected: `loot-core` still
 names it `Actual`. Source: `packages/desktop-electron/legacy-data-dir.ts`.
 
+### L007 — Run background jobs in the sync server, persisted in SQLite
+
+**Status:** Framework implemented (2026-12-08, W8.1); no job type registered
+yet. The connector refresh job (W1) is its first consumer.
+
+The user chose an in-process scheduler over a library with its own database
+(BullMQ with Redis, pg-boss with Postgres) and over a separate worker process.
+Jobs, runs, and schedules are rows in `account.sqlite`, beside the data they
+act on, so one backup covers both and the desktop app's built-in server runs
+jobs the same way. No maintained Node job library stores its queue in SQLite.
+
+Workers claim jobs with leases taken in `IMMEDIATE` transactions, and a partial
+unique index allows one live job per type, owner, and key. Because locking is
+in the database, a second server process or a dedicated worker process can
+share the queue later without a rewrite. The costs: we maintain the scheduler,
+a CPU-heavy handler slows the web server, and a worker frozen past its lease
+can overlap with the one that recovered its job, so handlers must be
+idempotent.
+
+Every job carries an owner (`profile`, `file`, `user`, or `system`) fixed at
+enqueue; handlers scope their stores to it, and every read takes it. Owners
+have no foreign key, so deleting an owner must call `cancelOwner`. With no job
+type registered the server starts no timers and behaves as stock Actual.
+Stored errors are a code, an action, and a message the handler wrote; other
+error text is never stored or logged outside the sensitive debug channel.
+`/health` reports aggregates only. See [JOBS.md](JOBS.md).
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:
@@ -182,8 +210,8 @@ These are planned work, not implemented architecture:
   canonical financial ingestion; see [CATEGORIZATION.md](CATEGORIZATION.md) for
   the implemented CLI workflow.
 - Portfolio ownership, valuation/history, and investment transaction semantics.
-- Refresh scheduling, reconciliation previews, and application of canonical data
-  to the Actual ledger.
+- Reconciliation previews. Refresh scheduling runs on the job framework (L007);
+  the refresh job itself is W1's.
 
 Use [ROADMAP.md](ROADMAP.md) for priorities, dependencies, and completion gates.
 

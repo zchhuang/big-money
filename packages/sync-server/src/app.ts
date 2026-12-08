@@ -21,6 +21,11 @@ import * as simpleFinApp from './app-simplefin/app-simplefin';
 import * as syncApp from './app-sync';
 import { createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
+import {
+  serverJobsHealth,
+  startServerJobs,
+  stopServerJobs,
+} from './jobs/runtime';
 import { config } from './load-config';
 import { readPlaidConfig } from './plaid/config';
 import {
@@ -149,7 +154,7 @@ app.get('/info', (_req, res) => {
 });
 
 app.get('/health', (_req, res) => {
-  res.status(200).json({ status: 'UP' });
+  res.status(200).json({ status: 'UP', jobs: serverJobsHealth() });
 });
 
 app.get('/metrics', (_req, res) => {
@@ -217,6 +222,22 @@ export function parseHTTPSConfig(value: string) {
   return fs.readFileSync(value);
 }
 
+// Background jobs run only when a module registered a job type. Only then does
+// the server take over SIGTERM and SIGINT, to hand running jobs back first.
+function startBackgroundJobs() {
+  const jobs = startServerJobs(getAccountDb().db);
+  if (!jobs.health().enabled) return;
+  let stopping = false;
+  const shutdown = (signal: NodeJS.Signals) => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`Received ${signal}; stopping background jobs...`);
+    void stopServerJobs(10_000).finally(() => process.exit(0));
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
+}
+
 function sendServerStartedMessage() {
   // Signify to any parent process that the server has started. Used in electron desktop app
   // oxlint-disable-next-line typescript/ban-ts-comment
@@ -248,6 +269,8 @@ export async function run() {
       console.error(err);
     }
   }
+
+  startBackgroundJobs();
 
   if (config.get('https.key') && config.get('https.cert')) {
     const https = await import('node:https');

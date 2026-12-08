@@ -1,0 +1,706 @@
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { PermanentJobError, RetryableJobError } from './errors';
+import type { JobContext, JobDefinition, JobOwner, Jobs } from './models';
+import { createJobRepository } from './repository';
+import { applyJobsSchema, dropJobsSchema } from './schema';
+
+import { createJobs } from './index';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const alice: JobOwner = { kind: 'profile', id: 'profile-alice' };
+const bob: JobOwner = { kind: 'profile', id: 'profile-bob' };
+const start = Date.parse('2026-12-08T12:00:00Z');
+
+let dir: string;
+let dbPath: string;
+const connections: Database.Database[] = [];
+const started: Jobs[] = [];
+
+function open() {
+  const db = new Database(dbPath);
+  connections.push(db);
+  return db;
+}
+
+type Payload = { connectionId: string };
+function parse(raw: unknown): Payload {
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    'connectionId' in raw &&
+    typeof raw.connectionId === 'string'
+  ) {
+    return { connectionId: raw.connectionId };
+  }
+  throw new Error('bad payload');
+}
+
+function definition(
+  run: (ctx: JobContext<Payload>) => Promise<void>,
+  patch: Partial<JobDefinition<Payload>> = {},
+): JobDefinition<Payload> {
+  return {
+    type: 'test.refresh',
+    parsePayload: parse,
+    run,
+    timeoutMs: 60_000,
+    maxAttempts: 3,
+    backoff: { baseMs: 30_000, maxMs: 600_000 },
+    ...patch,
+  };
+}
+
+function jobs(
+  definitions: JobDefinition<Payload>[],
+  options: { workerId?: string; db?: Database.Database } = {},
+) {
+  const created = createJobs({
+    db: options.db ?? open(),
+    definitions,
+    workerId: options.workerId ?? 'worker-a',
+    pollMs: 1_000,
+    leaseMs: 30_000,
+    concurrency: 4,
+    random: () => 1,
+  });
+  started.push(created);
+  return created;
+}
+
+function rows(table: string) {
+  return open().prepare(`SELECT * FROM ${table} ORDER BY rowid`).all();
+}
+
+// Lets awaited handlers and the store's microtasks settle without moving time.
+async function settle() {
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: start });
+  dir = mkdtempSync(path.join(tmpdir(), 'jobs-test-'));
+  dbPath = path.join(dir, 'account.sqlite');
+  applyJobsSchema(open());
+});
+
+afterEach(async () => {
+  for (const instance of started.splice(0)) {
+    await instance.stop({ graceMs: 0 });
+  }
+  for (const db of connections.splice(0)) db.close();
+  vi.useRealTimers();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('jobs', () => {
+  it('runs a queued job after a restart, with the owner it was queued for', async () => {
+    const before = jobs([definition(async () => undefined)]);
+    const { jobId } = before.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+      key: 'conn-1',
+    });
+    await before.stop({ graceMs: 0 });
+
+    const seen: Array<{ owner: JobOwner; payload: Payload; attempt: number }> =
+      [];
+    const after = jobs([
+      definition(async ctx => {
+        seen.push({
+          owner: ctx.owner,
+          payload: ctx.payload,
+          attempt: ctx.attempt,
+        });
+      }),
+    ]);
+    after.start();
+    await settle();
+
+    expect(seen).toEqual([
+      { owner: alice, payload: { connectionId: 'conn-1' }, attempt: 1 },
+    ]);
+    expect(after.getJob(jobId, alice)).toMatchObject({
+      state: 'succeeded',
+      attempts: 1,
+      lastError: null,
+    });
+  });
+
+  it('joins a live job with the same key and starts a new one after it finishes', async () => {
+    const runner = jobs([definition(async () => undefined)]);
+    const first = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+      key: 'conn-1',
+    });
+    const second = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+      key: 'conn-1',
+    });
+    const otherOwner = runner.enqueue('test.refresh', {
+      owner: bob,
+      payload: { connectionId: 'conn-1' },
+      key: 'conn-1',
+    });
+
+    expect(second).toEqual({ jobId: first.jobId, joined: true });
+    expect(first.joined).toBe(false);
+    expect(otherOwner.jobId).not.toBe(first.jobId);
+
+    runner.start();
+    await settle();
+    const third = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+      key: 'conn-1',
+    });
+    expect(third.joined).toBe(false);
+    expect(third.jobId).not.toBe(first.jobId);
+    expect(rows('jobs')).toHaveLength(3);
+  });
+
+  it('re-runs once after the current run when asked to while it is running', async () => {
+    let release = (): void => undefined;
+    const calls: number[] = [];
+    const runner = jobs([
+      definition(async () => {
+        calls.push(Date.now());
+        if (calls.length === 1) {
+          await new Promise<void>(resolve => (release = resolve));
+        }
+      }),
+    ]);
+    const { jobId } = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+      key: 'conn-1',
+    });
+    runner.start();
+    await settle();
+    expect(calls).toHaveLength(1);
+
+    for (let i = 0; i < 3; i++) {
+      expect(
+        runner.enqueue('test.refresh', {
+          owner: alice,
+          payload: { connectionId: 'conn-1' },
+          key: 'conn-1',
+          rerunIfRunning: true,
+        }),
+      ).toEqual({ jobId, joined: true });
+    }
+    release();
+    await settle();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(calls).toHaveLength(2);
+    expect(runner.getJob(jobId, alice)?.state).toBe('succeeded');
+  });
+
+  it('never runs a job twice when two workers on separate connections race', async () => {
+    const runs: Record<string, string[]> = {};
+    function track(workerId: string) {
+      return definition(async ctx => {
+        (runs[ctx.payload.connectionId] ??= []).push(workerId);
+        await Promise.resolve();
+      });
+    }
+    const a = jobs([track('a')], { workerId: 'worker-a' });
+    const b = jobs([track('b')], { workerId: 'worker-b' });
+    for (let i = 0; i < 40; i++) {
+      (i % 2 ? a : b).enqueue('test.refresh', {
+        owner: alice,
+        payload: { connectionId: `conn-${i}` },
+        key: `conn-${i}`,
+      });
+    }
+    a.start();
+    b.start();
+    for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(Object.keys(runs)).toHaveLength(40);
+    expect(Object.values(runs).every(list => list.length === 1)).toBe(true);
+    expect(new Set(Object.values(runs).flat())).toEqual(new Set(['a', 'b']));
+    expect(rows('job_runs')).toHaveLength(40);
+  });
+
+  it('lets only one of two processes claim each job', async () => {
+    const setup = jobs([definition(async () => undefined)]);
+    for (let i = 0; i < 200; i++) {
+      setup.enqueue('test.refresh', {
+        owner: alice,
+        payload: { connectionId: `conn-${i}` },
+        key: `conn-${i}`,
+      });
+    }
+    vi.useRealTimers();
+    const repository = pathToFileURL(path.join(here, 'repository.ts')).href;
+    const script = `
+      import Database from 'better-sqlite3';
+      const { createJobRepository } = await import(${JSON.stringify(repository)});
+      const db = new Database(process.argv[1]);
+      db.pragma('busy_timeout = 10000');
+      const repo = createJobRepository(db);
+      const claimed = [];
+      // Both processes start claiming at the same instant.
+      while (Date.now() < Number(process.argv[3])) {}
+      for (;;) {
+        const batch = repo.claimDue({
+          workerId: process.argv[2], now: 4102444800000, leaseMs: 60000,
+          types: ['test.refresh'], limit: 1,
+        });
+        if (batch.length === 0) break;
+        claimed.push(...batch.map(job => job.id));
+        // Stand-in for running the job, so the other process gets the lock.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+      }
+      process.stdout.write(JSON.stringify(claimed));
+    `;
+    const startAt = Date.now() + 1_500;
+    function worker(id: string) {
+      return new Promise<string[]>((resolve, reject) => {
+        const child = spawn(
+          process.execPath,
+          ['--input-type=module', '-e', script, dbPath, id, String(startAt)],
+          { cwd: path.resolve(here, '../..') },
+        );
+        let out = '';
+        let err = '';
+        child.stdout.on('data', chunk => (out += chunk));
+        child.stderr.on('data', chunk => (err += chunk));
+        child.on('close', code =>
+          code === 0
+            ? resolve(JSON.parse(out))
+            : reject(new Error(`worker ${id} exited ${code}: ${err}`)),
+        );
+      });
+    }
+    const [one, two] = await Promise.all([worker('p1'), worker('p2')]);
+
+    const all = [...one, ...two];
+    expect(all).toHaveLength(200);
+    expect(new Set(all).size).toBe(200);
+    expect(one.length).toBeGreaterThan(0);
+    expect(two.length).toBeGreaterThan(0);
+  }, 30_000);
+
+  it('recovers a job whose worker crashed once its lease expires', async () => {
+    const { jobId } = jobs([definition(async () => undefined)]).enqueue(
+      'test.refresh',
+      { owner: alice, payload: { connectionId: 'conn-1' }, key: 'conn-1' },
+    );
+    // A worker claims the job and dies: no heartbeat, no result.
+    const claimed = createJobRepository(open()).claimDue({
+      workerId: 'crashed',
+      now: Date.now(),
+      leaseMs: 30_000,
+      types: ['test.refresh'],
+      limit: 1,
+    });
+    expect(claimed.map(job => job.id)).toEqual([jobId]);
+
+    const attempts: number[] = [];
+    const survivor = jobs(
+      [
+        definition(async ctx => {
+          attempts.push(ctx.attempt);
+        }),
+      ],
+      { workerId: 'survivor' },
+    );
+    survivor.start();
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(attempts).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2_000 + 30_000);
+
+    expect(attempts).toEqual([2]);
+    expect(survivor.getJob(jobId, alice)?.state).toBe('succeeded');
+    expect(
+      rows('job_runs').map(run => (run as { outcome: string }).outcome),
+    ).toEqual(['lost', 'succeeded']);
+  });
+
+  it('retries with exponential backoff and goes dead at the cap', async () => {
+    const times: number[] = [];
+    const runner = jobs([
+      definition(async () => {
+        times.push(Date.now() - start);
+        throw new RetryableJobError({
+          code: 'INSTITUTION_DOWN',
+          message: 'The bank is not responding.',
+        });
+      }),
+    ]);
+    const { jobId } = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    runner.start();
+    await vi.advanceTimersByTimeAsync(200_000);
+
+    // 30 s after the first failure, then 60 s after the second.
+    expect(times).toEqual([0, 30_000, 90_000]);
+    expect(runner.getJob(jobId, alice)).toMatchObject({
+      state: 'dead',
+      attempts: 3,
+      lastError: {
+        code: 'INSTITUTION_DOWN',
+        action: null,
+        message: 'The bank is not responding.',
+      },
+    });
+  });
+
+  it('uses a retry delay the handler asks for', async () => {
+    const times: number[] = [];
+    const runner = jobs([
+      definition(async () => {
+        times.push(Date.now() - start);
+        if (times.length === 1) {
+          throw new RetryableJobError({
+            code: 'RATE_LIMIT',
+            retryAfterMs: 300_000,
+          });
+        }
+      }),
+    ]);
+    runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    runner.start();
+    await vi.advanceTimersByTimeAsync(400_000);
+
+    expect(times).toEqual([0, 300_000]);
+  });
+
+  it('stops at a permanent error with its action, and stores no message from other errors', async () => {
+    const runner = jobs([
+      definition(async ctx => {
+        if (ctx.payload.connectionId === 'login') {
+          throw new PermanentJobError({
+            code: 'ITEM_LOGIN_REQUIRED',
+            action: 'reauthorize',
+            message: 'Sign in to the bank again.',
+          });
+        }
+        throw new Error('access-sandbox-secret-token for account 1234 $99.10');
+      }),
+    ]);
+    const login = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'login' },
+    });
+    const crash = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'crash' },
+    });
+    runner.start();
+    await vi.advanceTimersByTimeAsync(600_000);
+
+    expect(runner.getJob(login.jobId, alice)).toMatchObject({
+      state: 'failed',
+      attempts: 1,
+      lastError: {
+        code: 'ITEM_LOGIN_REQUIRED',
+        action: 'reauthorize',
+        message: 'Sign in to the bank again.',
+      },
+    });
+    expect(runner.getJob(crash.jobId, alice)).toMatchObject({
+      state: 'dead',
+      attempts: 3,
+      lastError: { code: 'JOB_FAILED', action: null },
+    });
+    const stored = JSON.stringify([rows('jobs'), rows('job_runs')]);
+    expect(stored).not.toContain('secret');
+    expect(stored).not.toContain('1234');
+    expect(stored).not.toContain('99.10');
+  });
+
+  it('aborts a run that passes its timeout and retries it', async () => {
+    const attempts: number[] = [];
+    const runner = jobs([
+      definition(
+        ctx =>
+          new Promise<void>((resolve, reject) => {
+            attempts.push(ctx.attempt);
+            if (ctx.attempt === 2) return resolve();
+            ctx.signal.addEventListener('abort', () =>
+              reject(ctx.signal.reason),
+            );
+          }),
+        { timeoutMs: 10_000 },
+      ),
+    ]);
+    const { jobId } = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    runner.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(runner.getJob(jobId, alice)).toMatchObject({
+      state: 'queued',
+      lastError: { code: 'TIMED_OUT' },
+    });
+    await vi.advanceTimersByTimeAsync(31_000);
+
+    expect(attempts).toEqual([1, 2]);
+    expect(runner.getJob(jobId, alice)?.state).toBe('succeeded');
+  });
+
+  it('cancels a queued job and aborts a running one, only for its owner', async () => {
+    const aborted: string[] = [];
+    const runner = jobs([
+      definition(
+        ctx =>
+          new Promise<void>((_resolve, reject) => {
+            ctx.signal.addEventListener('abort', () => {
+              aborted.push(ctx.payload.connectionId);
+              reject(ctx.signal.reason);
+            });
+          }),
+      ),
+    ]);
+    const running = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'running' },
+    });
+    runner.start();
+    await settle();
+    const queued = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'queued' },
+      runAt: start + 3_600_000,
+    });
+
+    expect(runner.cancel(queued.jobId, bob)).toBe(false);
+    expect(runner.getJob(queued.jobId, alice)?.state).toBe('queued');
+    expect(runner.cancel(queued.jobId, alice)).toBe(true);
+    expect(runner.cancel(running.jobId, alice)).toBe(true);
+    await vi.advanceTimersByTimeAsync(11_000);
+
+    expect(aborted).toEqual(['running']);
+    expect(runner.getJob(running.jobId, alice)?.state).toBe('cancelled');
+    expect(runner.getJob(queued.jobId, alice)?.state).toBe('cancelled');
+  });
+
+  it('hands running work back on shutdown without spending an attempt', async () => {
+    const before = jobs([
+      definition(
+        ctx =>
+          new Promise<void>((_resolve, reject) => {
+            ctx.signal.addEventListener('abort', () =>
+              reject(ctx.signal.reason),
+            );
+          }),
+      ),
+    ]);
+    const { jobId } = before.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    before.start();
+    await settle();
+    await before.stop({ graceMs: 1_000 });
+    expect(before.getJob(jobId, alice)).toMatchObject({
+      state: 'queued',
+      attempts: 0,
+    });
+
+    const attempts: number[] = [];
+    const after = jobs([
+      definition(async ctx => {
+        attempts.push(ctx.attempt);
+      }),
+    ]);
+    after.start();
+    await settle();
+    expect(attempts).toEqual([1]);
+  });
+
+  it('runs schedules on their interval across a restart without piling up missed runs', async () => {
+    const times: number[] = [];
+    const record = definition(async () => {
+      times.push(Date.now() - start);
+    });
+    const before = jobs([record]);
+    before.schedule({
+      id: 'refresh-conn-1',
+      type: 'test.refresh',
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+      key: 'conn-1',
+      everyMs: 3_600_000,
+    });
+    before.start();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(times).toEqual([0, 3_600_000]);
+    await before.stop({ graceMs: 0 });
+
+    // Down for five intervals: one catch-up run, then back on the interval.
+    await vi.advanceTimersByTimeAsync(5 * 3_600_000);
+    const after = jobs([record]);
+    after.start();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+
+    expect(times).toEqual([0, 3_600_000, 6 * 3_600_000, 7 * 3_600_000]);
+    expect(after.status(alice, 'test.refresh', 'conn-1')).toMatchObject({
+      state: 'succeeded',
+      lastSuccessAt: new Date(start + 7 * 3_600_000).toISOString(),
+      nextRunAt: new Date(start + 8 * 3_600_000).toISOString(),
+    });
+  });
+
+  it('scopes reads to the owner', async () => {
+    const runner = jobs([definition(async () => undefined)]);
+    const mine = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+      key: 'conn-1',
+    });
+    runner.enqueue('test.refresh', {
+      owner: bob,
+      payload: { connectionId: 'conn-2' },
+      key: 'conn-2',
+    });
+
+    expect(runner.getJob(mine.jobId, bob)).toBeNull();
+    expect(runner.listJobs(bob).map(job => job.key)).toEqual(['conn-2']);
+    expect(runner.listJobs(alice).map(job => job.key)).toEqual(['conn-1']);
+    expect(runner.status(bob, 'test.refresh', 'conn-1')).toMatchObject({
+      state: null,
+      lastSuccessAt: null,
+    });
+  });
+
+  it('waits for a job to finish, or gives up without stopping it', async () => {
+    let release = (): void => undefined;
+    const runner = jobs([
+      definition(() => new Promise<void>(resolve => (release = resolve))),
+    ]);
+    const { jobId } = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    runner.start();
+    await settle();
+
+    const early = runner.waitFor(jobId, alice, { timeoutMs: 5_000 });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await early).toMatchObject({ timedOut: true });
+    expect(runner.getJob(jobId, alice)?.state).toBe('running');
+
+    const done = runner.waitFor(jobId, alice, { timeoutMs: 60_000 });
+    release();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await done).toMatchObject({
+      timedOut: false,
+      job: { state: 'succeeded' },
+    });
+    expect(
+      await runner.waitFor(jobId, bob, { timeoutMs: 1_000 }),
+    ).toMatchObject({ timedOut: false, job: null });
+  });
+
+  it('leaves job types it does not know to workers that do', async () => {
+    const other: JobDefinition<Payload> = definition(async () => undefined, {
+      type: 'test.other',
+    });
+    const producer = jobs([definition(async () => undefined), other]);
+    const { jobId } = producer.enqueue('test.other', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    const worker = jobs([definition(async () => undefined)], {
+      workerId: 'narrow',
+    });
+    worker.start();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(producer.getJob(jobId, alice)?.state).toBe('queued');
+    expect(() =>
+      worker.enqueue('test.other', {
+        owner: alice,
+        payload: { connectionId: 'conn-1' },
+      }),
+    ).toThrow(/Unknown job type/);
+  });
+
+  it('rejects a payload the job cannot parse at enqueue time', () => {
+    const runner = jobs([definition(async () => undefined)]);
+    expect(() =>
+      runner.enqueue('test.refresh', { owner: alice, payload: { nope: 1 } }),
+    ).toThrow(/bad payload/);
+    expect(rows('jobs')).toHaveLength(0);
+  });
+
+  it('starts nothing and reports disabled when no jobs are registered', async () => {
+    const idle = jobs([]);
+    idle.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(idle.health()).toEqual({
+      enabled: false,
+      running: false,
+      types: [],
+      queued: 0,
+      runningJobs: 0,
+      overdue: 0,
+      dead: 0,
+      failed: 0,
+      lastTickAt: null,
+    });
+  });
+
+  it('reports aggregate health without owners or errors', async () => {
+    const runner = jobs([
+      definition(async () => {
+        throw new PermanentJobError({ code: 'BROKEN', action: 'reconnect' });
+      }),
+    ]);
+    runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    runner.start();
+    await settle();
+
+    expect(runner.health()).toEqual({
+      enabled: true,
+      running: true,
+      types: ['test.refresh'],
+      queued: 0,
+      runningJobs: 0,
+      overdue: 0,
+      dead: 0,
+      failed: 1,
+      lastTickAt: new Date(start).toISOString(),
+    });
+  });
+});
+
+describe('jobs schema', () => {
+  it('round-trips down and up', () => {
+    const db = open();
+    dropJobsSchema(db);
+    applyJobsSchema(db);
+    const tables = db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'job%' ORDER BY name",
+      )
+      .pluck()
+      .all();
+    expect(tables).toEqual(['job_runs', 'job_schedules', 'jobs']);
+  });
+});

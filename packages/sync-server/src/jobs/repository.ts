@@ -1,0 +1,521 @@
+// Scoped SQL and the atomic primitives the job service and worker build on.
+// Every state change that two workers could race on runs in an IMMEDIATE
+// transaction, which takes SQLite's write lock before reading, so a second
+// process or connection waits instead of reading a row the first is changing.
+//
+// Only type imports here: the cross-process test loads this file directly.
+import type Database from 'better-sqlite3';
+
+import type {
+  JobErrorInfo,
+  JobOwnerKind,
+  JobState,
+  RunOutcome,
+} from './models';
+
+export type JobRow = {
+  id: string;
+  type: string;
+  owner_kind: JobOwnerKind;
+  owner_id: string;
+  job_key: string;
+  payload: string;
+  state: JobState;
+  attempts: number;
+  max_attempts: number;
+  run_at: number;
+  lease_owner: string | null;
+  lease_expires_at: number | null;
+  cancel_requested: number;
+  rerun_requested: number;
+  error_code: string | null;
+  error_action: string | null;
+  error_message: string | null;
+  created_at: number;
+  updated_at: number;
+  finished_at: number | null;
+};
+
+export type ScheduleRow = {
+  owner_kind: JobOwnerKind;
+  owner_id: string;
+  id: string;
+  type: string;
+  job_key: string;
+  payload: string;
+  every_ms: number;
+  next_run_at: number;
+};
+
+export type OwnerRef = { kind: JobOwnerKind; id: string };
+
+export type NewJob = {
+  id: string;
+  type: string;
+  owner: OwnerRef;
+  key: string;
+  payload: string;
+  maxAttempts: number;
+  runAt: number;
+  rerunIfRunning: boolean;
+};
+
+/** What a finished attempt leaves the job as. */
+export type Completion =
+  | { outcome: 'succeeded' }
+  | { outcome: 'cancelled' }
+  | { outcome: 'interrupted' }
+  | {
+      outcome: 'error' | 'timed_out';
+      state: 'queued' | 'failed' | 'dead';
+      runAt: number;
+      error: JobErrorInfo;
+    };
+
+const LIVE = "('queued', 'running')";
+const TERMINAL = "('succeeded', 'failed', 'dead', 'cancelled')";
+const OVERDUE_MS = 5 * 60_000;
+const RECENT_MS = 24 * 60 * 60_000;
+
+export function createJobRepository(db: Database.Database) {
+  function immediate<T>(fn: () => T): T {
+    return db.transaction(fn).immediate();
+  }
+
+  function live(type: string, owner: OwnerRef, key: string) {
+    return db
+      .prepare(
+        `SELECT * FROM jobs WHERE type = ? AND owner_kind = ? AND owner_id = ?
+           AND job_key = ? AND state IN ${LIVE}`,
+      )
+      .get(type, owner.kind, owner.id, key) as JobRow | undefined;
+  }
+
+  function insertOrJoinUnlocked(job: NewJob, now: number) {
+    const existing = live(job.type, job.owner, job.key);
+    if (existing) {
+      if (existing.state === 'queued' && job.runAt < existing.run_at) {
+        db.prepare(
+          'UPDATE jobs SET run_at = ?, updated_at = ? WHERE id = ?',
+        ).run(job.runAt, now, existing.id);
+      }
+      if (existing.state === 'running' && job.rerunIfRunning) {
+        db.prepare(
+          'UPDATE jobs SET rerun_requested = 1, updated_at = ? WHERE id = ?',
+        ).run(now, existing.id);
+      }
+      return { jobId: existing.id, joined: true };
+    }
+    db.prepare(
+      `INSERT INTO jobs (id, type, owner_kind, owner_id, job_key, payload, state,
+         max_attempts, run_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)`,
+    ).run(
+      job.id,
+      job.type,
+      job.owner.kind,
+      job.owner.id,
+      job.key,
+      job.payload,
+      job.maxAttempts,
+      job.runAt,
+      now,
+      now,
+    );
+    return { jobId: job.id, joined: false };
+  }
+
+  function closeRun(
+    jobId: string,
+    now: number,
+    outcome: RunOutcome,
+    error: JobErrorInfo | null,
+  ) {
+    db.prepare(
+      `UPDATE job_runs SET finished_at = ?, outcome = ?, error_code = ?,
+         error_action = ?, error_message = ?
+       WHERE id = (SELECT MAX(id) FROM job_runs WHERE job_id = ?)
+         AND finished_at IS NULL`,
+    ).run(
+      now,
+      outcome,
+      error?.code ?? null,
+      error?.action ?? null,
+      error?.message ?? null,
+      jobId,
+    );
+  }
+
+  return {
+    insertOrJoin(job: NewJob, now: number) {
+      return immediate(() => insertOrJoinUnlocked(job, now));
+    },
+
+    /** Leases up to `limit` due jobs of the given types to one worker. */
+    claimDue(input: {
+      workerId: string;
+      now: number;
+      leaseMs: number;
+      types: string[];
+      limit: number;
+    }): JobRow[] {
+      if (input.types.length === 0 || input.limit <= 0) return [];
+      return immediate(() => {
+        const due = db
+          .prepare(
+            `SELECT id FROM jobs WHERE state = 'queued' AND run_at <= ?
+               AND type IN (${input.types.map(() => '?').join(', ')})
+             ORDER BY run_at, created_at LIMIT ?`,
+          )
+          .pluck()
+          .all(input.now, ...input.types, input.limit) as string[];
+        const claimed: JobRow[] = [];
+        for (const id of due) {
+          const row = db
+            .prepare(
+              `UPDATE jobs SET state = 'running', attempts = attempts + 1,
+                 lease_owner = ?, lease_expires_at = ?, updated_at = ?
+               WHERE id = ? AND state = 'queued' RETURNING *`,
+            )
+            .get(input.workerId, input.now + input.leaseMs, input.now, id) as
+            | JobRow
+            | undefined;
+          if (!row) continue;
+          db.prepare(
+            `INSERT INTO job_runs (job_id, attempt, worker_id, started_at)
+             VALUES (?, ?, ?, ?)`,
+          ).run(row.id, row.attempts, input.workerId, input.now);
+          claimed.push(row);
+        }
+        return claimed;
+      });
+    },
+
+    /** Extends a lease the worker still holds; reports a cancel request. */
+    heartbeat(jobId: string, workerId: string, now: number, leaseMs: number) {
+      const row = db
+        .prepare(
+          `UPDATE jobs SET lease_expires_at = ?
+           WHERE id = ? AND lease_owner = ? AND state = 'running'
+           RETURNING cancel_requested`,
+        )
+        .get(now + leaseMs, jobId, workerId) as
+        | { cancel_requested: number }
+        | undefined;
+      return {
+        held: row !== undefined,
+        cancelRequested: row?.cancel_requested === 1,
+      };
+    },
+
+    /**
+     * Records an attempt's result, only if this worker still holds the lease.
+     * Returns false when another worker has taken the job over.
+     */
+    finish(
+      jobId: string,
+      workerId: string,
+      now: number,
+      completion: Completion,
+    ) {
+      return immediate(() => {
+        const row = db
+          .prepare(
+            `SELECT * FROM jobs WHERE id = ? AND state = 'running' AND lease_owner = ?`,
+          )
+          .get(jobId, workerId) as JobRow | undefined;
+        if (!row) return false;
+        // A cancel requested during the run wins over anything but success.
+        if (row.cancel_requested && completion.outcome !== 'succeeded') {
+          completion = { outcome: 'cancelled' };
+        }
+        if (completion.outcome === 'succeeded') {
+          if (row.rerun_requested) {
+            db.prepare(
+              `UPDATE jobs SET state = 'queued', attempts = 0, run_at = ?,
+                 rerun_requested = 0, cancel_requested = 0, error_code = NULL,
+                 error_action = NULL, error_message = NULL
+               WHERE id = ?`,
+            ).run(now, jobId);
+          } else {
+            db.prepare(
+              `UPDATE jobs SET state = 'succeeded', finished_at = ?,
+                 error_code = NULL, error_action = NULL, error_message = NULL
+               WHERE id = ?`,
+            ).run(now, jobId);
+          }
+          closeRun(jobId, now, 'succeeded', null);
+        } else if (completion.outcome === 'cancelled') {
+          db.prepare(
+            `UPDATE jobs SET state = 'cancelled', finished_at = ?
+             WHERE id = ?`,
+          ).run(now, jobId);
+          closeRun(jobId, now, 'cancelled', null);
+        } else if (completion.outcome === 'interrupted') {
+          // Shutdown is not the job's fault: hand it back unspent.
+          db.prepare(
+            `UPDATE jobs SET state = 'queued', attempts = MAX(attempts - 1, 0),
+               run_at = ?
+             WHERE id = ?`,
+          ).run(now, jobId);
+          closeRun(jobId, now, 'interrupted', null);
+        } else {
+          const { error } = completion;
+          db.prepare(
+            `UPDATE jobs SET state = ?, run_at = ?, finished_at = ?,
+               error_code = ?, error_action = ?, error_message = ?
+             WHERE id = ?`,
+          ).run(
+            completion.state,
+            completion.runAt,
+            completion.state === 'queued' ? null : now,
+            error.code,
+            error.action,
+            error.message,
+            jobId,
+          );
+          closeRun(jobId, now, completion.outcome, error);
+        }
+        db.prepare(
+          `UPDATE jobs SET lease_owner = NULL, lease_expires_at = NULL,
+             updated_at = ? WHERE id = ?`,
+        ).run(now, jobId);
+        return true;
+      });
+    },
+
+    /**
+     * Hands back jobs whose worker stopped renewing its lease (a crash, a
+     * killed process). The attempt counts, so a job that keeps crashing its
+     * worker still reaches its cap.
+     */
+    recoverExpired(now: number) {
+      return immediate(() => {
+        const expired = db
+          .prepare(
+            `SELECT * FROM jobs WHERE state = 'running' AND lease_expires_at < ?`,
+          )
+          .all(now) as JobRow[];
+        const error: JobErrorInfo = {
+          code: 'WORKER_LOST',
+          action: null,
+          message: 'The worker running this job stopped.',
+        };
+        for (const row of expired) {
+          const state = row.cancel_requested
+            ? 'cancelled'
+            : row.attempts >= row.max_attempts
+              ? 'dead'
+              : 'queued';
+          db.prepare(
+            `UPDATE jobs SET state = ?, run_at = ?, finished_at = ?,
+               lease_owner = NULL, lease_expires_at = NULL, updated_at = ?,
+               error_code = ?, error_action = NULL, error_message = ?
+             WHERE id = ?`,
+          ).run(
+            state,
+            now,
+            state === 'queued' ? null : now,
+            now,
+            error.code,
+            error.message,
+            row.id,
+          );
+          closeRun(row.id, now, 'lost', error);
+        }
+        return expired.length;
+      });
+    },
+
+    cancel(jobId: string, owner: OwnerRef, now: number) {
+      return immediate(() => {
+        const queued = db
+          .prepare(
+            `UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?
+             WHERE id = ? AND owner_kind = ? AND owner_id = ? AND state = 'queued'`,
+          )
+          .run(now, now, jobId, owner.kind, owner.id);
+        if (queued.changes > 0) return true;
+        const running = db
+          .prepare(
+            `UPDATE jobs SET cancel_requested = 1, rerun_requested = 0, updated_at = ?
+             WHERE id = ? AND owner_kind = ? AND owner_id = ? AND state = 'running'`,
+          )
+          .run(now, jobId, owner.kind, owner.id);
+        return running.changes > 0;
+      });
+    },
+
+    cancelOwner(owner: OwnerRef, now: number) {
+      immediate(() => {
+        db.prepare(
+          `UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?
+           WHERE owner_kind = ? AND owner_id = ? AND state = 'queued'`,
+        ).run(now, now, owner.kind, owner.id);
+        db.prepare(
+          `UPDATE jobs SET cancel_requested = 1, rerun_requested = 0, updated_at = ?
+           WHERE owner_kind = ? AND owner_id = ? AND state = 'running'`,
+        ).run(now, owner.kind, owner.id);
+        db.prepare(
+          'DELETE FROM job_schedules WHERE owner_kind = ? AND owner_id = ?',
+        ).run(owner.kind, owner.id);
+      });
+    },
+
+    upsertSchedule(schedule: ScheduleRow, now: number) {
+      // A changed interval can bring the next run earlier, never push it out.
+      db.prepare(
+        `INSERT INTO job_schedules (owner_kind, owner_id, id, type, job_key,
+           payload, every_ms, next_run_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (owner_kind, owner_id, id) DO UPDATE SET
+           type = excluded.type, job_key = excluded.job_key,
+           payload = excluded.payload, every_ms = excluded.every_ms,
+           next_run_at = MIN(next_run_at, ? + excluded.every_ms),
+           updated_at = excluded.updated_at`,
+      ).run(
+        schedule.owner_kind,
+        schedule.owner_id,
+        schedule.id,
+        schedule.type,
+        schedule.job_key,
+        schedule.payload,
+        schedule.every_ms,
+        schedule.next_run_at,
+        now,
+        now,
+        now,
+      );
+    },
+
+    deleteSchedule(id: string, owner: OwnerRef) {
+      return (
+        db
+          .prepare(
+            'DELETE FROM job_schedules WHERE owner_kind = ? AND owner_id = ? AND id = ?',
+          )
+          .run(owner.kind, owner.id, id).changes > 0
+      );
+    },
+
+    /**
+     * Queues one job for each schedule that is due. Missed intervals collapse
+     * into that one run; the next run is a whole interval after now.
+     */
+    enqueueDueSchedules(now: number, build: (schedule: ScheduleRow) => NewJob) {
+      return immediate(() => {
+        const due = db
+          .prepare('SELECT * FROM job_schedules WHERE next_run_at <= ?')
+          .all(now) as ScheduleRow[];
+        for (const schedule of due) {
+          insertOrJoinUnlocked(build(schedule), now);
+          const next =
+            schedule.next_run_at + schedule.every_ms > now
+              ? schedule.next_run_at + schedule.every_ms
+              : now + schedule.every_ms;
+          db.prepare(
+            `UPDATE job_schedules SET next_run_at = ?, updated_at = ?
+             WHERE owner_kind = ? AND owner_id = ? AND id = ?`,
+          ).run(next, now, schedule.owner_kind, schedule.owner_id, schedule.id);
+        }
+        return due.length;
+      });
+    },
+
+    getJob(jobId: string, owner: OwnerRef) {
+      return db
+        .prepare(
+          'SELECT * FROM jobs WHERE id = ? AND owner_kind = ? AND owner_id = ?',
+        )
+        .get(jobId, owner.kind, owner.id) as JobRow | undefined;
+    },
+
+    listJobs(
+      owner: OwnerRef,
+      filter: { type?: string; key?: string; limit: number },
+    ) {
+      return db
+        .prepare(
+          `SELECT * FROM jobs WHERE owner_kind = ? AND owner_id = ?
+             AND (? IS NULL OR type = ?) AND (? IS NULL OR job_key = ?)
+           ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+        )
+        .all(
+          owner.kind,
+          owner.id,
+          filter.type ?? null,
+          filter.type ?? null,
+          filter.key ?? null,
+          filter.key ?? null,
+          filter.limit,
+        ) as JobRow[];
+    },
+
+    /** The latest job, last success and failure, and the next run for a key. */
+    keyStatus(owner: OwnerRef, type: string, key: string) {
+      const params = [owner.kind, owner.id, type, key];
+      const scope =
+        'owner_kind = ? AND owner_id = ? AND type = ? AND job_key = ?';
+      const joined =
+        'j.owner_kind = ? AND j.owner_id = ? AND j.type = ? AND j.job_key = ?';
+      const latest = db
+        .prepare(
+          `SELECT * FROM jobs WHERE ${scope} ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+        )
+        .get(...params) as JobRow | undefined;
+      const lastSuccessAt = db
+        .prepare(
+          `SELECT MAX(r.finished_at) FROM job_runs r JOIN jobs j ON j.id = r.job_id
+           WHERE ${joined} AND r.outcome = 'succeeded'`,
+        )
+        .pluck()
+        .get(...params) as number | null;
+      const lastFailureAt = db
+        .prepare(
+          `SELECT MAX(r.finished_at) FROM job_runs r JOIN jobs j ON j.id = r.job_id
+           WHERE ${joined}
+             AND r.outcome IN ('error', 'timed_out', 'lost')`,
+        )
+        .pluck()
+        .get(...params) as number | null;
+      const nextScheduled = db
+        .prepare(
+          `SELECT MIN(next_run_at) FROM job_schedules
+           WHERE ${scope}`,
+        )
+        .pluck()
+        .get(...params) as number | null;
+      return { latest, lastSuccessAt, lastFailureAt, nextScheduled };
+    },
+
+    healthCounts(now: number) {
+      return db
+        .prepare(
+          `SELECT
+             COUNT(*) FILTER (WHERE state = 'queued') AS queued,
+             COUNT(*) FILTER (WHERE state = 'running') AS running,
+             COUNT(*) FILTER (WHERE
+               (state = 'queued' AND run_at < ?) OR
+               (state = 'running' AND lease_expires_at < ?)) AS overdue,
+             COUNT(*) FILTER (WHERE state = 'dead' AND finished_at >= ?) AS dead,
+             COUNT(*) FILTER (WHERE state = 'failed' AND finished_at >= ?) AS failed
+           FROM jobs WHERE state IN ${LIVE} OR (state IN ${TERMINAL} AND finished_at >= ?)`,
+        )
+        .get(
+          now - OVERDUE_MS,
+          now,
+          now - RECENT_MS,
+          now - RECENT_MS,
+          now - RECENT_MS,
+        ) as {
+        queued: number;
+        running: number;
+        overdue: number;
+        dead: number;
+        failed: number;
+      };
+    },
+  };
+}
+
+export type JobRepository = ReturnType<typeof createJobRepository>;
