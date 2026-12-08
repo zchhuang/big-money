@@ -167,6 +167,13 @@ is a separate feature requiring its own integration and authorization.
 
 ### W5. Portfolio Management
 
+**Planning (2026-12-08):** the user approved a research and milestone plan in a
+shared doc,
+[W5 Portfolio Management: research and milestone plan](https://claude.ai/artifact/Wi9898c1ZeKpGxBR9GUoDH).
+It splits the three milestones below into W5.1–W5.7 and lists open questions
+with proposed defaults. Nothing is built yet. Rewriting the milestones below to
+match the plan is a separate change.
+
 **Owns:** investment accounts, securities, holdings, activity, valuation, allocation,
 and performance analysis.
 
