@@ -1,8 +1,12 @@
 import type Database from 'better-sqlite3';
 
 // Account links with and without UNIQUE(file_id, actual_account_id). Written
-// out here, not taken from schema.ts, so the migration keeps doing what it
-// did when the current schema moves on.
+// out here, not taken from schema.ts, so this migration keeps doing what it
+// does when the current schema moves on. The earlier profiles migration
+// (profiles/ownership-migration.ts) does build from PROFILE_FINANCIAL_TABLES,
+// so on a server that runs both in one upgrade it already creates the table without
+// the constraint, and this rebuild changes nothing: the end state is the same
+// either way.
 function linksTable(oneLinkPerActualAccount: boolean) {
   return `CREATE TABLE financial_account_links_new (
       file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,

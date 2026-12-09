@@ -229,8 +229,7 @@ export function moveBankDataToProfiles(
     const accountBudget = new Map<string, string>();
     // Only a budget the profile holds keeps its mapping. A mapping into a
     // budget someone shared (user_access) or one since deleted could never
-    // be read again, and would block the owner's own mapping; the account
-    // waits there as unmapped instead.
+    // be read again; the account waits there as unmapped instead.
     for (const row of all('SELECT * FROM financial_accounts')) {
       const userId = String(row.user_id);
       const profileId = profileOf(userId);

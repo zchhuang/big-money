@@ -1402,3 +1402,15 @@ and completed-task reports. Their checks are historical results, not new reruns.
   netting zero in one Actual account.
 - **Checks:** results in the PR.
 - **Remaining:** W1's mapping screen builds on this contract; W6.2 deferred.
+
+### 2026-12-09 — Review nits after several accounts per budget account
+
+- **Workstream/branch:** W2/W6, `claude/many-to-one-nits` (on main
+  `a1c2a2e1f`).
+- **Changes:** comments only. `links-migration.ts` states that the profiles
+  migration now builds the links table without the constraint (same end
+  state); `projection.ts` no longer claims an unmapped account has no rows;
+  `ownership-migration.ts` drops a stale reason. The release note moves to
+  W1's mapping-screen PR, where users can first reach the feature.
+- **Checks:** results in the PR.
+- **Remaining:** none for W6 unless the user asks.
