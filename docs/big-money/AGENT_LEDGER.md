@@ -1108,3 +1108,34 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** household sharing and per-user secrets for the legacy
   connectors (W6; W6.2 profile invites will extend the `invites` table),
   listing and revoking invites, and an e2e run in CI once one exists.
+
+### 2026-12-08 — W6.1 slice 1: financial profiles own bank data
+
+- **Workstream/branch:** W6.1, `claude/w6-profile-ownership` (on main
+  `7920220f6`, after user accounts). A budget-keyed prototype (`913f28354`)
+  stays local as reference only.
+- **Decisions (user, 2026-12-08):** a financial profile with members owns bank
+  data (personal profile per person; households in W6.2); the admin bypass
+  stays removed; Actual's other connectors become per profile (next slice);
+  one bank account can feed several budgets.
+- **Changes:** `src/profiles/` (schema, repository, service, migration);
+  migration `1796976000000-profiles` moves user-keyed Plaid and financial data
+  to personal profiles, mapped accounts to `financial_account_links` and budget
+  rows to `financial_transaction_links`, re-sealing every value;
+  `requireProfileMiddleware` and `requireProfileBudgetMiddleware` on `/plaid`
+  and `/financial`; the financial service reads and writes one budget's links;
+  sign-up creates the personal profile in its transaction; `deleteUser`
+  cancels the person's and the profile's jobs; `app.ts` registers
+  `profiles.isActive` as the jobs owner check. Contract in
+  [PROFILES.md](PROFILES.md), decision L009. #12's migration now keeps its own
+  frozen user contexts.
+- **Coordination:** W1 (connection health keyed by `profile_id`, after this
+  migration) and W8 (owner `{ kind: 'profile', id }`, owner check) agreed the
+  owner contract; W6.2 invitations will extend #12's `invites` table.
+- **Checks:** sync-server suite, typecheck and lint (results in the PR). Deny
+  tests were mutation-checked: removing the budget-profile middleware, the
+  Plaid owner filter, the jobs cancel, the sign-up profile, the enabled-member
+  check and the service's budget check each turned a test red.
+- **Remaining:** per-profile secrets for SimpleFIN, GoCardless, Pluggy, Akahu
+  and Enable Banking; the CLI sidecar's profile scope; W6.2
+  ([plan](../../plans/w6-2-sharing.md)).

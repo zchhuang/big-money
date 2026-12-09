@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createVault } from '#plaid/vault';
+import { addPerson, createOwnerTables } from '#profiles/testing';
 
 import type { AccountDefinition, Observation, Source } from './models';
 import { actualAmount, decimalToMoney } from './money';
@@ -41,16 +42,11 @@ function observation(patch: Partial<Observation> = {}): Observation {
 beforeEach(() => {
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
-  db.exec(
-    'CREATE TABLE users(id TEXT PRIMARY KEY); CREATE TABLE files(id TEXT PRIMARY KEY, deleted INTEGER NOT NULL DEFAULT 0);',
-  );
-  db.prepare('INSERT INTO users(id) VALUES (?), (?)').run('user-a', 'user-b');
-  db.prepare('INSERT INTO files(id) VALUES (?), (?)').run(
-    'budget-a',
-    'budget-b',
-  );
+  createOwnerTables(db);
+  addPerson(db, 'user-a', 'profile-a', ['budget-a', 'budget-b']);
+  addPerson(db, 'user-b', 'profile-b', ['budget-c']);
   applyFinancialSchema(db);
-  store = createFinancialStore(db, vault, 'user-a');
+  store = createFinancialStore(db, vault, 'profile-a');
   accountId = store.registerAccount(source, 'account-1', definition()).id;
 });
 afterEach(() => db.close());
@@ -132,7 +128,7 @@ describe('account mapping and import start date', () => {
   it('changes the start date for the same Actual account and refuses a different one', () => {
     store.mapAccount(accountId, 'budget-a', 'actual-bank', '2026-11-01');
     store.mapAccount(accountId, 'budget-a', 'actual-bank', null);
-    expect(store.account(accountId)).toMatchObject({
+    expect(store.account(accountId, 'budget-a')).toMatchObject({
       actualAccountId: 'actual-bank',
       importStartDate: null,
     });
@@ -142,11 +138,13 @@ describe('account mapping and import start date', () => {
     expect(() =>
       store.mapAccount(accountId, 'budget-a', 'actual-bank', '2026-02-30'),
     ).toThrow('invalid-financial-date');
-    expect(store.account(accountId).actualAccountId).toBe('actual-bank');
+    expect(store.account(accountId, 'budget-a').actualAccountId).toBe(
+      'actual-bank',
+    );
   });
 
-  it("lists only the signed-in user's accounts", () => {
-    const other = createFinancialStore(db, vault, 'user-b');
+  it("lists only the profile's accounts", () => {
+    const other = createFinancialStore(db, vault, 'profile-b');
     other.registerAccount(source, 'account-1', definition('credit_card'));
     expect(store.accounts().map(acct => acct.id)).toEqual([accountId]);
     expect(other.accounts().map(acct => acct.type)).toEqual(['credit_card']);
@@ -163,7 +161,9 @@ describe('accounts and ownership', () => {
       store.registerAccount(csv, 'export-account', definition(), accountId).id,
     ).toBe(accountId);
     store.mapAccount(accountId, 'budget-a', 'actual-bank', null);
-    expect(store.account(accountId).actualAccountId).toBe('actual-bank');
+    expect(store.account(accountId, 'budget-a').actualAccountId).toBe(
+      'actual-bank',
+    );
     expect(() =>
       store.mapAccount(accountId, 'budget-a', 'different-bank', null),
     ).toThrow('already-mapped');
@@ -176,8 +176,8 @@ describe('accounts and ownership', () => {
       ),
     ).toThrow('definition-conflict');
   });
-  it('isolates identical source IDs by user and connection and checks source-account ownership', () => {
-    const other = createFinancialStore(db, vault, 'user-b');
+  it('isolates identical source IDs by profile and connection and checks source-account ownership', () => {
+    const other = createFinancialStore(db, vault, 'profile-b');
     expect(() => other.account(accountId)).toThrow('not-found');
     expect(() =>
       store.ingest(source, [observation({ sourceAccountId: 'wrong-account' })]),
@@ -198,6 +198,30 @@ describe('accounts and ownership', () => {
     expect(() => store.mapAccount(accountId, 'budget-a', 'bank', null)).toThrow(
       'budget-not-active',
     );
+  });
+  it("refuses another profile's budget and writes no link to it", () => {
+    store.ingest(source, [observation()]);
+    const [tx] = store.transactions();
+    expect(() =>
+      store.mapAccount(accountId, 'budget-c', 'actual-bank', null),
+    ).toThrow('budget-not-active');
+    expect(() => store.projection('budget-c', 'USD')).toThrow(
+      'budget-not-active',
+    );
+    expect(() => store.accounts('budget-c')).toThrow('budget-not-active');
+    expect(() =>
+      store.acknowledgeLedger('budget-c', {
+        transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-c' }],
+        removals: [],
+      }),
+    ).toThrow('budget-not-active');
+    expect(
+      db
+        .prepare(
+          'SELECT file_id FROM financial_account_links UNION ALL SELECT file_id FROM financial_transaction_links',
+        )
+        .all(),
+    ).toEqual([]);
   });
   it('preserves investment accounts but rejects flattening securities activity into cash transactions', () => {
     const investment = store.registerAccount(
@@ -240,7 +264,7 @@ describe('atomic source ingestion', () => {
     const reopened = new Database(db.serialize());
     try {
       expect(
-        createFinancialStore(reopened, vault, 'user-a').transactions()[0].id,
+        createFinancialStore(reopened, vault, 'profile-a').transactions()[0].id,
       ).toBe(first.id);
     } finally {
       reopened.close();
@@ -387,11 +411,29 @@ describe('atomic source ingestion', () => {
     ).toThrow('json');
     expect(store.transactions()).toEqual([]);
   });
-  it('cascades user deletion and reverses the schema', () => {
+  it("cascades deleting the person through their profile's records and links", () => {
     store.ingest(source, [observation()]);
+    store.mapAccount(accountId, 'budget-a', 'actual-bank', null);
+    const [tx] = store.transactions();
+    store.acknowledgeLedger('budget-a', {
+      transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-1' }],
+      removals: [],
+    });
+    const other = createFinancialStore(db, vault, 'profile-b');
+    other.registerAccount(source, 'account-1', definition());
     db.prepare('DELETE FROM users WHERE id=?').run('user-a');
-    expect(db.prepare('SELECT * FROM financial_observations').all()).toEqual(
-      [],
+    for (const table of [
+      'financial_observations',
+      'financial_transaction_links',
+      'financial_account_links',
+    ]) {
+      expect(db.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
+    }
+    expect(
+      db.prepare('SELECT profile_id FROM financial_accounts').all(),
+    ).toEqual([{ profile_id: 'profile-b' }]);
+    db.exec(
+      'DROP TABLE financial_transaction_links; DROP TABLE financial_account_links;',
     );
     dropFinancialSchema(db);
     expect(
@@ -516,8 +558,8 @@ describe('removal acknowledgement', () => {
   });
 });
 
-describe('one user, several budgets', () => {
-  it("leaves an account mapped to one budget out of another budget's plan", () => {
+describe('one profile, several budgets', () => {
+  it('holds an account mapped in one budget as unmapped in another until it is mapped there', () => {
     const savings = store.registerAccount(source, 'account-2', definition()).id;
     store.ingest(source, [
       observation({ externalId: 'checking-buy' }),
@@ -539,14 +581,15 @@ describe('one user, several budgets', () => {
     );
 
     expect(planA.upserts.map(row => row.canonicalId)).toEqual([checking]);
-    expect(ids(planB)).not.toContain(checking);
-    // An unmapped account waits in every budget until the user maps it.
+    expect(planB.upserts).toEqual([]);
+    expect(ids(planB).sort()).toEqual([checking, saving].sort());
+    // An account waits in every budget it is not mapped in.
     expect(planA.excluded).toEqual([
       { canonicalId: saving, reason: 'unmapped-account' },
     ]);
-    expect(planB.excluded).toEqual([
-      { canonicalId: saving, reason: 'unmapped-account' },
-    ]);
+    expect(
+      store.accounts('budget-b').map(acct => acct.actualAccountId),
+    ).toEqual([null, null]);
   });
 
   it("refuses to acknowledge another budget's transaction and writes nothing", () => {
@@ -576,7 +619,7 @@ describe('one user, several budgets', () => {
     ]);
   });
 
-  it('maps an account into one budget at a time and starts over after its budget is deleted', () => {
+  it('maps one account into several budgets, each with its own budget rows', () => {
     store.ingest(source, [observation()]);
     store.mapAccount(accountId, 'budget-a', 'actual-checking', null);
     const [tx] = store.transactions();
@@ -585,23 +628,56 @@ describe('one user, several budgets', () => {
       removals: [],
     });
 
-    expect(() =>
-      store.mapAccount(accountId, 'budget-b', 'actual-checking', null),
-    ).toThrow('financial-account-already-mapped');
-
-    db.prepare('UPDATE files SET deleted=1 WHERE id=?').run('budget-a');
     expect(
-      store.mapAccount(accountId, 'budget-b', 'actual-checking', null),
+      store.mapAccount(accountId, 'budget-b', 'actual-joint', '2026-11-01'),
     ).toMatchObject({
       actualFileId: 'budget-b',
-      actualAccountId: 'actual-checking',
+      actualAccountId: 'actual-joint',
+      importStartDate: '2026-11-01',
     });
+    expect(store.account(accountId, 'budget-a')).toMatchObject({
+      actualFileId: 'budget-a',
+      actualAccountId: 'actual-checking',
+      importStartDate: null,
+    });
+    // Budget B has not written the row yet; budget A's row is not B's.
     expect(store.projection('budget-b', 'USD').upserts).toEqual([
       expect.objectContaining({
         canonicalId: tx.id,
         actualTransactionId: null,
       }),
     ]);
+    store.acknowledgeLedger('budget-b', {
+      transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-b' }],
+      removals: [],
+    });
+    expect(
+      ['budget-a', 'budget-b'].map(
+        fileId =>
+          store.projection(fileId, 'USD').upserts[0].actualTransactionId,
+      ),
+    ).toEqual(['row-a', 'row-b']);
+
+    // A removal is acknowledged per budget, and a return clears both.
+    store.ingest(source, [observation({ status: 'removed', version: 2 })]);
+    store.acknowledgeLedger('budget-a', {
+      transactions: [],
+      removals: [tx.id],
+    });
+    expect(
+      ['budget-a', 'budget-b'].map(
+        fileId =>
+          store.projection(fileId, 'USD').deletions[0].removalAcknowledged,
+      ),
+    ).toEqual([true, false]);
+    store.ingest(source, [observation({ status: 'posted', version: 3 })]);
+    expect(
+      db
+        .prepare(
+          'SELECT count(*) AS n FROM financial_transaction_links WHERE removal_acknowledged=1',
+        )
+        .get(),
+    ).toEqual({ n: 0 });
   });
 
   it('lets two budgets use the same Actual account ID for different accounts', () => {

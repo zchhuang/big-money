@@ -77,7 +77,7 @@ export const USER_PLAID_TABLES = `
       status TEXT NOT NULL DEFAULT 'pending'
     );
 `;
-const RECORD_TABLES = `
+export const PLAID_RECORD_TABLES = `
     CREATE TABLE plaid_records (
       item_id TEXT NOT NULL REFERENCES plaid_items(id) ON DELETE CASCADE,
       kind TEXT NOT NULL,
@@ -98,7 +98,35 @@ const RECORD_TABLES = `
     );
 `;
 
+// Version 3: Items belong to a financial profile, which people reach through
+// membership (docs/big-money/PROFILES.md). profiles/ownership-migration.ts
+// moves version 2 data here.
+export const PROFILE_PLAID_TABLES = `
+    CREATE TABLE plaid_items (
+      id TEXT PRIMARY KEY,
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      environment TEXT NOT NULL,
+      token TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'connected',
+      cursor TEXT,
+      revision INTEGER NOT NULL DEFAULT 0,
+      metadata TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX plaid_items_profile ON plaid_items(profile_id);
+    CREATE TABLE plaid_link_sessions (
+      id TEXT PRIMARY KEY,
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      link_token TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      item_id TEXT,
+      status TEXT NOT NULL DEFAULT 'pending'
+    );
+`;
+
 // The current schema, for tests and fresh databases built outside migrations.
+// Needs the profiles tables (createProfileSchema) first.
 export function applyPlaidSchema(db: Database.Database) {
-  db.exec(USER_PLAID_TABLES + RECORD_TABLES);
+  db.exec(PROFILE_PLAID_TABLES + PLAID_RECORD_TABLES);
 }

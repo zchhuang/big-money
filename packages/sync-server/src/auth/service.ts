@@ -1,4 +1,6 @@
+import { getAccountDb } from '#account-db';
 import { hashPassword, verifyPassword } from '#accounts/password';
+import { createProfileService } from '#profiles/service';
 
 import type { AccountStatus, AuthResult, Invite } from './models';
 import {
@@ -113,6 +115,9 @@ export async function signUp(
       if (current.needsClaim) return { error: 'claim-password-required' };
       userId = repository.createUser(email, passwordHash);
     }
+    // Same transaction: an account never exists without its personal profile
+    // (docs/big-money/PROFILES.md).
+    createProfileService(getAccountDb().db).ensurePersonalProfile(userId);
     return { token: repository.createSession(userId) };
   });
 }

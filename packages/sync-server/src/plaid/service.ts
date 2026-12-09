@@ -60,13 +60,13 @@ export function createPlaidService(
       throw new Error('plaid-product-not-configured');
     }
   }
-  async function refreshAccounts(userId: string, itemId: string) {
-    const row = store.item(userId, itemId);
+  async function refreshAccounts(profileId: string, itemId: string) {
+    const row = store.item(profileId, itemId);
     const result = await client.accountsGet({
-      access_token: store.token(userId, itemId),
+      access_token: store.token(profileId, itemId),
     });
     store.apply(
-      userId,
+      profileId,
       itemId,
       row.revision,
       result.data.accounts.map(account => ({
@@ -79,14 +79,14 @@ export function createPlaidService(
       undefined,
       ['account'],
     );
-    return { ingestion: ingest(userId, itemId) };
+    return { ingestion: ingest(profileId, itemId) };
   }
-  async function finish(userId: string, sessionId: string) {
-    const session = store.session(sessionId, userId);
+  async function finish(profileId: string, sessionId: string) {
+    const session = store.session(sessionId, profileId);
     if (session.status === 'complete' && session.item_id) {
       return {
         itemId: session.item_id,
-        ingestion: ingest(userId, session.item_id),
+        ingestion: ingest(profileId, session.item_id),
       };
     }
     let itemId = session.item_id;
@@ -111,7 +111,7 @@ export function createPlaidService(
         try {
           // Retain the credential before any further network request so an
           // accounts/metadata outage never loses the one-time exchange result.
-          store.saveItem(userId, itemId, exchanged.data.access_token, {
+          store.saveItem(profileId, itemId, exchanged.data.access_token, {
             item_id: itemId,
           });
           store.bindSession(sessionId, itemId);
@@ -124,15 +124,15 @@ export function createPlaidService(
       }
     }
     if (!itemId) throw new Error('plaid-link-pending');
-    const token = store.token(userId, itemId);
+    const token = store.token(profileId, itemId);
     const metadata = await client.itemGet({ access_token: token });
-    store.saveItem(userId, itemId, token, metadata.data.item);
-    const { ingestion } = await refreshAccounts(userId, itemId);
+    store.saveItem(profileId, itemId, token, metadata.data.item);
+    const { ingestion } = await refreshAccounts(profileId, itemId);
     store.completeSession(sessionId, itemId);
     return { itemId, ingestion };
   }
   return {
-    async createLink(userId: string, itemId?: string, product?: string) {
+    async createLink(profileId: string, itemId?: string, product?: string) {
       if (product) requireProduct(product);
       const products = product
         ? [...config.products, ...config.optionalProducts].filter(
@@ -147,13 +147,13 @@ export function createPlaidService(
         language: 'en',
         country_codes: config.countryCodes,
         user: {
-          client_user_id: createHash('sha256').update(userId).digest('hex'),
+          client_user_id: createHash('sha256').update(profileId).digest('hex'),
         },
         hosted_link: {},
         ...(config.redirectUri ? { redirect_uri: config.redirectUri } : {}),
         ...(config.webhook ? { webhook: config.webhook } : {}),
         ...(itemId
-          ? { access_token: store.token(userId, itemId) }
+          ? { access_token: store.token(profileId, itemId) }
           : {
               products,
               optional_products: optionalProducts,
@@ -161,7 +161,13 @@ export function createPlaidService(
       };
       const { data } = await client.linkTokenCreate(request);
       const id = randomUUID();
-      store.saveSession(id, userId, data.link_token, data.expiration, itemId);
+      store.saveSession(
+        id,
+        profileId,
+        data.link_token,
+        data.expiration,
+        itemId,
+      );
       return {
         sessionId: id,
         linkToken: data.link_token,
@@ -169,29 +175,31 @@ export function createPlaidService(
         expiration: data.expiration,
       };
     },
-    complete(userId: string, sessionId: string) {
-      return exclusive(`session:${sessionId}`, () => finish(userId, sessionId));
+    complete(profileId: string, sessionId: string) {
+      return exclusive(`session:${sessionId}`, () =>
+        finish(profileId, sessionId),
+      );
     },
-    list(userId: string) {
-      return store.list(userId);
+    list(profileId: string) {
+      return store.list(profileId);
     },
     records(
-      userId: string,
+      profileId: string,
       itemId: string,
       kind: RecordKind,
       limit: number,
       offset: number,
     ) {
-      return store.records(userId, itemId, kind, limit, offset);
+      return store.records(profileId, itemId, kind, limit, offset);
     },
-    refreshAccounts(userId: string, itemId: string) {
-      return exclusive(itemId, () => refreshAccounts(userId, itemId));
+    refreshAccounts(profileId: string, itemId: string) {
+      return exclusive(itemId, () => refreshAccounts(profileId, itemId));
     },
-    async syncTransactions(userId: string, itemId: string) {
+    async syncTransactions(profileId: string, itemId: string) {
       requireProduct('transactions');
       return exclusive(itemId, async () => {
-        const row = store.item(userId, itemId);
-        const accessToken = store.token(userId, itemId);
+        const row = store.item(profileId, itemId);
+        const accessToken = store.token(profileId, itemId);
         for (let attempt = 0; attempt < 3; attempt++) {
           let cursor = row.cursor ?? undefined;
           const records: FinancialRecord[] = [];
@@ -216,11 +224,18 @@ export function createPlaidService(
               cursor = data.next_cursor;
               if (!data.has_more) break;
             }
-            store.apply(userId, itemId, row.revision, records, removed, cursor);
+            store.apply(
+              profileId,
+              itemId,
+              row.revision,
+              records,
+              removed,
+              cursor,
+            );
             return {
               updated: records.length,
               removed: removed.length,
-              ingestion: ingest(userId, itemId),
+              ingestion: ingest(profileId, itemId),
             };
           } catch (error) {
             if (
@@ -237,14 +252,14 @@ export function createPlaidService(
       });
     },
     async snapshot(
-      userId: string,
+      profileId: string,
       itemId: string,
       product: 'investments' | 'liabilities' | 'auth' | 'identity',
     ) {
       requireProduct(product);
       return exclusive(itemId, async () => {
-        const row = store.item(userId, itemId);
-        const access_token = store.token(userId, itemId);
+        const row = store.item(profileId, itemId);
+        const access_token = store.token(profileId, itemId);
         const records: FinancialRecord[] = [];
         const replace: RecordKind[] = [];
         if (product === 'investments') {
@@ -290,7 +305,7 @@ export function createPlaidService(
           records.push({ kind: 'identity', id: 'identity', data });
         }
         store.apply(
-          userId,
+          profileId,
           itemId,
           row.revision,
           records,
@@ -302,15 +317,15 @@ export function createPlaidService(
       });
     },
     async investmentTransactions(
-      userId: string,
+      profileId: string,
       itemId: string,
       startDate: string,
       endDate: string,
     ) {
       requireProduct('investments');
       return exclusive(itemId, async () => {
-        const row = store.item(userId, itemId);
-        const access_token = store.token(userId, itemId);
+        const row = store.item(profileId, itemId);
+        const access_token = store.token(profileId, itemId);
         const records: FinancialRecord[] = [];
         let offset = 0;
         for (let page = 0; ; page++) {
@@ -340,15 +355,15 @@ export function createPlaidService(
             throw new Error('plaid-pagination-stalled');
           }
         }
-        store.apply(userId, itemId, row.revision, records);
+        store.apply(profileId, itemId, row.revision, records);
         return { updated: records.length };
       });
     },
-    remove(userId: string, itemId: string) {
+    remove(profileId: string, itemId: string) {
       return exclusive(itemId, async () => {
-        const access_token = store.token(userId, itemId);
+        const access_token = store.token(profileId, itemId);
         await client.itemRemove({ access_token });
-        store.remove(userId, itemId);
+        store.remove(profileId, itemId);
       });
     },
   };

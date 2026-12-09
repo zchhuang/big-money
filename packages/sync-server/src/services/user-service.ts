@@ -1,5 +1,7 @@
 // @ts-strict-ignore
 import { getAccountDb } from '#account-db';
+import { getServerJobs } from '#jobs/runtime';
+import { createProfileService } from '#profiles/service';
 
 export function getUserByUsername(userName) {
   if (!userName || typeof userName !== 'string') {
@@ -84,8 +86,13 @@ export function updateUserWithRole(
   });
 }
 
+// Deleting a person deletes their personal profile and everything it owns
+// (foreign keys), and cancels the background jobs of both, which have none.
 export function deleteUser(userId) {
-  return getAccountDb().transaction(() => {
+  const profileId = createProfileService(getAccountDb().db).personalProfileId(
+    userId,
+  );
+  const changes = getAccountDb().transaction(() => {
     const { changes } = getAccountDb().mutate(
       'DELETE FROM users WHERE id = ? and owner = 0',
       [userId],
@@ -95,6 +102,12 @@ export function deleteUser(userId) {
     }
     return changes;
   });
+  if (changes > 0) {
+    const jobs = getServerJobs();
+    jobs?.cancelOwner({ kind: 'user', id: userId });
+    if (profileId) jobs?.cancelOwner({ kind: 'profile', id: profileId });
+  }
+  return changes;
 }
 export function deleteUserAccess(userId) {
   try {

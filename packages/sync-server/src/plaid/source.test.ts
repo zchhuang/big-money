@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { applyFinancialSchema } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
+import { addPerson, createOwnerTables } from '#profiles/testing';
 
 import type { FinancialRecord } from './models';
 import { plaidSourceTransaction } from './normalize';
@@ -14,8 +15,8 @@ import { createPlaidStore } from './store';
 import { createVault } from './vault';
 
 const key = randomBytes(32);
-const userId = 'user-a';
-const otherUserId = 'user-b';
+const profileId = 'profile-a';
+const otherProfileId = 'profile-b';
 const itemId = 'item-checking';
 let db: Database.Database;
 let store: ReturnType<typeof createPlaidStore>;
@@ -68,32 +69,33 @@ function transactionRecord(
 }
 function apply(records: FinancialRecord[], removed: string[] = []) {
   store.apply(
-    userId,
+    profileId,
     itemId,
-    store.item(userId, itemId).revision,
+    store.item(profileId, itemId).revision,
     records,
     removed,
   );
 }
-function run(owner = userId, item = itemId) {
+function run(owner = profileId, item = itemId) {
   const result = ingest(owner, item);
   if (result.status !== 'ok') throw new Error(`failed: ${result.reason}`);
   return result;
 }
-function canonical(owner = userId) {
+function canonical(owner = profileId) {
   return createFinancialStore(db, createVault(key), owner).transactions();
 }
 
 beforeEach(() => {
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
-  db.exec('CREATE TABLE users(id TEXT PRIMARY KEY);');
-  db.prepare('INSERT INTO users(id) VALUES (?), (?)').run(userId, otherUserId);
+  createOwnerTables(db);
+  addPerson(db, 'user-a', profileId);
+  addPerson(db, 'user-b', otherProfileId);
   applyPlaidSchema(db);
   applyFinancialSchema(db);
   store = createPlaidStore(db, key, 'sandbox');
   ingest = createPlaidIngestion(db, key, store);
-  store.saveItem(userId, itemId, 'access-sandbox-fixture', {});
+  store.saveItem(profileId, itemId, 'access-sandbox-fixture', {});
 });
 afterEach(() => db.close());
 
@@ -216,27 +218,27 @@ describe('Plaid source adapter', () => {
 
   it("refuses another user's Item and reads only the Item asked for", () => {
     apply([accountRecord('checking'), transactionRecord('coffee')]);
-    store.saveItem(otherUserId, 'item-other', 'access-sandbox-other', {});
-    store.apply(otherUserId, 'item-other', 0, [
+    store.saveItem(otherProfileId, 'item-other', 'access-sandbox-other', {});
+    store.apply(otherProfileId, 'item-other', 0, [
       accountRecord('checking'),
       transactionRecord('other-user-purchase'),
     ]);
-    expect(ingest(userId, 'item-other')).toEqual({
+    expect(ingest(profileId, 'item-other')).toEqual({
       status: 'failed',
       source: null,
       reason: 'financial-ingestion-failed',
     });
     expect(canonical()).toEqual([]);
     expect(
-      createPlaidSource(store, userId, [itemId])
+      createPlaidSource(store, profileId, [itemId])
         .read()
         .map(batch => batch.source.connectionId),
     ).toEqual([itemId]);
     run();
     expect(canonical().map(tx => tx.externalId)).toEqual(['coffee']);
-    expect(canonical(otherUserId)).toEqual([]);
-    run(otherUserId, 'item-other');
-    expect(canonical(otherUserId).map(tx => tx.externalId)).toEqual([
+    expect(canonical(otherProfileId)).toEqual([]);
+    run(otherProfileId, 'item-other');
+    expect(canonical(otherProfileId).map(tx => tx.externalId)).toEqual([
       'other-user-purchase',
     ]);
   });
@@ -256,9 +258,9 @@ describe('Plaid source adapter after a record stops normalizing', () => {
       'its account dropping out of a refresh',
       () =>
         store.apply(
-          userId,
+          profileId,
           itemId,
-          store.item(userId, itemId).revision,
+          store.item(profileId, itemId).revision,
           [accountRecord('card', { type: 'credit' })],
           [],
           undefined,

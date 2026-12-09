@@ -136,7 +136,81 @@ export const USER_FINANCIAL_TABLES = `
     );
 `;
 
+// Version 5: records belong to a financial profile, and each budget keeps its
+// own links to them, so one account can fill an Actual account in several
+// budgets (docs/big-money/PROFILES.md). A budget holds at most one link per
+// record and per Actual account or row. profiles/ownership-migration.ts moves
+// version 4 data here.
+export const PROFILE_FINANCIAL_TABLES = `
+    CREATE TABLE financial_accounts (
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      id TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      PRIMARY KEY(profile_id, id)
+    );
+    CREATE TABLE financial_account_sources (
+      profile_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      connection_id TEXT NOT NULL,
+      external_id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      PRIMARY KEY(profile_id, provider, connection_id, external_id),
+      FOREIGN KEY(profile_id, account_id) REFERENCES financial_accounts(profile_id, id) ON DELETE CASCADE
+    );
+    CREATE TABLE financial_transactions (
+      profile_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      PRIMARY KEY(profile_id, id),
+      FOREIGN KEY(profile_id, account_id) REFERENCES financial_accounts(profile_id, id) ON DELETE CASCADE
+    );
+    CREATE TABLE financial_transaction_sources (
+      profile_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      connection_id TEXT NOT NULL,
+      external_id TEXT NOT NULL,
+      transaction_id TEXT NOT NULL,
+      PRIMARY KEY(profile_id, provider, connection_id, external_id),
+      FOREIGN KEY(profile_id, transaction_id) REFERENCES financial_transactions(profile_id, id) ON DELETE CASCADE
+    );
+    CREATE TABLE financial_observations (
+      profile_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      connection_id TEXT NOT NULL,
+      external_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      transaction_id TEXT NOT NULL,
+      digest TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      PRIMARY KEY(profile_id, provider, connection_id, external_id, version),
+      FOREIGN KEY(profile_id, transaction_id) REFERENCES financial_transactions(profile_id, id) ON DELETE CASCADE
+    );
+    CREATE TABLE financial_account_links (
+      file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+      profile_id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      actual_account_id TEXT NOT NULL,
+      import_start_date TEXT,
+      PRIMARY KEY(file_id, profile_id, account_id),
+      UNIQUE(file_id, actual_account_id),
+      FOREIGN KEY(profile_id, account_id) REFERENCES financial_accounts(profile_id, id) ON DELETE CASCADE
+    );
+    CREATE TABLE financial_transaction_links (
+      file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+      profile_id TEXT NOT NULL,
+      transaction_id TEXT NOT NULL,
+      actual_transaction_id TEXT,
+      removal_acknowledged INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(file_id, profile_id, transaction_id),
+      UNIQUE(file_id, actual_transaction_id),
+      FOREIGN KEY(profile_id, transaction_id) REFERENCES financial_transactions(profile_id, id) ON DELETE CASCADE
+    );
+    CREATE INDEX financial_transaction_links_transaction ON financial_transaction_links(profile_id, transaction_id);
+`;
+
 // The current schema, for tests and fresh databases built outside migrations.
+// Needs the profiles tables (createProfileSchema) first.
 export function applyFinancialSchema(db: Database.Database) {
-  db.exec(USER_FINANCIAL_TABLES);
+  db.exec(PROFILE_FINANCIAL_TABLES);
 }
