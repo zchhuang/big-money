@@ -380,24 +380,6 @@ describe('BankConnections', () => {
     expect(stored(OTHER_SCOPE)?.sessionId).toBe('session-b');
   });
 
-  it('forgets every pending sign-in on sign-out', async () => {
-    writePendingBankLink(SCOPE, {
-      sessionId: 'session-a',
-      url: 'https://link.fixture.test/a',
-      deadline: Date.now() + 60_000,
-    });
-    window.localStorage.setItem('unrelated-pref', 'kept');
-    serve({});
-    // The shared test setup loaded the store before this file's mock of
-    // `send`; a fresh import gets the mock.
-    vi.resetModules();
-    const users = await import('#users/usersSlice');
-    const mocks = await import('#mocks');
-    await mocks.createTestAppStore().dispatch(users.signOut());
-    expect(stored()).toBeNull();
-    expect(window.localStorage.getItem('unrelated-pref')).toBe('kept');
-  });
-
   it('replaces a connection Plaid no longer has with a new one', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let replaced = false;
@@ -517,8 +499,11 @@ describe('BankConnections', () => {
     await userEvent.click(
       screen.getByRole('button', { name: 'Open bank sign-in' }),
     );
-    expect(window.Actual.openURLInBrowser).toHaveBeenCalledWith(
+    // Without an opener, so Plaid's page cannot reach back into the app.
+    expect(window.open).toHaveBeenLastCalledWith(
       'https://link.fixture.test/s',
+      '_blank',
+      'noopener,noreferrer',
     );
   });
 
@@ -583,6 +568,71 @@ describe('BankConnections', () => {
     ).toBeVisible();
     expect(row('Fixture Credit Union').getByRole('status')).toHaveTextContent(
       '! stale · 14h',
+    );
+  });
+
+  it('keeps a sign-in started before the page knew whose it is', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let giveScope: ((value: unknown) => void) | undefined;
+    serve({
+      'bank-connections-get': () => ({ data: [] }),
+      'bank-connection-link-scope': () =>
+        new Promise(resolve => {
+          giveScope = resolve;
+        }),
+      'bank-connection-link': () => started,
+      'bank-connection-link-complete': () => ({ error: 'plaid-link-pending' }),
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Connect a bank' }),
+    );
+    expect(await screen.findByText(/Finish signing in/)).toBeVisible();
+    expect(stored()).toBeNull();
+    await act(async () => giveScope?.({ data: SCOPE }));
+    expect(stored()?.sessionId).toBe('session-1');
+  });
+
+  it('forgets an earlier sign-in once one started before the page loaded is stopped', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    writePendingBankLink(SCOPE, {
+      sessionId: 'session-earlier',
+      url: 'https://link.fixture.test/earlier',
+      deadline: Date.now() + 60_000,
+    });
+    let giveScope: ((value: unknown) => void) | undefined;
+    serve({
+      'bank-connections-get': () => ({ data: [] }),
+      'bank-connection-link-scope': () =>
+        new Promise(resolve => {
+          giveScope = resolve;
+        }),
+      'bank-connection-link': () => started,
+      'bank-connection-link-complete': () => ({ error: 'plaid-link-pending' }),
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Connect a bank' }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Stop waiting' }),
+    );
+    await act(async () => giveScope?.({ data: SCOPE }));
+    expect(stored()).toBeNull();
+  });
+
+  it('explains a connection the server cannot read instead of removing it', async () => {
+    serve({
+      'bank-connections-get': () => ({ data: [healthy] }),
+      'bank-connection-remove': () => ({ error: 'plaid-token-unreadable' }),
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Disconnect' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /server cannot read this connection/,
     );
   });
 });

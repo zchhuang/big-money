@@ -26,7 +26,7 @@ import { createPlaidRouter, createPlaidWebhookRouter } from './router';
 import { applyPlaidSchema, dropPlaidSchema } from './schema';
 import { createPlaidService } from './service';
 import { createPlaidIngestion } from './source';
-import { createPlaidStore } from './store';
+import { createPlaidStore, sealContext } from './store';
 import { createVault } from './vault';
 import { queueWebhookRefresh, receivePlaidWebhook } from './webhook';
 
@@ -791,6 +791,92 @@ describe('HTTP authorization', () => {
       .expect(200);
     expect(system.unschedule(`refresh:${key}`, owner)).toBe(false);
     expect(system.getJob(queued.id, owner)?.state).toBe('cancelled');
+  });
+  describe('removing an Item whose stored token is unusable', () => {
+    function setup() {
+      applyJobsSchema(db);
+      const system = createJobs({
+        db,
+        definitions: [connectorRefreshJob(() => null)],
+      });
+      const current = {
+        config: configuration(),
+        client: client(),
+        store,
+        service: service(),
+      };
+      const server = express()
+        .use(express.json())
+        .use(
+          createPlaidRouter(
+            () => current,
+            () => system,
+          ),
+        );
+      return { system, server };
+    }
+    async function connect(server: express.Express) {
+      const link = await request(server)
+        .post('/link')
+        .set('x-actual-token', 'valid-token')
+        .expect(200);
+      await request(server)
+        .post(`/sessions/${link.body.data.sessionId}/complete`)
+        .set('x-actual-token', 'valid-token')
+        .expect(200);
+    }
+    const owner = { kind: 'profile', id: profileId } as const;
+    const key_ = `plaid:${itemId}`;
+
+    it('removes one whose token opens but is not a token, and stops refreshing it', async () => {
+      const { system, server } = setup();
+      await connect(server);
+      expect(
+        system.status(owner, 'connectors.refresh', key_).nextRunAt,
+      ).toEqual(expect.any(String));
+      // Sealed with this server's key, but not a string.
+      db.prepare('UPDATE plaid_items SET token = ? WHERE id = ?').run(
+        createVault(key).seal(42, sealContext(profileId, itemId, 'token')),
+        itemId,
+      );
+      calls.length = 0;
+      await request(server)
+        .delete(`/items/${itemId}`)
+        .set('x-actual-token', 'valid-token')
+        .expect(200);
+      expect(store.list(profileId)).toEqual([]);
+      // Without a token there is nothing to revoke at Plaid.
+      expect(calls.map(call => call.path)).not.toContain('/item/remove');
+      expect(system.unschedule(`refresh:${key_}`, owner)).toBe(false);
+    });
+
+    it('keeps one that does not open, which a wrong server key also causes', async () => {
+      const { server } = setup();
+      await connect(server);
+      db.prepare("UPDATE plaid_items SET token = 'damaged' WHERE id = ?").run(
+        itemId,
+      );
+      const result = await request(server)
+        .delete(`/items/${itemId}`)
+        .set('x-actual-token', 'valid-token')
+        .expect(409);
+      expect(result.body.reason).toBe('plaid-token-unreadable');
+      expect(store.list(profileId)).toHaveLength(1);
+    });
+
+    it("refuses another profile's Item", async () => {
+      const { server } = setup();
+      await connect(server);
+      db.prepare('UPDATE plaid_items SET token = ? WHERE id = ?').run(
+        createVault(key).seal(42, sealContext(profileId, itemId, 'token')),
+        itemId,
+      );
+      await request(server)
+        .delete(`/items/${itemId}`)
+        .set('x-actual-token', 'valid-token-user')
+        .expect(404);
+      expect(store.list(profileId)).toHaveLength(1);
+    });
   });
   it('reruns a refresh already running when Link completes again, and cancels it before removing the Item', async () => {
     applyJobsSchema(db);

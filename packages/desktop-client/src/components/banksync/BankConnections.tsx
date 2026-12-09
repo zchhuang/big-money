@@ -9,7 +9,7 @@ import { View } from '@actual-app/components/view';
 
 import { BankConnectionRow } from './BankConnectionRow';
 import { describeError } from './connectionStatus';
-import { useBankConnections } from './useBankConnections';
+import { reopenSignIn, useBankConnections } from './useBankConnections';
 
 /**
  * Source health for bank connections (DESIGN.md section 5): each connection
@@ -110,7 +110,7 @@ export function BankConnections() {
           <Button
             size={size}
             variant={link.opened ? 'normal' : 'primary'}
-            onPress={() => window.Actual.openURLInBrowser(link.url)}
+            onPress={() => reopenSignIn(link.url)}
           >
             <Trans>Open bank sign-in</Trans>
           </Button>

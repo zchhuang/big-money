@@ -136,3 +136,15 @@ describe('refreshSchedule', () => {
     expect(refreshSchedule(t, every)).toBe(text);
   });
 });
+
+describe('a stale connection whose login also expires soon', () => {
+  it('leads with the login, which the person can fix', () => {
+    const health = {
+      ...base,
+      state: 'stale' as const,
+      action: 'reauthorize_soon' as const,
+    };
+    expect(connectionStatus(t, health, now).label).toBe('! login expires soon');
+    expect(connectionHint(t, health)).toMatch(/expires soon/);
+  });
+});

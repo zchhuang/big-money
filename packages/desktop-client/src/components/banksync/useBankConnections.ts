@@ -80,6 +80,15 @@ function openSignInTab(): Window | null {
   return tab;
 }
 
+/**
+ * Opens the sign-in again from a click (the tab was blocked or closed),
+ * without an opener so Plaid's page cannot reach back into the app.
+ */
+export function reopenSignIn(url: string) {
+  if (isElectron()) window.Actual.openURLInBrowser(url);
+  else window.open(url, '_blank', 'noopener,noreferrer');
+}
+
 export function useBankConnections() {
   const [connections, setConnections] = useState<BankConnectionEntity[]>([]);
   const [available, setAvailable] = useState(false);
@@ -119,8 +128,13 @@ export function useBankConnections() {
     setLoadedAt(Date.now());
   }
 
+  // What happened to the wait before the scope was known: undefined when
+  // nothing did, null when one was stopped or finished (an earlier stored
+  // wait must go too), otherwise the one to store once the scope arrives.
+  const unsaved = useRef<PendingBankLink | null | undefined>(undefined);
   function remember(pending: PendingBankLink | null) {
     if (scope.current) writePendingBankLink(scope.current, pending);
+    else unsaved.current = pending;
   }
 
   async function wait(pending: PendingBankLink, opened: boolean) {
@@ -178,7 +192,13 @@ export function useBankConnections() {
       if ('error' in result || !active) return;
       scope.current = result.data;
       // A sign-in started meanwhile on this page takes precedence.
-      if (runs.current !== run) return;
+      if (runs.current !== run) {
+        if (unsaved.current !== undefined) {
+          writePendingBankLink(result.data, unsaved.current);
+          unsaved.current = undefined;
+        }
+        return;
+      }
       const pending = readPendingBankLink(result.data);
       if (pending && pending.deadline > Date.now()) void wait(pending, false);
       else if (pending) writePendingBankLink(result.data, null);

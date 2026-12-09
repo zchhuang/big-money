@@ -23,7 +23,14 @@ export const getUserData = createAppAsyncThunk(
 export const loggedIn = createAppAsyncThunk(
   `${sliceName}/loggedIn`,
   async (_, { dispatch }) => {
-    await dispatch(getUserData());
+    // Not unwrapped: a failed read must not stop the file list loading.
+    const read = await dispatch(getUserData());
+    const user = getUserData.fulfilled.match(read) ? read.payload : null;
+    // Another account signed in on this browser: the previous one's waiting
+    // bank sign-ins are not theirs to see.
+    if (user && 'userId' in user && user.userId) {
+      clearPendingBankLinks({ except: user.userId });
+    }
 
     // We want to be careful about how we call loadAllFiles. It will
     // turn the files state from null into an array, indicating that
@@ -45,10 +52,15 @@ export const loggedIn = createAppAsyncThunk(
 
 export const signOut = createAppAsyncThunk(
   `${sliceName}/signOut`,
-  async (_, { dispatch }) => {
+  /**
+   * `explicit` when the person chose to sign out (or to leave this server),
+   * not when their session expired: then the bank sign-ins they left
+   * waiting are forgotten. After an expiry they stay, so a sign-in finished
+   * at the bank completes once the same person signs in again.
+   */
+  async (options: { explicit?: boolean } | void, { dispatch }) => {
+    if (options && options.explicit) clearPendingBankLinks();
     await send('subscribe-sign-out');
-    // A bank sign-in left waiting must not pass to the next person here.
-    clearPendingBankLinks();
 
     void dispatch(getUserData());
     void dispatch(loadGlobalPrefs());

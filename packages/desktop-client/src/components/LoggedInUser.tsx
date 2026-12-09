@@ -122,7 +122,7 @@ export function LoggedInUser({ hideIfNoServer, style }: LoggedInUserProps) {
         void navigate('/');
         break;
       case 'sign-out':
-        void dispatch(signOut());
+        void dispatch(signOut({ explicit: true }));
         break;
       case 'config-server':
         await onCloseBudget();

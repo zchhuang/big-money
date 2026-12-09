@@ -1,7 +1,7 @@
 // A Hosted Link sign-in started on this browser, kept so that leaving the
 // page and coming back picks the wait up again. Each is stored under its
 // scope (server, signed-in account, budget), so on a shared browser another
-// person never sees or finishes it; sign-out clears them all.
+// person never sees or finishes it; an explicit sign-out clears them all.
 const PREFIX = 'big-money.pending-bank-link:';
 
 export type PendingBankLink = {
@@ -70,13 +70,21 @@ export function writePendingBankLink(
   }
 }
 
-/** Forgets every pending sign-in on this browser; run on sign-out. */
-export function clearPendingBankLinks() {
+/**
+ * Forgets the pending sign-ins on this browser: all of them on sign-out, or
+ * all but one account's when an account signs in.
+ */
+export function clearPendingBankLinks({ except }: { except?: string } = {}) {
   try {
     const keys: string[] = [];
     for (let index = 0; index < window.localStorage.length; index++) {
       const key = window.localStorage.key(index);
-      if (key?.startsWith(PREFIX)) keys.push(key);
+      if (!key?.startsWith(PREFIX)) continue;
+      // The scope is "server|account|budget". The server URL may hold "|";
+      // the account and budget ids (UUIDs) never do, so the account is
+      // always the second-last part.
+      if (except !== undefined && key.split('|').at(-2) === except) continue;
+      keys.push(key);
     }
     for (const key of keys) window.localStorage.removeItem(key);
   } catch {

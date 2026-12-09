@@ -130,7 +130,9 @@ export function connectionHint(
   if (health.state === 'retrying') {
     return t('The last refresh failed. Trying again automatically.');
   }
-  if (health.state === 'stale') {
+  // A login that expires soon is the one thing the person can fix, so it
+  // leads even when the data is also stale.
+  if (health.state === 'stale' && health.action !== 'reauthorize_soon') {
     return t('This has not refreshed for a while. Try Refresh now.');
   }
   if (
@@ -191,6 +193,10 @@ export function describeError(t: TFunction, reason: string): string {
       );
     case 'plaid-item-not-found':
       return t('That connection no longer exists.');
+    case 'plaid-token-unreadable':
+      return t(
+        "The server cannot read this connection's stored data, so it was kept. Ask whoever runs the server to check its Plaid encryption key.",
+      );
     case 'plaid-operation-failed':
     case 'internal':
     case 'parse-json':

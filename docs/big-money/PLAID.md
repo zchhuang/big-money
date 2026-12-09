@@ -286,7 +286,8 @@ has Plaid configured and the budget is synced to it.
   user, 2026-12-08). On the web the tab is opened, blank and without an
   opener, inside the click, then pointed at the session's URL, so popup
   blockers allow it; the desktop app opens the system browser. If no tab
-  opened, the banner says so and offers "Open bank sign-in". Reconnect uses
+  opened, the banner says so and offers "Open bank sign-in", which opens it
+  without an opener too. Reconnect uses
   update mode for `reauthorize` and `reauthorize_soon`, which Plaid documents
   for login, expiry and revocation problems. Update mode needs a working
   access token: for `reconnect`, and when `POST /plaid/link` with an Item
@@ -303,12 +304,23 @@ has Plaid configured and the budget is synced to it.
   leaving Link), an expired session and anything else forget it. The wait is
   stored in local storage under its scope: the server, the signed-in account
   and the budget (`bank-connection-link-scope`). Another person on the same
-  browser never sees or finishes it, and sign-out clears all of them. "Stop
+  browser never sees or finishes it. Signing out from the menu or leaving the
+  server clears all of them, and an account signing in clears every other
+  account's. An expired session keeps them, so a sign-in finished at the bank
+  completes once the same person signs in again. The server is the
+  boundary: a session completes only for the profile that started it. "Stop
   waiting" forgets it. Completion schedules and queues the refresh as before.
   The link token never reaches the screen.
 - **Disconnect:** asks first, then `DELETE /plaid/items/:id`. An Item Plaid
   no longer has (`ITEM_NOT_FOUND`, `INVALID_ACCESS_TOKEN` from
-  `/item/remove`) is still removed here; any other Plaid failure keeps it.
+  `/item/remove`) is still removed here; any other Plaid failure keeps it. An
+  Item whose stored token opens but is not a token is removed here without
+  calling Plaid, and its refresh schedule stops; it stays active (and billed)
+  at Plaid, since nothing can revoke it without the token. A token that does
+  not open at all is kept and Disconnect answers 409
+  `plaid-token-unreadable`: that is what a wrong or rotated
+  `PLAID_ENCRYPTION_KEY` looks like, and the right key brings the data back
+  (see "Stored data that does not open").
 - **Row status:** `ok · 4m` in Inflow when healthy; `! login expired` (or the
   action's own words) in Outflow with the last success when it needs the
   user; `! login expires soon` and `! stale · 14h` in Bullion. Reconnect is on
