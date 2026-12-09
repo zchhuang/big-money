@@ -85,9 +85,41 @@ with its health computed from the refresh job (no stored health table), a
 Refresh now route, Connect and Reconnect through Hosted Link in a new tab,
 and Disconnect. Exercised on Sandbox: a refresh succeeded, then a
 Sandbox-forced login expiry showed `! login expired` with Reconnect.
-Remaining for W1.1: per-account freshness and include/ignore (PR 3a), the
-account mapping screen, many-to-one (PR 3b, owned by W1 since 2026-12-09),
-and a real connection the user authorizes.
+
+**W1.1 status (2026-12-09): closed by the coordinator on Sandbox evidence.**
+A Plaid bank or card connects, refreshes in the background, reports its
+health, and fills the budget accounts the person chooses.
+
+Delivered (all merged to `main`):
+
+| PR       | What it delivered                                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| #16, #17 | Connector contract, Plaid refresh connector, no retry on data that does not decrypt                                                |
+| #20      | `connectors.refresh` job with schedules and webhook-queued refreshes                                                               |
+| #27, #28 | Connections section: health, Connect and Reconnect through Hosted Link, Refresh now, Disconnect, waits that survive session expiry |
+| #25, #26 | Several bank accounts can feed one budget account (with W6)                                                                        |
+| #29, #30 | Account mapping screen; unmap; re-map without duplicates or deletions of kept rows                                                 |
+
+Acceptance evidence:
+
+- **Repeated runs do not duplicate records.** Connector fixture tests, and coordinator tests of re-mapping on a real budget.
+- **Failures are actionable.** Plaid errors map to Reconnect, Refresh now, or a server message. A Sandbox-forced login expiry showed `! login expired` with Reconnect.
+- **Each connection shows its source and last successful collection.** Shown on Bank Sync.
+- **Mapping works on a local Sandbox server.**
+  - Two bank accounts fed one budget account.
+  - A new zero-balance account was created.
+  - "Don't import", then mapping again.
+  - An explicit start date.
+- **Checks.** Typecheck, lint, and `yarn test --no-cache` 10/10 on each merge.
+
+Not verified, or not done, for W1.1:
+
+- **Unverified:**
+  - A live Hosted Link round trip. Sandbox Items here were seeded by token exchange; Connect was exercised only as far as opening Hosted Link in a new tab.
+  - Live webhooks. Verification and queueing are tested on fixtures; no public webhook URL was configured.
+  - A live bank sync after a re-map. The Sandbox Item's login had expired; the rules are covered by router and coordinator tests.
+  - A real (non-Sandbox) connection the user authorizes.
+- **Not done:** per-account freshness and include/ignore (PR 3a). Freshness is shown per connection; "Don't import" covers excluding an account from a budget.
 
 ### W2. Financial Data and Reconciliation
 

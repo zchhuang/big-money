@@ -1559,3 +1559,12 @@ and completed-task reports. Their checks are historical results, not new reruns.
   restore delete fails variant (a) again. Guards pin that a restore and
   re-removal while mapped still deletes, and that a pending removal before
   the new start date still applies.
+
+## 2026-12-09 — W1.1 roadmap status (`claude/w1-1-roadmap-status`)
+
+- **Scope:** record W1.1 as closed by the coordinator, with acceptance
+  evidence and what remains unverified, in ROADMAP.md.
+- **Changes:** docs only. Unverified: a live Hosted Link round trip, live
+  webhooks, a live sync after a re-map, and a real connection. Not done:
+  per-account freshness and include/ignore (PR 3a).
+- **Checks:** lint (formatting) only; no code changed.
