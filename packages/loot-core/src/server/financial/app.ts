@@ -13,6 +13,14 @@ import type {
 
 import { refreshBanks } from './bank-refresh';
 import type { BankRefresh } from './bank-refresh';
+import {
+  completeBankConnectionLink,
+  getBankConnectionLinkScope,
+  getBankConnections,
+  refreshBankConnection,
+  removeBankConnection,
+  startBankConnectionLink,
+} from './connections';
 import { session, settle } from './session';
 import type { FinancialResult } from './session';
 
@@ -22,6 +30,12 @@ export type FinancialHandlers = {
   'financial-accounts-get': typeof getFinancialAccounts;
   'financial-account-map': typeof mapFinancialAccount;
   'financial-sync': typeof syncFinancialLedger;
+  'bank-connections-get': typeof getBankConnections;
+  'bank-connection-link-scope': typeof getBankConnectionLinkScope;
+  'bank-connection-link': typeof startBankConnectionLink;
+  'bank-connection-link-complete': typeof completeBankConnectionLink;
+  'bank-connection-refresh': typeof refreshBankConnection;
+  'bank-connection-remove': typeof removeBankConnection;
 };
 
 async function request<T>(
@@ -135,3 +149,9 @@ export const app = createApp<FinancialHandlers>();
 app.method('financial-accounts-get', getFinancialAccounts);
 app.method('financial-account-map', mapFinancialAccount);
 app.method('financial-sync', syncFinancialLedger);
+app.method('bank-connections-get', getBankConnections);
+app.method('bank-connection-link-scope', getBankConnectionLinkScope);
+app.method('bank-connection-link', startBankConnectionLink);
+app.method('bank-connection-link-complete', completeBankConnectionLink);
+app.method('bank-connection-refresh', refreshBankConnection);
+app.method('bank-connection-remove', removeBankConnection);

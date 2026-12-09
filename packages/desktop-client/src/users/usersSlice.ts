@@ -5,6 +5,7 @@ import type { PayloadAction } from '@reduxjs/toolkit';
 
 import { resetApp } from '#app/appSlice';
 import { closeBudget, loadAllFiles } from '#budgetfiles/budgetfilesSlice';
+import { clearPendingBankLinks } from '#components/banksync/pendingBankLink';
 import { loadGlobalPrefs } from '#prefs/prefsSlice';
 import { createAppAsyncThunk } from '#redux';
 
@@ -46,6 +47,8 @@ export const signOut = createAppAsyncThunk(
   `${sliceName}/signOut`,
   async (_, { dispatch }) => {
     await send('subscribe-sign-out');
+    // A bank sign-in left waiting must not pass to the next person here.
+    clearPendingBankLinks();
 
     void dispatch(getUserData());
     void dispatch(loadGlobalPrefs());

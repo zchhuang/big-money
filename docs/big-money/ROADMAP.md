@@ -78,8 +78,16 @@ collection, no duplicates on rerun, failed ingestion retried, and errors
 mapped to actions. Plaid Items are profile-owned since W6.1 (ledger L010);
 PR 1b registers the job, resolving its `{ kind: 'profile' }` owner straight to
 the connector's scope, schedules every Item, and queues a refresh from
-webhooks. Connection health, a refresh route, and the Connections UI remain
-open.
+webhooks.
+
+**W1.1 Connections UI (PR 2):** Settings → Bank Sync shows each connection
+with its health computed from the refresh job (no stored health table), a
+Refresh now route, Connect and Reconnect through Hosted Link in a new tab,
+and Disconnect. Exercised on Sandbox: a refresh succeeded, then a
+Sandbox-forced login expiry showed `! login expired` with Reconnect.
+Remaining for W1.1: per-account freshness and include/ignore (PR 3a), the
+account mapping screen, many-to-one (PR 3b, owned by W1 since 2026-12-09),
+and a real connection the user authorizes.
 
 ### W2. Financial Data and Reconciliation
 
@@ -256,7 +264,9 @@ cohesive user journeys across all workstreams.
   _Progress (2026-12-06):_ the Night Shift theme (Normal and Late), IBM Plex
   typography, desktop top navigation, and the phone tab bar are implemented
   (restyle `9a4417ea2`). Journeys, information architecture, the chosen
-  wordmark, and the Source Health and Review Queue components remain open.
+  wordmark, and the Review Queue component remain open. Source Health is built
+  for bank connections on Bank Sync (W1.1 PR 2); other sources and the phone
+  alert above the review queue remain.
 - **W7.2 — Complete workflows:** redesign account connection/health, transaction
   review, subscriptions, portfolio overview, and profiles as vertical slices.
   Include loading, empty, partial-data, offline, and error states.

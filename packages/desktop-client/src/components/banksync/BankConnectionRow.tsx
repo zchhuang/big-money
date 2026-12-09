@@ -1,0 +1,171 @@
+import { useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
+
+import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
+import { styles } from '@actual-app/components/styles';
+import { Text } from '@actual-app/components/text';
+import { theme } from '@actual-app/components/theme';
+import { View } from '@actual-app/components/view';
+import type { BankConnectionEntity } from '@actual-app/core/types/models';
+
+import {
+  connectionHint,
+  connectionStatus,
+  lastSuccess,
+  needsSignIn,
+  refreshSchedule,
+} from './connectionStatus';
+import type { StatusTone } from './connectionStatus';
+
+const toneColor: Record<StatusTone, string> = {
+  ok: theme.noticeText,
+  quiet: theme.pageTextSubdued,
+  attention: theme.warningText,
+  error: theme.errorText,
+};
+
+const figure = {
+  ...styles.tnum,
+  fontFamily: 'var(--font-family-figure)',
+  fontSize: 12,
+};
+
+type BankConnectionRowProps = {
+  connection: BankConnectionEntity;
+  isFirst: boolean;
+  now: number;
+  isLinking: boolean;
+  onReconnect: () => void;
+  onRefresh: () => void;
+  onDisconnect: () => void;
+};
+
+export function BankConnectionRow({
+  connection,
+  isFirst,
+  now,
+  isLinking,
+  onReconnect,
+  onRefresh,
+  onDisconnect,
+}: BankConnectionRowProps) {
+  const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
+  // Touch-primary on phone: DESIGN.md asks for 40px targets there.
+  const { isNarrowWidth } = useResponsive();
+  const size = isNarrowWidth ? 'extra-large' : undefined;
+  const { health, institution } = connection;
+  const status = connectionStatus(t, health, now);
+  const hint = connectionHint(t, health);
+  const name = institution.name ?? t('Bank connection');
+  // Refreshing cannot help while the bank needs the person to sign in.
+  const canRefresh =
+    connection.refreshEveryMs !== null &&
+    !(health.state === 'action_needed' && needsSignIn(health.action));
+
+  return (
+    <View
+      role="listitem"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 10,
+        padding: '12px 16px',
+        borderTop: isFirst ? undefined : `1px solid ${theme.tableBorder}`,
+      }}
+    >
+      <View style={{ flex: '1 1 220px', gap: 2, minWidth: 0 }}>
+        <Text style={{ fontWeight: 600, color: theme.pageText }}>{name}</Text>
+        <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+          {hint ?? refreshSchedule(t, connection.refreshEveryMs)}
+        </Text>
+      </View>
+
+      <View
+        style={{
+          alignItems: isNarrowWidth ? 'flex-start' : 'flex-end',
+          gap: 2,
+        }}
+      >
+        <Text
+          role="status"
+          style={{ ...figure, color: toneColor[status.tone] }}
+        >
+          {status.label}
+        </Text>
+        {status.tone !== 'ok' && health.lastSuccessAt && (
+          <Text style={{ ...figure, color: theme.pageTextSubdued }}>
+            {lastSuccess(t, health.lastSuccessAt, now)}
+          </Text>
+        )}
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          gap: 6,
+          alignItems: 'center',
+        }}
+      >
+        {confirming ? (
+          <>
+            <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+              <Trans>Disconnect and stop collecting?</Trans>
+            </Text>
+            <Button
+              size={size}
+              variant="bare"
+              onPress={() => setConfirming(false)}
+            >
+              <Trans>Keep</Trans>
+            </Button>
+            <Button
+              size={size}
+              variant="normal"
+              style={{ color: theme.errorText }}
+              onPress={() => {
+                setConfirming(false);
+                onDisconnect();
+              }}
+            >
+              <Trans>Disconnect</Trans>
+            </Button>
+          </>
+        ) : (
+          <>
+            {needsSignIn(health.action) && (
+              <Button
+                size={size}
+                variant="normal"
+                isDisabled={isLinking}
+                onPress={onReconnect}
+              >
+                <Trans>Reconnect</Trans>
+              </Button>
+            )}
+            {canRefresh && (
+              <Button
+                size={size}
+                variant="bare"
+                isDisabled={health.state === 'refreshing'}
+                onPress={onRefresh}
+              >
+                <Trans>Refresh now</Trans>
+              </Button>
+            )}
+            <Button
+              size={size}
+              variant="bare"
+              onPress={() => setConfirming(true)}
+            >
+              <Trans>Disconnect</Trans>
+            </Button>
+          </>
+        )}
+      </View>
+    </View>
+  );
+}

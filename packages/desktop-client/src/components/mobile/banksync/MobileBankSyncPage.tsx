@@ -8,6 +8,7 @@ import { View } from '@actual-app/components/view';
 import type { AccountEntity } from '@actual-app/core/types/models';
 
 import { AutomaticSyncSettings } from '#components/banksync/AutomaticSyncSettings';
+import { BankConnections } from '#components/banksync/BankConnections';
 import {
   getGroupedBankSyncEntries,
   getSyncSourceReadable,
@@ -110,6 +111,9 @@ export function MobileBankSyncPage() {
       }
       padding={0}
     >
+      <View style={{ padding: '15px 15px 0', flexShrink: 0 }}>
+        <BankConnections />
+      </View>
       <View style={{ padding: 15, flexShrink: 0 }}>
         <BuiltInProviders
           providers={providers}

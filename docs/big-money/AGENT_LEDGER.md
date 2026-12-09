@@ -1414,3 +1414,61 @@ and completed-task reports. Their checks are historical results, not new reruns.
   W1's mapping-screen PR, where users can first reach the feature.
 - **Checks:** results in the PR.
 - **Remaining:** none for W6 unless the user asks.
+
+### 2026-12-09 — W1.1 PR 2: Connections screen with health and Refresh now
+
+- **Workstream/branch:** W1.1, `claude/w1-connections-ui` (on main
+  `242f5a299`).
+- **Decisions (user):** Hosted Link opens in a new tab; several bank accounts
+  may map to one budget account, and the mapping screen is W1's (PR 3b, after
+  W6 drops the one-to-one link constraint).
+- **Changes:** server `GET /plaid/connections` (institution plus health) and
+  `POST /plaid/items/:id/refresh` (queue or join the refresh job); health is
+  computed in `src/connectors/health.ts` from the job's status and the Item's
+  webhook flag, no new table (ledger L009). loot-core handlers
+  `bank-connections-get`, `bank-connection-link`, `-link-complete`,
+  `-refresh`, `-remove`; the link token stays out of the screen. Bank Sync
+  (desktop and phone) gets a Connections section per DESIGN.md Source Health.
+- **Found while exercising:** a refresh queued after a success read as
+  `healthy`, so the screen stopped watching; it is now `refreshing`.
+  Browsers may block a tab opened after a request, so the waiting banner also
+  links to the sign-in page.
+- **Checks:** results in the PR. Sandbox run on a local server with a
+  throwaway account: one Sandbox Item seeded by token exchange (no Hosted
+  Link typing), Refresh now succeeded, then Plaid's Sandbox reset-login made
+  the next refresh show `! login expired` with Reconnect. Screenshots in
+  `docs/pr-evidence/w1-connections/`.
+- **Review:** fresh-context review found three blocking client bugs, all
+  fixed with tests that fail without the fix: Refresh now and Disconnect
+  errors were wiped by the next list read; a failed request or leaving the
+  page ended the Link wait and lost the linked bank (now kept polling and
+  resumed from local storage); a failed list read showed "No banks connected
+  yet". Also fixed: reason codes shown to people, exiting Plaid Link now ends
+  the wait (`plaid-link-exited`), `PENDING_EXPIRATION` reads as "expires
+  soon" instead of "expired" (Item status `expiring`), no Refresh now or
+  6-hour claim without background jobs, wrapping actions and 40px targets on
+  phone, out-of-order list reads, the server's English message replaced by
+  the app's words, the wait deadline taken from Plaid's expiration. Left:
+  `openURLInBrowser` opens without `noopener` (shared helper, not this
+  change), `formatAge` units are not translated.
+- **Coordinator review (at 8c5a440b5), fixed with tests that fail without
+  each fix (mutation-checked):** the stored Link wait is now keyed by server,
+  signed-in account and budget, checked before resuming, and cleared on
+  sign-out (it was one global key, so the next person on a shared browser
+  saw and could finish the previous person's sign-in). `reconnect` (Plaid
+  has no Item, or the token is invalid) now starts a new connection and
+  removes the dead Item once it completes; update mode falls back to that on
+  409 `plaid-item-needs-new-link`, and Disconnect removes an Item Plaid no
+  longer has. Plaid's docs say revoked Items can be repaired in update mode,
+  so `reauthorize` keeps it. Also: completion retries back off and stop after
+  five failures; an ended session keeps the wait; the sign-in tab opens
+  inside the click; `stale` health after two missed intervals; the consent
+  expiry drives `reauthorize_soon` without webhooks; translated ages; the
+  interval comes from the server; no Refresh now while a sign-in is needed;
+  list polling stops after ten minutes; `/connections` is ordered. Not
+  migrated: Items marked `attention_required` by an old `PENDING_EXPIRATION`
+  webhook (documented in PLAID.md).
+- **Remaining:** PR 3a (per-account freshness, include/ignore), PR 3b
+  (many-to-one mapping screen, on W6 PR #25, with W6's release note), a real
+  connection the user authorizes, and a real Hosted Link round trip (Sandbox
+  Items here were seeded by token exchange).

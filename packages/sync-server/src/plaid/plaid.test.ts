@@ -12,7 +12,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAccountDb } from '#account-db';
-import { connectorRefreshJob } from '#connectors/refresh';
+import { connectorRefreshJob, REFRESH_EVERY_MS } from '#connectors/refresh';
 import { applyFinancialSchema } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
 import { createJobs } from '#jobs/index';
@@ -697,7 +697,8 @@ describe('webhook-triggered refresh', () => {
 
   it.each([
     ['ERROR', 'attention_required'],
-    ['PENDING_EXPIRATION', 'attention_required'],
+    ['PENDING_EXPIRATION', 'expiring'],
+    ['PENDING_DISCONNECT', 'expiring'],
     ['USER_PERMISSION_REVOKED', 'attention_required'],
     ['WEBHOOK_UPDATE_ACKNOWLEDGED', 'connected'],
     ['NEW_ACCOUNTS_AVAILABLE', 'connected'],
@@ -1047,5 +1048,397 @@ describe('HTTP authorization', () => {
       },
     });
     expect(store.item(profileId, itemId).cursor).toBe('cursor-1');
+  });
+});
+
+describe('connection health and refresh routes', () => {
+  const owner = { kind: 'profile', id: profileId } as const;
+  const key = `plaid:${itemId}`;
+  function connector(collect: () => Promise<void>) {
+    return connectorRefreshJob(() => ({
+      provider: 'plaid',
+      async collect() {
+        await collect();
+        return { collected: [], skipped: [] };
+      },
+      classify: () => ({
+        code: 'ITEM_LOGIN_REQUIRED',
+        action: 'reauthorize',
+        retryable: false,
+      }),
+    }));
+  }
+  function server(system: ReturnType<typeof createJobs> | null) {
+    const current = {
+      config: configuration(),
+      client: client(),
+      store,
+      service: service(),
+    };
+    return express()
+      .use(express.json())
+      .use(
+        createPlaidRouter(
+          () => current,
+          () => system,
+        ),
+      );
+  }
+  function seedWithInstitution() {
+    store.saveItem(profileId, itemId, accessToken, {
+      item_id: itemId,
+      institution_id: 'ins_109508',
+      institution_name: 'First Platypus Bank',
+      consented_products: ['transactions'],
+      error: { error_message: 'provider text that must not be returned' },
+    });
+  }
+  async function connections(app: express.Express, token = 'valid-token') {
+    const result = await request(app)
+      .get('/connections')
+      .set('x-actual-token', token)
+      .expect(200);
+    expect(result.headers['cache-control']).toBe('no-store');
+    return result.body.data;
+  }
+
+  it('lists each connection with its institution and health, from pending to healthy to action needed', async () => {
+    applyJobsSchema(db);
+    let fail = false;
+    const system = createJobs({
+      db,
+      pollMs: 5,
+      definitions: [
+        connector(async () => {
+          if (fail) throw new Error('login required');
+        }),
+      ],
+    });
+    const app = server(system);
+    seedWithInstitution();
+
+    expect(await connections(app)).toEqual([
+      {
+        provider: 'plaid',
+        connectionId: itemId,
+        institution: { id: 'ins_109508', name: 'First Platypus Bank' },
+        refreshEveryMs: REFRESH_EVERY_MS,
+        health: {
+          state: 'pending',
+          action: null,
+          code: null,
+          message: null,
+          lastSuccessAt: null,
+          lastFailureAt: null,
+          nextRunAt: null,
+        },
+      },
+    ]);
+
+    const queued = await request(app)
+      .post(`/items/${itemId}/refresh`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    system.start();
+    try {
+      await system.waitFor(queued.body.data.jobId, owner, { timeoutMs: 2000 });
+      const [healthy] = await connections(app);
+      expect(healthy.health).toMatchObject({
+        state: 'healthy',
+        lastSuccessAt: expect.any(String),
+      });
+
+      fail = true;
+      const again = await request(app)
+        .post(`/items/${itemId}/refresh`)
+        .set('x-actual-token', 'valid-token')
+        .expect(200);
+      await system.waitFor(again.body.data.jobId, owner, { timeoutMs: 2000 });
+      const [broken] = await connections(app);
+      expect(broken.health).toMatchObject({
+        state: 'action_needed',
+        action: 'reauthorize',
+        code: 'ITEM_LOGIN_REQUIRED',
+        message: 'Sign in to this connection again.',
+        lastSuccessAt: healthy.health.lastSuccessAt,
+        lastFailureAt: expect.any(String),
+      });
+      expect(JSON.stringify(broken)).not.toContain('provider text');
+      expect(JSON.stringify(broken)).not.toContain(accessToken);
+    } finally {
+      await system.stop();
+    }
+  });
+
+  it('warns that a login expires soon without calling it broken', async () => {
+    applyJobsSchema(db);
+    const system = createJobs({
+      db,
+      pollMs: 5,
+      definitions: [connector(() => Promise.resolve())],
+    });
+    const app = server(system);
+    seedWithInstitution();
+    const queued = await request(app)
+      .post(`/items/${itemId}/refresh`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    system.start();
+    try {
+      await system.waitFor(queued.body.data.jobId, owner, { timeoutMs: 2000 });
+    } finally {
+      await system.stop();
+    }
+    db.prepare("UPDATE plaid_items SET status = 'expiring' WHERE id = ?").run(
+      itemId,
+    );
+    const [connection] = await connections(app);
+    expect(connection.health).toMatchObject({
+      state: 'healthy',
+      action: 'reauthorize_soon',
+      lastSuccessAt: expect.any(String),
+    });
+  });
+
+  it('says when nothing refreshes on its own because background jobs are off', async () => {
+    seedWithInstitution();
+    const [connection] = await connections(server(null));
+    expect(connection.refreshEveryMs).toBeNull();
+    applyJobsSchema(db);
+    const system = createJobs({ db, definitions: [] });
+    const [scheduled] = await connections(server(system));
+    expect(scheduled.refreshEveryMs).toBe(REFRESH_EVERY_MS);
+  });
+
+  it('shows a sign-in problem the provider reported by webhook', async () => {
+    seedWithInstitution();
+    db.prepare(
+      "UPDATE plaid_items SET status = 'attention_required' WHERE id = ?",
+    ).run(itemId);
+    const [connection] = await connections(server(null));
+    expect(connection.health).toMatchObject({
+      state: 'action_needed',
+      action: 'reauthorize',
+    });
+  });
+
+  it('queues one refresh per connection and joins a second request', async () => {
+    applyJobsSchema(db);
+    const system = createJobs({
+      db,
+      definitions: [connector(() => Promise.resolve())],
+    });
+    const app = server(system);
+    seedWithInstitution();
+    const first = await request(app)
+      .post(`/items/${itemId}/refresh`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    const second = await request(app)
+      .post(`/items/${itemId}/refresh`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(first.body.data).toEqual({
+      jobId: expect.any(String),
+      joined: false,
+    });
+    expect(second.body.data).toEqual({
+      jobId: first.body.data.jobId,
+      joined: true,
+    });
+    expect(system.listJobs(owner, { key })).toHaveLength(1);
+    expect(system.status(owner, 'connectors.refresh', key).state).toBe(
+      'queued',
+    );
+    expect(calls).toHaveLength(0);
+  });
+
+  it("neither lists nor refreshes another profile's connection", async () => {
+    applyJobsSchema(db);
+    const system = createJobs({
+      db,
+      definitions: [connector(() => Promise.resolve())],
+    });
+    const app = server(system);
+    seedWithInstitution();
+    expect(await connections(app, 'valid-token-user')).toEqual([]);
+    const denied = await request(app)
+      .post(`/items/${itemId}/refresh`)
+      .set('x-actual-token', 'valid-token-user')
+      .expect(404);
+    expect(denied.body).toEqual({
+      status: 'error',
+      reason: 'plaid-item-not-found',
+    });
+    expect(system.listJobs(owner, { key })).toEqual([]);
+    expect(
+      system.listJobs({ kind: 'profile', id: secondProfileId }, { key }),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['a new connection', undefined],
+    ['a reconnection', itemId],
+  ])(
+    'tells the app the person left Plaid Link without finishing (%s)',
+    async (_case, existing) => {
+      if (existing) seedWithInstitution();
+      respond = path =>
+        path === '/link/token/get'
+          ? {
+              link_sessions: [
+                {
+                  finished_at: new Date().toISOString(),
+                  exit: { status: 'requires_credentials' },
+                },
+              ],
+            }
+          : defaults(path);
+      const app = server(null);
+      const link = await request(app)
+        .post('/link')
+        .send(existing ? { itemId: existing } : {})
+        .set('x-actual-token', 'valid-token')
+        .expect(200);
+      const result = await request(app)
+        .post(`/sessions/${link.body.data.sessionId}/complete`)
+        .set('x-actual-token', 'valid-token')
+        .expect(409);
+      expect(result.body).toEqual({
+        status: 'error',
+        reason: 'plaid-link-exited',
+      });
+      expect(calls.map(call => call.path)).not.toContain(
+        '/item/public_token/exchange',
+      );
+    },
+  );
+
+  it('keeps waiting while the person is still in Plaid Link', async () => {
+    respond = path =>
+      path === '/link/token/get' ? { link_sessions: [] } : defaults(path);
+    const app = server(null);
+    const link = await request(app)
+      .post('/link')
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    const result = await request(app)
+      .post(`/sessions/${link.body.data.sessionId}/complete`)
+      .set('x-actual-token', 'valid-token')
+      .expect(409);
+    expect(result.body.reason).toBe('plaid-link-pending');
+  });
+
+  it.each([
+    ['in three days', 3, 'reauthorize_soon'],
+    ['already past', -1, 'reauthorize'],
+    ['in a month', 30, null],
+  ])(
+    'reads the consent expiry Plaid reported (%s) without a webhook',
+    async (_case, days, action) => {
+      store.saveItem(profileId, itemId, accessToken, {
+        item_id: itemId,
+        institution_name: 'First Platypus Bank',
+        consent_expiration_time: new Date(
+          Date.now() + days * 86_400_000,
+        ).toISOString(),
+      });
+      const [connection] = await connections(server(null));
+      expect(connection.health.action).toBe(action);
+    },
+  );
+
+  it('lists connections in the order they were connected', async () => {
+    for (const [id, name, at] of [
+      ['item-late', 'Zeta Bank', '2026-12-02T00:00:00Z'],
+      ['item-early', 'Alpha Bank', '2026-12-01T00:00:00Z'],
+    ]) {
+      store.saveItem(profileId, id, accessToken, {
+        item_id: id,
+        institution_name: name,
+      });
+      db.prepare('UPDATE plaid_items SET created_at = ? WHERE id = ?').run(
+        at,
+        id,
+      );
+    }
+    const list = await connections(server(null));
+    expect(list.map((c: { connectionId: string }) => c.connectionId)).toEqual([
+      'item-early',
+      'item-late',
+    ]);
+  });
+
+  it.each(['ITEM_NOT_FOUND', 'INVALID_ACCESS_TOKEN'])(
+    'asks for a new connection when the old one cannot be repaired (%s)',
+    async code => {
+      seedWithInstitution();
+      respond = path => {
+        if (path === '/link/token/create') {
+          throw Object.assign(new Error('dead token'), {
+            response: { data: { error_code: code } },
+          });
+        }
+        return defaults(path);
+      };
+      const result = await request(server(null))
+        .post('/link')
+        .send({ itemId })
+        .set('x-actual-token', 'valid-token')
+        .expect(409);
+      expect(result.body).toEqual({
+        status: 'error',
+        reason: 'plaid-item-needs-new-link',
+      });
+      expect(
+        db.prepare('SELECT COUNT(*) AS n FROM plaid_link_sessions').get(),
+      ).toEqual({ n: 0 });
+    },
+  );
+
+  it('disconnects a connection Plaid no longer knows', async () => {
+    seedWithInstitution();
+    respond = path => {
+      if (path === '/item/remove') {
+        throw Object.assign(new Error('gone'), {
+          response: { data: { error_code: 'ITEM_NOT_FOUND' } },
+        });
+      }
+      return defaults(path);
+    };
+    await request(server(null))
+      .delete(`/items/${itemId}`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(store.list(profileId)).toEqual([]);
+  });
+
+  it('keeps a connection when Plaid fails to remove it for another reason', async () => {
+    seedWithInstitution();
+    respond = path => {
+      if (path === '/item/remove') {
+        throw Object.assign(new Error('down'), {
+          response: { data: { error_code: 'INTERNAL_SERVER_ERROR' } },
+        });
+      }
+      return defaults(path);
+    };
+    await request(server(null))
+      .delete(`/items/${itemId}`)
+      .set('x-actual-token', 'valid-token')
+      .expect(502);
+    expect(store.list(profileId)).toHaveLength(1);
+  });
+
+  it('refuses a refresh when background jobs are not running', async () => {
+    seedWithInstitution();
+    const result = await request(server(null))
+      .post(`/items/${itemId}/refresh`)
+      .set('x-actual-token', 'valid-token')
+      .expect(503);
+    expect(result.body).toEqual({
+      status: 'error',
+      reason: 'jobs-not-running',
+    });
   });
 });

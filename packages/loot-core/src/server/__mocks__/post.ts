@@ -11,3 +11,7 @@ export const getJSON = function () {
 export const get = function () {
   throw new Error('get unimplemented');
 };
+
+export const del = function () {
+  throw new Error('del unimplemented');
+};

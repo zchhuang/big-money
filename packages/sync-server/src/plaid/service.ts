@@ -37,6 +37,9 @@ export function plaidErrorType(error: unknown): string | undefined {
   return plaidErrorField(error, 'error_type');
 }
 
+// Codes meaning Plaid no longer has a usable Item behind the stored token.
+const deadToken = new Set(['ITEM_NOT_FOUND', 'INVALID_ACCESS_TOKEN']);
+
 export function createPlaidService(
   client: PlaidClient,
   store: PlaidStore,
@@ -112,9 +115,14 @@ export function createPlaidService(
     if (session.status === 'pending') {
       const result = await client.linkTokenGet({ link_token: session.token });
       const sessions = result.data.link_sessions ?? [];
+      // Every attempt finished by leaving Link: nothing will complete, so
+      // the app stops waiting rather than polling until the token expires.
+      const exited =
+        sessions.length > 0 &&
+        sessions.every(s => s.finished_at && (s.exit || s.on_exit));
       if (itemId) {
         if (!sessions.some(s => s.finished_at && !s.exit && !s.on_exit)) {
-          throw new Error('plaid-link-pending');
+          throw new Error(exited ? 'plaid-link-exited' : 'plaid-link-pending');
         }
       } else {
         const tokens = sessions.flatMap(
@@ -122,6 +130,9 @@ export function createPlaidService(
             s.results?.item_add_results?.map(r => r.public_token) ??
             (s.on_success ? [s.on_success.public_token] : []),
         );
+        if (tokens.length === 0 && exited) {
+          throw new Error('plaid-link-exited');
+        }
         if (tokens.length !== 1) throw new Error('plaid-link-pending');
         const exchanged = await client.itemPublicTokenExchange({
           public_token: tokens[0],
@@ -178,7 +189,17 @@ export function createPlaidService(
               optional_products: optionalProducts,
             }),
       };
-      const { data } = await client.linkTokenCreate(request);
+      let data;
+      try {
+        ({ data } = await client.linkTokenCreate(request));
+      } catch (error) {
+        // Update mode needs a working access token. Without one the only
+        // repair is a new connection that replaces this Item.
+        if (itemId && deadToken.has(plaidErrorCode(error) ?? '')) {
+          throw new Error('plaid-item-needs-new-link');
+        }
+        throw error;
+      }
       const id = randomUUID();
       store.saveSession(
         id,
@@ -201,6 +222,10 @@ export function createPlaidService(
     },
     list(profileId: string) {
       return store.list(profileId);
+    },
+    /** Throws plaid-item-not-found unless the profile has this Item. */
+    item(profileId: string, itemId: string) {
+      store.item(profileId, itemId);
     },
     records(
       profileId: string,
@@ -429,7 +454,12 @@ export function createPlaidService(
     remove(profileId: string, itemId: string) {
       return exclusive(itemId, async () => {
         const access_token = store.token(profileId, itemId);
-        await client.itemRemove({ access_token });
+        try {
+          await client.itemRemove({ access_token });
+        } catch (error) {
+          // Plaid already forgot it: nothing is left to revoke there.
+          if (!deadToken.has(plaidErrorCode(error) ?? '')) throw error;
+        }
         store.remove(profileId, itemId);
       });
     },

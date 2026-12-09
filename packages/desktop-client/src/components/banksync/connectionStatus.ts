@@ -1,0 +1,203 @@
+import type {
+  BankConnectionAction,
+  BankConnectionHealth,
+} from '@actual-app/core/types/models';
+import type { TFunction } from 'i18next';
+
+/** How long ago, compactly: `now`, `4m`, `3h`, `2d`, in the person's language. */
+export function formatAge(t: TFunction, iso: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (minutes < 1) return t('now');
+  if (minutes < 60) return t('{{count}}m', { count: minutes });
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return t('{{count}}h', { count: hours });
+  return t('{{count}}d', { count: Math.floor(hours / 24) });
+}
+
+/** The line under a status that is not ok: when it last worked. */
+export function lastSuccess(t: TFunction, iso: string, now: number): string {
+  if (now - Date.parse(iso) < 60_000) return t('last ok just now');
+  return t('last ok {{age}} ago', { age: formatAge(t, iso, now) });
+}
+
+/** The quiet line under a working connection's name. */
+export function refreshSchedule(
+  t: TFunction,
+  refreshEveryMs: number | null,
+): string {
+  if (refreshEveryMs === null) {
+    return t('Plaid · this server does not refresh in the background');
+  }
+  const hours = Math.round(refreshEveryMs / 3_600_000);
+  return hours >= 1
+    ? t('Plaid · refreshes every {{count}} hours', { count: hours })
+    : t('Plaid · refreshes every {{count}} minutes', {
+        count: Math.max(1, Math.round(refreshEveryMs / 60_000)),
+      });
+}
+
+export type StatusTone = 'ok' | 'quiet' | 'attention' | 'error';
+
+/**
+ * Signing in again is the fix; the row offers Reconnect. For `reconnect`
+ * that sign-in adds a new connection that replaces this one.
+ */
+export function needsSignIn(action: BankConnectionAction | null) {
+  return (
+    action === 'reauthorize' ||
+    action === 'reauthorize_soon' ||
+    action === 'reconnect'
+  );
+}
+
+function problem(t: TFunction, action: BankConnectionAction | null) {
+  switch (action) {
+    case 'reauthorize':
+      return t('login expired');
+    case 'reauthorize_soon':
+      return t('login expires soon');
+    case 'reconnect':
+      return t('connection removed');
+    case 'unsupported':
+      return t('not supported');
+    case 'configuration':
+      return t('server setup needed');
+    case 'user_input':
+      return t('waiting for you');
+    case 'fix_input':
+      return t('data unreadable');
+    default:
+      return t('refresh failed');
+  }
+}
+
+/**
+ * The status at the right of a connection row, in DESIGN.md's Source Health
+ * shape: `ok · 4m` when healthy, `! login expired` when it needs the user.
+ * The tone is never the only signal: each status also has its own words.
+ */
+export function connectionStatus(
+  t: TFunction,
+  health: BankConnectionHealth,
+  now: number,
+): { label: string; tone: StatusTone } {
+  // Still collecting, but the person should sign in again before it stops.
+  if (
+    health.action === 'reauthorize_soon' &&
+    health.state !== 'action_needed'
+  ) {
+    return { label: `! ${t('login expires soon')}`, tone: 'attention' };
+  }
+  switch (health.state) {
+    case 'healthy':
+      return {
+        label: health.lastSuccessAt
+          ? t('ok · {{age}}', {
+              age: formatAge(t, health.lastSuccessAt, now),
+            })
+          : t('ok'),
+        tone: 'ok',
+      };
+    case 'refreshing':
+      return { label: t('refreshing…'), tone: 'quiet' };
+    case 'pending':
+      return { label: t('not collected yet'), tone: 'quiet' };
+    case 'retrying':
+      return { label: t('retrying'), tone: 'attention' };
+    case 'stale':
+      return {
+        label: health.lastSuccessAt
+          ? `! ${t('stale · {{age}}', { age: formatAge(t, health.lastSuccessAt, now) })}`
+          : `! ${t('stale')}`,
+        tone: 'attention',
+      };
+    case 'action_needed':
+      return { label: `! ${problem(t, health.action)}`, tone: 'error' };
+    default:
+      return { label: health.state, tone: 'quiet' };
+  }
+}
+
+/**
+ * One sentence under the connection's name saying what is wrong and what
+ * fixes it, in the app's own words (the server's message is not translated).
+ * Null when nothing needs saying.
+ */
+export function connectionHint(
+  t: TFunction,
+  health: BankConnectionHealth,
+): string | null {
+  if (health.state === 'retrying') {
+    return t('The last refresh failed. Trying again automatically.');
+  }
+  if (health.state === 'stale') {
+    return t('This has not refreshed for a while. Try Refresh now.');
+  }
+  if (
+    health.state !== 'action_needed' &&
+    health.action !== 'reauthorize_soon'
+  ) {
+    return null;
+  }
+  switch (health.action) {
+    case 'reauthorize':
+      return t('Sign in to this bank again to resume collecting.');
+    case 'reauthorize_soon':
+      return t(
+        'The bank login expires soon. Sign in again to keep collecting.',
+      );
+    case 'reconnect':
+      return t(
+        'The bank no longer knows this connection. Reconnect to add it again.',
+      );
+    case 'unsupported':
+      return t('This bank or product cannot be collected.');
+    case 'configuration':
+      return t('The server is not set up for this connection.');
+    case 'user_input':
+      return t('The bank is waiting for you to finish a step.');
+    case 'fix_input':
+      return t('The data from this bank could not be read.');
+    default:
+      return t(
+        'Refreshing stopped after several tries. Try Refresh now later.',
+      );
+  }
+}
+
+/** A failed action or load, explained without its reason code. */
+export function describeError(t: TFunction, reason: string): string {
+  switch (reason) {
+    case 'plaid-link-exited':
+      return t('The bank sign-in was closed before it finished.');
+    case 'plaid-link-expired':
+      return t('The bank sign-in took too long. Start again.');
+    case 'plaid-session-not-found':
+      return t('That bank sign-in is no longer available. Start again.');
+    case 'jobs-not-running':
+      return t(
+        'This server does not refresh connections in the background, so Refresh now is unavailable.',
+      );
+    case 'network-failure':
+      return t(
+        'Could not reach the server. Check your connection and try again.',
+      );
+    case 'unauthorized':
+    case 'token-expired':
+      return t('Your session ended. Sign in again.');
+    case 'plaid-provider-error':
+      return t(
+        'Plaid could not complete that request. Try again in a few minutes.',
+      );
+    case 'plaid-item-not-found':
+      return t('That connection no longer exists.');
+    case 'plaid-operation-failed':
+    case 'internal':
+    case 'parse-json':
+      return t(
+        'The server could not finish connecting the bank. Come back to this page later to try again.',
+      );
+    default:
+      return t('Something went wrong. Try again.');
+  }
+}

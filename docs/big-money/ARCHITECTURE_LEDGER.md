@@ -267,9 +267,18 @@ unschedules it; a newly received webhook that brings data queues one; and
 startup stops the refreshes of the other Plaid environment's Items and of
 Items no longer stored, using the job framework's `listSchedules(type)`.
 `startBackgroundJobs` in `src/background-jobs.ts` is the one startup entry,
-so no job type runs without its owner check. Connection health
-storage and a refresh route come with the Connections UI, their first
-caller.
+so no job type runs without its owner check.
+
+Connection health is computed, not stored (PR 2, 2026-12-09):
+`src/connectors/health.ts` turns the refresh job's `status()` for a
+connection's key, plus what the provider reported outside a refresh (a
+Plaid webhook's `attention_required`), into one state and action. The
+earlier plan for a `connection_health` table is dropped while the job
+framework holds every field the screen shows; per-account freshness (PR 3a)
+is the first thing it lacks. The routes stay on `/plaid`
+(`GET /connections`, `POST /items/:id/refresh`) until a second provider
+exists; the health view and the app's `BankConnectionEntity` are already
+provider-neutral.
 
 `src/connectors/` defines a `Connector` (`collect(connectionId, signal)` and
 `classify(error)`) and the `connectors.refresh` job (L007) that runs one. The
