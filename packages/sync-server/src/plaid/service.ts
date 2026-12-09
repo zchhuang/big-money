@@ -202,6 +202,10 @@ export function createPlaidService(
     list(profileId: string) {
       return store.list(profileId);
     },
+    /** Throws plaid-item-not-found unless the profile has this Item. */
+    item(profileId: string, itemId: string) {
+      store.item(profileId, itemId);
+    },
     records(
       profileId: string,
       itemId: string,

@@ -1,0 +1,139 @@
+import { useEffect, useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
+
+import { Button } from '@actual-app/components/button';
+import { Text } from '@actual-app/components/text';
+import { theme } from '@actual-app/components/theme';
+import { View } from '@actual-app/components/view';
+
+import { BankConnectionRow } from './BankConnectionRow';
+import { useBankConnections } from './useBankConnections';
+
+/**
+ * Source health for bank connections (DESIGN.md section 5): each connection
+ * with its freshness and, when it stops collecting, the fix on its own row.
+ * Hidden unless the server has Plaid configured.
+ */
+export function BankConnections() {
+  const { t } = useTranslation();
+  const {
+    connections,
+    available,
+    loading,
+    error,
+    link,
+    connect,
+    cancelLink,
+    refresh,
+    remove,
+  } = useBankConnections();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  if (loading || !available) return null;
+  const isLinking = link.status === 'waiting';
+
+  return (
+    <View style={{ gap: 12 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 10,
+        }}
+      >
+        <View style={{ gap: 4 }}>
+          <Text style={{ fontSize: 20, fontWeight: 600 }}>
+            <Trans>Connections</Trans>
+          </Text>
+          <Text style={{ color: theme.pageTextSubdued }}>
+            <Trans>
+              Banks and cards collected for you. Each one refreshes on its own
+              and tells you here when it needs you.
+            </Trans>
+          </Text>
+        </View>
+        <Button
+          variant="primary"
+          isDisabled={isLinking}
+          onPress={() => void connect()}
+        >
+          <Trans>Connect a bank</Trans>
+        </Button>
+      </View>
+
+      {isLinking && (
+        <View
+          role="status"
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            padding: '10px 16px',
+            border: `1px solid ${theme.tableBorder}`,
+            borderRadius: 6,
+            backgroundColor: theme.tableBackground,
+          }}
+        >
+          <Text style={{ flex: 1 }}>
+            <Trans>
+              Finish signing in with your bank in the new tab. This updates when
+              you are done.
+            </Trans>
+          </Text>
+          <Button variant="bare" onPress={cancelLink}>
+            <Trans>Stop waiting</Trans>
+          </Button>
+        </View>
+      )}
+
+      {(link.status === 'error' || error) && (
+        <Text role="alert" style={{ color: theme.errorText }}>
+          {link.status === 'error' && link.error === 'plaid-link-expired'
+            ? t('The bank sign-in took too long. Start again.')
+            : t('That did not work ({{reason}}). Try again.', {
+                reason: link.status === 'error' ? link.error : error,
+              })}
+        </Text>
+      )}
+
+      <View
+        role="list"
+        aria-label={t('Bank connections')}
+        style={{
+          border: `1px solid ${theme.tableBorder}`,
+          borderRadius: 6,
+          backgroundColor: theme.tableBackground,
+          overflow: 'hidden',
+        }}
+      >
+        {connections.length === 0 ? (
+          <Text style={{ padding: '14px 16px', color: theme.pageTextSubdued }}>
+            <Trans>
+              No banks connected yet. Connect one to start collecting its
+              accounts and transactions.
+            </Trans>
+          </Text>
+        ) : (
+          connections.map((connection, index) => (
+            <BankConnectionRow
+              key={connection.connectionId}
+              connection={connection}
+              isFirst={index === 0}
+              now={now}
+              isLinking={isLinking}
+              onReconnect={() => void connect(connection.connectionId)}
+              onRefresh={() => void refresh(connection.connectionId)}
+              onDisconnect={() => void remove(connection.connectionId)}
+            />
+          ))
+        )}
+      </View>
+    </View>
+  );
+}

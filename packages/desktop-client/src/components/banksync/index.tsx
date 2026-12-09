@@ -14,6 +14,7 @@ import { useDispatch } from '#redux';
 import { AccountsHeader } from './AccountsHeader';
 import { AccountsList } from './AccountsList';
 import { AutomaticSyncSettings } from './AutomaticSyncSettings';
+import { BankConnections } from './BankConnections';
 import {
   getGroupedBankSyncEntries,
   getSyncSourceReadable,
@@ -82,6 +83,8 @@ export function BankSync() {
 
   return (
     <View style={{ flexShrink: 0, gap: 24, paddingBottom: MOBILE_NAV_HEIGHT }}>
+      <BankConnections />
+
       <BuiltInProviders
         providers={providers}
         syncServerStatus={syncServerStatus}

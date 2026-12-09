@@ -17,6 +17,7 @@ import {
 
 import { createPlaidClient } from './client';
 import { readPlaidConfig } from './config';
+import { plaidConnections } from './connections';
 import { createPlaidService, plaidErrorCode } from './service';
 import { createPlaidIngestion } from './source';
 import { createPlaidStore } from './store';
@@ -99,6 +100,8 @@ function failure(error: unknown, res: Response) {
     message === 'plaid-sync-conflict'
   ) {
     res.status(409).send({ status: 'error', reason: message });
+  } else if (message === 'jobs-not-running') {
+    res.status(503).send({ status: 'error', reason: message });
   } else {
     res.status(500).send({ status: 'error', reason: 'plaid-operation-failed' });
   }
@@ -200,6 +203,18 @@ export function createPlaidRouter(
     });
   }
   route('get', '/items', (_req, service, profileId) => service.list(profileId));
+  // The Connections screen: each Item with its institution and health.
+  route('get', '/connections', (_req, service, profileId) =>
+    plaidConnections(service.list(profileId), resolveJobs(), profileId),
+  );
+  // "Refresh now": queues the same job the schedule runs, or joins it.
+  route('post', '/items/:id/refresh', (req, service, profileId) => {
+    const itemId = String(req.params.id);
+    service.item(profileId, itemId);
+    const jobs = resolveJobs();
+    if (!jobs) throw new Error('jobs-not-running');
+    return enqueueRefresh(jobs, profileId, plaidPayload(itemId));
+  });
   route('post', '/link', (req, service, profileId) => {
     const itemId: unknown = req.body?.itemId;
     if (

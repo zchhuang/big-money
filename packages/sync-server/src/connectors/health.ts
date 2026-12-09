@@ -1,0 +1,90 @@
+// A connection's health as the app shows it: one state, the action the user
+// can take, and how fresh the data is. Pure: it reads the refresh job's
+// status (docs/big-money/JOBS.md) and what the provider itself reported, and
+// stores nothing of its own.
+import type { JobStatus } from '#jobs/index';
+
+import type { ConnectorAction } from './models';
+import { actionMessages } from './refresh';
+
+/**
+ * - `pending`: never collected yet; the first refresh is queued or waiting.
+ * - `healthy`: the last refresh succeeded.
+ * - `refreshing`: a refresh is running now.
+ * - `retrying`: the last attempt failed and another is queued.
+ * - `action_needed`: refreshes stopped; `action` says what would fix it.
+ */
+export type ConnectionHealthState =
+  | 'pending'
+  | 'healthy'
+  | 'refreshing'
+  | 'retrying'
+  | 'action_needed';
+
+export type ConnectionHealth = {
+  state: ConnectionHealthState;
+  action: ConnectorAction | null;
+  /** Our code or the provider's machine code; never a provider message. */
+  code: string | null;
+  message: string | null;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  nextRunAt: string | null;
+};
+
+const actions = new Set<string>(Object.keys(actionMessages));
+function isAction(value: string | null): value is ConnectorAction {
+  return value !== null && actions.has(value);
+}
+
+/**
+ * @param providerAction what the provider told us outside a refresh (a Plaid
+ * webhook saying the login expired), or null when it reported nothing.
+ */
+export function connectionHealth(
+  job: JobStatus,
+  providerAction: ConnectorAction | null,
+): ConnectionHealth {
+  const times = {
+    lastSuccessAt: job.lastSuccessAt,
+    lastFailureAt: job.lastFailureAt,
+    nextRunAt: job.nextRunAt,
+  };
+  const quiet = { action: null, code: null, message: null };
+  if (job.state === 'running') {
+    return { state: 'refreshing', ...quiet, ...times };
+  }
+  if (providerAction) {
+    return {
+      state: 'action_needed',
+      action: providerAction,
+      code: 'PROVIDER_ATTENTION',
+      message: actionMessages[providerAction],
+      ...times,
+    };
+  }
+  const error = job.lastError;
+  if (error && job.state === 'queued') {
+    return {
+      state: 'retrying',
+      action: null,
+      code: error.code,
+      message: error.message,
+      ...times,
+    };
+  }
+  if (error && (job.state === 'failed' || job.state === 'dead')) {
+    // A retryable failure that ran out of attempts has no action of its
+    // own: the user can only try again later.
+    const action = isAction(error.action) ? error.action : 'wait';
+    return {
+      state: 'action_needed',
+      action,
+      code: error.code,
+      message: error.message ?? actionMessages[action],
+      ...times,
+    };
+  }
+  if (!job.lastSuccessAt) return { state: 'pending', ...quiet, ...times };
+  return { state: 'healthy', ...quiet, ...times };
+}

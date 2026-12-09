@@ -76,7 +76,7 @@ export function enqueueRefresh(
 
 // Our own words for each action: provider messages are never stored. Each
 // stays true whether the job retries or has given up.
-const messages: Record<ConnectorAction, string> = {
+export const actionMessages: Record<ConnectorAction, string> = {
   wait: 'The provider could not be reached.',
   reauthorize: 'Sign in to this connection again.',
   reauthorize_soon: 'This connection needs you to sign in again soon.',
@@ -95,7 +95,7 @@ const ownFailures: Record<string, string> = {
 };
 
 function toJobError(failure: ConnectorFailure) {
-  const message = ownFailures[failure.code] ?? messages[failure.action];
+  const message = ownFailures[failure.code] ?? actionMessages[failure.action];
   return failure.retryable
     ? new RetryableJobError({
         code: failure.code,
@@ -124,7 +124,7 @@ export function connectorRefreshJob(
         throw new PermanentJobError({
           code: 'OWNER_INVALID',
           action: 'configuration',
-          message: messages.configuration,
+          message: actionMessages.configuration,
         });
       }
       const connector = resolve(owner.id, payload.provider);
@@ -132,7 +132,7 @@ export function connectorRefreshJob(
         throw new PermanentJobError({
           code: 'CONNECTOR_UNAVAILABLE',
           action: 'configuration',
-          message: messages.configuration,
+          message: actionMessages.configuration,
         });
       }
       try {
