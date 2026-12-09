@@ -38,8 +38,17 @@ export function BankConnections() {
     refresh,
     remove,
   } = useBankConnections();
-  // Reloaded when a connection completes: its accounts arrive with it.
-  const financial = useFinancialAccounts(justConnected);
+  // Reloaded when a connection completes or refreshes: accounts arrive
+  // with its first refresh, and a bank may add more later.
+  const financial = useFinancialAccounts(
+    [
+      justConnected,
+      ...connections.map(
+        connection =>
+          `${connection.connectionId}:${connection.health.lastSuccessAt}`,
+      ),
+    ].join('|'),
+  );
   const { data: budgetAccounts = [] } = useQuery(accountQueries.listActive());
   const { isNarrowWidth } = useResponsive();
   const size = isNarrowWidth ? 'extra-large' : undefined;

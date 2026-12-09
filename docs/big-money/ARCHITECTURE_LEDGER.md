@@ -370,17 +370,21 @@ Decision (coordinator, 2026-12-09): `POST /financial/accounts/:id/unmap`,
 scoped like mapping (session, profile, active budget the profile holds),
 deletes this budget's `financial_account_links` row and that account's
 `financial_transaction_links` rows for this budget in one transaction. Rows
-already imported stay in the budget as the user's own. Re-mapping adds no
+already imported stay in the budget as the user's own while unmapped. Re-mapping adds no
 copies: import IDs are stable per canonical transaction, and the coordinator's
-import-ID lookup (any account) turns those plan entries into acknowledgements.
+import-ID lookup (any account) turns those plan entries into acknowledgements,
+so the earlier rows follow the bank again in the account where they sit
+(changes, and removals made while unmapped). History is not moved to the new
+account.
 Accounts expose `connections` (provider and connection ID only) so the screen
 can group them under connections. New budget accounts created from the screen
 start at balance 0 until W2.2 reconciliation.
 
 Rejected: deleting imported rows on unmap (destroys the user's edits and
 categories), moving them to the new account on re-map (silently rewrites
-history), and keeping transaction links after unmap (a later re-map elsewhere
-would update rows in an account no longer fed by the bank).
+history), ignoring rows outside the new account on re-map (imports every
+transaction twice), and keeping transaction links after unmap (bank changes
+would keep reaching rows of an account the user stopped importing).
 
 ## Boundaries still to decide
 

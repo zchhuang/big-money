@@ -195,7 +195,11 @@ export function describeError(t: TFunction, reason: string): string {
       return t('That connection no longer exists.');
     case 'financial-account-already-mapped':
       return t(
-        'That account already goes to another budget account. Choose "Don\'t import" first.',
+        'That account was changed somewhere else meanwhile. Reload the page and choose again.',
+      );
+    case 'financial-mapping-lost':
+      return t(
+        'The change failed, and the previous budget account could not be restored, so this account is not importing. Choose again.',
       );
     case 'account-closed':
       return t('That budget account is closed. Choose another.');

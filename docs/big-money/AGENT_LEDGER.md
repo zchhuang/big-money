@@ -1513,6 +1513,16 @@ and completed-task reports. Their checks are historical results, not new reruns.
   1124, web 1464, core 1484). Removing the transaction-link delete fails the
   re-map test. Exercised on the local Sandbox server: two bank accounts into
   one budget account, a new account, Don't import, and mapping again.
+- **Review:** a fresh-context review said "fix first". Fixed: the docs
+  claimed unmapped rows never follow the bank again, but re-mapping takes
+  them back where they sit (docs corrected, four coordinator tests on a real
+  budget); a half-typed or cleared date on a mapped account switched it to
+  all history on blur (now an explicit button); a failed move after unmapping
+  now restores the previous mapping; a failed local create after map-new
+  unmaps again; saves are tracked per row; the list reloads when a
+  connection refreshes. Documented, not changed: closing the old account
+  deletes its rows, so their history does not move. Not done: investment and
+  loan accounts created from the screen are on-budget.
 - **Remaining:** a live bank sync after re-mapping (the Sandbox Item's login
   had expired), PR 3a (per-account freshness), a real connection the user
   authorizes.

@@ -158,6 +158,23 @@ describe('financial account mapping changes', () => {
     expect(await db.all('SELECT id FROM accounts')).toEqual(before);
   });
 
+  it('removes the server mapping again when the budget account cannot be created', async () => {
+    const request = vi
+      .spyOn(requests, 'post')
+      .mockResolvedValue({ ...serverAccount, actualAccountId: 'unused' });
+    vi.spyOn(db, 'insertAccount').mockRejectedValue(new Error('disk full'));
+    await expect(
+      mapNew({
+        id: 'canonical-checking',
+        name: 'Fixture',
+        importStartDate: null,
+      }),
+    ).rejects.toThrow('disk full');
+    expect(
+      request.mock.calls.map(([url]) => String(url).split('/').pop()),
+    ).toEqual(['map', 'unmap']);
+  });
+
   it('refuses a blank name without calling the server', async () => {
     const request = vi.spyOn(requests, 'post');
     expect(

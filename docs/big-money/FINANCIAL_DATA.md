@@ -65,15 +65,24 @@ returned (since 2026-12-09).
 **Unmapping** (since 2026-12-09) removes, in one transaction, this budget's
 link for the account and its transaction links in this budget. Other budgets
 and other accounts sharing the Actual account keep theirs. Rows already in the
-budget stay as ordinary rows that no longer follow the bank: later bank
-changes and removals no longer reach them. An account not mapped in this
-budget answers 404 `financial-account-not-mapped`; another profile's account 404. Mapping it again (to the same or another Actual account) does not
-duplicate those rows: the plan carries every transaction from the start date
-with the same import ID (`big-money:<canonicalId>`) and no linked row, and the
-app's coordinator finds the row already in the budget by that import ID, in
-whatever account it now sits, and links it instead of adding it (see
-`decideSync`). Rows are not moved to the new account; only transactions not
-already in the budget are added there.
+budget stay as ordinary rows that no longer follow the bank while the account
+is unmapped: bank changes and removals do not reach them. An account not
+mapped in this budget answers 404 `financial-account-not-mapped`; another
+profile's account 404.
+
+**Mapping again** (to the same or another Actual account) does not duplicate
+those rows, and takes them back under the bank where they sit. The plan
+carries every transaction from the start date with the same import ID
+(`big-money:<canonicalId>`) and no linked row. The app's coordinator finds the
+row already in the budget by that import ID, in whatever account it now sits,
+and links it instead of adding it (see `decideSync`). From then on bank
+changes reach it again, and a transaction the bank removed while the account
+was unmapped is deleted at that sync. Rows are not moved: they stay in the old
+Actual account, and only transactions not already in the budget are added to
+the new one. A row the user deleted stays deleted (held `deleted-by-user`),
+including rows deleted by closing the old Actual account, so its history does
+not move to the new account. Rows in a closed old account are held
+`account-unavailable`. `coordinator.test.ts` covers these cases.
 
 loot-core calls these through the `financial-accounts-get`,
 `financial-account-map`, `financial-account-unmap` and
@@ -82,7 +91,9 @@ loot-core calls these through the `financial-accounts-get`,
 Actual account exists and is open before calling the server.
 `financial-account-map-new` maps the account to a new Actual account ID first
 and creates the on-budget account under that ID only once the server agreed,
-so a refused request leaves no empty account. The new account starts at 0:
+so a refused request leaves no empty account. If creating it fails, the
+handler unmaps again (best effort); if the map's response is lost, the screen
+shows a mapping to a missing account until the person chooses again. The new account starts at 0:
 its balance is the sum of the rows imported from the start date and differs
 from the bank's until reconciliation (W2.2). It is not undoable, since undo
 would remove the account but not the server's mapping; unmapping is the way

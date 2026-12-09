@@ -81,6 +81,15 @@ function server(initial: Array<[string, PlannedTransaction]>) {
     remove(id: string) {
       state.get(id)!.removed = true;
     },
+    // What unmapping and mapping again to `account` do to the plan: the
+    // budget's links are gone and every row now targets the new account.
+    remap(account: string) {
+      for (const entry of state.values()) {
+        entry.actualTransactionId = null;
+        entry.removalAcknowledged = false;
+        entry.transaction = { ...entry.transaction, account };
+      }
+    },
     add(id: string, transaction: PlannedTransaction) {
       state.set(id, {
         transaction,
@@ -499,5 +508,71 @@ describe('applyLedgerPlan', () => {
       [['c'], ['d']],
     ]);
     expect(s.plan().upserts.every(u => u.actualTransactionId)).toBe(true);
+  });
+
+  describe('after its bank account is unmapped and mapped to another budget account', () => {
+    it('takes the rows already imported back under the bank where they sit, without copies', async () => {
+      const s = server([['tx', planned('tx')]]);
+      await sync(s);
+      const [written] = await liveRows();
+
+      s.remap('savings');
+      const result = await sync(s);
+
+      expect(result).toMatchObject({ added: 0 });
+      expect(await liveRows()).toEqual([
+        expect.objectContaining({ id: written.id, account: 'checking' }),
+      ]);
+      expect(s.sent.at(-1)).toEqual({
+        transactions: [{ canonicalId: 'tx', actualTransactionId: written.id }],
+        removals: [],
+      });
+      // From then on the bank's changes reach that row again.
+      s.change('tx', { amount: -1550 });
+      await sync(s);
+      expect(await liveRows()).toEqual([
+        expect.objectContaining({ id: written.id, amount: -1550 }),
+      ]);
+    });
+
+    it('adds only the transactions not already in the budget to the new account', async () => {
+      const s = server([['old', planned('old')]]);
+      await sync(s);
+      s.remap('savings');
+      s.add('new', planned('new', { account: 'savings', amount: -500 }));
+      await sync(s);
+      expect(
+        (await liveRows()).map(row => [row.imported_id, row.account]),
+      ).toEqual([
+        ['big-money:new', 'savings'],
+        ['big-money:old', 'checking'],
+      ]);
+    });
+
+    it('does not bring back a row the user deleted before mapping again', async () => {
+      const s = server([['tx', planned('tx')]]);
+      await sync(s);
+      const [written] = await liveRows();
+      await db.deleteTransaction({ id: written.id });
+
+      s.remap('savings');
+      const result = await sync(s);
+
+      expect(result).toMatchObject({ added: 0 });
+      expect(result.held).toEqual([
+        { canonicalId: 'tx', id: written.id, reason: 'deleted-by-user' },
+      ]);
+      expect(await liveRows()).toEqual([]);
+    });
+
+    it('deletes a row the bank removed while the account was unmapped', async () => {
+      const s = server([['tx', planned('tx')]]);
+      await sync(s);
+      s.remap('savings');
+      s.remove('tx');
+      const result = await sync(s);
+      expect(result).toMatchObject({ removed: 1 });
+      expect(await liveRows()).toEqual([]);
+    });
   });
 });

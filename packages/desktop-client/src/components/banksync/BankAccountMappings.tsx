@@ -18,7 +18,8 @@ type BankAccountMappingsProps = {
   /** Every bank account of the profile, to tell which share a budget account. */
   allAccounts: FinancialAccountEntity[];
   budgetAccounts: AccountEntity[];
-  saving: string | null;
+  /** Bank accounts with a change in flight. */
+  saving: string[];
   errors: Record<string, string>;
   onChoose: (
     account: FinancialAccountEntity,
@@ -74,7 +75,7 @@ export function BankAccountMappings({
                     other.actualAccountId === account.actualAccountId,
                 )
                 .map(other => other.name)}
-              isSaving={saving === account.id}
+              isSaving={saving.includes(account.id)}
               error={errors[account.id] ?? null}
               onChoose={(choice, importStartDate) =>
                 onChoose(account, choice, importStartDate)

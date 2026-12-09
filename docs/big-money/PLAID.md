@@ -247,7 +247,9 @@ L009) that the `connectors.refresh` background job runs.
 - **Stored data that does not open:** a value sealed under another key,
   moved to another record, or altered fails as `Invalid Plaid ciphertext`,
   which refresh reports as `PLAID_DECRYPT_FAILED` (`configuration`) without
-  retrying.
+  retrying. Disconnect keeps such an Item and answers 409
+  `plaid-token-unreadable`, since the right key brings it back; only a token
+  that opens but is not a token is removed without Plaid.
 
 ## Connections Screen
 
@@ -299,9 +301,13 @@ has Plaid configured and the budget is synced to it.
   bank accounts it brought, and opens it by itself when a connection
   completes on the page. Each bank account goes to a budget account, a new
   one ("New account: <name>", starting at 0), or nowhere ("Don't import"),
-  from an optional start date. Several may go to the same budget account.
+  from an optional start date. Changing the date of a mapped account takes an
+  explicit "Import from <date>" or "Import all history"; a half-typed date
+  does nothing. Several may go to the same budget account.
   Moving one to another budget account unmaps it first; rows already
-  imported stay where they are (see FINANCIAL_DATA.md, unmapping).
+  imported stay where they are and keep following the bank there, and only
+  transactions not imported before go to the new account (see FINANCIAL_DATA.md, mapping
+  again). If the second step fails, the previous mapping is restored.
 - **The wait:** the app asks the server to complete the session every 3
   seconds until the session's expiration, through `plaid-link-pending`. A
   failed request or a Plaid failure doubles the wait (up to a minute) and

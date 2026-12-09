@@ -672,7 +672,7 @@ describe('bank account mapping', () => {
       currency: { code: 'USD', scale: 2 },
       actualFileId: actualAccountId ? 'budget-1' : null,
       actualAccountId,
-      importStartDate: null,
+      importStartDate: null as string | null,
       connections: [{ provider: 'plaid', connectionId }],
     };
   }
@@ -853,5 +853,116 @@ describe('bank account mapping', () => {
     expect(
       screen.getByRole('list', { name: 'Accounts from Fixture Credit Union' }),
     ).toBeInTheDocument();
+  });
+
+  it('applies a new start date on a mapped account only when asked, and says what it will do', async () => {
+    serveMapping(
+      [
+        {
+          ...bankAccount('fa-1', 'Fixture checking', 'acct-checking'),
+          importStartDate: '2026-10-01',
+        },
+      ],
+      { 'financial-account-map': () => ({ data: {} }) },
+    );
+    renderSection();
+    await openAccounts();
+    const date = screen.getByLabelText('Import transactions from');
+    await userEvent.clear(date);
+    await userEvent.tab();
+    // Leaving the field does nothing: an emptied or half-typed date must not
+    // switch the account to all history.
+    expect(calls('financial-account-map')).toEqual([]);
+    expect(
+      screen.getByRole('button', { name: 'Import all history' }),
+    ).toBeVisible();
+    await userEvent.type(date, '2026-11-01');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Import from 2026-11-01' }),
+    );
+    await waitFor(() =>
+      expect(calls('financial-account-map')).toEqual([
+        {
+          id: 'fa-1',
+          actualAccountId: 'acct-checking',
+          importStartDate: '2026-11-01',
+        },
+      ]),
+    );
+    expect(calls('financial-account-unmap')).toEqual([]);
+  });
+
+  it('puts the previous mapping back when a move fails after unmapping', async () => {
+    serveMapping(
+      [
+        {
+          ...bankAccount('fa-1', 'Fixture checking', 'acct-checking'),
+          importStartDate: '2026-10-01',
+        },
+      ],
+      {
+        'financial-account-unmap': () => ({ data: {} }),
+        'financial-account-map': args =>
+          (args as { actualAccountId: string }).actualAccountId ===
+          'acct-savings'
+            ? { error: 'account-closed' }
+            : { data: {} },
+      },
+    );
+    renderSection();
+    await openAccounts();
+    await choose('Fixture checking', 'Savings');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That budget account is closed',
+    );
+    expect(calls('financial-account-map')).toEqual([
+      expect.objectContaining({ actualAccountId: 'acct-savings' }),
+      {
+        id: 'fa-1',
+        actualAccountId: 'acct-checking',
+        importStartDate: '2026-10-01',
+      },
+    ]);
+  });
+
+  it('says so when a failed move cannot put the previous mapping back', async () => {
+    serveMapping([bankAccount('fa-1', 'Fixture checking', 'acct-checking')], {
+      'financial-account-unmap': () => ({ data: {} }),
+      'financial-account-map': () => ({ error: 'network-failure' }),
+    });
+    renderSection();
+    await openAccounts();
+    await choose('Fixture checking', 'Savings');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'this account is not importing',
+    );
+  });
+
+  it('reloads the accounts when a connection refreshes', async () => {
+    let refreshed = false;
+    serveMapping([], {
+      'bank-connections-get': () => ({
+        data: [
+          refreshed
+            ? connection('conn-a', 'Fixture Credit Union', {
+                lastSuccessAt: new Date().toISOString(),
+              })
+            : healthy,
+        ],
+      }),
+      'bank-connection-refresh': () => {
+        refreshed = true;
+        return { data: {} };
+      },
+    });
+    renderSection();
+    expect(
+      await screen.findByRole('button', { name: /Accounts · 0 of 0/ }),
+    ).toBeVisible();
+    const before = calls('financial-accounts-get').length;
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(() =>
+      expect(calls('financial-accounts-get').length).toBeGreaterThan(before),
+    );
   });
 });

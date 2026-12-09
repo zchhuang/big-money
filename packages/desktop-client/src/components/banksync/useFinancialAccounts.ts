@@ -33,7 +33,9 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
   const [available, setAvailable] = useState(false);
   // A failed change, by bank account; a later reload keeps it.
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState<string | null>(null);
+  // Bank accounts with a change in flight; each row saves on its own.
+  const [saving, setSaving] = useState<string[]>([]);
+  const inFlight = useRef(new Set<string>());
   const loadRun = useRef(0);
 
   async function load() {
@@ -72,46 +74,67 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
     choice: MappingChoice,
     importStartDate: string | null,
   ) {
-    setSaving(account.id);
+    // A second choice while one is saving would start from a mapping that
+    // is about to change.
+    if (inFlight.current.has(account.id)) return;
+    inFlight.current.add(account.id);
+    setSaving(previous => [...previous, account.id]);
     setErrors(previous =>
       Object.fromEntries(
         Object.entries(previous).filter(([id]) => id !== account.id),
       ),
     );
+    const error = await apply(account, choice, importStartDate);
+    if (error) {
+      setErrors(previous => ({ ...previous, [account.id]: error }));
+    }
+    inFlight.current.delete(account.id);
+    setSaving(previous => previous.filter(id => id !== account.id));
+    await load();
+  }
+
+  // The change itself; returns the reason it failed, if it did.
+  async function apply(
+    account: FinancialAccountEntity,
+    choice: MappingChoice,
+    importStartDate: string | null,
+  ): Promise<string | null> {
     const current = account.actualAccountId;
     const keeps = choice.kind === 'account' && choice.accountId === current;
-    let error: string | null = null;
     if (current && !keeps) {
       const result = await send('financial-account-unmap', { id: account.id });
-      if ('error' in result) error = result.error;
+      if ('error' in result) return result.error;
     }
-    if (!error && choice.kind === 'account') {
-      const result = await send('financial-account-map', {
-        id: account.id,
-        actualAccountId: choice.accountId,
-        importStartDate,
-      });
-      if ('error' in result) error = result.error;
-    } else if (!error && choice.kind === 'new') {
-      const result = await send('financial-account-map-new', {
-        id: account.id,
-        name: account.name,
-        importStartDate,
-      });
-      if ('error' in result) {
-        error = result.error;
-      } else {
+    if (choice.kind === 'none') return null;
+    const result =
+      choice.kind === 'account'
+        ? await send('financial-account-map', {
+            id: account.id,
+            actualAccountId: choice.accountId,
+            importStartDate,
+          })
+        : await send('financial-account-map-new', {
+            id: account.id,
+            name: account.name,
+            importStartDate,
+          });
+    if (!('error' in result)) {
+      if (choice.kind === 'new') {
         await queryClient.invalidateQueries({
           queryKey: accountQueries.lists(),
         });
       }
+      return null;
     }
-    if (error) {
-      const reason = error;
-      setErrors(previous => ({ ...previous, [account.id]: reason }));
-    }
-    setSaving(null);
-    await load();
+    if (!current || keeps) return result.error;
+    // Unmapped but not mapped anew: put the previous mapping back, so a
+    // failed move does not silently stop the account importing.
+    const restored = await send('financial-account-map', {
+      id: account.id,
+      actualAccountId: current,
+      importStartDate: account.importStartDate,
+    });
+    return 'error' in restored ? 'financial-mapping-lost' : result.error;
   }
 
   return { accounts, available, errors, saving, forConnection, choose, load };

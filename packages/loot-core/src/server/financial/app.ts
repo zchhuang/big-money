@@ -101,13 +101,21 @@ async function mapFinancialAccountToNew({
     { actualAccountId, importStartDate },
   );
   if ('error' in mapped) return mapped;
-  await db.insertAccount({
-    id: actualAccountId,
-    name: trimmed,
-    offbudget: 0,
-    closed: 0,
-  });
-  await db.insertPayee({ name: '', transfer_acct: actualAccountId });
+  try {
+    await db.insertAccount({
+      id: actualAccountId,
+      name: trimmed,
+      offbudget: 0,
+      closed: 0,
+    });
+    await db.insertPayee({ name: '', transfer_acct: actualAccountId });
+  } catch (error) {
+    // Best effort: leave no mapping to an account that is not here. If the
+    // response to the map itself was lost, the screen shows the mapping to
+    // a missing account, and choosing again fixes it.
+    await unmapFinancialAccount({ id });
+    throw error;
+  }
   return mapped;
 }
 

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
+import { Button } from '@actual-app/components/button';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { Input } from '@actual-app/components/input';
 import { Menu } from '@actual-app/components/menu';
@@ -57,8 +58,20 @@ export function BankAccountMappingRow({
 }: BankAccountMappingRowProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
-  const [startDate, setStartDate] = useState(account.importStartDate ?? '');
   const mappedTo = account.actualAccountId;
+  const saved = account.importStartDate ?? '';
+  const [startDate, setStartDate] = useState(saved);
+  // A date typed only in part reads as '' but is not a request for all
+  // history; browsers flag it as bad input.
+  const [isDateIncomplete, setIsDateIncomplete] = useState(false);
+  const dateInput = useRef<HTMLInputElement>(null);
+  // After a save or a failed one, show what is stored.
+  useEffect(() => {
+    setStartDate(saved);
+    setIsDateIncomplete(false);
+  }, [saved]);
+  const dateChanged =
+    mappedTo !== null && !isDateIncomplete && startDate !== saved;
   // A mapping to an account closed or deleted since still shows its target.
   const missing =
     mappedTo !== null &&
@@ -111,10 +124,14 @@ export function BankAccountMappingRow({
         <Select
           options={options}
           value={choiceValue(account)}
-          disabled={isSaving}
-          onChange={value =>
-            onChoose(parseChoice(value), startDate === '' ? null : startDate)
-          }
+          disabled={isSaving || isDateIncomplete}
+          onChange={value => {
+            if (dateInput.current?.validity.badInput) {
+              setIsDateIncomplete(true);
+              return;
+            }
+            onChoose(parseChoice(value), startDate === '' ? null : startDate);
+          }}
           style={{
             width: '100%',
             minHeight: isNarrowWidth ? 40 : undefined,
@@ -126,26 +143,42 @@ export function BankAccountMappingRow({
           {t('From (empty: all history)')}
         </Text>
         <Input
+          ref={dateInput}
           type="date"
           aria-label={t('Import transactions from')}
           value={startDate}
           disabled={isSaving}
-          onChangeValue={setStartDate}
-          // A mapped account takes the new date at once; otherwise it is
-          // used when a budget account is chosen.
-          onUpdate={value => {
-            if (mappedTo && value !== (account.importStartDate ?? '')) {
-              onChoose(
-                { kind: 'account', accountId: mappedTo },
-                value === '' ? null : value,
-              );
-            }
+          onChangeValue={(value, event) => {
+            setStartDate(value);
+            setIsDateIncomplete(event.currentTarget.validity.badInput);
           }}
           style={{ height: isNarrowWidth ? 40 : undefined }}
         />
       </View>
-      {(sharedWith.length > 0 || error || isSaving) && (
+      {dateChanged && mappedTo && (
+        <Button
+          variant="normal"
+          isDisabled={isSaving}
+          onPress={() =>
+            onChoose(
+              { kind: 'account', accountId: mappedTo },
+              startDate === '' ? null : startDate,
+            )
+          }
+          style={{ alignSelf: 'flex-end' }}
+        >
+          {startDate === ''
+            ? t('Import all history')
+            : t('Import from {{date}}', { date: startDate })}
+        </Button>
+      )}
+      {(sharedWith.length > 0 || error || isSaving || isDateIncomplete) && (
         <View style={{ flexBasis: '100%', gap: 2 }}>
+          {isDateIncomplete && (
+            <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+              <Trans>Finish the date, or clear it for all history.</Trans>
+            </Text>
+          )}
           {isSaving && (
             <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
               <Trans>Saving…</Trans>
