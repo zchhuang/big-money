@@ -38,7 +38,7 @@ compatibility. Visual redesign remains a separate roadmap workstream.
 **Status:** Plaid infrastructure implemented; live connectivity unverified.
 
 Plaid uses the server's authenticated sessions and SQLite storage. Since
-2026-12-07 (L007) Plaid Items belong to a user, not to a budget file, and the
+2026-12-07 (L008) Plaid Items belong to a user, not to a budget file, and the
 `/plaid` routes need a session but no active budget. Hosted Link supplies initial consent without requiring new
 client UI. Provider tokens and payloads use authenticated encryption with a
 server-held key; the server can decrypt them, so this storage is not end-to-end
@@ -72,7 +72,7 @@ start date, serves the ledger plan (`/plan`), and records what the app wrote
 (`/acknowledge`); loot-core is its only caller. The plan type is a shared
 contract in `loot-core/src/types/models/ledger-plan.ts`.
 It reuses the Plaid encryption key, so it exists only when Plaid is configured.
-Since 2026-12-07 (L007) the financial store is keyed by user; a financial
+Since 2026-12-07 (L008) the financial store is keyed by user; a financial
 account maps to one Actual account in one budget (`actualFileId`), and each
 budget's plan covers the accounts mapped to it plus unmapped ones.
 
@@ -209,7 +209,7 @@ Stored errors are a code, an action, and a message the handler wrote; other
 error text is never stored or logged outside the sensitive debug channel.
 `/health` reports aggregates only. See [JOBS.md](JOBS.md).
 
-### L007 — Per-user accounts own budgets and bank data
+### L008 — Per-user accounts own budgets and bank data
 
 **Status:** Implemented on `user-accounts` (2026-12-07); see
 [USER_ACCOUNTS.md](USER_ACCOUNTS.md).
@@ -258,7 +258,7 @@ only to the admin (the first account); per-budget secrets are owner-only.
 These are planned work, not implemented architecture:
 
 - Household sharing between accounts, and per-user secrets for Actual's
-  GoCardless and SimpleFIN connectors (L007).
+  GoCardless and SimpleFIN connectors (L008).
 - Gmail authorization and Venmo email ingestion, with any scraping job designed
   separately; PayPal and Fidelity connection paths still need validation.
 - Integration of the CLI categorization review and optional local model with
