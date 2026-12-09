@@ -8,6 +8,7 @@ import { isRecord, parseBoolEnv, parseNonNegativeIntFlag } from './utils';
 
 export type CliConfig = {
   serverUrl: string;
+  email?: string;
   password?: string;
   sessionToken?: string;
   syncId?: string;
@@ -21,6 +22,7 @@ export type CliConfig = {
 
 export type CliGlobalOpts = {
   serverUrl?: string;
+  email?: string;
   password?: string;
   sessionToken?: string;
   syncId?: string;
@@ -39,6 +41,7 @@ export type CliGlobalOpts = {
 
 const stringKeys = [
   'serverUrl',
+  'email',
   'password',
   'sessionToken',
   'syncId',
@@ -51,6 +54,7 @@ const booleanKeys = ['noLock'] as const;
 
 type ConfigFileContent = {
   serverUrl?: string;
+  email?: string;
   password?: string;
   sessionToken?: string;
   syncId?: string;
@@ -175,6 +179,8 @@ export async function resolveConfig(
     fileConfig.serverUrl ??
     '';
 
+  const email = cliOpts.email ?? process.env.ACTUAL_EMAIL ?? fileConfig.email;
+
   const password =
     cliOpts.password ??
     readFileEnv('ACTUAL_PASSWORD_FILE') ??
@@ -210,7 +216,13 @@ export async function resolveConfig(
 
   if (!password && !sessionToken) {
     throw new Error(
-      'Authentication required. Set --password/--session-token, ACTUAL_PASSWORD/ACTUAL_SESSION_TOKEN env var, or password/sessionToken in config file.',
+      'Authentication required. Set --email and --password, or --session-token (env: ACTUAL_EMAIL/ACTUAL_PASSWORD or ACTUAL_SESSION_TOKEN; or the same keys in the config file).',
+    );
+  }
+
+  if (password && !sessionToken && !email) {
+    throw new Error(
+      'An email is required with a password. Set --email, ACTUAL_EMAIL, or email in the config file.',
     );
   }
 
@@ -247,6 +259,7 @@ export async function resolveConfig(
 
   return {
     serverUrl,
+    email,
     password,
     sessionToken,
     syncId,

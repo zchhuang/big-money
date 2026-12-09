@@ -45,17 +45,17 @@ export default defineConfig({
           __dirname,
           'src/scripts/check-plaid-sandbox.ts',
         ),
-        'scripts/reset-password': path.resolve(
+        'scripts/reset-user-password': path.resolve(
           __dirname,
-          'src/scripts/reset-password.js',
+          'src/scripts/reset-user-password.ts',
         ),
-        'scripts/disable-openid': path.resolve(
+        'scripts/create-invite': path.resolve(
           __dirname,
-          'src/scripts/disable-openid.js',
+          'src/scripts/create-invite.ts',
         ),
-        'scripts/enable-openid': path.resolve(
+        'scripts/revoke-invites': path.resolve(
           __dirname,
-          'src/scripts/enable-openid.js',
+          'src/scripts/revoke-invites.ts',
         ),
         'scripts/health-check': path.resolve(
           __dirname,

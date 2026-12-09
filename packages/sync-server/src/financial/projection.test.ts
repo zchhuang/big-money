@@ -12,6 +12,7 @@ const account: FinancialAccount = {
   name: 'Fixture bank',
   type: 'bank',
   currency: { code: 'USD', scale: 2 },
+  actualFileId: 'budget',
   actualAccountId: 'actual-bank',
   importStartDate: null,
 };

@@ -141,6 +141,26 @@ function removalOf(
 }
 
 export function createFinancialService(repository: FinancialRepository) {
+  function activeBudget(fileId: string) {
+    identifier(fileId);
+    if (!repository.isActiveBudget(fileId)) {
+      throw new Error('financial-budget-not-active');
+    }
+  }
+  // Mapped to an Actual account in a budget that still exists.
+  function isMapped(acct: FinancialAccount) {
+    return (
+      acct.actualFileId !== null &&
+      acct.actualAccountId !== null &&
+      repository.isActiveBudget(acct.actualFileId)
+    );
+  }
+  function requireInBudget(value: FinancialTransaction, fileId: string) {
+    const acct = account(value.accountId);
+    if (acct.actualFileId !== fileId || !acct.actualAccountId) {
+      throw new Error('financial-transaction-not-in-budget');
+    }
+  }
   function account(id: string): FinancialAccount {
     const result = repository.account(id);
     if (!result) throw new Error('financial-account-not-found');
@@ -298,7 +318,6 @@ export function createFinancialService(repository: FinancialRepository) {
     definition: AccountDefinition,
     canonicalId?: string,
   ): FinancialAccount {
-    repository.assertActiveBudget();
     validateSource(source);
     identifier(externalId);
     identifier(definition.name);
@@ -442,7 +461,6 @@ export function createFinancialService(repository: FinancialRepository) {
       return registerAccount(source, externalId, definition, canonicalId);
     },
     ingestBatch(batch: SourceBatch): SourceIngestionSummary {
-      repository.assertActiveBudget();
       validateSource(batch.source);
       // Checked once here so a malformed batch fails whole, before any of it
       // is written, instead of record by record.
@@ -454,7 +472,6 @@ export function createFinancialService(repository: FinancialRepository) {
       return ingestBatch(batch);
     },
     resolveAccount(source: Source, externalId: string): FinancialAccount {
-      repository.assertActiveBudget();
       validateSource(source);
       identifier(externalId);
       const id = repository.accountSource(source, externalId);
@@ -462,74 +479,119 @@ export function createFinancialService(repository: FinancialRepository) {
       return account(id);
     },
     account(id: string) {
-      repository.assertActiveBudget();
       return account(id);
     },
     accounts(): FinancialAccount[] {
-      repository.assertActiveBudget();
       return repository.accounts();
     },
-    // Maps a canonical account to one Actual account. Calling it again with the
-    // same Actual account changes only the start date; null imports all history.
-    mapAccount(id: string, actualId: string, importStartDate: string | null) {
-      repository.assertActiveBudget();
+    // Maps a canonical account to one Actual account in one of the user's
+    // budgets. Calling it again with the same budget and Actual account
+    // changes only the start date; null imports all history. An account whose
+    // budget was deleted can be mapped again, and starts over in its new one.
+    mapAccount(
+      id: string,
+      fileId: string,
+      actualId: string,
+      importStartDate: string | null,
+    ) {
+      activeBudget(fileId);
       identifier(actualId);
       if (importStartDate !== null && !isCalendarDate(importStartDate)) {
         throw new Error('invalid-financial-date');
       }
       const existing = account(id);
-      if (existing.actualAccountId && existing.actualAccountId !== actualId) {
+      if (
+        isMapped(existing) &&
+        (existing.actualFileId !== fileId ||
+          existing.actualAccountId !== actualId)
+      ) {
         throw new Error('financial-account-already-mapped');
       }
       if (
         repository
           .accounts()
-          .some(other => other.id !== id && other.actualAccountId === actualId)
+          .some(
+            other =>
+              other.id !== id &&
+              other.actualFileId === fileId &&
+              other.actualAccountId === actualId,
+          )
       ) {
         throw new Error('financial-actual-account-already-mapped');
       }
-      repository.mapAccount(id, actualId, importStartDate);
+      repository.atomic(() => {
+        if (
+          existing.actualFileId !== null &&
+          existing.actualFileId !== fileId
+        ) {
+          repository.forgetLedgerState(id);
+        }
+        repository.mapAccount(id, fileId, actualId, importStartDate);
+      });
       return account(id);
     },
     ingest(source: Source, observations: Observation[]): IngestionResult[] {
-      repository.assertActiveBudget();
       validateSource(source);
       return repository.atomic(() =>
         observations.map(observation => ingestObservation(source, observation)),
       );
     },
     transactions(): FinancialTransaction[] {
-      repository.assertActiveBudget();
       return repository.transactions().map(record => record.value);
     },
     history(source: Source, externalId: string): Observation[] {
-      repository.assertActiveBudget();
       validateSource(source);
       identifier(externalId);
       return repository.history(source, externalId);
     },
     // One batch of what a sync applied, recorded together or not at all. A
     // large sync sends several batches; each stands on its own.
-    acknowledgeLedger({ transactions, removals }: LedgerAcknowledgement) {
-      repository.assertActiveBudget();
+    // Only for transactions of accounts mapped to this budget: one budget
+    // cannot record rows for another.
+    acknowledgeLedger(
+      fileId: string,
+      { transactions, removals }: LedgerAcknowledgement,
+    ) {
+      activeBudget(fileId);
       repository.atomic(() => {
         for (const { canonicalId, actualTransactionId } of transactions) {
+          identifier(canonicalId);
+          requireInBudget(transaction(canonicalId).value, fileId);
           acknowledgeTransaction(canonicalId, actualTransactionId);
         }
         for (const canonicalId of removals) {
           identifier(canonicalId);
-          if (transaction(canonicalId).value.status !== 'removed') {
+          const record = transaction(canonicalId);
+          requireInBudget(record.value, fileId);
+          if (record.value.status !== 'removed') {
             throw new Error('financial-transaction-not-removed');
           }
           repository.acknowledgeRemoval(canonicalId);
         }
       });
     },
-    projection(budgetCurrency: string) {
-      repository.assertActiveBudget();
+    // The plan for one budget: its mapped accounts, plus the user's unmapped
+    // ones (held as unmapped). Accounts mapped to another budget are left out.
+    projection(fileId: string, budgetCurrency: string) {
+      activeBudget(fileId);
+      const accounts = new Map<string, FinancialAccount>();
+      for (const acct of repository.accounts()) {
+        if (acct.actualFileId === fileId && acct.actualAccountId) {
+          accounts.set(acct.id, acct);
+        } else if (!isMapped(acct)) {
+          accounts.set(acct.id, {
+            ...acct,
+            actualFileId: null,
+            actualAccountId: null,
+            importStartDate: null,
+          });
+        }
+      }
       return buildLedgerProjection(
-        repository.transactions(),
-        new Map(repository.accounts().map(acct => [acct.id, acct])),
+        repository
+          .transactions()
+          .filter(record => accounts.has(record.value.accountId)),
+        accounts,
         budgetCurrency,
       );
     },

@@ -2,25 +2,14 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 
 import {
-  bootstrap,
-  getAccountDb,
-  getActiveLoginMethod,
-  getLoginMethod,
   getServerPrefs,
   getUserInfo,
   isAdmin,
-  listLoginMethods,
-  needsBootstrap,
   setServerPrefs,
 } from './account-db';
-import { isValidRedirectUrl, loginWithOpenIdSetup } from './accounts/openid';
-import {
-  changePassword,
-  isValidPassword,
-  loginWithPassword,
-} from './accounts/password';
+import { createAuthRouter } from './auth/router';
 import { errorMiddleware, requestLoggerMiddleware } from './util/middlewares';
-import { validateAuthHeader, validateSession } from './util/validate-user';
+import { validateSession } from './util/validate-user';
 
 const app = express();
 app.use(express.json());
@@ -28,162 +17,46 @@ app.use(express.urlencoded({ extended: true }));
 app.use(errorMiddleware);
 app.use(requestLoggerMiddleware);
 
-const authRateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // 5 attempts per window
-  legacyHeaders: false,
-  standardHeaders: true,
-  skipSuccessfulRequests: true,
-  message: { status: 'error', reason: 'too-many-requests' },
-});
-
-export { app as handlers, authRateLimiter };
-
-// Non-authenticated endpoints:
-//
-// /needs-bootstrap
-// /boostrap (special endpoint for setting up the instance, cant call again)
-// /login
-
-app.get('/needs-bootstrap', (req, res) => {
-  const availableLoginMethods = listLoginMethods();
-  res.send({
-    status: 'ok',
-    data: {
-      bootstrapped: !needsBootstrap(),
-      loginMethod:
-        availableLoginMethods.length === 1
-          ? availableLoginMethods[0].method
-          : getLoginMethod(),
-      availableLoginMethods,
-      multiuser: getActiveLoginMethod() === 'openid',
-    },
+// 5 failed attempts per 15 minutes per address. Sign-up, log-in and password
+// changes count separately, so failing one does not lock out the others.
+function createAuthRateLimiter() {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    legacyHeaders: false,
+    standardHeaders: true,
+    skipSuccessfulRequests: true,
+    message: { status: 'error', reason: 'too-many-requests' },
   });
-});
+}
 
-app.post('/bootstrap', authRateLimiter, async (req, res) => {
-  const boot = await bootstrap(req.body);
+const authRateLimiters = {
+  signUp: createAuthRateLimiter(),
+  logIn: createAuthRateLimiter(),
+  changePassword: createAuthRateLimiter(),
+  // Every request counts: the owner has no reason to make many invites.
+  createInvite: rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    legacyHeaders: false,
+    standardHeaders: true,
+    message: { status: 'error', reason: 'too-many-requests' },
+  }),
+};
 
-  if (boot?.error) {
-    res.status(400).send({ status: 'error', reason: boot?.error });
-    return;
+// For tests: clears every auth limiter's count for one address.
+function resetAuthRateLimits(key) {
+  for (const limiter of Object.values(authRateLimiters)) {
+    limiter.resetKey(key);
   }
-  res.send({ status: 'ok', data: boot });
-});
+}
 
-app.get('/login-methods', (req, res) => {
-  const methods = listLoginMethods();
-  res.send({ status: 'ok', methods });
-});
+export { app as handlers, resetAuthRateLimits };
 
-app.post('/login', authRateLimiter, async (req, res) => {
-  const loginMethod = getLoginMethod(req);
-  console.log('Logging in via ' + loginMethod);
-  let tokenRes = null;
-  switch (loginMethod) {
-    case 'header': {
-      const headerVal = req.get('x-actual-password') || '';
-      const obfuscated =
-        '*'.repeat(headerVal.length) || 'No password provided.';
-      console.debug('HEADER VALUE: ' + obfuscated);
-      if (headerVal === '') {
-        res.send({ status: 'error', reason: 'invalid-header' });
-        return;
-      } else {
-        if (validateAuthHeader(req)) {
-          tokenRes = await loginWithPassword(headerVal);
-        } else {
-          res.send({ status: 'error', reason: 'proxy-not-trusted' });
-          return;
-        }
-      }
-      break;
-    }
-    case 'openid': {
-      if (!isValidRedirectUrl(req.body.returnUrl)) {
-        res
-          .status(400)
-          .send({ status: 'error', reason: 'Invalid redirect URL' });
-        return;
-      }
-
-      const { error, url } = await loginWithOpenIdSetup(
-        req.body.returnUrl,
-        req.body.password,
-      );
-      if (error) {
-        res.status(400).send({ status: 'error', reason: error });
-        return;
-      }
-      res.send({ status: 'ok', data: { returnUrl: url } });
-      return;
-    }
-
-    default:
-      tokenRes = await loginWithPassword(req.body.password);
-      break;
-  }
-  const { error, token } = tokenRes;
-
-  if (error) {
-    res.status(400).send({ status: 'error', reason: error });
-    return;
-  }
-
-  res.send({ status: 'ok', data: { token } });
-});
-
-app.post('/logout', (req, res) => {
-  const token = req.body?.token;
-  if (typeof token !== 'string' || !token) {
-    res.status(400).send({ status: 'error', reason: 'invalid-token' });
-    return;
-  }
-  getAccountDb().mutate('DELETE FROM sessions WHERE token = ?', [token]);
-  res.send({ status: 'ok', data: {} });
-});
-
-app.post('/change-password', authRateLimiter, async (req, res) => {
-  const session = validateSession(req, res);
-  if (!session) return;
-
-  if (!isAdmin(session.user_id)) {
-    res.status(403).send({
-      status: 'error',
-      reason: 'forbidden',
-      details: 'permission-not-found',
-    });
-    return;
-  }
-
-  if (session.auth_method !== 'password') {
-    res.status(403).send({
-      status: 'error',
-      reason: 'forbidden',
-      details: 'password-auth-not-active',
-    });
-    return;
-  }
-
-  if (!isValidPassword(req.body.currentPassword)) {
-    res
-      .status(400)
-      .send({ status: 'error', reason: 'invalid-current-password' });
-    return;
-  }
-
-  const { error } = await changePassword(
-    req.body.password,
-    req.body.currentPassword,
-  );
-
-  if (error) {
-    res.status(400).send({ status: 'error', reason: error });
-    return;
-  }
-
-  res.send({ status: 'ok', data: {} });
-});
+// Sign-up, log-in, log-out and password changes are Big Money's per-user
+// accounts (src/auth). Actual's shared-password, header and OpenID logins are
+// not offered.
+app.use(createAuthRouter(authRateLimiters));
 
 app.post('/server-prefs', (req, res) => {
   const session = validateSession(req, res);

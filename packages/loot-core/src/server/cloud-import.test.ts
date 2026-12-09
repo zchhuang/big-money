@@ -87,6 +87,29 @@ it.each(['', 'nested/budget/'])(
   },
 );
 
+it('drops a stored session token and the archive account tag on import', async () => {
+  const { id } = await importBuffer(
+    { fileId: 'incoming-cloud', groupId: 'group' },
+    safeZip({
+      'db.sqlite': databaseBytes,
+      'metadata.json': Buffer.from(
+        JSON.stringify({
+          id: 'incoming',
+          budgetName: 'Incoming',
+          userId: 'stored-session-token',
+          accountUserId: 'another-account',
+        }),
+      ),
+    }),
+  );
+  const meta = JSON.parse(
+    readFileSync(join(fs.getBudgetDir(id), 'metadata.json'), 'utf8'),
+  );
+  expect(meta).toMatchObject({ id, budgetName: 'Incoming' });
+  expect(meta).not.toHaveProperty('userId');
+  expect(meta).not.toHaveProperty('accountUserId');
+});
+
 it('ignores IDs from local archive imports, including path-like IDs', async () => {
   const { id } = await importBuffer(
     { fileId: null, groupId: null },

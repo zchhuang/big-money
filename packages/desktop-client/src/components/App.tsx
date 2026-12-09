@@ -42,6 +42,7 @@ import { DevelopmentTopBar } from './DevelopmentTopBar';
 import { FatalError } from './FatalError';
 import { FinancesApp } from './FinancesApp';
 import { ManagementApp } from './manager/ManagementApp';
+import { isLocalModeAllowed } from './manager/subscribe/accountServer';
 import { Modals } from './Modals';
 import { SidebarProvider } from './sidebar/SidebarProvider';
 import { UpdateNotification } from './UpdateNotification';
@@ -102,7 +103,9 @@ function AppInner() {
           loadingText: t('Opening last budget...'),
         }),
       );
-      const budgetId = await send('get-last-opened-backup');
+      const budgetId = await send('get-last-opened-backup', {
+        requireAccount: !isLocalModeAllowed(),
+      });
       if (budgetId) {
         await dispatch(loadBudget({ id: budgetId }));
 

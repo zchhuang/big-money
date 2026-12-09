@@ -47,5 +47,7 @@ yarn workspace @actual-app/web run playwright test accounts.test.ts --browser=ch
 yarn workspace @actual-app/web e2e
 ```
 
-To look at the app, run `yarn start` (port 3001), choose "Don't use a server",
-then "View demo" for a populated test budget.
+To look at the app, run `yarn start` (port 3001). With no server the dev build
+and Playwright fall back to local mode (`isLocalModeAllowed`); choose "Try the
+demo" for a populated test budget. Log in and Sign up need the sync server; the
+accounts e2e test (`e2e/accounts-auth.test.ts`) explains how to run it.

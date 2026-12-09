@@ -8,8 +8,11 @@ import { mockInstitution } from './services/tests/fixtures';
 vi.mock('#util/middlewares', () => ({
   requestLoggerMiddleware: (_req: unknown, _res: unknown, next: () => void) =>
     next(),
-  validateSessionMiddleware: (_req: unknown, _res: unknown, next: () => void) =>
-    next(),
+  requireAdminSessionMiddleware: (
+    _req: unknown,
+    _res: unknown,
+    next: () => void,
+  ) => next(),
 }));
 
 vi.mock('./services/gocardless-service', () => ({

@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import * as expressWinston from 'express-winston';
 import * as winston from 'winston';
 
+import { isAdmin } from '#account-db';
 import { canAccessActiveFile } from '#services/user-service';
 
 import { isValidFileId } from './paths';
@@ -73,6 +74,27 @@ const requireActiveFileMiddleware = (
   next();
 };
 
+// Actual's other bank-sync connectors (GoCardless, SimpleFIN, Pluggy, Akahu,
+// Enable Banking) read server-wide secrets that only the admin can set, so any
+// account could otherwise read the admin's bank data through them. They stay
+// with the admin until they get per-user secrets (USER_ACCOUNTS.md, Limits).
+const requireAdminSessionMiddleware = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  const session = await validateSession(req, res);
+  if (!session) {
+    return;
+  }
+  if (!isAdmin(session.user_id)) {
+    res.status(403).send({ status: 'error', reason: 'not-admin' });
+    return;
+  }
+  res.locals = session;
+  next();
+};
+
 const requestLoggerMiddleware = expressWinston.logger({
   transports: [new winston.transports.Console()],
   msg: 'HTTP request',
@@ -97,6 +119,7 @@ const requestLoggerMiddleware = expressWinston.logger({
 export {
   validateSessionMiddleware,
   requireActiveFileMiddleware,
+  requireAdminSessionMiddleware,
   errorMiddleware,
   requestLoggerMiddleware,
 };

@@ -1030,3 +1030,81 @@ and completed-task reports. Their checks are historical results, not new reruns.
   databases migrated after it was added (dev databases only).
 - **Validation:** see the PR's Testing section.
 - **Remaining:** unchanged from the W8.1 entry above.
+
+### 2026-12-08 — User Accounts: Sign Up, Log In and Per-User Data (W6.1a)
+
+- **Workstream/branch:** W6.1a, `user-accounts` (base `3ad562d7a`).
+- **Decisions (user):** built-in accounts on one locally hosted server at a
+  fixed address; bank data per user, shared by that user's budgets; password
+  reset only by a server command; no email verification, sharing or
+  self-service reset; budgeting without a server stays a developer tool.
+- **Server:** `src/auth/` adds email and argon2id accounts, hashed 30-day
+  sessions, sign-up, log-in and log-out, rate limited. The first account is the
+  admin. Actual's shared password, header and OpenID sign-in, `/admin` and
+  `/openid` are off. Budget files are owner-only, with no admin bypass,
+  `/secret` included. Plaid and `financial_*` rows are keyed by `user_id` and
+  re-sealed by migration. The legacy bank-sync connectors (GoCardless,
+  SimpleFIN, Pluggy, Akahu, Enable Banking) and their global secrets are
+  admin-only. `reset-user-password` is a server command.
+- **Client:** Log in and Sign up replace server setup. Local budget copies are
+  tagged with the account (`accountUserId`), listed only to it, and refused to
+  others. Outside local mode the last budget reopens at startup only with an
+  account on the device. Session tokens are kept out of `metadata.json`,
+  exports and imports.
+- **CLI/API:** a password login needs an email (`--email`, `ACTUAL_EMAIL`). A
+  session-token login records its account so tagged budgets open.
+- **Review:** an adversarial fresh-context review raised 10 findings. All are
+  fixed or documented: tokens in metadata, global connector secrets, the
+  `/secret` admin bypass, CLI/API login, import tags, startup auto-open, email
+  enumeration on sign-up (accepted), the e2e skipped by default, the PLAID.md
+  setup text, and downgrade (unsupported).
+- **Coordinator security review (of `ccc9966b3`):**
+  - The bank-redirect routes `GET /gocardless/link` and
+    `/enablebanking/auth_callback` are public again. The admin check now runs
+    inside those routers, after the redirects.
+  - Sign-up answers `needs-operator` on a server that used OpenID.
+  - The `reset-password`, `enable-openid` and `disable-openid` scripts are
+    removed.
+  - The decoy hash is computed at load.
+  - Log-in and the claim cap password length.
+  - Sign-up, log-in and password changes have separate rate limiters.
+  - New: an upgrade test from a database built by stock Actual's migrations
+    and password bootstrap.
+- **Invite-only sign-up (user decision, 2026-12-08, "First account, then
+  invites"):** the first sign-up claims the server and becomes its owner.
+  After that, `/account/signup` answers `invite-required` or `invalid-invite`
+  before checking the email or hashing the password, the claim path included,
+  and a server that used OpenID still answers `needs-operator`. An `invites`
+  table (migration `1796932800000`) stores only token hashes. Invites last 7
+  days and are used up in the sign-up transaction. The owner uses **Invite
+  someone** or `POST /account/invites`; the operator uses `create-invite`.
+  New tests cover a second sign-up without an invite, a valid, used, expired
+  or unknown invite, owner-only creation, a race on one invite, and a stranger
+  who cannot reach `/plaid` or `/financial`. The invite tests were
+  mutation-checked.
+- **Coordinator re-review (of `4caaa0de1`):**
+  - Must-fix: a stock server that bootstrapped a password and then enabled
+    OpenID kept the inactive password row and the shared user, so the old
+    password could claim an admin account. Now only an active password with no
+    OpenID row can be claimed; otherwise sign-up answers `needs-operator`. A
+    regression test in `upgrade-from-actual.test.ts` failed before the fix.
+  - Invites count only while their creator is an enabled admin.
+    `revoke-invites` ends every unused invite.
+  - Simultaneous first sign-ups are tested.
+  - Sign up drops `?invite=` from the URL, and the web app sends
+    `Referrer-Policy: no-referrer`.
+  - The current password is length-capped on change.
+  - `POST /invites` is rate limited.
+- **Validation:** `yarn typecheck` and `yarn lint:fix` are clean. Tests
+  passed: sync-server 906 (911 after the security review, 932 with invites);
+  loot-core 1470 (2 skipped) plus 15; desktop-client 1402 (1 skipped); cli
+  220; api 42. The `accounts-auth` e2e (owner signs up, invites one person,
+  refused without, used or bogus invites) passes on the host against a fresh
+  HTTPS server. `create-invite` was run against a built server. The new deny
+  and scrub tests were mutation-checked.
+- **Not verified:** the e2e in Docker (containers never left "Created"), and
+  the interactive prompt of `reset-user-password` (its logic is covered by
+  `auth.test`).
+- **Remaining:** household sharing and per-user secrets for the legacy
+  connectors (W6; W6.2 profile invites will extend the `invites` table),
+  listing and revoking invites, and an e2e run in CI once one exists.

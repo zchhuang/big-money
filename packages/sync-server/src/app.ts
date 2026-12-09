@@ -9,12 +9,10 @@ import rateLimit from 'express-rate-limit';
 
 import { bootstrap, getAccountDb } from './account-db';
 import * as accountApp from './app-account';
-import * as adminApp from './app-admin';
 import * as akahuApp from './app-akahu/app-akahu.js';
 import * as corsApp from './app-cors-proxy';
 import * as enableBankingApp from './app-enablebanking/app-enablebanking';
 import * as goCardlessApp from './app-gocardless/app-gocardless';
-import * as openidApp from './app-openid';
 import * as pluggai from './app-pluggyai/app-pluggyai';
 import * as secretApp from './app-secrets';
 import * as simpleFinApp from './app-simplefin/app-simplefin';
@@ -34,6 +32,7 @@ import {
   webhookHandlers as plaidWebhookHandlers,
 } from './plaid/router';
 import { createVault } from './plaid/vault';
+import { requireAdminSessionMiddleware } from './util/middlewares';
 
 const debugSensitive = createDebug('actual-sensitive:server');
 
@@ -79,10 +78,12 @@ app.use(
 
 app.use('/sync', syncApp.handlers);
 app.use('/account', accountApp.handlers);
+// GoCardless and Enable Banking check the admin inside their routers, after
+// their public bank-redirect routes.
 app.use('/gocardless', goCardlessApp.handlers);
-app.use('/simplefin', simpleFinApp.handlers);
-app.use('/pluggyai', pluggai.handlers);
-app.use('/akahu', akahuApp.handlers);
+app.use('/simplefin', requireAdminSessionMiddleware, simpleFinApp.handlers);
+app.use('/pluggyai', requireAdminSessionMiddleware, pluggai.handlers);
+app.use('/akahu', requireAdminSessionMiddleware, akahuApp.handlers);
 app.use('/enablebanking', enableBankingApp.handlers);
 app.use('/secret', secretApp.handlers);
 app.use('/plaid', plaidHandlers);
@@ -90,13 +91,13 @@ app.use('/plaid', plaidHandlers);
 // API is available exactly when Plaid is configured.
 app.use(
   '/financial',
-  createFinancialRouter(fileId => {
+  createFinancialRouter(userId => {
     const plaid = readPlaidConfig();
     return plaid
       ? createFinancialStore(
           getAccountDb().db,
           createVault(plaid.encryptionKey),
-          fileId,
+          userId,
         )
       : null;
   }),
@@ -106,8 +107,9 @@ if (config.get('corsProxy.enabled')) {
   app.use('/cors-proxy', corsApp.handlers);
 }
 
-app.use('/admin', adminApp.handlers);
-app.use('/openid', openidApp.handlers);
+// Big Money: Actual's user directory (/admin) and OpenID login (/openid) are
+// not mounted. Accounts sign up for themselves and own their own data; see
+// docs/big-money/USER_ACCOUNTS.md.
 
 app.get('/mode', (req, res) => {
   res.send(config.get('mode'));
@@ -189,6 +191,9 @@ app.use((req, res, next) => {
   res.set('Cross-Origin-Opener-Policy', 'same-origin');
   res.set('Cross-Origin-Embedder-Policy', 'require-corp');
   res.set('Content-Security-Policy', csp);
+  // Sign up can be opened with an invite code in its URL; keep that URL out
+  // of the Referer header of anything the page loads or links to.
+  res.set('Referrer-Policy', 'no-referrer');
   next();
 });
 if (isDev) {
@@ -214,6 +219,9 @@ if (isDev) {
     res.sendFile('index.html', { root: config.get('webRoot') }),
   );
 }
+
+// Exported for route-level tests.
+export { app };
 
 export function parseHTTPSConfig(value: string) {
   if (value.startsWith('-----BEGIN')) {

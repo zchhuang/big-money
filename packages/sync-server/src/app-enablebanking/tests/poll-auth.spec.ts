@@ -21,7 +21,7 @@ vi.mock('../utils/jwt', () => ({
 vi.mock('../../util/middlewares', () => ({
   requestLoggerMiddleware: (_req: unknown, _res: unknown, next: () => void) =>
     next(),
-  validateSessionMiddleware: (
+  requireAdminSessionMiddleware: (
     _req: unknown,
     res: { locals: { user_id?: string } },
     next: () => void,

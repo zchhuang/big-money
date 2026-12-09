@@ -26,7 +26,7 @@ Start both the local web app and sync server:
 node --env-file=.env.plaid .yarn/releases/yarn-4.17.1.cjs start:server-dev
 ```
 
-Open `http://127.0.0.1:5006`, set an Actual server password, and create/upload a
+Open `http://127.0.0.1:5006`, sign up for an account, and create/upload a
 budget to the server. The initial local-only budget mode is not sufficient for
 these server routes. Server storage lives in `.local-data/`. The frontend dev
 server also runs on port 3001; use port 5006 for the same-origin server endpoints.
@@ -72,15 +72,15 @@ credentials. Sandbox does not require your real bank login. Sources:
 
 ## Connection Flow
 
-All routes below are under `/plaid`. Supply `X-Actual-Token` with an existing
-Actual session token and `X-Actual-File-Id` with a server budget file ID. This
-is the file ID, not the budget's sync/group ID. Every operation checks access to
-an active file; Items are scoped to that file and environment. Link sessions are
-also bound to the initiating user. This initial implementation targets one local
+All routes below are under `/plaid`. Supply `X-Actual-Token` with a session
+token from an account log-in. Since 2026-12-07 Items belong to the signed-in
+user, not to a budget: no `X-Actual-File-Id` is needed, one connection serves
+every budget of that user, and another user's Items answer as not found. Items
+are scoped to the user and environment, and link sessions to the initiating
+user (see [USER_ACCOUNTS.md](USER_ACCOUNTS.md)). This initial implementation targets one local
 server process, not a replicated deployment.
 
-1. `GET /status` reports configuration and enabled product lists (session required;
-   this route alone does not require a file ID).
+1. `GET /status` reports configuration and enabled product lists (session required).
 2. `POST /link` with `{}` creates a Link token, a persisted session, and a Hosted
    Link URL. Open the returned `data.url` in your browser. We use Hosted Link so
    no new app UI or iframe/CSP changes are required for initial setup.

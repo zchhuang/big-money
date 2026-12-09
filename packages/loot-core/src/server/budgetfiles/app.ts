@@ -45,6 +45,7 @@ import {
   startBackupService,
   stopBackupService,
 } from './backups';
+import { getCurrentAccountUserId, isBudgetVisibleTo } from './ownership';
 
 const DEMO_BUDGET_ID = '_demo-budget';
 const TEST_BUDGET_ID = '_test-budget';
@@ -105,6 +106,7 @@ async function handleUniqueBudgetName({ name }: { name: string }) {
 }
 
 async function getBudgets() {
+  const currentUserId = await getCurrentAccountUserId();
   const paths = await fs.listDir(fs.getDocumentDir());
   const budgets: (Budget | null)[] = await Promise.all(
     paths.map(async name => {
@@ -122,7 +124,10 @@ async function getBudgets() {
         // the user moves it around/renames/etc, nothing breaks. The
         // id is stored in prefs just for convenience (and the prefs
         // will always update to the latest given id)
-        if (name !== DEMO_BUDGET_ID) {
+        if (
+          name !== DEMO_BUDGET_ID &&
+          isBudgetVisibleTo(prefs.accountUserId, currentUserId)
+        ) {
           return {
             id: name,
             ...(prefs.cloudFileId ? { cloudFileId: prefs.cloudFileId } : {}),
@@ -386,6 +391,7 @@ async function duplicateBudget({
     'lastUploaded',
     'encryptKeyId',
     'lastSyncedTimestamp',
+    'userId',
   ].forEach(item => {
     if (metadata[item]) delete metadata[item];
   });
@@ -612,11 +618,22 @@ async function _loadBudget(id: Budget['id']): Promise<{
     return { error: 'opening-budget' };
   }
 
-  // Older versions didn't tag the file with the current user, so do
-  // so now
-  if (!prefs.getPrefs().userId) {
-    const userId = await asyncStorage.getItem('user-token');
-    await prefs.savePrefs({ userId });
+  // A copy that belongs to another account stays closed. An untagged copy
+  // (just created, downloaded or imported) becomes the signed-in account's.
+  const currentUserId = await getCurrentAccountUserId();
+  const ownerId = prefs.getPrefs().accountUserId;
+  if (ownerId && ownerId !== currentUserId) {
+    await closeBudget();
+    return { error: 'budget-not-found' };
+  }
+  if (!ownerId && currentUserId) {
+    await prefs.savePrefs({ accountUserId: currentUserId });
+  }
+
+  // Older versions stored the session token here as `userId`. A session is a
+  // login, so it must not sit in a file that is uploaded and exported.
+  if (prefs.getPrefs().userId) {
+    await prefs.savePrefs({ userId: undefined });
   }
 
   try {
@@ -756,7 +773,14 @@ async function makeBackup({ id }) {
   await _makeBackup(id);
 }
 
-async function getLastOpenedBackup() {
+// Outside local mode a budget opens only for a signed-in account, so the app
+// asks for the last budget with requireAccount and goes to Log in without one.
+async function getLastOpenedBackup({
+  requireAccount = false,
+}: { requireAccount?: boolean } = {}) {
+  if (requireAccount && !(await getCurrentAccountUserId())) {
+    return null;
+  }
   const id = await asyncStorage.getItem('lastBudget');
   if (id && id !== '') {
     const budgetDir = fs.getBudgetDir(id);

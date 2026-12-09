@@ -21,16 +21,13 @@ function canManageGlobalSecrets(userId) {
   return isAdmin(userId);
 }
 
-// Per-budget-file secrets are managed by file owners
-function isBudgetFileOwner(fileId, userId) {
+// Per-budget-file secrets are managed by the people who can open the file.
+// The admin role grants nothing here: budgets are private to their owner.
+function canManagePerBudgetFileSecrets(fileId, userId) {
   const { granted } = UserService.checkFilePermission(fileId, userId) || {
     granted: 0,
   };
   return granted > 0;
-}
-
-function canManagePerBudgetFileSecrets(fileId, userId) {
-  return isAdmin(userId) || isBudgetFileOwner(fileId, userId);
 }
 
 app.post('/', async (req, res) => {
