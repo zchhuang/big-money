@@ -225,8 +225,8 @@ checks, credential ownership, and selectively shared views.
 - **W6.1b — Financial profiles (in progress, 2026-12-08):** a profile owns bank
   connections and financial records; each person has a personal profile; each
   budget keeps its own links, so one account can feed several budgets; Actual's
-  other connectors keep sealed secrets per profile. Next: the app's connector
-  settings for everyone (2b) and the CLI sidecar scope. See [PROFILES.md](PROFILES.md)
+  other connectors keep sealed secrets per profile, set up by each person in the
+  app. Next: the CLI sidecar scope. See [PROFILES.md](PROFILES.md)
   and [the W6.2 plan](../../plans/w6-2-sharing.md).
 
 **Done when:** two test users can use independent profiles with no data/credential

@@ -47,6 +47,11 @@ describe.each([
     expect(asAdmin.body.data.configured).toBe(true);
     expect(asUser.status).toBe(200);
     expect(asUser.body.data.configured).toBe(false);
+    // SimpleFIN and Pluggy name where the credentials live: the profile.
+    if (connector === 'simplefin' || connector === 'pluggyai') {
+      expect(asAdmin.body.data.source).toBe('profile');
+      expect(asUser.body.data.source).toBeNull();
+    }
   });
 
   it("refuses another person's profile", async () => {

@@ -1329,3 +1329,25 @@ and completed-task reports. Their checks are historical results, not new reruns.
   anonymous-owner preference, keeping a secret set while one waited, and the
   wrong-key refusal, each shown to fail with its code removed.
 - **Remaining:** slice 2b, slice 3.
+
+### 2026-12-09 — W6.1 slice 2b: connector settings for everyone in the app
+
+- **Workstream/branch:** W6.1, `claude/w6-connector-settings` (on main
+  `2d525e071`).
+- **Changes:** SimpleFIN and Pluggy status answer `source: 'profile'`
+  (`BankSyncCredentialSource` is `'profile'`). The app offers every provider's
+  setup whenever the server is online, saves secrets without a budget, drops
+  the "For this budget only" switch, the "global"/"this budget only" badge,
+  the per-budget reset hint and the permission warnings, and says the
+  credentials are the person's own. Enable Banking's setup no longer requires
+  the administrator permission; a missing GoCardless setup offers Configure to
+  anyone. `useCurrentAccess` and `getPermissionWarning` are gone (no callers
+  left). The SimpleFIN modal no longer clears the access key itself (the
+  server does).
+- **Finding:** outside OpenID multi-user mode the old `isAdmin` was always
+  true, so only Enable Banking's direct permission check actually blocked
+  non-admins before this change.
+- **Checks:** results in the PR; before/after screenshots in
+  `docs/pr-evidence/connector-settings/`, taken as an invited non-admin on a
+  local dev server with the demo budget and a fake token.
+- **Remaining:** slice 3 (CLI sidecar scope).
