@@ -5,7 +5,7 @@ import { getAccountDb } from '#account-db';
 import {
   enqueueRefresh,
   scheduleRefresh,
-  unscheduleRefresh,
+  stopRefreshing,
 } from '#connectors/refresh';
 import type { Jobs } from '#jobs/index';
 import { getServerJobs } from '#jobs/runtime';
@@ -103,37 +103,44 @@ function failure(error: unknown, res: Response) {
   }
 }
 
-export const webhookHandlers = express.Router();
-webhookHandlers.post(
-  '/',
-  express.raw({ type: 'application/json', limit: '256kb' }),
-  async (req, res) => {
-    try {
-      const current = getRuntime();
-      if (!current) {
-        res.sendStatus(503);
-        return;
-      }
-      const jwt = req.get('Plaid-Verification');
-      if (!jwt || !Buffer.isBuffer(req.body)) {
+export function createPlaidWebhookRouter(
+  resolveRuntime = getRuntime,
+  resolveJobs: () => Jobs | null = getServerJobs,
+) {
+  const router = express.Router();
+  router.post(
+    '/',
+    express.raw({ type: 'application/json', limit: '256kb' }),
+    async (req, res) => {
+      try {
+        const current = resolveRuntime();
+        if (!current) {
+          res.sendStatus(503);
+          return;
+        }
+        const jwt = req.get('Plaid-Verification');
+        if (!jwt || !Buffer.isBuffer(req.body)) {
+          res.sendStatus(401);
+          return;
+        }
+        const event = await receivePlaidWebhook(
+          current.client,
+          current.store,
+          jwt,
+          req.body,
+        );
+        // The event is stored; if queueing fails, the schedule catches up. A
+        // non-200 would make Plaid redeliver an event already recorded.
+        scheduleQuietly(() => queueWebhookRefresh(resolveJobs(), event));
+        res.sendStatus(200);
+      } catch {
         res.sendStatus(401);
-        return;
       }
-      const event = await receivePlaidWebhook(
-        current.client,
-        current.store,
-        jwt,
-        req.body,
-      );
-      // The event is stored; if queueing fails, the schedule catches up. A
-      // non-200 would make Plaid redeliver an event already recorded.
-      scheduleQuietly(() => queueWebhookRefresh(getServerJobs(), event));
-      res.sendStatus(200);
-    } catch {
-      res.sendStatus(401);
-    }
-  },
-);
+    },
+  );
+  return router;
+}
+export const webhookHandlers = createPlaidWebhookRouter();
 
 export function createPlaidRouter(
   resolveRuntime = getRuntime,
@@ -294,7 +301,7 @@ export function createPlaidRouter(
     const jobs = resolveJobs();
     if (jobs) {
       scheduleQuietly(() =>
-        unscheduleRefresh(jobs, profileId, plaidPayload(itemId)),
+        stopRefreshing(jobs, profileId, plaidPayload(itemId)),
       );
     }
   });

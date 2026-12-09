@@ -27,8 +27,8 @@ and product records, incremental transaction retrieval, investment/liability
 retrieval, and signed webhook intake. See [PLAID.md](PLAID.md) for implementation,
 setup, and limitations; inspect source before changing its behavior.
 
-Live Sandbox/Production linking is not yet verified. A connection UI, automatic
-refresh worker, and projection into Actual's budget ledger remain unfinished.
+Live Sandbox/Production linking is not yet verified. A connection UI and projection
+into Actual's budget ledger remain unfinished.
 Verified webhooks are stored and queue a background refresh; each Plaid Item is
 also refreshed on a schedule.
 Inherited Actual features are a starting point; confirm their behavior before

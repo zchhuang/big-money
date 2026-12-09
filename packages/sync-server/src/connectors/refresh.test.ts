@@ -12,6 +12,7 @@ import {
   REFRESH_JOB,
   refreshKey,
   scheduleRefresh,
+  stopRefreshing,
   unscheduleRefresh,
 } from './refresh';
 
@@ -241,7 +242,7 @@ describe('connectors.refresh job', () => {
     const payload = { provider: 'fixture', connectionId: 'conn-1' };
     const key = refreshKey(payload);
     scheduleRefresh(system, profile.id, payload, 60_000);
-    // Scheduling again (every startup, every Link) keeps one schedule.
+    // Scheduling again happens at every startup and every Link.
     scheduleRefresh(system, profile.id, payload, 60_000);
     expect(system.status(profile, REFRESH_JOB, key).nextRunAt).toEqual(
       expect.any(String),
@@ -251,6 +252,21 @@ describe('connectors.refresh job', () => {
     expect(unscheduleRefresh(system, otherProfile.id, payload)).toBe(false);
     expect(unscheduleRefresh(system, profile.id, payload)).toBe(true);
     expect(system.status(profile, REFRESH_JOB, key).nextRunAt).toBeNull();
+  });
+
+  it('stops a removed connection: no schedule and no queued refresh', () => {
+    const system = start({});
+    const payload = { provider: 'fixture', connectionId: 'conn-1' };
+    const other = enqueueRefresh(system, otherProfile.id, payload);
+    scheduleRefresh(system, profile.id, payload, 60_000);
+    const { jobId } = enqueueRefresh(system, profile.id, payload);
+    stopRefreshing(system, profile.id, payload);
+    expect(system.getJob(jobId, profile)?.state).toBe('cancelled');
+    expect(
+      system.status(profile, REFRESH_JOB, refreshKey(payload)).nextRunAt,
+    ).toBeNull();
+    // Another profile's refresh of the same connection id is untouched.
+    expect(system.getJob(other.jobId, otherProfile)?.state).toBe('queued');
   });
 
   it.each([

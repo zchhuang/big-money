@@ -301,14 +301,25 @@ export function createPlaidStore(
         return { profileId: row.profile_id, isNew };
       })();
     },
-    /** Every Item in this environment, for scheduling refreshes at startup. */
-    connections(): { profileId: string; itemId: string }[] {
-      return db
-        .prepare<unknown[], { profile_id: string; id: string }>(
-          'SELECT profile_id, id FROM plaid_items WHERE environment = ?',
-        )
-        .all(environment)
-        .map(row => ({ profileId: row.profile_id, itemId: row.id }));
+    /**
+     * Every Item, split into this environment's and the others' (left from a
+     * switch between Sandbox and Production), for startup scheduling.
+     */
+    connections(): Record<
+      'current' | 'other',
+      { profileId: string; itemId: string }[]
+    > {
+      const rows = db
+        .prepare<
+          unknown[],
+          { profile_id: string; id: string; environment: string }
+        >('SELECT profile_id, id, environment FROM plaid_items')
+        .all();
+      const pick = (current: boolean) =>
+        rows
+          .filter(row => (row.environment === environment) === current)
+          .map(row => ({ profileId: row.profile_id, itemId: row.id }));
+      return { current: pick(true), other: pick(false) };
     },
   };
 }

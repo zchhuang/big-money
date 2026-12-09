@@ -658,7 +658,14 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Also fixed:** the mobile account filtering test could take its screenshot
   before the search applied (it only checked the list was non-empty); it now
   waits until only matching rows remain.
-- **Validation:** see the PR's Testing section.
+- **Validation:** `yarn typecheck` and `yarn lint:fix` clean; sync-server
+  tests all pass. Mutation checks: removing the profile owner check, the
+  repeat-delivery guard, the ITEM status table, unscheduling, cancelling on
+  removal, the webhook route's queueing, the other-environment cleanup, or
+  adding a legacy Transactions code each turns a test red. Adversarial
+  fresh-context review: no blocking findings; its four should-fix items
+  (environment-switch schedule leak, legacy webhook codes, untested webhook
+  route and startup scheduling, stale docs) and four nits are fixed.
 - **Not changed:** the screenshot fixture still captures `auto` and `dark`,
   which now render the same Normal theme, so a third of baselines duplicate
   another. Pruning it renumbers every baseline and is left for later.
@@ -707,7 +714,14 @@ and completed-task reports. Their checks are historical results, not new reruns.
   or `light` theme loads as Normal, and Late turns on only from Settings;
   this is now normalized once, when global prefs load. The PR-policy change
   is a separate PR.
-- **Validation:** see the PR's Testing section.
+- **Validation:** `yarn typecheck` and `yarn lint:fix` clean; sync-server
+  tests all pass. Mutation checks: removing the profile owner check, the
+  repeat-delivery guard, the ITEM status table, unscheduling, cancelling on
+  removal, the webhook route's queueing, the other-environment cleanup, or
+  adding a legacy Transactions code each turns a test red. Adversarial
+  fresh-context review: no blocking findings; its four should-fix items
+  (environment-switch schedule leak, legacy webhook codes, untested webhook
+  route and startup scheduling, stale docs) and four nits are fixed.
 
 ### 2026-12-07 — Fourth Review Round and User Decisions on Night Shift (PR 7)
 
@@ -1008,7 +1022,14 @@ and completed-task reports. Their checks are historical results, not new reruns.
   the claim's guarded UPDATE, not `IMMEDIATE`, is what the two-process test
   proves; `firstRunAt` applying only on create is documented; SIGTERM/SIGINT
   re-raise the signal after stopping jobs instead of exiting 0.
-- **Validation:** see the PR's Testing section.
+- **Validation:** `yarn typecheck` and `yarn lint:fix` clean; sync-server
+  tests all pass. Mutation checks: removing the profile owner check, the
+  repeat-delivery guard, the ITEM status table, unscheduling, cancelling on
+  removal, the webhook route's queueing, the other-environment cleanup, or
+  adding a legacy Transactions code each turns a test red. Adversarial
+  fresh-context review: no blocking findings; its four should-fix items
+  (environment-switch schedule leak, legacy webhook codes, untested webhook
+  route and startup scheduling, stale docs) and four nits are fixed.
 - **Remaining:** a real job through the framework (W1's refresh), pruning of
   finished jobs, an authenticated status route with its first caller, startup
   and shutdown docs, the rest of W8.
@@ -1028,7 +1049,14 @@ and completed-task reports. Their checks are historical results, not new reruns.
   schedule id, only the type and owner kind; the id stays on the debug
   channel. JOBS.md notes that the `jobs_finished` index reaches only
   databases migrated after it was added (dev databases only).
-- **Validation:** see the PR's Testing section.
+- **Validation:** `yarn typecheck` and `yarn lint:fix` clean; sync-server
+  tests all pass. Mutation checks: removing the profile owner check, the
+  repeat-delivery guard, the ITEM status table, unscheduling, cancelling on
+  removal, the webhook route's queueing, the other-environment cleanup, or
+  adding a legacy Transactions code each turns a test red. Adversarial
+  fresh-context review: no blocking findings; its four should-fix items
+  (environment-switch schedule leak, legacy webhook codes, untested webhook
+  route and startup scheduling, stale docs) and four nits are fixed.
 - **Remaining:** unchanged from the W8.1 entry above.
 
 ### 2026-12-08 — User Accounts: Sign Up, Log In and Per-User Data (W6.1a)
@@ -1130,7 +1158,14 @@ and completed-task reports. Their checks are historical results, not new reruns.
   resolve a Plaid store. Correction after #12 merged: Plaid Items are owned
   by a user since W6.1a, not yet by a profile, so registration waits on how
   a profile owner maps to that user scope (open with W6; ledger L009).
-- **Validation:** see the PR's Testing section. Mutation checks: removing the
+- **Validation:** `yarn typecheck` and `yarn lint:fix` clean; sync-server
+  tests all pass. Mutation checks: removing the profile owner check, the
+  repeat-delivery guard, the ITEM status table, unscheduling, cancelling on
+  removal, the webhook route's queueing, the other-environment cleanup, or
+  adding a legacy Transactions code each turns a test red. Adversarial
+  fresh-context review: no blocking findings; its four should-fix items
+  (environment-switch schedule leak, legacy webhook codes, untested webhook
+  route and startup scheduling, stale docs) and four nits are fixed. Mutation checks: removing the
   owner check, the product filter, the ingestion-failure throw, or the
   coalescing key each turns a test red. An abort pass-through was found
   redundant (the framework decides outcomes from the abort reason) and removed.
@@ -1179,7 +1214,14 @@ and completed-task reports. Their checks are historical results, not new reruns.
   and just before `clearSnapshot`. These reach the service's own checks
   through a client wrapper, because axios already throws on an aborted
   signal after a response. Each fails with its check removed.
-- **Validation:** see the PR's Testing section.
+- **Validation:** `yarn typecheck` and `yarn lint:fix` clean; sync-server
+  tests all pass. Mutation checks: removing the profile owner check, the
+  repeat-delivery guard, the ITEM status table, unscheduling, cancelling on
+  removal, the webhook route's queueing, the other-environment cleanup, or
+  adding a legacy Transactions code each turns a test red. Adversarial
+  fresh-context review: no blocking findings; its four should-fix items
+  (environment-switch schedule leak, legacy webhook codes, untested webhook
+  route and startup scheduling, stale docs) and four nits are fixed.
 - **Remaining:** agree the owner mapping with W6, then PR 1b.
 
 ### 2026-12-08 — W6.1 slice 1: financial profiles own bank data
@@ -1224,8 +1266,12 @@ and completed-task reports. Their checks are historical results, not new reruns.
   existing Item at start. `scheduleRefresh`/`unscheduleRefresh` (six hours,
   same key as on-demand). Link completion schedules and queues a refresh;
   removing an Item unschedules it; scheduling failures never fail the
-  request. A newly stored webhook that brings data queues a refresh with
-  `rerunIfRunning`; a repeat delivery queues nothing. ITEM webhooks only
+  request; removal also cancels a queued or running refresh. A newly stored
+  webhook that brings data (`SYNC_UPDATES_AVAILABLE`, Holdings/Liabilities
+  `DEFAULT_UPDATE`, `LOGIN_REPAIRED`) queues a refresh with `rerunIfRunning`;
+  a repeat delivery and the legacy Transactions codes queue nothing. Startup
+  scheduling removes the other Plaid environment's schedules, and one failing
+  Item does not stop the rest. ITEM webhooks only
   set `attention_required` for `ERROR`, `PENDING_EXPIRATION`,
   `PENDING_DISCONNECT`, `USER_PERMISSION_REVOKED`, `USER_ACCOUNT_REVOKED`
   (before: every code but `LOGIN_REPAIRED`). `store.connections()`,
@@ -1233,7 +1279,14 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Deliberately not here:** `connection_health`, per-account
   `last_collected_at`, and a refresh/status route: each lands with the
   Connections UI that calls it (no route without a caller).
-- **Validation:** see the PR's Testing section.
+- **Validation:** `yarn typecheck` and `yarn lint:fix` clean; sync-server
+  tests all pass. Mutation checks: removing the profile owner check, the
+  repeat-delivery guard, the ITEM status table, unscheduling, cancelling on
+  removal, the webhook route's queueing, the other-environment cleanup, or
+  adding a legacy Transactions code each turns a test red. Adversarial
+  fresh-context review: no blocking findings; its four should-fix items
+  (environment-switch schedule leak, legacy webhook codes, untested webhook
+  route and startup scheduling, stale docs) and four nits are fixed.
 - **Remaining:** the Connections UI (PR 2) with health and status routes,
   include/ignore and per-account freshness (PR 3a), the mapping screen, and
   the W1.2–W1.4 plans.

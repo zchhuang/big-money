@@ -188,3 +188,24 @@ export function unscheduleRefresh(
     id: profileId,
   });
 }
+
+/**
+ * For a removed connection: drops its schedule and cancels a queued or
+ * running refresh, so nothing runs against a connection that is gone.
+ */
+export function stopRefreshing(
+  jobs: Jobs,
+  profileId: string,
+  payload: RefreshPayload,
+) {
+  const owner = { kind: 'profile', id: profileId } as const;
+  unscheduleRefresh(jobs, profileId, payload);
+  for (const job of jobs.listJobs(owner, {
+    type: REFRESH_JOB,
+    key: refreshKey(payload),
+  })) {
+    if (job.state === 'queued' || job.state === 'running') {
+      jobs.cancel(job.id, owner);
+    }
+  }
+}

@@ -2,12 +2,17 @@
 // that knows which providers the provider-neutral refresh job can run.
 import type Database from 'better-sqlite3';
 
-import { connectorRefreshJob, scheduleRefresh } from '#connectors/refresh';
+import {
+  connectorRefreshJob,
+  scheduleRefresh,
+  unscheduleRefresh,
+} from '#connectors/refresh';
 import type { Jobs } from '#jobs/index';
 import { registerJob, registerOwnerCheck } from '#jobs/runtime';
 import { createPlaidConnector } from '#plaid/connector';
 import { getPlaidRuntime } from '#plaid/router';
 import type { PlaidRuntime } from '#plaid/router';
+import type { PlaidStore } from '#plaid/store';
 
 import { createProfileService } from './profiles/service';
 
@@ -45,17 +50,30 @@ export function registerBackgroundJobs(
 }
 
 /**
- * Schedules a refresh for every existing connection. Idempotent, so it runs
- * at every start and repairs a schedule a failed Link completion missed.
+ * Schedules a refresh for every connection in this Plaid environment and
+ * removes the schedules of the others (left from a switch between Sandbox
+ * and Production, whose Items this server cannot read). Idempotent, so it
+ * runs at every start and repairs a schedule a failed Link missed. One
+ * failing connection does not stop the rest.
  */
 export function scheduleConnectionRefreshes(
   jobs: Jobs,
-  plaid: PlaidRuntime | null,
+  store: Pick<PlaidStore, 'connections'> | null,
 ) {
-  for (const { profileId, itemId } of plaid?.store.connections() ?? []) {
-    scheduleRefresh(jobs, profileId, {
-      provider: 'plaid',
-      connectionId: itemId,
-    });
+  if (!store) return;
+  const { current, other } = store.connections();
+  let failed = 0;
+  for (const [connections, apply] of [
+    [current, scheduleRefresh],
+    [other, unscheduleRefresh],
+  ] as const) {
+    for (const { profileId, itemId } of connections) {
+      try {
+        apply(jobs, profileId, { provider: 'plaid', connectionId: itemId });
+      } catch {
+        failed++;
+      }
+    }
   }
+  if (failed) console.warn(`Scheduling ${failed} connection refreshes failed`);
 }

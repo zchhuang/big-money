@@ -150,7 +150,7 @@ ledger units here. Plaid's amount signs and investment quantities differ from
 Actual's cash ledger, so ledger projection/import is a separate next step.
 
 Cached account balances do not imply a paid real-time Balance request. All fetches
-are explicit; automatic refresh scheduling and a webhook worker are not built yet.
+run when a route asks or as a background refresh job (see Refresh Connector).
 Requesting or fetching additional products can initialize billable products.
 
 ## Webhooks and Security
@@ -224,10 +224,15 @@ L009) that the `connectors.refresh` background job runs.
   start. Every Item is refreshed every six hours: the schedule is created at
   Link completion (which also queues a refresh at once) and again at every
   start, and removed with the Item. A newly received webhook that brings
-  data queues a refresh (`TRANSACTIONS` updates, `HOLDINGS` and
-  `LIABILITIES` `DEFAULT_UPDATE`, `ITEM` `LOGIN_REPAIRED` and
-  `NEW_ACCOUNTS_AVAILABLE`); a refresh already running runs once more after.
-  A repeated delivery queues nothing. Schedules, webhooks and the existing
+  data queues a refresh (`TRANSACTIONS` `SYNC_UPDATES_AVAILABLE`, `HOLDINGS`
+  and `LIABILITIES` `DEFAULT_UPDATE`, `ITEM` `LOGIN_REPAIRED`); a refresh
+  already running runs once more after. A repeated delivery queues nothing.
+  The legacy Transactions codes Plaid sends beside `SYNC_UPDATES_AVAILABLE`
+  queue nothing, and `NEW_ACCOUNTS_AVAILABLE` needs update-mode Link, not a
+  refresh. Removing an Item also cancels its queued or running refresh. At
+  start, schedules of Items from the other Plaid environment (after a switch
+  between Sandbox and Production) are removed. Webhooks need
+  `PLAID_WEBHOOK_URL`; without it only the schedule runs. Schedules, webhooks and the existing
   routes share one Item lock and one job key, so they never collect the
   same Item twice at once.
 - **Stored data that does not open:** a value sealed under another key,

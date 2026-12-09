@@ -248,7 +248,7 @@ function startBackgroundJobs() {
   const jobs = startServerJobs(db);
   if (!hasRegisteredJobs()) return;
   try {
-    scheduleConnectionRefreshes(jobs, plaid);
+    scheduleConnectionRefreshes(jobs, plaid?.store ?? null);
   } catch {
     console.warn('Scheduling connection refreshes failed');
   }

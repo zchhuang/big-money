@@ -22,7 +22,7 @@ import { addPerson, createOwnerTables } from '#profiles/testing';
 
 import { readPlaidConfig } from './config';
 import type { PlaidConfig } from './config';
-import { createPlaidRouter } from './router';
+import { createPlaidRouter, createPlaidWebhookRouter } from './router';
 import { applyPlaidSchema, dropPlaidSchema } from './schema';
 import { createPlaidService } from './service';
 import { createPlaidIngestion } from './source';
@@ -551,7 +551,7 @@ describe('signed webhooks', () => {
 });
 
 describe('webhook-triggered refresh', () => {
-  async function deliver(type: string, code: string) {
+  function signed(type: string, code: string) {
     const { privateKey, publicKey } = generateKeyPairSync('ec', {
       namedCurve: 'prime256v1',
     });
@@ -579,6 +579,10 @@ describe('webhook-triggered refresh', () => {
       }),
     ).toString('base64url');
     const jwt = `${head}.${claims}.${sign('sha256', Buffer.from(`${head}.${claims}`), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
+    return { jwt, body };
+  }
+  async function deliver(type: string, code: string) {
+    const { jwt, body } = signed(type, code);
     return receivePlaidWebhook(client(), store, jwt, body);
   }
   function jobs() {
@@ -619,14 +623,48 @@ describe('webhook-triggered refresh', () => {
     },
   );
 
-  it('queues nothing for a webhook that brings no new data', async () => {
+  it.each([
+    ['ITEM', 'WEBHOOK_UPDATE_ACKNOWLEDGED'],
+    // Legacy codes sent beside SYNC_UPDATES_AVAILABLE: one refresh is enough.
+    ['TRANSACTIONS', 'DEFAULT_UPDATE'],
+    ['TRANSACTIONS', 'INITIAL_UPDATE'],
+    ['TRANSACTIONS', 'HISTORICAL_UPDATE'],
+    // New accounts need update-mode Link; a refresh would not add them.
+    ['ITEM', 'NEW_ACCOUNTS_AVAILABLE'],
+  ])('queues nothing for %s %s', async (type, code) => {
     seed();
     const system = jobs();
-    queueWebhookRefresh(
-      system,
-      await deliver('ITEM', 'WEBHOOK_UPDATE_ACKNOWLEDGED'),
-    );
+    queueWebhookRefresh(system, await deliver(type, code));
     expect(system.listJobs(owner())).toEqual([]);
+  });
+
+  it('queues a refresh from the webhook route, owned by the Item profile', async () => {
+    seed();
+    const system = jobs();
+    const current = {
+      config: configuration(),
+      client: client(),
+      store,
+      service: service(),
+    };
+    const { jwt, body } = signed('TRANSACTIONS', 'SYNC_UPDATES_AVAILABLE');
+    await request(
+      express().use(
+        createPlaidWebhookRouter(
+          () => current,
+          () => system,
+        ),
+      ),
+    )
+      .post('/')
+      .set('Content-Type', 'application/json')
+      .set('Plaid-Verification', jwt)
+      // A string is sent byte for byte; a Buffer would be re-encoded.
+      .send(body.toString('utf8'))
+      .expect(200);
+    expect(system.listJobs(owner())).toMatchObject([
+      { type: 'connectors.refresh', key: `plaid:${itemId}` },
+    ]);
   });
 
   it.each([
@@ -717,11 +755,13 @@ describe('HTTP authorization', () => {
       nextRunAt: expect.any(String),
     });
 
+    const [queued] = system.listJobs(owner, { key });
     await request(server)
       .delete(`/items/${itemId}`)
       .set('x-actual-token', 'valid-token')
       .expect(200);
     expect(system.unschedule(`refresh:${key}`, owner)).toBe(false);
+    expect(system.getJob(queued.id, owner)?.state).toBe('cancelled');
   });
   it('requires a session, and needs no budget', async () => {
     await request(app()).get('/status').expect(401);

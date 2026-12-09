@@ -110,18 +110,15 @@ export async function receivePlaidWebhook(
 
 export type PlaidWebhookEvent = Awaited<ReturnType<typeof receivePlaidWebhook>>;
 
-// Webhooks that say Plaid has data a refresh would collect.
+// Webhooks that say Plaid has data a refresh would collect. For Transactions
+// only SYNC_UPDATES_AVAILABLE: refresh uses /transactions/sync, and the legacy
+// codes Plaid sends beside it would only run a second, redundant refresh.
+// NEW_ACCOUNTS_AVAILABLE needs update-mode Link, not a refresh.
 const refreshing: Record<string, readonly string[]> = {
-  TRANSACTIONS: [
-    'SYNC_UPDATES_AVAILABLE',
-    'INITIAL_UPDATE',
-    'HISTORICAL_UPDATE',
-    'DEFAULT_UPDATE',
-    'TRANSACTIONS_REMOVED',
-  ],
+  TRANSACTIONS: ['SYNC_UPDATES_AVAILABLE'],
   HOLDINGS: ['DEFAULT_UPDATE'],
   LIABILITIES: ['DEFAULT_UPDATE'],
-  ITEM: ['LOGIN_REPAIRED', 'NEW_ACCOUNTS_AVAILABLE'],
+  ITEM: ['LOGIN_REPAIRED'],
 };
 
 /**

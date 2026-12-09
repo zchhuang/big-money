@@ -262,8 +262,10 @@ Plaid is configured (`src/background-jobs.ts`): the connector's scope is the
 profile id of the job's `{kind: 'profile'}` owner (L010), with no
 profile-to-user mapping, as decided with W6. Each Plaid Item gets a refresh
 every six hours, scheduled at Link completion and again at every start;
-Link completion also queues one at once; removing the Item unschedules it;
-and a newly received webhook that brings data queues one. Connection health
+Link completion also queues one at once; removing the Item unschedules it
+and cancels a queued or running one; a newly received webhook that brings
+data queues one; and startup removes schedules of the other Plaid
+environment's Items. Connection health
 storage and a refresh route come with the Connections UI, their first
 caller.
 

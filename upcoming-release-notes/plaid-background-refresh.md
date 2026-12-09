@@ -3,4 +3,4 @@ category: Features
 authors: [zchhuang]
 ---
 
-Banks connected through Plaid now refresh on their own in the background every few hours, and right away when Plaid reports new transactions.
+Bank connections through Plaid now update in the background every few hours, and sooner when Plaid announces new transactions. A connection is only marked as needing attention when you actually have to act.
