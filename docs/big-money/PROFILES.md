@@ -87,7 +87,7 @@ middleware creates one on first use for an account made any other way.
 Deleting a person deletes their personal profile, its membership, and every
 connection, record and link it owns, and cancels the jobs of both the person
 and the profile (`deleteUser` in `services/user-service.ts`). Deleting a budget
-deletes only its link rows. Local deletion does not revoke Plaid access or
+(a soft delete) keeps its link rows, which no request can reach afterwards. Local deletion does not revoke Plaid access or
 billing; disconnect the Item first.
 
 ## Migration from user-keyed storage
