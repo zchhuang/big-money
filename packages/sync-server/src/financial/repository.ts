@@ -189,8 +189,9 @@ export function createFinancialRepository(
     // This budget's link to the account and to each of its transactions, in
     // one go. Rows already in the budget stay there as the user's own.
     // Except the links of `pendingRemovals`: transactions the source removed
-    // whose removal this budget has not applied yet. Those stay, so the
-    // removal still deletes the row once the account is mapped again.
+    // while mapped whose removal this budget has not applied yet. Those stay,
+    // so the removal still deletes the row once the account is mapped again.
+    // An excluded removal's link goes: it is excluded again on the next map.
     unmapAccount(
       fileId: string,
       id: string,
@@ -204,7 +205,7 @@ export function createFinancialRepository(
          WHERE file_id=? AND profile_id=? AND transaction_id IN (
            SELECT id FROM financial_transactions WHERE profile_id=? AND account_id=?
          ) AND NOT (
-           removal_acknowledged=0
+           removal_acknowledged=0 AND removal_excluded=0
            AND transaction_id IN (SELECT value FROM json_each(?))
          )`,
       ).run(fileId, profileId, profileId, id, JSON.stringify(pendingRemovals));
@@ -377,8 +378,21 @@ export function createFinancialRepository(
       ).run(fileId, profileId, id);
     },
     // In every budget: a transaction the source brings back is live again,
-    // and a later removal applies wherever it is mapped.
+    // and a later removal applies wherever it is mapped. In a budget where
+    // its account is unmapped, the link was kept only for a removal (pending
+    // or excluded) that no longer stands, so it goes: a removal recorded
+    // there later happens while unmapped and must not apply.
     clearRemovalAcknowledgement(id: string) {
+      db.prepare(
+        `DELETE FROM financial_transaction_links AS l
+         WHERE l.profile_id=? AND l.transaction_id=? AND NOT EXISTS (
+           SELECT 1 FROM financial_transactions t
+           JOIN financial_account_links a
+             ON a.profile_id=t.profile_id AND a.account_id=t.account_id
+           WHERE t.profile_id=l.profile_id AND t.id=l.transaction_id
+             AND a.file_id=l.file_id
+         )`,
+      ).run(profileId, id);
       db.prepare(
         'UPDATE financial_transaction_links SET removal_acknowledged=0, removal_excluded=0 WHERE profile_id=? AND transaction_id=?',
       ).run(profileId, id);
