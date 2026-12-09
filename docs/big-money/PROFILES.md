@@ -87,8 +87,15 @@ middleware creates one on first use for an account made any other way.
 Deleting a person deletes their personal profile, its membership, and every
 connection, record and link it owns, and cancels the jobs of both the person
 and the profile (`deleteUser` in `services/user-service.ts`). Deleting a budget
-(a soft delete) keeps its link rows, which no request can reach afterwards. Local deletion does not revoke Plaid access or
-billing; disconnect the Item first.
+(a soft delete) keeps its link rows, which no request can reach afterwards.
+Changing a budget's owner (`updateFileOwner`, `transferAllFilesFromUser`)
+drops, in the same transaction, the links of every profile that no longer
+holds it (`dropFormerHolderLinks` in `financial/repository.ts`): their
+accounts wait there as unmapped, and the new owner can map the same Actual
+accounts. A mapping or acknowledgement that still meets another profile's
+link answers 409 (`financial-actual-account-already-mapped`,
+`financial-transaction-already-mapped`), never a raw database error. Local
+deletion does not revoke Plaid access or billing; disconnect the Item first.
 
 ## Migration from user-keyed storage
 

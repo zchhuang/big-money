@@ -83,10 +83,15 @@ function hasColumn(db: Database.Database, table: string, column: string) {
 // SQLite's table-rebuild procedure: with foreign keys off, dropping and
 // renaming tables cannot cascade into the rows being kept, and
 // foreign_key_check proves the result before it commits.
+// The pragma is a no-op inside an open transaction, so check it took effect
+// before dropping anything.
 function rebuild(db: Database.Database, operation: () => void) {
   db.pragma('foreign_keys = OFF');
   db.pragma('legacy_alter_table = ON');
   try {
+    if (db.pragma('foreign_keys', { simple: true }) !== 0) {
+      throw new Error('profile-migration-foreign-keys-on');
+    }
     db.transaction(() => {
       operation();
       const violations = db.pragma('foreign_key_check') as unknown[];

@@ -2,9 +2,15 @@ import type Database from 'better-sqlite3';
 
 import type { ProfileMembership, ProfileRole } from './models';
 
-// The one rule for which budgets a profile holds, shared by the middleware and
-// the financial repository. W6.1: a budget belongs to its owner's personal
-// profile. W6.2 replaces this with an explicit files.profile_id.
+// The one rule for which profiles hold a budget, shared by the middleware, the
+// financial repository and owner changes: a subquery of profile ids, taking
+// the file id as its one parameter, deleted or not. W6.1: a budget belongs to
+// its owner's personal profile. W6.2 replaces this with an explicit
+// files.profile_id.
+export const BUDGET_HOLDERS_SQL = `SELECT profiles.id FROM files
+  JOIN profiles ON profiles.personal_user_id = files.owner WHERE files.id = ?`;
+
+// Whether the profile holds the budget and it is not deleted.
 export function profileHoldsBudget(
   db: Database.Database,
   profileId: string,
@@ -12,10 +18,10 @@ export function profileHoldsBudget(
 ): boolean {
   return !!db
     .prepare(
-      `SELECT 1 FROM files JOIN profiles ON profiles.personal_user_id = files.owner
-       WHERE files.id = ? AND files.deleted = 0 AND profiles.id = ?`,
+      `SELECT 1 FROM files WHERE id = ? AND deleted = 0
+         AND ? IN (${BUDGET_HOLDERS_SQL})`,
     )
-    .get(fileId, profileId);
+    .get(fileId, profileId, fileId);
 }
 
 // SQL only. The service decides when a profile is created and who may use it.
