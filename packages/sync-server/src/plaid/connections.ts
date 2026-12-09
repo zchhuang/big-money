@@ -3,6 +3,7 @@
 // the Item's stored metadata (provider error text included) stays here.
 import { connectionHealth } from '#connectors/health';
 import type { ConnectionHealth } from '#connectors/health';
+import type { ConnectorAction } from '#connectors/models';
 import { REFRESH_JOB, refreshKey } from '#connectors/refresh';
 import type { Jobs, JobStatus } from '#jobs/index';
 
@@ -10,6 +11,8 @@ export type ConnectionView = {
   provider: 'plaid';
   connectionId: string;
   institution: { id: string | null; name: string | null };
+  /** False when the server runs no background jobs: nothing refreshes. */
+  autoRefresh: boolean;
   health: ConnectionHealth;
 };
 
@@ -30,6 +33,12 @@ function text(source: unknown, field: string): string | null {
   }
   const value: unknown = Reflect.get(source, field);
   return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function providerAction(status: string): ConnectorAction | null {
+  if (status === 'attention_required') return 'reauthorize';
+  if (status === 'expiring') return 'reauthorize_soon';
+  return null;
 }
 
 export function plaidConnections(
@@ -53,11 +62,10 @@ export function plaidConnections(
         id: text(item.metadata, 'institution_id'),
         name: text(item.metadata, 'institution_name'),
       },
-      // A webhook marks the Item when Plaid says the login stopped working.
-      health: connectionHealth(
-        job,
-        item.status === 'attention_required' ? 'reauthorize' : null,
-      ),
+      autoRefresh: jobs !== null,
+      // A webhook marks the Item when Plaid says the login stopped working,
+      // or will soon.
+      health: connectionHealth(job, providerAction(item.status)),
     };
   });
 }

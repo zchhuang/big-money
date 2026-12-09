@@ -9,7 +9,12 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { BankConnectionEntity } from '@actual-app/core/types/models';
 
-import { connectionStatus, formatAge, needsSignIn } from './connectionStatus';
+import {
+  connectionHint,
+  connectionStatus,
+  formatAge,
+  needsSignIn,
+} from './connectionStatus';
 import type { StatusTone } from './connectionStatus';
 
 const toneColor: Record<StatusTone, string> = {
@@ -51,7 +56,7 @@ export function BankConnectionRow({
   const size = isNarrowWidth ? 'extra-large' : undefined;
   const { health, institution } = connection;
   const status = connectionStatus(t, health, now);
-  const failing = health.state === 'action_needed';
+  const hint = connectionHint(t, health);
   const name = institution.name ?? t('Bank connection');
 
   return (
@@ -69,9 +74,10 @@ export function BankConnectionRow({
       <View style={{ flex: '1 1 220px', gap: 2, minWidth: 0 }}>
         <Text style={{ fontWeight: 600, color: theme.pageText }}>{name}</Text>
         <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-          {failing && health.message
-            ? health.message
-            : t('Plaid · refreshes every 6 hours')}
+          {hint ??
+            (connection.autoRefresh
+              ? t('Plaid · refreshes every 6 hours')
+              : t('Plaid · this server does not refresh in the background'))}
         </Text>
       </View>
 
@@ -96,7 +102,14 @@ export function BankConnectionRow({
         )}
       </View>
 
-      <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          gap: 6,
+          alignItems: 'center',
+        }}
+      >
         {confirming ? (
           <>
             <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
@@ -123,7 +136,7 @@ export function BankConnectionRow({
           </>
         ) : (
           <>
-            {failing && needsSignIn(health.action) && (
+            {needsSignIn(health.action) && (
               <Button
                 size={size}
                 variant="normal"
@@ -133,14 +146,16 @@ export function BankConnectionRow({
                 <Trans>Reconnect</Trans>
               </Button>
             )}
-            <Button
-              size={size}
-              variant="bare"
-              isDisabled={health.state === 'refreshing'}
-              onPress={onRefresh}
-            >
-              <Trans>Refresh now</Trans>
-            </Button>
+            {connection.autoRefresh && (
+              <Button
+                size={size}
+                variant="bare"
+                isDisabled={health.state === 'refreshing'}
+                onPress={onRefresh}
+              >
+                <Trans>Refresh now</Trans>
+              </Button>
+            )}
             <Button
               size={size}
               variant="bare"

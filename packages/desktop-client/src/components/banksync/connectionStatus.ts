@@ -56,6 +56,13 @@ export function connectionStatus(
   health: BankConnectionHealth,
   now: number,
 ): { label: string; tone: StatusTone } {
+  // Still collecting, but the person should sign in again before it stops.
+  if (
+    health.action === 'reauthorize_soon' &&
+    health.state !== 'action_needed'
+  ) {
+    return { label: `! ${t('login expires soon')}`, tone: 'attention' };
+  }
   switch (health.state) {
     case 'healthy':
       return {
@@ -74,5 +81,78 @@ export function connectionStatus(
       return { label: `! ${problem(t, health.action)}`, tone: 'error' };
     default:
       return { label: health.state, tone: 'quiet' };
+  }
+}
+
+/**
+ * One sentence under the connection's name saying what is wrong and what
+ * fixes it, in the app's own words (the server's message is not translated).
+ * Null when nothing needs saying.
+ */
+export function connectionHint(
+  t: TFunction,
+  health: BankConnectionHealth,
+): string | null {
+  if (health.state === 'retrying') {
+    return t('The last refresh failed. Trying again automatically.');
+  }
+  if (
+    health.state !== 'action_needed' &&
+    health.action !== 'reauthorize_soon'
+  ) {
+    return null;
+  }
+  switch (health.action) {
+    case 'reauthorize':
+      return t('Sign in to this bank again to resume collecting.');
+    case 'reauthorize_soon':
+      return t(
+        'The bank login expires soon. Sign in again to keep collecting.',
+      );
+    case 'reconnect':
+      return t('The bank removed this connection. Connect it again.');
+    case 'unsupported':
+      return t('This bank or product cannot be collected.');
+    case 'configuration':
+      return t('The server is not set up for this connection.');
+    case 'user_input':
+      return t('The bank is waiting for you to finish a step.');
+    case 'fix_input':
+      return t('The data from this bank could not be read.');
+    default:
+      return t(
+        'Refreshing stopped after several tries. Try Refresh now later.',
+      );
+  }
+}
+
+/** A failed action or load, explained without its reason code. */
+export function describeError(t: TFunction, reason: string): string {
+  switch (reason) {
+    case 'plaid-link-exited':
+      return t('The bank sign-in was closed before it finished.');
+    case 'plaid-link-expired':
+      return t('The bank sign-in took too long. Start again.');
+    case 'plaid-session-not-found':
+      return t('That bank sign-in is no longer available. Start again.');
+    case 'jobs-not-running':
+      return t(
+        'This server does not refresh connections in the background, so Refresh now is unavailable.',
+      );
+    case 'network-failure':
+      return t(
+        'Could not reach the server. Check your connection and try again.',
+      );
+    case 'unauthorized':
+    case 'token-expired':
+      return t('Your session ended. Sign in again.');
+    case 'plaid-provider-error':
+      return t(
+        'Plaid could not complete that request. Try again in a few minutes.',
+      );
+    case 'plaid-item-not-found':
+      return t('That connection no longer exists.');
+    default:
+      return t('Something went wrong. Try again.');
   }
 }

@@ -1,7 +1,13 @@
 import type { BankConnectionHealth } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
 
-import { connectionStatus, formatAge, needsSignIn } from './connectionStatus';
+import {
+  connectionHint,
+  connectionStatus,
+  describeError,
+  formatAge,
+  needsSignIn,
+} from './connectionStatus';
 
 // Interpolates like i18next, so the assertions read the shipped English.
 const t = ((key: string, values?: Record<string, string>) =>
@@ -54,5 +60,41 @@ describe('needsSignIn', () => {
     expect(needsSignIn('reconnect')).toBe(true);
     expect(needsSignIn('wait')).toBe(false);
     expect(needsSignIn(null)).toBe(false);
+  });
+});
+
+describe('soon-expiring logins', () => {
+  it('warn without reading as broken', () => {
+    expect(
+      connectionStatus(t, { ...base, action: 'reauthorize_soon' }, now),
+    ).toEqual({ label: '! login expires soon', tone: 'attention' });
+    expect(needsSignIn('reauthorize_soon')).toBe(true);
+  });
+});
+
+describe('connectionHint', () => {
+  it.each([
+    [{ state: 'action_needed', action: 'reauthorize' }, /Sign in to this bank/],
+    [{ state: 'healthy', action: 'reauthorize_soon' }, /expires soon/],
+    [{ state: 'retrying' }, /Trying again/],
+    [{ state: 'action_needed', action: 'wait' }, /stopped after several/],
+    [{ state: 'healthy' }, null],
+  ] as const)('%o', (health, hint) => {
+    const result = connectionHint(t, { ...base, ...health });
+    if (hint === null) expect(result).toBeNull();
+    else expect(result).toMatch(hint);
+  });
+});
+
+describe('describeError', () => {
+  it.each([
+    ['plaid-link-exited', /closed before it finished/],
+    ['jobs-not-running', /does not refresh/],
+    ['network-failure', /Could not reach the server/],
+    ['something-new', /Something went wrong/],
+  ])('explains %s without showing the code', (reason, text) => {
+    const message = describeError(t, reason);
+    expect(message).toMatch(text);
+    expect(message).not.toContain(reason);
   });
 });

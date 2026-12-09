@@ -1403,5 +1403,20 @@ and completed-task reports. Their checks are historical results, not new reruns.
   Link typing), Refresh now succeeded, then Plaid's Sandbox reset-login made
   the next refresh show `! login expired` with Reconnect. Screenshots in
   `docs/pr-evidence/w1-connections/`.
+- **Review:** fresh-context review found three blocking client bugs, all
+  fixed with tests that fail without the fix: Refresh now and Disconnect
+  errors were wiped by the next list read; a failed request or leaving the
+  page ended the Link wait and lost the linked bank (now kept polling and
+  resumed from local storage); a failed list read showed "No banks connected
+  yet". Also fixed: reason codes shown to people, exiting Plaid Link now ends
+  the wait (`plaid-link-exited`), `PENDING_EXPIRATION` reads as "expires
+  soon" instead of "expired" (Item status `expiring`), no Refresh now or
+  6-hour claim without background jobs, wrapping actions and 40px targets on
+  phone, out-of-order list reads, the server's English message replaced by
+  the app's words, the wait deadline taken from Plaid's expiration. Left:
+  `openURLInBrowser` opens without `noopener` (shared helper, not this
+  change), `formatAge` units are not translated.
 - **Remaining:** PR 3a (per-account freshness, include/ignore), PR 3b
-  (many-to-one mapping screen), a real connection the user authorizes.
+  (many-to-one mapping screen, on W6 PR #25), a real connection the user
+  authorizes, and a real Hosted Link round trip (Sandbox Items here were
+  seeded by token exchange).

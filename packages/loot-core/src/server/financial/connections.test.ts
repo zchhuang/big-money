@@ -36,6 +36,7 @@ describe('bank connection handlers', () => {
       data: {
         sessionId: 'session-1',
         url: 'https://secure.plaid.com/link/fixture',
+        expiration: '2026-12-09T12:00:00Z',
       },
     });
     expect(request).toHaveBeenCalledWith(plaidUrl('/link'), {}, headers);

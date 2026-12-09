@@ -46,6 +46,26 @@ export function connectionHealth(
   job: JobStatus,
   providerAction: ConnectorAction | null,
 ): ConnectionHealth {
+  // A login that expires soon still works: keep the refresh's own state and
+  // add the warning, unless refreshing has already stopped for a reason.
+  if (providerAction === 'reauthorize_soon') {
+    const health = refreshHealth(job, null);
+    return health.state === 'action_needed'
+      ? health
+      : {
+          ...health,
+          action: 'reauthorize_soon',
+          code: 'PROVIDER_ATTENTION',
+          message: actionMessages.reauthorize_soon,
+        };
+  }
+  return refreshHealth(job, providerAction);
+}
+
+function refreshHealth(
+  job: JobStatus,
+  providerAction: ConnectorAction | null,
+): ConnectionHealth {
   const times = {
     lastSuccessAt: job.lastSuccessAt,
     lastFailureAt: job.lastFailureAt,

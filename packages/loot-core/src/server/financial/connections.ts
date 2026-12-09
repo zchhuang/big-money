@@ -34,17 +34,13 @@ export async function startBankConnectionLink({
 }: { connectionId?: string } = {}): Promise<
   FinancialResult<BankConnectionLink>
 > {
-  const result = await plaid<{ sessionId: string; url: string }>(
-    (url, headers) =>
-      post(
-        url + '/link',
-        connectionId ? { itemId: connectionId } : {},
-        headers,
-      ),
+  const result = await plaid<BankConnectionLink>((url, headers) =>
+    post(url + '/link', connectionId ? { itemId: connectionId } : {}, headers),
   );
   if ('error' in result) return result;
   // The link token stays on the server side of this call.
-  return { data: { sessionId: result.data.sessionId, url: result.data.url } };
+  const { sessionId, url, expiration } = result.data;
+  return { data: { sessionId, url, expiration } };
 }
 
 /**

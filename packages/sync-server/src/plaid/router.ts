@@ -97,6 +97,7 @@ function failure(error: unknown, res: Response) {
     res.status(404).send({ status: 'error', reason: message });
   } else if (
     message === 'plaid-link-pending' ||
+    message === 'plaid-link-exited' ||
     message === 'plaid-sync-conflict'
   ) {
     res.status(409).send({ status: 'error', reason: message });

@@ -112,9 +112,14 @@ export function createPlaidService(
     if (session.status === 'pending') {
       const result = await client.linkTokenGet({ link_token: session.token });
       const sessions = result.data.link_sessions ?? [];
+      // Every attempt finished by leaving Link: nothing will complete, so
+      // the app stops waiting rather than polling until the token expires.
+      const exited =
+        sessions.length > 0 &&
+        sessions.every(s => s.finished_at && (s.exit || s.on_exit));
       if (itemId) {
         if (!sessions.some(s => s.finished_at && !s.exit && !s.on_exit)) {
-          throw new Error('plaid-link-pending');
+          throw new Error(exited ? 'plaid-link-exited' : 'plaid-link-pending');
         }
       } else {
         const tokens = sessions.flatMap(
@@ -122,6 +127,9 @@ export function createPlaidService(
             s.results?.item_add_results?.map(r => r.public_token) ??
             (s.on_success ? [s.on_success.public_token] : []),
         );
+        if (tokens.length === 0 && exited) {
+          throw new Error('plaid-link-exited');
+        }
         if (tokens.length !== 1) throw new Error('plaid-link-pending');
         const exchanged = await client.itemPublicTokenExchange({
           public_token: tokens[0],

@@ -32,17 +32,19 @@ export function sealContext(profileId: string, ...parts: string[]) {
   return ['profile', profileId, ...parts].join(':');
 }
 
-// ITEM webhooks that mean the user must act. Others (WEBHOOK_UPDATE_ACKNOWLEDGED,
-// NEW_ACCOUNTS_AVAILABLE, ...) leave the status alone.
+// ITEM webhooks that mean the user must act now, and those that warn the
+// login will stop working soon (it still works). Others
+// (WEBHOOK_UPDATE_ACKNOWLEDGED, NEW_ACCOUNTS_AVAILABLE, ...) leave the status
+// alone.
 const needsAttention = new Set([
   'ERROR',
-  'PENDING_EXPIRATION',
-  'PENDING_DISCONNECT',
   'USER_PERMISSION_REVOKED',
   'USER_ACCOUNT_REVOKED',
 ]);
+const expiringSoon = new Set(['PENDING_EXPIRATION', 'PENDING_DISCONNECT']);
 function itemStatus(code: string) {
   if (code === 'LOGIN_REPAIRED') return 'connected';
+  if (expiringSoon.has(code)) return 'expiring';
   return needsAttention.has(code) ? 'attention_required' : null;
 }
 

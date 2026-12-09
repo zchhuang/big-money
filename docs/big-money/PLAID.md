@@ -160,8 +160,10 @@ Requesting or fetching additional products can initialize billable products.
 
 `POST /plaid/webhook` is mounted before JSON parsing so verification hashes the
 exact request bytes. It validates ES256 signature, Plaid's verification key,
-five-minute JWT age, and body hash. It then persists the event and flags Item
-attention states and queues a refresh job; it does not perform provider fetches inline. To receive events,
+five-minute JWT age, and body hash. It then persists the event, records the
+Item's status (`attention_required` for `ERROR` and revocations, `expiring`
+for `PENDING_EXPIRATION` and `PENDING_DISCONNECT`, `connected` again on
+`LOGIN_REPAIRED`) and queues a refresh job; it does not perform provider fetches inline. To receive events,
 set `PLAID_WEBHOOK_URL` to a publicly reachable HTTPS endpoint/tunnel. Local
 manual retrieval works without exposing a webhook.
 
@@ -255,28 +257,40 @@ has Plaid configured and the budget is synced to it.
 
 - **List:** `GET /plaid/connections` returns, for the request's profile and
   the current environment, each Item's institution (`institution_id` and
-  `institution_name` from its stored metadata, nothing else) and its health.
-  Health (`src/connectors/health.ts`) is computed, not stored: it reads the
-  refresh job's status for the Item's key and the Item's `attention_required`
-  flag from webhooks. States are `pending` (never collected), `healthy`,
+  `institution_name` from its stored metadata, nothing else), whether the
+  server refreshes in the background (`autoRefresh`, false without background
+  jobs), and its health. Health (`src/connectors/health.ts`) is computed, not
+  stored: it reads the refresh job's status for the Item's key and the Item's
+  webhook status. States are `pending` (never collected), `healthy`,
   `refreshing` (running, or queued after a success), `retrying` (a retryable
   failure waiting for its next attempt) and `action_needed` (stopped; the
-  action says what fixes it). The message is the job's own words, never
-  Plaid's. Without background jobs every Item reads `pending`.
+  action says what fixes it). An `ITEM` `ERROR` or revocation webhook makes it
+  `action_needed` with `reauthorize`; `PENDING_EXPIRATION` and
+  `PENDING_DISCONNECT` keep the refresh's state and add `reauthorize_soon`
+  (the login still works). The screen words each state itself; the server's
+  message is not shown.
 - **Refresh now:** `POST /plaid/items/:id/refresh` queues the same
   `connectors.refresh` job the schedule runs, or joins the one queued or
   running (`{ jobId, joined }`). Another profile's Item is 404; without
-  background jobs it is 503 `jobs-not-running`.
+  background jobs it is 503 `jobs-not-running`, and the screen offers no
+  Refresh now.
 - **Connect and Reconnect:** Hosted Link opens in a new tab (decided by the
   user, 2026-12-08). The app creates the session (with the Item for update
-  mode), opens its URL, also shows it as a link in case the browser blocks the
-  tab, and asks the server to complete the session every 3 seconds until it
-  is no longer `plaid-link-pending` or 30 minutes pass. Completion schedules
-  and queues the refresh as before. The link token never reaches the screen.
+  mode), opens its URL, offers an "Open bank sign-in" button in case the
+  browser blocked the tab, and asks the server to complete the session every
+  3 seconds until the session's expiration. It keeps asking through
+  `plaid-link-pending` and failed requests, and stops on anything else. When
+  every attempt in the session ended by leaving Link, completion answers 409
+  `plaid-link-exited` and the screen says the sign-in was closed. The wait is
+  kept in local storage, so leaving the page and coming back resumes it;
+  "Stop waiting" forgets it. Completion schedules and queues the refresh as
+  before. The link token never reaches the screen.
 - **Disconnect:** asks first, then `DELETE /plaid/items/:id`.
 - **Row status:** `ok · 4m` in Inflow when healthy; `! login expired` (or the
   action's own words) in Outflow with the last success when it needs the
-  user, and Reconnect on the row when signing in again is the fix.
+  user; `! login expires soon` in Bullion while it still works. Reconnect is
+  on the row whenever signing in again is the fix. Failed actions and loads
+  are explained in words, never as a reason code.
 
 ## Scope and Next Steps
 

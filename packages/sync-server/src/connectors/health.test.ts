@@ -121,6 +121,29 @@ describe('connectionHealth', () => {
     });
   });
 
+  it.each([
+    ['healthy', succeeded],
+    ['refreshing', { ...succeeded, state: 'running' as const }],
+  ])('keeps the %s state when the login only expires soon', (state, job) => {
+    expect(connectionHealth(job, 'reauthorize_soon')).toMatchObject({
+      state,
+      action: 'reauthorize_soon',
+      message: 'This connection needs you to sign in again soon.',
+    });
+  });
+
+  it('lets a stopped refresh outrank a login that only expires soon', () => {
+    const job: JobStatus = {
+      ...succeeded,
+      state: 'failed',
+      lastError: signIn,
+    };
+    expect(connectionHealth(job, 'reauthorize_soon')).toMatchObject({
+      state: 'action_needed',
+      action: 'reauthorize',
+    });
+  });
+
   it('reports a provider sign-in problem with our own words', () => {
     expect(connectionHealth(succeeded, 'reauthorize')).toMatchObject({
       code: 'PROVIDER_ATTENTION',

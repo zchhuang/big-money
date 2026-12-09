@@ -7,9 +7,8 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
-import { Link } from '#components/common/Link';
-
 import { BankConnectionRow } from './BankConnectionRow';
+import { describeError } from './connectionStatus';
 import { useBankConnections } from './useBankConnections';
 
 /**
@@ -23,7 +22,9 @@ export function BankConnections() {
     connections,
     available,
     loading,
-    error,
+    loaded,
+    listError,
+    actionError,
     link,
     connect,
     cancelLink,
@@ -31,6 +32,7 @@ export function BankConnections() {
     remove,
   } = useBankConnections();
   const { isNarrowWidth } = useResponsive();
+  const size = isNarrowWidth ? 'extra-large' : undefined;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -38,7 +40,12 @@ export function BankConnections() {
   }, []);
 
   if (loading || !available) return null;
-  const isLinking = link.status === 'waiting';
+  const isLinking = link.status === 'waiting' || link.status === 'starting';
+  const errors = [
+    link.status === 'error' ? link.error : null,
+    actionError,
+    listError,
+  ].filter((reason): reason is string => reason !== null);
 
   return (
     <View style={{ gap: 12 }}>
@@ -63,7 +70,7 @@ export function BankConnections() {
           </Text>
         </View>
         <Button
-          size={isNarrowWidth ? 'extra-large' : undefined}
+          size={size}
           variant="primary"
           isDisabled={isLinking}
           onPress={() => void connect()}
@@ -72,12 +79,13 @@ export function BankConnections() {
         </Button>
       </View>
 
-      {isLinking && (
+      {link.status === 'waiting' && (
         <View
           role="status"
           style={{
             flexDirection: 'row',
             alignItems: 'center',
+            flexWrap: 'wrap',
             gap: 10,
             padding: '10px 16px',
             border: `1px solid ${theme.tableBorder}`,
@@ -85,32 +93,32 @@ export function BankConnections() {
             backgroundColor: theme.tableBackground,
           }}
         >
-          <Text style={{ flex: 1 }}>
+          <Text style={{ flex: '1 1 240px' }}>
             <Trans>
               Finish signing in with your bank in the new tab. This updates when
               you are done.
             </Trans>
           </Text>
-          {link.url && (
-            <Link variant="external" to={link.url} linkColor="muted">
-              <Trans>Open bank sign-in</Trans>
-            </Link>
-          )}
-          <Button variant="bare" onPress={cancelLink}>
+          {/* A browser may block the tab opened after the request; this
+              click opens it directly. */}
+          <Button
+            size={size}
+            variant="normal"
+            onPress={() => window.Actual.openURLInBrowser(link.url)}
+          >
+            <Trans>Open bank sign-in</Trans>
+          </Button>
+          <Button size={size} variant="bare" onPress={cancelLink}>
             <Trans>Stop waiting</Trans>
           </Button>
         </View>
       )}
 
-      {(link.status === 'error' || error) && (
-        <Text role="alert" style={{ color: theme.errorText }}>
-          {link.status === 'error' && link.error === 'plaid-link-expired'
-            ? t('The bank sign-in took too long. Start again.')
-            : t('That did not work ({{reason}}). Try again.', {
-                reason: link.status === 'error' ? link.error : error,
-              })}
+      {errors.map(reason => (
+        <Text key={reason} role="alert" style={{ color: theme.errorText }}>
+          {describeError(t, reason)}
         </Text>
-      )}
+      ))}
 
       <View
         role="list"
@@ -122,7 +130,11 @@ export function BankConnections() {
           overflow: 'hidden',
         }}
       >
-        {connections.length === 0 ? (
+        {!loaded ? (
+          <Text style={{ padding: '14px 16px', color: theme.pageTextSubdued }}>
+            <Trans>Your connections could not be loaded.</Trans>
+          </Text>
+        ) : connections.length === 0 ? (
           <Text style={{ padding: '14px 16px', color: theme.pageTextSubdued }}>
             <Trans>
               No banks connected yet. Connect one to start collecting its

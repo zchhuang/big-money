@@ -28,8 +28,17 @@ export type BankConnectionEntity = {
   provider: 'plaid';
   connectionId: string;
   institution: { id: string | null; name: string | null };
+  /** False when the server runs no background jobs: nothing refreshes. */
+  autoRefresh: boolean;
   health: BankConnectionHealth;
 };
 
-/** A started Hosted Link session: open `url` in a new tab, then complete. */
-export type BankConnectionLink = { sessionId: string; url: string };
+/**
+ * A started Hosted Link session: open `url` in a new tab, then complete it
+ * before `expiration` (ISO time).
+ */
+export type BankConnectionLink = {
+  sessionId: string;
+  url: string;
+  expiration: string;
+};
