@@ -314,9 +314,13 @@ has Plaid configured and the budget is synced to it.
 - **Disconnect:** asks first, then `DELETE /plaid/items/:id`. An Item Plaid
   no longer has (`ITEM_NOT_FOUND`, `INVALID_ACCESS_TOKEN` from
   `/item/remove`) is still removed here; any other Plaid failure keeps it. An
-  Item whose stored token cannot be read (damaged, or sealed with another
-  key) is removed here without calling Plaid, which cannot be asked to revoke
-  it, and its refresh schedule stops.
+  Item whose stored token opens but is not a token is removed here without
+  calling Plaid, and its refresh schedule stops; it stays active (and billed)
+  at Plaid, since nothing can revoke it without the token. A token that does
+  not open at all is kept and Disconnect answers 409
+  `plaid-token-unreadable`: that is what a wrong or rotated
+  `PLAID_ENCRYPTION_KEY` looks like, and the right key brings the data back
+  (see "Stored data that does not open").
 - **Row status:** `ok · 4m` in Inflow when healthy; `! login expired` (or the
   action's own words) in Outflow with the last success when it needs the
   user; `! login expires soon` and `! stale · 14h` in Bullion. Reconnect is on

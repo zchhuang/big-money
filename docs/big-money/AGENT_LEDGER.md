@@ -1481,9 +1481,14 @@ and completed-task reports. Their checks are historical results, not new reruns.
   expiry no longer erases a wait (the previous claim that it kept them was
   false). `loggedIn` clears every other account's waits. The waits are
   cleared before the server call. "Open bank sign-in" opens without an
-  opener. Removing an Item whose stored token cannot be read drops the
-  local row and its schedule without calling Plaid (Disconnect and the
-  replace-on-reconnect path were stuck forever). A sign-in started before
+  opener. Removing an Item whose stored token opens but is not a token
+  drops the local row and its schedule without calling Plaid (Disconnect,
+  and replace-on-reconnect for a token that became unusable after the new
+  link started, failed forever). A token that does not open is kept, with
+  409 `plaid-token-unreadable`, because a wrong server key looks the same
+  (review finding). `loggedIn` reads the user without `unwrap`, so a failed
+  read still loads the file list. A wait stopped or finished before the
+  scope loads also forgets an earlier stored one. A sign-in started before
   the scope loads is stored once it arrives. "Expires soon" leads the hint
   over "stale".
 - **Checks:** typecheck and lint clean; `yarn test` 0 failed. Each new test

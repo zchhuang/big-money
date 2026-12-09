@@ -23,7 +23,9 @@ export const getUserData = createAppAsyncThunk(
 export const loggedIn = createAppAsyncThunk(
   `${sliceName}/loggedIn`,
   async (_, { dispatch }) => {
-    const user = await dispatch(getUserData()).unwrap();
+    // Not unwrapped: a failed read must not stop the file list loading.
+    const read = await dispatch(getUserData());
+    const user = getUserData.fulfilled.match(read) ? read.payload : null;
     // Another account signed in on this browser: the previous one's waiting
     // bank sign-ins are not theirs to see.
     if (user && 'userId' in user && user.userId) {

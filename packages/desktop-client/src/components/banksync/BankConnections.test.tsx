@@ -592,4 +592,47 @@ describe('BankConnections', () => {
     await act(async () => giveScope?.({ data: SCOPE }));
     expect(stored()?.sessionId).toBe('session-1');
   });
+
+  it('forgets an earlier sign-in once one started before the page loaded is stopped', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    writePendingBankLink(SCOPE, {
+      sessionId: 'session-earlier',
+      url: 'https://link.fixture.test/earlier',
+      deadline: Date.now() + 60_000,
+    });
+    let giveScope: ((value: unknown) => void) | undefined;
+    serve({
+      'bank-connections-get': () => ({ data: [] }),
+      'bank-connection-link-scope': () =>
+        new Promise(resolve => {
+          giveScope = resolve;
+        }),
+      'bank-connection-link': () => started,
+      'bank-connection-link-complete': () => ({ error: 'plaid-link-pending' }),
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Connect a bank' }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Stop waiting' }),
+    );
+    await act(async () => giveScope?.({ data: SCOPE }));
+    expect(stored()).toBeNull();
+  });
+
+  it('explains a connection the server cannot read instead of removing it', async () => {
+    serve({
+      'bank-connections-get': () => ({ data: [healthy] }),
+      'bank-connection-remove': () => ({ error: 'plaid-token-unreadable' }),
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Disconnect' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /server cannot read this connection/,
+    );
+  });
 });

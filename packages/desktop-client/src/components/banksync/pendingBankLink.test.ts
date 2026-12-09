@@ -61,4 +61,19 @@ describe('pending bank sign-ins across sign-out', () => {
     expect(readPendingBankLink(scopeA)).toBeNull();
     expect(readPendingBankLink(scopeB)?.sessionId).toBe('session-b');
   });
+
+  it('still load the file list when reading the user fails', async () => {
+    vi.resetModules();
+    const { send } =
+      await import('@actual-app/core/platform/client/connection');
+    vi.mocked(send).mockImplementation((async (name: string) => {
+      if (name === 'subscribe-get-user') throw new Error('offline');
+      return name === 'get-budgets' ? [] : {};
+    }) as typeof send);
+    const users = await import('#users/usersSlice');
+    const { createTestAppStore } = await import('#mocks');
+    await createTestAppStore().dispatch(users.loggedIn());
+    expect(send).toHaveBeenCalledWith('get-budgets');
+    expect(readPendingBankLink(scopeA)?.sessionId).toBe('session-1');
+  });
 });

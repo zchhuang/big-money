@@ -128,8 +128,10 @@ export function useBankConnections() {
     setLoadedAt(Date.now());
   }
 
-  // A wait started before the scope is known; stored once it arrives.
-  const unsaved = useRef<PendingBankLink | null>(null);
+  // What happened to the wait before the scope was known: undefined when
+  // nothing did, null when one was stopped or finished (an earlier stored
+  // wait must go too), otherwise the one to store once the scope arrives.
+  const unsaved = useRef<PendingBankLink | null | undefined>(undefined);
   function remember(pending: PendingBankLink | null) {
     if (scope.current) writePendingBankLink(scope.current, pending);
     else unsaved.current = pending;
@@ -191,9 +193,9 @@ export function useBankConnections() {
       scope.current = result.data;
       // A sign-in started meanwhile on this page takes precedence.
       if (runs.current !== run) {
-        if (unsaved.current) {
+        if (unsaved.current !== undefined) {
           writePendingBankLink(result.data, unsaved.current);
-          unsaved.current = null;
+          unsaved.current = undefined;
         }
         return;
       }

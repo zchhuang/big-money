@@ -466,10 +466,17 @@ export function createPlaidService(
         let access_token: string | null = null;
         try {
           access_token = store.token(profileId, itemId);
-        } catch {
-          // The stored token cannot be read (damaged, or sealed with another
-          // key): Plaid cannot be asked to revoke it, but the person can
-          // still remove the connection from here.
+        } catch (error) {
+          const message = error instanceof Error ? error.message : '';
+          // A ciphertext that does not open is what a wrong or rotated
+          // server key looks like: the data comes back with the right key,
+          // so it is kept, and the server's setup is what needs fixing.
+          if (message === 'Invalid Plaid ciphertext') {
+            throw new Error('plaid-token-unreadable');
+          }
+          // It opens but holds no token: nothing can revoke the Item at
+          // Plaid, but the person can still remove the connection here.
+          if (message !== 'Invalid Plaid token') throw error;
         }
         if (access_token !== null) await revoke(access_token);
         store.remove(profileId, itemId);

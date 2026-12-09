@@ -193,6 +193,10 @@ export function describeError(t: TFunction, reason: string): string {
       );
     case 'plaid-item-not-found':
       return t('That connection no longer exists.');
+    case 'plaid-token-unreadable':
+      return t(
+        "The server cannot read this connection's stored data, so it was kept. Ask whoever runs the server to check its Plaid encryption key.",
+      );
     case 'plaid-operation-failed':
     case 'internal':
     case 'parse-json':
