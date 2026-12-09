@@ -81,6 +81,14 @@ function server(initial: Array<[string, PlannedTransaction]>) {
     remove(id: string) {
       state.get(id)!.removed = true;
     },
+    add(id: string, transaction: PlannedTransaction) {
+      state.set(id, {
+        transaction,
+        actualTransactionId: null,
+        removed: false,
+        removalAcknowledged: false,
+      });
+    },
     plan(): LedgerPlan {
       const entries = [...state.entries()];
       return {
@@ -331,6 +339,48 @@ describe('applyLedgerPlan', () => {
     expect(s.sent[0].transactions).toEqual([
       { canonicalId: 'tx', actualTransactionId: handEntered },
     ]);
+  });
+
+  // Several bank accounts may feed one budget account: their rows carry
+  // different import IDs and never merge into each other.
+  it('keeps same-day, same-amount rows from two bank accounts apart in one budget account, in one sync or two', async () => {
+    const s = server([['card-a', planned('card-a')]]);
+    await sync(s);
+    s.add('card-b', planned('card-b'));
+    s.add('move-out', planned('move-out', { amount: -5000 }));
+    s.add('move-in', planned('move-in', { amount: 5000 }));
+    s.add('card-c', planned('card-c'));
+
+    const result = await sync(s);
+
+    expect(result).toMatchObject({ added: 4, merged: 0 });
+    const written = await liveRows();
+    expect(written.map(r => [r.imported_id, r.account, r.amount])).toEqual([
+      ['big-money:card-a', 'checking', -1299],
+      ['big-money:card-b', 'checking', -1299],
+      ['big-money:card-c', 'checking', -1299],
+      ['big-money:move-in', 'checking', 5000],
+      ['big-money:move-out', 'checking', -5000],
+    ]);
+  });
+
+  it('merges a hand-entered row into only one of two matching bank rows', async () => {
+    const handEntered = await db.insertTransaction({
+      account: 'checking',
+      date: '2026-11-10',
+      amount: -1299,
+    });
+    const s = server([
+      ['card-a', planned('card-a')],
+      ['card-b', planned('card-b')],
+    ]);
+
+    const result = await sync(s);
+
+    expect(result).toMatchObject({ added: 1, merged: 1 });
+    const written = await liveRows();
+    expect(written).toHaveLength(2);
+    expect(written.filter(r => r.id === handEntered)).toHaveLength(1);
   });
 
   it('carries date and status to the children of a split row, never the amount', async () => {

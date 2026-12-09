@@ -193,7 +193,6 @@ export const PROFILE_FINANCIAL_TABLES = `
       actual_account_id TEXT NOT NULL,
       import_start_date TEXT,
       PRIMARY KEY(file_id, profile_id, account_id),
-      UNIQUE(file_id, actual_account_id),
       FOREIGN KEY(profile_id, account_id) REFERENCES financial_accounts(profile_id, id) ON DELETE CASCADE
     );
     CREATE TABLE financial_transaction_links (

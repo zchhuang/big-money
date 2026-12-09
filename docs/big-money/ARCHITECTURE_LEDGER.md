@@ -341,11 +341,33 @@ fails without one. Slice 2b (2026-12-09): the app offers that setup to
 everyone signed in, with no per-budget choice; SimpleFIN and Pluggy status
 answer `source: 'profile'`. Still to build: households and sharing (W6.2).
 
+### L011 — Several financial accounts may feed one Actual account
+
+**Status:** Implemented on `claude/many-to-one-links` (2026-12-09); see
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#several-accounts-in-one-actual-account).
+
+User decision (2026-12-09): "Multiple bank accounts can lead to 1 budget
+account". `financial_account_links` drops `UNIQUE(file_id, actual_account_id)`
+and keeps its primary key `(file_id, profile_id, account_id)`: one link per
+financial account per budget, any number per Actual account. The 409
+`financial-actual-account-already-mapped` is gone. The ledger plan already
+maps each transaction by its own account; the app's import keeps rows with
+different import IDs apart, so the accounts never dedupe against each other.
+A transfer between two accounts mapped together becomes two rows in one Actual
+account, not an Actual transfer. Budget access still decides whose links count
+(`requireProfileBudgetMiddleware`, `holdsBudget`).
+
+The cost: a table rebuild migration, and a `down` that drops all but one link
+per Actual account (the budget holder's first). Rejected: one Actual account per financial account (the
+user's decision) and a separate "group" table (nothing needs one yet).
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:
 
-- Household sharing between accounts (W6.2).
+- Household sharing between accounts (W6.2): deferred by the user
+  (2026-12-09). Profiles and `profile_members` keep it possible; people stay
+  separate until then.
 - Gmail authorization and Venmo email ingestion, with any scraping job designed
   separately; PayPal and Fidelity connection paths still need validation.
 - Integration of the CLI categorization review and optional local model with

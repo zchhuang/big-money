@@ -43,9 +43,10 @@ these checks pass (see [PROFILES.md](PROFILES.md)). Responses are `no-store`.
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
-different Actual account is refused with 409 `financial-account-already-mapped`,
-and an Actual account another financial account already uses is refused with
-409 `financial-actual-account-already-mapped`. The account shape is
+different Actual account is refused with 409 `financial-account-already-mapped`.
+Several financial accounts may map to the same Actual account in one budget
+(since 2026-12-09; see [Several accounts in one Actual account](#several-accounts-in-one-actual-account)).
+The account shape is
 `FinancialAccountEntity` in loot-core, which the sync server reuses.
 Accounts belong to the financial profile, so every budget of the profile lists
 the same accounts, each with that budget's own mapping: `actualFileId` is the
@@ -230,8 +231,11 @@ settled ledger writes or destructive deletion instructions.
 
 After the user/client verifies the target account exists in the selected local
 budget, persist its ID and the import start date with `mapAccount`.
-Account/transaction mappings are unique within a budget and refuse reassignment
-to a different Actual account; each budget of the profile has its own. Corrections/merge/undo need the explicit
+In a budget, each financial account maps to at most one Actual account and
+refuses reassignment to a different one; each budget of the profile has its
+own mapping. Several financial accounts may share one Actual account. Each
+canonical transaction has at most one budget row per budget, and each budget
+row at most one canonical transaction. Corrections/merge/undo need the explicit
 reconciliation workflow planned in W2.2.
 
 `projection(budgetCurrency)` returns an explicit plan:
@@ -259,6 +263,37 @@ exact and safely representable. The caller supplies the budget currency; Actual
 transactions do not carry their own FX context. The plan deliberately omits
 category, user payee, notes, and transfer fields so provider refreshes do not
 overwrite user categorization and reconciliation.
+
+### Several accounts in one Actual account
+
+Since 2026-12-09 (user decision: "Multiple bank accounts can lead to 1 budget
+account") several financial accounts may map to the same Actual account in one
+budget; migration `1797062400000-shared-actual-accounts` drops
+`UNIQUE(file_id, actual_account_id)` from `financial_account_links`. What
+follows from it:
+
+- **Mapping is per transaction.** Each planned row takes the Actual account of
+  its own financial account, and each account keeps its own import start date.
+- **No cross-account dedup.** Import IDs are per canonical transaction, and the
+  coordinator imports with Actual's strict ID check, so two banks' rows of the
+  same day and amount stay two rows, in one sync or across syncs. A
+  hand-entered row with no import ID still merges into at most one of them.
+- **Balances add up.** The Actual account's balance is the sum of the rows
+  written from every account mapped to it, plus whatever the user entered.
+  Nothing compares it with a bank-reported balance yet (W2.2).
+- **A transfer between two such accounts** arrives as two rows in the same
+  Actual account, one out and one in, which net to zero. They are not linked
+  as an Actual transfer (a transfer needs two different accounts); the user
+  may delete or categorize them, and a deleted row is not brought back.
+- **Another profile's leftover link** to the same Actual account (from a budget
+  it no longer holds) no longer blocks a mapping. Links still come only from a
+  profile that holds the budget, which every route checks.
+
+Going back (`down`) keeps, for each Actual account, one link: a profile that
+still holds the budget first, then the lowest profile and account ID. The
+other accounts become unmapped. Their records and budget-row links stay, so
+their rows already in the budget stop following the bank until the same
+account is mapped there again.
 
 ## Ledger Coordinator
 

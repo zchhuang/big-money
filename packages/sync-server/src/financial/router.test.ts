@@ -222,21 +222,21 @@ describe('financial API accounts', () => {
     });
   });
 
-  it('refuses an Actual account another financial account already uses', async () => {
+  it('maps a second financial account to an Actual account already in use', async () => {
     const first = store().registerAccount(source, 'account-1', definition);
     const second = store().registerAccount(source, 'account-2', definition);
     store().mapAccount(first.id, fileId, 'actual-checking', null);
     const response = await send(`/accounts/${second.id}/map`, {
       actualAccountId: 'actual-checking',
       importStartDate: null,
-    }).expect(409);
-    expect(response.body.reason).toBe(
-      'financial-actual-account-already-mapped',
-    );
+    }).expect(200);
+    expect(response.body.data).toMatchObject({
+      id: second.id,
+      actualAccountId: 'actual-checking',
+    });
     expect(store().account(first.id, fileId).actualAccountId).toBe(
       'actual-checking',
     );
-    expect(store().account(second.id, fileId).actualAccountId).toBeNull();
   });
 });
 
