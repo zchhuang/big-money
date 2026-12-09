@@ -39,10 +39,12 @@ export function buildLedgerProjection(
       // rollback or an ownership change dropped its link); those rows stay
       // until the account is mapped here again.
       //
-      // Not listed either: a removal from before the account was mapped here
-      // (removalExcluded), or one of a transaction before the start date that
-      // this mapping never imported. Rows like that are the user's own,
-      // kept from an earlier mapping.
+      // Not listed either: a removal recorded while the account had no link
+      // in this budget (removalExcluded, set when it is mapped here), or one
+      // of a transaction before the start date that this mapping never
+      // linked. Rows like that are the user's own, kept from an earlier
+      // mapping. A removal still pending from before an unmap keeps its link
+      // and is listed.
       const isBeforeStart =
         acct.importStartDate !== null &&
         value.date < acct.importStartDate &&

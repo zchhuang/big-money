@@ -1540,3 +1540,8 @@ and completed-task reports. Their checks are historical results, not new reruns.
     - the in-budget count ignores closed accounts;
     - an on-screen note explains re-adoption.
 - **Checks:** recorded in the PR. Each new test failed first or under mutation.
+- **Re-review (S1 should-fix):** exclusion marked removals still pending from
+  before an unmap, so a move or restore left phantom rows. Unmapping now keeps
+  the links of unacknowledged removals, and mapping excludes only removed
+  transactions with no link here, reading one account's transactions.
+  Router tests for the same-account restore and the move failed first.

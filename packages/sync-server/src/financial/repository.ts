@@ -188,7 +188,14 @@ export function createFinancialRepository(
     },
     // This budget's link to the account and to each of its transactions, in
     // one go. Rows already in the budget stay there as the user's own.
-    unmapAccount(fileId: string, id: string) {
+    // Except the links of `pendingRemovals`: transactions the source removed
+    // whose removal this budget has not applied yet. Those stay, so the
+    // removal still deletes the row once the account is mapped again.
+    unmapAccount(
+      fileId: string,
+      id: string,
+      pendingRemovals: readonly string[],
+    ) {
       db.prepare(
         'DELETE FROM financial_account_links WHERE file_id=? AND profile_id=? AND account_id=?',
       ).run(fileId, profileId, id);
@@ -196,8 +203,20 @@ export function createFinancialRepository(
         `DELETE FROM financial_transaction_links
          WHERE file_id=? AND profile_id=? AND transaction_id IN (
            SELECT id FROM financial_transactions WHERE profile_id=? AND account_id=?
+         ) AND NOT (
+           removal_acknowledged=0
+           AND transaction_id IN (SELECT value FROM json_each(?))
          )`,
-      ).run(fileId, profileId, profileId, id);
+      ).run(fileId, profileId, profileId, id, JSON.stringify(pendingRemovals));
+    },
+    // One account's transactions, read with this budget's links.
+    accountTransactions(fileId: string, accountId: string) {
+      return db
+        .prepare<unknown[], TransactionRow>(
+          `${TRANSACTION_SELECT} WHERE t.profile_id=? AND t.account_id=? ORDER BY t.id`,
+        )
+        .all(fileId, profileId, accountId)
+        .map(transactionValue);
     },
     transactionRecord(id: string, fileId: string | null = null) {
       const row = db
@@ -364,12 +383,14 @@ export function createFinancialRepository(
         'UPDATE financial_transaction_links SET removal_acknowledged=0, removal_excluded=0 WHERE profile_id=? AND transaction_id=?',
       ).run(profileId, id);
     },
-    // These removals happened before the account was mapped in this budget,
-    // so they never delete its rows there.
+    // These removals were recorded while the account had no link in this
+    // budget, so they never delete its rows there. A transaction that still
+    // has a link here (a removal pending since before the unmap) keeps it
+    // and still applies.
     excludeRemovals(fileId: string, ids: readonly string[]) {
       const exclude = db.prepare(
         `INSERT INTO financial_transaction_links(file_id,profile_id,transaction_id,removal_excluded) VALUES (?,?,?,1)
-         ON CONFLICT(file_id,profile_id,transaction_id) DO UPDATE SET removal_excluded=1`,
+         ON CONFLICT(file_id,profile_id,transaction_id) DO NOTHING`,
       );
       for (const id of ids) exclude.run(fileId, profileId, id);
     },

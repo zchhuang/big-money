@@ -511,17 +511,15 @@ export function createFinancialService(repository: FinancialRepository) {
         }
         repository.mapAccount(fileId, id, actualId, importStartDate);
         // Newly mapped here (for the first time, or again after unmapping):
-        // removals already recorded do not delete rows the user kept.
+        // removals recorded while it had no link here do not delete rows the
+        // user kept. Removals pending from before the unmap kept their link
+        // (see unmapAccount) and are left alone.
         if (existing.actualAccountId === null) {
           repository.excludeRemovals(
             fileId,
             repository
-              .transactions(fileId)
-              .filter(
-                entry =>
-                  entry.value.accountId === id &&
-                  entry.value.status === 'removed',
-              )
+              .accountTransactions(fileId, id)
+              .filter(entry => entry.value.status === 'removed')
               .map(entry => entry.value.id),
           );
         }
@@ -530,16 +528,28 @@ export function createFinancialService(repository: FinancialRepository) {
     },
     // Stops filling an Actual account from this account in one budget. The
     // rows it already wrote stay as ordinary rows that no longer follow the
-    // bank. Mapping it again plans every row from the start date with its
-    // same import ID, so the app links the rows already in the budget (in
-    // whatever account they sit) instead of adding copies.
+    // bank. A removal the source recorded before now and this budget has not
+    // applied keeps its link, so it still applies after a move or a restore.
+    // Mapping it again plans every row from the start date with its same
+    // import ID, so the app links the rows already in the budget (in whatever
+    // account they sit) instead of adding copies.
     unmapAccount(id: string, fileId: string) {
       activeBudget(fileId);
       return repository.atomic(() => {
         if (account(id, fileId).actualAccountId === null) {
           throw new Error('financial-account-not-mapped');
         }
-        repository.unmapAccount(fileId, id);
+        repository.unmapAccount(
+          fileId,
+          id,
+          repository
+            .accountTransactions(fileId, id)
+            .filter(
+              entry =>
+                entry.value.status === 'removed' && !entry.removalAcknowledged,
+            )
+            .map(entry => entry.value.id),
+        );
         return account(id, fileId);
       });
     },
