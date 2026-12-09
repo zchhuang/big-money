@@ -1,0 +1,88 @@
+import { useTranslation } from 'react-i18next';
+
+import { Text } from '@actual-app/components/text';
+import { theme } from '@actual-app/components/theme';
+import { View } from '@actual-app/components/view';
+import type {
+  AccountEntity,
+  FinancialAccountEntity,
+} from '@actual-app/core/types/models';
+
+import { BankAccountMappingRow } from './BankAccountMappingRow';
+import type { MappingChoice } from './useFinancialAccounts';
+
+type BankAccountMappingsProps = {
+  connectionName: string;
+  /** This connection's bank accounts. */
+  accounts: FinancialAccountEntity[];
+  /** Every bank account of the profile, to tell which share a budget account. */
+  allAccounts: FinancialAccountEntity[];
+  budgetAccounts: AccountEntity[];
+  saving: string | null;
+  errors: Record<string, string>;
+  onChoose: (
+    account: FinancialAccountEntity,
+    choice: MappingChoice,
+    importStartDate: string | null,
+  ) => void;
+};
+
+/**
+ * Where each bank account of one connection sends its transactions in this
+ * budget. Several bank accounts may go to the same budget account.
+ */
+export function BankAccountMappings({
+  connectionName,
+  accounts,
+  allAccounts,
+  budgetAccounts,
+  saving,
+  errors,
+  onChoose,
+}: BankAccountMappingsProps) {
+  const { t } = useTranslation();
+
+  return (
+    <View style={{ flexBasis: '100%', gap: 6, paddingTop: 4 }}>
+      <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+        {t(
+          "Choose where each account's transactions go in this budget. Several accounts can go to the same budget account, and changes apply at the next bank sync. A new budget account starts at 0, so its balance will differ from the bank's until reconciliation is added.",
+        )}
+      </Text>
+      {accounts.length === 0 ? (
+        <Text style={{ padding: '8px 0', color: theme.pageTextSubdued }}>
+          {t(
+            'No accounts from {{name}} yet. They appear after its first refresh.',
+            { name: connectionName },
+          )}
+        </Text>
+      ) : (
+        <View
+          role="list"
+          aria-label={t('Accounts from {{name}}', { name: connectionName })}
+        >
+          {accounts.map(account => (
+            <BankAccountMappingRow
+              key={account.id}
+              account={account}
+              budgetAccounts={budgetAccounts}
+              sharedWith={allAccounts
+                .filter(
+                  other =>
+                    other.id !== account.id &&
+                    account.actualAccountId !== null &&
+                    other.actualAccountId === account.actualAccountId,
+                )
+                .map(other => other.name)}
+              isSaving={saving === account.id}
+              error={errors[account.id] ?? null}
+              onChoose={(choice, importStartDate) =>
+                onChoose(account, choice, importStartDate)
+              }
+            />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}

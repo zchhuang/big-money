@@ -1,9 +1,12 @@
+import { v4 as uuidv4 } from 'uuid';
+
 import * as connection from '#platform/server/connection';
 import { createApp } from '#server/app';
 import * as db from '#server/db';
 import { PostError } from '#server/errors';
 import { applyLedgerPlan } from '#server/financial-sync/coordinator';
 import type { LedgerSyncResult } from '#server/financial-sync/coordinator';
+import { mutator } from '#server/mutators';
 import { post } from '#server/post';
 import type {
   FinancialAccountEntity,
@@ -29,6 +32,8 @@ export type { BankRefresh };
 export type FinancialHandlers = {
   'financial-accounts-get': typeof getFinancialAccounts;
   'financial-account-map': typeof mapFinancialAccount;
+  'financial-account-map-new': typeof mapFinancialAccountToNew;
+  'financial-account-unmap': typeof unmapFinancialAccount;
   'financial-sync': typeof syncFinancialLedger;
   'bank-connections-get': typeof getBankConnections;
   'bank-connection-link-scope': typeof getBankConnectionLinkScope;
@@ -69,6 +74,55 @@ async function mapFinancialAccount({
   return request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
     { actualAccountId, importStartDate },
+  );
+}
+
+/**
+ * Fills a new budget account from a bank account. The server maps it first,
+ * under an ID made here, and the account is created only once that worked,
+ * so a refused or failed request leaves no empty account behind. It starts
+ * at a zero balance: its rows from the start date make up the balance, which
+ * differs from the bank's until reconciliation exists.
+ */
+async function mapFinancialAccountToNew({
+  id,
+  name,
+  importStartDate,
+}: {
+  id: FinancialAccountEntity['id'];
+  name: string;
+  importStartDate: string | null;
+}): Promise<FinancialResult<FinancialAccountEntity>> {
+  const trimmed = name.trim();
+  if (!trimmed) return { error: 'invalid-account-name' };
+  const actualAccountId = uuidv4();
+  const mapped = await request<FinancialAccountEntity>(
+    `/accounts/${encodeURIComponent(id)}/map`,
+    { actualAccountId, importStartDate },
+  );
+  if ('error' in mapped) return mapped;
+  await db.insertAccount({
+    id: actualAccountId,
+    name: trimmed,
+    offbudget: 0,
+    closed: 0,
+  });
+  await db.insertPayee({ name: '', transfer_acct: actualAccountId });
+  return mapped;
+}
+
+/**
+ * Stops filling a budget account from this bank account. Rows it already
+ * wrote stay as the user's own.
+ */
+async function unmapFinancialAccount({
+  id,
+}: {
+  id: FinancialAccountEntity['id'];
+}): Promise<FinancialResult<FinancialAccountEntity>> {
+  return request<FinancialAccountEntity>(
+    `/accounts/${encodeURIComponent(id)}/unmap`,
+    {},
   );
 }
 
@@ -148,6 +202,10 @@ async function syncFinancialLedger(): Promise<
 export const app = createApp<FinancialHandlers>();
 app.method('financial-accounts-get', getFinancialAccounts);
 app.method('financial-account-map', mapFinancialAccount);
+// Not undoable: undo would remove the account here but not the server's
+// mapping to it. Unmapping is the way back.
+app.method('financial-account-map-new', mutator(mapFinancialAccountToNew));
+app.method('financial-account-unmap', unmapFinancialAccount);
 app.method('financial-sync', syncFinancialLedger);
 app.method('bank-connections-get', getBankConnections);
 app.method('bank-connection-link-scope', getBankConnectionLinkScope);

@@ -100,6 +100,8 @@ export function useBankConnections() {
   // A failed Refresh now or Disconnect; a later list read keeps it.
   const [actionError, setActionError] = useState<string | null>(null);
   const [link, setLink] = useState<LinkState>({ status: 'idle' });
+  // The connection a sign-in on this page just added or repaired.
+  const [justConnected, setJustConnected] = useState<string | null>(null);
   // When the list was last read; "due soon" is judged against it.
   const [loadedAt, setLoadedAt] = useState(0);
   // Bumped by the person's own actions to start list polling again.
@@ -156,6 +158,7 @@ export function useBankConnections() {
       if (!('error' in done)) {
         remember(null);
         setLink({ status: 'idle' });
+        setJustConnected(done.data.connectionId);
         if (pending.replaces) {
           // The new connection works, so the dead one it replaces can go.
           const removed = await send('bank-connection-remove', {
@@ -300,6 +303,7 @@ export function useBankConnections() {
     listError,
     actionError,
     link,
+    justConnected,
     connect,
     cancelLink,
     refresh,

@@ -4,7 +4,12 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
-import { createTestAppStore, TestProviders } from '#mocks';
+import { accountQueries } from '#accounts';
+import {
+  createTestAppStore,
+  createTestQueryClient,
+  TestProviders,
+} from '#mocks';
 
 import { BankConnections } from './BankConnections';
 import { readPendingBankLink, writePendingBankLink } from './pendingBankLink';
@@ -65,15 +70,26 @@ const SCOPE = 'https://sync.fixture.test|person-a|budget-1';
 const OTHER_SCOPE = 'https://sync.fixture.test|person-b|budget-1';
 
 type Handler = (args?: unknown) => unknown;
+// Answers when a test does not say: no financial module, no budget accounts.
+const DEFAULTS: Record<string, Handler> = {
+  'financial-accounts-get': () => ({ error: 'financial-not-configured' }),
+};
 function serve(handlers: Record<string, Handler>, scope = SCOPE) {
-  vi.mocked(send).mockImplementation((async (name: string, args?: unknown) =>
-    name === 'bank-connection-link-scope' && !handlers[name]
-      ? { data: scope }
-      : (handlers[name]?.(args) ?? {})) as typeof send);
+  vi.mocked(send).mockImplementation((async (name: string, args?: unknown) => {
+    if (name === 'bank-connection-link-scope' && !handlers[name]) {
+      return { data: scope };
+    }
+    const handler = handlers[name] ?? DEFAULTS[name];
+    return handler?.(args) ?? {};
+  }) as typeof send);
 }
+// The budget's accounts, as the app's account cache holds them.
+let budgetAccounts: Array<Record<string, unknown>> = [];
 function renderSection(store = createTestAppStore()) {
+  const queryClient = createTestQueryClient();
+  queryClient.setQueryData(accountQueries.lists(), budgetAccounts);
   return render(
-    <TestProviders store={store}>
+    <TestProviders store={store} queryClient={queryClient}>
       <BankConnections />
     </TestProviders>,
   );
@@ -102,6 +118,7 @@ function completions() {
 
 beforeEach(() => {
   vi.mocked(send).mockReset();
+  budgetAccounts = [];
   window.localStorage.clear();
   window.Actual.openURLInBrowser = vi.fn();
   tab = { location: { href: '' }, opener: window, close: vi.fn() };
@@ -293,7 +310,11 @@ describe('BankConnections', () => {
     await waitFor(() =>
       expect(screen.queryByText(/Open the bank sign-in to finish/)).toBeNull(),
     );
-    expect(send).toHaveBeenLastCalledWith('bank-connections-get');
+    // The list reloads after the sign-in completes.
+    const names = vi.mocked(send).mock.calls.map(([name]) => name);
+    expect(names.lastIndexOf('bank-connections-get')).toBeGreaterThan(
+      names.indexOf('bank-connection-link-complete'),
+    );
     expect(stored()).toBeNull();
   });
 
@@ -634,5 +655,203 @@ describe('BankConnections', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /server cannot read this connection/,
     );
+  });
+});
+
+describe('bank account mapping', () => {
+  function bankAccount(
+    id: string,
+    name: string,
+    actualAccountId: string | null,
+    connectionId = 'conn-a',
+  ) {
+    return {
+      id,
+      name,
+      type: 'bank' as const,
+      currency: { code: 'USD', scale: 2 },
+      actualFileId: actualAccountId ? 'budget-1' : null,
+      actualAccountId,
+      importStartDate: null,
+      connections: [{ provider: 'plaid', connectionId }],
+    };
+  }
+  const budget = [
+    { id: 'acct-old', name: 'Old card', offbudget: 0, closed: 1 },
+    { id: 'acct-checking', name: 'Joint checking', offbudget: 0, closed: 0 },
+    { id: 'acct-savings', name: 'Savings', offbudget: 0, closed: 0 },
+  ];
+  function serveMapping(
+    accounts: ReturnType<typeof bankAccount>[],
+    handlers: Record<string, Handler> = {},
+  ) {
+    budgetAccounts = budget;
+    serve({
+      'bank-connections-get': () => ({ data: [healthy] }),
+      'financial-accounts-get': () => ({ data: accounts }),
+      ...handlers,
+    });
+  }
+  function calls(name: string) {
+    return vi
+      .mocked(send)
+      .mock.calls.filter(([called]) => called === name)
+      .map(([, args]) => args);
+  }
+  async function openAccounts() {
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Accounts · / }),
+    );
+  }
+  async function choose(account: string, option: string) {
+    const item = screen
+      .getAllByRole('listitem')
+      .find(element => element.getAttribute('aria-label') === account);
+    if (!item) throw new Error(`No account ${account}`);
+    await userEvent.click(within(item).getAllByRole('button')[0]);
+    await userEvent.click(await screen.findByText(option));
+  }
+
+  it("shows how many of a connection's accounts go to this budget, and which share one", async () => {
+    serveMapping([
+      bankAccount('fa-1', 'Fixture checking', 'acct-checking'),
+      bankAccount('fa-2', 'Fixture partner checking', 'acct-checking'),
+      bankAccount('fa-3', 'Fixture card', null),
+      bankAccount('fa-4', 'Other bank account', null, 'conn-other'),
+    ]);
+    renderSection();
+    expect(
+      await screen.findByRole('button', {
+        name: 'Accounts · 2 of 3 in this budget',
+      }),
+    ).toHaveAttribute('aria-expanded', 'false');
+    await openAccounts();
+    const list = screen.getByRole('list', {
+      name: 'Accounts from Fixture Credit Union',
+    });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map(item => item.getAttribute('aria-label')),
+    ).toEqual(['Fixture checking', 'Fixture partner checking', 'Fixture card']);
+    expect(
+      screen.getByText(
+        /Shares its budget account with Fixture partner checking/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/starts at 0/)).toBeInTheDocument();
+  });
+
+  it('sends a bank account to an existing budget account, keeping the start date', async () => {
+    serveMapping([bankAccount('fa-3', 'Fixture card', null)], {
+      'financial-account-map': () => ({ data: {} }),
+    });
+    renderSection();
+    await openAccounts();
+    await userEvent.type(
+      screen.getByLabelText('Import transactions from'),
+      '2026-11-01',
+    );
+    await choose('Fixture card', 'Savings');
+    await waitFor(() =>
+      expect(calls('financial-account-map')).toEqual([
+        {
+          id: 'fa-3',
+          actualAccountId: 'acct-savings',
+          importStartDate: '2026-11-01',
+        },
+      ]),
+    );
+    expect(calls('financial-account-unmap')).toEqual([]);
+  });
+
+  it('unmaps before moving a bank account to another budget account', async () => {
+    serveMapping([bankAccount('fa-1', 'Fixture checking', 'acct-checking')], {
+      'financial-account-unmap': () => ({ data: {} }),
+      'financial-account-map': () => ({ data: {} }),
+    });
+    renderSection();
+    await openAccounts();
+    await choose('Fixture checking', 'Savings');
+    await waitFor(() =>
+      expect(calls('financial-account-map')).toEqual([
+        expect.objectContaining({
+          id: 'fa-1',
+          actualAccountId: 'acct-savings',
+        }),
+      ]),
+    );
+    expect(calls('financial-account-unmap')).toEqual([{ id: 'fa-1' }]);
+  });
+
+  it('stops importing a bank account without mapping it anywhere', async () => {
+    serveMapping([bankAccount('fa-1', 'Fixture checking', 'acct-checking')], {
+      'financial-account-unmap': () => ({ data: {} }),
+    });
+    renderSection();
+    await openAccounts();
+    await choose('Fixture checking', "Don't import");
+    await waitFor(() =>
+      expect(calls('financial-account-unmap')).toEqual([{ id: 'fa-1' }]),
+    );
+    expect(calls('financial-account-map')).toEqual([]);
+  });
+
+  it('creates a new budget account named after the bank account', async () => {
+    serveMapping([bankAccount('fa-3', 'Fixture card', null)], {
+      'financial-account-map-new': () => ({ data: {} }),
+    });
+    renderSection();
+    await openAccounts();
+    await choose('Fixture card', 'New account: Fixture card');
+    await waitFor(() =>
+      expect(calls('financial-account-map-new')).toEqual([
+        { id: 'fa-3', name: 'Fixture card', importStartDate: null },
+      ]),
+    );
+  });
+
+  it('explains a refused change on its bank account', async () => {
+    serveMapping([bankAccount('fa-3', 'Fixture card', null)], {
+      'financial-account-map': () => ({ error: 'account-closed' }),
+    });
+    renderSection();
+    await openAccounts();
+    await choose('Fixture card', 'Savings');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That budget account is closed. Choose another.',
+    );
+  });
+
+  it('shows no accounts when the budget cannot map them', async () => {
+    serveMapping([], {
+      'financial-accounts-get': () => ({ error: 'financial-not-configured' }),
+    });
+    renderSection();
+    expect(await screen.findByText('Fixture Credit Union')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Accounts · / }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('opens the accounts of a bank just connected', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serveMapping([bankAccount('fa-3', 'Fixture card', null)], {
+      'bank-connection-link': () => started,
+      'bank-connection-link-complete': () => ({
+        data: { connectionId: 'conn-a' },
+      }),
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Connect a bank' }),
+    );
+    await poll();
+    expect(
+      await screen.findByRole('button', { name: /Accounts · / }),
+    ).toHaveAttribute('aria-expanded', 'true');
+    expect(
+      screen.getByRole('list', { name: 'Accounts from Fixture Credit Union' }),
+    ).toBeInTheDocument();
   });
 });

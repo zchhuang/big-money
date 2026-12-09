@@ -20,6 +20,7 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-not-found': 404,
   'financial-budget-not-active': 404,
   'financial-account-already-mapped': 409,
+  'financial-account-not-mapped': 404,
   'financial-transaction-not-found': 404,
   'financial-transaction-already-mapped': 409,
   'financial-transaction-not-removed': 409,
@@ -148,6 +149,9 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
       importStartDate,
     );
   });
+  route('/accounts/:id/unmap', (req, store, fileId) =>
+    store.unmapAccount(String(req.params.id), fileId),
+  );
   // The ledger plan and its acknowledgement are the coordinator's two calls:
   // read what the budget should contain, then report what was written.
   route('/plan', (req, store, fileId) => {

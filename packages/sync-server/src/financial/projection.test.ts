@@ -15,6 +15,7 @@ const account: FinancialAccount = {
   actualFileId: 'budget',
   actualAccountId: 'actual-bank',
   importStartDate: null,
+  connections: [],
 };
 const value: FinancialTransaction = {
   id: 'purchase',

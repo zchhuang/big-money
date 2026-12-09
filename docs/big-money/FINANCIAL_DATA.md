@@ -36,10 +36,11 @@ a session (`X-ACTUAL-TOKEN`), a financial profile the person is a member of
 they can access that belongs to that profile; the store is opened only after
 these checks pass (see [PROFILES.md](PROFILES.md)). Responses are `no-store`.
 
-| Route                              | Body                                 | Returns                   |
-| ---------------------------------- | ------------------------------------ | ------------------------- |
-| `POST /financial/accounts`         | `{}`                                 | The profile's accounts    |
-| `POST /financial/accounts/:id/map` | `{actualAccountId, importStartDate}` | The account after mapping |
+| Route                                | Body                                 | Returns                     |
+| ------------------------------------ | ------------------------------------ | --------------------------- |
+| `POST /financial/accounts`           | `{}`                                 | The profile's accounts      |
+| `POST /financial/accounts/:id/map`   | `{actualAccountId, importStartDate}` | The account after mapping   |
+| `POST /financial/accounts/:id/unmap` | `{}`                                 | The account after unmapping |
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
@@ -56,10 +57,36 @@ account, start date and rows (since 2026-12-08). Another profile's account
 answers 404, a budget of another profile 403 `budget-not-in-profile`, and a
 malformed body 400.
 
-loot-core calls these through the `financial-accounts-get` and
-`financial-account-map` handlers (`packages/loot-core/src/server/financial/app.ts`),
-which check that the Actual account exists and is open before calling the
-server. The ledger plan and acknowledgement routes arrive with the ledger
+Each account lists `connections`, the `{provider, connectionId}` pairs it was
+collected from (a Plaid Item's connection ID, say), so a client can show the
+accounts under their bank connection. The provider's own account ID is never
+returned (since 2026-12-09).
+
+**Unmapping** (since 2026-12-09) removes, in one transaction, this budget's
+link for the account and its transaction links in this budget. Other budgets
+and other accounts sharing the Actual account keep theirs. Rows already in the
+budget stay as ordinary rows that no longer follow the bank: later bank
+changes and removals no longer reach them. An account not mapped in this
+budget answers 404 `financial-account-not-mapped`; another profile's account 404. Mapping it again (to the same or another Actual account) does not
+duplicate those rows: the plan carries every transaction from the start date
+with the same import ID (`big-money:<canonicalId>`) and no linked row, and the
+app's coordinator finds the row already in the budget by that import ID, in
+whatever account it now sits, and links it instead of adding it (see
+`decideSync`). Rows are not moved to the new account; only transactions not
+already in the budget are added there.
+
+loot-core calls these through the `financial-accounts-get`,
+`financial-account-map`, `financial-account-unmap` and
+`financial-account-map-new` handlers
+(`packages/loot-core/src/server/financial/app.ts`). Mapping checks that the
+Actual account exists and is open before calling the server.
+`financial-account-map-new` maps the account to a new Actual account ID first
+and creates the on-budget account under that ID only once the server agreed,
+so a refused request leaves no empty account. The new account starts at 0:
+its balance is the sum of the rows imported from the start date and differs
+from the bank's until reconciliation (W2.2). It is not undoable, since undo
+would remove the account but not the server's mapping; unmapping is the way
+back. The ledger plan and acknowledgement routes arrive with the ledger
 coordinator that calls them.
 
 ## Scope and Storage

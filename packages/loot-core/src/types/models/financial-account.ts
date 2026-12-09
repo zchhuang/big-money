@@ -15,4 +15,7 @@ export type FinancialAccountEntity = {
   actualAccountId: AccountEntity['id'] | null;
   // Calendar day (YYYY-MM-DD); earlier transactions are not imported.
   importStartDate: string | null;
+  // The connections it came from (a Plaid Item's connectionId, say). The
+  // provider's own account ID is never sent.
+  connections: { provider: string; connectionId: string }[];
 };

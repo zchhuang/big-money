@@ -89,13 +89,39 @@ export function createFinancialRepository(
     // Only this repository writes these authenticated, encrypted typed records.
     return vault.open(ciphertext, context(...parts)) as T;
   }
-  function accountValue(fileId: string | null) {
+  // Which connections each account came from: provider and connection ID
+  // only, never the provider's own account ID.
+  function connectionsOf(accountId: string | null) {
+    const rows = db
+      .prepare<
+        unknown[],
+        { account_id: string; provider: string; connection_id: string }
+      >(
+        `SELECT DISTINCT account_id, provider, connection_id
+         FROM financial_account_sources
+         WHERE profile_id=? AND (? IS NULL OR account_id=?)
+         ORDER BY provider, connection_id`,
+      )
+      .all(profileId, accountId, accountId);
+    const byAccount = new Map<string, FinancialAccount['connections']>();
+    for (const row of rows) {
+      const list = byAccount.get(row.account_id) ?? [];
+      list.push({ provider: row.provider, connectionId: row.connection_id });
+      byAccount.set(row.account_id, list);
+    }
+    return byAccount;
+  }
+  function accountValue(
+    fileId: string | null,
+    connections: Map<string, FinancialAccount['connections']>,
+  ) {
     return (row: AccountRow): FinancialAccount => ({
       ...open<AccountDefinition>(row.payload, 'account', row.id),
       id: row.id,
       actualFileId: row.actual_account_id === null ? null : fileId,
       actualAccountId: row.actual_account_id,
       importStartDate: row.import_start_date,
+      connections: connections.get(row.id) ?? [],
     });
   }
   function transactionValue(row: TransactionRow): StoredFinancialTransaction {
@@ -119,7 +145,7 @@ export function createFinancialRepository(
           `${ACCOUNT_SELECT} WHERE a.profile_id=? AND a.id=?`,
         )
         .get(fileId, profileId, id);
-      return row ? accountValue(fileId)(row) : undefined;
+      return row ? accountValue(fileId, connectionsOf(id))(row) : undefined;
     },
     accounts(fileId: string | null = null) {
       return db
@@ -127,7 +153,7 @@ export function createFinancialRepository(
           `${ACCOUNT_SELECT} WHERE a.profile_id=? ORDER BY a.id`,
         )
         .all(fileId, profileId)
-        .map(accountValue(fileId));
+        .map(accountValue(fileId, connectionsOf(null)));
     },
     accountSource(source: Source, externalId: string) {
       return db
@@ -157,6 +183,19 @@ export function createFinancialRepository(
         `INSERT INTO financial_account_links(file_id,profile_id,account_id,actual_account_id,import_start_date) VALUES (?,?,?,?,?)
          ON CONFLICT(file_id,profile_id,account_id) DO UPDATE SET actual_account_id=excluded.actual_account_id, import_start_date=excluded.import_start_date`,
       ).run(fileId, profileId, id, actualId, importStartDate);
+    },
+    // This budget's link to the account and to each of its transactions, in
+    // one go. Rows already in the budget stay there as the user's own.
+    unmapAccount(fileId: string, id: string) {
+      db.prepare(
+        'DELETE FROM financial_account_links WHERE file_id=? AND profile_id=? AND account_id=?',
+      ).run(fileId, profileId, id);
+      db.prepare(
+        `DELETE FROM financial_transaction_links
+         WHERE file_id=? AND profile_id=? AND transaction_id IN (
+           SELECT id FROM financial_transactions WHERE profile_id=? AND account_id=?
+         )`,
+      ).run(fileId, profileId, profileId, id);
     },
     transactionRecord(id: string, fileId: string | null = null) {
       const row = db

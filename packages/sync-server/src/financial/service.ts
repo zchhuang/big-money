@@ -513,6 +513,21 @@ export function createFinancialService(repository: FinancialRepository) {
         return account(id, fileId);
       });
     },
+    // Stops filling an Actual account from this account in one budget. The
+    // rows it already wrote stay as ordinary rows that no longer follow the
+    // bank. Mapping it again plans every row from the start date with its
+    // same import ID, so the app links the rows already in the budget (in
+    // whatever account they sit) instead of adding copies.
+    unmapAccount(id: string, fileId: string) {
+      activeBudget(fileId);
+      return repository.atomic(() => {
+        if (account(id, fileId).actualAccountId === null) {
+          throw new Error('financial-account-not-mapped');
+        }
+        repository.unmapAccount(fileId, id);
+        return account(id, fileId);
+      });
+    },
     ingest(source: Source, observations: Observation[]): IngestionResult[] {
       validateSource(source);
       return repository.atomic(() =>

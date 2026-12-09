@@ -295,6 +295,13 @@ has Plaid configured and the budget is synced to it.
   `INVALID_ACCESS_TOKEN`), the app starts a new connection instead and
   removes the dead Item only after the new one completes. Its accounts are
   new to the budget, so their mapping is set again.
+- **Accounts:** each connection row has an "Accounts" disclosure listing the
+  bank accounts it brought, and opens it by itself when a connection
+  completes on the page. Each bank account goes to a budget account, a new
+  one ("New account: <name>", starting at 0), or nowhere ("Don't import"),
+  from an optional start date. Several may go to the same budget account.
+  Moving one to another budget account unmaps it first; rows already
+  imported stay where they are (see FINANCIAL_DATA.md, unmapping).
 - **The wait:** the app asks the server to complete the session every 3
   seconds until the session's expiration, through `plaid-link-pending`. A
   failed request or a Plaid failure doubles the wait (up to a minute) and
@@ -339,9 +346,8 @@ and other product families have distinct workflows, consent, and entitlements.
 They should add their own models and operations through the existing authenticated
 module rather than forcing their data into budget transactions.
 
-Still needed: a real (non-Sandbox) connection the user authorizes, the account
-mapping screen (several bank accounts may map to one budget account; W1 PR
-3b), per-account freshness (PR 3a), historical investment deletion handling,
+Still needed: a real (non-Sandbox) connection the user authorizes,
+per-account freshness (PR 3a), historical investment deletion handling,
 further product consent flows, and product-specific integrations.
 
 Validation commands:

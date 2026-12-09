@@ -254,6 +254,16 @@ describe('decideSync', () => {
     });
   });
 
+  it('links a row imported before the account was unmapped and mapped again, instead of adding a copy', () => {
+    // Mapped again to savings; the row imported earlier is still in checking.
+    expect(
+      decideSync(upsert(planned({ account: 'savings' })), [row()]),
+    ).toEqual({
+      ...nothing,
+      acknowledgements: [{ canonicalId: 'tx-1', id: 'row-1' }],
+    });
+  });
+
   it('holds an amount change on a row the user split', () => {
     expect(
       decideSync(upsert(planned({ amount: -1550 }), 'row-1'), [

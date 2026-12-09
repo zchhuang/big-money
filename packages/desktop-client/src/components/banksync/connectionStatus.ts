@@ -193,6 +193,18 @@ export function describeError(t: TFunction, reason: string): string {
       );
     case 'plaid-item-not-found':
       return t('That connection no longer exists.');
+    case 'financial-account-already-mapped':
+      return t(
+        'That account already goes to another budget account. Choose "Don\'t import" first.',
+      );
+    case 'account-closed':
+      return t('That budget account is closed. Choose another.');
+    case 'account-not-found':
+      return t('That budget account no longer exists. Choose another.');
+    case 'financial-account-not-mapped':
+      return t('That account was not going to this budget.');
+    case 'invalid-account-name':
+      return t('The new budget account needs a name.');
     case 'plaid-token-unreadable':
       return t(
         "The server cannot read this connection's stored data, so it was kept. Ask whoever runs the server to check its Plaid encryption key.",
