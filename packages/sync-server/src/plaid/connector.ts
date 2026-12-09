@@ -6,6 +6,7 @@ import type {
   ConnectorAction,
   ConnectorFailure,
 } from '#connectors/models';
+import { INGESTION_FAILED } from '#connectors/models';
 import type { SourceIngestionResult } from '#financial/models';
 
 import type { PlaidConfig } from './config';
@@ -157,7 +158,7 @@ export function createPlaidConnector({
     },
     classify(error): ConnectorFailure {
       if (error instanceof IngestionFailed) {
-        return { code: 'INGESTION_FAILED', action: 'wait', retryable: true };
+        return { code: INGESTION_FAILED, action: 'wait', retryable: true };
       }
       const message = error instanceof Error ? error.message : '';
       if (message === 'plaid-item-not-found') {

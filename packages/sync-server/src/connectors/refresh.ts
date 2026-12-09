@@ -6,6 +6,7 @@ import createDebug from 'debug';
 import { PermanentJobError, RetryableJobError } from '#jobs/index';
 import type { EnqueueResult, JobDefinition, Jobs } from '#jobs/index';
 
+import { INGESTION_FAILED } from './models';
 import type {
   Connector,
   ConnectorAction,
@@ -73,9 +74,10 @@ export function enqueueRefresh(
   });
 }
 
-// Our own words for each action: provider messages are never stored.
+// Our own words for each action: provider messages are never stored. Each
+// stays true whether the job retries or has given up.
 const messages: Record<ConnectorAction, string> = {
-  wait: 'The provider is unavailable. Collection will be retried.',
+  wait: 'The provider could not be reached.',
   reauthorize: 'Sign in to this connection again.',
   reauthorize_soon: 'This connection needs you to sign in again soon.',
   reconnect: 'This connection was removed. Connect the account again.',
@@ -86,7 +88,10 @@ const messages: Record<ConnectorAction, string> = {
 };
 
 function toJobError(failure: ConnectorFailure) {
-  const message = messages[failure.action];
+  const message =
+    failure.code === INGESTION_FAILED
+      ? 'The collected data could not be added to your records.'
+      : messages[failure.action];
   return failure.retryable
     ? new RetryableJobError({
         code: failure.code,

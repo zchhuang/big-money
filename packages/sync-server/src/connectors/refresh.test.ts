@@ -163,6 +163,40 @@ describe('connectors.refresh job', () => {
     }
   });
 
+  it('does not blame the provider for a failed ingestion', async () => {
+    async function messageFor(code: string) {
+      const system = start({
+        fixture: id =>
+          fixtureConnector(id, [], {
+            fail: {
+              error: new Error('failed'),
+              failure: { code, action: 'wait', retryable: true },
+            },
+          }),
+      });
+      const { jobId } = enqueueRefresh(system, profile.id, {
+        provider: 'fixture',
+        connectionId: `conn-${code}`,
+      });
+      system.start();
+      for (
+        let i = 0;
+        i < 200 && system.getJob(jobId, profile)?.attempts !== 1;
+        i++
+      ) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      await new Promise(resolve => setTimeout(resolve, 20));
+      await system.stop({ graceMs: 100 });
+      return system.getJob(jobId, profile)?.lastError?.message;
+    }
+    const provider = await messageFor('INSTITUTION_DOWN');
+    const ingestion = await messageFor('INGESTION_FAILED');
+    expect(provider).toEqual(expect.any(String));
+    expect(ingestion).toEqual(expect.any(String));
+    expect(ingestion).not.toBe(provider);
+  });
+
   it('refuses owners that are not profiles without collecting', async () => {
     const log: string[] = [];
     const system = start({ fixture: id => fixtureConnector(id, log) });

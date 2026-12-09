@@ -4,8 +4,9 @@
 // financial module. The refresh job runs connectors; it knows no provider.
 
 /**
- * What the user must do about a failed collection. Shown beside the
- * connection; the job framework stores it as the error's `action`.
+ * What the user must do about a failed collection. A permanent failure
+ * stores it as the job error's `action`. A retryable one stores none (the
+ * framework's retry errors carry no action); its code and message say why.
  *
  * - `wait`: nothing; the source is down or busy and the job retries.
  * - `reauthorize`: sign in again (update mode for Plaid).
@@ -64,5 +65,11 @@ export type Connector = {
   /** Maps anything `collect` throws to a safe, actionable failure. */
   classify: (error: unknown) => ConnectorFailure;
 };
+
+/**
+ * The code every connector uses when its data was stored but could not be
+ * ingested into the financial module: our failure, not the provider's.
+ */
+export const INGESTION_FAILED = 'INGESTION_FAILED';
 
 export type RefreshPayload = { provider: string; connectionId: string };
