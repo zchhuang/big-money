@@ -226,6 +226,18 @@ export function createJobService(deps: {
       return repository.deleteSchedule(id, ownerRef(owner));
     },
 
+    /**
+     * Every schedule of a job type, across owners: for a module reconciling
+     * its schedules with what it stores (system code, never a request path).
+     */
+    listSchedules: (type: string) => {
+      return repository.listSchedules(type).map(row => ({
+        id: row.id,
+        owner: ownerOf(row),
+        key: row.job_key,
+      }));
+    },
+
     /** Queues due schedules; called by the worker on each tick. */
     enqueueDueSchedules: () => {
       return repository.enqueueDueSchedules(

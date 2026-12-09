@@ -139,7 +139,10 @@ Plaid **Auth** means bank account verification; **Link** handles bank login.
 transaction cursor, and a concurrency revision. `plaid_records` indexes Item,
 record kind, provider record ID, and optional account ID, with encrypted typed
 payloads. `plaid_link_sessions` tracks authentication handshakes;
-`plaid_webhook_events` retains verified events durably and deduplicates redelivery.
+`plaid_webhook_events` retains verified events durably. An event's id is the
+hash of its body and its signed `iat`: Plaid's bodies carry no id or time, so a
+later event can repeat an earlier body, and only a replay of the same signed
+delivery is a duplicate.
 
 Transactions commit the entire paginated batch and cursor together. Mutation
 errors restart at the original cursor; failures leave persisted data unchanged.
@@ -222,16 +225,20 @@ L009) that the `connectors.refresh` background job runs.
   `actual-sensitive:connectors` debug channel.
 - **When it runs:** with Plaid configured, the server registers the job at
   start. Every Item is refreshed every six hours: the schedule is created at
-  Link completion (which also queues a refresh at once) and again at every
-  start, and removed with the Item. A newly received webhook that brings
+  Link completion (which queues a refresh at once, and runs one again after a
+  refresh that was already running, as after re-authorization) and again at
+  every start, and removed with the Item. A newly received webhook that brings
   data queues a refresh (`TRANSACTIONS` `SYNC_UPDATES_AVAILABLE`, `HOLDINGS`
   and `LIABILITIES` `DEFAULT_UPDATE`, `ITEM` `LOGIN_REPAIRED`); a refresh
-  already running runs once more after. A repeated delivery queues nothing.
+  already running runs once more after. A replay of the same signed
+  delivery queues nothing; a later event with the same body queues again.
   The legacy Transactions codes Plaid sends beside `SYNC_UPDATES_AVAILABLE`
   queue nothing, and `NEW_ACCOUNTS_AVAILABLE` needs update-mode Link, not a
-  refresh. Removing an Item also cancels its queued or running refresh. At
-  start, schedules of Items from the other Plaid environment (after a switch
-  between Sandbox and Production) are removed. Webhooks need
+  refresh. Removing an Item first cancels its queued or running refresh
+  (which would hold the Item lock removal waits on), and unschedules it once
+  removal succeeded. At start, the refreshes (schedules and queued jobs) of
+  Items from the other Plaid environment (after a switch between Sandbox and
+  Production) and of Items no longer stored are stopped. Webhooks need
   `PLAID_WEBHOOK_URL`; without it only the schedule runs. Schedules, webhooks and the existing
   routes share one Item lock and one job key, so they never collect the
   same Item twice at once.

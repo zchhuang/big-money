@@ -4,11 +4,17 @@ import type Database from 'better-sqlite3';
 
 import {
   connectorRefreshJob,
+  REFRESH_JOB,
   scheduleRefresh,
-  unscheduleRefresh,
+  stopRefreshing,
 } from '#connectors/refresh';
 import type { Jobs } from '#jobs/index';
-import { registerJob, registerOwnerCheck } from '#jobs/runtime';
+import {
+  hasRegisteredJobs,
+  registerJob,
+  registerOwnerCheck,
+  startServerJobs,
+} from '#jobs/runtime';
 import { createPlaidConnector } from '#plaid/connector';
 import { getPlaidRuntime } from '#plaid/router';
 import type { PlaidRuntime } from '#plaid/router';
@@ -50,11 +56,12 @@ export function registerBackgroundJobs(
 }
 
 /**
- * Schedules a refresh for every connection in this Plaid environment and
- * removes the schedules of the others (left from a switch between Sandbox
- * and Production, whose Items this server cannot read). Idempotent, so it
- * runs at every start and repairs a schedule a failed Link missed. One
- * failing connection does not stop the rest.
+ * Reconciles Plaid refreshes with the stored Items at every start: schedules
+ * each Item of this Plaid environment, and stops (unschedules and cancels) the
+ * refreshes of anything else, an Item of the other environment (left from a
+ * switch between Sandbox and Production, which this server cannot read) or
+ * one no longer stored. Idempotent; it also repairs a schedule a failed Link
+ * completion missed. One failing connection does not stop the rest.
  */
 export function scheduleConnectionRefreshes(
   jobs: Jobs,
@@ -62,10 +69,19 @@ export function scheduleConnectionRefreshes(
 ) {
   if (!store) return;
   const { current, other } = store.connections();
+  const live = new Set(current.map(c => `${c.profileId}\n${c.itemId}`));
+  const stale = [...other];
+  for (const { owner, key } of jobs.listSchedules(REFRESH_JOB)) {
+    const itemId = key.startsWith('plaid:') ? key.slice('plaid:'.length) : null;
+    if (owner.kind !== 'profile' || itemId === null) continue;
+    if (!live.has(`${owner.id}\n${itemId}`)) {
+      stale.push({ profileId: owner.id, itemId });
+    }
+  }
   let failed = 0;
   for (const [connections, apply] of [
     [current, scheduleRefresh],
-    [other, unscheduleRefresh],
+    [stale, stopRefreshing],
   ] as const) {
     for (const { profileId, itemId } of connections) {
       try {
@@ -76,4 +92,25 @@ export function scheduleConnectionRefreshes(
     }
   }
   if (failed) console.warn(`Scheduling ${failed} connection refreshes failed`);
+}
+
+/**
+ * Starts the server's background jobs: registers job types and owner checks,
+ * starts the worker, and reconciles connection schedules. The one startup
+ * entry, so no job type can run without its owner check. Returns null when no
+ * job type is registered (Plaid off), as stock Actual.
+ */
+export function startBackgroundJobs(
+  db: Database.Database,
+  plaid: PlaidRuntime | null,
+) {
+  registerBackgroundJobs(db, plaid);
+  const jobs = startServerJobs(db);
+  if (!hasRegisteredJobs()) return null;
+  try {
+    scheduleConnectionRefreshes(jobs, plaid?.store ?? null);
+  } catch {
+    console.warn('Scheduling connection refreshes failed');
+  }
+  return jobs;
 }

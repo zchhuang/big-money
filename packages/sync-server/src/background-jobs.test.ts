@@ -13,7 +13,6 @@ import { createJobs } from '#jobs/index';
 import {
   hasRegisteredJobs,
   resetServerJobsForTests,
-  startServerJobs,
   stopServerJobs,
 } from '#jobs/runtime';
 import { applyJobsSchema } from '#jobs/schema';
@@ -22,8 +21,8 @@ import { applyPlaidSchema } from '#plaid/schema';
 import { createPlaidStore } from '#plaid/store';
 
 import {
-  registerBackgroundJobs,
   scheduleConnectionRefreshes,
+  startBackgroundJobs,
 } from './background-jobs';
 import { createProfileService } from './profiles/service';
 import { addPerson, createOwnerTables } from './profiles/testing';
@@ -56,8 +55,9 @@ describe('background job registration at startup', () => {
       db.prepare('UPDATE users SET enabled = 0 WHERE id = ?').run(disabledUser);
       const enabled = profiles.ensurePersonalProfile('genericAdmin');
 
-      registerBackgroundJobs(db, plaidRuntime());
-      const jobs = startServerJobs(db);
+      const started = startBackgroundJobs(db, plaidRuntime());
+      if (!started) throw new Error('jobs expected with Plaid on');
+      const jobs = started;
       async function refresh(profileId: string) {
         const owner = { kind: 'profile', id: profileId } as const;
         const { jobId } = enqueueRefresh(jobs, profileId, {
@@ -83,7 +83,7 @@ describe('background job registration at startup', () => {
   });
 
   it('registers no job type when Plaid is off, so the server runs as stock Actual', () => {
-    registerBackgroundJobs(getAccountDb().db, null);
+    expect(startBackgroundJobs(getAccountDb().db, null)).toBeNull();
     expect(hasRegisteredJobs()).toBe(false);
   });
 
@@ -110,10 +110,21 @@ describe('background job registration at startup', () => {
         definitions: [connectorRefreshJob(() => null)],
       });
       const owner = { kind: 'profile', id: profileId } as const;
-      // Left from when the server ran against Production.
-      scheduleRefresh(jobs, profileId, {
+      // Left from when the server ran against Production, and an Item no
+      // longer stored. A queued refresh of each must not run either.
+      const leftover = ['item-production', 'item-gone'].map(item => {
+        const payload = { provider: 'plaid', connectionId: item };
+        scheduleRefresh(jobs, profileId, payload);
+        return enqueueRefresh(jobs, profileId, payload).jobId;
+      });
+      const kept = enqueueRefresh(jobs, profileId, {
         provider: 'plaid',
-        connectionId: 'item-production',
+        connectionId: 'item-a',
+      }).jobId;
+      // Another provider's schedules are not Plaid's to reconcile.
+      scheduleRefresh(jobs, profileId, {
+        provider: 'fixture',
+        connectionId: 'conn-1',
       });
       scheduleConnectionRefreshes(jobs, sandbox);
       const next = (item: string) =>
@@ -121,6 +132,15 @@ describe('background job registration at startup', () => {
       expect(next('item-a')).toEqual(expect.any(String));
       expect(next('item-b')).toEqual(expect.any(String));
       expect(next('item-production')).toBeNull();
+      expect(next('item-gone')).toBeNull();
+      expect(
+        jobs.status(owner, 'connectors.refresh', 'fixture:conn-1').nextRunAt,
+      ).toEqual(expect.any(String));
+      expect(leftover.map(id => jobs.getJob(id, owner)?.state)).toEqual([
+        'cancelled',
+        'cancelled',
+      ]);
+      expect(jobs.getJob(kept, owner)?.state).toBe('queued');
     } finally {
       db.close();
     }

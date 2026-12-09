@@ -3,6 +3,7 @@ import express from 'express';
 
 import { getAccountDb } from '#account-db';
 import {
+  cancelRefreshes,
   enqueueRefresh,
   scheduleRefresh,
   stopRefreshing,
@@ -224,8 +225,9 @@ export function createPlaidRouter(
       scheduleQuietly(() => {
         const payload = plaidPayload(result.itemId);
         scheduleRefresh(jobs, profileId, payload);
-        // Collect the new Item's products now rather than at the next run.
-        enqueueRefresh(jobs, profileId, payload);
+        // Collect now rather than at the next run. After re-authorization a
+        // run that started before it must run again, not be joined.
+        enqueueRefresh(jobs, profileId, payload, { rerunIfRunning: true });
       });
     }
     return result;
@@ -297,13 +299,13 @@ export function createPlaidRouter(
   });
   route('delete', '/items/:id', async (req, service, profileId) => {
     const itemId = String(req.params.id);
-    await service.remove(profileId, itemId);
     const jobs = resolveJobs();
-    if (jobs) {
-      scheduleQuietly(() =>
-        stopRefreshing(jobs, profileId, plaidPayload(itemId)),
-      );
-    }
+    const payload = plaidPayload(itemId);
+    // Cancel first: a running refresh holds the Item lock that removal waits
+    // on. The schedule goes only once removal succeeded.
+    if (jobs) scheduleQuietly(() => cancelRefreshes(jobs, profileId, payload));
+    await service.remove(profileId, itemId);
+    if (jobs) scheduleQuietly(() => stopRefreshing(jobs, profileId, payload));
   });
   return router;
 }

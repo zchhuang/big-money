@@ -9,7 +9,7 @@ import Database from 'better-sqlite3';
 import express from 'express';
 import { Configuration, PlaidApi, Products } from 'plaid/legacy';
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAccountDb } from '#account-db';
 import { connectorRefreshJob } from '#connectors/refresh';
@@ -527,8 +527,10 @@ describe('signed webhooks', () => {
       ).toString('base64url');
       return `${head}.${claims}.${sign('sha256', Buffer.from(`${head}.${claims}`), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
     }
-    await receivePlaidWebhook(client(), store, jwt(), body);
-    await receivePlaidWebhook(client(), store, jwt(), body);
+    // A retry replays the same signed delivery.
+    const delivery = jwt();
+    await receivePlaidWebhook(client(), store, delivery, body);
+    await receivePlaidWebhook(client(), store, delivery, body);
     expect(db.prepare('SELECT * FROM plaid_webhook_events').all()).toHaveLength(
       1,
     );
@@ -551,7 +553,8 @@ describe('signed webhooks', () => {
 });
 
 describe('webhook-triggered refresh', () => {
-  function signed(type: string, code: string) {
+  // Each call is a separate signed delivery; iatOffset moves its signing time.
+  function signed(type: string, code: string, iatOffset = 0) {
     const { privateKey, publicKey } = generateKeyPairSync('ec', {
       namedCurve: 'prime256v1',
     });
@@ -574,15 +577,15 @@ describe('webhook-triggered refresh', () => {
     ).toString('base64url');
     const claims = Buffer.from(
       JSON.stringify({
-        iat: Date.now() / 1000,
+        iat: Math.floor(Date.now() / 1000) + iatOffset,
         request_body_sha256: createHash('sha256').update(body).digest('hex'),
       }),
     ).toString('base64url');
     const jwt = `${head}.${claims}.${sign('sha256', Buffer.from(`${head}.${claims}`), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
     return { jwt, body };
   }
-  async function deliver(type: string, code: string) {
-    const { jwt, body } = signed(type, code);
+  async function deliver(type: string, code: string, iatOffset = 0) {
+    const { jwt, body } = signed(type, code, iatOffset);
     return receivePlaidWebhook(client(), store, jwt, body);
   }
   function jobs() {
@@ -600,23 +603,34 @@ describe('webhook-triggered refresh', () => {
     ['HOLDINGS', 'DEFAULT_UPDATE'],
     ['ITEM', 'LOGIN_REPAIRED'],
   ])(
-    'queues one refresh for %s %s, and none for a repeat delivery',
+    'queues a refresh for %s %s, none for a replay, and one for a later event with the same body',
     async (type, code) => {
       seed();
       const system = jobs();
-      queueWebhookRefresh(system, await deliver(type, code));
+      const first = signed(type, code, -120);
+      queueWebhookRefresh(
+        system,
+        await receivePlaidWebhook(client(), store, first.jwt, first.body),
+      );
       const [queued] = system.listJobs(owner());
       expect(queued).toMatchObject({
         type: 'connectors.refresh',
         key: `plaid:${itemId}`,
         state: 'queued',
       });
-      // Let the first refresh finish, so a repeat could not just join it.
+      // Let the first refresh finish, so a later one could not just join it.
       system.start();
       await system.waitFor(queued.id, owner(), { timeoutMs: 5_000 });
       await system.stop({ graceMs: 100 });
-      queueWebhookRefresh(system, await deliver(type, code));
+      // The same signed delivery again (a replay) queues nothing.
+      queueWebhookRefresh(
+        system,
+        await receivePlaidWebhook(client(), store, first.jwt, first.body),
+      );
       expect(system.listJobs(owner())).toHaveLength(1);
+      // Plaid's bodies carry no id or time: a later event has the same body.
+      queueWebhookRefresh(system, await deliver(type, code));
+      expect(system.listJobs(owner())).toHaveLength(2);
       expect(system.listJobs({ kind: 'profile', id: secondProfileId })).toEqual(
         [],
       );
@@ -665,6 +679,20 @@ describe('webhook-triggered refresh', () => {
     expect(system.listJobs(owner())).toMatchObject([
       { type: 'connectors.refresh', key: `plaid:${itemId}` },
     ]);
+  });
+
+  it('follows the latest ITEM event when the same codes come back', async () => {
+    seed();
+    for (const [offset, code] of [
+      [-200, 'ERROR'],
+      [-100, 'LOGIN_REPAIRED'],
+      [0, 'ERROR'],
+    ] as const) {
+      await deliver('ITEM', code, offset);
+    }
+    expect(store.item(profileId, itemId).status).toBe('attention_required');
+    await deliver('ITEM', 'LOGIN_REPAIRED', 10);
+    expect(store.item(profileId, itemId).status).toBe('connected');
   });
 
   it.each([
@@ -762,6 +790,97 @@ describe('HTTP authorization', () => {
       .expect(200);
     expect(system.unschedule(`refresh:${key}`, owner)).toBe(false);
     expect(system.getJob(queued.id, owner)?.state).toBe('cancelled');
+  });
+  it('reruns a refresh already running when Link completes again, and cancels it before removing the Item', async () => {
+    applyJobsSchema(db);
+    const gate = new AbortController();
+    const blocked = new Promise(resolve =>
+      gate.signal.addEventListener('abort', resolve),
+    );
+    const release = () => gate.abort();
+    let started = 0;
+    // A connector that stays in collect until released or aborted.
+    const system = createJobs({
+      db,
+      pollMs: 5,
+      definitions: [
+        connectorRefreshJob(() => ({
+          provider: 'plaid',
+          async collect(_id, signal) {
+            started++;
+            await Promise.race([
+              blocked,
+              new Promise(resolve => signal.addEventListener('abort', resolve)),
+            ]);
+            return { collected: [], skipped: [] };
+          },
+          classify: () => ({
+            code: 'TEST',
+            action: 'wait',
+            retryable: false,
+          }),
+        })),
+      ],
+    });
+    const current = {
+      config: configuration(),
+      client: client(),
+      store,
+      service: service(),
+    };
+    const server = express()
+      .use(express.json())
+      .use(
+        createPlaidRouter(
+          () => current,
+          () => system,
+        ),
+      );
+    const owner = { kind: 'profile', id: profileId } as const;
+    const key = `plaid:${itemId}`;
+    const link = await request(server)
+      .post('/link')
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    const complete = () =>
+      request(server)
+        .post(`/sessions/${link.body.data.sessionId}/complete`)
+        .set('x-actual-token', 'valid-token')
+        .expect(200);
+    await complete();
+    system.start();
+    try {
+      await vi.waitFor(() => expect(started).toBe(1));
+      const [running] = system.listJobs(owner, { key });
+      // Completing Link again (as after re-authorization) must not just join
+      // the run that started before it.
+      await complete();
+      const rerun = () =>
+        db
+          .prepare<
+            unknown[],
+            { rerun_requested: number; cancel_requested: number }
+          >('SELECT rerun_requested, cancel_requested FROM jobs WHERE id = ?')
+          .get(running.id);
+      expect(rerun()?.rerun_requested).toBe(1);
+
+      let cancelledBeforeRemove: number | undefined;
+      respond = path => {
+        if (path === '/item/remove') {
+          cancelledBeforeRemove = rerun()?.cancel_requested;
+        }
+        return defaults(path);
+      };
+      await request(server)
+        .delete(`/items/${itemId}`)
+        .set('x-actual-token', 'valid-token')
+        .expect(200);
+      expect(cancelledBeforeRemove).toBe(1);
+      expect(system.unschedule(`refresh:${key}`, owner)).toBe(false);
+    } finally {
+      release();
+      await system.stop({ graceMs: 100 });
+    }
   });
   it('requires a session, and needs no budget', async () => {
     await request(app()).get('/status').expect(401);

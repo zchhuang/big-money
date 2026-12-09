@@ -198,8 +198,17 @@ export function stopRefreshing(
   profileId: string,
   payload: RefreshPayload,
 ) {
-  const owner = { kind: 'profile', id: profileId } as const;
   unscheduleRefresh(jobs, profileId, payload);
+  cancelRefreshes(jobs, profileId, payload);
+}
+
+/** Cancels a queued or running refresh of the connection. */
+export function cancelRefreshes(
+  jobs: Jobs,
+  profileId: string,
+  payload: RefreshPayload,
+) {
+  const owner = { kind: 'profile', id: profileId } as const;
   for (const job of jobs.listJobs(owner, {
     type: REFRESH_JOB,
     key: refreshKey(payload),

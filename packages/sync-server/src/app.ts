@@ -19,17 +19,11 @@ import * as simpleFinApp from './app-simplefin/app-simplefin';
 import * as syncApp from './app-sync';
 import {
   plaidRuntimeForJobs,
-  registerBackgroundJobs,
-  scheduleConnectionRefreshes,
+  startBackgroundJobs as startBackgroundJobsFor,
 } from './background-jobs';
 import { createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
-import {
-  hasRegisteredJobs,
-  serverJobsHealth,
-  startServerJobs,
-  stopServerJobs,
-} from './jobs/runtime';
+import { serverJobsHealth, stopServerJobs } from './jobs/runtime';
 import { config } from './load-config';
 import { readPlaidConfig } from './plaid/config';
 import {
@@ -242,16 +236,8 @@ export function parseHTTPSConfig(value: string) {
 // It then raises the signal again, so the process still ends by that signal
 // as stock Actual does (exit status 143 or 130, not 0).
 function startBackgroundJobs() {
-  const db = getAccountDb().db;
-  const plaid = plaidRuntimeForJobs();
-  registerBackgroundJobs(db, plaid);
-  const jobs = startServerJobs(db);
-  if (!hasRegisteredJobs()) return;
-  try {
-    scheduleConnectionRefreshes(jobs, plaid?.store ?? null);
-  } catch {
-    console.warn('Scheduling connection refreshes failed');
-  }
+  const jobs = startBackgroundJobsFor(getAccountDb().db, plaidRuntimeForJobs());
+  if (!jobs) return;
   let stopping = false;
   const shutdown = (signal: NodeJS.Signals) => {
     if (stopping) return;

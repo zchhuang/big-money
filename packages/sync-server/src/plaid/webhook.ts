@@ -91,9 +91,14 @@ export async function receivePlaidWebhook(
   ) {
     throw new Error('Invalid Plaid event');
   }
-  // Hashing the exact signed body makes delivery retries idempotent.
+  // One id per signed delivery: the body and its signing time. Plaid's bodies
+  // carry no id or timestamp, so a later event can repeat an earlier body;
+  // only a replay of the same signed delivery is a duplicate.
+  const eventId = createHash('sha256')
+    .update(`${digest.toString('hex')}:${claims.iat}`)
+    .digest('hex');
   const stored = store.event(
-    digest.toString('hex'),
+    eventId,
     event.item_id,
     event.webhook_type,
     event.webhook_code,
@@ -122,7 +127,7 @@ const refreshing: Record<string, readonly string[]> = {
 };
 
 /**
- * Queues a refresh for a newly received webhook that brings data. A repeat
+ * Queues a refresh for a newly received webhook that brings data. A replayed
  * delivery queues nothing; a refresh already running runs once more after.
  */
 export function queueWebhookRefresh(
