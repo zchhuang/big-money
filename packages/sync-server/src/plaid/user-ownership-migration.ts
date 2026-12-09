@@ -88,9 +88,13 @@ function count(db: Database.Database, table: string) {
 
 function withoutForeignKeys(db: Database.Database, operation: () => void) {
   // Tables are rebuilt under their old names; with enforcement on, dropping
-  // a parent table would cascade into the rows being kept.
+  // a parent table would cascade into the rows being kept. The pragma is a
+  // no-op inside an open transaction, so check it took effect.
   db.pragma('foreign_keys = OFF');
   try {
+    if (db.pragma('foreign_keys', { simple: true }) !== 0) {
+      throw new Error('bank-data-migration-foreign-keys-on');
+    }
     db.transaction(() => {
       operation();
       const violations = db.pragma('foreign_key_check') as unknown[];
