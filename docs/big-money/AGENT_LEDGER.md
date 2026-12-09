@@ -1126,8 +1126,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
   PLAID.md "Refresh Connector", ROADMAP W1 note, sync-server guide row.
 - **Deliberately not in this PR:** registering the job, the
   `connection_health` table, the refresh route, webhook-triggered refresh,
-  and the ITEM webhook status fix. Each needs W6's profile-scoped Plaid
-  store, which has not started (PR 12 goes first).
+  and the ITEM webhook status fix. Each needs the job's profile owner to
+  resolve a Plaid store. Correction after #12 merged: Plaid Items are owned
+  by a user since W6.1a, not yet by a profile, so registration waits on how
+  a profile owner maps to that user scope (open with W6; ledger L009).
 - **Validation:** see the PR's Testing section. Mutation checks: removing the
   owner check, the product filter, the ingestion-failure throw, or the
   coalescing key each turns a test red. An abort pass-through was found
@@ -1158,3 +1160,24 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** PR 1b after W6 (registration, health, route, webhook),
   then the Connections UI, include/ignore and per-account freshness, and the
   W1.2–W1.4 plans.
+
+### 2026-12-08 — W1.1 Refresh Follow-up After PR 16 Landed
+
+- **Workstream/branch:** W1.1, `claude/w1-refresh-followup`, from main
+  `b89673661` (#16 merged).
+- **Changes (coordinator's review of #16):** `vault.open` turns any decipher
+  or JSON failure (a wrong key, a value moved to another record, tampering)
+  into `Invalid Plaid ciphertext`, so refresh stops as
+  `PLAID_DECRYPT_FAILED` instead of retrying it as a provider outage.
+  `clearSnapshot` checks the run signal before clearing. A refused write
+  because another run saved first is `COLLECTION_CONFLICT` with its own
+  message, not "the provider could not be reached". Docs no longer say W6
+  will move Plaid Items to profiles: they are user-owned since W6.1a, and
+  the open decision is recorded in L009.
+- **Tests:** sealing under one key and reading with another; aborts that
+  land just as `/accounts/get` or a one-page `/transactions/sync` returns,
+  and just before `clearSnapshot`. These reach the service's own checks
+  through a client wrapper, because axios already throws on an aborted
+  signal after a response. Each fails with its check removed.
+- **Validation:** see the PR's Testing section.
+- **Remaining:** agree the owner mapping with W6, then PR 1b.

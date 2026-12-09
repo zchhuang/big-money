@@ -163,7 +163,7 @@ describe('connectors.refresh job', () => {
     }
   });
 
-  it('does not blame the provider for a failed ingestion', async () => {
+  it('does not blame the provider for our own failures', async () => {
     async function messageFor(code: string) {
       const system = start({
         fixture: id =>
@@ -192,9 +192,11 @@ describe('connectors.refresh job', () => {
     }
     const provider = await messageFor('INSTITUTION_DOWN');
     const ingestion = await messageFor('INGESTION_FAILED');
+    const conflict = await messageFor('COLLECTION_CONFLICT');
     expect(provider).toEqual(expect.any(String));
     expect(ingestion).toEqual(expect.any(String));
-    expect(ingestion).not.toBe(provider);
+    expect(conflict).toEqual(expect.any(String));
+    expect(new Set([provider, ingestion, conflict]).size).toBe(3);
   });
 
   it('refuses owners that are not profiles without collecting', async () => {

@@ -218,8 +218,15 @@ L009) that the `connectors.refresh` background job runs.
   retried, and the `RATE_LIMIT_EXCEEDED` error type waits a minute. Only the
   code is kept, never Plaid's message; the full error goes to the
   `actual-sensitive:connectors` debug channel.
-- **Not wired yet:** the job is registered once W6 moves Plaid Items to
-  profile ownership. Until then webhooks do not queue refreshes.
+- **Not wired yet:** Plaid Items belong to a user since W6.1a (#12). The
+  refresh job accepts only `{kind: 'profile'}` owners, so registering it
+  waits on one decision, agreed with W6: how a profile owner maps to the
+  user scope the Plaid store needs (or W6's move of Plaid Items to
+  profiles). Until then webhooks do not queue refreshes.
+- **Stored data that does not open:** a value sealed under another key,
+  moved to another record, or altered fails as `Invalid Plaid ciphertext`,
+  which refresh reports as `PLAID_DECRYPT_FAILED` (`configuration`) without
+  retrying.
 
 ## Scope and Next Steps
 
