@@ -1379,3 +1379,26 @@ and completed-task reports. Their checks are historical results, not new reruns.
   documented limit: an older CLI on the same device writing a new unscoped
   file after the claim.
 - **Remaining:** W6.1 is built; W6.2 waits on the user's sharing decisions.
+
+### 2026-12-09 — Several bank accounts in one budget account; W6.2 deferred
+
+- **Workstream/branch:** W2 contract with W6, `claude/many-to-one-links` (on
+  main `242f5a299`).
+- **Decisions (user, relayed by the coordinator):** "Multiple bank accounts can
+  lead to 1 budget account"; "Don't worry about sharing or roles too much, just
+  leave the possibility open to share and keep users separate".
+- **Changes:** migration `1797062400000-shared-actual-accounts` rebuilds
+  `financial_account_links` without `UNIQUE(file_id, actual_account_id)`
+  (`financial/links-migration.ts`); `down` keeps the first link per Actual
+  account. `mapAccount` no longer refuses an Actual account in use, and the 409
+  `financial-actual-account-already-mapped` is gone; one link per financial
+  account per budget stays. ARCHITECTURE_LEDGER L011; FINANCIAL_DATA.md gains
+  "Several accounts in one Actual account"; W6.2 plan and ROADMAP record the
+  deferral.
+- **Checked, no code change:** the plan maps each transaction by its own
+  account; loot-core imports with the strict ID check, so rows of two banks
+  with the same date and amount stay apart (coordinator test, red with
+  `strictIdChecking: false`); a transfer between two such accounts is two rows
+  netting zero in one Actual account.
+- **Checks:** results in the PR.
+- **Remaining:** W1's mapping screen builds on this contract; W6.2 deferred.

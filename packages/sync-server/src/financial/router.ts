@@ -20,7 +20,6 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-not-found': 404,
   'financial-budget-not-active': 404,
   'financial-account-already-mapped': 409,
-  'financial-actual-account-already-mapped': 409,
   'financial-transaction-not-found': 404,
   'financial-transaction-already-mapped': 409,
   'financial-transaction-not-removed': 409,
