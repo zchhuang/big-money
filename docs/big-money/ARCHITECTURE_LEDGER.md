@@ -253,6 +253,33 @@ the server command `reset-user-password`. Until they have per-user secrets,
 the routes and global secrets of Actual's other bank-sync providers are open
 only to the admin (the first account); per-budget secrets are owner-only.
 
+### L009 — Collect every source through one provider-neutral connector contract
+
+**Status:** Contract, Plaid connector, and refresh job definition implemented
+(2026-12-08, W1.1, PR 1a). The job is not registered with the server yet: it
+needs W6's profile-scoped Plaid stores to resolve a connector from
+`ctx.owner`. Connection health storage and the refresh route come with it.
+
+`src/connectors/` defines a `Connector` (`collect(connectionId, signal)` and
+`classify(error)`) and the `connectors.refresh` job (L007) that runs one. The
+job knows no provider: it refuses owners that are not profiles, asks a
+resolver for the connector bound to that profile's stores, and turns the
+connector's `ConnectorFailure` (`code`, `action`, `retryable`) into a
+`PermanentJobError` or `RetryableJobError` with a message we wrote. Actions
+are `wait`, `reauthorize`, `reauthorize_soon`, `reconnect`, `fix_input`,
+`unsupported`, `configuration`, and `user_input`, so a Gmail or file source
+reports failures the same way as Plaid. One key per connection
+(`<provider>:<connectionId>`) is shared by schedules, webhooks, and on-demand
+refreshes, so they coalesce.
+
+A connector's `collect` is idempotent and resolves only when what it stored
+was also ingested. The Plaid connector collects the products the Item was
+initialized with (an investments-only Item never calls Transactions), keeps
+collecting after a failed ingestion so provider data is not lost, and then
+fails as `INGESTION_FAILED`, retryable; the retry ingests everything stored.
+Rejected: keying health and refresh by Plaid Item (did not generalize), and
+connector-owned retries or locks (the job framework owns them).
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:
@@ -266,7 +293,8 @@ These are planned work, not implemented architecture:
   the implemented CLI workflow.
 - Portfolio ownership, valuation/history, and investment transaction semantics.
 - Reconciliation previews. Refresh scheduling runs on the job framework (L007);
-  the refresh job itself is W1's.
+  the refresh job is W1's (L009) and waits on W6's profile ownership to be
+  registered.
 
 Use [ROADMAP.md](ROADMAP.md) for priorities, dependencies, and completion gates.
 

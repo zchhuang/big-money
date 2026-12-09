@@ -7,7 +7,10 @@ import type { PlaidConfig } from './config';
 import type { PlaidIngestion } from './source';
 import type { FinancialRecord, PlaidStore, RecordKind } from './store';
 
-export function plaidErrorCode(error: unknown): string | undefined {
+function plaidErrorField(
+  error: unknown,
+  field: 'error_code' | 'error_type',
+): string | undefined {
   if (typeof error !== 'object' || error === null || !('response' in error)) {
     return;
   }
@@ -20,14 +23,18 @@ export function plaidErrorCode(error: unknown): string | undefined {
     return;
   }
   const data = response.data;
-  if (
-    typeof data === 'object' &&
-    data !== null &&
-    'error_code' in data &&
-    typeof data.error_code === 'string'
-  ) {
-    return data.error_code;
-  }
+  if (typeof data !== 'object' || data === null || !(field in data)) return;
+  const value: unknown = data[field as keyof typeof data];
+  return typeof value === 'string' ? value : undefined;
+}
+
+export function plaidErrorCode(error: unknown): string | undefined {
+  return plaidErrorField(error, 'error_code');
+}
+
+/** Plaid's error family, for example `RATE_LIMIT_EXCEEDED` or `ITEM_ERROR`. */
+export function plaidErrorType(error: unknown): string | undefined {
+  return plaidErrorField(error, 'error_type');
 }
 
 export function createPlaidService(
@@ -60,11 +67,20 @@ export function createPlaidService(
       throw new Error('plaid-product-not-configured');
     }
   }
-  async function refreshAccounts(userId: string, itemId: string) {
+  // A signal stops a refresh before its next request and before it commits,
+  // so a cancelled or timed-out job never writes.
+  async function refreshAccounts(
+    userId: string,
+    itemId: string,
+    signal?: AbortSignal,
+  ) {
+    signal?.throwIfAborted();
     const row = store.item(userId, itemId);
-    const result = await client.accountsGet({
-      access_token: store.token(userId, itemId),
-    });
+    const result = await client.accountsGet(
+      { access_token: store.token(userId, itemId) },
+      { signal },
+    );
+    signal?.throwIfAborted();
     store.apply(
       userId,
       itemId,
@@ -79,7 +95,10 @@ export function createPlaidService(
       undefined,
       ['account'],
     );
-    return { ingestion: ingest(userId, itemId) };
+    return {
+      updated: result.data.accounts.length,
+      ingestion: ingest(userId, itemId),
+    };
   }
   async function finish(userId: string, sessionId: string) {
     const session = store.session(sessionId, userId);
@@ -184,12 +203,21 @@ export function createPlaidService(
     ) {
       return store.records(userId, itemId, kind, limit, offset);
     },
-    refreshAccounts(userId: string, itemId: string) {
-      return exclusive(itemId, () => refreshAccounts(userId, itemId));
+    /** The Item's decrypted metadata, read without touching other Items. */
+    metadata(userId: string, itemId: string) {
+      return store.metadata(userId, itemId);
     },
-    async syncTransactions(userId: string, itemId: string) {
+    refreshAccounts(userId: string, itemId: string, signal?: AbortSignal) {
+      return exclusive(itemId, () => refreshAccounts(userId, itemId, signal));
+    },
+    async syncTransactions(
+      userId: string,
+      itemId: string,
+      signal?: AbortSignal,
+    ) {
       requireProduct('transactions');
       return exclusive(itemId, async () => {
+        signal?.throwIfAborted();
         const row = store.item(userId, itemId);
         const accessToken = store.token(userId, itemId);
         for (let attempt = 0; attempt < 3; attempt++) {
@@ -199,11 +227,11 @@ export function createPlaidService(
           try {
             for (let page = 0; ; page++) {
               if (page >= 1000) throw new Error('plaid-pagination-limit');
-              const { data } = await client.transactionsSync({
-                access_token: accessToken,
-                cursor,
-                count: 500,
-              });
+              signal?.throwIfAborted();
+              const { data } = await client.transactionsSync(
+                { access_token: accessToken, cursor, count: 500 },
+                { signal },
+              );
               for (const tx of [...data.added, ...data.modified]) {
                 records.push({
                   kind: 'transaction',
@@ -216,6 +244,7 @@ export function createPlaidService(
               cursor = data.next_cursor;
               if (!data.has_more) break;
             }
+            signal?.throwIfAborted();
             store.apply(userId, itemId, row.revision, records, removed, cursor);
             return {
               updated: records.length,
@@ -240,17 +269,20 @@ export function createPlaidService(
       userId: string,
       itemId: string,
       product: 'investments' | 'liabilities' | 'auth' | 'identity',
+      signal?: AbortSignal,
     ) {
       requireProduct(product);
       return exclusive(itemId, async () => {
+        signal?.throwIfAborted();
         const row = store.item(userId, itemId);
         const access_token = store.token(userId, itemId);
         const records: FinancialRecord[] = [];
         const replace: RecordKind[] = [];
         if (product === 'investments') {
-          const { data } = await client.investmentsHoldingsGet({
-            access_token,
-          });
+          const { data } = await client.investmentsHoldingsGet(
+            { access_token },
+            { signal },
+          );
           replace.push('holding', 'security');
           records.push(
             ...data.holdings.map(h => ({
@@ -266,7 +298,10 @@ export function createPlaidService(
             })),
           );
         } else if (product === 'liabilities') {
-          const { data } = await client.liabilitiesGet({ access_token });
+          const { data } = await client.liabilitiesGet(
+            { access_token },
+            { signal },
+          );
           replace.push('liability');
           for (const entries of Object.values(data.liabilities)) {
             if (Array.isArray(entries)) {
@@ -281,14 +316,18 @@ export function createPlaidService(
             }
           }
         } else if (product === 'auth') {
-          const { data } = await client.authGet({ access_token });
+          const { data } = await client.authGet({ access_token }, { signal });
           replace.push('auth');
           records.push({ kind: 'auth', id: 'auth', data });
         } else {
-          const { data } = await client.identityGet({ access_token });
+          const { data } = await client.identityGet(
+            { access_token },
+            { signal },
+          );
           replace.push('identity');
           records.push({ kind: 'identity', id: 'identity', data });
         }
+        signal?.throwIfAborted();
         store.apply(
           userId,
           itemId,
@@ -299,6 +338,22 @@ export function createPlaidService(
           replace,
         );
         return { updated: records.length };
+      });
+    },
+    /**
+     * Removes a snapshot product's stored records, for an Item that Plaid
+     * says no longer has accounts for it.
+     */
+    clearSnapshot(
+      userId: string,
+      itemId: string,
+      product: 'investments' | 'liabilities',
+    ) {
+      return exclusive(itemId, async () => {
+        const row = store.item(userId, itemId);
+        const replace: RecordKind[] =
+          product === 'investments' ? ['holding', 'security'] : ['liability'];
+        store.apply(userId, itemId, row.revision, [], [], undefined, replace);
       });
     },
     async investmentTransactions(

@@ -1,0 +1,232 @@
+// Plaid as a connector: collects one Item with the products it actually has
+// and maps Plaid errors to provider-neutral actions.
+import type {
+  CollectOutcome,
+  Connector,
+  ConnectorAction,
+  ConnectorFailure,
+} from '#connectors/models';
+import { INGESTION_FAILED } from '#connectors/models';
+import type { SourceIngestionResult } from '#financial/models';
+
+import type { PlaidConfig } from './config';
+import type { PlaidService } from './service';
+import { plaidErrorCode, plaidErrorType } from './service';
+
+// Products a refresh collects, in order. Auth and Identity are read on
+// demand, and investment activity needs a date range: neither is refreshed.
+const refreshed = ['transactions', 'investments', 'liabilities'] as const;
+type RefreshedProduct = (typeof refreshed)[number];
+
+const CODE = /^[A-Z0-9_]{1,64}$/;
+
+const permanent: Record<string, ConnectorAction> = {
+  ITEM_LOGIN_REQUIRED: 'reauthorize',
+  USER_PERMISSION_REVOKED: 'reauthorize',
+  ADDITIONAL_CONSENT_REQUIRED: 'reauthorize',
+  INSUFFICIENT_CREDENTIALS: 'reauthorize',
+  INVALID_CREDENTIALS: 'reauthorize',
+  INVALID_MFA: 'reauthorize',
+  ITEM_LOCKED: 'reauthorize',
+  USER_SETUP_REQUIRED: 'reauthorize',
+  ACCESS_NOT_GRANTED: 'reauthorize',
+  NO_ACCOUNTS: 'reauthorize',
+  ITEM_NOT_FOUND: 'reconnect',
+  ITEM_NOT_SUPPORTED: 'unsupported',
+  MFA_NOT_SUPPORTED: 'unsupported',
+  INVALID_ACCESS_TOKEN: 'reconnect',
+  INSTITUTION_NO_LONGER_SUPPORTED: 'unsupported',
+  INSTITUTION_NOT_SUPPORTED: 'unsupported',
+  PRODUCTS_NOT_SUPPORTED: 'unsupported',
+  PRODUCT_NOT_ENABLED: 'configuration',
+  INVALID_API_KEYS: 'configuration',
+  UNAUTHORIZED_ENVIRONMENT: 'configuration',
+  INVALID_PRODUCT: 'configuration',
+};
+
+// Plaid's answer when one product has nothing to collect for this Item. The
+// other products are still collected.
+const productUnavailable = new Set([
+  'PRODUCTS_NOT_SUPPORTED',
+  'NO_INVESTMENT_ACCOUNTS',
+  'NO_INVESTMENT_AUTH_ACCOUNTS',
+  'NO_LIABILITY_ACCOUNTS',
+]);
+
+// Plaid rejected the request itself; retrying sends the same request.
+const requestErrorTypes = new Set(['INVALID_REQUEST', 'INVALID_INPUT']);
+
+class IngestionFailed extends Error {
+  constructor() {
+    super('plaid-ingestion-failed');
+    this.name = 'IngestionFailed';
+  }
+}
+
+/** The Item's products, or null when its metadata has none recorded. */
+function itemProducts(metadata: unknown): Set<string> | null {
+  if (typeof metadata !== 'object' || metadata === null) return null;
+  const found = new Set<string>();
+  let recorded = false;
+  // `products` and `billed_products` are what the Item was initialized
+  // with. A product that is only consented would be billed when first used.
+  const fields: unknown[] = [
+    'products' in metadata ? metadata.products : undefined,
+    'billed_products' in metadata ? metadata.billed_products : undefined,
+  ];
+  for (const value of fields) {
+    if (Array.isArray(value)) {
+      recorded = true;
+      for (const product of value) {
+        if (typeof product === 'string') found.add(product);
+      }
+    }
+  }
+  return recorded ? found : null;
+}
+
+export function createPlaidConnector({
+  service,
+  config,
+  scope,
+}: {
+  service: PlaidService;
+  config: PlaidConfig;
+  /** The authorized owner scope every store call is bound to. */
+  scope: string;
+}): Connector {
+  const configured = new Set<string>([
+    ...config.products,
+    ...config.optionalProducts,
+  ]);
+  // Ingestion runs after each stored step. A failed ingestion does not stop
+  // collection: the provider data is stored, the run reports the failure,
+  // and the retry ingests everything stored so far.
+  async function collectProduct(
+    itemId: string,
+    product: RefreshedProduct,
+    ingested: (result: SourceIngestionResult) => void,
+    signal: AbortSignal,
+  ) {
+    if (product === 'transactions') {
+      const result = await service.syncTransactions(scope, itemId, signal);
+      ingested(result.ingestion);
+      return result.updated;
+    }
+    return (await service.snapshot(scope, itemId, product, signal)).updated;
+  }
+  return {
+    provider: 'plaid',
+    async collect(itemId, signal) {
+      // One Item only: another Item that cannot be read must not stop this one.
+      const products = itemProducts(service.metadata(scope, itemId));
+      // Left by a Link completion that stopped before reading the Item.
+      // Update mode completes it again and records the products.
+      if (!products) throw new Error('plaid-metadata-missing');
+      const outcome: CollectOutcome = { collected: [], skipped: [] };
+      let ingestionFailed = false;
+      function ingested(result: SourceIngestionResult) {
+        if (result.status !== 'ok') ingestionFailed = true;
+      }
+
+      signal.throwIfAborted();
+      const accounts = await service.refreshAccounts(scope, itemId, signal);
+      ingested(accounts.ingestion);
+      outcome.collected.push({
+        product: 'accounts',
+        updated: accounts.updated,
+      });
+
+      for (const product of refreshed) {
+        if (!products.has(product)) continue;
+        if (!configured.has(product)) {
+          outcome.skipped.push({ product, reason: 'not_configured' });
+          continue;
+        }
+        signal.throwIfAborted();
+        try {
+          outcome.collected.push({
+            product,
+            updated: await collectProduct(itemId, product, ingested, signal),
+          });
+        } catch (error) {
+          const code = plaidErrorCode(error);
+          if (!code || !productUnavailable.has(code)) throw error;
+          // Holdings or loans kept from before would read as current.
+          if (product !== 'transactions') {
+            await service.clearSnapshot(scope, itemId, product);
+          }
+          outcome.skipped.push({ product, reason: 'not_supported' });
+        }
+      }
+      if (ingestionFailed) throw new IngestionFailed();
+      return outcome;
+    },
+    classify(error): ConnectorFailure {
+      if (error instanceof IngestionFailed) {
+        return { code: INGESTION_FAILED, action: 'wait', retryable: true };
+      }
+      const message = error instanceof Error ? error.message : '';
+      if (message === 'plaid-item-not-found') {
+        return {
+          code: 'PLAID_ITEM_NOT_FOUND',
+          action: 'reconnect',
+          retryable: false,
+        };
+      }
+      if (message === 'plaid-metadata-missing') {
+        return {
+          code: 'PLAID_METADATA_MISSING',
+          action: 'reauthorize',
+          retryable: false,
+        };
+      }
+      if (message === 'Invalid Plaid ciphertext') {
+        // Stored data does not open with this server's key.
+        return {
+          code: 'PLAID_DECRYPT_FAILED',
+          action: 'configuration',
+          retryable: false,
+        };
+      }
+      if (message === 'Invalid Plaid token') {
+        return {
+          code: 'PLAID_TOKEN_INVALID',
+          action: 'reconnect',
+          retryable: false,
+        };
+      }
+      if (message === 'plaid-pagination-limit') {
+        return {
+          code: 'PLAID_PAGINATION_LIMIT',
+          action: 'unsupported',
+          retryable: false,
+        };
+      }
+      if (message === 'plaid-sync-conflict') {
+        return { code: 'PLAID_SYNC_CONFLICT', action: 'wait', retryable: true };
+      }
+      const code = plaidErrorCode(error);
+      if (!code || !CODE.test(code)) {
+        return {
+          code: 'PLAID_REQUEST_FAILED',
+          action: 'wait',
+          retryable: true,
+        };
+      }
+      const action = permanent[code];
+      if (action) return { code, action, retryable: false };
+      const type = plaidErrorType(error);
+      if (type === 'RATE_LIMIT_EXCEEDED') {
+        // Plaid sends no Retry-After; its limits are per minute.
+        return { code, action: 'wait', retryable: true, retryAfterMs: 60_000 };
+      }
+      if (type && requestErrorTypes.has(type)) {
+        return { code, action: 'configuration', retryable: false };
+      }
+      // Institution outages, products not ready, Plaid's own errors and
+      // codes added after this table: retry with backoff.
+      return { code, action: 'wait', retryable: true };
+    },
+  };
+}

@@ -70,6 +70,14 @@ and failure cleanup. Live execution awaits the user's Sandbox keys. Connection U
 background refresh, and the other W1 milestones remain open; this is not a claim
 that W1.1 or W1 is complete.
 
+**W1.1 refresh core (PR 1a):** the provider-neutral connector contract and
+`connectors.refresh` job definition (`src/connectors/`, ledger L009) and the
+Plaid connector are implemented and tested on fixtures: product-aware
+collection, no duplicates on rerun, failed ingestion retried, and errors
+mapped to actions. The job is not registered until W6's profile ownership
+lands; connection health, the refresh route, the webhook trigger, and the
+Connections UI remain open.
+
 ### W2. Financial Data and Reconciliation
 
 **Progress (2026-11-12):** W2.1's internal model/storage contract is implemented

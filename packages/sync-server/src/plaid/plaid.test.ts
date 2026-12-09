@@ -639,6 +639,7 @@ describe('HTTP authorization', () => {
       .set('x-actual-file-id', userId)
       .expect(200);
     expect(accounts.body.data).toEqual({
+      updated: 1,
       ingestion: expect.objectContaining({
         status: 'ok',
         source: { provider: 'plaid', connectionId: itemId },
