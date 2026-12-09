@@ -40,6 +40,13 @@ describe('connectionHealth', () => {
     ],
     ['last run succeeded', succeeded, null, 'healthy', null],
     [
+      'a refresh queued after a success',
+      { ...succeeded, state: 'queued' as const },
+      null,
+      'refreshing',
+      null,
+    ],
+    [
       'a run in progress',
       { ...succeeded, state: 'running' as const },
       null,

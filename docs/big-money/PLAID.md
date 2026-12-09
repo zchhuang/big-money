@@ -247,6 +247,37 @@ L009) that the `connectors.refresh` background job runs.
   which refresh reports as `PLAID_DECRYPT_FAILED` (`configuration`) without
   retrying.
 
+## Connections Screen
+
+Settings → Bank Sync (and the phone Bank Sync page) opens with a Connections
+section, DESIGN.md's Source Health component. It is hidden unless the server
+has Plaid configured and the budget is synced to it.
+
+- **List:** `GET /plaid/connections` returns, for the request's profile and
+  the current environment, each Item's institution (`institution_id` and
+  `institution_name` from its stored metadata, nothing else) and its health.
+  Health (`src/connectors/health.ts`) is computed, not stored: it reads the
+  refresh job's status for the Item's key and the Item's `attention_required`
+  flag from webhooks. States are `pending` (never collected), `healthy`,
+  `refreshing` (running, or queued after a success), `retrying` (a retryable
+  failure waiting for its next attempt) and `action_needed` (stopped; the
+  action says what fixes it). The message is the job's own words, never
+  Plaid's. Without background jobs every Item reads `pending`.
+- **Refresh now:** `POST /plaid/items/:id/refresh` queues the same
+  `connectors.refresh` job the schedule runs, or joins the one queued or
+  running (`{ jobId, joined }`). Another profile's Item is 404; without
+  background jobs it is 503 `jobs-not-running`.
+- **Connect and Reconnect:** Hosted Link opens in a new tab (decided by the
+  user, 2026-12-08). The app creates the session (with the Item for update
+  mode), opens its URL, also shows it as a link in case the browser blocks the
+  tab, and asks the server to complete the session every 3 seconds until it
+  is no longer `plaid-link-pending` or 30 minutes pass. Completion schedules
+  and queues the refresh as before. The link token never reaches the screen.
+- **Disconnect:** asks first, then `DELETE /plaid/items/:id`.
+- **Row status:** `ok · 4m` in Inflow when healthy; `! login expired` (or the
+  action's own words) in Outflow with the last success when it needs the
+  user, and Reconnect on the row when signing in again is the fix.
+
 ## Scope and Next Steps
 
 This is a foundation for the primary account-based financial data products,
@@ -256,9 +287,10 @@ and other product families have distinct workflows, consent, and entitlements.
 They should add their own models and operations through the existing authenticated
 module rather than forcing their data into budget transactions.
 
-Still needed: live Sandbox validation with your credentials, a connection UI,
-ledger/account mapping, automatic refresh jobs, historical investment deletion
-handling, further product consent flows, and product-specific integrations.
+Still needed: a real (non-Sandbox) connection the user authorizes, the account
+mapping screen (several bank accounts may map to one budget account; W1 PR
+3b), per-account freshness (PR 3a), historical investment deletion handling,
+further product consent flows, and product-specific integrations.
 
 Validation commands:
 

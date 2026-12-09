@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+
+import { Link } from '#components/common/Link';
 
 import { BankConnectionRow } from './BankConnectionRow';
 import { useBankConnections } from './useBankConnections';
@@ -27,6 +30,7 @@ export function BankConnections() {
     refresh,
     remove,
   } = useBankConnections();
+  const { isNarrowWidth } = useResponsive();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -59,6 +63,7 @@ export function BankConnections() {
           </Text>
         </View>
         <Button
+          size={isNarrowWidth ? 'extra-large' : undefined}
           variant="primary"
           isDisabled={isLinking}
           onPress={() => void connect()}
@@ -86,6 +91,11 @@ export function BankConnections() {
               you are done.
             </Trans>
           </Text>
+          {link.url && (
+            <Link variant="external" to={link.url} linkColor="muted">
+              <Trans>Open bank sign-in</Trans>
+            </Link>
+          )}
           <Button variant="bare" onPress={cancelLink}>
             <Trans>Stop waiting</Trans>
           </Button>

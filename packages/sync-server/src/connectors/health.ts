@@ -10,7 +10,8 @@ import { actionMessages } from './refresh';
 /**
  * - `pending`: never collected yet; the first refresh is queued or waiting.
  * - `healthy`: the last refresh succeeded.
- * - `refreshing`: a refresh is running now.
+ * - `refreshing`: a refresh is running now, or queued to run after a
+ *   success.
  * - `retrying`: the last attempt failed and another is queued.
  * - `action_needed`: refreshes stopped; `action` says what would fix it.
  */
@@ -86,5 +87,10 @@ export function connectionHealth(
     };
   }
   if (!job.lastSuccessAt) return { state: 'pending', ...quiet, ...times };
+  // Queued after a success (Refresh now, a webhook, a due schedule): the
+  // data is about to change, so the app keeps watching.
+  if (job.state === 'queued') {
+    return { state: 'refreshing', ...quiet, ...times };
+  }
   return { state: 'healthy', ...quiet, ...times };
 }

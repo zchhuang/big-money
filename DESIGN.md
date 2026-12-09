@@ -96,7 +96,10 @@ Where the code differs from this document, this document is the target:
 
 - **Wordmark.** The code ships `$knowthywealth` and an open-K icon (see
   [BRAND.md](BRAND.md)). The cursor monogram in section 3 is not built.
-- **Stat Strip, Source Health, and the Review Queue** (section 5) are not built.
+- **Stat Strip and the Review Queue** (section 5) are not built. **Source
+  Health** is built for bank connections on Bank Sync
+  (`components/banksync/BankConnections.tsx`); the phone alert above the review
+  queue is not.
 - `.impeccable/design.json` was generated from the earlier implementation
   write-up, not from this file. Regenerate it before relying on it.
 

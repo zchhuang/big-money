@@ -67,7 +67,7 @@ export function connectionStatus(
     case 'refreshing':
       return { label: t('refreshing…'), tone: 'quiet' };
     case 'pending':
-      return { label: t('first refresh queued'), tone: 'quiet' };
+      return { label: t('not collected yet'), tone: 'quiet' };
     case 'retrying':
       return { label: t('retrying'), tone: 'attention' };
     case 'action_needed':

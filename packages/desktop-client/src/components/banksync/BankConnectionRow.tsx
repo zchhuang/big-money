@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
@@ -45,6 +46,9 @@ export function BankConnectionRow({
 }: BankConnectionRowProps) {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
+  // Touch-primary on phone: DESIGN.md asks for 40px targets there.
+  const { isNarrowWidth } = useResponsive();
+  const size = isNarrowWidth ? 'extra-large' : undefined;
   const { health, institution } = connection;
   const status = connectionStatus(t, health, now);
   const failing = health.state === 'action_needed';
@@ -71,7 +75,12 @@ export function BankConnectionRow({
         </Text>
       </View>
 
-      <View style={{ alignItems: 'flex-end', gap: 2 }}>
+      <View
+        style={{
+          alignItems: isNarrowWidth ? 'flex-start' : 'flex-end',
+          gap: 2,
+        }}
+      >
         <Text
           role="status"
           style={{ ...figure, color: toneColor[status.tone] }}
@@ -93,10 +102,15 @@ export function BankConnectionRow({
             <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
               <Trans>Disconnect and stop collecting?</Trans>
             </Text>
-            <Button variant="bare" onPress={() => setConfirming(false)}>
+            <Button
+              size={size}
+              variant="bare"
+              onPress={() => setConfirming(false)}
+            >
               <Trans>Keep</Trans>
             </Button>
             <Button
+              size={size}
               variant="normal"
               style={{ color: theme.errorText }}
               onPress={() => {
@@ -111,6 +125,7 @@ export function BankConnectionRow({
           <>
             {failing && needsSignIn(health.action) && (
               <Button
+                size={size}
                 variant="normal"
                 isDisabled={isLinking}
                 onPress={onReconnect}
@@ -119,13 +134,18 @@ export function BankConnectionRow({
               </Button>
             )}
             <Button
+              size={size}
               variant="bare"
               isDisabled={health.state === 'refreshing'}
               onPress={onRefresh}
             >
               <Trans>Refresh now</Trans>
             </Button>
-            <Button variant="bare" onPress={() => setConfirming(true)}>
+            <Button
+              size={size}
+              variant="bare"
+              onPress={() => setConfirming(true)}
+            >
               <Trans>Disconnect</Trans>
             </Button>
           </>

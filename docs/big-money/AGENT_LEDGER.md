@@ -1379,3 +1379,29 @@ and completed-task reports. Their checks are historical results, not new reruns.
   documented limit: an older CLI on the same device writing a new unscoped
   file after the claim.
 - **Remaining:** W6.1 is built; W6.2 waits on the user's sharing decisions.
+
+### 2026-12-09 — W1.1 PR 2: Connections screen with health and Refresh now
+
+- **Workstream/branch:** W1.1, `claude/w1-connections-ui` (on main
+  `242f5a299`).
+- **Decisions (user):** Hosted Link opens in a new tab; several bank accounts
+  may map to one budget account, and the mapping screen is W1's (PR 3b, after
+  W6 drops the one-to-one link constraint).
+- **Changes:** server `GET /plaid/connections` (institution plus health) and
+  `POST /plaid/items/:id/refresh` (queue or join the refresh job); health is
+  computed in `src/connectors/health.ts` from the job's status and the Item's
+  webhook flag, no new table (ledger L009). loot-core handlers
+  `bank-connections-get`, `bank-connection-link`, `-link-complete`,
+  `-refresh`, `-remove`; the link token stays out of the screen. Bank Sync
+  (desktop and phone) gets a Connections section per DESIGN.md Source Health.
+- **Found while exercising:** a refresh queued after a success read as
+  `healthy`, so the screen stopped watching; it is now `refreshing`.
+  Browsers may block a tab opened after a request, so the waiting banner also
+  links to the sign-in page.
+- **Checks:** results in the PR. Sandbox run on a local server with a
+  throwaway account: one Sandbox Item seeded by token exchange (no Hosted
+  Link typing), Refresh now succeeded, then Plaid's Sandbox reset-login made
+  the next refresh show `! login expired` with Reconnect. Screenshots in
+  `docs/pr-evidence/w1-connections/`.
+- **Remaining:** PR 3a (per-account freshness, include/ignore), PR 3b
+  (many-to-one mapping screen), a real connection the user authorizes.

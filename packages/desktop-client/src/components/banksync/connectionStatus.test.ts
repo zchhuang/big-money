@@ -32,11 +32,7 @@ describe('connectionStatus', () => {
   it.each([
     [{ state: 'healthy' }, 'ok · 4m', 'ok'],
     [{ state: 'refreshing' }, 'refreshing…', 'quiet'],
-    [
-      { state: 'pending', lastSuccessAt: null },
-      'first refresh queued',
-      'quiet',
-    ],
+    [{ state: 'pending', lastSuccessAt: null }, 'not collected yet', 'quiet'],
     [{ state: 'retrying' }, 'retrying', 'attention'],
     [
       { state: 'action_needed', action: 'reauthorize' },

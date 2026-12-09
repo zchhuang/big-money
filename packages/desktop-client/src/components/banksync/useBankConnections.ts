@@ -19,18 +19,27 @@ const LINK_TIMEOUT_MS = 30 * 60_000;
 
 export type LinkState =
   | { status: 'idle' }
-  | { status: 'waiting'; connectionId?: string }
+  | { status: 'waiting'; connectionId?: string; url?: string }
   | { status: 'error'; error: string };
 
-function isMoving(connection: BankConnectionEntity) {
-  const { state } = connection.health;
-  return state === 'refreshing' || state === 'pending' || state === 'retrying';
+// Polled only while the data is about to change: a refresh running or
+// queued, a retry, or a first collection due within the minute.
+function isMoving(connection: BankConnectionEntity, now: number) {
+  const { state, nextRunAt } = connection.health;
+  if (state === 'refreshing' || state === 'retrying') return true;
+  return (
+    state === 'pending' &&
+    nextRunAt !== null &&
+    Date.parse(nextRunAt) - now < 60_000
+  );
 }
 
 export function useBankConnections() {
   const [connections, setConnections] = useState<BankConnectionEntity[]>([]);
   const [available, setAvailable] = useState(false);
   const [loading, setLoading] = useState(true);
+  // When the list was last read; "due soon" is judged against it.
+  const [loadedAt, setLoadedAt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [link, setLink] = useState<LinkState>({ status: 'idle' });
   const linkRun = useRef(0);
@@ -46,6 +55,7 @@ export function useBankConnections() {
     setAvailable(true);
     setError(null);
     setConnections(result.data);
+    setLoadedAt(Date.now());
   }
 
   useEffect(() => {
@@ -57,7 +67,7 @@ export function useBankConnections() {
     };
   }, []);
 
-  const moving = connections.some(isMoving);
+  const moving = connections.some(connection => isMoving(connection, loadedAt));
   useEffect(() => {
     if (!moving) return;
     const timer = setInterval(() => void load(), LIST_POLL_MS);
@@ -77,6 +87,9 @@ export function useBankConnections() {
       setLink({ status: 'error', error: started.error });
       return;
     }
+    // Also offered as a link: a browser may block a tab opened after the
+    // request instead of directly on the click.
+    setLink({ status: 'waiting', connectionId, url: started.data.url });
     window.Actual.openURLInBrowser(started.data.url);
     const deadline = Date.now() + LINK_TIMEOUT_MS;
     while (Date.now() < deadline) {
