@@ -147,7 +147,10 @@ With `rerunIfRunning`, joining a running job makes it run once more after it
 succeeds; use this for a webhook saying new data arrived mid-run. Joining a
 running job whose cancel was requested always asks for a rerun: once the
 cancel lands, the job is queued again with a fresh attempt count, so a "Sync
-now" pressed right after a cancel is not lost.
+now" pressed right after a cancel is not lost. A rerun of a running job
+(either kind) uses the payload the job was first queued with and runs as soon
+as the current run ends; the joining request's own `payload` and `runAt` are
+ignored. A cancel requested after a rerun drops the rerun.
 
 Schedules use the same keys: give a schedule and on-demand enqueues the same
 `key` and they coalesce. A schedule that was due several times while the
@@ -157,8 +160,9 @@ IANA `timezone` (default: the server's). Cron expressions have five fields, or
 six with seconds first, and are evaluated by
 [croner](https://github.com/Hexagon/croner) (pinned, no dependencies of its
 own). An invalid expression or timezone fails `schedule()`. A stored schedule
-that cannot be evaluated (written by another version) is skipped for an hour
-and logged by id; other schedules still run. `schedule()` on an existing id
+that cannot be evaluated (written by another version) is skipped for an hour;
+other schedules still run. The console line names only its type and owner
+kind; the schedule id goes to the debug channel. `schedule()` on an existing id
 updates it but keeps its next run (it can only move earlier), so
 `firstRunAt` applies only when the schedule is created. `runAt` and
 `firstRunAt` must be whole epoch milliseconds. A cron schedule
@@ -203,7 +207,10 @@ index, so they stay cheap as finished jobs pile up before pruning exists.
 Tables `jobs`, `job_runs`, and `job_schedules` (migration
 `1796808600000-jobs`). A schedule row holds `every_ms` or `cron` and
 `timezone`, never both. Times are epoch milliseconds. Finished jobs are kept;
-pruning is not implemented yet.
+pruning is not implemented yet. The migration was edited before merge to add
+the `jobs_finished` index, so a dev database migrated from an earlier
+checkout of the branch lacks it (only a slower `/health`); nothing was
+deployed with the earlier version.
 
 ## Tests
 

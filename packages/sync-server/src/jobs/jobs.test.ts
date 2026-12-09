@@ -206,6 +206,45 @@ describe('jobs', () => {
     expect(runner.getJob(jobId, alice)?.state).toBe('succeeded');
   });
 
+  it('drops a pending rerun when the running job is then cancelled', async () => {
+    let runs = 0;
+    const runner = jobs([
+      definition(
+        ctx =>
+          new Promise<void>((_resolve, reject) => {
+            runs++;
+            ctx.signal.addEventListener('abort', () =>
+              reject(ctx.signal.reason),
+            );
+          }),
+      ),
+    ]);
+    const input = (owner: JobOwner) => ({
+      owner,
+      payload: { connectionId: 'conn-1' },
+      key: 'conn-1',
+    });
+    const byCancel = runner.enqueue('test.refresh', input(alice));
+    const byOwner = runner.enqueue('test.refresh', input(bob));
+    runner.start();
+    await settle();
+    for (const owner of [alice, bob]) {
+      runner.enqueue('test.refresh', { ...input(owner), rerunIfRunning: true });
+    }
+    // The cancel comes after the rerun request, so it wins.
+    expect(runner.cancel(byCancel.jobId, alice)).toBe(true);
+    runner.cancelOwner(bob);
+    await vi.advanceTimersByTimeAsync(12_000);
+
+    expect(runs).toBe(2);
+    expect(runner.getJob(byCancel.jobId, alice)?.state).toBe('cancelled');
+    expect(runner.getJob(byOwner.jobId, bob)?.state).toBe('cancelled');
+    expect(rows('job_runs')).toMatchObject([
+      { outcome: 'cancelled' },
+      { outcome: 'cancelled' },
+    ]);
+  });
+
   it('never runs a job twice when two workers on separate connections race', async () => {
     const runs: Record<string, string[]> = {};
     function track(workerId: string) {
@@ -907,10 +946,16 @@ describe('jobs', () => {
       payload: { connectionId: 'conn-2' },
       everyMs: 60_000,
     });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     runner.start();
     await vi.advanceTimersByTimeAsync(2_000);
+    const logged = warn.mock.calls.flat().join('\n');
+    warn.mockRestore();
 
     expect(ran).toBe(2);
+    // Names the type and owner kind, never the caller-chosen schedule id.
+    expect(logged).toContain('test.refresh schedule (owner kind profile)');
+    expect(logged).not.toContain('broken');
     expect(runner.listJobs(bob)).toMatchObject([
       { key: 'schedule:healthy', state: 'succeeded' },
     ]);

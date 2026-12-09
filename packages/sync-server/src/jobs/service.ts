@@ -257,8 +257,10 @@ export function createJobService(deps: {
             schedule.id,
             error,
           );
+          // The id is chosen by the caller, so it goes only to the debug
+          // channel above.
           console.warn(
-            `Job schedule ${schedule.id} (${schedule.type}) could not be queued; retrying in an hour`,
+            `A ${schedule.type} schedule (owner kind ${schedule.owner_kind}) could not be queued; retrying in an hour`,
           );
         },
       );
