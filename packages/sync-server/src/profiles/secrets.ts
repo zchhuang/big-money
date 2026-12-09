@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 
+import { sealContext } from '#plaid/store';
 import { createVault } from '#plaid/vault';
 
 import { createProfileService } from './service';
@@ -142,17 +143,20 @@ function hasTable(db: Database.Database, name: string) {
 //   shared with anyone else through `user_access`: a collaborator could have
 //   saved it, and it must not become the owner's credential;
 // - a profile gets one credential per connector, never a mix: server-wide
-//   first, then the lowest budget id; the others are dropped.
+//   first, then the lowest budget id; the others are dropped (superseded).
 // With the key each is sealed into `profile_secrets`; without it each waits,
 // already given to its profile, in `profile_secrets_waiting` until a start
 // with the key (`sealWaitingSecrets`). Atomic; a rerun changes nothing.
 export function moveSecretsToProfiles(
   db: Database.Database,
   key: Buffer | null,
-): { waitingForKey: number; dropped: { shared: number; unowned: number } } {
+): {
+  waitingForKey: number;
+  dropped: { shared: number; unowned: number; superseded: number };
+} {
   return db.transaction(() => {
     createProfileSecretsSchema(db);
-    const dropped = { shared: 0, unowned: 0 };
+    const dropped = { shared: 0, unowned: 0, superseded: 0 };
     const legacy = legacySecrets(db);
     if (legacy.length === 0) {
       return { waitingForKey: countWaiting(db), dropped };
@@ -204,7 +208,10 @@ export function moveSecretsToProfiles(
     );
     for (const [profileId, byConnector] of plan) {
       for (const bySource of byConnector.values()) {
-        const [chosen] = [...bySource.keys()].sort();
+        const [chosen, ...others] = [...bySource.keys()].sort();
+        for (const source of others) {
+          dropped.superseded += bySource.get(source)?.length ?? 0;
+        }
         for (const secret of bySource.get(chosen) ?? []) {
           if (!secrets) {
             wait.run(profileId, secret.name, secret.value);
@@ -222,6 +229,7 @@ export function moveSecretsToProfiles(
 }
 
 function countWaiting(db: Database.Database) {
+  if (!hasTable(db, 'profile_secrets_waiting')) return 0;
   return db
     .prepare<[], { count: number }>(
       'SELECT count(*) AS count FROM profile_secrets_waiting',
@@ -234,9 +242,14 @@ function countWaiting(db: Database.Database) {
 export function sealWaitingSecrets(
   db: Database.Database,
   key: Buffer | null,
-): { waitingForKey: number } {
+): { waitingForKey: number; wrongKey?: true } {
   if (!hasTable(db, 'profile_secrets_waiting')) return { waitingForKey: 0 };
   if (!key) return { waitingForKey: countWaiting(db) };
+  // A valid key that is not the one the server's data is sealed with would
+  // seal these where nothing can open them, and they exist nowhere else.
+  if (countWaiting(db) > 0 && !keyOpensSealedData(db, key)) {
+    return { waitingForKey: countWaiting(db), wrongKey: true };
+  }
   db.transaction(() => {
     const secrets = createProfileSecrets(db, key);
     const rows = db
@@ -254,15 +267,52 @@ export function sealWaitingSecrets(
   return { waitingForKey: 0 };
 }
 
+// Opens one value already sealed with the server key, a profile secret or a
+// Plaid access token, when there is one.
+function keyOpensSealedData(db: Database.Database, key: Buffer) {
+  const vault = createVault(key);
+  const secret = db
+    .prepare<[], { profile_id: string; name: string; value: string }>(
+      'SELECT profile_id, name, value FROM profile_secrets LIMIT 1',
+    )
+    .get();
+  const item =
+    !secret &&
+    hasTable(db, 'plaid_items') &&
+    db
+      .prepare(
+        "SELECT 1 FROM pragma_table_info('plaid_items') WHERE name = 'profile_id'",
+      )
+      .get()
+      ? db
+          .prepare<[], { profile_id: string; id: string; token: string }>(
+            'SELECT profile_id, id, token FROM plaid_items LIMIT 1',
+          )
+          .get()
+      : undefined;
+  try {
+    if (secret) {
+      vault.open(secret.value, context(secret.profile_id, secret.name));
+    } else if (item) {
+      vault.open(item.token, sealContext(item.profile_id, item.id, 'token'));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function moveSecretsToServer(db: Database.Database) {
   if (!hasTable(db, 'profile_secrets')) return;
   if (
     db.prepare('SELECT 1 FROM profile_secrets LIMIT 1').get() ||
-    db.prepare('SELECT 1 FROM profile_secrets_waiting LIMIT 1').get()
+    countWaiting(db) > 0
   ) {
     throw new Error(
       'Bank connector secrets are stored per profile and cannot be moved back; remove them first',
     );
   }
-  db.exec('DROP TABLE profile_secrets_waiting; DROP TABLE profile_secrets');
+  db.exec(
+    'DROP TABLE IF EXISTS profile_secrets_waiting; DROP TABLE profile_secrets',
+  );
 }

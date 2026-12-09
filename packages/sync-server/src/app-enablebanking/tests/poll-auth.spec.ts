@@ -370,6 +370,62 @@ describe('Enable Banking Express routes', () => {
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
+    async function startedState() {
+      mockFetchResponse({
+        url: 'https://enablebanking.com/auth',
+        authorization_id: 'auth-3',
+      });
+      return (
+        await request(app)
+          .post('/start-auth')
+          .send({
+            aspsp: { name: 'Nordea', country: 'FI' },
+            redirectUrl: 'https://app.example.com/callback',
+          })
+      ).body.data.state as string;
+    }
+    async function complete(state: string) {
+      mockFetchResponse({ session_id: 'session-def', accounts: [] });
+      return request(app)
+        .post('/complete-auth')
+        .send({ code: 'the-auth-code', state });
+    }
+    // Probes whether the state still has an owner without waiting on a poll.
+    async function expectForgotten(state: string) {
+      const calls = mockFetch.mock.calls.length;
+      const res = await complete(state);
+      expect(res.body.data).toEqual({
+        error_code: 'INVALID_INPUT',
+        error_type: 'Unknown state',
+      });
+      expect(mockFetch.mock.calls.length).toBe(calls);
+    }
+
+    it('forgets an authorization once a poll collects its finished result', async () => {
+      const state = await startedState();
+      expect((await complete(state)).body.data.session_id).toBe('session-def');
+
+      const collected = await request(app).post('/poll-auth').send({ state });
+      expect(collected.body.data.session_id).toBe('session-def');
+
+      await expectForgotten(state);
+    });
+
+    it('forgets a finished authorization nobody collects after 30 seconds', async () => {
+      const state = await startedState();
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+      try {
+        expect((await complete(state)).body.data.session_id).toBe(
+          'session-def',
+        );
+        vi.advanceTimersByTime(30 * 1000);
+      } finally {
+        vi.useRealTimers();
+      }
+
+      await expectForgotten(state);
+    });
+
     it('poll returns error when state is missing', async () => {
       const res = await request(app).post('/poll-auth').send({});
 

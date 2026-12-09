@@ -167,7 +167,7 @@ app.get('/auth_callback', async (req: Request, res: Response) => {
 
       const result = await buildSessionResult(session, extractPsuHeaders(req));
 
-      // Always cache the result so retries within TTL can read it
+      // Keep the result, within the TTL, for the poll that collects it
       completedAuths.set(state, result);
       setTimeout(() => completedAuths.delete(state), COMPLETED_AUTH_TTL_MS);
       forgetOwnerSoon(state);
@@ -435,7 +435,7 @@ app.post(
 
       const result = await buildSessionResult(session, extractPsuHeaders(req));
 
-      // Always cache so retries within TTL can read the result
+      // Keep the result, within the TTL, for the poll that collects it
       if (state) {
         completedAuths.set(state, result);
         setTimeout(() => completedAuths.delete(state), COMPLETED_AUTH_TTL_MS);

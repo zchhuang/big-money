@@ -1309,3 +1309,20 @@ and completed-task reports. Their checks are historical results, not new reruns.
   mutation checks on Enable Banking's owner check and on profile-keyed reads.
 - **Remaining:** slice 2b (the app's connector settings for everyone, status
   `source`), slice 3 (CLI sidecar scope).
+
+### 2026-12-08 — W6.1 slice 2 follow-ups (coordinator review of #21)
+
+- **Workstream/branch:** W6.1, `claude/w6-secrets-followups` (on main
+  `08acff5a4`).
+- **Changes:** PROFILES.md states why the migration's owner rule is an
+  accepted residual (rows have no author; admins, previous owners and,
+  upstream, Enable Banking `/configure` could write a budget's secrets) and
+  that the shared-budget drop is conservative. Waiting secrets are sealed only
+  with a key that opens data the server already sealed. The startup warning
+  counts superseded secrets. Rollback tolerates a store without the waiting
+  table. Enable Banking comments describe what the cached result is for.
+- **Checks:** sync-server suite, typecheck and lint (results in the PR); new
+  tests for poll collection and the 30 s clearing in Enable Banking, the
+  anonymous-owner preference, keeping a secret set while one waited, and the
+  wrong-key refusal, each shown to fail with its code removed.
+- **Remaining:** slice 2b, slice 3.
