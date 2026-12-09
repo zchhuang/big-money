@@ -1013,6 +1013,24 @@ and completed-task reports. Their checks are historical results, not new reruns.
   finished jobs, an authenticated status route with its first caller, startup
   and shutdown docs, the rest of W8.
 
+### 2026-12-08 — W8.1 Job Framework Follow-up After PR 14 Landed
+
+- **Workstream/branch:** W8.1, `claude/w8-jobs-followup`, from main
+  `472b31e23`.
+- **Changes (coordinator's post-merge review):** a test that a rerun asked
+  for with `rerunIfRunning` is dropped when the running job is then cancelled,
+  by `cancel()` or `cancelOwner()` (each fails alone when its rerun clearing is
+  removed; it matters because `finish` now requeues a cancelled run with a
+  pending rerun). JOBS.md's joining rules now say a rerun of a running job
+  uses the original payload and runs when the current run ends, ignoring the
+  joining request's `payload` and `runAt` (documented rather than changed).
+  The broken-schedule console line no longer prints the caller-chosen
+  schedule id, only the type and owner kind; the id stays on the debug
+  channel. JOBS.md notes that the `jobs_finished` index reaches only
+  databases migrated after it was added (dev databases only).
+- **Validation:** see the PR's Testing section.
+- **Remaining:** unchanged from the W8.1 entry above.
+
 ### 2026-12-08 — W1.1 Refresh Core: Connector Contract and Plaid Connector (PR 1a)
 
 - **Workstream/branch:** W1.1, `claude/w1-connectors-ed7b3f`, on main at
