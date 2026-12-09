@@ -1350,4 +1350,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Checks:** results in the PR; before/after screenshots in
   `docs/pr-evidence/connector-settings/`, taken as an invited non-admin on a
   local dev server with the demo budget and a fake token.
+- **Review:** fresh-context review found nothing blocking. Fixed: a hook test
+  (non-admin may configure every provider; nothing offline) with real server
+  context and store, the conditional expect in `bank-sync-access.test.ts`, the
+  unused `fileId` on loot-core's `secret-set`, and stale L008 lines. Not
+  added: a non-admin AccountSyncCheck test, since the removed gate was always
+  true without OpenID and no test could tell the two apart.
 - **Remaining:** slice 3 (CLI sidecar scope).

@@ -248,11 +248,10 @@ server cannot get a session, and with it cannot reach `/plaid` or `/financial`,
 which spend the server's Plaid usage.
 
 The cost: Actual's sharing, user directory and OpenID are gone; an account is
-one person; hiding a local copy is not encryption; and server-wide secrets for
-Actual's other bank-sync providers are still shared. Passwords are reset only by
-the server command `reset-user-password`. Until they have per-user secrets,
-the routes and global secrets of Actual's other bank-sync providers are open
-only to the admin (the first account); per-budget secrets are owner-only.
+one person; and hiding a local copy is not encryption. Passwords are reset only
+by the server command `reset-user-password`. Since W6.1 slice 2 the secrets of
+Actual's other bank-sync providers belong to each person's financial profile,
+and since slice 2b anyone signed in sets up their own in the app (L010).
 
 ### L009 — Collect every source through one provider-neutral connector contract
 
@@ -329,7 +328,9 @@ per profile (`profile_secrets`, sealed with the server key, so those
 connectors now need `PLAID_ENCRYPTION_KEY`); old server-wide and per-budget
 secrets move to their owners' profiles. Connector code far below its router
 finds the profile in a request scope set by `requireProfileMiddleware`, and
-fails without one. Still to build: households and sharing (W6.2).
+fails without one. Slice 2b (2026-12-09): the app offers that setup to
+everyone signed in, with no per-budget choice; SimpleFIN and Pluggy status
+answer `source: 'profile'`. Still to build: households and sharing (W6.2).
 
 ## Boundaries still to decide
 

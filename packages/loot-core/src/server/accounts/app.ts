@@ -724,11 +724,9 @@ async function moveAccount({
 async function setSecret({
   name,
   value,
-  fileId = null,
 }: {
   name: string;
   value: string | null;
-  fileId?: string | null;
 }) {
   const userToken = await asyncStorage.getItem('user-token');
 
@@ -741,10 +739,8 @@ async function setSecret({
     throw new Error('Failed to get server config.');
   }
 
-  const headers = {
-    'X-ACTUAL-TOKEN': userToken,
-    ...(fileId ? { 'X-Actual-File-Id': fileId } : {}),
-  };
+  // Secrets belong to the person's financial profile, never to one budget.
+  const headers = { 'X-ACTUAL-TOKEN': userToken };
 
   try {
     if (value === null) {
