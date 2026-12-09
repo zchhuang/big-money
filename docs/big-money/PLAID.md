@@ -183,6 +183,53 @@ ingestion safely. A repeated completion call on an already-complete session
 runs ingestion again, which retries one that failed and otherwise reports
 everything `unchanged`. Rejections list the source IDs of the records refused. See [FINANCIAL_DATA.md](FINANCIAL_DATA.md#source-adapters).
 
+## Refresh Connector
+
+`plaid/connector.ts` adapts an owner-scoped Plaid service to the
+provider-neutral `Connector` contract (`src/connectors/`, architecture ledger
+L009) that the `connectors.refresh` background job runs.
+
+- **What a refresh collects:** accounts, then each of Transactions,
+  Investments holdings, and Liabilities that the Item was initialized with
+  (`products` or `billed_products` in its stored metadata) and the server has
+  configured. A product the Item has but the server does not is reported as
+  skipped. Auth, Identity, and investment activity are not refreshed.
+- **Idempotency:** each step commits through the existing revision-checked
+  store, and ingestion reads every stored record, so a rerun after a crash
+  or a lost lease adds nothing twice. A failed ingestion does not stop the
+  remaining products; the run then fails as retryable `INGESTION_FAILED`.
+- **Cancellation:** the job's signal goes to every Plaid request and is
+  checked between transaction pages and before each commit, so a cancelled
+  or timed-out run stops promptly and stores nothing from its last step.
+- **One product unavailable:** when Plaid answers a product with
+  `PRODUCTS_NOT_SUPPORTED`, `NO_INVESTMENT_ACCOUNTS`,
+  `NO_INVESTMENT_AUTH_ACCOUNTS`, or `NO_LIABILITY_ACCOUNTS`, that product is
+  reported as skipped (`not_supported`) and the rest are still collected.
+  Stored holdings or liabilities for that product are cleared, so they are
+  not read as current; stored transactions are kept.
+- **Errors:** Plaid codes map to an action. Sign-in and consent problems
+  (`ITEM_LOGIN_REQUIRED`, `USER_PERMISSION_REVOKED`,
+  `ADDITIONAL_CONSENT_REQUIRED`, …) are `reauthorize`, as is an Item whose
+  metadata lacks its products (an interrupted Link completion); a removed
+  Item or token is `reconnect`; unsupported institutions, Items or MFA, and
+  a transaction history past 1,000 pages are `unsupported`; stored data that
+  does not open with the server's key is `configuration`;
+  key and product setup errors, and any `INVALID_REQUEST` or `INVALID_INPUT`
+  error type, are `configuration`. These stop without retrying. Outages,
+  `PRODUCT_NOT_READY`, Plaid server errors, and codes not in the table are
+  retried, and the `RATE_LIMIT_EXCEEDED` error type waits a minute. Only the
+  code is kept, never Plaid's message; the full error goes to the
+  `actual-sensitive:connectors` debug channel.
+- **Not wired yet:** Plaid Items belong to a user since W6.1a (#12). The
+  refresh job accepts only `{kind: 'profile'}` owners, so registering it
+  waits on one decision, agreed with W6: how a profile owner maps to the
+  user scope the Plaid store needs (or W6's move of Plaid Items to
+  profiles). Until then webhooks do not queue refreshes.
+- **Stored data that does not open:** a value sealed under another key,
+  moved to another record, or altered fails as `Invalid Plaid ciphertext`,
+  which refresh reports as `PLAID_DECRYPT_FAILED` (`configuration`) without
+  retrying.
+
 ## Scope and Next Steps
 
 This is a foundation for the primary account-based financial data products,

@@ -119,6 +119,12 @@ export function createPlaidStore(
         now,
       );
     },
+    metadata(profileId: string, id: string): unknown {
+      return vault.open(
+        item(profileId, id).metadata,
+        sealContext(profileId, id, 'metadata'),
+      );
+    },
     list(profileId: string) {
       const rows = db
         .prepare<unknown[], ItemRow>(

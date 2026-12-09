@@ -1109,6 +1109,79 @@ and completed-task reports. Their checks are historical results, not new reruns.
   connectors (W6; W6.2 profile invites will extend the `invites` table),
   listing and revoking invites, and an e2e run in CI once one exists.
 
+### 2026-12-08 — W1.1 Refresh Core: Connector Contract and Plaid Connector (PR 1a)
+
+- **Workstream/branch:** W1.1, `claude/w1-connectors-ed7b3f`, on main at
+  472b31e23 (W8 jobs merged).
+- **Plan:** the W1 plan was reviewed adversarially before building. Blocking
+  findings were adopted: Plaid tables are re-keyed by W6's profile ownership
+  (decided by the user), health and refresh are provider-neutral rather than
+  keyed by Plaid Item, refresh respects which products an Item has, and the
+  error taxonomy is finer. Scheduling, retries, and locking belong to W8.
+- **Changes:** `src/connectors/` (`models.ts` contract and action taxonomy,
+  `refresh.ts` with `connectorRefreshJob`, `parseRefreshPayload`,
+  `refreshKey`, `enqueueRefresh`); `src/plaid/connector.ts` (product-aware
+  collect, Plaid error classification); `refreshAccounts` now also returns
+  the account count; `#connectors/*` import alias. Architecture ledger L009,
+  PLAID.md "Refresh Connector", ROADMAP W1 note, sync-server guide row.
+- **Deliberately not in this PR:** registering the job, the
+  `connection_health` table, the refresh route, webhook-triggered refresh,
+  and the ITEM webhook status fix. Each needs the job's profile owner to
+  resolve a Plaid store. Correction after #12 merged: Plaid Items are owned
+  by a user since W6.1a, not yet by a profile, so registration waits on how
+  a profile owner maps to that user scope (open with W6; ledger L009).
+- **Validation:** see the PR's Testing section. Mutation checks: removing the
+  owner check, the product filter, the ingestion-failure throw, or the
+  coalescing key each turns a test red. An abort pass-through was found
+  redundant (the framework decides outcomes from the abort reason) and removed.
+- **Review (fresh-context subagent):** no blocking findings. Fixed
+  test-first (each new test failed before its fix): the rate-limit branch
+  read `error_code` although `RATE_LIMIT_EXCEEDED` is Plaid's `error_type`;
+  one product with nothing to collect (`NO_LIABILITY_ACCOUNTS`, …) failed or
+  retried the whole connection and now is skipped as `not_supported`;
+  `USER_PERMISSION_REVOKED` and `ADDITIONAL_CONSENT_REQUIRED` were retried
+  instead of asking to sign in again; `INVALID_REQUEST`/`INVALID_INPUT` types
+  were retried; an Item with no product metadata refreshed accounts only and
+  reported success. Nit fixed: the original error now goes to the
+  `actual-sensitive:connectors` debug channel.
+- **Coordinator review (after #12 merged, merged main in with a normal
+  merge; the connector ledger entry is now L009):** fixed test-first. The run
+  signal now reaches every Plaid request and is checked between transaction
+  pages and before each commit (abort on page 2 leaves cursor and records
+  unchanged). Refresh reads one Item's metadata instead of decrypting every
+  Item. `ITEM_NOT_SUPPORTED`, `MFA_NOT_SUPPORTED`, the 1,000-page limit, an
+  unreadable token, and undecryptable stored data stop without retrying. A
+  product skipped as `not_supported` clears its stored holdings or
+  liabilities. Ingestion failures have their own message, and retry messages
+  stay true once a job gives up. Added a connector-level test for
+  `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION`. Mutation checks: dropping
+  the signal from a request, the page abort check, the snapshot clearing, or
+  the single-Item lookup each turns a test red.
+- **Remaining:** PR 1b after W6 (registration, health, route, webhook),
+  then the Connections UI, include/ignore and per-account freshness, and the
+  W1.2–W1.4 plans.
+
+### 2026-12-08 — W1.1 Refresh Follow-up After PR 16 Landed
+
+- **Workstream/branch:** W1.1, `claude/w1-refresh-followup`, from main
+  `b89673661` (#16 merged).
+- **Changes (coordinator's review of #16):** `vault.open` turns any decipher
+  or JSON failure (a wrong key, a value moved to another record, tampering)
+  into `Invalid Plaid ciphertext`, so refresh stops as
+  `PLAID_DECRYPT_FAILED` instead of retrying it as a provider outage.
+  `clearSnapshot` checks the run signal before clearing. A refused write
+  because another run saved first is `COLLECTION_CONFLICT` with its own
+  message, not "the provider could not be reached". Docs no longer say W6
+  will move Plaid Items to profiles: they are user-owned since W6.1a, and
+  the open decision is recorded in L009.
+- **Tests:** sealing under one key and reading with another; aborts that
+  land just as `/accounts/get` or a one-page `/transactions/sync` returns,
+  and just before `clearSnapshot`. These reach the service's own checks
+  through a client wrapper, because axios already throws on an aborted
+  signal after a response. Each fails with its check removed.
+- **Validation:** see the PR's Testing section.
+- **Remaining:** agree the owner mapping with W6, then PR 1b.
+
 ### 2026-12-08 — W6.1 slice 1: financial profiles own bank data
 
 - **Workstream/branch:** W6.1, `claude/w6-profile-ownership` (on main
