@@ -47,6 +47,7 @@ const purchase = {
 
 let db: Database.Database;
 let paths: string[];
+let signals: (AbortSignal | undefined)[];
 let respond: (path: string) => unknown;
 
 function plaidError(code: string, status = 400, type = 'ITEM_ERROR') {
@@ -79,9 +80,14 @@ function connector(scope = userId, env: Record<string, string> = {}) {
     new Configuration({
       basePath: 'https://sandbox.plaid.com',
       baseOptions: {
-        adapter: async (request: { url?: string; baseURL?: string }) => {
+        adapter: async (request: {
+          url?: string;
+          baseURL?: string;
+          signal?: AbortSignal;
+        }) => {
           const path = new URL(request.url ?? '', request.baseURL).pathname;
           paths.push(path);
+          signals.push(request.signal);
           return {
             data: await respond(path),
             status: 200,
@@ -139,6 +145,7 @@ beforeEach(() => {
   db.prepare('INSERT INTO users(id) VALUES (?), (?)').run(userId, otherUserId);
   applyPlaidSchema(db);
   paths = [];
+  signals = [];
   respond = defaults;
 });
 afterEach(() => db.close());
@@ -283,6 +290,142 @@ describe('Plaid connector collect', () => {
     await expect(plaid.collect(itemId, controller.signal)).rejects.toThrow();
     expect(paths).toEqual(['/accounts/get']);
   });
+
+  it('gives every Plaid request the run signal', async () => {
+    applyFinancialSchema(db);
+    seed(['transactions', 'investments']);
+    const { plaid } = connector();
+    const controller = new AbortController();
+    await plaid.collect(itemId, controller.signal);
+    expect(paths).toHaveLength(3);
+    expect(signals.every(given => given === controller.signal)).toBe(true);
+  });
+
+  it('stops between transaction pages and leaves the cursor and records unchanged', async () => {
+    applyFinancialSchema(db);
+    seed(['transactions']);
+    const { plaid, store } = connector();
+    const controller = new AbortController();
+    let pages = 0;
+    respond = path => {
+      if (path !== '/transactions/sync') return defaults(path);
+      pages++;
+      if (pages === 2) controller.abort();
+      return { ...syncPage, has_more: true, next_cursor: `cursor-${pages}` };
+    };
+    await expect(plaid.collect(itemId, controller.signal)).rejects.toThrow();
+    expect(pages).toBe(2);
+    expect(store.item(userId, itemId).cursor).toBeNull();
+    expect(store.records(userId, itemId, 'transaction', 10, 0)).toEqual([]);
+  });
+
+  it("collects one Item when another of the user's Items cannot be read", async () => {
+    applyFinancialSchema(db);
+    seed(['transactions']);
+    seed(['transactions'], userId, 'item-damaged');
+    db.prepare("UPDATE plaid_items SET metadata = 'damaged' WHERE id = ?").run(
+      'item-damaged',
+    );
+    const { plaid } = connector();
+    await expect(plaid.collect(itemId, signal)).resolves.toMatchObject({
+      collected: [{ product: 'accounts' }, { product: 'transactions' }],
+    });
+  });
+
+  it('clears stored holdings when Plaid says the Item no longer has investment accounts', async () => {
+    applyFinancialSchema(db);
+    seed(['investments']);
+    const { plaid, store } = connector();
+    respond = path =>
+      path === '/investments/holdings/get'
+        ? {
+            accounts: [],
+            holdings: [
+              { account_id: 'account-1', security_id: 'sec-1', quantity: 1 },
+            ],
+            securities: [{ security_id: 'sec-1' }],
+          }
+        : defaults(path);
+    await plaid.collect(itemId, signal);
+    expect(store.records(userId, itemId, 'holding', 10, 0)).toHaveLength(1);
+
+    respond = path => {
+      if (path === '/investments/holdings/get') {
+        throw plaidError('NO_INVESTMENT_ACCOUNTS');
+      }
+      return defaults(path);
+    };
+    expect(await plaid.collect(itemId, signal)).toMatchObject({
+      skipped: [{ product: 'investments', reason: 'not_supported' }],
+    });
+    expect(store.records(userId, itemId, 'holding', 10, 0)).toEqual([]);
+    expect(store.records(userId, itemId, 'security', 10, 0)).toEqual([]);
+  });
+
+  it('restarts a transaction sync that Plaid reports as mutated mid-pagination', async () => {
+    applyFinancialSchema(db);
+    seed(['transactions']);
+    const { plaid } = connector();
+    let calls = 0;
+    respond = path => {
+      if (path !== '/transactions/sync') return defaults(path);
+      calls++;
+      if (calls === 2) {
+        throw plaidError('TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION');
+      }
+      return calls === 1 ? { ...syncPage, has_more: true } : syncPage;
+    };
+    await plaid.collect(itemId, signal);
+    expect(calls).toBe(3);
+    expect(transactions()).toMatchObject([{ externalId: 'tx-1' }]);
+    expect(transactions()).toHaveLength(1);
+  });
+
+  it('retries the run when the mutation persists past the restarts', async () => {
+    applyFinancialSchema(db);
+    seed(['transactions']);
+    const { plaid, store } = connector();
+    respond = path => {
+      if (path !== '/transactions/sync') return defaults(path);
+      throw plaidError('TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION');
+    };
+    const error = await plaid.collect(itemId, signal).catch(e => e);
+    expect(plaid.classify(error)).toEqual({
+      code: 'TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION',
+      action: 'wait',
+      retryable: true,
+    });
+    expect(store.item(userId, itemId).cursor).toBeNull();
+  });
+
+  it.each([
+    [
+      'a token that cannot be decrypted',
+      () => {
+        db.prepare("UPDATE plaid_items SET token = 'damaged' WHERE id = ?").run(
+          itemId,
+        );
+      },
+      { code: 'PLAID_DECRYPT_FAILED', action: 'configuration' },
+    ],
+    [
+      'a transaction history over the page limit',
+      () => {
+        respond = path =>
+          path === '/transactions/sync'
+            ? { ...syncPage, added: [], has_more: true }
+            : defaults(path);
+      },
+      { code: 'PLAID_PAGINATION_LIMIT', action: 'unsupported' },
+    ],
+  ])('stops without retrying on %s', async (_name, arrange, expected) => {
+    applyFinancialSchema(db);
+    seed(['transactions']);
+    const { plaid } = connector();
+    arrange();
+    const error = await plaid.collect(itemId, signal).catch(e => e);
+    expect(plaid.classify(error)).toEqual({ ...expected, retryable: false });
+  });
 });
 
 describe('Plaid connector classify', () => {
@@ -310,6 +453,18 @@ describe('Plaid connector classify', () => {
       'ITEM_ERROR',
       400,
       { action: 'reauthorize', retryable: false },
+    ],
+    [
+      'ITEM_NOT_SUPPORTED',
+      'ITEM_ERROR',
+      400,
+      { action: 'unsupported', retryable: false },
+    ],
+    [
+      'MFA_NOT_SUPPORTED',
+      'ITEM_ERROR',
+      400,
+      { action: 'unsupported', retryable: false },
     ],
     [
       'ITEM_NOT_FOUND',

@@ -1142,6 +1142,19 @@ and completed-task reports. Their checks are historical results, not new reruns.
   were retried; an Item with no product metadata refreshed accounts only and
   reported success. Nit fixed: the original error now goes to the
   `actual-sensitive:connectors` debug channel.
+- **Coordinator review (after #12 merged, merged main in with a normal
+  merge; the connector ledger entry is now L009):** fixed test-first. The run
+  signal now reaches every Plaid request and is checked between transaction
+  pages and before each commit (abort on page 2 leaves cursor and records
+  unchanged). Refresh reads one Item's metadata instead of decrypting every
+  Item. `ITEM_NOT_SUPPORTED`, `MFA_NOT_SUPPORTED`, the 1,000-page limit, an
+  unreadable token, and undecryptable stored data stop without retrying. A
+  product skipped as `not_supported` clears its stored holdings or
+  liabilities. Ingestion failures have their own message, and retry messages
+  stay true once a job gives up. Added a connector-level test for
+  `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION`. Mutation checks: dropping
+  the signal from a request, the page abort check, the snapshot clearing, or
+  the single-Item lookup each turns a test red.
 - **Remaining:** PR 1b after W6 (registration, health, route, webhook),
   then the Connections UI, include/ignore and per-account freshness, and the
   W1.2–W1.4 plans.

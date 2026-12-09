@@ -32,6 +32,8 @@ const permanent: Record<string, ConnectorAction> = {
   ACCESS_NOT_GRANTED: 'reauthorize',
   NO_ACCOUNTS: 'reauthorize',
   ITEM_NOT_FOUND: 'reconnect',
+  ITEM_NOT_SUPPORTED: 'unsupported',
+  MFA_NOT_SUPPORTED: 'unsupported',
   INVALID_ACCESS_TOKEN: 'reconnect',
   INSTITUTION_NO_LONGER_SUPPORTED: 'unsupported',
   INSTITUTION_NOT_SUPPORTED: 'unsupported',
@@ -104,20 +106,20 @@ export function createPlaidConnector({
     itemId: string,
     product: RefreshedProduct,
     ingested: (result: SourceIngestionResult) => void,
+    signal: AbortSignal,
   ) {
     if (product === 'transactions') {
-      const result = await service.syncTransactions(scope, itemId);
+      const result = await service.syncTransactions(scope, itemId, signal);
       ingested(result.ingestion);
       return result.updated;
     }
-    return (await service.snapshot(scope, itemId, product)).updated;
+    return (await service.snapshot(scope, itemId, product, signal)).updated;
   }
   return {
     provider: 'plaid',
     async collect(itemId, signal) {
-      const item = service.list(scope).find(row => row.id === itemId);
-      if (!item) throw new Error('plaid-item-not-found');
-      const products = itemProducts(item.metadata);
+      // One Item only: another Item that cannot be read must not stop this one.
+      const products = itemProducts(service.metadata(scope, itemId));
       // Left by a Link completion that stopped before reading the Item.
       // Update mode completes it again and records the products.
       if (!products) throw new Error('plaid-metadata-missing');
@@ -128,7 +130,7 @@ export function createPlaidConnector({
       }
 
       signal.throwIfAborted();
-      const accounts = await service.refreshAccounts(scope, itemId);
+      const accounts = await service.refreshAccounts(scope, itemId, signal);
       ingested(accounts.ingestion);
       outcome.collected.push({
         product: 'accounts',
@@ -145,11 +147,15 @@ export function createPlaidConnector({
         try {
           outcome.collected.push({
             product,
-            updated: await collectProduct(itemId, product, ingested),
+            updated: await collectProduct(itemId, product, ingested, signal),
           });
         } catch (error) {
           const code = plaidErrorCode(error);
           if (!code || !productUnavailable.has(code)) throw error;
+          // Holdings or loans kept from before would read as current.
+          if (product !== 'transactions') {
+            await service.clearSnapshot(scope, itemId, product);
+          }
           outcome.skipped.push({ product, reason: 'not_supported' });
         }
       }
@@ -172,6 +178,28 @@ export function createPlaidConnector({
         return {
           code: 'PLAID_METADATA_MISSING',
           action: 'reauthorize',
+          retryable: false,
+        };
+      }
+      if (message === 'Invalid Plaid ciphertext') {
+        // Stored data does not open with this server's key.
+        return {
+          code: 'PLAID_DECRYPT_FAILED',
+          action: 'configuration',
+          retryable: false,
+        };
+      }
+      if (message === 'Invalid Plaid token') {
+        return {
+          code: 'PLAID_TOKEN_INVALID',
+          action: 'reconnect',
+          retryable: false,
+        };
+      }
+      if (message === 'plaid-pagination-limit') {
+        return {
+          code: 'PLAID_PAGINATION_LIMIT',
+          action: 'unsupported',
           retryable: false,
         };
       }
