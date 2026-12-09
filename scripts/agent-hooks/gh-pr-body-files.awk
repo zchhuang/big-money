@@ -54,12 +54,15 @@ function emit(t) {
 # Replace the contents of quoted strings and heredoc bodies with "x", keeping
 # every offset and newline. Inside double quotes, `$(…)` and backticks are code
 # and stay visible. `$'…'` is a quote with backslash escapes.
-function mask(s,    i, c, q, len, sp, qs, pd, ar, pending, pendtab, \
-              j, d, line, nl, cmp) {
+function mask(s,    i, c, q, len, sp, qs, pd, ar, bd, lastesc, pending, \
+              pendtab, j, d, line, nl, cmp) {
   out = ""; buf = ""; q = ""; len = length(s); sp = 0; pending = ""; ar = 0
+  bd = 0; lastesc = -1
   for (i = 1; i <= len; i++) {
     c = substr(s, i, 1)
     if (q == "") {
+      # Arithmetic never spans lines here; a stray `((` must not stick.
+      if (c == "\n") ar = 0
       if (c == "\n" && pending != "") {
         # A heredoc body follows: mask lines until the delimiter line.
         emit(c); i++
@@ -76,8 +79,16 @@ function mask(s,    i, c, q, len, sp, qs, pd, ar, pending, pendtab, \
         pending = ""
         continue
       }
-      if (c == "\\" && i < len) { emit(c substr(s, i + 1, 1)); i++; continue }
-      if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t\n;&|(]/)) {
+      if (c == "\\" && i < len) {
+        emit(c substr(s, i + 1, 1)); i++; lastesc = i; continue
+      }
+      # `${…}`: a `#` inside is an operator, not a comment.
+      if (c == "$" && substr(s, i + 1, 1) == "{") { bd++; emit("${"); i++; continue }
+      if (c == "}" && bd > 0) { bd--; emit(c); continue }
+      # A comment starts at a `#` that begins a word: not after an escaped
+      # character (`Fix\ #123`) and not inside `${…}`.
+      if (c == "#" && bd == 0 && i - 1 != lastesc &&
+          (i == 1 || substr(s, i - 1, 1) ~ /[ \t\n;&|(]/)) {
         # A comment runs to the end of the line; quotes in it mean nothing.
         nl = index(substr(s, i), "\n")
         line = nl ? substr(s, i, nl - 1) : substr(s, i)
@@ -106,9 +117,15 @@ function mask(s,    i, c, q, len, sp, qs, pd, ar, pending, pendtab, \
       }
       if (c == "$" && substr(s, i + 1, 1) == "'") { emit("$'"); i++; q = "$"; continue }
       if (c == "'" || c == "\"") { q = c; emit(c); continue }
+      # An unquoted `$(…)`: its closing `)` becomes "\002", which ends a call
+      # inside it but, unlike a subshell's `)`, never starts one after it.
+      if (c == "$" && substr(s, i + 1, 1) == "(" && substr(s, i + 2, 1) != "(") {
+        sp++; pd[sp] = 0; qs[sp] = "u"; emit("$("); i++; continue
+      }
       if (sp > 0) {
         if (c == "(") pd[sp]++
         else if (c == ")" && pd[sp] > 0) pd[sp]--
+        else if (c == ")" && qs[sp] == "u") { sp--; emit("\002"); continue }
         else if ((c == ")" && qs[sp] == "(") || (c == "`" && qs[sp] == "`")) {
           q = "\""; sp--; emit(c); continue
         }
@@ -146,7 +163,7 @@ function scan(line, mline,    pre, call, start, seg, mseg, end, kind) {
     line = substr(line, start); mline = substr(mline, start)
     # The call ends at the next unquoted command separator, or the `)` that
     # closes a `$(…)` around it.
-    end = match(mline, /[;&|`)]/) ? RSTART - 1 : length(mline)
+    end = match(mline, /[;&|`)\002]/) ? RSTART - 1 : length(mline)
     report(kind, substr(line, 1, end), substr(mline, 1, end))
     line = substr(line, end + 1); mline = substr(mline, end + 1)
   }

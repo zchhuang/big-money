@@ -15,6 +15,18 @@ export function getAccountErrorMessage(error: string, t: TFunction): string {
       return t('An account with that email already exists. Log in instead.');
     case 'claim-password-required':
       return t('The server password is not correct.');
+    case 'needs-operator':
+      return t(
+        'This server was set up before accounts. Ask the person who runs it to move it over before signing up.',
+      );
+    case 'invite-required':
+      return t('Enter the invite code you were given.');
+    case 'invalid-invite':
+      return t(
+        'That invite code does not work. It may be used up or expired; ask for a new one.',
+      );
+    case 'not-admin':
+      return t('Only the owner of this server can do that.');
     case 'too-many-requests':
       return t('Too many attempts. Wait a few minutes and try again.');
     case 'network-failure':

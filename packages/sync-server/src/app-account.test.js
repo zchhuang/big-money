@@ -2,7 +2,7 @@ import request from 'supertest';
 import { v4 as uuidv4 } from 'uuid';
 
 import { getAccountDb, getLoginMethod, getServerPrefs } from './account-db';
-import { handlers as app, authRateLimiter } from './app-account';
+import { handlers as app, resetAuthRateLimits } from './app-account';
 import { hashSessionToken } from './auth/tokens';
 
 const ADMIN_ROLE = 'ADMIN';
@@ -51,7 +51,7 @@ const clearAuth = () => {
 };
 
 beforeEach(() => {
-  authRateLimiter.resetKey('127.0.0.1');
+  resetAuthRateLimits('127.0.0.1');
 });
 
 describe('auth rate limiting', () => {

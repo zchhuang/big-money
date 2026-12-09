@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { getAccountDb } from '#account-db';
 
-import type { AccountStatus, Credential } from './models';
+import type { AccountStatus, Credential, Invite } from './models';
 import { ACCOUNT_AUTH_METHOD, SESSION_TTL_SECONDS } from './models';
 import { createSessionToken, hashSessionToken } from './tokens';
 
@@ -11,6 +11,13 @@ type CredentialRow = {
   email: string;
   password_hash: string;
 };
+
+// An invite counts only while whoever made it may still invite: the operator
+// (no creator) or an enabled admin. Disabling or demoting the owner ends the
+// invites they made.
+const INVITER_STILL_OWNER = `(created_by IS NULL OR EXISTS (
+  SELECT 1 FROM users WHERE users.id = invites.created_by
+    AND users.enabled = 1 AND users.role = 'ADMIN'))`;
 
 function nowSeconds() {
   return Math.floor(Date.now() / 1000);
@@ -37,13 +44,29 @@ export function createAuthRepository() {
     },
     status(): AccountStatus {
       const hasAccounts = !!db.first('SELECT 1 FROM user_credentials LIMIT 1');
-      return { hasAccounts, needsClaim: !hasAccounts && !!this.claimable() };
+      const needsClaim = !hasAccounts && !!this.claimable();
+      // A server set up before accounts that cannot be claimed with the shared
+      // password (for example one that used OpenID): a stranger's sign-up
+      // would become its admin, so the operator has to move it over first.
+      const needsOperator =
+        !hasAccounts && !needsClaim && !!db.first('SELECT 1 FROM auth LIMIT 1');
+      return {
+        hasAccounts,
+        needsClaim,
+        needsOperator,
+        inviteRequired: hasAccounts,
+      };
     },
     // The shared password and the anonymous user it signs in as, when a
-    // server from before accounts still has them.
+    // server from before accounts still signs in with them. A server that
+    // moved on to OpenID keeps the password row (inactive) and that user, but
+    // its data now belongs to OpenID users, so it is not claimable.
     claimable(): { userId: string; legacyHash: string } | undefined {
+      if (db.first("SELECT 1 FROM auth WHERE method = 'openid'")) {
+        return undefined;
+      }
       const auth = db.first(
-        "SELECT extra_data FROM auth WHERE method = 'password'",
+        "SELECT extra_data FROM auth WHERE method = 'password' AND active = 1",
       );
       const user = db.first(
         "SELECT id FROM users WHERE user_name = '' ORDER BY owner DESC LIMIT 1",
@@ -111,6 +134,37 @@ export function createAuthRepository() {
         db.mutate(
           'UPDATE user_credentials SET password_hash = ?, updated_at = ? WHERE user_id = ? AND password_hash = ?',
           [passwordHash, new Date().toISOString(), userId, expected],
+        ).changes === 1
+      );
+    },
+    createInvite(createdBy: string | null, ttlSeconds: number): Invite {
+      const token = createSessionToken();
+      const now = nowSeconds();
+      const expiresAt = now + ttlSeconds;
+      db.mutate(
+        'INSERT INTO invites (token_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?)',
+        [hashSessionToken(token), createdBy, now, expiresAt],
+      );
+      return { token, expiresAt };
+    },
+    inviteUsable(token: string) {
+      return !!db.first(
+        `SELECT 1 FROM invites WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? AND ${INVITER_STILL_OWNER}`,
+        [hashSessionToken(token), nowSeconds()],
+      );
+    },
+    // Ends every unused invite; returns how many there were.
+    revokeInvites(): number {
+      return db.mutate('DELETE FROM invites WHERE used_at IS NULL').changes;
+    },
+    // Marks the invite used by the new account, only if it is still unused
+    // and unexpired, so it can admit one sign-up at most.
+    useInvite(token: string, userId: string) {
+      const now = nowSeconds();
+      return (
+        db.mutate(
+          `UPDATE invites SET used_at = ?, used_by = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? AND ${INVITER_STILL_OWNER}`,
+          [now, userId, hashSessionToken(token), now],
         ).changes === 1
       );
     },

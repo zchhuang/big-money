@@ -112,9 +112,11 @@ if (values.config) {
 }
 
 if (values['reset-password']) {
-  console.info('Running reset password script...');
-  await import('../src/scripts/reset-password.js');
-  process.exit();
+  // The shared server password is gone; each account has its own.
+  console.info(
+    'Reset one account instead: yarn workspace @actual-app/sync-server reset-user-password <email>',
+  );
+  process.exit(1);
 }
 
 // start the sync server

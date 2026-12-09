@@ -20,6 +20,7 @@ export type AuthHandlers = {
   'subscribe-change-password': typeof changePassword;
   'subscribe-sign-in': typeof signIn;
   'subscribe-sign-up': typeof signUp;
+  'subscribe-create-invite': typeof createInvite;
   'subscribe-sign-out': typeof signOut;
   'subscribe-set-token': typeof setToken;
   'enable-openid': typeof enableOpenId;
@@ -36,6 +37,7 @@ app.method('subscribe-get-user', getUser);
 app.method('subscribe-change-password', changePassword);
 app.method('subscribe-sign-in', signIn);
 app.method('subscribe-sign-up', signUp);
+app.method('subscribe-create-invite', createInvite);
 app.method('subscribe-sign-out', signOut);
 app.method('subscribe-set-token', setToken);
 app.method('enable-openid', enableOpenId);
@@ -82,6 +84,7 @@ async function needsBootstrap({ url }: { url?: string } = {}) {
       multiuser: boolean;
       hasAccounts?: boolean;
       needsClaim?: boolean;
+      inviteRequired?: boolean;
     };
   };
 
@@ -99,6 +102,7 @@ async function needsBootstrap({ url }: { url?: string } = {}) {
     multiuser: res.data.multiuser || false,
     hasAccounts: res.data.hasAccounts ?? false,
     needsClaim: res.data.needsClaim ?? false,
+    inviteRequired: res.data.inviteRequired ?? false,
     hasServer: true,
   };
 }
@@ -270,12 +274,40 @@ async function signUp({
   email,
   password,
   legacyPassword,
+  invite,
 }: {
   email: string;
   password: string;
   legacyPassword?: string;
+  invite?: string;
 }) {
-  return startSession('/signup', { email, password, legacyPassword });
+  return startSession('/signup', { email, password, legacyPassword, invite });
+}
+
+/** For the server's owner: a single-use invite code for one new account. */
+async function createInvite(): Promise<
+  { invite: string; expiresAt: number } | { error: string }
+> {
+  const userToken = await asyncStorage.getItem('user-token');
+  const serverConfig = getServer();
+  if (!userToken || !serverConfig) {
+    return { error: 'not-logged-in' };
+  }
+  try {
+    const res: { invite?: string; expiresAt?: number } = await post(
+      serverConfig.SIGNUP_SERVER + '/invites',
+      { token: userToken },
+    );
+    if (!res?.invite || typeof res.expiresAt !== 'number') {
+      return { error: 'internal' };
+    }
+    return { invite: res.invite, expiresAt: res.expiresAt };
+  } catch (err) {
+    if (err instanceof PostError) {
+      return { error: err.reason || 'network-failure' };
+    }
+    throw err;
+  }
 }
 
 /**

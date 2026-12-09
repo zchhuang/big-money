@@ -3,7 +3,7 @@ import { useEffect, useMemo } from 'react';
 import darkThemeCss from '@actual-app/components/themes/dark.css?inline';
 import midnightThemeCss from '@actual-app/components/themes/midnight.css?inline';
 import paletteCss from '@actual-app/components/themes/palette.css?inline';
-import type { DarkTheme, Theme } from '@actual-app/core/types/prefs';
+import type { Theme } from '@actual-app/core/types/prefs';
 
 import { useGlobalPref } from '#hooks/useGlobalPref';
 
@@ -24,21 +24,10 @@ export const themeOptions = Object.entries(themes).map(
   ([key, { name }]) => [key, name] as [Theme, string],
 );
 
-export const darkThemeOptions = Object.entries({
-  dark: themes.dark,
-  midnight: themes.midnight,
-}).map(([key, { name }]) => [key, name] as [DarkTheme, string]);
-
 export function useTheme() {
   const [theme = 'dark', setThemePref] = useGlobalPref('theme');
   // loadGlobalPrefs already maps a stored 'light' or 'auto' to 'dark'.
   return [theme, setThemePref] as const;
-}
-
-export function usePreferredDarkTheme() {
-  const [darkTheme = 'dark', setDarkTheme] =
-    useGlobalPref('preferredDarkTheme');
-  return [darkTheme, setDarkTheme] as const;
 }
 
 /**
@@ -109,9 +98,7 @@ export function ThemeStyle() {
     // normalized; render Normal rather than no palette at all.
     themes.dark.colors;
 
-  usePublishThemeLayer('base', themeColors ?? '');
-
-  if (!themeColors) return null;
+  usePublishThemeLayer('base', themeColors);
 
   return (
     <>

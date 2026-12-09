@@ -88,7 +88,9 @@ IBM Plex Sans and Mono, flat bordered surfaces, desktop top navigation, and the
 phone tab bar. New installs default to Normal. Actual's own light, dark, and
 midnight palettes are gone: when preferences load, a stored `light` or `auto`
 choice becomes Normal (`dark`), and `midnight` stays Late. Custom themes still
-load on top.
+load on top. Under a stored `auto`, the theme installed for dark system
+appearance is promoted to the one shown, and the change is saved, so Settings
+and every later load agree.
 
 Where the code differs from this document, this document is the target:
 
@@ -170,8 +172,8 @@ bright. Nothing changes meaning.
 
 Late turns on only from Settings → General → Themes (decided 2026-12-07). It
 never follows the system appearance or a schedule; a stored `auto` loads as
-Normal. Radius is 6px on buttons, cards, inputs, and panels (decided the same
-day).
+Normal, even when Actual's preferred dark theme was Midnight. Radius is 6px on
+buttons, cards, inputs, and panels (decided the same day).
 
 ### Not yet designed
 

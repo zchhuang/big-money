@@ -7,7 +7,6 @@ import type * as StyleModule from '#style';
 import { ThemeSettings } from './Themes';
 
 const mockSwitchTheme = vi.fn();
-const mockSwitchDarkTheme = vi.fn();
 const mockSetLight = vi.fn();
 const mockSetDark = vi.fn();
 const mockSetOverride = vi.fn();
@@ -37,7 +36,6 @@ vi.mock('#style', async () => {
   return {
     ...actual,
     useTheme: () => [mockTheme, mockSwitchTheme],
-    usePreferredDarkTheme: () => ['dark', mockSwitchDarkTheme],
   };
 });
 

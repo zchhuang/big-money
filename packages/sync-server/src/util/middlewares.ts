@@ -91,6 +91,7 @@ const requireAdminSessionMiddleware = async (
     res.status(403).send({ status: 'error', reason: 'not-admin' });
     return;
   }
+  res.locals = session;
   next();
 };
 

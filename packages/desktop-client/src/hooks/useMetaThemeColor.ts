@@ -1,103 +1,45 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 
-import { useGlobalPref } from '#hooks/useGlobalPref';
-import { usePreferredDarkTheme, useTheme } from '#style/theme';
+import { useThemeKey } from '#style/themeKey';
 
 const VAR_STRING_REGEX = /^var\((--.*)\)$/;
-const DEFAULT_THEME_COLOR = '#5c3dbb';
 
 /**
  * Sets the theme-color meta tag (for browsers that use it) and document.body
  * background-color (for Safari 26+, which derives status bar tint from body).
- * Re-runs when built-in/custom themes, CSS overrides, or the system color
- * scheme change so the status bar follows the app theme.
+ * Re-runs whenever the rendered theme CSS changes (built-in theme, custom
+ * theme, CSS override), so the status bar follows the app theme.
  */
 export function useMetaThemeColor(color?: string) {
-  const [activeTheme] = useTheme();
-  const [darkThemePreference] = usePreferredDarkTheme();
-  const [installedCustomLightTheme] = useGlobalPref(
-    'installedCustomLightTheme',
-  );
-  const [installedCustomDarkTheme] = useGlobalPref('installedCustomDarkTheme');
-  const [customCssOverride] = useGlobalPref('customCssOverride');
-  const systemColorScheme = useSystemColorScheme();
+  const themeKey = useThemeKey();
 
   useEffect(() => {
     if (!color) return;
 
-    const resolved =
-      getPropertyValueFromVarString(color) || DEFAULT_THEME_COLOR;
+    const resolved = getPropertyValueFromVarString(color);
+    // An unresolved variable means the theme CSS is not rendered yet; the
+    // effect runs again once it is published.
+    if (!resolved) return;
 
-    ensureThemeColorMetaTag();
     setThemeColorMetaContent(resolved);
     document.body.style.backgroundColor = resolved;
-  }, [
-    color,
-    activeTheme,
-    darkThemePreference,
-    installedCustomLightTheme,
-    installedCustomDarkTheme,
-    customCssOverride,
-    systemColorScheme,
-  ]);
-}
-
-function useSystemColorScheme() {
-  const [systemColorScheme, setSystemColorScheme] = useState(() =>
-    getSystemColorScheme(),
-  );
-
-  useEffect(() => {
-    if (!window.matchMedia) return;
-
-    const darkThemeMediaQuery = window.matchMedia(
-      '(prefers-color-scheme: dark)',
-    );
-    const handleColorSchemeChange = () => {
-      setSystemColorScheme(darkThemeMediaQuery.matches ? 'dark' : 'light');
-    };
-
-    darkThemeMediaQuery.addEventListener('change', handleColorSchemeChange);
-    handleColorSchemeChange();
-
-    return () => {
-      darkThemeMediaQuery.removeEventListener(
-        'change',
-        handleColorSchemeChange,
-      );
-    };
-  }, []);
-
-  return systemColorScheme;
-}
-
-function getSystemColorScheme() {
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches
-    ? 'dark'
-    : 'light';
-}
-
-function ensureThemeColorMetaTag() {
-  const metaTags = document.getElementsByTagName('meta');
-  const existing = [...metaTags].find(tag => tag.name === 'theme-color');
-  if (!existing) {
-    const meta = document.createElement('meta');
-    meta.name = 'theme-color';
-    meta.setAttribute('content', DEFAULT_THEME_COLOR);
-    document.head.appendChild(meta);
-  }
+  }, [color, themeKey]);
 }
 
 function setThemeColorMetaContent(color: string) {
   const metaTags = document.getElementsByTagName('meta');
-  const themeTag = [...metaTags].find(tag => tag.name === 'theme-color');
-  if (themeTag) {
-    themeTag.setAttribute('content', color);
+  const existing = [...metaTags].find(tag => tag.name === 'theme-color');
+  if (existing) {
+    existing.setAttribute('content', color);
+    return;
   }
+  const meta = document.createElement('meta');
+  meta.name = 'theme-color';
+  meta.setAttribute('content', color);
+  document.head.appendChild(meta);
 }
 
 function getPropertyValueFromVarString(varString: string) {
-  if (!VAR_STRING_REGEX.test(varString)) return varString;
   const match = varString.match(VAR_STRING_REGEX);
   return match
     ? window

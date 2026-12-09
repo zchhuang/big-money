@@ -28,15 +28,96 @@ export type LegacyCopyResult =
 /** Files a merge replaces are moved under `<prefix><timestamp>` in the new folder. */
 export const BACKUP_DIR_PREFIX = '.replaced-by-actual-copy-';
 
+/** An unfinished backup older than this is left over from a crash. */
+const STALE_PARTIAL_BACKUP_MS = 60 * 60 * 1000;
+
+const COMPARE_CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * Whether two files hold the same bytes. Sizes first, so most differ fast;
+ * then chunk by chunk, so a large budget file is never read whole (Node
+ * cannot read a file over 2 GiB into one buffer).
+ */
+function hasSameContent(a: string, b: string): boolean {
+  const size = fs.statSync(a).size;
+  if (size !== fs.statSync(b).size) return false;
+  const fdA = fs.openSync(a, 'r');
+  try {
+    const fdB = fs.openSync(b, 'r');
+    try {
+      const bufA = Buffer.alloc(COMPARE_CHUNK_BYTES);
+      const bufB = Buffer.alloc(COMPARE_CHUNK_BYTES);
+      for (let offset = 0; offset < size; offset += COMPARE_CHUNK_BYTES) {
+        const length = Math.min(COMPARE_CHUNK_BYTES, size - offset);
+        const readA = fs.readSync(fdA, bufA, 0, length, offset);
+        const readB = fs.readSync(fdB, bufB, 0, length, offset);
+        if (readA !== readB) return false;
+        if (!bufA.subarray(0, readA).equals(bufB.subarray(0, readB))) {
+          return false;
+        }
+      }
+      return true;
+    } finally {
+      fs.closeSync(fdB);
+    }
+  } finally {
+    fs.closeSync(fdA);
+  }
+}
+
+/**
+ * Removes unfinished backups left by merges that crashed. They hold nothing
+ * the merge replaced (the merge runs only after a backup is renamed into
+ * place), so they can go. A backup's folder name holds the time it started;
+ * only those over an hour old are removed, since a recent one may belong to
+ * another launch still writing it. Runs on every launch, including those
+ * that skip the copy, so a leftover is not kept for good once a retry
+ * succeeds.
+ */
+function removeStalePartialBackups(dir: string): void {
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return;
+  }
+  const staleBefore = Date.now() - STALE_PARTIAL_BACKUP_MS;
+  for (const name of names) {
+    if (!name.startsWith(BACKUP_DIR_PREFIX) || !name.endsWith('.partial')) {
+      continue;
+    }
+    const startedAt = Number(
+      name.slice(BACKUP_DIR_PREFIX.length, -'.partial'.length),
+    );
+    if (Number.isFinite(startedAt) && startedAt < staleBefore) {
+      // Best-effort cleanup: a locked or read-only folder must not stop
+      // the app from starting (this runs outside the copy's try).
+      try {
+        fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+      } catch (error) {
+        console.warn('Could not remove an unfinished backup', name, error);
+      }
+    }
+  }
+}
+
 /**
  * Copies every file in `targetDir` that a file in `sourceDir` would replace
- * into `backupDir`, keeping relative paths. Does nothing if none would be.
+ * with different content into `backupDir`, keeping relative paths. A file
+ * that already matches the old app's copy (left by an earlier attempt) holds
+ * nothing to lose and is skipped, so repeated attempts back up only what the
+ * app wrote in between. The backup is built under a temporary name and
+ * renamed once complete, so a crash never leaves a partial backup behind
+ * that looks finished. Makes no folder when nothing needs keeping.
  */
 function backUpFilesToReplace(
   sourceDir: string,
   targetDir: string,
   backupDir: string,
 ): void {
+  const partialBackupDir = `${backupDir}.partial`;
+  fs.rmSync(partialBackupDir, { recursive: true, force: true });
+  let hasBackedUp = false;
   for (const entry of fs.readdirSync(sourceDir, {
     recursive: true,
     withFileTypes: true,
@@ -54,10 +135,23 @@ function backUpFilesToReplace(
       continue;
     }
     if (!isFile) continue;
-    const backup = path.join(backupDir, relative);
+    const source = path.join(sourceDir, relative);
+    if (
+      !fs.lstatSync(existing).isSymbolicLink() &&
+      !fs.lstatSync(source).isSymbolicLink() &&
+      hasSameContent(existing, source)
+    ) {
+      continue;
+    }
+    const backup = path.join(partialBackupDir, relative);
     fs.mkdirSync(path.dirname(backup), { recursive: true });
     fs.cpSync(existing, backup, { verbatimSymlinks: true });
+    hasBackedUp = true;
   }
+  if (!hasBackedUp) return;
+  let finalDir = backupDir;
+  for (let n = 1; fs.existsSync(finalDir); n++) finalDir = `${backupDir}-${n}`;
+  fs.renameSync(partialBackupDir, finalDir);
 }
 
 function isDirectory(dir: string): boolean {
@@ -102,6 +196,7 @@ export function copyLegacyUserData(
   currentUserDataDir: string,
 ): LegacyCopyResult {
   const legacyDir = path.join(appDataDir, LEGACY_PRODUCT_NAME);
+  removeStalePartialBackups(currentUserDataDir);
   if (
     path.resolve(legacyDir) === path.resolve(currentUserDataDir) ||
     hasOwnData(currentUserDataDir) ||
@@ -147,8 +242,10 @@ export function copyLegacyUserData(
     } else {
       fs.renameSync(partialDir, currentUserDataDir);
     }
-    fs.rmSync(path.join(currentUserDataDir, FAILED_MARKER), { force: true });
+    // Finished marker first: until the failed marker is gone, a crash here
+    // still means "retry", and the retry is harmless.
     fs.writeFileSync(path.join(currentUserDataDir, COPIED_MARKER), '');
+    fs.rmSync(path.join(currentUserDataDir, FAILED_MARKER), { force: true });
     return { status: 'copied' };
   } catch (error) {
     fs.rmSync(partialDir, { recursive: true, force: true });

@@ -19,6 +19,12 @@ import * as simpleFinApp from './app-simplefin/app-simplefin';
 import * as syncApp from './app-sync';
 import { createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
+import {
+  hasRegisteredJobs,
+  serverJobsHealth,
+  startServerJobs,
+  stopServerJobs,
+} from './jobs/runtime';
 import { config } from './load-config';
 import { readPlaidConfig } from './plaid/config';
 import {
@@ -72,15 +78,13 @@ app.use(
 
 app.use('/sync', syncApp.handlers);
 app.use('/account', accountApp.handlers);
-app.use('/gocardless', requireAdminSessionMiddleware, goCardlessApp.handlers);
+// GoCardless and Enable Banking check the admin inside their routers, after
+// their public bank-redirect routes.
+app.use('/gocardless', goCardlessApp.handlers);
 app.use('/simplefin', requireAdminSessionMiddleware, simpleFinApp.handlers);
 app.use('/pluggyai', requireAdminSessionMiddleware, pluggai.handlers);
 app.use('/akahu', requireAdminSessionMiddleware, akahuApp.handlers);
-app.use(
-  '/enablebanking',
-  requireAdminSessionMiddleware,
-  enableBankingApp.handlers,
-);
+app.use('/enablebanking', enableBankingApp.handlers);
 app.use('/secret', secretApp.handlers);
 app.use('/plaid', plaidHandlers);
 // Financial records are sealed with the Plaid encryption key, so the financial
@@ -153,7 +157,8 @@ app.get('/info', (_req, res) => {
 });
 
 app.get('/health', (_req, res) => {
-  res.status(200).json({ status: 'UP' });
+  const jobs = serverJobsHealth();
+  res.status(200).json(jobs ? { status: 'UP', jobs } : { status: 'UP' });
 });
 
 app.get('/metrics', (_req, res) => {
@@ -186,6 +191,9 @@ app.use((req, res, next) => {
   res.set('Cross-Origin-Opener-Policy', 'same-origin');
   res.set('Cross-Origin-Embedder-Policy', 'require-corp');
   res.set('Content-Security-Policy', csp);
+  // Sign up can be opened with an invite code in its URL; keep that URL out
+  // of the Referer header of anything the page loads or links to.
+  res.set('Referrer-Policy', 'no-referrer');
   next();
 });
 if (isDev) {
@@ -224,6 +232,28 @@ export function parseHTTPSConfig(value: string) {
   return fs.readFileSync(value);
 }
 
+// Background jobs run only when a module registered a job type. Only then does
+// the server take over SIGTERM and SIGINT, to hand running jobs back first.
+// It then raises the signal again, so the process still ends by that signal
+// as stock Actual does (exit status 143 or 130, not 0).
+function startBackgroundJobs() {
+  startServerJobs(getAccountDb().db);
+  if (!hasRegisteredJobs()) return;
+  let stopping = false;
+  const shutdown = (signal: NodeJS.Signals) => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`Received ${signal}; stopping background jobs...`);
+    void stopServerJobs(10_000).finally(() => {
+      process.removeListener('SIGTERM', shutdown);
+      process.removeListener('SIGINT', shutdown);
+      process.kill(process.pid, signal);
+    });
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
+}
+
 function sendServerStartedMessage() {
   // Signify to any parent process that the server has started. Used in electron desktop app
   // oxlint-disable-next-line typescript/ban-ts-comment
@@ -255,6 +285,8 @@ export async function run() {
       console.error(err);
     }
   }
+
+  startBackgroundJobs();
 
   if (config.get('https.key') && config.get('https.cert')) {
     const https = await import('node:https');

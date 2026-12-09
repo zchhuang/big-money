@@ -3,11 +3,11 @@ import request from 'supertest';
 
 import { getAccountDb, getSession } from '#account-db';
 import { hashPassword } from '#accounts/password';
-import { handlers as accountApp, authRateLimiter } from '#app-account';
+import { handlers as accountApp, resetAuthRateLimits } from '#app-account';
 import { validateSessionMiddleware } from '#util/middlewares';
 
 import { MIN_PASSWORD_LENGTH, SESSION_TTL_SECONDS } from './models';
-import { resetPassword } from './service';
+import { createInvite, resetPassword, revokeInvites } from './service';
 import { hashSessionToken } from './tokens';
 
 const PASSWORD = 'correct horse battery';
@@ -39,7 +39,9 @@ function clearAccounts() {
   }
   db().mutate("DELETE FROM sessions WHERE user_id = 'legacy-anonymous'");
   db().mutate("DELETE FROM users WHERE id = 'legacy-anonymous'");
-  db().mutate("DELETE FROM auth WHERE method = 'password'");
+  // Each test starts as a fresh install, with no login method configured.
+  db().mutate('DELETE FROM auth');
+  db().mutate('DELETE FROM invites');
 }
 
 async function signUp(email: string, password = PASSWORD, extra = {}) {
@@ -48,13 +50,18 @@ async function signUp(email: string, password = PASSWORD, extra = {}) {
     .send({ email, password, ...extra });
 }
 
+// The first account claims the server; every later one needs an invite.
+function invite() {
+  return createInvite({}).token;
+}
+
 async function logIn(email: string, password = PASSWORD) {
   return request(accountApp).post('/login').send({ email, password });
 }
 
 beforeEach(() => {
-  authRateLimiter.resetKey('127.0.0.1');
-  authRateLimiter.resetKey('::ffff:127.0.0.1');
+  resetAuthRateLimits('127.0.0.1');
+  resetAuthRateLimits('::ffff:127.0.0.1');
   clearAccounts();
 });
 
@@ -82,7 +89,9 @@ describe('sign up', () => {
 
   it('makes only the first account an admin', async () => {
     await signUp('first@example.com');
-    const second = await signUp('second@example.com');
+    const second = await signUp('second@example.com', PASSWORD, {
+      invite: invite(),
+    });
     const me = await request(protectedApp)
       .get('/me')
       .set('X-Actual-Token', second.body.data.token);
@@ -96,7 +105,9 @@ describe('sign up', () => {
 
   it('refuses an email that is already registered, in any case', async () => {
     await signUp('ada@example.com');
-    const res = await signUp('ADA@example.com', OTHER_PASSWORD);
+    const res = await signUp('ADA@example.com', OTHER_PASSWORD, {
+      invite: invite(),
+    });
 
     expect(res.statusCode).toBe(409);
     expect(res.body.reason).toBe('email-taken');
@@ -149,6 +160,244 @@ describe('sign up', () => {
         hashSessionToken(token),
       ]),
     ).toBeTruthy();
+  });
+});
+
+describe('invites', () => {
+  function inviteRows() {
+    return db().all('SELECT token_hash, used_at FROM invites');
+  }
+
+  it('refuses a second sign-up without an invite', async () => {
+    await signUp('owner@example.com');
+    const status = await request(accountApp).get('/needs-bootstrap');
+    const res = await signUp('stranger@example.com');
+
+    expect(status.body.data).toMatchObject({
+      hasAccounts: true,
+      inviteRequired: true,
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.body.reason).toBe('invite-required');
+    expect(credentialedUserIds()).toHaveLength(1);
+  });
+
+  it('does not ask the first account for an invite', async () => {
+    const status = await request(accountApp).get('/needs-bootstrap');
+    expect(status.body.data).toMatchObject({
+      hasAccounts: false,
+      inviteRequired: false,
+    });
+  });
+
+  it('refuses an unknown invite without saying whether the email is taken', async () => {
+    await signUp('owner@example.com');
+    const unknownEmail = await signUp('stranger@example.com', PASSWORD, {
+      invite: 'made-up-invite',
+    });
+    const takenEmail = await signUp('owner@example.com', PASSWORD, {
+      invite: 'made-up-invite',
+    });
+
+    expect(unknownEmail.statusCode).toBe(403);
+    expect(unknownEmail.body.reason).toBe('invalid-invite');
+    expect(takenEmail.body).toEqual(unknownEmail.body);
+  });
+
+  it('creates a basic account with a valid invite and uses it up', async () => {
+    await signUp('owner@example.com');
+    const token = invite();
+
+    const res = await signUp('friend@example.com', PASSWORD, {
+      invite: token,
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(credentialedUserIds()).toHaveLength(2);
+    expect(
+      db().first(
+        "SELECT role FROM users WHERE user_name = 'friend@example.com'",
+      ),
+    ).toEqual({ role: 'BASIC' });
+    expect(inviteRows()).toEqual([
+      { token_hash: hashSessionToken(token), used_at: expect.any(Number) },
+    ]);
+  });
+
+  it('refuses an invite that was already used', async () => {
+    await signUp('owner@example.com');
+    const token = invite();
+    await signUp('friend@example.com', PASSWORD, { invite: token });
+
+    const res = await signUp('second-friend@example.com', PASSWORD, {
+      invite: token,
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(res.body.reason).toBe('invalid-invite');
+    expect(credentialedUserIds()).toHaveLength(2);
+  });
+
+  it('refuses an expired invite', async () => {
+    await signUp('owner@example.com');
+    const token = invite();
+    db().mutate('UPDATE invites SET expires_at = ?', [
+      Math.floor(Date.now() / 1000) - 1,
+    ]);
+
+    const res = await signUp('friend@example.com', PASSWORD, {
+      invite: token,
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(res.body.reason).toBe('invalid-invite');
+    expect(credentialedUserIds()).toHaveLength(1);
+  });
+
+  it('keeps an invite usable when the sign-up fails for another reason', async () => {
+    await signUp('owner@example.com');
+    const token = invite();
+
+    const taken = await signUp('owner@example.com', PASSWORD, {
+      invite: token,
+    });
+    const res = await signUp('friend@example.com', PASSWORD, {
+      invite: token,
+    });
+
+    expect(taken.body.reason).toBe('email-taken');
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('lets only the owner create invites, and stores only their hash', async () => {
+    const owner = (await signUp('owner@example.com')).body.data.token;
+    const friend = (
+      await signUp('friend@example.com', PASSWORD, { invite: invite() })
+    ).body.data.token;
+
+    const anonymous = await request(accountApp).post('/invites').send({});
+    const notOwner = await request(accountApp)
+      .post('/invites')
+      .set('X-Actual-Token', friend)
+      .send({});
+    const created = await request(accountApp)
+      .post('/invites')
+      .set('X-Actual-Token', owner)
+      .send({});
+
+    expect(anonymous.statusCode).toBe(401);
+    expect(notOwner.statusCode).toBe(403);
+    expect(created.statusCode).toBe(200);
+    const token = created.body.data.invite;
+    expect(typeof token).toBe('string');
+    expect(created.body.data.expiresAt).toBeGreaterThan(Date.now() / 1000);
+    expect(
+      db().first('SELECT 1 FROM invites WHERE token_hash = ?', [token]),
+    ).toBeNull();
+    expect(
+      (
+        await signUp('third@example.com', PASSWORD, {
+          invite: token,
+        })
+      ).statusCode,
+    ).toBe(200);
+  });
+
+  it('lets only one of two simultaneous first sign-ups claim the server', async () => {
+    const results = await Promise.all([
+      signUp('one@example.com'),
+      signUp('two@example.com'),
+    ]);
+
+    expect(results.map(res => res.statusCode).sort((a, b) => a - b)).toEqual([
+      200, 403,
+    ]);
+    expect(results.map(res => res.body.reason)).toContain('invite-required');
+    expect(credentialedUserIds()).toHaveLength(1);
+    expect(
+      db().all(
+        "SELECT users.id FROM users JOIN user_credentials ON user_credentials.user_id = users.id WHERE users.role = 'ADMIN'",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("ends the owner's invites when the owner is disabled or demoted, but not the operator's", async () => {
+    const owner = (await signUp('owner@example.com')).body.data.token;
+    const fromOwner = async () =>
+      (
+        await request(accountApp)
+          .post('/invites')
+          .set('X-Actual-Token', owner)
+          .send({})
+      ).body.data.invite as string;
+    const demoted = await fromOwner();
+    const disabled = await fromOwner();
+    const fromOperator = invite();
+    const ownerId = credentialedUserIds()[0];
+
+    db().mutate("UPDATE users SET role = 'BASIC' WHERE id = ?", [ownerId]);
+    const afterDemotion = await signUp('one@example.com', PASSWORD, {
+      invite: demoted,
+    });
+    db().mutate("UPDATE users SET role = 'ADMIN', enabled = 0 WHERE id = ?", [
+      ownerId,
+    ]);
+    const afterDisabling = await signUp('two@example.com', PASSWORD, {
+      invite: disabled,
+    });
+    const operators = await signUp('three@example.com', PASSWORD, {
+      invite: fromOperator,
+    });
+
+    expect(afterDemotion.body.reason).toBe('invalid-invite');
+    expect(afterDisabling.body.reason).toBe('invalid-invite');
+    expect(operators.statusCode).toBe(200);
+  });
+
+  it('lets the operator revoke every unused invite', async () => {
+    await signUp('owner@example.com');
+    const used = invite();
+    await signUp('friend@example.com', PASSWORD, { invite: used });
+    const unused = [invite(), invite()];
+
+    expect(revokeInvites()).toBe(2);
+    const res = await signUp('late@example.com', PASSWORD, {
+      invite: unused[0],
+    });
+    expect(res.body.reason).toBe('invalid-invite');
+    expect(db().all('SELECT used_by FROM invites')).toHaveLength(1);
+  });
+
+  it('rate limits creating invites', async () => {
+    const owner = (await signUp('owner@example.com')).body.data.token;
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i++) {
+      statuses.push(
+        (
+          await request(accountApp)
+            .post('/invites')
+            .set('X-Actual-Token', owner)
+            .send({})
+        ).statusCode,
+      );
+    }
+    expect(statuses.slice(0, 20).every(status => status === 200)).toBe(true);
+    expect(statuses[20]).toBe(429);
+  });
+
+  it('lets only one of two racing sign-ups use an invite', async () => {
+    await signUp('owner@example.com');
+    const token = invite();
+
+    const results = await Promise.all([
+      signUp('one@example.com', PASSWORD, { invite: token }),
+      signUp('two@example.com', PASSWORD, { invite: token }),
+    ]);
+
+    expect(results.map(res => res.statusCode).sort((a, b) => a - b)).toEqual([
+      200, 403,
+    ]);
+    expect(credentialedUserIds()).toHaveLength(2);
   });
 });
 
@@ -218,6 +467,25 @@ describe('taking over an existing server', () => {
   });
 });
 
+describe('a server that used OpenID', () => {
+  it('refuses every sign-up until the operator moves it over', async () => {
+    db().mutate(
+      "INSERT INTO auth (method, display_name, extra_data, active) VALUES ('openid', 'OpenID', '{}', 1)",
+    );
+    const status = await request(accountApp).get('/needs-bootstrap');
+    const res = await signUp('stranger@example.com');
+
+    expect(status.body.data).toMatchObject({
+      hasAccounts: false,
+      needsClaim: false,
+      needsOperator: true,
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.body.reason).toBe('needs-operator');
+    expect(credentialedUserIds()).toHaveLength(0);
+  });
+});
+
 describe('log in', () => {
   it('returns a new session for the right password, ignoring email case', async () => {
     await signUp('ada@example.com');
@@ -261,6 +529,9 @@ describe('log in', () => {
     }
     const res = await logIn('ada@example.com', 'wrong password!!');
     expect(res.statusCode).toBe(429);
+    // Failed log-ins do not lock out sign-up from the same address.
+    const signUpRes = await signUp('grace@example.com');
+    expect(signUpRes.statusCode).toBe(200);
   });
 
   it('keeps the shared-password, header and OpenID logins off', async () => {
@@ -363,6 +634,19 @@ describe('changing and resetting the password', () => {
     expect((await logIn('ada@example.com', OTHER_PASSWORD)).statusCode).toBe(
       200,
     );
+  });
+
+  it('refuses an oversized current password without checking it', async () => {
+    const token = (await signUp('ada@example.com')).body.data.token;
+    const res = await request(accountApp)
+      .post('/change-password')
+      .set('X-Actual-Token', token)
+      .send({
+        currentPassword: PASSWORD + 'x'.repeat(1024),
+        password: OTHER_PASSWORD,
+      });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.reason).toBe('invalid-current-password');
   });
 
   it('refuses a change without a session', async () => {

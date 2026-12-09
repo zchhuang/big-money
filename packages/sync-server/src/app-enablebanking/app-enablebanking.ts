@@ -8,7 +8,7 @@ import { handleError } from '#app-gocardless/util/handle-error';
 import { SecretName, secretsService } from '#services/secrets-service';
 import {
   requestLoggerMiddleware,
-  validateSessionMiddleware,
+  requireAdminSessionMiddleware,
 } from '#util/middlewares';
 import { isBlockedIp } from '#util/ssrf';
 
@@ -188,7 +188,9 @@ app.get('/auth_callback', async (req: Request, res: Response) => {
   }
 });
 
-app.use(validateSessionMiddleware);
+// The bank redirect above is public; every other route reads the server-wide
+// secrets, so it is the admin's alone (USER_ACCOUNTS.md, Limits).
+app.use(requireAdminSessionMiddleware);
 
 // --- Poll/complete-auth coordination ---
 

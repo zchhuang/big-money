@@ -167,6 +167,13 @@ is a separate feature requiring its own integration and authorization.
 
 ### W5. Portfolio Management
 
+**Planning (2026-12-08):** the user approved a research and milestone plan in a
+shared doc,
+[W5 Portfolio Management: research and milestone plan](https://claude.ai/artifact/Wi9898c1ZeKpGxBR9GUoDH).
+It splits the three milestones below into W5.1–W5.7 and lists open questions
+with proposed defaults. Nothing is built yet. Rewriting the milestones below to
+match the plan is a separate change.
+
 **Owns:** investment accounts, securities, holdings, activity, valuation, allocation,
 and performance analysis.
 
@@ -241,6 +248,15 @@ skill. Preserve existing financial behavior while changing presentation.
 stable contracts and working feature slices from the relevant workstream.
 
 ### W8. Local Operations, Security, and Recovery
+
+**Progress (2026-12-08):** W8.1's job framework is implemented in
+`packages/sync-server/src/jobs/` (see [JOBS.md](JOBS.md)): persisted jobs and
+schedules in SQLite, leases so two workers never claim one job, one live job
+per key, retries with backoff and a cap, interval and cron schedules, timeouts, cancellation, clean
+shutdown, owner scoping, and a `/health` summary. Tests cover restart recovery,
+two processes racing, retry/backoff, and owner scoping. A real job running
+through it (W1's connector refresh), pruning, and the rest of
+W8 (startup docs, schema/version tracking, W8.2) remain open.
 
 **Owns:** dependable startup, scheduled jobs, backups, credential lifecycle, upgrades,
 observability, and personal-data handling.

@@ -18,7 +18,12 @@ import { getAccountServerURL, isLocalModeAllowed } from './accountServer';
 
 type AccountServerState =
   | { checked: false }
-  | { checked: true; hasAccounts: boolean; needsClaim: boolean };
+  | {
+      checked: true;
+      hasAccounts: boolean;
+      needsClaim: boolean;
+      inviteRequired: boolean;
+    };
 
 /**
  * Points the app at the account server and reports whether it has accounts
@@ -98,6 +103,7 @@ export function useAccountServer(): AccountServerState {
         checked: true,
         hasAccounts: result.hasAccounts,
         needsClaim: result.needsClaim,
+        inviteRequired: result.inviteRequired,
       });
     }
     void run();

@@ -1,9 +1,13 @@
 import { hashPassword, verifyPassword } from '#accounts/password';
 
-import type { AccountStatus, AuthResult } from './models';
+import type { AccountStatus, AuthResult, Invite } from './models';
 import {
   ACCOUNT_AUTH_METHOD,
+  INVITE_TTL_SECONDS,
   isAcceptablePassword,
+  MAX_INVITE_LENGTH,
+  MAX_INVITE_TTL_SECONDS,
+  MAX_PASSWORD_LENGTH,
   normalizeEmail,
   SESSION_RENEW_AFTER_SECONDS,
   SESSION_TTL_SECONDS,
@@ -14,33 +18,70 @@ type TokenResult = AuthResult<{ token: string }>;
 
 // Verified against when the email is unknown, so a failed login takes about
 // as long whether or not the account exists.
-let dummyHash: Promise<string> | undefined;
-function decoyHash() {
-  dummyHash ??= hashPassword('big-money-decoy-password');
-  return dummyHash;
-}
+// Computed at load, so the first unknown-email login is not slower.
+const decoyHash = hashPassword('big-money-decoy-password');
 
 export function accountStatus(): AccountStatus {
   return createAuthRepository().status();
 }
 
+// Creates a single-use invite to sign up. The caller shows the token once;
+// only its hash is kept. `createdBy` is empty when the operator makes it.
+export function createInvite({
+  createdBy = null,
+  ttlSeconds = INVITE_TTL_SECONDS,
+}: {
+  createdBy?: string | null;
+  ttlSeconds?: number;
+}): Invite {
+  const ttl = Math.min(
+    Math.max(Math.floor(ttlSeconds), 60),
+    MAX_INVITE_TTL_SECONDS,
+  );
+  return createAuthRepository().createInvite(createdBy, ttl);
+}
+
+// For the operator: ends every unused invite.
+export function revokeInvites(): number {
+  return createAuthRepository().revokeInvites();
+}
+
+function toInvite(value: unknown): string | undefined {
+  return typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_INVITE_LENGTH
+    ? value
+    : undefined;
+}
+
+// The first sign-up claims the server and becomes its owner. After that,
+// sign-up is closed: every new account needs an unused, unexpired invite.
 export async function signUp(
   emailInput: unknown,
   password: unknown,
   legacyPassword: unknown,
+  inviteInput?: unknown,
 ): Promise<TokenResult> {
   const email = normalizeEmail(emailInput);
   if (!email) return { error: 'invalid-email' };
   if (!isAcceptablePassword(password)) return { error: 'invalid-password' };
 
   const repository = createAuthRepository();
-  const claim = repository.status().needsClaim
-    ? repository.claimable()
-    : undefined;
+  const status = repository.status();
+  if (status.needsOperator) return { error: 'needs-operator' };
+  const invite = toInvite(inviteInput);
+  // Checked before hashing, and before the email, so a stranger learns
+  // nothing and costs the server no argon2 run.
+  if (status.inviteRequired) {
+    if (!invite) return { error: 'invite-required' };
+    if (!repository.inviteUsable(invite)) return { error: 'invalid-invite' };
+  }
+  const claim = status.needsClaim ? repository.claimable() : undefined;
   if (
     claim &&
     !(
       typeof legacyPassword === 'string' &&
+      legacyPassword.length <= MAX_PASSWORD_LENGTH &&
       (await verifyPassword(legacyPassword, claim.legacyHash))
     )
   ) {
@@ -49,12 +90,22 @@ export async function signUp(
   const passwordHash = await hashPassword(password);
 
   return repository.atomic((): TokenResult => {
-    if (repository.emailTaken(email)) return { error: 'email-taken' };
     // Re-read inside the transaction: a sign-up that raced this one may
-    // already have claimed the server.
+    // already have claimed the server or used the invite.
     const current = repository.status();
+    if (current.needsOperator) return { error: 'needs-operator' };
+    if (current.inviteRequired) {
+      if (!invite) return { error: 'invite-required' };
+      if (!repository.inviteUsable(invite)) return { error: 'invalid-invite' };
+    }
+    if (repository.emailTaken(email)) return { error: 'email-taken' };
     let userId: string;
-    if (claim) {
+    if (current.inviteRequired && invite) {
+      userId = repository.createUser(email, passwordHash);
+      if (!repository.useInvite(invite, userId)) {
+        throw new Error('invite was used during sign-up');
+      }
+    } else if (claim) {
       if (!current.needsClaim) return { error: 'claim-password-required' };
       repository.claimUser(claim.userId, email, passwordHash);
       userId = claim.userId;
@@ -73,10 +124,15 @@ export async function logIn(
   const email = normalizeEmail(emailInput);
   const repository = createAuthRepository();
   const credential = email ? repository.credentialByEmail(email) : undefined;
-  const candidate = typeof password === 'string' ? password : '';
+  // An oversized password is checked as an empty one: it can never match,
+  // and argon2 is not run on megabytes of input.
+  const candidate =
+    typeof password === 'string' && password.length <= MAX_PASSWORD_LENGTH
+      ? password
+      : '';
   const verified = await verifyPassword(
     candidate,
-    credential?.passwordHash ?? (await decoyHash()),
+    credential?.passwordHash ?? (await decoyHash),
   );
   if (!credential || !verified) return { error: 'invalid-login' };
   return repository.atomic((): TokenResult => {
@@ -107,6 +163,7 @@ export async function changePassword(
   if (
     !credential ||
     typeof currentPassword !== 'string' ||
+    currentPassword.length > MAX_PASSWORD_LENGTH ||
     !(await verifyPassword(currentPassword, credential.passwordHash))
   ) {
     return { error: 'invalid-current-password' };

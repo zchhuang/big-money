@@ -815,6 +815,222 @@ and completed-task reports. Their checks are historical results, not new reruns.
   `sudo -u name` gap. A 300 KB command scans in 1.5 s.
 - **Not run:** mawk and gawk locally (neither installed); CI covers mawk.
 
+### 2026-12-07 — Night Shift Follow-ups After PR 7 Landed
+
+- **Workstream/branch:** W7.1 restyle, `ai/night-shift-followups` (off main
+  after PR 7 and PR 10).
+- **Inputs:** adversarial subagent review of PR 7's final head `0d6314de6`,
+  which finished after PR 7 merged; the coordinator session's PR 7 re-review
+  cleanup list; a second adversarial review of this PR.
+- **Fixed:**
+  - Storybook imported the deleted `light.css` and failed to build; its
+    toolbar now offers Normal and Late, an unknown theme global falls back to
+    Normal, and Storybook's own chrome is Night Shift. CI's build workflow now
+    builds Storybook.
+  - `migrateStoredTheme` (loot-core `preferences/theme.ts`) runs when global
+    preferences load: under a stored `auto` with a theme in the old
+    dark-appearance slot, the slots swap so that theme is the one shown, and
+    the result is written back. Preferring the dark slot under `auto` was
+    approved by the coordinator session.
+  - Legacy data merges back up per attempt, skipping files identical to the
+    old app's copy, building each backup in a `.partial` folder; the first
+    version (keep only the first backup) could lose data written between two
+    attempts. The finished marker is written before the failed one is
+    removed (L006).
+  - PR body scanner: `$(…)` command substitutions, escaped spaces before `#`,
+    `${x// #/y}`, and an unclosed `((` no longer confuse it. `git-guard`'s
+    push-to-main check also reads each `git push` command's own words, on top
+    of main's whole-command check (see the eighth review below: one command
+    holding both a push and `gh pr create --base main` is still blocked).
+  - Coordinator cleanup: `useMetaThemeColor` keys on `useThemeKey()` with no
+    purple fallback; `usePreferredDarkTheme`, `darkThemeOptions`, the
+    `prefers-color-scheme` listener in `useThemeColors` and ThemeStyle's dead
+    branches are gone; `44` literals use `styles.mobileMinHeight`; the
+    floating sidebar uses `styles.shadowLarge`, which makes its shadow
+    lighter (`floatingShadow`, 25%, instead of `overlayBackground`, 65%).
+    The PR rules doc lists the
+    template sections before the privacy section again.
+  - Second review (of `ac9ae732b`), nothing blocking:
+    - The theme write-back is one `multiSet`, so a crash cannot save the new
+      theme without the swapped slots, and a failed write is logged instead
+      of failing the preference load.
+    - A slot holding upstream's `'null'` (its way of clearing a slot) counts
+      as empty, so it no longer displaces the light-slot theme.
+    - `git-guard` joins backslash-newline continuations before reading a push,
+      closing a bypass the scoping had opened.
+    - Crashed backups' `.partial` folders are removed.
+    - `index.html`'s theme colours are Carbon instead of Actual's purple.
+  - Third review (of `b65340cdd`), nothing blocking:
+    - `git-guard` joined continuations with a space; the shell joins them with
+      nothing, so a word split across lines got through.
+    - The `.partial` sweep removed every unfinished backup, including one
+      another launch was still writing (no single-instance lock); it now
+      removes only those whose name shows they started over an hour ago.
+    - A JSON array no longer counts as an installed theme.
+  - Coordinator review (of `b65340cdd`), one blocking item, fixed: the
+    push-to-main check cut a push at the `&` of a redirection (`2>&1`, `&>`)
+    or at a quoted `;`, so `git push 2>&1 origin main` passed. The new
+    `scripts/agent-hooks/push-words.awk` splits the command into simple
+    commands the way the shell does (quotes, escapes, continuations,
+    redirections, subshells), replacing the quote-unaware splitter. Also
+    from that review: `hasSameContent` compares in 1 MiB chunks (a same-size
+    file over 2 GiB made every copy fail), and the L006 wording on `.partial`
+    folders is exact.
+  - Fourth review (of `b3f51d305`), nothing blocking: stripping quotes made
+    commit messages such as "Do not git push to main" or "Add -f" read as
+    pushes. A push now counts only when `git push` starts a simple command
+    (after `VAR=value` prefixes), flags are checked word by word, and a quoted
+    phrase stays one word. `(git push origin main)`, `git push origin +main`
+    and `git push -uf origin feat` are now blocked too.
+  - Fifth review (of `e6288addf`), one blocking item, fixed: requiring
+    `git push` to start a simple command let wrapped pushes through that
+    main's guard blocks (`sudo`, `env`, `time`, `xargs`, `!`, `if … then`,
+    `{ … }`), and an apostrophe in a `#` comment or heredoc swallowed a later
+    push. The guard now finds the words `git … push` anywhere in a simple
+    command (skipping git's own options, so `git -C dir push` counts), and
+    `push-words.awk` drops comments, reads heredoc bodies as plain lines and
+    keeps `${…}` literal. A 77-case corpus run through main's guard and this
+    one shows no case main blocks that this allows, under `sh` and
+    `/bin/dash`. Stale `.partial` backups are now swept on every launch,
+    including ones that skip the copy.
+  - Coordinator comparison (of `acdb72338`), one regression, fixed: a ref
+    fed through stdin (`echo main | xargs git push origin`, or a `<<< main`
+    here-string) never appears after `push`. A push under `xargs` now falls
+    back to main's whole-command check, and `push-words.awk` reads `<<<` as
+    a here-string instead of a heredoc whose delimiter swallowed the ref.
+  - Sixth review (of `acdb72338`), blocking: the per-command parser still
+    missed shell constructs main's whole-string check caught (escaped `#`,
+    `${…}` contents, heredoc bodies, `$'…'`). The guard now runs main's
+    original whole-command check (with only gh's `--base`/`--head main`
+    neutralised) and the parser, and either blocks, so it can no longer be
+    weaker than main. Both corpora (82 and 83 cases) show no case main
+    blocks that this allows, apart from the intended
+    `git push … && gh pr create --base main`. The stale-backup sweep is
+    best-effort (a locked folder no longer stops startup).
+  - Seventh review (of `62a2ba3f3`, fresh-context subagent), one should-fix,
+    fixed by the coordinator: the `--base`/`--head main` neutralisation had no
+    left boundary and was not limited to gh, so `feat-B main`, `-o -H main` or
+    `-o --base main` inside a pushed command were rewritten too, and a push to
+    main hidden behind a `$'…'` misparse or a quoted `bash -c`/`eval` got
+    through (main 2, this 0). The rewrite now applies only to a flag that is
+    its own word inside a `gh … pr …` command with no `;`, `&`, `|` or newline
+    in between. The xargs fallback reads that rewritten command, so
+    `git branch --show-current | xargs git push -u origin && gh pr create --base main`
+    is allowed. The is_git gate also accepts `'git` and `"git` (a quoted
+    `bash -c 'git push …'` with no other git word was skipped, on main too).
+    Seven new hook cases; six fail against `62a2ba3f3`. The reviewer's 52
+    cases and the coordinator's 61 show no case main blocks that this allows
+    apart from the intended `gh pr create --base main` relaxations; the earlier
+    "never weaker than main" claims above held only for those corpora.
+  - Eighth review (of `d051013d6`, fresh-context subagent), blocking, fixed by
+    the coordinator: the gh exemption had no command-position anchor, so
+    option values inside a push (`--repo gh --repo pr --repo -B main`, or
+    `-o gh -o pr -o -H main`) posed as a gh command and hid the real ref; the
+    reviewer confirmed a real push to a local bare remote. Each narrowing of
+    the exemption reopened a bypass, so it is gone: the whole-command check is
+    main's own, unchanged, and the per-command reader only adds blocks. As on
+    main, `git push … && gh pr create --base main` in one command is blocked;
+    run the two separately. Four new hook cases (three bypasses, one
+    standalone `gh pr create --base main` allowed); 180 ok. Across the
+    coordinator's 61 cases and the reviewers' 52 and 94, no command main
+    blocks is allowed here.
+- **Left as is:**
+  - `.impeccable/design.json` still lists `light.css` until it is regenerated.
+  - The legacy marker order has no dedicated test.
+  - `preferredDarkTheme` is still loaded and saved, but nothing reads it.
+  - A symlinked file in the new folder is written through by the merge, as
+    before this change.
+  - `hasSameContent` reads synchronously, before the app window opens.
+  - The desktop app takes no single-instance lock, so two launches at once
+    can still race over the legacy copy (`.copying` folder), as before.
+  - The push-to-main guard is best-effort: it does not catch a push run via
+    `sh -c '…'`, `eval` or an alias, or a ref named by a variable. It blocks
+    `--force-with-lease` too, which still needs the user's confirmation.
+- **Validation (verified):**
+  - Typecheck and lint are clean.
+  - `yarn test --no-cache`: `success: 10`.
+  - Storybook build succeeds, and a stale `globals=theme:light` URL renders
+    Normal in the built Storybook.
+  - Hook tests `pr-description.test.sh`: exit 0, 169 cases. The
+    redirection, quoted-separator and continuation cases fail against
+    `b65340cdd`'s guard, and the xargs/here-string cases against
+    `acdb72338`'s. An 82-case corpus gives identical results under
+    `sh` and `/bin/dash`, with no case that main's guard blocks and this
+    one allows.
+  - Agent files check: ok.
+  - The new migration, backup and scanner tests fail without their fixes.
+  - Docker Playwright/VRT on `b65340cdd`: `170 passed`, no flakes, no
+    snapshot changes. Later commits touch no rendered UI.
+
+### 2026-12-08 — W8.1 Background Job Framework
+
+- **Workstream/branch:** W8.1 (scheduled jobs), `claude/w8-jobs-b1e84a`.
+- **Decision (user, 2026-12-08):** an in-process scheduler on SQLite, chosen
+  over a library with Redis or Postgres and over a separate worker process;
+  the user then asked for cron expressions. Recorded as architecture ledger
+  L007; contract in [JOBS.md](JOBS.md).
+- **Changes:** `packages/sync-server/src/jobs/` (models, errors, schema,
+  repository, service, timing, worker, runtime), migration
+  `1796808600000-jobs`, `croner` 11.0.1 for cron times, `/health` gains a
+  `jobs` summary only when a job type is registered, SIGTERM/SIGINT stop jobs
+  first only then. Owner kinds include `profile`, agreed with the W6 session;
+  the W1 session writes the `connectors.refresh` handler on this API.
+- **Review (fresh-context subagent):** no blocking findings. Fixed: a worker
+  waking from a stall could recover and rerun its own job, and a stale run
+  could overwrite the new run's record (leases are now fenced per run, and a
+  tick renews its own leases first); lease renewal and takeover were untested;
+  this ledger entry was missing. Nits fixed: a lost job keeps no pending
+  rerun, a cancelled lost job stores no error, a stale payload fails as
+  `INVALID_PAYLOAD`, `/health` is unchanged when jobs are off.
+- **Owner check (W6 request):** `registerOwnerCheck(kind, check)` runs before
+  every attempt and before a schedule queues a job. An inactive owner's jobs
+  fail as `OWNER_INACTIVE` without running; a check that throws retries as
+  `OWNER_CHECK_FAILED`; inactive owners' schedules queue nothing.
+- **Second review (fresh-context subagent):** no blocking findings. Fixed:
+  schedules kept creating failing jobs for a disabled owner; no test for a
+  throwing check; ledgers not updated for the owner check. Nits fixed: the
+  attempt cap comes from the stored job, a failing schedule no longer stops
+  claims, startup runs no health query when jobs are off.
+- **Third review (last commit only):** no blocking findings. Added tests for
+  the stored attempt cap and a broken schedule (each fails with its fix
+  reverted); a due schedule whose owner check throws now queues its job for
+  the worker to retry instead of skipping the run.
+- **Coordinator review of 769e27338:** two bugs, both fixed test-first (each
+  test fails with its fix reverted). An enqueue that joined a running job
+  whose cancel was requested was lost; it now marks a rerun, and `finish` and
+  lease recovery requeue the job fresh. One schedule croner could not
+  evaluate rolled back every schedule each tick; each schedule now runs in
+  its own savepoint, and a broken one is pushed out an hour and logged by id.
+  Nits fixed: `retryAfterMs` is capped at a week and `runAt`/`firstRunAt`
+  must be whole epoch milliseconds (a huge value broke reads); a handler
+  ignoring its timeout is logged and counted as `overrunning` in health; a
+  `jobs_finished` index keeps `/health` off a table scan; JOBS.md now says
+  the claim's guarded UPDATE, not `IMMEDIATE`, is what the two-process test
+  proves; `firstRunAt` applying only on create is documented; SIGTERM/SIGINT
+  re-raise the signal after stopping jobs instead of exiting 0.
+- **Validation:** see the PR's Testing section.
+- **Remaining:** a real job through the framework (W1's refresh), pruning of
+  finished jobs, an authenticated status route with its first caller, startup
+  and shutdown docs, the rest of W8.
+
+### 2026-12-08 — W8.1 Job Framework Follow-up After PR 14 Landed
+
+- **Workstream/branch:** W8.1, `claude/w8-jobs-followup`, from main
+  `472b31e23`.
+- **Changes (coordinator's post-merge review):** a test that a rerun asked
+  for with `rerunIfRunning` is dropped when the running job is then cancelled,
+  by `cancel()` or `cancelOwner()` (each fails alone when its rerun clearing is
+  removed; it matters because `finish` now requeues a cancelled run with a
+  pending rerun). JOBS.md's joining rules now say a rerun of a running job
+  uses the original payload and runs when the current run ends, ignoring the
+  joining request's `payload` and `runAt` (documented rather than changed).
+  The broken-schedule console line no longer prints the caller-chosen
+  schedule id, only the type and owner kind; the id stays on the debug
+  channel. JOBS.md notes that the `jobs_finished` index reaches only
+  databases migrated after it was added (dev databases only).
+- **Validation:** see the PR's Testing section.
+- **Remaining:** unchanged from the W8.1 entry above.
+
 ### 2026-12-08 — User Accounts: Sign Up, Log In and Per-User Data (W6.1a)
 
 - **Workstream/branch:** W6.1a, `user-accounts` (base `3ad562d7a`).
@@ -842,12 +1058,53 @@ and completed-task reports. Their checks are historical results, not new reruns.
   `/secret` admin bypass, CLI/API login, import tags, startup auto-open, email
   enumeration on sign-up (accepted), the e2e skipped by default, the PLAID.md
   setup text, and downgrade (unsupported).
+- **Coordinator security review (of `ccc9966b3`):**
+  - The bank-redirect routes `GET /gocardless/link` and
+    `/enablebanking/auth_callback` are public again. The admin check now runs
+    inside those routers, after the redirects.
+  - Sign-up answers `needs-operator` on a server that used OpenID.
+  - The `reset-password`, `enable-openid` and `disable-openid` scripts are
+    removed.
+  - The decoy hash is computed at load.
+  - Log-in and the claim cap password length.
+  - Sign-up, log-in and password changes have separate rate limiters.
+  - New: an upgrade test from a database built by stock Actual's migrations
+    and password bootstrap.
+- **Invite-only sign-up (user decision, 2026-12-08, "First account, then
+  invites"):** the first sign-up claims the server and becomes its owner.
+  After that, `/account/signup` answers `invite-required` or `invalid-invite`
+  before checking the email or hashing the password, the claim path included,
+  and a server that used OpenID still answers `needs-operator`. An `invites`
+  table (migration `1796932800000`) stores only token hashes. Invites last 7
+  days and are used up in the sign-up transaction. The owner uses **Invite
+  someone** or `POST /account/invites`; the operator uses `create-invite`.
+  New tests cover a second sign-up without an invite, a valid, used, expired
+  or unknown invite, owner-only creation, a race on one invite, and a stranger
+  who cannot reach `/plaid` or `/financial`. The invite tests were
+  mutation-checked.
+- **Coordinator re-review (of `4caaa0de1`):**
+  - Must-fix: a stock server that bootstrapped a password and then enabled
+    OpenID kept the inactive password row and the shared user, so the old
+    password could claim an admin account. Now only an active password with no
+    OpenID row can be claimed; otherwise sign-up answers `needs-operator`. A
+    regression test in `upgrade-from-actual.test.ts` failed before the fix.
+  - Invites count only while their creator is an enabled admin.
+    `revoke-invites` ends every unused invite.
+  - Simultaneous first sign-ups are tested.
+  - Sign up drops `?invite=` from the URL, and the web app sends
+    `Referrer-Policy: no-referrer`.
+  - The current password is length-capped on change.
+  - `POST /invites` is rate limited.
 - **Validation:** `yarn typecheck` and `yarn lint:fix` are clean. Tests
-  passed: sync-server 906; loot-core 1454 (2 skipped) plus 15; desktop-client
-  1406 (1 skipped); cli 220; api 42. `accounts-auth` e2e passes 2 on the host
-  against an HTTPS server. The new deny and scrub tests were mutation-checked.
+  passed: sync-server 906 (911 after the security review, 932 with invites);
+  loot-core 1470 (2 skipped) plus 15; desktop-client 1402 (1 skipped); cli
+  220; api 42. The `accounts-auth` e2e (owner signs up, invites one person,
+  refused without, used or bogus invites) passes on the host against a fresh
+  HTTPS server. `create-invite` was run against a built server. The new deny
+  and scrub tests were mutation-checked.
 - **Not verified:** the e2e in Docker (containers never left "Created"), and
   the interactive prompt of `reset-user-password` (its logic is covered by
   `auth.test`).
 - **Remaining:** household sharing and per-user secrets for the legacy
-  connectors (W6), and an e2e run in CI once one exists.
+  connectors (W6; W6.2 profile invites will extend the `invites` table),
+  listing and revoking invites, and an e2e run in CI once one exists.

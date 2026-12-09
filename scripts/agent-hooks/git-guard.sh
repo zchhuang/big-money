@@ -98,10 +98,13 @@ fi
 is_git=0
 set -f
 for tok in $cmd; do
-  [ "$tok" = "git" ] && {
-    is_git=1
-    break
-  }
+  # Also `(git`, `$(git`, `` `git `` (a subshell or substitution) and a path
+  # such as /usr/bin/git, or a quoted command (`bash -c 'git …'`).
+  case "$tok" in
+    git | *"(git" | '`git' | */git | "'git" | '"git')
+      is_git=1
+      break ;;
+  esac
 done
 set +f
 [ "$is_git" -eq 1 ] || exit 0
@@ -122,6 +125,16 @@ case "$cmd" in
 esac
 
 # Never force-push or push to main/master.
+#
+# Two checks, and either one blocks. The first is the original whole-command
+# check, unchanged, so the guard is never weaker than it was. It also blocks
+# `git push -u origin feat && gh pr create --base main` (the PR target reads
+# as main): run the push and `gh pr create` as separate commands. Exempting
+# gh's own --base/--head was tried and reverted: option values inside a push
+# (`--repo gh --repo pr --repo -B main`) could pose as a gh command.
+# The second reads each simple command separately and catches pushes the
+# first misses (a quoted "main", `(git push origin main)`, `git -C dir push`,
+# a word split across lines, xargs fed from stdin).
 case "$cmd" in
   *"git push"*)
     case "$cmd" in
@@ -137,6 +150,85 @@ case "$cmd" in
         *":refs/heads/main "* | *":refs/heads/master "*)
         block "Blocked: never push to main/master. Push the feature branch instead." ;;
     esac ;;
+esac
+# push-words.awk prints each simple command on its own line, read the way the
+# shell reads it (quotes removed, continuations joined, comments dropped,
+# heredoc bodies as plain lines, redirections such as 2>&1 kept inside their
+# command), so a push command's own words are checked:
+# `git push 2>&1 origin main` is a push to main even when the whole-command
+# check above misses it.
+case "$cmd" in
+  # Not *push*: a continuation can split the word (`pu\<newline>sh`).
+  *git*)
+    push_cmds=$(printf '%s\n' "$cmd" | awk -f "$(dirname "$0")/push-words.awk") ||
+      block "Blocked: could not read the git push command (scripts/agent-hooks/push-words.awk)."
+    while IFS= read -r seg; do
+      # Find the words `git … push` anywhere in the command, so wrappers
+      # (sudo, env, time, xargs, !, if/then/do, {) do not hide a push. A
+      # quoted phrase is one word (push-words.awk joins its spaces with
+      # \037), so a commit message that mentions "git push … main" is not
+      # read as a push. Between git and push, git's own options are skipped
+      # (-C dir, -c key=value, --git-dir=…). Globbing is off so a word is
+      # never expanded.
+      state=none
+      has_xargs=
+      set -f
+      for word in $seg; do
+        case "$state" in
+          none | git)
+            case "$state:$word" in
+              none:xargs | none:*/xargs) has_xargs=1 ;;
+              *:git | *:*/git) state=git ;;
+              git:push)
+                state=push
+                # xargs adds refs read from stdin, which this check never
+                # sees as words after `push`.
+                [ -n "$has_xargs" ] && is_push_from_stdin=1 ;;
+              git:-C | git:-c | git:--git-dir | git:--work-tree | \
+                git:--namespace | git:--exec-path)
+                state=gitarg ;;
+              git:-*) ;;
+              *) state=none ;;
+            esac ;;
+          gitarg) state=git ;;
+          optarg) state=push ;;
+          push)
+            case "$word" in
+              # The next word is an option's value, not a ref or a flag.
+              -o | --push-option | --repo | --receive-pack | --exec)
+                state=optarg ;;
+              # Force: --force*, -f alone or among combined short flags
+              # (-uf), or a +refspec (`git push origin +feat` force-pushes).
+              --force*) is_force=1 ;;
+              --*) ;;
+              -*f* | +*) is_force=1 ;;
+              # main/master only as a whole ref (not "maintenance"),
+              # including refspecs like `HEAD:refs/heads/main`.
+              main | master | *:main | *:master | refs/heads/main | \
+                refs/heads/master | *:refs/heads/main | \
+                *:refs/heads/master)
+                is_main=1 ;;
+            esac ;;
+        esac
+      done
+      set +f
+      if [ -n "${is_force:-}" ]; then
+        block "Blocked: force push only on explicit user request. Use --force-with-lease and confirm with the user first."
+      fi
+      if [ -n "${is_main:-}" ]; then
+        block "Blocked: never push to main/master. Push the feature branch instead."
+      fi
+    done <<EOF
+$push_cmds
+EOF
+    # Under xargs the refs come from stdin (a pipe, here-string or heredoc),
+    # so fall back to main's whole-command check: block if main or master
+    # appears anywhere as a whole name.
+    if [ -n "${is_push_from_stdin:-}" ] &&
+      printf '%s\n' "$cmd" | grep -Eq '(^|[^A-Za-z0-9_./-])(main|master)([^A-Za-z0-9_./-]|$)'; then
+      block "Blocked: never push to main/master. Push the feature branch instead."
+    fi
+    ;;
 esac
 
 # Commit messages must start with [AI].

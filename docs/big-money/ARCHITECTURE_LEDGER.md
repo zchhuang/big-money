@@ -12,6 +12,7 @@ until merged.
 | Actual engine and clients           | Local budget ledger, budgeting, UI, and synchronization inherited from Actual                           | [Agent package guide](../../AGENTS.md#architecture--package-structure) |
 | Plaid module in the sync server     | Authenticated connection lifecycle, provider requests, encrypted provider records, webhook verification | [Plaid infrastructure](PLAID.md)                                       |
 | Financial module in the sync server | Connector-neutral accounts, transaction observations, durable ingestion, and pure ledger projection     | [Financial data contract](FINANCIAL_DATA.md)                           |
+| Job framework in the sync server    | Persisted scheduled and on-demand background jobs with leases, retries, owner scoping, and health       | [Background jobs](JOBS.md)                                             |
 | Future product work                 | Additional connectors, categorization, subscriptions, portfolios, profiles, and redesign                | [Workstreams and acceptance criteria](ROADMAP.md)                      |
 
 The server's provider and canonical financial stores are separate from Actual's
@@ -37,7 +38,7 @@ compatibility. Visual redesign remains a separate roadmap workstream.
 **Status:** Plaid infrastructure implemented; live connectivity unverified.
 
 Plaid uses the server's authenticated sessions and SQLite storage. Since
-2026-12-07 (L007) Plaid Items belong to a user, not to a budget file, and the
+2026-12-07 (L008) Plaid Items belong to a user, not to a budget file, and the
 `/plaid` routes need a session but no active budget. Hosted Link supplies initial consent without requiring new
 client UI. Provider tokens and payloads use authenticated encryption with a
 server-held key; the server can decrypt them, so this storage is not end-to-end
@@ -71,7 +72,7 @@ start date, serves the ledger plan (`/plan`), and records what the app wrote
 (`/acknowledge`); loot-core is its only caller. The plan type is a shared
 contract in `loot-core/src/types/models/ledger-plan.ts`.
 It reuses the Plaid encryption key, so it exists only when Plaid is configured.
-Since 2026-12-07 (L007) the financial store is keyed by user; a financial
+Since 2026-12-07 (L008) the financial store is keyed by user; a financial
 account maps to one Actual account in one budget (`actualFileId`), and each
 budget's plan covers the accounts mapped to it plus unmapped ones.
 
@@ -156,15 +157,59 @@ an error once the app is ready, and is retried on the next launch. That marker
 is also written before merging into an existing folder, so a crash during the
 merge is retried too. On a merge the old app's files win, and every file they
 replace is first copied to a `.replaced-by-actual-copy-<time>` folder inside
-the new one, so settings written after a failed copy are kept. The old folder
-is never changed. Two
+the new one, so settings written after a failed copy are kept. Each merge
+attempt makes its own backup, holding only files that differ from the old
+app's copy, so retries do not pile up backups of the old app's own files but
+data written between two attempts is still kept. A backup is built in a
+`.partial` folder and renamed into place only when complete, so a crash leaves
+only a `.partial` folder, never one that looks finished. The merge starts only
+after the rename, so a `.partial` folder holds nothing the merge replaced;
+every launch removes one whose name shows it started over an hour ago. A
+younger one is kept, in case another launch is still writing it, though
+launches at the same moment can still disturb each other through the shared
+`.copying` folder. Files are compared in chunks, so
+a large budget file is never read whole. The finished marker is written before the failed one
+is removed. The old folder is never changed. Two
 instances started at once on that first launch can race over the temporary
 folder, since the app takes no single-instance lock. Windows Store installs changed
 package identity and keep their data in a separate container the copy cannot
 reach. Budgets in the default documents folder are unaffected: `loot-core` still
 names it `Actual`. Source: `packages/desktop-electron/legacy-data-dir.ts`.
 
-### L007 — Per-user accounts own budgets and bank data
+### L007 — Run background jobs in the sync server, persisted in SQLite
+
+**Status:** Framework implemented (2026-12-08, W8.1); no job type registered
+yet. The connector refresh job (W1) is its first consumer.
+
+The user chose an in-process scheduler over a library with its own database
+(BullMQ with Redis, pg-boss with Postgres) and over a separate worker process.
+Jobs, runs, and schedules are rows in `account.sqlite`, beside the data they
+act on, so one backup covers both and the desktop app's built-in server runs
+jobs the same way. No maintained Node job library stores its queue in SQLite. Cron
+expressions are evaluated by `croner` (the user needs them; no dependencies of
+its own), which only computes times: our worker does the scheduling.
+
+Workers claim jobs with leases taken in `IMMEDIATE` transactions, and a partial
+unique index allows one live job per type, owner, and key. Because locking is
+in the database, a second server process or a dedicated worker process can
+share the queue later without a rewrite. The costs: we maintain the scheduler,
+a CPU-heavy handler slows the web server, and a worker frozen past its lease
+can overlap with the one that recovered its job, so handlers must be
+idempotent.
+
+Every job carries an owner (`profile`, `file`, `user`, or `system`) fixed at
+enqueue; handlers scope their stores to it, and every read takes it. Jobs on
+bank or financial data use the `profile` kind (agreed with W6). Before each
+attempt, and before a schedule queues a job, the framework runs the owner
+kind's registered check (W6's `profiles.isActive`) and fails closed: an
+inactive owner's jobs fail without running and its schedules queue nothing.
+Owners have no foreign key, so deleting an owner must call `cancelOwner`. With no job
+type registered the server starts no timers and behaves as stock Actual.
+Stored errors are a code, an action, and a message the handler wrote; other
+error text is never stored or logged outside the sensitive debug channel.
+`/health` reports aggregates only. See [JOBS.md](JOBS.md).
+
+### L008 — Per-user accounts own budgets and bank data
 
 **Status:** Implemented on `user-accounts` (2026-12-07); see
 [USER_ACCOUNTS.md](USER_ACCOUNTS.md).
@@ -186,6 +231,21 @@ with the signed-in account (`accountUserId` in `metadata.json`), listed only to
 it, and refuse to open for another account. Budgeting without a server stays a
 developer tool for the dev build and Playwright.
 
+A server that uses or once used OpenID refuses sign-up (`needs-operator`)
+instead of letting the first stranger become its admin. Only an active shared
+password with no OpenID row can be claimed: stock Actual keeps the password row,
+inactive, after OpenID is enabled.
+
+Sign-up is first account, then invites (user decision, 2026-12-08). The first
+sign-up claims the server and becomes the owner (`ADMIN`); after that,
+`/account/signup` needs a single-use, expiring invite, checked before the email
+or password. The `invites` table keeps only a SHA-256 hash of each invite
+token. The owner creates invites in the app or with `POST /account/invites`, and
+the operator with the `create-invite` script. An invite counts only while its
+creator is an enabled admin, and `revoke-invites` ends all unused ones. So a stranger who can reach the
+server cannot get a session, and with it cannot reach `/plaid` or `/financial`,
+which spend the server's Plaid usage.
+
 The cost: Actual's sharing, user directory and OpenID are gone; an account is
 one person; hiding a local copy is not encryption; and server-wide secrets for
 Actual's other bank-sync providers are still shared. Passwords are reset only by
@@ -198,15 +258,15 @@ only to the admin (the first account); per-budget secrets are owner-only.
 These are planned work, not implemented architecture:
 
 - Household sharing between accounts, and per-user secrets for Actual's
-  GoCardless and SimpleFIN connectors (L007).
+  GoCardless and SimpleFIN connectors (L008).
 - Gmail authorization and Venmo email ingestion, with any scraping job designed
   separately; PayPal and Fidelity connection paths still need validation.
 - Integration of the CLI categorization review and optional local model with
   canonical financial ingestion; see [CATEGORIZATION.md](CATEGORIZATION.md) for
   the implemented CLI workflow.
 - Portfolio ownership, valuation/history, and investment transaction semantics.
-- Refresh scheduling, reconciliation previews, and application of canonical data
-  to the Actual ledger.
+- Reconciliation previews. Refresh scheduling runs on the job framework (L007);
+  the refresh job itself is W1's.
 
 Use [ROADMAP.md](ROADMAP.md) for priorities, dependencies, and completion gates.
 

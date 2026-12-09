@@ -14,7 +14,8 @@ is to convert them.
 | ---------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | `src/plaid/`     | Plaid connection lifecycle, provider requests, encrypted provider records, signed webhook intake          | [PLAID.md](../../docs/big-money/PLAID.md)                          |
 | `src/financial/` | Connector-neutral accounts and transaction observations, durable ingestion, pure Actual ledger projection | [FINANCIAL_DATA.md](../../docs/big-money/FINANCIAL_DATA.md)        |
-| `migrations/`    | Schema for both modules, in Actual's server account database                                              | [Architecture ledger](../../docs/big-money/ARCHITECTURE_LEDGER.md) |
+| `src/jobs/`      | Background jobs: persisted queue, leases, retries, schedules, owner scoping, `/health` summary            | [JOBS.md](../../docs/big-money/JOBS.md)                            |
+| `migrations/`    | Schema for these modules, in Actual's server account database                                             | [Architecture ledger](../../docs/big-money/ARCHITECTURE_LEDGER.md) |
 
 Both modules follow the
 [Module Responsibilities](../../AGENTS.md#module-responsibilities) layering:
@@ -53,6 +54,10 @@ HTTP and storage.
   `requireActiveFileMiddleware` (`#util/middlewares`, sets `res.locals.fileId`)
   for routes that act on one budget. `/plaid` needs no budget. Do not
   re-implement the file-access check.
+- **Background work is a registered job.** Use `registerJob` (`src/jobs/`),
+  not a `setInterval` or a queue of your own. Handlers are idempotent, scope
+  stores to `ctx.owner`, honor `ctx.signal`, and throw `PermanentJobError` or
+  `RetryableJobError` with a code; other errors are stored without their text.
 - **Plaid is opt-in.** The server must start and behave as stock Actual when
   `PLAID_ENABLED` is unset.
 

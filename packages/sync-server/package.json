@@ -46,6 +46,7 @@
     "#util/*": "./src/util/*.ts",
     "#plaid/*": "./src/plaid/*.ts",
     "#financial/*": "./src/financial/*.ts",
+    "#jobs/*": "./src/jobs/*.ts",
     "#auth/*": "./src/auth/*.ts"
   },
   "publishConfig": {
@@ -78,6 +79,7 @@
       "#util/*": "./build/src/util/*.js",
       "#plaid/*": "./build/src/plaid/*.js",
       "#financial/*": "./build/src/financial/*.js",
+      "#jobs/*": "./build/src/jobs/*.js",
       "#auth/*": "./build/src/auth/*.js"
     }
   },
@@ -92,9 +94,9 @@
     "db:downgrade": "yarn build && cross-env NODE_ENV=development node build/scripts/run-migrations.js down",
     "db:test-migrate": "yarn build && cross-env NODE_ENV=test node build/scripts/run-migrations.js up",
     "db:test-downgrade": "yarn build && cross-env NODE_ENV=test node build/scripts/run-migrations.js down",
-    "reset-password": "yarn build && node build/scripts/reset-password.js",
     "reset-user-password": "yarn build && node build/scripts/reset-user-password.js",
-    "disable-openid": "yarn build && node build/scripts/disable-openid.js",
+    "create-invite": "yarn build && node build/scripts/create-invite.js",
+    "revoke-invites": "yarn build && node build/scripts/revoke-invites.js",
     "health-check": "yarn build && node build/scripts/health-check.js"
   },
   "dependencies": {
@@ -106,6 +108,7 @@
     "better-sqlite3": "^13.0.3",
     "convict": "^6.2.5",
     "cors": "^2.8.6",
+    "croner": "11.0.1",
     "date-fns": "^4.4.0",
     "debug": "^4.4.3",
     "express": "^5.3.0",

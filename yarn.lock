@@ -198,6 +198,7 @@ __metadata:
     better-sqlite3: "npm:^13.0.3"
     convict: "npm:^6.2.5"
     cors: "npm:^2.8.6"
+    croner: "npm:11.0.1"
     cross-env: "npm:^10.1.0"
     date-fns: "npm:^4.4.0"
     debug: "npm:^4.4.3"
@@ -12549,6 +12550,13 @@ __metadata:
   version: 1.0.6
   resolution: "crelt@npm:1.0.6"
   checksum: 10/5ed326ca6bd243b1dba6b943f665b21c2c04be03271824bc48f20dba324b0f8233e221f8c67312526d24af2b1243c023dc05a41bd8bd05d1a479fd2c72fb39c3
+  languageName: node
+  linkType: hard
+
+"croner@npm:11.0.1":
+  version: 11.0.1
+  resolution: "croner@npm:11.0.1"
+  checksum: 10/ceeee2c2183186b65c0410711d8082b3dfb88b31af34538c6b4bfebe6f0f12073437f230974fec7bba8a04baf2ab8af2f6f7753b1d2a2befb7bcc548889ff131
   languageName: node
   linkType: hard
 

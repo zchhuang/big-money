@@ -29,6 +29,9 @@ first one.
   - **Bank data per user:** one bank link serves any of the user's budgets.
   - **Password reset by server command:** no email verification, no sharing, and the demo stays a
     developer-only path.
+- Chosen on 2026-12-08: **first account, then invites.** The first sign-up claims the server and
+  becomes its owner. After that, sign-up is closed, and the owner adds each person with an invite
+  or an operator command.
 
 ## Decisions
 
@@ -41,10 +44,15 @@ first one.
    `410 legacy-login-disabled`, and the admin user directory (`/admin`) and `/openid` routes are not
    mounted. `needs-bootstrap` reports `multiuser: false`, so the client hides Actual's user
    directory, access sharing and OpenID settings. Trade-off: departs from upstream behavior. Leaving them on would let
-   anyone set a shared password on a fresh server and act as the anonymous admin.
+   anyone set a shared password on a fresh server and act as the anonymous admin. The code
+   behind `/admin` and `/openid` (`app-admin.js`, `app-openid.ts`, `accounts/openid.ts`) stays in
+   the tree to keep upstream merges small, but nothing mounts it. The `reset-password`,
+   `enable-openid` and `disable-openid` scripts are removed: `disable-openid` deleted every named
+   user, which would now delete every account's bank data.
 3. **Who can reach data.** Decision: a file is reachable by its owner, or by a user listed in
-   `user_access`. The admin role no longer bypasses this in `canAccessActiveFile`, `FilesService`,
-   `app-sync` or `getUserAccess`. Nothing can add `user_access` rows any more. Trade-off: the
+   `user_access`. The admin role no longer bypasses this in `canAccessActiveFile`, `FilesService`
+   or `app-sync`. `getUserAccess` still takes an admin flag, but its only caller is the unmounted
+   `/admin` router. Nothing can add `user_access` rows any more. Trade-off: the
    first user is still `ADMIN` for server settings, but cannot read others' budgets.
 4. **Sessions.** Decision: a random 32-byte token. The `sessions` table stores only its SHA-256
    hash, and the session expires after 30 days, renewing on use. Logout deletes the session, and
@@ -53,9 +61,9 @@ first one.
 5. **Passwords.** Decision: at least 12 characters, no composition rules, argon2id (the existing
    options), and the same `invalid-login` answer for an unknown login and a wrong password. An
    unknown login still runs a hash check, so timing doesn't reveal which logins exist. The auth
-   rate limiter applies to sign-up and log-in. Sign-up still answers that an email is taken, so
-   it can confirm an email has an account; the rate limiter slows that down, and on one
-   household's server this is accepted.
+   rate limiter applies to sign-up and log-in. Once the server has an owner, sign-up checks the
+   invite before the email, so only someone holding a valid invite can learn that an email is
+   taken (decision 10).
 6. **Bank data ownership.** Decision: `plaid_items`, `plaid_link_sessions` and every
    `financial_*` table are keyed by `user_id` instead of `file_id`. A financial account is mapped
    to one Actual account in one budget (`actual_file_id`, `actual_account_id`). A budget's ledger
@@ -67,7 +75,10 @@ first one.
    budget.
 7. **Migration.** Decision: the anonymous user (`user_name ''`) that owns today's data becomes the
    first account. The first sign-up must give the old server password once, and keeps the same
-   user id. Plaid and financial rows move to the owner of their file, and their ciphertexts are
+   user id. Only a server that still signs in with that password can be claimed: its password row
+   is active and no OpenID login was ever configured. Stock Actual keeps the password row
+   (inactive) and the shared user when OpenID is enabled, but the data then belongs to OpenID
+   users, so such a server answers `needs-operator` (`upgrade-from-actual.test.ts`). Plaid and financial rows move to the owner of their file, and their ciphertexts are
    re-sealed with `PLAID_ENCRYPTION_KEY`. The migration fails, and changes nothing, if such rows
    exist and the key is missing. Trade-off: the upgrade needs the key in its environment.
 8. **Client.** Decision: the server address comes from the build
@@ -84,6 +95,27 @@ first one.
    point.
 9. **Password reset.** Decision: `yarn workspace @actual-app/sync-server run reset-user-password
    <email>` prompts for a new password on the server machine and ends every session of that user.
+10. **Who can sign up.** Decision (user, 2026-12-08): the first sign-up claims the server (taking
+    over the legacy user with the old password if there is one) and becomes the owner, the
+    `ADMIN` role. Once any account exists, `/account/signup` answers `403 invite-required`
+    without an invite, and `403 invalid-invite` for an unknown, used or expired one, before it
+    looks at the email or hashes the password. This covers the legacy-claim path too, and a
+    server that used OpenID still answers `needs-operator` with or without an invite. An invite is
+    a random 32-byte token; the `invites` table stores only its SHA-256 hash, who made it, when it
+    expires (7 days by default, 90 at most) and who used it. An invite counts only while its
+    creator is an enabled admin (an operator's invite has no creator and always counts), so
+    disabling or demoting the owner ends their invites. The operator ends every unused invite with
+    `revoke-invites`. Creating invites is limited to 20 per 15 minutes per address. The Sign up
+    screen drops `?invite=` from the address after reading it, and the web app sends
+    `Referrer-Policy: no-referrer`. The account is created and the
+    invite marked used in one transaction that re-checks it, so an invite admits one account even
+    when two sign-ups race. A sign-up that fails for another reason (a taken email) leaves the
+    invite unused. The owner creates invites from the server menu (**Invite someone**, which shows
+    the code and a `/signup?invite=` link) or `POST /account/invites`; the operator runs
+    `yarn workspace @actual-app/sync-server create-invite [days]`. Invited accounts are `BASIC`
+    and see only their own budgets and bank data. Rejected: open sign-up (a stranger reaching the
+    server could create an account and spend the server's Plaid usage) and an email allow-list
+    (it needs the owner to know addresses in advance and still lets anyone claim a listed one).
 
 ## Milestones
 
@@ -117,6 +149,19 @@ first one.
   second user does not see it.
 - Verification: the e2e `accounts-auth.test.ts` in Docker per `running-vrts`.
 
+### 5. Invite-only sign-up after the first account
+
+- Change: an `invites` table (migration `1796932800000-invites.ts`), invite checks in `signUp`,
+  `POST /account/invites` for the owner, the `create-invite` script, an invite field on Sign up,
+  and the owner's **Invite someone** screen.
+- Acceptance: a second sign-up without an invite is refused, and only one of two simultaneous
+  first sign-ups wins; a valid invite creates a `BASIC` account once; a used, expired, unknown or
+  revoked invite, or one whose creator was disabled or demoted, is refused; only the owner can
+  create invites;
+  a stranger without an invite cannot get a session for `/plaid` or `/financial`.
+- Verification: `src/auth/auth.test.ts` (invites), `src/bank-sync-access.test.ts` (server-cost
+  routes), `src/upgrade-from-actual.test.ts`, and the e2e `accounts-auth.test.ts`.
+
 ## Limits
 
 - No email verification, no self-service reset, and no sharing. `user_access` rows from Actual's
@@ -127,6 +172,14 @@ first one.
   else uses them.
 - Outside the dev build, the app reopens the last budget at startup only when an account is
   signed in on the device.
+- A server that uses or once used OpenID (even if it started with the shared password), or that
+  has a login method but no active shared password and user to claim, cannot be upgraded by
+  signing up: sign-up answers `needs-operator`, so a stranger cannot become
+  its admin. There is no migration path for it yet; start a fresh server.
+- Sign-up limits failed attempts per address (5 per 15 minutes, counted apart from log-in and
+  password changes), including refused invites. Successful sign-ups are not limited.
+- Invites cannot be listed or revoked one at a time; `revoke-invites` ends all unused ones. The owner role cannot be
+  handed to another account.
 - Rolling back the migrations is not supported. The down migration drops the accounts, and the
   server then has no way to sign in. Restore a backup of the server data instead.
 - Local copies of budgets on a shared device are hidden from other users, not encrypted.

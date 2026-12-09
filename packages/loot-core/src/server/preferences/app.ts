@@ -1,5 +1,6 @@
 import * as asyncStorage from '#platform/server/asyncStorage';
 import * as fs from '#platform/server/fs';
+import { logger } from '#platform/server/log';
 import { createApp } from '#server/app';
 import * as db from '#server/db';
 import { PostError } from '#server/errors';
@@ -16,7 +17,7 @@ import { undoable } from '#server/undo';
 import { stringToInteger } from '#shared/util';
 import type { GlobalPrefs, MetadataPrefs, SyncedPrefs } from '#types/prefs';
 
-import { normalizeStoredTheme } from './theme';
+import { migrateStoredTheme } from './theme';
 
 export type PreferencesHandlers = {
   'preferences/save': typeof saveSyncedPrefs;
@@ -186,6 +187,28 @@ async function loadGlobalPrefs(): Promise<GlobalPrefs> {
     'lastSeenNewsDate',
     'showNewsFeed',
   ] as const);
+  const storedTheme = migrateStoredTheme({
+    theme,
+    light: installedCustomLightTheme,
+    dark: installedCustomDarkTheme,
+  });
+  if (storedTheme.hasChanged) {
+    // One multiSet is one write on every platform (one IndexedDB transaction
+    // on the web, one file write on Electron), so a crash cannot persist the
+    // new theme without the swapped slots ('auto' is what marks the swap as
+    // still to do). An empty slot is stored as '', which loads as empty.
+    // A failed write must not fail the load: the migrated values are used
+    // now, and if nothing reached disk the migration runs again next launch.
+    try {
+      await asyncStorage.multiSet([
+        ['theme', storedTheme.theme],
+        ['installed-custom-theme', storedTheme.light ?? ''],
+        ['installed-custom-dark-theme', storedTheme.dark ?? ''],
+      ]);
+    } catch (error) {
+      logger.error('Could not save the migrated theme preferences', error);
+    }
+  }
   return {
     floatingSidebar: floatingSidebar === 'true',
     categoryExpandedState: stringToInteger(categoryExpandedState || '') || 0,
@@ -193,13 +216,13 @@ async function loadGlobalPrefs(): Promise<GlobalPrefs> {
     documentDir: documentDir || getDefaultDocumentDir(),
     keyId: encryptKey && JSON.parse(encryptKey).id,
     language,
-    theme: normalizeStoredTheme(theme),
+    theme: storedTheme.theme,
     preferredDarkTheme:
       preferredDarkTheme === 'dark' || preferredDarkTheme === 'midnight'
         ? preferredDarkTheme
         : 'dark',
-    installedCustomLightTheme: installedCustomLightTheme || undefined,
-    installedCustomDarkTheme: installedCustomDarkTheme || undefined,
+    installedCustomLightTheme: storedTheme.light,
+    installedCustomDarkTheme: storedTheme.dark,
     customCssOverride: customCssOverride || undefined,
     serverSelfSignedCert: serverSelfSignedCert || undefined,
     syncServerConfig: syncServerConfig || undefined,

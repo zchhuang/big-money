@@ -17,21 +17,46 @@ app.use(express.urlencoded({ extended: true }));
 app.use(errorMiddleware);
 app.use(requestLoggerMiddleware);
 
-const authRateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // 5 attempts per window
-  legacyHeaders: false,
-  standardHeaders: true,
-  skipSuccessfulRequests: true,
-  message: { status: 'error', reason: 'too-many-requests' },
-});
+// 5 failed attempts per 15 minutes per address. Sign-up, log-in and password
+// changes count separately, so failing one does not lock out the others.
+function createAuthRateLimiter() {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    legacyHeaders: false,
+    standardHeaders: true,
+    skipSuccessfulRequests: true,
+    message: { status: 'error', reason: 'too-many-requests' },
+  });
+}
 
-export { app as handlers, authRateLimiter };
+const authRateLimiters = {
+  signUp: createAuthRateLimiter(),
+  logIn: createAuthRateLimiter(),
+  changePassword: createAuthRateLimiter(),
+  // Every request counts: the owner has no reason to make many invites.
+  createInvite: rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    legacyHeaders: false,
+    standardHeaders: true,
+    message: { status: 'error', reason: 'too-many-requests' },
+  }),
+};
+
+// For tests: clears every auth limiter's count for one address.
+function resetAuthRateLimits(key) {
+  for (const limiter of Object.values(authRateLimiters)) {
+    limiter.resetKey(key);
+  }
+}
+
+export { app as handlers, resetAuthRateLimits };
 
 // Sign-up, log-in, log-out and password changes are Big Money's per-user
 // accounts (src/auth). Actual's shared-password, header and OpenID logins are
 // not offered.
-app.use(createAuthRouter(authRateLimiter));
+app.use(createAuthRouter(authRateLimiters));
 
 app.post('/server-prefs', (req, res) => {
   const session = validateSession(req, res);
