@@ -256,9 +256,11 @@ only to the admin (the first account); per-budget secrets are owner-only.
 ### L009 — Collect every source through one provider-neutral connector contract
 
 **Status:** Contract, Plaid connector, and refresh job definition implemented
-(2026-12-08, W1.1, PR 1a). The job is not registered with the server yet: it
-needs W6's profile-scoped Plaid stores to resolve a connector from
-`ctx.owner`. Connection health storage and the refresh route come with it.
+(2026-12-08, W1.1, PR 1a, #16). The job is not registered with the server
+yet. Plaid Items are owned by a user since W6.1a (#12, L008), but the refresh job accepts only `{kind: 'profile'}` owners, while `ResolveConnector` must build Plaid stores scoped by user.
+**Open decision (with W6):** how a profile owner maps to that user scope,
+or whether registration waits for W6 to move Plaid Items to profiles.
+Connection health storage and the refresh route come with registration.
 
 `src/connectors/` defines a `Connector` (`collect(connectionId, signal)` and
 `classify(error)`) and the `connectors.refresh` job (L007) that runs one. The
@@ -293,8 +295,8 @@ These are planned work, not implemented architecture:
   the implemented CLI workflow.
 - Portfolio ownership, valuation/history, and investment transaction semantics.
 - Reconciliation previews. Refresh scheduling runs on the job framework (L007);
-  the refresh job is W1's (L009) and waits on W6's profile ownership to be
-  registered.
+  the refresh job is W1's (L009). Registering it waits on how a profile
+  owner maps to the user scope Plaid Items have had since W6.1a.
 
 Use [ROADMAP.md](ROADMAP.md) for priorities, dependencies, and completion gates.
 

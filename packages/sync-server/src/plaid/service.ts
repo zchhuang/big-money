@@ -348,8 +348,10 @@ export function createPlaidService(
       userId: string,
       itemId: string,
       product: 'investments' | 'liabilities',
+      signal?: AbortSignal,
     ) {
       return exclusive(itemId, async () => {
+        signal?.throwIfAborted();
         const row = store.item(userId, itemId);
         const replace: RecordKind[] =
           product === 'investments' ? ['holding', 'security'] : ['liability'];

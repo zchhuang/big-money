@@ -27,19 +27,25 @@ export function createVault(key: Buffer) {
       if (version !== 'v1' || !iv || !tag || !data) {
         throw new Error('Invalid Plaid ciphertext');
       }
-      const cipher = createDecipheriv(
-        'aes-256-gcm',
-        key,
-        Buffer.from(iv, 'base64'),
-      );
-      cipher.setAAD(Buffer.from(context));
-      cipher.setAuthTag(Buffer.from(tag, 'base64'));
-      return JSON.parse(
-        Buffer.concat([
-          cipher.update(Buffer.from(data, 'base64')),
-          cipher.final(),
-        ]).toString('utf8'),
-      );
+      // A wrong key, a value moved to another record (AAD), tampering, or
+      // a bad tag all fail the same way, without OpenSSL's text.
+      try {
+        const cipher = createDecipheriv(
+          'aes-256-gcm',
+          key,
+          Buffer.from(iv, 'base64'),
+        );
+        cipher.setAAD(Buffer.from(context));
+        cipher.setAuthTag(Buffer.from(tag, 'base64'));
+        return JSON.parse(
+          Buffer.concat([
+            cipher.update(Buffer.from(data, 'base64')),
+            cipher.final(),
+          ]).toString('utf8'),
+        );
+      } catch {
+        throw new Error('Invalid Plaid ciphertext');
+      }
     },
   };
 }

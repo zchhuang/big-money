@@ -6,7 +6,7 @@ import type {
   ConnectorAction,
   ConnectorFailure,
 } from '#connectors/models';
-import { INGESTION_FAILED } from '#connectors/models';
+import { COLLECTION_CONFLICT, INGESTION_FAILED } from '#connectors/models';
 import type { SourceIngestionResult } from '#financial/models';
 
 import type { PlaidConfig } from './config';
@@ -154,7 +154,7 @@ export function createPlaidConnector({
           if (!code || !productUnavailable.has(code)) throw error;
           // Holdings or loans kept from before would read as current.
           if (product !== 'transactions') {
-            await service.clearSnapshot(scope, itemId, product);
+            await service.clearSnapshot(scope, itemId, product, signal);
           }
           outcome.skipped.push({ product, reason: 'not_supported' });
         }
@@ -204,7 +204,8 @@ export function createPlaidConnector({
         };
       }
       if (message === 'plaid-sync-conflict') {
-        return { code: 'PLAID_SYNC_CONFLICT', action: 'wait', retryable: true };
+        // Another run wrote this Item first: ours, not Plaid's.
+        return { code: COLLECTION_CONFLICT, action: 'wait', retryable: true };
       }
       const code = plaidErrorCode(error);
       if (!code || !CODE.test(code)) {

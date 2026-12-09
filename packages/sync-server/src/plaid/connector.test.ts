@@ -66,12 +66,19 @@ function plaidError(code: string, status = 400, type = 'ITEM_ERROR') {
   });
 }
 
-function connector(scope = userId, env: Record<string, string> = {}) {
+function connector(
+  scope = userId,
+  env: Record<string, string> = {},
+  readKey = key,
+  // Runs after a Plaid call settles, past axios's own cancellation checks,
+  // to reach the service's checks just before it commits.
+  afterCall?: (method: string) => void,
+) {
   const config = readPlaidConfig({
     PLAID_ENABLED: 'true',
     PLAID_CLIENT_ID: 'test-id',
     PLAID_SECRET: 'test-secret',
-    PLAID_ENCRYPTION_KEY: key.toString('base64'),
+    PLAID_ENCRYPTION_KEY: readKey.toString('base64'),
     PLAID_OPTIONAL_PRODUCTS: 'investments,liabilities',
     ...env,
   });
@@ -99,12 +106,25 @@ function connector(scope = userId, env: Record<string, string> = {}) {
       },
     }),
   );
-  const store = createPlaidStore(db, key, 'sandbox');
+  const store = createPlaidStore(db, readKey, 'sandbox');
+  const wrapped = new Proxy(client, {
+    get(target, method, receiver) {
+      const value: unknown = Reflect.get(target, method, receiver);
+      if (!afterCall || typeof value !== 'function') return value;
+      return async (...args: unknown[]) => {
+        try {
+          return await value.apply(target, args);
+        } finally {
+          afterCall(String(method));
+        }
+      };
+    },
+  });
   const service = createPlaidService(
-    client,
+    wrapped,
     store,
     config,
-    createPlaidIngestion(db, key, store),
+    createPlaidIngestion(db, readKey, store),
   );
   return { plaid: createPlaidConnector({ service, config, scope }), store };
 }
@@ -289,6 +309,80 @@ describe('Plaid connector collect', () => {
     };
     await expect(plaid.collect(itemId, controller.signal)).rejects.toThrow();
     expect(paths).toEqual(['/accounts/get']);
+  });
+
+  it.each([
+    ['accountsGet', 'account'],
+    ['transactionsSync', 'transaction'],
+  ] as const)(
+    'does not commit when the run is aborted as %s returns',
+    async (method, kind) => {
+      applyFinancialSchema(db);
+      seed(['transactions']);
+      const controller = new AbortController();
+      const { plaid, store } = connector(userId, {}, key, called => {
+        if (called === method) controller.abort();
+      });
+      const before = store.item(userId, itemId);
+      await expect(plaid.collect(itemId, controller.signal)).rejects.toThrow();
+      const after = store.item(userId, itemId);
+      // One page with has_more false: only the check before the commit stops it.
+      expect(after.cursor).toBe(before.cursor);
+      expect(store.records(userId, itemId, kind, 10, 0)).toEqual([]);
+      if (method === 'accountsGet') {
+        expect(after.revision).toBe(before.revision);
+      }
+    },
+  );
+
+  it('keeps stored holdings when the run is aborted before clearing them', async () => {
+    applyFinancialSchema(db);
+    seed(['investments']);
+    respond = path =>
+      path === '/investments/holdings/get'
+        ? {
+            accounts: [],
+            holdings: [
+              { account_id: 'account-1', security_id: 'sec-1', quantity: 1 },
+            ],
+            securities: [{ security_id: 'sec-1' }],
+          }
+        : defaults(path);
+    await connector().plaid.collect(itemId, signal);
+    const controller = new AbortController();
+    const { plaid, store } = connector(userId, {}, key, called => {
+      if (called === 'investmentsHoldingsGet') controller.abort();
+    });
+    respond = path => {
+      if (path === '/investments/holdings/get') {
+        throw plaidError('NO_INVESTMENT_ACCOUNTS');
+      }
+      return defaults(path);
+    };
+    await expect(plaid.collect(itemId, controller.signal)).rejects.toThrow();
+    expect(store.records(userId, itemId, 'holding', 10, 0)).toHaveLength(1);
+  });
+
+  it('stops without retrying when stored data was sealed under another key', async () => {
+    applyFinancialSchema(db);
+    seed(['transactions']);
+    const { plaid } = connector(userId, {}, randomBytes(32));
+    const error = await plaid.collect(itemId, signal).catch(e => e);
+    expect(plaid.classify(error)).toEqual({
+      code: 'PLAID_DECRYPT_FAILED',
+      action: 'configuration',
+      retryable: false,
+    });
+    expect(paths).toEqual([]);
+  });
+
+  it('reports a concurrent write as our conflict, not a provider outage', () => {
+    const { plaid } = connector();
+    expect(plaid.classify(new Error('plaid-sync-conflict'))).toEqual({
+      code: 'COLLECTION_CONFLICT',
+      action: 'wait',
+      retryable: true,
+    });
   });
 
   it('gives every Plaid request the run signal', async () => {

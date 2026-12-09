@@ -6,7 +6,7 @@ import createDebug from 'debug';
 import { PermanentJobError, RetryableJobError } from '#jobs/index';
 import type { EnqueueResult, JobDefinition, Jobs } from '#jobs/index';
 
-import { INGESTION_FAILED } from './models';
+import { COLLECTION_CONFLICT, INGESTION_FAILED } from './models';
 import type {
   Connector,
   ConnectorAction,
@@ -87,11 +87,15 @@ const messages: Record<ConnectorAction, string> = {
   user_input: 'This connection is waiting for you to finish a step.',
 };
 
+// Codes for our own failures, which must not read as a provider outage.
+const ownFailures: Record<string, string> = {
+  [INGESTION_FAILED]: 'The collected data could not be added to your records.',
+  [COLLECTION_CONFLICT]:
+    'Another refresh of this connection saved its data first.',
+};
+
 function toJobError(failure: ConnectorFailure) {
-  const message =
-    failure.code === INGESTION_FAILED
-      ? 'The collected data could not be added to your records.'
-      : messages[failure.action];
+  const message = ownFailures[failure.code] ?? messages[failure.action];
   return failure.retryable
     ? new RetryableJobError({
         code: failure.code,

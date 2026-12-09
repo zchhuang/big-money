@@ -74,9 +74,10 @@ that W1.1 or W1 is complete.
 `connectors.refresh` job definition (`src/connectors/`, ledger L009) and the
 Plaid connector are implemented and tested on fixtures: product-aware
 collection, no duplicates on rerun, failed ingestion retried, and errors
-mapped to actions. The job is not registered until W6's profile ownership
-lands; connection health, the refresh route, the webhook trigger, and the
-Connections UI remain open.
+mapped to actions. Plaid Items are user-owned since W6.1a (#12); the job
+is not registered until the profile-owner to user-scope mapping is agreed
+with W6 (ledger L009). Connection health, the refresh route, the webhook
+trigger, and the Connections UI remain open.
 
 ### W2. Financial Data and Reconciliation
 

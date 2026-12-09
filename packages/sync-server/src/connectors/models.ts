@@ -72,4 +72,10 @@ export type Connector = {
  */
 export const INGESTION_FAILED = 'INGESTION_FAILED';
 
+/**
+ * The code a connector uses when another run stored newer data for the same
+ * connection first, so this run's write was refused. Retrying collects again.
+ */
+export const COLLECTION_CONFLICT = 'COLLECTION_CONFLICT';
+
 export type RefreshPayload = { provider: string; connectionId: string };
