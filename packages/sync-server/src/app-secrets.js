@@ -1,13 +1,11 @@
 import express from 'express';
 
-import { isAdmin } from './account-db';
 import { SecretName, secretsService } from './services/secrets-service';
-import * as UserService from './services/user-service';
 import {
   requestLoggerMiddleware,
+  requireProfileMiddleware,
   validateSessionMiddleware,
 } from './util/middlewares';
-import { isValidFileId } from './util/paths';
 
 const app = express();
 
@@ -15,25 +13,21 @@ export { app as handlers };
 app.use(express.json());
 app.use(requestLoggerMiddleware);
 app.use(validateSessionMiddleware);
+// Connector secrets belong to the request's financial profile
+// (docs/big-money/PROFILES.md): any signed-in person manages their own, and
+// nobody reads or changes another's. X-Actual-File-Id no longer picks a scope.
+app.use(requireProfileMiddleware);
 
-// Global secrets are admin-managed.
-function canManageGlobalSecrets(userId) {
-  return isAdmin(userId);
-}
-
-// Per-budget-file secrets are managed by the people who can open the file.
-// The admin role grants nothing here: budgets are private to their owner.
-function canManagePerBudgetFileSecrets(fileId, userId) {
-  const { granted } = UserService.checkFilePermission(fileId, userId) || {
-    granted: 0,
-  };
-  return granted > 0;
+function keyMissing(res) {
+  res.status(503).send({
+    status: 'error',
+    reason: 'secrets-key-missing',
+    details: 'PLAID_ENCRYPTION_KEY is required to store bank connector secrets',
+  });
 }
 
 app.post('/', async (req, res) => {
   const { name, value } = req.body || {};
-  const fileId = req.get('X-Actual-File-Id');
-  const perBudgetFile = fileId != null;
 
   if (!(name in SecretName)) {
     res.status(400).send({
@@ -44,127 +38,45 @@ app.post('/', async (req, res) => {
     return;
   }
 
-  if (perBudgetFile) {
-    if (!isValidFileId(fileId)) {
-      res.status(400).send({
-        status: 'error',
-        reason: 'invalid-file-id',
-        details: 'invalid fileId',
-      });
+  try {
+    if (value == null) {
+      secretsService.reset(name, res.locals.profileId);
+    } else {
+      secretsService.set(name, String(value), res.locals.profileId);
+    }
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === 'profile-secrets-key-missing'
+    ) {
+      keyMissing(res);
       return;
     }
-
-    if (!canManagePerBudgetFileSecrets(fileId, res.locals.user_id)) {
-      res.status(403).send({
-        status: 'error',
-        reason: 'file-access-denied',
-        details: "You don't have permissions over this file",
-      });
-      return;
-    }
-  } else if (!canManageGlobalSecrets(res.locals.user_id)) {
-    res.status(403).send({
-      status: 'error',
-      reason: 'not-admin',
-      details: 'You have to be admin to manage global secrets',
-    });
-    return;
+    throw error;
   }
-
-  const secretFileId = perBudgetFile ? fileId : null;
-  secretsService.set(name, value, secretFileId);
 
   res.status(200).send({ status: 'ok' });
 });
 
 app.delete('/:name', async (req, res) => {
   const name = req.params.name;
-  const fileId = req.get('X-Actual-File-Id');
-  const perBudgetFile = fileId != null;
-
   if (!(name in SecretName)) {
     res.status(404).send('key not found');
     return;
   }
 
-  if (!perBudgetFile) {
-    if (!canManageGlobalSecrets(res.locals.user_id)) {
-      res.status(403).send({
-        status: 'error',
-        reason: 'not-admin',
-        details: 'You have to be admin to manage global secrets',
-      });
-      return;
-    }
-
-    secretsService.reset(name);
-    res.status(200).send({ status: 'ok' });
-    return;
-  }
-
-  if (!isValidFileId(fileId)) {
-    res.status(400).send({
-      status: 'error',
-      reason: 'invalid-file-id',
-      details: 'invalid fileId',
-    });
-    return;
-  }
-
-  if (!canManagePerBudgetFileSecrets(fileId, res.locals.user_id)) {
-    res.status(403).send({
-      status: 'error',
-      reason: 'file-access-denied',
-      details: "You don't have permissions over this file",
-    });
-    return;
-  }
-
-  secretsService.reset(name, fileId);
+  secretsService.reset(name, res.locals.profileId);
   res.status(200).send({ status: 'ok' });
 });
 
 app.get('/:name', async (req, res) => {
   const name = req.params.name;
-  const fileId = req.get('X-Actual-File-Id');
-  const perBudgetFile = fileId != null;
-
   if (!(name in SecretName)) {
     res.status(404).send('key not found');
     return;
   }
 
-  if (!perBudgetFile) {
-    if (!canManageGlobalSecrets(res.locals.user_id)) {
-      res.status(403).send({
-        status: 'error',
-        reason: 'not-admin',
-        details: 'You have to be admin to manage global secrets',
-      });
-      return;
-    }
-  } else {
-    if (!isValidFileId(fileId)) {
-      res.status(400).send({
-        status: 'error',
-        reason: 'invalid-file-id',
-        details: 'invalid fileId',
-      });
-      return;
-    }
-
-    if (!canManagePerBudgetFileSecrets(fileId, res.locals.user_id)) {
-      res.status(403).send({
-        status: 'error',
-        reason: 'file-access-denied',
-        details: "You don't have permissions over this file",
-      });
-      return;
-    }
-  }
-
-  const keyExists = secretsService.exists(name, perBudgetFile ? fileId : null);
-  if (keyExists) {
+  if (secretsService.exists(name, res.locals.profileId)) {
     res.sendStatus(204);
   } else {
     res.status(404).send('key not found');

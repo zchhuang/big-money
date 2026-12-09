@@ -1,6 +1,7 @@
-import createDebug from 'debug';
-
 import { getAccountDb } from '#account-db';
+import { readEncryptionKey } from '#plaid/user-ownership-migration';
+import { currentProfileId } from '#profiles/request-scope';
+import { createProfileSecrets } from '#profiles/secrets';
 
 /**
  * An enum of valid secret names.
@@ -21,103 +22,49 @@ export const SecretName = {
   enablebanking_secretKey: 'enablebanking_secretKey',
 };
 
-function getSecretKey(name, fileId) {
-  return fileId == null ? name : `${name}:${fileId}`;
+// Each financial profile has its own secrets, sealed with the server key
+// (profiles/secrets.ts). A call names the profile, or runs inside the request's
+// profile scope (requireProfileMiddleware); with neither it fails.
+function profileSecrets(profileId) {
+  if (typeof profileId !== 'string' || !profileId) {
+    throw new Error('A financial profile is required for connector secrets');
+  }
+  return createProfileSecrets(getAccountDb().db, readEncryptionKey());
 }
-
-class SecretsDb {
-  constructor() {
-    this.debug = createDebug('actual:secrets-db');
-    this.db = null;
-  }
-
-  open() {
-    return getAccountDb();
-  }
-
-  set(name, value, fileId = null) {
-    if (!this.db) {
-      this.db = this.open();
-    }
-
-    const secretKey = getSecretKey(name, fileId);
-    this.debug(`setting secret '${name}'`);
-    return this.db.mutate(
-      `INSERT OR REPLACE INTO secrets (name, value) VALUES (?, ?)`,
-      [secretKey, value],
-    );
-  }
-
-  get(name, fileId = null) {
-    if (!this.db) {
-      this.db = this.open();
-    }
-
-    const secretKey = getSecretKey(name, fileId);
-    this.debug(`getting secret '${name}'`);
-    return this.db.first(`SELECT value FROM secrets WHERE name = ?`, [
-      secretKey,
-    ]);
-  }
-
-  reset(name, fileId = null) {
-    if (!this.db) {
-      this.db = this.open();
-    }
-
-    const secretKey = getSecretKey(name, fileId);
-    const result = this.db.mutate(`DELETE FROM secrets WHERE name = ?`, [
-      secretKey,
-    ]);
-    return {
-      ...result,
-      deletedFrom: fileId == null ? 'global' : 'per-budget-file',
-    };
-  }
-}
-
-const secretsDb = new SecretsDb();
 
 /**
- * A service for managing secrets stored in `secretsDb`.
+ * A service for the connector secrets of one financial profile.
  */
 export const secretsService = {
   /**
-   * Retrieves the active value of a secret by name.
-   * @param {SecretName} name - The name of the secret to retrieve.
-   * @param {string=} fileId - Budget file ID for this secret.
-   * @returns {string|null} The value of the secret, or null if the secret does not exist.
+   * @param {SecretName} name
+   * @param {string=} profileId - Defaults to the request's profile.
+   * @returns {string|null} The value, or null when the profile has none.
    */
-  get: (name, fileId = null) => {
-    return secretsDb.get(name, fileId)?.value ?? null;
-  },
-
-  /**
-   * Sets the value of a secret by name.
-   * @param {SecretName} name - The name of the secret to set.
-   * @param {string} value - The value to set for the secret.
-   * @param {string=} fileId - Budget file ID for this secret.
-   * @returns {Object}
-   */
-  set: (name, value, fileId = null) => {
-    return secretsDb.set(name, value, fileId);
-  },
+  get: (name, profileId = currentProfileId()) =>
+    profileSecrets(profileId).get(profileId, name),
 
   /**
    * @param {SecretName} name
-   * @param {string|null} [fileId]
+   * @param {string} value
+   * @param {string=} profileId - Defaults to the request's profile.
    */
-  reset: (name, fileId = null) => {
-    return secretsDb.reset(name, fileId);
-  },
+  set: (name, value, profileId = currentProfileId()) =>
+    profileSecrets(profileId).set(profileId, name, value),
 
   /**
-   * Determines whether a secret with the given name exists.
-   * @param {SecretName} name - The name of the secret to check for existence.
-   * @param {string=} fileId - Budget file ID for this secret.
-   * @returns {boolean} True if a secret with the given name exists, false otherwise.
+   * @param {SecretName} name
+   * @param {string=} profileId - Defaults to the request's profile.
+   * @returns {number} How many were removed.
    */
-  exists: (name, fileId = null) => {
-    return secretsService.get(name, fileId) !== null;
-  },
+  reset: (name, profileId = currentProfileId()) =>
+    profileSecrets(profileId).reset(profileId, name),
+
+  /**
+   * @param {SecretName} name
+   * @param {string=} profileId - Defaults to the request's profile.
+   * @returns {boolean}
+   */
+  exists: (name, profileId = currentProfileId()) =>
+    secretsService.get(name, profileId) !== null,
 };

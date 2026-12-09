@@ -46,6 +46,6 @@ can feed several budgets (user decisions, 2026-12-08). Contract:
 ## Progress
 
 - [x] Design agreed with the user (2026-12-08)
-- [ ] Slice 1 merged
+- [x] Slice 1 merged (#18, follow-up #19)
 - [ ] Slice 2
 - [ ] Slice 3

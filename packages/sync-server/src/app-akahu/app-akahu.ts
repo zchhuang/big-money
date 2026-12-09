@@ -14,6 +14,7 @@ import { handleError } from '#app-gocardless/util/handle-error';
 import { SecretName, secretsService } from '#services/secrets-service';
 import {
   requestLoggerMiddleware,
+  requireProfileMiddleware,
   validateSessionMiddleware,
 } from '#util/middlewares';
 import { createMutex } from '#util/mutex';
@@ -47,6 +48,8 @@ export { app as handlers };
 app.use(express.json());
 app.use(requestLoggerMiddleware);
 app.use(validateSessionMiddleware);
+// Secrets belong to the request's financial profile (PROFILES.md).
+app.use(requireProfileMiddleware);
 
 app.post(
   '/status',

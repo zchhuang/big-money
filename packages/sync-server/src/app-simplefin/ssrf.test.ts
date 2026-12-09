@@ -5,9 +5,14 @@ import { fetch, Response } from 'undici';
 import type * as Undici from 'undici';
 
 import type * as LoadConfig from '#load-config';
-import { SecretName, secretsService } from '#services/secrets-service';
+import { secretsOf, withConnectorSecretsKey } from '#profiles/secrets-testing';
+import { SecretName } from '#services/secrets-service';
 
 import { handlers } from './app-simplefin';
+
+withConnectorSecretsKey();
+// 'valid-token' is genericAdmin's session.
+const secretsService = secretsOf('genericAdmin');
 
 const allowedNetworks = vi.hoisted(() => [] as string[]);
 vi.mock('undici', async importOriginal => ({

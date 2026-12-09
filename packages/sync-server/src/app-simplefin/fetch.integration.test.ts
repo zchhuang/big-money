@@ -4,9 +4,14 @@ import { createServer } from 'node:http';
 import request from 'supertest';
 
 import type * as LoadConfig from '#load-config';
-import { SecretName, secretsService } from '#services/secrets-service';
+import { secretsOf, withConnectorSecretsKey } from '#profiles/secrets-testing';
+import { SecretName } from '#services/secrets-service';
 
 import { handlers } from './app-simplefin';
+
+withConnectorSecretsKey();
+// 'valid-token' is genericAdmin's session.
+const secretsService = secretsOf('genericAdmin');
 
 vi.mock('#load-config', async importOriginal => {
   const original = await importOriginal<typeof LoadConfig>();

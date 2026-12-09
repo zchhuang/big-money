@@ -167,10 +167,9 @@ first one.
 
 - No email verification, no self-service reset, and no sharing. `user_access` rows from Actual's
   OpenID mode still grant access, and nothing creates new ones.
-- Server-wide bank-sync secrets inherited from Actual (GoCardless, SimpleFIN, Pluggy, Akahu and
-  Enable Banking) are not per user, so their routes and their global secrets are admin-only: the
-  first account. Big Money uses Plaid; those connectors need their own decision before anyone
-  else uses them.
+- Bank-sync secrets inherited from Actual (GoCardless, SimpleFIN, Pluggy, Akahu and Enable
+  Banking) were server-wide and admin-only here; since W6.1 slice 2 each financial profile has
+  its own, sealed with the server key ([PROFILES.md](PROFILES.md#connector-secrets)).
 - Outside the dev build, the app reopens the last budget at startup only when an account is
   signed in on the device.
 - A server that uses or once used OpenID (even if it started with the shared password), or that

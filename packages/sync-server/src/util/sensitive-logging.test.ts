@@ -9,7 +9,17 @@ import type * as Undici from 'undici';
 import { enableBankingService } from '#app-enablebanking/services/enablebanking-service';
 import { handleEnableBankingError } from '#app-enablebanking/utils/errors';
 import { handleError } from '#app-gocardless/util/handle-error';
-import { SecretName, secretsService } from '#services/secrets-service';
+import { runInProfile } from '#profiles/request-scope';
+import {
+  profileOf,
+  secretsOf,
+  withConnectorSecretsKey,
+} from '#profiles/secrets-testing';
+import { SecretName } from '#services/secrets-service';
+
+withConnectorSecretsKey();
+// 'valid-token' is genericAdmin's session.
+const secretsService = secretsOf('genericAdmin');
 
 vi.mock('undici', async importOriginal => ({
   ...(await importOriginal<typeof Undici>()),
@@ -40,7 +50,9 @@ it.each(['', 'actual:*', 'actual-sensitive:enable-banking'])(
         message: `Invalid redirect for ${secret}`,
       });
       expect(error.message).toContain('Invalid redirect');
-      await enableBankingService.getSession(secret);
+      await runInProfile(profileOf('genericAdmin'), () =>
+        enableBankingService.getSession(secret),
+      );
       const output = log.mock.calls.map(args => format(...args)).join('\n');
       expect(output.includes(secret)).toBe(
         namespaces === 'actual-sensitive:enable-banking',
@@ -103,7 +115,6 @@ it('does not log stored secret values even with all debugging enabled', () => {
     secretsService.set(SecretName.simplefin_token, secret);
     expect(secretsService.get(SecretName.simplefin_token)).toBe(secret);
     const output = log.mock.calls.map(args => format(...args)).join('\n');
-    expect(output).toContain('setting secret');
     expect(output).not.toContain(secret);
   } finally {
     secretsService.reset(SecretName.simplefin_token);

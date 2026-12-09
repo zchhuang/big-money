@@ -5,12 +5,11 @@ import { fetch } from 'undici';
 import { handleError } from '#app-gocardless/util/handle-error';
 import { config } from '#load-config';
 import { SecretName, secretsService } from '#services/secrets-service';
-import * as UserService from '#services/user-service';
 import {
   requestLoggerMiddleware,
+  requireProfileMiddleware,
   validateSessionMiddleware,
 } from '#util/middlewares';
-import { isValidFileId } from '#util/paths';
 import { assertUrlAllowed, createSsrfDispatcher } from '#util/ssrf';
 
 const debugSensitive = createDebug('actual-sensitive:simplefin');
@@ -24,37 +23,16 @@ export { app as handlers };
 app.use(requestLoggerMiddleware);
 app.use(express.json());
 app.use(validateSessionMiddleware);
-
-app.use((req, res, next) => {
-  const fileId = req.get('X-Actual-File-Id');
-  if (fileId != null) {
-    if (!isValidFileId(fileId)) {
-      res.status(400).send({ status: 'error', reason: 'invalid-file-id' });
-      return;
-    }
-    if (!UserService.canAccessActiveFile(fileId, res.locals.user_id)) {
-      res.status(403).send({ status: 'error', reason: 'file-access-denied' });
-      return;
-    }
-  }
-
-  // Select the pair together, even if a budget's setup token is invalid.
-  // Falling back in that case could expose global accounts unexpectedly.
-  res.locals.credentialFileId =
-    fileId != null &&
-    (secretsService.exists(SecretName.simplefin_token, fileId) ||
-      secretsService.exists(SecretName.simplefin_accessKey, fileId))
-      ? fileId
-      : null;
-  next();
-});
+// Secrets belong to the request's financial profile (res.locals.profileId,
+// PROFILES.md), whatever budget is open.
+app.use(requireProfileMiddleware);
 
 app.post(
   '/status',
   handleError(async (req, res) => {
     const token = secretsService.get(
       SecretName.simplefin_token,
-      res.locals.credentialFileId,
+      res.locals.profileId,
     );
     const configured = token != null && !isForbidden(token);
 
@@ -62,11 +40,9 @@ app.post(
       status: 'ok',
       data: {
         configured,
-        source: res.locals.credentialFileId
-          ? 'per-budget-file'
-          : configured
-            ? 'global'
-            : null,
+        // 'global' keeps today's app working: it sends no budget for the
+        // profile's own secrets (slice 2b renames this).
+        source: configured ? 'global' : null,
       },
     });
   }),
@@ -77,13 +53,13 @@ app.post(
   handleError(async (req, res) => {
     let accessKey = secretsService.get(
       SecretName.simplefin_accessKey,
-      res.locals.credentialFileId,
+      res.locals.profileId,
     );
 
     if (isInvalidAccessKey(accessKey)) {
       const token = secretsService.get(
         SecretName.simplefin_token,
-        res.locals.credentialFileId,
+        res.locals.profileId,
       );
       if (token == null || isForbidden(token)) {
         invalidToken(res);
@@ -120,7 +96,7 @@ app.post(
       secretsService.set(
         SecretName.simplefin_accessKey,
         accessKey,
-        res.locals.credentialFileId,
+        res.locals.profileId,
       );
     }
 
@@ -147,7 +123,7 @@ app.post(
 
     const accessKey = secretsService.get(
       SecretName.simplefin_accessKey,
-      res.locals.credentialFileId,
+      res.locals.profileId,
     );
 
     if (isInvalidAccessKey(accessKey)) {

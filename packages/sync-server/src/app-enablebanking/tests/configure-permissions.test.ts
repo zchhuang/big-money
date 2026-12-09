@@ -2,54 +2,41 @@ import request from 'supertest';
 
 import { handlers } from '#app-enablebanking/app-enablebanking';
 import { enableBankingService } from '#app-enablebanking/services/enablebanking-service';
+import { profileOf, withConnectorSecretsKey } from '#profiles/secrets-testing';
 import { SecretName, secretsService } from '#services/secrets-service';
 
 const application = SecretName.enablebanking_applicationId;
 const key = SecretName.enablebanking_secretKey;
 
-afterEach(() => {
-  secretsService.reset(application);
-  secretsService.reset(key);
-  vi.restoreAllMocks();
-});
+withConnectorSecretsKey();
+afterEach(() => vi.restoreAllMocks());
 
-it.each([false, true])(
-  'requires an admin with existing configuration: %s',
-  async configured => {
-    if (configured) {
-      secretsService.set(application, 'original-id');
-      secretsService.set(key, 'original-key');
-    }
-    const validate = vi
-      .spyOn(enableBankingService, 'validateCredentials')
-      .mockResolvedValue({ name: 'Test app' });
-    for (const [token, status] of [
-      ['invalid-token', 401],
-      ['valid-token-user', 403],
-    ] as const) {
-      for (const body of [
-        {},
-        { applicationId: 'replacement-id', secretKey: 'replacement-key' },
-      ]) {
-        await request(handlers)
-          .post('/configure')
-          .set('x-actual-token', token)
-          .send(body)
-          .expect(status);
-      }
-      expect(secretsService.get(application)).toBe(
-        configured ? 'original-id' : null,
-      );
-      expect(secretsService.get(key)).toBe(configured ? 'original-key' : null);
-    }
-    expect(validate).not.toHaveBeenCalled();
-    await request(handlers)
-      .post('/configure')
-      .set('x-actual-token', 'valid-token-admin')
-      .send({ applicationId: 'replacement-id', secretKey: 'replacement-key' })
-      .expect(200);
-    expect(validate).toHaveBeenCalledWith('replacement-id', 'replacement-key');
-    expect(secretsService.get(application)).toBe('replacement-id');
-    expect(secretsService.get(key)).toBe('replacement-key');
-  },
-);
+it("stores each person's configuration in their own profile and leaves the other's alone", async () => {
+  const admin = profileOf('genericAdmin');
+  const user = profileOf('genericUser');
+  secretsService.set(application, 'fixture-admin-id', admin);
+  secretsService.set(key, 'fixture-admin-key', admin);
+  const validate = vi
+    .spyOn(enableBankingService, 'validateCredentials')
+    .mockResolvedValue({ name: 'Test app' });
+
+  await request(handlers)
+    .post('/configure')
+    .set('x-actual-token', 'invalid-token')
+    .send({ applicationId: 'fixture-user-id', secretKey: 'fixture-user-key' })
+    .expect(401);
+  expect(validate).not.toHaveBeenCalled();
+  expect(secretsService.get(application, user)).toBeNull();
+
+  await request(handlers)
+    .post('/configure')
+    .set('x-actual-token', 'valid-token-user')
+    .send({ applicationId: 'fixture-user-id', secretKey: 'fixture-user-key' })
+    .expect(200);
+
+  expect(validate).toHaveBeenCalledWith('fixture-user-id', 'fixture-user-key');
+  expect(secretsService.get(application, user)).toBe('fixture-user-id');
+  expect(secretsService.get(key, user)).toBe('fixture-user-key');
+  expect(secretsService.get(application, admin)).toBe('fixture-admin-id');
+  expect(secretsService.get(key, admin)).toBe('fixture-admin-key');
+});

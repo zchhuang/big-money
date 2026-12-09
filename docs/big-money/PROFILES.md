@@ -38,7 +38,7 @@ a budget can belong to a household.
 | Rules, categories, schedules, recurring series | Budget                      | Inside the Actual budget file (CRDT), so they follow its access    |
 | Saved reports and filters                      | Budget                      | Inside the budget file                                             |
 | CLI categorization feedback (model input)      | Budget, on one device       | Local sidecar keyed by server URL and sync ID (CATEGORIZATION.md)  |
-| Inherited connector secrets (SimpleFIN, …)     | Server-wide, admin only     | `secrets`; decided to become per profile (next W6.1 slice)         |
+| Inherited connector secrets (SimpleFIN, …)     | Profile                     | `profile_secrets(profile_id, name)`, sealed                        |
 
 One bank link serves every budget of its profile, and one account can fill an
 Actual account in several budgets. Each budget keeps its own mapping, import
@@ -64,6 +64,12 @@ at most one budget row.
 - `createFinancialStore(db, vault, profileId)` and the Plaid store put the
   profile in every statement; the financial service checks the budget again.
   No query reads by an Item or record id alone.
+- Actual's other bank-sync connectors (SimpleFIN, GoCardless, Pluggy, Akahu,
+  Enable Banking) and `/secret` use the profile middleware, which also runs
+  the rest of the request inside the profile's scope (`profiles/request-scope.ts`)
+  for connector code that reads secrets far below its router. Outside a scope
+  `secretsService` refuses: no profile, no secret. `X-Actual-File-Id` no longer
+  chooses whose secrets a connector uses.
 - Jobs and webhooks have no session. A webhook looks its Item up and takes the
   Item's `profile_id`; a job carries `{ kind: 'profile', id }` and builds its
   stores from that, never from the payload. The jobs framework runs
@@ -79,6 +85,31 @@ open. Plaid's `client_user_id` is a hash of the profile id, so an Item
 linked before profiles gets a new one the next time it is updated through Link;
 Plaid does not tie an Item to it. The server holds the key, so this protects against moved rows, not
 against the person operating the server.
+
+## Connector secrets
+
+Each profile has its own secrets for Actual's other bank-sync connectors, in
+`profile_secrets`, each sealed with the server key under
+`["profile-secret-v1", profileId, name]` (`profiles/secrets.ts`). So these
+connectors need `PLAID_ENCRYPTION_KEY` like Plaid: without it `/secret`
+answers 503 `secrets-key-missing` and nothing is stored. Any signed-in person
+configures and uses their own; nobody reads or changes another's, admins
+included. Enable Banking's bank callback has no session, so the profile that
+started an authorization is remembered with its state; only that profile can
+poll or complete it, and the callback finishes it with that profile's secrets.
+Deleting a budget leaves its owner's secrets, which serve their other budgets.
+Status routes still answer `source: 'global'` when a profile's secrets are set,
+which keeps today's app working; the app still offers configuration to admins
+only until slice 2b.
+
+Migration `1797019200000-profile-secrets` moves the old secrets: server-wide
+ones to the server owner's personal profile (only the admin could use them),
+and a budget's own (SimpleFIN, Pluggy) to that budget owner's. A connector's
+secrets move as one credential, never mixed: for one profile, server-wide
+first, then the lowest budget id; the others are removed. Secrets with no
+existing owner stay in `secrets`. It needs the key only when there is
+something to move, changes nothing on failure, and a rerun changes nothing.
+Rolling it back works only while no profile has secrets.
 
 ## Creation and deletion
 
@@ -119,13 +150,22 @@ User accounts removed the inherited admin bypass on budget files
 (`canAccessActiveFile`, `FilesService.find`, the owner check, per-file
 secrets). Admins keep managing people and the server; since W6.1 an admin
 cannot reach another profile's bank data through `/plaid` or `/financial`. The
-routes and server-wide secrets of Actual's other bank-sync connectors are still
-admin-only (`requireAdminSessionMiddleware`) until they become per profile.
+secrets of Actual's other bank-sync connectors are per profile since W6.1
+slice 2, so an admin cannot use or read another person's either.
 
 ## Not yet built
 
-- Per-profile secrets for inherited connectors (next W6.1 slice).
+- The app's connector settings for everyone, not only admins, and a status
+  `source` that says "profile" (slice 2b, with screenshots).
 - A profile scope in the CLI feedback sidecar key, so two people on one device
   do not share it.
 - Households, invitations to a profile, profile switching in the app, and
   roles beyond `owner`: see [W6.2 plan](../../plans/w6-2-sharing.md).
+
+## Limits
+
+- Owner changes made while #18 was on main without #19 could have left links
+  behind; none were, because #18 was never deployed or released before #19
+  merged (coordinator, 2026-12-08), so no cleanup migration exists.
+- The server holds the key that seals profile data and secrets: this protects
+  against moved or copied rows, not against the server's operator.

@@ -7,57 +7,31 @@ const debugSensitive = createDebug('actual-sensitive:pluggy');
 
 const pluggyClients = new Map();
 
-function hasCredentials(fileId = null) {
+// Every value is the financial profile's own (docs/big-money/PROFILES.md).
+function hasCredentials(profileId) {
   return !!(
-    secretsService.get(SecretName.pluggyai_clientId, fileId) &&
-    secretsService.get(SecretName.pluggyai_clientSecret, fileId) &&
-    secretsService.get(SecretName.pluggyai_itemIds, fileId)
+    secretsService.get(SecretName.pluggyai_clientId, profileId) &&
+    secretsService.get(SecretName.pluggyai_clientSecret, profileId) &&
+    secretsService.get(SecretName.pluggyai_itemIds, profileId)
   );
 }
 
-function getCredentialSource(fileId) {
-  if (!!fileId && hasCredentials(fileId)) {
-    return 'per-budget-file';
-  }
-
-  if (hasCredentials()) {
-    return 'global';
-  }
-
-  return null;
+// 'global' keeps today's app working: it sends no budget for the profile's
+// own secrets (slice 2b renames this).
+function getCredentialSource(profileId) {
+  return hasCredentials(profileId) ? 'global' : null;
 }
 
-function getCredentialsCacheEntry(credentialFileId) {
-  const clientId = secretsService.get(
-    SecretName.pluggyai_clientId,
-    credentialFileId,
-  );
-  const clientSecret = secretsService.get(
-    SecretName.pluggyai_clientSecret,
-    credentialFileId,
-  );
-
-  return {
-    cacheKey: JSON.stringify({
-      fileId: credentialFileId,
-      [SecretName.pluggyai_clientId]: clientId,
-      [SecretName.pluggyai_clientSecret]: clientSecret,
-    }),
-    clientId,
-    clientSecret,
-  };
-}
-
-function getPluggyClient(fileId) {
-  const credentialSource = getCredentialSource(fileId);
-  if (!credentialSource) {
+function getPluggyClient(profileId) {
+  if (!hasCredentials(profileId)) {
     throw new Error('Pluggy credentials are not configured');
   }
-
-  const credentialFileId =
-    credentialSource === 'per-budget-file' ? fileId : null;
-  const { cacheKey, clientId, clientSecret } =
-    getCredentialsCacheEntry(credentialFileId);
+  const clientId = secretsService.get(SecretName.pluggyai_clientId, profileId);
+  const clientSecret = secretsService.get(
+    SecretName.pluggyai_clientSecret,
+    profileId,
+  );
+  const cacheKey = JSON.stringify({ profileId, clientId, clientSecret });
   let pluggyClient = pluggyClients.get(cacheKey);
   if (!pluggyClient) {
     pluggyClient = new PluggyClient({
@@ -71,13 +45,13 @@ function getPluggyClient(fileId) {
 }
 
 export const pluggyaiService = {
-  isConfigured: fileId => getCredentialSource(fileId) != null,
+  isConfigured: profileId => getCredentialSource(profileId) != null,
 
   getCredentialSource,
 
-  getAccountsByItemId: async (itemId, fileId) => {
+  getAccountsByItemId: async (itemId, profileId) => {
     try {
-      const client = getPluggyClient(fileId);
+      const client = getPluggyClient(profileId);
       const { results, total, ...rest } = await client.fetchAccounts(itemId);
       return {
         results,
@@ -92,9 +66,9 @@ export const pluggyaiService = {
       throw error;
     }
   },
-  getAccountById: async (accountId, fileId) => {
+  getAccountById: async (accountId, profileId) => {
     try {
-      const client = getPluggyClient(fileId);
+      const client = getPluggyClient(profileId);
       const account = await client.fetchAccount(accountId);
       return {
         ...account,
@@ -108,11 +82,14 @@ export const pluggyaiService = {
     }
   },
 
-  getTransactionsByAccountId: async (accountId, startDate, fileId) => {
+  getTransactionsByAccountId: async (accountId, startDate, profileId) => {
     try {
-      const client = getPluggyClient(fileId);
+      const client = getPluggyClient(profileId);
 
-      const account = await pluggyaiService.getAccountById(accountId, fileId);
+      const account = await pluggyaiService.getAccountById(
+        accountId,
+        profileId,
+      );
 
       // the sandbox data doesn't move the dates automatically so the
       // transactions are often older than 90 days. The owner on one of the

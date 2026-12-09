@@ -26,7 +26,6 @@ import {
   validateUploadedFile,
 } from './app-sync/validation';
 import { config } from './load-config';
-import { SecretName, secretsService } from './services/secrets-service';
 import * as UserService from './services/user-service';
 import * as simpleSync from './sync-simple';
 import { atomicWriteFile } from './util/atomic-write';
@@ -573,12 +572,9 @@ app.post('/delete-user-file', (req, res) => {
     return;
   }
 
-  accountDb.transaction(() => {
-    filesService.update(file.id, new FileUpdate({ deleted: true }));
-    for (const name of Object.values(SecretName)) {
-      secretsService.reset(name, file.id);
-    }
-  });
+  // Bank connector secrets belong to the owner's financial profile and serve
+  // their other budgets, so deleting one budget leaves them (PROFILES.md).
+  filesService.update(file.id, new FileUpdate({ deleted: true }));
 
   res.send(OK_RESPONSE);
 });
