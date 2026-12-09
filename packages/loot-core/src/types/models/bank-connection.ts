@@ -13,7 +13,13 @@ export type BankConnectionAction =
   | 'user_input';
 
 export type BankConnectionHealth = {
-  state: 'pending' | 'healthy' | 'refreshing' | 'retrying' | 'action_needed';
+  state:
+    | 'pending'
+    | 'healthy'
+    | 'refreshing'
+    | 'retrying'
+    | 'stale'
+    | 'action_needed';
   action: BankConnectionAction | null;
   /** A machine code for support; never shown as the explanation. */
   code: string | null;
@@ -28,8 +34,8 @@ export type BankConnectionEntity = {
   provider: 'plaid';
   connectionId: string;
   institution: { id: string | null; name: string | null };
-  /** False when the server runs no background jobs: nothing refreshes. */
-  autoRefresh: boolean;
+  /** How often the server refreshes it; null without background jobs. */
+  refreshEveryMs: number | null;
   health: BankConnectionHealth;
 };
 

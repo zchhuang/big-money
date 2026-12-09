@@ -81,7 +81,9 @@ function failure(error: unknown, res: Response) {
   const message = error instanceof Error ? error.message : '';
   const code = plaidErrorCode(error);
   // Never serialize SDK errors: their request config includes Plaid secrets.
-  if (
+  if (message === 'plaid-item-needs-new-link') {
+    res.status(409).send({ status: 'error', reason: message });
+  } else if (
     message.startsWith('invalid-') ||
     message === 'plaid-product-not-configured'
   ) {

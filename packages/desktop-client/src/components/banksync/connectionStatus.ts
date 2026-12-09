@@ -4,19 +4,44 @@ import type {
 } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
 
-/** How long ago, compactly: `now`, `4m`, `3h`, `2d`. */
-export function formatAge(iso: string, now: number): string {
+/** How long ago, compactly: `now`, `4m`, `3h`, `2d`, in the person's language. */
+export function formatAge(t: TFunction, iso: string, now: number): string {
   const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
-  if (minutes < 1) return 'now';
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 1) return t('now');
+  if (minutes < 60) return t('{{count}}m', { count: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
+  if (hours < 48) return t('{{count}}h', { count: hours });
+  return t('{{count}}d', { count: Math.floor(hours / 24) });
+}
+
+/** The line under a status that is not ok: when it last worked. */
+export function lastSuccess(t: TFunction, iso: string, now: number): string {
+  if (now - Date.parse(iso) < 60_000) return t('last ok just now');
+  return t('last ok {{age}} ago', { age: formatAge(t, iso, now) });
+}
+
+/** The quiet line under a working connection's name. */
+export function refreshSchedule(
+  t: TFunction,
+  refreshEveryMs: number | null,
+): string {
+  if (refreshEveryMs === null) {
+    return t('Plaid · this server does not refresh in the background');
+  }
+  const hours = Math.round(refreshEveryMs / 3_600_000);
+  return hours >= 1
+    ? t('Plaid · refreshes every {{count}} hours', { count: hours })
+    : t('Plaid · refreshes every {{count}} minutes', {
+        count: Math.max(1, Math.round(refreshEveryMs / 60_000)),
+      });
 }
 
 export type StatusTone = 'ok' | 'quiet' | 'attention' | 'error';
 
-/** Signing in again is the fix; the row offers Reconnect. */
+/**
+ * Signing in again is the fix; the row offers Reconnect. For `reconnect`
+ * that sign-in adds a new connection that replaces this one.
+ */
 export function needsSignIn(action: BankConnectionAction | null) {
   return (
     action === 'reauthorize' ||
@@ -67,7 +92,9 @@ export function connectionStatus(
     case 'healthy':
       return {
         label: health.lastSuccessAt
-          ? t('ok · {{age}}', { age: formatAge(health.lastSuccessAt, now) })
+          ? t('ok · {{age}}', {
+              age: formatAge(t, health.lastSuccessAt, now),
+            })
           : t('ok'),
         tone: 'ok',
       };
@@ -77,6 +104,13 @@ export function connectionStatus(
       return { label: t('not collected yet'), tone: 'quiet' };
     case 'retrying':
       return { label: t('retrying'), tone: 'attention' };
+    case 'stale':
+      return {
+        label: health.lastSuccessAt
+          ? `! ${t('stale · {{age}}', { age: formatAge(t, health.lastSuccessAt, now) })}`
+          : `! ${t('stale')}`,
+        tone: 'attention',
+      };
     case 'action_needed':
       return { label: `! ${problem(t, health.action)}`, tone: 'error' };
     default:
@@ -96,6 +130,9 @@ export function connectionHint(
   if (health.state === 'retrying') {
     return t('The last refresh failed. Trying again automatically.');
   }
+  if (health.state === 'stale') {
+    return t('This has not refreshed for a while. Try Refresh now.');
+  }
   if (
     health.state !== 'action_needed' &&
     health.action !== 'reauthorize_soon'
@@ -110,7 +147,9 @@ export function connectionHint(
         'The bank login expires soon. Sign in again to keep collecting.',
       );
     case 'reconnect':
-      return t('The bank removed this connection. Connect it again.');
+      return t(
+        'The bank no longer knows this connection. Reconnect to add it again.',
+      );
     case 'unsupported':
       return t('This bank or product cannot be collected.');
     case 'configuration':
@@ -152,6 +191,12 @@ export function describeError(t: TFunction, reason: string): string {
       );
     case 'plaid-item-not-found':
       return t('That connection no longer exists.');
+    case 'plaid-operation-failed':
+    case 'internal':
+    case 'parse-json':
+      return t(
+        'The server could not finish connecting the bank. Come back to this page later to try again.',
+      );
     default:
       return t('Something went wrong. Try again.');
   }

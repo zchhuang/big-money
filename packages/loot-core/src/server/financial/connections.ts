@@ -1,6 +1,7 @@
 // The Connections screen's calls to the sync server's /plaid routes. Bank
 // connections belong to the signed-in person's financial profile, not to
 // this budget; the session still names the budget so the server can check it.
+import { getCurrentAccountUserId } from '#server/budgetfiles/ownership';
 import { del, getJSON, post } from '#server/post';
 import type { BankConnectionEntity, BankConnectionLink } from '#types/models';
 
@@ -19,6 +20,28 @@ function item(id: string) {
   return `/items/${encodeURIComponent(id)}`;
 }
 
+/**
+ * Names whose sign-in this is: the server, the signed-in account and the
+ * budget. The screen keeps a pending Hosted Link wait under it, so another
+ * person on the same browser never sees or finishes it. The account id is
+ * cleared on sign-out.
+ */
+export async function getBankConnectionLinkScope(): Promise<
+  FinancialResult<string>
+> {
+  const current = await session();
+  if ('error' in current) return current;
+  const userId = await getCurrentAccountUserId();
+  if (!userId) return { error: 'unauthorized' };
+  return {
+    data: [
+      current.server.BASE_SERVER,
+      userId,
+      current.headers['X-Actual-File-Id'],
+    ].join('|'),
+  };
+}
+
 export async function getBankConnections() {
   return plaid<BankConnectionEntity[]>((url, headers) =>
     getJSON(url + '/connections', headers),
@@ -27,7 +50,9 @@ export async function getBankConnections() {
 
 /**
  * Starts Hosted Link. With `connectionId` it opens update mode, where the
- * person signs in again to repair that connection.
+ * person signs in again to repair that connection. Without it Link adds a
+ * new connection. `plaid-item-needs-new-link` means update mode cannot work
+ * (Plaid no longer has the Item): start a new connection instead.
  */
 export async function startBankConnectionLink({
   connectionId,

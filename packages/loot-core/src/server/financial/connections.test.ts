@@ -24,6 +24,29 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('bank connection handlers', () => {
+  it('scopes a pending sign-in to the server, the signed-in account and the budget', async () => {
+    vi.mocked(asyncStorage.getItem).mockImplementation(async key =>
+      key === 'account-user-id' ? 'person-a' : 'test-token',
+    );
+    const first = await app.handlers['bank-connection-link-scope']();
+    vi.mocked(asyncStorage.getItem).mockImplementation(async key =>
+      key === 'account-user-id' ? 'person-b' : 'test-token',
+    );
+    const second = await app.handlers['bank-connection-link-scope']();
+    expect('data' in first && first.data).toContain('person-a');
+    expect('data' in first && first.data).toContain('financial-budget');
+    expect(second).not.toEqual(first);
+  });
+
+  it('has no scope once nobody is signed in', async () => {
+    vi.mocked(asyncStorage.getItem).mockImplementation(async key =>
+      key === 'account-user-id' ? undefined : 'test-token',
+    );
+    expect(await app.handlers['bank-connection-link-scope']()).toEqual({
+      error: 'unauthorized',
+    });
+  });
+
   it('starts Hosted Link without handing the link token to the screen', async () => {
     const request = vi.spyOn(requests, 'post').mockResolvedValue({
       sessionId: 'session-1',

@@ -256,41 +256,67 @@ section, DESIGN.md's Source Health component. It is hidden unless the server
 has Plaid configured and the budget is synced to it.
 
 - **List:** `GET /plaid/connections` returns, for the request's profile and
-  the current environment, each Item's institution (`institution_id` and
-  `institution_name` from its stored metadata, nothing else), whether the
-  server refreshes in the background (`autoRefresh`, false without background
-  jobs), and its health. Health (`src/connectors/health.ts`) is computed, not
-  stored: it reads the refresh job's status for the Item's key and the Item's
-  webhook status. States are `pending` (never collected), `healthy`,
-  `refreshing` (running, or queued after a success), `retrying` (a retryable
-  failure waiting for its next attempt) and `action_needed` (stopped; the
-  action says what fixes it). An `ITEM` `ERROR` or revocation webhook makes it
-  `action_needed` with `reauthorize`; `PENDING_EXPIRATION` and
-  `PENDING_DISCONNECT` keep the refresh's state and add `reauthorize_soon`
-  (the login still works). The screen words each state itself; the server's
-  message is not shown.
+  the current environment and in the order they were connected, each Item's
+  institution (`institution_id` and `institution_name` from its stored
+  metadata, nothing else), how often the server refreshes it
+  (`refreshEveryMs`, null without background jobs), and its health. Health
+  (`src/connectors/health.ts`) is computed, not stored: it reads the refresh
+  job's status for the Item's key, the Item's webhook status and its
+  `consent_expiration_time`. States are `pending` (never collected),
+  `healthy`, `refreshing` (running, or queued after a success), `retrying` (a
+  retryable failure waiting for its next attempt), `stale` (healthy, but the
+  last success is older than two refresh intervals, so the schedule is not
+  running) and `action_needed` (stopped; the action says what fixes it). An
+  `ITEM` `ERROR` or revocation webhook, or a consent expiry in the past,
+  makes it `action_needed` with `reauthorize`. A consent expiry within seven
+  days, or a `PENDING_EXPIRATION` / `PENDING_DISCONNECT` webhook, keeps the
+  refresh's state and adds `reauthorize_soon` (the login still works).
+  `ITEM_NOT_FOUND` and `INVALID_ACCESS_TOKEN` failures give `reconnect`. The
+  screen words each state itself; the server's message is not shown. Items
+  marked by a `PENDING_EXPIRATION` webhook before this change keep
+  `attention_required` and read "login expired" until they are reconnected
+  or `LOGIN_REPAIRED` arrives; no migration rewrites them.
 - **Refresh now:** `POST /plaid/items/:id/refresh` queues the same
   `connectors.refresh` job the schedule runs, or joins the one queued or
   running (`{ jobId, joined }`). Another profile's Item is 404; without
-  background jobs it is 503 `jobs-not-running`, and the screen offers no
-  Refresh now.
+  background jobs it is 503 `jobs-not-running`. The screen offers it only
+  when the server refreshes in the background and the bank does not need a
+  sign-in.
 - **Connect and Reconnect:** Hosted Link opens in a new tab (decided by the
-  user, 2026-12-08). The app creates the session (with the Item for update
-  mode), opens its URL, offers an "Open bank sign-in" button in case the
-  browser blocked the tab, and asks the server to complete the session every
-  3 seconds until the session's expiration. It keeps asking through
-  `plaid-link-pending` and failed requests, and stops on anything else. When
-  every attempt in the session ended by leaving Link, completion answers 409
-  `plaid-link-exited` and the screen says the sign-in was closed. The wait is
-  kept in local storage, so leaving the page and coming back resumes it;
-  "Stop waiting" forgets it. Completion schedules and queues the refresh as
-  before. The link token never reaches the screen.
-- **Disconnect:** asks first, then `DELETE /plaid/items/:id`.
+  user, 2026-12-08). On the web the tab is opened, blank and without an
+  opener, inside the click, then pointed at the session's URL, so popup
+  blockers allow it; the desktop app opens the system browser. If no tab
+  opened, the banner says so and offers "Open bank sign-in". Reconnect uses
+  update mode for `reauthorize` and `reauthorize_soon`, which Plaid documents
+  for login, expiry and revocation problems. Update mode needs a working
+  access token: for `reconnect`, and when `POST /plaid/link` with an Item
+  answers 409 `plaid-item-needs-new-link` (Plaid answered `ITEM_NOT_FOUND` or
+  `INVALID_ACCESS_TOKEN`), the app starts a new connection instead and
+  removes the dead Item only after the new one completes. Its accounts are
+  new to the budget, so their mapping is set again.
+- **The wait:** the app asks the server to complete the session every 3
+  seconds until the session's expiration, through `plaid-link-pending`. A
+  failed request or a Plaid failure doubles the wait (up to a minute) and
+  stops after five in a row. A session that ended (`unauthorized`,
+  `token-expired`) stops asking. Both keep the stored wait, so the next visit
+  after signing in tries again. `plaid-link-exited` (every attempt ended by
+  leaving Link), an expired session and anything else forget it. The wait is
+  stored in local storage under its scope: the server, the signed-in account
+  and the budget (`bank-connection-link-scope`). Another person on the same
+  browser never sees or finishes it, and sign-out clears all of them. "Stop
+  waiting" forgets it. Completion schedules and queues the refresh as before.
+  The link token never reaches the screen.
+- **Disconnect:** asks first, then `DELETE /plaid/items/:id`. An Item Plaid
+  no longer has (`ITEM_NOT_FOUND`, `INVALID_ACCESS_TOKEN` from
+  `/item/remove`) is still removed here; any other Plaid failure keeps it.
 - **Row status:** `ok · 4m` in Inflow when healthy; `! login expired` (or the
   action's own words) in Outflow with the last success when it needs the
-  user; `! login expires soon` in Bullion while it still works. Reconnect is
-  on the row whenever signing in again is the fix. Failed actions and loads
-  are explained in words, never as a reason code.
+  user; `! login expires soon` and `! stale · 14h` in Bullion. Reconnect is on
+  the row whenever signing in again is the fix. Ages and the refresh interval
+  are translated and come from the server's own interval. Failed actions and
+  loads are explained in words, never as a reason code. The list polls while
+  something is moving, for at most ten minutes after the last thing the
+  person did.
 
 ## Scope and Next Steps
 

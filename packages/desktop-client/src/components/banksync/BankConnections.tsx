@@ -42,10 +42,10 @@ export function BankConnections() {
   if (loading || !available) return null;
   const isLinking = link.status === 'waiting' || link.status === 'starting';
   const errors = [
-    link.status === 'error' ? link.error : null,
-    actionError,
-    listError,
-  ].filter((reason): reason is string => reason !== null);
+    { source: 'link', reason: link.status === 'error' ? link.error : null },
+    { source: 'action', reason: actionError },
+    { source: 'list', reason: listError },
+  ].filter(error => error.reason !== null);
 
   return (
     <View style={{ gap: 12 }}>
@@ -73,7 +73,7 @@ export function BankConnections() {
           size={size}
           variant="primary"
           isDisabled={isLinking}
-          onPress={() => void connect()}
+          onPress={() => connect()}
         >
           <Trans>Connect a bank</Trans>
         </Button>
@@ -94,16 +94,22 @@ export function BankConnections() {
           }}
         >
           <Text style={{ flex: '1 1 240px' }}>
-            <Trans>
-              Finish signing in with your bank in the new tab. This updates when
-              you are done.
-            </Trans>
+            {link.opened ? (
+              <Trans>
+                Finish signing in with your bank in the new tab. This updates
+                when you are done.
+              </Trans>
+            ) : (
+              <Trans>
+                Open the bank sign-in to finish connecting. This updates when
+                you are done.
+              </Trans>
+            )}
           </Text>
-          {/* A browser may block the tab opened after the request; this
-              click opens it directly. */}
+          {/* Opens the sign-in again if the tab was blocked or closed. */}
           <Button
             size={size}
-            variant="normal"
+            variant={link.opened ? 'normal' : 'primary'}
             onPress={() => window.Actual.openURLInBrowser(link.url)}
           >
             <Trans>Open bank sign-in</Trans>
@@ -114,9 +120,9 @@ export function BankConnections() {
         </View>
       )}
 
-      {errors.map(reason => (
-        <Text key={reason} role="alert" style={{ color: theme.errorText }}>
-          {describeError(t, reason)}
+      {errors.map(({ source, reason }) => (
+        <Text key={source} role="alert" style={{ color: theme.errorText }}>
+          {reason && describeError(t, reason)}
         </Text>
       ))}
 
@@ -149,7 +155,13 @@ export function BankConnections() {
               isFirst={index === 0}
               now={now}
               isLinking={isLinking}
-              onReconnect={() => void connect(connection.connectionId)}
+              onReconnect={() =>
+                connect(
+                  connection.health.action === 'reconnect'
+                    ? { replaces: connection.connectionId }
+                    : { connectionId: connection.connectionId },
+                )
+              }
               onRefresh={() => void refresh(connection.connectionId)}
               onDisconnect={() => void remove(connection.connectionId)}
             />

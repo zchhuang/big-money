@@ -37,6 +37,9 @@ export function plaidErrorType(error: unknown): string | undefined {
   return plaidErrorField(error, 'error_type');
 }
 
+// Codes meaning Plaid no longer has a usable Item behind the stored token.
+const deadToken = new Set(['ITEM_NOT_FOUND', 'INVALID_ACCESS_TOKEN']);
+
 export function createPlaidService(
   client: PlaidClient,
   store: PlaidStore,
@@ -186,7 +189,17 @@ export function createPlaidService(
               optional_products: optionalProducts,
             }),
       };
-      const { data } = await client.linkTokenCreate(request);
+      let data;
+      try {
+        ({ data } = await client.linkTokenCreate(request));
+      } catch (error) {
+        // Update mode needs a working access token. Without one the only
+        // repair is a new connection that replaces this Item.
+        if (itemId && deadToken.has(plaidErrorCode(error) ?? '')) {
+          throw new Error('plaid-item-needs-new-link');
+        }
+        throw error;
+      }
       const id = randomUUID();
       store.saveSession(
         id,
@@ -441,7 +454,12 @@ export function createPlaidService(
     remove(profileId: string, itemId: string) {
       return exclusive(itemId, async () => {
         const access_token = store.token(profileId, itemId);
-        await client.itemRemove({ access_token });
+        try {
+          await client.itemRemove({ access_token });
+        } catch (error) {
+          // Plaid already forgot it: nothing is left to revoke there.
+          if (!deadToken.has(plaidErrorCode(error) ?? '')) throw error;
+        }
         store.remove(profileId, itemId);
       });
     },

@@ -163,3 +163,34 @@ describe('connectionHealth', () => {
     });
   });
 });
+
+describe('stale connections', () => {
+  const now = Date.parse('2026-12-09T12:00:00Z');
+  const staleAfterMs = 12 * 60 * 60_000;
+  it.each([
+    ['13 hours ago', '2026-12-08T23:00:00Z', 'stale'],
+    ['11 hours ago', '2026-12-09T01:00:00Z', 'healthy'],
+  ])('a last success %s reads as %s', (_case, lastSuccessAt, state) => {
+    const job: JobStatus = { ...succeeded, lastSuccessAt };
+    expect(connectionHealth(job, null, { now, staleAfterMs }).state).toBe(
+      state,
+    );
+  });
+
+  it('does not hide a refresh that is running or a problem behind staleness', () => {
+    const old = '2026-12-01T00:00:00Z';
+    expect(
+      connectionHealth(
+        { ...succeeded, lastSuccessAt: old, state: 'running' },
+        null,
+        { now, staleAfterMs },
+      ).state,
+    ).toBe('refreshing');
+    expect(
+      connectionHealth({ ...succeeded, lastSuccessAt: old }, 'reauthorize', {
+        now,
+        staleAfterMs,
+      }).state,
+    ).toBe('action_needed');
+  });
+});

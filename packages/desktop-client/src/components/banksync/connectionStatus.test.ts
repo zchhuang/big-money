@@ -6,12 +6,16 @@ import {
   connectionStatus,
   describeError,
   formatAge,
+  lastSuccess,
   needsSignIn,
+  refreshSchedule,
 } from './connectionStatus';
 
 // Interpolates like i18next, so the assertions read the shipped English.
-const t = ((key: string, values?: Record<string, string>) =>
-  key.replace(/{{(\w+)}}/g, (_, name) => values?.[name] ?? '')) as TFunction;
+const t = ((key: string, values?: Record<string, string | number>) =>
+  key.replace(/{{(\w+)}}/g, (_, name) =>
+    String(values?.[name] ?? ''),
+  )) as TFunction;
 const now = Date.parse('2026-12-09T12:00:00Z');
 const base: BankConnectionHealth = {
   state: 'healthy',
@@ -30,7 +34,7 @@ describe('formatAge', () => {
     ['2026-12-09T09:00:00Z', '3h'],
     ['2026-12-07T12:00:00Z', '2d'],
   ])('shows %s as %s', (iso, age) => {
-    expect(formatAge(iso, now)).toBe(age);
+    expect(formatAge(t, iso, now)).toBe(age);
   });
 });
 
@@ -96,5 +100,39 @@ describe('describeError', () => {
     const message = describeError(t, reason);
     expect(message).toMatch(text);
     expect(message).not.toContain(reason);
+  });
+});
+
+describe('stale connections', () => {
+  it('stop reading as ok and say how old the data is', () => {
+    expect(
+      connectionStatus(
+        t,
+        { ...base, state: 'stale', lastSuccessAt: '2026-12-08T22:00:00Z' },
+        now,
+      ),
+    ).toEqual({ label: '! stale · 14h', tone: 'attention' });
+    expect(connectionHint(t, { ...base, state: 'stale' })).toMatch(
+      /Refresh now/,
+    );
+  });
+});
+
+describe('lastSuccess', () => {
+  it.each([
+    ['2026-12-09T11:59:40Z', 'last ok just now'],
+    ['2026-12-09T09:00:00Z', 'last ok 3h ago'],
+  ])('reads %s as "%s"', (iso, text) => {
+    expect(lastSuccess(t, iso, now)).toBe(text);
+  });
+});
+
+describe('refreshSchedule', () => {
+  it.each([
+    [6 * 3_600_000, 'Plaid · refreshes every 6 hours'],
+    [15 * 60_000, 'Plaid · refreshes every 15 minutes'],
+    [null, 'Plaid · this server does not refresh in the background'],
+  ])('describes %s', (every, text) => {
+    expect(refreshSchedule(t, every)).toBe(text);
   });
 });

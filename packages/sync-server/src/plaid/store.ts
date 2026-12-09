@@ -144,7 +144,7 @@ export function createPlaidStore(
     list(profileId: string) {
       const rows = db
         .prepare<unknown[], ItemRow>(
-          'SELECT * FROM plaid_items WHERE profile_id = ? AND environment = ?',
+          'SELECT * FROM plaid_items WHERE profile_id = ? AND environment = ? ORDER BY created_at, id',
         )
         .all(profileId, environment);
       return rows.map(row => ({

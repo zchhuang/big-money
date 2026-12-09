@@ -1451,7 +1451,24 @@ and completed-task reports. Their checks are historical results, not new reruns.
   the app's words, the wait deadline taken from Plaid's expiration. Left:
   `openURLInBrowser` opens without `noopener` (shared helper, not this
   change), `formatAge` units are not translated.
+- **Coordinator review (at 8c5a440b5), fixed with tests that fail without
+  each fix (mutation-checked):** the stored Link wait is now keyed by server,
+  signed-in account and budget, checked before resuming, and cleared on
+  sign-out (it was one global key, so the next person on a shared browser
+  saw and could finish the previous person's sign-in). `reconnect` (Plaid
+  has no Item, or the token is invalid) now starts a new connection and
+  removes the dead Item once it completes; update mode falls back to that on
+  409 `plaid-item-needs-new-link`, and Disconnect removes an Item Plaid no
+  longer has. Plaid's docs say revoked Items can be repaired in update mode,
+  so `reauthorize` keeps it. Also: completion retries back off and stop after
+  five failures; an ended session keeps the wait; the sign-in tab opens
+  inside the click; `stale` health after two missed intervals; the consent
+  expiry drives `reauthorize_soon` without webhooks; translated ages; the
+  interval comes from the server; no Refresh now while a sign-in is needed;
+  list polling stops after ten minutes; `/connections` is ordered. Not
+  migrated: Items marked `attention_required` by an old `PENDING_EXPIRATION`
+  webhook (documented in PLAID.md).
 - **Remaining:** PR 3a (per-account freshness, include/ignore), PR 3b
-  (many-to-one mapping screen, on W6 PR #25), a real connection the user
-  authorizes, and a real Hosted Link round trip (Sandbox Items here were
-  seeded by token exchange).
+  (many-to-one mapping screen, on W6 PR #25, with W6's release note), a real
+  connection the user authorizes, and a real Hosted Link round trip (Sandbox
+  Items here were seeded by token exchange).

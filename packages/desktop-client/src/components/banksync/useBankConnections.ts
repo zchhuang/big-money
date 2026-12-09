@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { send } from '@actual-app/core/platform/client/connection';
+import { isElectron } from '@actual-app/core/shared/environment';
 import type { BankConnectionEntity } from '@actual-app/core/types/models';
+
+import { readPendingBankLink, writePendingBankLink } from './pendingBankLink';
+import type { PendingBankLink } from './pendingBankLink';
 
 // Reasons the section has nothing to show rather than an error to report:
 // bank connections need a sync server, a signed-in person, a synced budget
@@ -12,79 +16,43 @@ const UNAVAILABLE = new Set([
   'unauthorized',
   'budget-not-synced',
 ]);
-// Completion answers worth asking again: the person is still in Plaid, or
-// the request failed on the way. Anything else ends the wait.
-const KEEP_WAITING = new Set([
-  'plaid-link-pending',
+// Completion failures worth asking again, a few times and more slowly each
+// time: the request failed on the way, or Plaid did. Past the limit the
+// wait stops but stays stored, so the next visit tries again.
+const RETRY = new Set([
   'network-failure',
   'internal',
   'parse-json',
   'plaid-provider-error',
   'plaid-operation-failed',
 ]);
+// The person's session ended: stop asking, but keep the wait so that a
+// sign-in they finished at the bank completes after they sign in here.
+const SIGNED_OUT = new Set(['unauthorized', 'token-expired']);
 export const LIST_POLL_MS = 5_000;
+// A list that keeps "moving" this long is stuck; stop asking until the
+// person does something.
+export const LIST_POLL_LIMIT_MS = 10 * 60_000;
 export const LINK_POLL_MS = 3_000;
+const LINK_POLL_MAX_MS = 60_000;
+export const LINK_MAX_FAILURES = 5;
 // Used only when the server gave no expiration for the session.
 const LINK_FALLBACK_MS = 30 * 60_000;
-// A sign-in started here survives leaving the page: on return the app picks
-// the wait up again, so a bank linked meanwhile is not lost.
-export const PENDING_LINK_KEY = 'big-money.pending-bank-link';
-
-type PendingLink = {
-  sessionId: string;
-  url: string;
-  deadline: number;
-  connectionId?: string;
-};
 
 export type LinkState =
   | { status: 'idle' }
   | { status: 'starting'; connectionId?: string }
-  | { status: 'waiting'; connectionId?: string; url: string }
+  | {
+      status: 'waiting';
+      connectionId?: string;
+      url: string;
+      /** Whether a tab was opened for it; a blocked one was not. */
+      opened: boolean;
+    }
   | { status: 'error'; error: string };
 
-function readPending(): PendingLink | null {
-  try {
-    const raw = window.localStorage.getItem(PENDING_LINK_KEY);
-    if (!raw) return null;
-    const value: unknown = JSON.parse(raw);
-    if (
-      typeof value === 'object' &&
-      value !== null &&
-      'sessionId' in value &&
-      'url' in value &&
-      'deadline' in value &&
-      typeof value.sessionId === 'string' &&
-      typeof value.url === 'string' &&
-      typeof value.deadline === 'number'
-    ) {
-      const connectionId =
-        'connectionId' in value && typeof value.connectionId === 'string'
-          ? value.connectionId
-          : undefined;
-      return {
-        sessionId: value.sessionId,
-        url: value.url,
-        deadline: value.deadline,
-        connectionId,
-      };
-    }
-  } catch {
-    // Unreadable storage holds no wait worth resuming.
-  }
-  return null;
-}
-function writePending(pending: PendingLink | null) {
-  try {
-    if (pending) {
-      window.localStorage.setItem(PENDING_LINK_KEY, JSON.stringify(pending));
-    } else {
-      window.localStorage.removeItem(PENDING_LINK_KEY);
-    }
-  } catch {
-    // Without storage the wait still runs; it just cannot be resumed.
-  }
-}
+/** What a sign-in is for: repair a connection, or replace a dead one. */
+export type LinkTarget = { connectionId?: string; replaces?: string };
 
 // Polled only while the data is about to change: a refresh running or
 // queued, a retry, or a first collection due within the minute.
@@ -102,6 +70,16 @@ function delay(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+// Opened inside the click, before any request, so a browser's popup
+// blocker allows it; its address is set once the session exists. The
+// desktop app opens the system browser instead.
+function openSignInTab(): Window | null {
+  if (isElectron()) return null;
+  const tab = window.open('', '_blank');
+  if (tab) tab.opener = null;
+  return tab;
+}
+
 export function useBankConnections() {
   const [connections, setConnections] = useState<BankConnectionEntity[]>([]);
   const [available, setAvailable] = useState(false);
@@ -115,6 +93,10 @@ export function useBankConnections() {
   const [link, setLink] = useState<LinkState>({ status: 'idle' });
   // When the list was last read; "due soon" is judged against it.
   const [loadedAt, setLoadedAt] = useState(0);
+  // Bumped by the person's own actions to start list polling again.
+  const [pollRound, setPollRound] = useState(0);
+  // Whose sign-in a stored wait belongs to; null until known.
+  const scope = useRef<string | null>(null);
   const linkRun = useRef(0);
   const loadRun = useRef(0);
 
@@ -137,43 +119,72 @@ export function useBankConnections() {
     setLoadedAt(Date.now());
   }
 
-  async function wait(pending: PendingLink) {
+  function remember(pending: PendingBankLink | null) {
+    if (scope.current) writePendingBankLink(scope.current, pending);
+  }
+
+  async function wait(pending: PendingBankLink, opened: boolean) {
     const run = ++linkRun.current;
     setLink({
       status: 'waiting',
       connectionId: pending.connectionId,
       url: pending.url,
+      opened,
     });
+    let failures = 0;
     while (Date.now() < pending.deadline) {
-      await delay(LINK_POLL_MS);
+      await delay(Math.min(LINK_POLL_MS * 2 ** failures, LINK_POLL_MAX_MS));
       if (run !== linkRun.current) return;
       const done = await send('bank-connection-link-complete', {
         sessionId: pending.sessionId,
       });
       if (run !== linkRun.current) return;
       if (!('error' in done)) {
-        writePending(null);
+        remember(null);
         setLink({ status: 'idle' });
+        if (pending.replaces) {
+          // The new connection works, so the dead one it replaces can go.
+          const removed = await send('bank-connection-remove', {
+            connectionId: pending.replaces,
+          });
+          if ('error' in removed) setActionError(removed.error);
+        }
+        setPollRound(round => round + 1);
         await load();
         return;
       }
-      if (!KEEP_WAITING.has(done.error)) {
-        writePending(null);
-        setLink({ status: 'error', error: done.error });
-        return;
+      if (done.error === 'plaid-link-pending') {
+        failures = 0;
+        continue;
       }
+      if (RETRY.has(done.error) && ++failures < LINK_MAX_FAILURES) continue;
+      if (!RETRY.has(done.error) && !SIGNED_OUT.has(done.error)) {
+        remember(null);
+      }
+      setLink({ status: 'error', error: done.error });
+      return;
     }
-    writePending(null);
+    remember(null);
     setLink({ status: 'error', error: 'plaid-link-expired' });
   }
 
   useEffect(() => {
     void load();
-    const pending = readPending();
-    if (pending && pending.deadline > Date.now()) void wait(pending);
-    else if (pending) writePending(null);
+    let active = true;
     const runs = linkRun;
+    const run = runs.current;
+    void (async () => {
+      const result = await send('bank-connection-link-scope');
+      if ('error' in result || !active) return;
+      scope.current = result.data;
+      // A sign-in started meanwhile on this page takes precedence.
+      if (runs.current !== run) return;
+      const pending = readPendingBankLink(result.data);
+      if (pending && pending.deadline > Date.now()) void wait(pending, false);
+      else if (pending) writePendingBankLink(result.data, null);
+    })();
     return () => {
+      active = false;
       // Stops polling here; the stored wait resumes on the next visit.
       runs.current++;
     };
@@ -182,40 +193,67 @@ export function useBankConnections() {
   const moving = connections.some(connection => isMoving(connection, loadedAt));
   useEffect(() => {
     if (!moving) return;
-    const timer = setInterval(() => void load(), LIST_POLL_MS);
+    const until = Date.now() + LIST_POLL_LIMIT_MS;
+    const timer = setInterval(() => {
+      if (Date.now() > until) clearInterval(timer);
+      else void load();
+    }, LIST_POLL_MS);
     return () => clearInterval(timer);
-  }, [moving]);
+  }, [moving, pollRound]);
 
-  /**
-   * Opens Plaid's Hosted Link in a new tab and waits for the person to
-   * finish there. With a connection id it is update mode: sign in again.
-   */
-  async function connect(connectionId?: string) {
+  async function start(target: LinkTarget, tab: Window | null) {
     const run = ++linkRun.current;
     setActionError(null);
-    setLink({ status: 'starting', connectionId });
-    const started = await send('bank-connection-link', { connectionId });
-    if (run !== linkRun.current) return;
-    if ('error' in started) {
-      setLink({ status: 'error', error: started.error });
+    setLink({ status: 'starting', connectionId: target.connectionId });
+    let current = target;
+    let started = await send('bank-connection-link', {
+      connectionId: current.connectionId,
+    });
+    // Plaid no longer has the Item, so signing in again cannot repair it:
+    // add a new connection and drop the old one once that works.
+    if (
+      'error' in started &&
+      started.error === 'plaid-item-needs-new-link' &&
+      current.connectionId
+    ) {
+      current = { replaces: current.connectionId };
+      started = await send('bank-connection-link', {});
+    }
+    if (run !== linkRun.current || 'error' in started) {
+      tab?.close();
+      if (run === linkRun.current && 'error' in started) {
+        setLink({ status: 'error', error: started.error });
+      }
       return;
     }
     const expires = Date.parse(started.data.expiration);
-    const pending: PendingLink = {
+    const pending: PendingBankLink = {
       sessionId: started.data.sessionId,
       url: started.data.url,
       deadline: Number.isNaN(expires) ? Date.now() + LINK_FALLBACK_MS : expires,
-      connectionId,
+      ...current,
     };
-    writePending(pending);
-    window.Actual.openURLInBrowser(pending.url);
-    await wait(pending);
+    remember(pending);
+    let opened = true;
+    if (tab) tab.location.href = pending.url;
+    else if (isElectron()) window.Actual.openURLInBrowser(pending.url);
+    else opened = false;
+    await wait(pending, opened);
+  }
+
+  /**
+   * Opens Plaid's Hosted Link in a new tab and waits for the person to
+   * finish there. Call it straight from the click: the tab opens before any
+   * request so the browser does not block it.
+   */
+  function connect(target: LinkTarget = {}) {
+    void start(target, openSignInTab());
   }
 
   /** The person gave up on this sign-in; a later visit does not resume it. */
   function cancelLink() {
     linkRun.current++;
-    writePending(null);
+    remember(null);
     setLink({ status: 'idle' });
   }
 
@@ -223,6 +261,7 @@ export function useBankConnections() {
     setActionError(null);
     const result = await send('bank-connection-refresh', { connectionId });
     if ('error' in result) setActionError(result.error);
+    setPollRound(round => round + 1);
     await load();
   }
 

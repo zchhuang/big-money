@@ -4,15 +4,15 @@
 import { connectionHealth } from '#connectors/health';
 import type { ConnectionHealth } from '#connectors/health';
 import type { ConnectorAction } from '#connectors/models';
-import { REFRESH_JOB, refreshKey } from '#connectors/refresh';
+import { REFRESH_EVERY_MS, REFRESH_JOB, refreshKey } from '#connectors/refresh';
 import type { Jobs, JobStatus } from '#jobs/index';
 
 export type ConnectionView = {
   provider: 'plaid';
   connectionId: string;
   institution: { id: string | null; name: string | null };
-  /** False when the server runs no background jobs: nothing refreshes. */
-  autoRefresh: boolean;
+  /** How often the server refreshes it; null without background jobs. */
+  refreshEveryMs: number | null;
   health: ConnectionHealth;
 };
 
@@ -35,9 +35,23 @@ function text(source: unknown, field: string): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
-function providerAction(status: string): ConnectorAction | null {
-  if (status === 'attention_required') return 'reauthorize';
-  if (status === 'expiring') return 'reauthorize_soon';
+// Plaid warns seven days before a consent expires (PENDING_EXPIRATION /
+// PENDING_DISCONNECT); the Item's own expiry time says the same without a
+// webhook, which this server may not receive.
+const EXPIRY_WARNING_MS = 7 * 86_400_000;
+// Missing two scheduled refreshes in a row is no longer "ok".
+const STALE_AFTER_MS = 2 * REFRESH_EVERY_MS;
+
+function providerAction(item: StoredItem, now: number): ConnectorAction | null {
+  if (item.status === 'attention_required') return 'reauthorize';
+  const expires = Date.parse(
+    text(item.metadata, 'consent_expiration_time') ?? '',
+  );
+  if (!Number.isNaN(expires)) {
+    if (expires <= now) return 'reauthorize';
+    if (expires - now <= EXPIRY_WARNING_MS) return 'reauthorize_soon';
+  }
+  if (item.status === 'expiring') return 'reauthorize_soon';
   return null;
 }
 
@@ -45,6 +59,7 @@ export function plaidConnections(
   items: StoredItem[],
   jobs: Jobs | null,
   profileId: string,
+  now = Date.now(),
 ): ConnectionView[] {
   return items.map(item => {
     const payload = { provider: 'plaid', connectionId: item.id };
@@ -62,10 +77,13 @@ export function plaidConnections(
         id: text(item.metadata, 'institution_id'),
         name: text(item.metadata, 'institution_name'),
       },
-      autoRefresh: jobs !== null,
-      // A webhook marks the Item when Plaid says the login stopped working,
-      // or will soon.
-      health: connectionHealth(job, providerAction(item.status)),
+      refreshEveryMs: jobs ? REFRESH_EVERY_MS : null,
+      // A webhook or the consent expiry says the login stopped working, or
+      // will soon.
+      health: connectionHealth(job, providerAction(item, now), {
+        now,
+        staleAfterMs: STALE_AFTER_MS,
+      }),
     };
   });
 }

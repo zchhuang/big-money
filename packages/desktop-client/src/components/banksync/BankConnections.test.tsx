@@ -4,10 +4,16 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
-import { TestProviders } from '#mocks';
+import { createTestAppStore, TestProviders } from '#mocks';
 
 import { BankConnections } from './BankConnections';
-import { LINK_POLL_MS, PENDING_LINK_KEY } from './useBankConnections';
+import { readPendingBankLink, writePendingBankLink } from './pendingBankLink';
+import {
+  LINK_MAX_FAILURES,
+  LINK_POLL_MS,
+  LIST_POLL_LIMIT_MS,
+  LIST_POLL_MS,
+} from './useBankConnections';
 
 vi.mock('@actual-app/core/platform/client/connection', () => ({
   send: vi.fn(),
@@ -20,13 +26,13 @@ function connection(
   id: string,
   name: string,
   health: Partial<BankConnectionEntity['health']>,
-  autoRefresh = true,
+  refreshEveryMs: number | null = 6 * 3_600_000,
 ): BankConnectionEntity {
   return {
     provider: 'plaid',
     connectionId: id,
     institution: { id: null, name },
-    autoRefresh,
+    refreshEveryMs,
     health: {
       state: 'healthy',
       action: null,
@@ -54,19 +60,28 @@ const started = {
   },
 };
 
+// Whose sign-in this is: server, signed-in account, budget.
+const SCOPE = 'https://sync.fixture.test|person-a|budget-1';
+const OTHER_SCOPE = 'https://sync.fixture.test|person-b|budget-1';
+
 type Handler = (args?: unknown) => unknown;
-function serve(handlers: Record<string, Handler>) {
-  vi.mocked(send).mockImplementation(
-    (async (name: string, args?: unknown) =>
-      handlers[name]?.(args) ?? {}) as typeof send,
-  );
+function serve(handlers: Record<string, Handler>, scope = SCOPE) {
+  vi.mocked(send).mockImplementation((async (name: string, args?: unknown) =>
+    name === 'bank-connection-link-scope' && !handlers[name]
+      ? { data: scope }
+      : (handlers[name]?.(args) ?? {})) as typeof send);
 }
-function renderSection() {
+function renderSection(store = createTestAppStore()) {
   return render(
-    <TestProviders>
+    <TestProviders store={store}>
       <BankConnections />
     </TestProviders>,
   );
+}
+// The tab opened inside the click; its address is set once Link starts.
+let tab: { location: { href: string }; opener: unknown; close: () => void };
+function stored(scope = SCOPE) {
+  return readPendingBankLink(scope);
 }
 function row(name: string) {
   const item = screen
@@ -89,6 +104,8 @@ beforeEach(() => {
   vi.mocked(send).mockReset();
   window.localStorage.clear();
   window.Actual.openURLInBrowser = vi.fn();
+  tab = { location: { href: '' }, opener: window, close: vi.fn() };
+  window.open = vi.fn(() => tab as unknown as Window);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -118,6 +135,9 @@ describe('BankConnections', () => {
     expect(
       row('Fixture Card Co').getByRole('button', { name: 'Reconnect' }),
     ).toBeVisible();
+    expect(
+      row('Fixture Card Co').queryByRole('button', { name: 'Refresh now' }),
+    ).toBeNull();
   });
 
   it('stays hidden when the server has no bank connections set up', async () => {
@@ -162,7 +182,7 @@ describe('BankConnections', () => {
   it('offers no Refresh now when the server refreshes nothing in the background', async () => {
     serve({
       'bank-connections-get': () => ({
-        data: [connection('conn-a', 'Fixture Credit Union', {}, false)],
+        data: [connection('conn-a', 'Fixture Credit Union', {}, null)],
       }),
     });
     renderSection();
@@ -192,14 +212,14 @@ describe('BankConnections', () => {
     expect(send).toHaveBeenCalledWith('bank-connection-link', {
       connectionId: undefined,
     });
-    expect(window.Actual.openURLInBrowser).toHaveBeenCalledWith(
-      'https://link.fixture.test/s',
-    );
+    expect(window.open).toHaveBeenCalledWith('', '_blank');
+    expect(tab.opener).toBeNull();
+    expect(tab.location.href).toBe('https://link.fixture.test/s');
     expect(screen.getByText(/Finish signing in/)).toBeVisible();
     await poll();
     expect(await screen.findByText('Fixture Credit Union')).toBeVisible();
     expect(screen.queryByText(/Finish signing in/)).toBeNull();
-    expect(window.localStorage.getItem(PENDING_LINK_KEY)).toBeNull();
+    expect(stored()).toBeNull();
   });
 
   it('reconnects in update mode for the broken connection', async () => {
@@ -234,10 +254,11 @@ describe('BankConnections', () => {
     await userEvent.click(
       await screen.findByRole('button', { name: 'Connect a bank' }),
     );
-    await poll();
-    await poll();
+    // Each failure waits twice as long before asking again.
+    await act(() => vi.advanceTimersByTimeAsync(LINK_POLL_MS));
+    await act(() => vi.advanceTimersByTimeAsync(LINK_POLL_MS * 2));
     expect(screen.getByText(/Finish signing in/)).toBeVisible();
-    await poll();
+    await act(() => vi.advanceTimersByTimeAsync(LINK_POLL_MS * 4));
     await waitFor(() =>
       expect(screen.queryByText(/Finish signing in/)).toBeNull(),
     );
@@ -265,13 +286,15 @@ describe('BankConnections', () => {
       }),
     });
     renderSection();
-    expect(await screen.findByText(/Finish signing in/)).toBeVisible();
+    expect(
+      await screen.findByText(/Open the bank sign-in to finish/),
+    ).toBeVisible();
     await poll();
     await waitFor(() =>
-      expect(screen.queryByText(/Finish signing in/)).toBeNull(),
+      expect(screen.queryByText(/Open the bank sign-in to finish/)).toBeNull(),
     );
     expect(send).toHaveBeenLastCalledWith('bank-connections-get');
-    expect(window.localStorage.getItem(PENDING_LINK_KEY)).toBeNull();
+    expect(stored()).toBeNull();
   });
 
   it('stops waiting when the person closed Plaid, and says so', async () => {
@@ -308,7 +331,7 @@ describe('BankConnections', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Stop waiting' }));
     await poll();
     expect(completions()).toHaveLength(0);
-    expect(window.localStorage.getItem(PENDING_LINK_KEY)).toBeNull();
+    expect(stored()).toBeNull();
   });
 
   it('asks before disconnecting, then removes the connection', async () => {
@@ -333,5 +356,233 @@ describe('BankConnections', () => {
       connectionId: 'conn-a',
     });
     expect(await screen.findByText(/No banks connected yet/)).toBeVisible();
+  });
+
+  it("never shows another person's pending sign-in on a shared browser", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    writePendingBankLink(OTHER_SCOPE, {
+      sessionId: 'session-b',
+      url: 'https://link.fixture.test/person-b',
+      deadline: Date.now() + 60_000,
+    });
+    serve({
+      'bank-connections-get': () => ({ data: [] }),
+      'bank-connection-link-complete': () => ({ error: 'plaid-link-pending' }),
+    });
+    renderSection();
+    expect(await screen.findByText(/No banks connected yet/)).toBeVisible();
+    await poll();
+    expect(
+      screen.queryByText(/Finish signing in|Open the bank sign-in/),
+    ).toBeNull();
+    expect(completions()).toHaveLength(0);
+    // Still there for the person it belongs to.
+    expect(stored(OTHER_SCOPE)?.sessionId).toBe('session-b');
+  });
+
+  it('forgets every pending sign-in on sign-out', async () => {
+    writePendingBankLink(SCOPE, {
+      sessionId: 'session-a',
+      url: 'https://link.fixture.test/a',
+      deadline: Date.now() + 60_000,
+    });
+    window.localStorage.setItem('unrelated-pref', 'kept');
+    serve({});
+    // The shared test setup loaded the store before this file's mock of
+    // `send`; a fresh import gets the mock.
+    vi.resetModules();
+    const users = await import('#users/usersSlice');
+    const mocks = await import('#mocks');
+    await mocks.createTestAppStore().dispatch(users.signOut());
+    expect(stored()).toBeNull();
+    expect(window.localStorage.getItem('unrelated-pref')).toBe('kept');
+  });
+
+  it('replaces a connection Plaid no longer has with a new one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let replaced = false;
+    const gone = connection('conn-b', 'Fixture Card Co', {
+      state: 'action_needed',
+      action: 'reconnect',
+      code: 'PLAID_ITEM_NOT_FOUND',
+    });
+    serve({
+      'bank-connections-get': () => ({ data: replaced ? [healthy] : [gone] }),
+      'bank-connection-link': () => started,
+      'bank-connection-link-complete': () => {
+        replaced = true;
+        return { data: { connectionId: 'conn-a' } };
+      },
+      'bank-connection-remove': () => ({ data: null }),
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Reconnect' }),
+    );
+    expect(send).toHaveBeenCalledWith('bank-connection-link', {
+      connectionId: undefined,
+    });
+    expect(send).not.toHaveBeenCalledWith('bank-connection-remove', {
+      connectionId: 'conn-b',
+    });
+    await poll();
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith('bank-connection-remove', {
+        connectionId: 'conn-b',
+      }),
+    );
+    expect(await screen.findByText('Fixture Credit Union')).toBeVisible();
+  });
+
+  it('starts a new connection when update mode cannot repair the old one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serve({
+      'bank-connections-get': () => ({ data: [expired] }),
+      'bank-connection-link': args =>
+        (args as { connectionId?: string }).connectionId
+          ? { error: 'plaid-item-needs-new-link' }
+          : started,
+      'bank-connection-link-complete': () => ({ error: 'plaid-link-pending' }),
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Reconnect' }),
+    );
+    expect(await screen.findByText(/Finish signing in/)).toBeVisible();
+    expect(stored()).toMatchObject({ replaces: 'conn-b' });
+    expect(stored()?.connectionId).toBeUndefined();
+    expect(tab.location.href).toBe('https://link.fixture.test/s');
+  });
+
+  it('backs off and stops asking after repeated failures, keeping the wait for later', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serve({
+      'bank-connections-get': () => ({ data: [] }),
+      'bank-connection-link': () => started,
+      'bank-connection-link-complete': () => ({
+        error: 'plaid-provider-error',
+      }),
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Connect a bank' }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(LINK_POLL_MS));
+    expect(completions()).toHaveLength(1);
+    // The second attempt waits twice as long.
+    await act(() => vi.advanceTimersByTimeAsync(LINK_POLL_MS));
+    expect(completions()).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(10 * 60_000));
+    expect(completions()).toHaveLength(LINK_MAX_FAILURES);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Plaid could not complete that request',
+    );
+    expect(stored()?.sessionId).toBe('session-1');
+  });
+
+  it('keeps the wait when the session ends, so a finished sign-in is not lost', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serve({
+      'bank-connections-get': () => ({ data: [] }),
+      'bank-connection-link': () => started,
+      'bank-connection-link-complete': () => ({ error: 'token-expired' }),
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Connect a bank' }),
+    );
+    await poll();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your session ended',
+    );
+    expect(stored()?.sessionId).toBe('session-1');
+  });
+
+  it('says when the browser blocked the sign-in tab', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    window.open = vi.fn(() => null);
+    serve({
+      'bank-connections-get': () => ({ data: [] }),
+      'bank-connection-link': () => started,
+      'bank-connection-link-complete': () => ({ error: 'plaid-link-pending' }),
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Connect a bank' }),
+    );
+    expect(
+      await screen.findByText(/Open the bank sign-in to finish/),
+    ).toBeVisible();
+    expect(screen.queryByText(/in the new tab/)).toBeNull();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Open bank sign-in' }),
+    );
+    expect(window.Actual.openURLInBrowser).toHaveBeenCalledWith(
+      'https://link.fixture.test/s',
+    );
+  });
+
+  it('stops asking about the sign-in once the page is closed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serve({
+      'bank-connections-get': () => ({ data: [] }),
+      'bank-connection-link': () => started,
+      'bank-connection-link-complete': () => ({ error: 'plaid-link-pending' }),
+    });
+    const view = renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Connect a bank' }),
+    );
+    await poll();
+    expect(completions()).toHaveLength(1);
+    view.unmount();
+    await poll();
+    await poll();
+    expect(completions()).toHaveLength(1);
+  });
+
+  it('stops polling the list when a refresh never finishes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serve({
+      'bank-connections-get': () => ({
+        data: [
+          connection('conn-a', 'Fixture Credit Union', { state: 'refreshing' }),
+        ],
+      }),
+    });
+    renderSection();
+    await screen.findByText('Fixture Credit Union');
+    const reads = () =>
+      vi
+        .mocked(send)
+        .mock.calls.filter(([name]) => name === 'bank-connections-get').length;
+    await act(() => vi.advanceTimersByTimeAsync(LIST_POLL_MS * 2));
+    expect(reads()).toBeGreaterThan(1);
+    await act(() => vi.advanceTimersByTimeAsync(LIST_POLL_LIMIT_MS));
+    const settled = reads();
+    await act(() => vi.advanceTimersByTimeAsync(LIST_POLL_MS * 4));
+    expect(reads()).toBe(settled);
+  });
+
+  it('marks a connection that stopped refreshing as stale, not ok', async () => {
+    serve({
+      'bank-connections-get': () => ({
+        data: [
+          connection('conn-a', 'Fixture Credit Union', {
+            state: 'stale',
+            lastSuccessAt: new Date(Date.now() - 14 * 3_600_000).toISOString(),
+          }),
+        ],
+      }),
+    });
+    renderSection();
+    expect(
+      await screen.findByText(
+        'This has not refreshed for a while. Try Refresh now.',
+      ),
+    ).toBeVisible();
+    expect(row('Fixture Credit Union').getByRole('status')).toHaveTextContent(
+      '! stale · 14h',
+    );
   });
 });

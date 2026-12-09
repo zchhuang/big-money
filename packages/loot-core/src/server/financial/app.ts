@@ -15,6 +15,7 @@ import { refreshBanks } from './bank-refresh';
 import type { BankRefresh } from './bank-refresh';
 import {
   completeBankConnectionLink,
+  getBankConnectionLinkScope,
   getBankConnections,
   refreshBankConnection,
   removeBankConnection,
@@ -30,6 +31,7 @@ export type FinancialHandlers = {
   'financial-account-map': typeof mapFinancialAccount;
   'financial-sync': typeof syncFinancialLedger;
   'bank-connections-get': typeof getBankConnections;
+  'bank-connection-link-scope': typeof getBankConnectionLinkScope;
   'bank-connection-link': typeof startBankConnectionLink;
   'bank-connection-link-complete': typeof completeBankConnectionLink;
   'bank-connection-refresh': typeof refreshBankConnection;
@@ -148,6 +150,7 @@ app.method('financial-accounts-get', getFinancialAccounts);
 app.method('financial-account-map', mapFinancialAccount);
 app.method('financial-sync', syncFinancialLedger);
 app.method('bank-connections-get', getBankConnections);
+app.method('bank-connection-link-scope', getBankConnectionLinkScope);
 app.method('bank-connection-link', startBankConnectionLink);
 app.method('bank-connection-link-complete', completeBankConnectionLink);
 app.method('bank-connection-refresh', refreshBankConnection);

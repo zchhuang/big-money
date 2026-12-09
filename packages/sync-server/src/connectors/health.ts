@@ -20,6 +20,7 @@ export type ConnectionHealthState =
   | 'healthy'
   | 'refreshing'
   | 'retrying'
+  | 'stale'
   | 'action_needed';
 
 export type ConnectionHealth = {
@@ -42,7 +43,28 @@ function isAction(value: string | null): value is ConnectorAction {
  * @param providerAction what the provider told us outside a refresh (a Plaid
  * webhook saying the login expired), or null when it reported nothing.
  */
+export type StaleCheck = { now: number; staleAfterMs: number };
+
 export function connectionHealth(
+  job: JobStatus,
+  providerAction: ConnectorAction | null,
+  stale?: StaleCheck,
+): ConnectionHealth {
+  const health = currentHealth(job, providerAction);
+  // Green only while the data is recent: a schedule that stopped running
+  // leaves the last success behind without any failure to report.
+  if (
+    stale &&
+    health.state === 'healthy' &&
+    health.lastSuccessAt !== null &&
+    stale.now - Date.parse(health.lastSuccessAt) > stale.staleAfterMs
+  ) {
+    return { ...health, state: 'stale', code: health.code ?? 'STALE' };
+  }
+  return health;
+}
+
+function currentHealth(
   job: JobStatus,
   providerAction: ConnectorAction | null,
 ): ConnectionHealth {

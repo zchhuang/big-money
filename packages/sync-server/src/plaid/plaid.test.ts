@@ -12,7 +12,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAccountDb } from '#account-db';
-import { connectorRefreshJob } from '#connectors/refresh';
+import { connectorRefreshJob, REFRESH_EVERY_MS } from '#connectors/refresh';
 import { applyFinancialSchema } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
 import { createJobs } from '#jobs/index';
@@ -1122,7 +1122,7 @@ describe('connection health and refresh routes', () => {
         provider: 'plaid',
         connectionId: itemId,
         institution: { id: 'ins_109508', name: 'First Platypus Bank' },
-        autoRefresh: true,
+        refreshEveryMs: REFRESH_EVERY_MS,
         health: {
           state: 'pending',
           action: null,
@@ -1203,11 +1203,11 @@ describe('connection health and refresh routes', () => {
   it('says when nothing refreshes on its own because background jobs are off', async () => {
     seedWithInstitution();
     const [connection] = await connections(server(null));
-    expect(connection.autoRefresh).toBe(false);
+    expect(connection.refreshEveryMs).toBeNull();
     applyJobsSchema(db);
     const system = createJobs({ db, definitions: [] });
     const [scheduled] = await connections(server(system));
-    expect(scheduled.autoRefresh).toBe(true);
+    expect(scheduled.refreshEveryMs).toBe(REFRESH_EVERY_MS);
   });
 
   it('shows a sign-in problem the provider reported by webhook', async () => {
@@ -1327,6 +1327,107 @@ describe('connection health and refresh routes', () => {
       .set('x-actual-token', 'valid-token')
       .expect(409);
     expect(result.body.reason).toBe('plaid-link-pending');
+  });
+
+  it.each([
+    ['in three days', 3, 'reauthorize_soon'],
+    ['already past', -1, 'reauthorize'],
+    ['in a month', 30, null],
+  ])(
+    'reads the consent expiry Plaid reported (%s) without a webhook',
+    async (_case, days, action) => {
+      store.saveItem(profileId, itemId, accessToken, {
+        item_id: itemId,
+        institution_name: 'First Platypus Bank',
+        consent_expiration_time: new Date(
+          Date.now() + days * 86_400_000,
+        ).toISOString(),
+      });
+      const [connection] = await connections(server(null));
+      expect(connection.health.action).toBe(action);
+    },
+  );
+
+  it('lists connections in the order they were connected', async () => {
+    for (const [id, name, at] of [
+      ['item-late', 'Zeta Bank', '2026-12-02T00:00:00Z'],
+      ['item-early', 'Alpha Bank', '2026-12-01T00:00:00Z'],
+    ]) {
+      store.saveItem(profileId, id, accessToken, {
+        item_id: id,
+        institution_name: name,
+      });
+      db.prepare('UPDATE plaid_items SET created_at = ? WHERE id = ?').run(
+        at,
+        id,
+      );
+    }
+    const list = await connections(server(null));
+    expect(list.map((c: { connectionId: string }) => c.connectionId)).toEqual([
+      'item-early',
+      'item-late',
+    ]);
+  });
+
+  it.each(['ITEM_NOT_FOUND', 'INVALID_ACCESS_TOKEN'])(
+    'asks for a new connection when the old one cannot be repaired (%s)',
+    async code => {
+      seedWithInstitution();
+      respond = path => {
+        if (path === '/link/token/create') {
+          throw Object.assign(new Error('dead token'), {
+            response: { data: { error_code: code } },
+          });
+        }
+        return defaults(path);
+      };
+      const result = await request(server(null))
+        .post('/link')
+        .send({ itemId })
+        .set('x-actual-token', 'valid-token')
+        .expect(409);
+      expect(result.body).toEqual({
+        status: 'error',
+        reason: 'plaid-item-needs-new-link',
+      });
+      expect(
+        db.prepare('SELECT COUNT(*) AS n FROM plaid_link_sessions').get(),
+      ).toEqual({ n: 0 });
+    },
+  );
+
+  it('disconnects a connection Plaid no longer knows', async () => {
+    seedWithInstitution();
+    respond = path => {
+      if (path === '/item/remove') {
+        throw Object.assign(new Error('gone'), {
+          response: { data: { error_code: 'ITEM_NOT_FOUND' } },
+        });
+      }
+      return defaults(path);
+    };
+    await request(server(null))
+      .delete(`/items/${itemId}`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(store.list(profileId)).toEqual([]);
+  });
+
+  it('keeps a connection when Plaid fails to remove it for another reason', async () => {
+    seedWithInstitution();
+    respond = path => {
+      if (path === '/item/remove') {
+        throw Object.assign(new Error('down'), {
+          response: { data: { error_code: 'INTERNAL_SERVER_ERROR' } },
+        });
+      }
+      return defaults(path);
+    };
+    await request(server(null))
+      .delete(`/items/${itemId}`)
+      .set('x-actual-token', 'valid-token')
+      .expect(502);
+    expect(store.list(profileId)).toHaveLength(1);
   });
 
   it('refuses a refresh when background jobs are not running', async () => {

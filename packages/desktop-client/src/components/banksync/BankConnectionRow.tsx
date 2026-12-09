@@ -12,8 +12,9 @@ import type { BankConnectionEntity } from '@actual-app/core/types/models';
 import {
   connectionHint,
   connectionStatus,
-  formatAge,
+  lastSuccess,
   needsSignIn,
+  refreshSchedule,
 } from './connectionStatus';
 import type { StatusTone } from './connectionStatus';
 
@@ -58,6 +59,10 @@ export function BankConnectionRow({
   const status = connectionStatus(t, health, now);
   const hint = connectionHint(t, health);
   const name = institution.name ?? t('Bank connection');
+  // Refreshing cannot help while the bank needs the person to sign in.
+  const canRefresh =
+    connection.refreshEveryMs !== null &&
+    !(health.state === 'action_needed' && needsSignIn(health.action));
 
   return (
     <View
@@ -74,10 +79,7 @@ export function BankConnectionRow({
       <View style={{ flex: '1 1 220px', gap: 2, minWidth: 0 }}>
         <Text style={{ fontWeight: 600, color: theme.pageText }}>{name}</Text>
         <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-          {hint ??
-            (connection.autoRefresh
-              ? t('Plaid · refreshes every 6 hours')
-              : t('Plaid · this server does not refresh in the background'))}
+          {hint ?? refreshSchedule(t, connection.refreshEveryMs)}
         </Text>
       </View>
 
@@ -95,9 +97,7 @@ export function BankConnectionRow({
         </Text>
         {status.tone !== 'ok' && health.lastSuccessAt && (
           <Text style={{ ...figure, color: theme.pageTextSubdued }}>
-            {t('last ok {{age}} ago', {
-              age: formatAge(health.lastSuccessAt, now),
-            })}
+            {lastSuccess(t, health.lastSuccessAt, now)}
           </Text>
         )}
       </View>
@@ -146,7 +146,7 @@ export function BankConnectionRow({
                 <Trans>Reconnect</Trans>
               </Button>
             )}
-            {connection.autoRefresh && (
+            {canRefresh && (
               <Button
                 size={size}
                 variant="bare"
