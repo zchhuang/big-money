@@ -324,15 +324,18 @@ account into a link for its budget.
 The cost: a second ciphertext migration, and a rollback that works only on an
 empty store. Rejected: keeping `user_id` as the owner (no path to households)
 and one budget per account (the user wants an account in several budgets).
-Still to build: per-profile secrets for Actual's other bank-sync connectors,
-and households and sharing (W6.2).
+Slice 2 (2026-12-08): the secrets of Actual's other bank-sync connectors are
+per profile (`profile_secrets`, sealed with the server key, so those
+connectors now need `PLAID_ENCRYPTION_KEY`); old server-wide and per-budget
+secrets move to their owners' profiles. Connector code far below its router
+finds the profile in a request scope set by `requireProfileMiddleware`, and
+fails without one. Still to build: households and sharing (W6.2).
 
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:
 
-- Household sharing between accounts (W6.2), and per-profile secrets for
-  Actual's GoCardless and SimpleFIN connectors (L010).
+- Household sharing between accounts (W6.2).
 - Gmail authorization and Venmo email ingestion, with any scraping job designed
   separately; PayPal and Fidelity connection paths still need validation.
 - Integration of the CLI categorization review and optional local model with

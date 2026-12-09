@@ -59,12 +59,17 @@ HTTP and storage.
   `requireActiveFileMiddleware` (`res.locals.fileId`) and
   `requireProfileBudgetMiddleware`. `/plaid` needs no budget. Do not
   re-implement these checks.
+- **Connector secrets belong to a profile.** `secretsService` reads
+  `profile_secrets` for the profile it is given or the request's scope
+  (`#profiles/request-scope`), and refuses without one. Never fall back to a
+  server-wide secret.
 - **Background work is a registered job.** Use `registerJob` (`src/jobs/`),
   not a `setInterval` or a queue of your own. Handlers are idempotent, scope
   stores to `ctx.owner`, honor `ctx.signal`, and throw `PermanentJobError` or
   `RetryableJobError` with a code; other errors are stored without their text.
 - **Plaid is opt-in.** The server must start and behave as stock Actual when
-  `PLAID_ENABLED` is unset.
+  `PLAID_ENABLED` is unset, except that Actual's other bank-sync connectors
+  store their secrets only with `PLAID_ENCRYPTION_KEY` set (PROFILES.md).
 
 ## Commands
 

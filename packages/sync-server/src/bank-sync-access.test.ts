@@ -3,39 +3,63 @@ import request from 'supertest';
 import { getAccountDb } from '#account-db';
 import { resetAuthRateLimits } from '#app-account';
 import { signUp } from '#auth/service';
+import {
+  profileOf,
+  secretsOf,
+  withConnectorSecretsKey,
+} from '#profiles/secrets-testing';
 
 import { app } from './app';
 
-// Actual's other bank-sync connectors read server-wide secrets that only the
-// admin can set, so other accounts must not reach them.
+// Actual's other bank-sync connectors act for the request's financial
+// profile, with that profile's own secrets: anyone signed in reaches their
+// own, and nobody reaches another's (PROFILES.md).
 describe.each([
-  'gocardless',
-  'simplefin',
-  'pluggyai',
-  'akahu',
-  'enablebanking',
-])('the /%s connector', connector => {
-  it('refuses an account that is not the admin', async () => {
-    const res = await request(app)
-      .post(`/${connector}/status`)
-      .set('X-Actual-Token', 'valid-token-user')
-      .send({});
-    expect(res.status).toBe(403);
-    expect(res.body).toEqual({ status: 'error', reason: 'not-admin' });
-  });
+  ['gocardless', ['gocardless_secretId', 'gocardless_secretKey']],
+  ['simplefin', ['simplefin_token', 'simplefin_accessKey']],
+  [
+    'pluggyai',
+    ['pluggyai_clientId', 'pluggyai_clientSecret', 'pluggyai_itemIds'],
+  ],
+  ['akahu', ['akahu_userToken', 'akahu_appToken']],
+  ['enablebanking', ['enablebanking_applicationId', 'enablebanking_secretKey']],
+] as const)('the /%s connector', (connector, names) => {
+  withConnectorSecretsKey();
 
   it('refuses a request without a session', async () => {
     const res = await request(app).post(`/${connector}/status`).send({});
     expect(res.status).toBe(401);
   });
 
-  it('lets the admin through to the connector', async () => {
+  it("shows each person only their own profile's configuration", async () => {
+    const admin = secretsOf('genericAdmin');
+    for (const name of names) admin.set(name, `fixture-${name}`);
+
+    const status = (token: string) =>
+      request(app)
+        .post(`/${connector}/status`)
+        .set('X-Actual-Token', token)
+        .send({});
+    const asAdmin = await status('valid-token-admin');
+    const asUser = await status('valid-token-user');
+
+    expect(asAdmin.status).toBe(200);
+    expect(asAdmin.body.data.configured).toBe(true);
+    expect(asUser.status).toBe(200);
+    expect(asUser.body.data.configured).toBe(false);
+  });
+
+  it("refuses another person's profile", async () => {
     const res = await request(app)
       .post(`/${connector}/status`)
-      .set('X-Actual-Token', 'valid-token-admin')
+      .set('X-Actual-Token', 'valid-token-user')
+      .set('X-Actual-Profile-Id', profileOf('genericAdmin'))
       .send({});
-    expect(res.status).not.toBe(403);
-    expect(res.status).not.toBe(401);
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({
+      status: 'error',
+      reason: 'profile-access-denied',
+    });
   });
 });
 

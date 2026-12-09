@@ -30,8 +30,9 @@ import {
   handlers as plaidHandlers,
   webhookHandlers as plaidWebhookHandlers,
 } from './plaid/router';
+import { readEncryptionKey } from './plaid/user-ownership-migration';
 import { createVault } from './plaid/vault';
-import { requireAdminSessionMiddleware } from './util/middlewares';
+import { sealWaitingSecrets } from './profiles/secrets';
 
 const debugSensitive = createDebug('actual-sensitive:server');
 
@@ -77,12 +78,13 @@ app.use(
 
 app.use('/sync', syncApp.handlers);
 app.use('/account', accountApp.handlers);
-// GoCardless and Enable Banking check the admin inside their routers, after
-// their public bank-redirect routes.
+// Actual's other bank-sync connectors act for the request's financial profile,
+// with that profile's secrets; each router resolves the profile itself (after
+// the public bank-redirect routes of GoCardless and Enable Banking).
 app.use('/gocardless', goCardlessApp.handlers);
-app.use('/simplefin', requireAdminSessionMiddleware, simpleFinApp.handlers);
-app.use('/pluggyai', requireAdminSessionMiddleware, pluggai.handlers);
-app.use('/akahu', requireAdminSessionMiddleware, akahuApp.handlers);
+app.use('/simplefin', simpleFinApp.handlers);
+app.use('/pluggyai', pluggai.handlers);
+app.use('/akahu', akahuApp.handlers);
 app.use('/enablebanking', enableBankingApp.handlers);
 app.use('/secret', secretApp.handlers);
 app.use('/plaid', plaidHandlers);
@@ -283,6 +285,18 @@ export async function run() {
     } catch (err) {
       console.error(err);
     }
+  }
+
+  // Connector secrets the upgrade held without the key are sealed once it is
+  // set (PROFILES.md, Connector secrets).
+  const { waitingForKey } = sealWaitingSecrets(
+    getAccountDb().db,
+    readEncryptionKey(),
+  );
+  if (waitingForKey > 0) {
+    console.warn(
+      `${waitingForKey} bank connector secrets wait for PLAID_ENCRYPTION_KEY; set it to use GoCardless, SimpleFIN, Pluggy, Akahu or Enable Banking`,
+    );
   }
 
   startBackgroundJobs();

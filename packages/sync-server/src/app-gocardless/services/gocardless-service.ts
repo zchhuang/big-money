@@ -37,6 +37,7 @@ import type {
   NormalizedAccountDetails,
   TransactionWithBookedStatus,
 } from '#app-gocardless/gocardless.types';
+import { currentProfileId } from '#profiles/request-scope';
 import { SecretName, secretsService } from '#services/secrets-service';
 
 import type { AccountDetailsResponse, TokenResponse } from './gocardless-api';
@@ -52,7 +53,8 @@ const getGocardlessClient = (): GoCardlessApi => {
     secretKey: secretsService.get(SecretName.gocardless_secretKey),
   };
 
-  const hash = JSON.stringify(secrets);
+  // One client per profile: a client holds its access token.
+  const hash = JSON.stringify({ profileId: currentProfileId(), ...secrets });
 
   let client = clients.get(hash);
   if (!client) {

@@ -28,11 +28,14 @@ vi.mock('../utils/jwt', () => ({
 vi.mock('../../util/middlewares', () => ({
   requestLoggerMiddleware: (_req: unknown, _res: unknown, next: () => void) =>
     next(),
-  requireAdminSessionMiddleware: (
+  requireProfileSessionMiddleware: (
     _req: unknown,
-    _res: unknown,
+    res: { locals: { profileId?: string } },
     next: () => void,
-  ) => next(),
+  ) => {
+    res.locals.profileId = 'test-profile';
+    next();
+  },
 }));
 
 vi.mock('../../app-gocardless/util/handle-error', () => ({

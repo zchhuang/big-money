@@ -21,12 +21,13 @@ vi.mock('../utils/jwt', () => ({
 vi.mock('../../util/middlewares', () => ({
   requestLoggerMiddleware: (_req: unknown, _res: unknown, next: () => void) =>
     next(),
-  requireAdminSessionMiddleware: (
-    _req: unknown,
-    res: { locals: { user_id?: string } },
+  requireProfileSessionMiddleware: (
+    req: { get: (name: string) => string | undefined },
+    res: { locals: { user_id?: string; profileId?: string } },
     next: () => void,
   ) => {
     res.locals.user_id = 'genericAdmin';
+    res.locals.profileId = req.get('x-test-profile') ?? 'test-profile';
     next();
   },
 }));
@@ -106,6 +107,11 @@ describe('Enable Banking Express routes', () => {
     });
 
     it('validates credentials by calling getApplication', async () => {
+      // Configure stores nothing without the server key.
+      vi.stubEnv(
+        'PLAID_ENCRYPTION_KEY',
+        Buffer.alloc(32, 7).toString('base64'),
+      );
       mockFetchResponse({ name: 'Test App' });
 
       const res = await request(app)
@@ -117,6 +123,7 @@ describe('Enable Banking Express routes', () => {
         'https://api.enablebanking.com/application',
         expect.anything(),
       );
+      vi.unstubAllEnvs();
     });
 
     it('returns error when getApplication fails', async () => {
@@ -322,7 +329,46 @@ describe('Enable Banking Express routes', () => {
       expect(pollRes.body.status).toBe('ok');
       expect(pollRes.body.data.session_id).toBe('session-abc');
       expect(pollRes.body.data.accounts).toHaveLength(1);
+
+      // Collected: the authorization is forgotten, so nobody can poll it again.
+      const again = await request(app).post('/poll-auth').send({ state });
+      expect(again.body.data).toEqual({
+        error_code: 'INVALID_INPUT',
+        error_type: 'Unknown state',
+      });
     }, 10000);
+
+    it('lets only the profile that started an authorization poll, complete or finish it', async () => {
+      mockFetchResponse({
+        url: 'https://enablebanking.com/auth',
+        authorization_id: 'auth-2',
+      });
+      const { state } = (
+        await request(app)
+          .post('/start-auth')
+          .send({
+            aspsp: { name: 'Nordea', country: 'FI' },
+            redirectUrl: 'https://app.example.com/callback',
+          })
+      ).body.data;
+
+      for (const path of ['/poll-auth', '/complete-auth']) {
+        const res = await request(app)
+          .post(path)
+          .set('x-test-profile', 'other-profile')
+          .send({ code: 'the-auth-code', state });
+        expect(res.body.data).toEqual({
+          error_code: 'INVALID_INPUT',
+          error_type: 'Unknown state',
+        });
+      }
+      // The bank callback finishes only a state some profile started.
+      await request(app)
+        .get('/auth_callback')
+        .query({ code: 'the-auth-code', state: 'never-started' })
+        .expect(400);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
 
     it('poll returns error when state is missing', async () => {
       const res = await request(app).post('/poll-auth').send({});

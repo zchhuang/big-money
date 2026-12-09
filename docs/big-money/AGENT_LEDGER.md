@@ -1281,3 +1281,31 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** the Connections UI (PR 2) with health and status routes,
   include/ignore and per-account freshness (PR 3a), the mapping screen, and
   the W1.2–W1.4 plans.
+
+### 2026-12-08 — W6.1 slice 2: per-profile, encrypted connector secrets
+
+- **Workstream/branch:** W6.1, `claude/w6-profile-secrets` (on main
+  `5355c52c0`). Plan: [plans/w6-1-slice2-profile-secrets.md](../../plans/w6-1-slice2-profile-secrets.md).
+- **Decisions (user, 2026-12-08):** existing secrets move to their owners;
+  secrets are encrypted at rest with the server key.
+- **Changes:** `profile_secrets` and its migration
+  (`1797019200000-profile-secrets`, `profiles/secrets.ts`); `secretsService`
+  is per profile; `/secret` and the five connectors use the profile
+  middleware instead of the admin gate; `profiles/request-scope.ts` carries
+  the profile to connector code below its router; Enable Banking remembers
+  which profile started each authorization; deleting a budget no longer
+  clears secrets (they are the profile's). After review: without the key the
+  server still starts and old secrets wait until a start with it; a new
+  SimpleFIN token clears that profile's old access key; `DELETE /secret`
+  always acts on the profile; Enable Banking configure refuses without the
+  key before contacting the provider. App: status still says
+  `source: 'global'`; the SimpleFIN modal no longer clears a budget's pair
+  after saving shared credentials (it would delete the token just saved).
+  Coordinator review: the migration decides owners once (no re-planning at
+  boot; secrets held without the key wait already given to a profile), drops
+  per-budget secrets on budgets shared through `user_access` and secrets with
+  no owner, and picks the server owner deterministically.
+- **Checks:** sync-server suite, typecheck and lint (results in the PR);
+  mutation checks on Enable Banking's owner check and on profile-keyed reads.
+- **Remaining:** slice 2b (the app's connector settings for everyone, status
+  `source`), slice 3 (CLI sidecar scope).

@@ -38,7 +38,10 @@ beforeEach(() => {
   vi.mocked(send).mockReset();
 });
 
-it('removes both budget credentials before reporting a successful global switch', async () => {
+// The server keeps one SimpleFIN pair per financial profile, so a budget has
+// no pair of its own to clear: clearing one after saving would delete the
+// token just saved (PROFILES.md, Connector secrets).
+it('saves the token and clears nothing after it when switching to shared credentials', async () => {
   const onSuccess = await switchToGlobal();
   await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(false));
   expect(vi.mocked(send).mock.calls).toEqual([
@@ -47,31 +50,19 @@ it('removes both budget credentials before reporting a successful global switch'
       { name: 'simplefin_token', value: 'new-global-token', fileId: null },
     ],
     ['secret-set', { name: 'simplefin_accessKey', value: null, fileId: null }],
-    [
-      'secret-set',
-      { name: 'simplefin_token', value: null, fileId: 'budget-a' },
-    ],
-    [
-      'secret-set',
-      { name: 'simplefin_accessKey', value: null, fileId: 'budget-a' },
-    ],
   ]);
 });
 
-it.each([3, 4])(
-  'does not report success when cleanup request %s fails',
-  async failedCall => {
-    for (let call = 1; call < failedCall; call++) {
-      vi.mocked(send).mockResolvedValueOnce(undefined);
-    }
-    vi.mocked(send).mockResolvedValueOnce({ error: 'internal' });
-    const onSuccess = await switchToGlobal();
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Save and continue' }),
-      ).toBeEnabled(),
-    );
-    expect(send).toHaveBeenCalledTimes(failedCall);
-    expect(onSuccess).not.toHaveBeenCalled();
-  },
-);
+it('does not report success when clearing the old access key fails', async () => {
+  vi.mocked(send)
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce({ error: 'internal' });
+  const onSuccess = await switchToGlobal();
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'Save and continue' }),
+    ).toBeEnabled(),
+  );
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(onSuccess).not.toHaveBeenCalled();
+});

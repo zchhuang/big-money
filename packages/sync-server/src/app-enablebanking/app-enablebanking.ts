@@ -3,12 +3,13 @@ import type { Request, Response } from 'express';
 import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
 
-import { isAdmin } from '#account-db';
 import { handleError } from '#app-gocardless/util/handle-error';
+import { readEncryptionKey } from '#plaid/user-ownership-migration';
+import { runInProfile } from '#profiles/request-scope';
 import { SecretName, secretsService } from '#services/secrets-service';
 import {
   requestLoggerMiddleware,
-  requireAdminSessionMiddleware,
+  requireProfileSessionMiddleware,
 } from '#util/middlewares';
 import { isBlockedIp } from '#util/ssrf';
 
@@ -143,54 +144,73 @@ app.get('/auth_callback', async (req: Request, res: Response) => {
     return;
   }
 
-  try {
-    const session = await enableBankingService.createSession(code);
-    debug('Callback session created with %d accounts', session.accounts.length);
-    debugSensitive('Callback session created: %s', session.session_id);
-
-    const result = await buildSessionResult(session, extractPsuHeaders(req));
-
-    // Always cache the result so retries within TTL can read it
-    completedAuths.set(state, result);
-    setTimeout(() => completedAuths.delete(state), COMPLETED_AUTH_TTL_MS);
-
-    const pending = pendingAuths.get(state);
-    if (pending) {
-      pending.resolve(result);
-      cleanupPendingAuth(state);
-    }
-
-    res.send(
-      '<html><body><p>Authorization successful. This window will close.</p>' +
-        '<script>setTimeout(function(){window.close()},1000)</script></body></html>',
-    );
-  } catch (error) {
-    const errorResult = {
-      error: error instanceof Error ? error.message : 'unknown error',
-    };
-
-    completedAuths.set(state, errorResult);
-    setTimeout(() => completedAuths.delete(state), COMPLETED_AUTH_TTL_MS);
-
-    const pending = pendingAuths.get(state);
-    if (pending) {
-      pending.reject(error);
-      cleanupPendingAuth(state);
-    }
-
-    debug('Callback authentication failed');
-    debugSensitive('Callback authentication failed: %O', error);
+  // The bank redirect carries no session: the state names the profile that
+  // started the authorization, whose secrets finish it.
+  const profileId = authOwners.get(state);
+  if (!profileId) {
     res
-      .status(500)
+      .status(400)
       .send(
-        '<html><body><p>Authorization failed. You can close this window and try again.</p></body></html>',
+        '<html><body><p>Authorization failed: unknown or expired request.</p></body></html>',
       );
+    return;
   }
+
+  await runInProfile(profileId, async () => {
+    try {
+      const session = await enableBankingService.createSession(code);
+      debug(
+        'Callback session created with %d accounts',
+        session.accounts.length,
+      );
+      debugSensitive('Callback session created: %s', session.session_id);
+
+      const result = await buildSessionResult(session, extractPsuHeaders(req));
+
+      // Always cache the result so retries within TTL can read it
+      completedAuths.set(state, result);
+      setTimeout(() => completedAuths.delete(state), COMPLETED_AUTH_TTL_MS);
+      forgetOwnerSoon(state);
+
+      const pending = pendingAuths.get(state);
+      if (pending) {
+        pending.resolve(result);
+        cleanupPendingAuth(state);
+      }
+
+      res.send(
+        '<html><body><p>Authorization successful. This window will close.</p>' +
+          '<script>setTimeout(function(){window.close()},1000)</script></body></html>',
+      );
+    } catch (error) {
+      const errorResult = {
+        error: error instanceof Error ? error.message : 'unknown error',
+      };
+
+      completedAuths.set(state, errorResult);
+      setTimeout(() => completedAuths.delete(state), COMPLETED_AUTH_TTL_MS);
+      forgetOwnerSoon(state);
+
+      const pending = pendingAuths.get(state);
+      if (pending) {
+        pending.reject(error);
+        cleanupPendingAuth(state);
+      }
+
+      debug('Callback authentication failed');
+      debugSensitive('Callback authentication failed: %O', error);
+      res
+        .status(500)
+        .send(
+          '<html><body><p>Authorization failed. You can close this window and try again.</p></body></html>',
+        );
+    }
+  });
 });
 
-// The bank redirect above is public; every other route reads the server-wide
-// secrets, so it is the admin's alone (USER_ACCOUNTS.md, Limits).
-app.use(requireAdminSessionMiddleware);
+// The bank redirect above is public; every other route acts for the request's
+// financial profile, with its own secrets (PROFILES.md).
+app.use(requireProfileSessionMiddleware);
 
 // --- Poll/complete-auth coordination ---
 
@@ -205,11 +225,20 @@ type PendingAuth = {
 // Multi-instance deployments require sticky routing so the same instance
 // handles both the callback and client poll for a given state.
 const pendingAuths = new Map<string, PendingAuth>();
+// Which financial profile started each authorization (its state). Only that
+// profile may complete or poll it, and the bank callback uses its secrets.
+const authOwners = new Map<string, string>();
+// A finished authorization keeps its owner only while its result waits to be
+// collected (the poll that collects it forgets it at once).
+function forgetOwnerSoon(state: string) {
+  setTimeout(() => authOwners.delete(state), COMPLETED_AUTH_TTL_MS).unref();
+}
 const completedAuths = new Map<string, unknown>();
 let nextWaiterId = 0;
 
 const POLL_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 const COMPLETED_AUTH_TTL_MS = 30 * 1000; // 30 seconds
+const AUTH_OWNER_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 function cleanupPendingAuth(state: string, waiterId?: string) {
   const entry = pendingAuths.get(state);
@@ -238,15 +267,6 @@ app.post(
 app.post(
   '/configure',
   handleError(async (req: Request, res: Response) => {
-    if (!isAdmin(res.locals.user_id)) {
-      res.status(403).send({
-        status: 'error',
-        reason: 'forbidden',
-        details: 'permission-not-found',
-      });
-      return;
-    }
-
     const { applicationId, secretKey } = req.body || {};
 
     if (!applicationId || !secretKey) {
@@ -255,6 +275,20 @@ app.post(
         data: {
           error_code: 'INVALID_INPUT',
           error_type: 'Missing applicationId or secretKey',
+        },
+      });
+      return;
+    }
+
+    // Without the key nothing can be stored, so do not send the credentials
+    // to Enable Banking at all.
+    if (!readEncryptionKey()) {
+      res.send({
+        status: 'ok',
+        data: {
+          error_code: 'CONFIGURATION_FAILED',
+          error_type:
+            'PLAID_ENCRYPTION_KEY is required to store bank connector secrets',
         },
       });
       return;
@@ -349,6 +383,9 @@ app.post(
         extractPsuHeaders(req),
       );
 
+      authOwners.set(state, res.locals.profileId);
+      // Long enough for a slow bank login; the state is a random UUID.
+      setTimeout(() => authOwners.delete(state), AUTH_OWNER_TTL_MS).unref();
       res.send({
         status: 'ok',
         data: {
@@ -383,6 +420,14 @@ app.post(
       return;
     }
 
+    if (state && authOwners.get(state) !== res.locals.profileId) {
+      res.send({
+        status: 'ok',
+        data: { error_code: 'INVALID_INPUT', error_type: 'Unknown state' },
+      });
+      return;
+    }
+
     try {
       const session = await enableBankingService.createSession(code);
       debug('Session created with %d accounts', session.accounts.length);
@@ -394,6 +439,7 @@ app.post(
       if (state) {
         completedAuths.set(state, result);
         setTimeout(() => completedAuths.delete(state), COMPLETED_AUTH_TTL_MS);
+        forgetOwnerSoon(state);
 
         const pending = pendingAuths.get(state);
         if (pending) {
@@ -414,6 +460,7 @@ app.post(
       if (state) {
         completedAuths.set(state, errorResult);
         setTimeout(() => completedAuths.delete(state), COMPLETED_AUTH_TTL_MS);
+        forgetOwnerSoon(state);
 
         const pending = pendingAuths.get(state);
         if (pending) {
@@ -446,6 +493,14 @@ app.post(
       return;
     }
 
+    if (state && authOwners.get(state) !== res.locals.profileId) {
+      res.send({
+        status: 'ok',
+        data: { error_code: 'INVALID_INPUT', error_type: 'Unknown state' },
+      });
+      return;
+    }
+
     const waiterId = String(++nextWaiterId);
     let hasClientDisconnected = false;
 
@@ -454,6 +509,7 @@ app.post(
       if (completedAuths.has(state)) {
         const result = completedAuths.get(state);
         completedAuths.delete(state);
+        authOwners.delete(state);
         res.send({ status: 'ok', data: result });
         return;
       }
@@ -504,6 +560,8 @@ app.post(
         return;
       }
 
+      // The result is delivered: the authorization is over.
+      authOwners.delete(state);
       res.send({
         status: 'ok',
         data: result,

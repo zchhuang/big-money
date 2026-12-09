@@ -5,7 +5,7 @@ import request from 'supertest';
 import * as undici from 'undici';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAccountDb } from '#account-db';
+import { profileOf, withConnectorSecretsKey } from '#profiles/secrets-testing';
 import { SecretName, secretsService } from '#services/secrets-service';
 import { assertUrlAllowed } from '#util/ssrf';
 
@@ -47,10 +47,21 @@ function mockFetch({ claim, accounts }) {
 const post = path =>
   request(app).post(path).set('x-actual-token', 'valid-token');
 
+withConnectorSecretsKey();
+
+// The secrets of the profile 'valid-token' (genericAdmin) acts for.
+const secret = {
+  get: name => secretsService.get(name, profileOf('genericAdmin')),
+  set: (name, value) =>
+    value == null
+      ? secretsService.reset(name, profileOf('genericAdmin'))
+      : secretsService.set(name, value, profileOf('genericAdmin')),
+};
+
 describe('app-simplefin', () => {
   beforeEach(() => {
-    secretsService.set(SecretName.simplefin_token, null);
-    secretsService.set(SecretName.simplefin_accessKey, null);
+    secret.set(SecretName.simplefin_token, null);
+    secret.set(SecretName.simplefin_accessKey, null);
     vi.spyOn(console, 'log').mockImplementation(vi.fn());
   });
 
@@ -66,7 +77,7 @@ describe('app-simplefin', () => {
       .mockImplementation(() => undefined);
     const response = 'Rejected: %O %s %%';
     mockFetch({ claim: okResponse(response) });
-    secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
+    secret.set(SecretName.simplefin_token, SETUP_TOKEN);
     try {
       await post('/accounts');
       expect(log.mock.calls.map(args => format(...args)).join('\n')).toContain(
@@ -82,7 +93,7 @@ describe('app-simplefin', () => {
 
   describe('/status', () => {
     it('reports configured when a real token is stored', async () => {
-      secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
+      secret.set(SecretName.simplefin_token, SETUP_TOKEN);
 
       const res = await post('/status');
 
@@ -90,7 +101,7 @@ describe('app-simplefin', () => {
     });
 
     it('reports not configured when the stored token is a Forbidden message', async () => {
-      secretsService.set(
+      secret.set(
         SecretName.simplefin_token,
         'Forbidden (was it already claimed?)',
       );
@@ -103,7 +114,7 @@ describe('app-simplefin', () => {
 
   describe('/accounts', () => {
     it('claims the token, trims the access key and returns accounts', async () => {
-      secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
+      secret.set(SecretName.simplefin_token, SETUP_TOKEN);
       mockFetch({
         claim: okResponse(`${VALID_ACCESS_KEY}\n`),
         accounts: okResponse(
@@ -114,34 +125,32 @@ describe('app-simplefin', () => {
       const res = await post('/accounts');
 
       expect(res.body.data.accounts).toEqual([{ id: 'account-1' }]);
-      expect(secretsService.get(SecretName.simplefin_accessKey)).toBe(
-        VALID_ACCESS_KEY,
-      );
+      expect(secret.get(SecretName.simplefin_accessKey)).toBe(VALID_ACCESS_KEY);
     });
 
     it('treats a "Forbidden (was it already claimed?)" claim response as invalid and does not persist it', async () => {
-      secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
+      secret.set(SecretName.simplefin_token, SETUP_TOKEN);
       mockFetch({ claim: okResponse('Forbidden (was it already claimed?)') });
 
       const res = await post('/accounts');
 
       expect(res.body.data.error_code).toBe('INVALID_ACCESS_TOKEN');
-      expect(secretsService.get(SecretName.simplefin_accessKey)).toBeNull();
+      expect(secret.get(SecretName.simplefin_accessKey)).toBeNull();
     });
 
     it('treats a blank claim response as invalid and does not persist it', async () => {
-      secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
+      secret.set(SecretName.simplefin_token, SETUP_TOKEN);
       mockFetch({ claim: okResponse('   \n') });
 
       const res = await post('/accounts');
 
       expect(res.body.data.error_code).toBe('INVALID_ACCESS_TOKEN');
-      expect(secretsService.get(SecretName.simplefin_accessKey)).toBeNull();
+      expect(secret.get(SecretName.simplefin_accessKey)).toBeNull();
     });
 
     it('re-claims when a stale Forbidden access key is cached', async () => {
-      secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
-      secretsService.set(
+      secret.set(SecretName.simplefin_token, SETUP_TOKEN);
+      secret.set(
         SecretName.simplefin_accessKey,
         'Forbidden (was it already claimed?)',
       );
@@ -155,14 +164,12 @@ describe('app-simplefin', () => {
       const res = await post('/accounts');
 
       expect(res.body.data.accounts).toEqual([{ id: 'account-1' }]);
-      expect(secretsService.get(SecretName.simplefin_accessKey)).toBe(
-        VALID_ACCESS_KEY,
-      );
+      expect(secret.get(SecretName.simplefin_accessKey)).toBe(VALID_ACCESS_KEY);
     });
 
     it('re-claims when a stale empty access key is cached', async () => {
-      secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
-      secretsService.set(SecretName.simplefin_accessKey, '');
+      secret.set(SecretName.simplefin_token, SETUP_TOKEN);
+      secret.set(SecretName.simplefin_accessKey, '');
       mockFetch({
         claim: okResponse(VALID_ACCESS_KEY),
         accounts: okResponse(
@@ -173,17 +180,12 @@ describe('app-simplefin', () => {
       const res = await post('/accounts');
 
       expect(res.body.data.accounts).toEqual([{ id: 'account-1' }]);
-      expect(secretsService.get(SecretName.simplefin_accessKey)).toBe(
-        VALID_ACCESS_KEY,
-      );
+      expect(secret.get(SecretName.simplefin_accessKey)).toBe(VALID_ACCESS_KEY);
     });
 
     it('re-claims when a stale non-URL access key is cached', async () => {
-      secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
-      secretsService.set(
-        SecretName.simplefin_accessKey,
-        '<html>Bad Gateway</html>',
-      );
+      secret.set(SecretName.simplefin_token, SETUP_TOKEN);
+      secret.set(SecretName.simplefin_accessKey, '<html>Bad Gateway</html>');
       mockFetch({
         claim: okResponse(VALID_ACCESS_KEY),
         accounts: okResponse(
@@ -194,23 +196,21 @@ describe('app-simplefin', () => {
       const res = await post('/accounts');
 
       expect(res.body.data.accounts).toEqual([{ id: 'account-1' }]);
-      expect(secretsService.get(SecretName.simplefin_accessKey)).toBe(
-        VALID_ACCESS_KEY,
-      );
+      expect(secret.get(SecretName.simplefin_accessKey)).toBe(VALID_ACCESS_KEY);
     });
 
     it('treats a claim response that is not an access URL as invalid and does not persist it', async () => {
-      secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
+      secret.set(SecretName.simplefin_token, SETUP_TOKEN);
       mockFetch({ claim: okResponse('<html>Service unavailable</html>') });
 
       const res = await post('/accounts');
 
       expect(res.body.data.error_code).toBe('INVALID_ACCESS_TOKEN');
-      expect(secretsService.get(SecretName.simplefin_accessKey)).toBeNull();
+      expect(secret.get(SecretName.simplefin_accessKey)).toBeNull();
     });
 
     it('rejects a token that does not decode to a claim URL without contacting SimpleFIN', async () => {
-      secretsService.set(
+      secret.set(
         SecretName.simplefin_token,
         Buffer.from('not a claim url').toString('base64'),
       );
@@ -223,7 +223,7 @@ describe('app-simplefin', () => {
     });
 
     it('treats a 403 Forbidden claim as an invalid token and does not persist it', async () => {
-      secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
+      secret.set(SecretName.simplefin_token, SETUP_TOKEN);
       mockFetch({
         claim: statusResponse(403, 'Forbidden (was it already claimed?)'),
       });
@@ -231,21 +231,21 @@ describe('app-simplefin', () => {
       const res = await post('/accounts');
 
       expect(res.body.data.error_code).toBe('INVALID_ACCESS_TOKEN');
-      expect(secretsService.get(SecretName.simplefin_accessKey)).toBeNull();
+      expect(secret.get(SecretName.simplefin_accessKey)).toBeNull();
     });
 
     it('reports SERVER_DOWN when the claim response is a redirect', async () => {
-      secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
+      secret.set(SecretName.simplefin_token, SETUP_TOKEN);
       mockFetch({ claim: statusResponse(302) });
 
       const res = await post('/accounts');
 
       expect(res.body.data.error_code).toBe('SERVER_DOWN');
-      expect(secretsService.get(SecretName.simplefin_accessKey)).toBeNull();
+      expect(secret.get(SecretName.simplefin_accessKey)).toBeNull();
     });
 
     it('reports SERVER_DOWN when the claim fails with a server error', async () => {
-      secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
+      secret.set(SecretName.simplefin_token, SETUP_TOKEN);
       mockFetch({
         claim: statusResponse(502, '<html>Bad Gateway</html>'),
       });
@@ -253,21 +253,21 @@ describe('app-simplefin', () => {
       const res = await post('/accounts');
 
       expect(res.body.data.error_code).toBe('SERVER_DOWN');
-      expect(secretsService.get(SecretName.simplefin_accessKey)).toBeNull();
+      expect(secret.get(SecretName.simplefin_accessKey)).toBeNull();
     });
 
     it('reports SERVER_DOWN when the claim request fails at the network level', async () => {
-      secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
+      secret.set(SecretName.simplefin_token, SETUP_TOKEN);
       vi.mocked(undici.fetch).mockRejectedValue(new TypeError('fetch failed'));
 
       const res = await post('/accounts');
 
       expect(res.body.data.error_code).toBe('SERVER_DOWN');
-      expect(secretsService.get(SecretName.simplefin_accessKey)).toBeNull();
+      expect(secret.get(SecretName.simplefin_accessKey)).toBeNull();
     });
 
     it('reports SERVER_DOWN when the claim URL fails the SSRF preflight', async () => {
-      secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
+      secret.set(SecretName.simplefin_token, SETUP_TOKEN);
       assertUrlAllowed.mockRejectedValueOnce(
         new Error('Unable to resolve host: bridge.example.com'),
       );
@@ -277,16 +277,13 @@ describe('app-simplefin', () => {
 
       expect(res.body.data.error_code).toBe('SERVER_DOWN');
       expect(undici.fetch).not.toHaveBeenCalled();
-      expect(secretsService.get(SecretName.simplefin_accessKey)).toBeNull();
+      expect(secret.get(SecretName.simplefin_accessKey)).toBeNull();
     });
   });
 
   describe('/transactions', () => {
     it('reports an invalid token when the cached access key is not an access URL', async () => {
-      secretsService.set(
-        SecretName.simplefin_accessKey,
-        '<html>Bad Gateway</html>',
-      );
+      secret.set(SecretName.simplefin_accessKey, '<html>Bad Gateway</html>');
       vi.mocked(undici.fetch).mockReset();
 
       const res = await post('/transactions').send({
@@ -300,194 +297,97 @@ describe('app-simplefin', () => {
   });
 });
 
-describe('per-budget credentials', () => {
-  const fileA = 'simplefin-budget-a';
-  const fileB = 'simplefin-budget-b';
+describe('credentials per financial profile', () => {
   const keyB = 'https://other:password@bridge.example.com/simplefin';
-  const keyC = 'https://third:secret@bridge.example.com/simplefin';
+  const accountsBody = JSON.stringify({
+    accounts: [
+      {
+        id: 'account',
+        org: { name: 'Bank' },
+        balance: '0.00',
+        'balance-date': 1704067200,
+        transactions: [],
+      },
+    ],
+    errors: [],
+  });
 
-  beforeEach(() => {
-    for (const fileId of [fileA, fileB]) {
-      getAccountDb().mutate(
-        'INSERT INTO files (id, deleted, owner) VALUES (?, FALSE, ?)',
-        [fileId, 'genericAdmin'],
+  withConnectorSecretsKey();
+  afterEach(() => vi.restoreAllMocks());
+
+  it("uses each person's own key and never another's", async () => {
+    secretsService.set(
+      SecretName.simplefin_accessKey,
+      VALID_ACCESS_KEY,
+      profileOf('genericAdmin'),
+    );
+    mockFetch({ accounts: okResponse(accountsBody) });
+
+    const asUser = path =>
+      request(app).post(path).set('x-actual-token', 'valid-token-user');
+    expect((await asUser('/status')).body.data).toEqual({
+      configured: false,
+      source: null,
+    });
+    const refused = await asUser('/transactions').send({
+      accountId: 'account',
+      startDate: '2024-01-01',
+    });
+    expect(refused.body.data.error_code).toBe('INVALID_ACCESS_TOKEN');
+    expect(undici.fetch).not.toHaveBeenCalled();
+
+    secretsService.set(
+      SecretName.simplefin_accessKey,
+      keyB,
+      profileOf('genericUser'),
+    );
+    for (const [token, credentials] of [
+      ['valid-token', 'user:pass'],
+      ['valid-token-user', 'other:password'],
+    ]) {
+      const res = await request(app)
+        .post('/transactions')
+        .set('x-actual-token', token)
+        .send({ accountId: ['account'], startDate: ['2024-01-01'] });
+      expect(res.body.data).not.toHaveProperty('error_code');
+      expect(undici.fetch).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          headers: {
+            Authorization: `Basic ${Buffer.from(credentials).toString('base64')}`,
+          },
+        }),
       );
     }
-    for (const fileId of [null, fileA, fileB]) {
-      secretsService.reset(SecretName.simplefin_token, fileId);
-      secretsService.reset(SecretName.simplefin_accessKey, fileId);
-    }
-    secretsService.set(SecretName.simplefin_token, SETUP_TOKEN);
-    secretsService.set(SecretName.simplefin_accessKey, VALID_ACCESS_KEY);
   });
 
-  afterEach(() => {
-    for (const fileId of [fileA, fileB]) {
-      getAccountDb().mutate('DELETE FROM files WHERE id = ?', [fileId]);
-    }
-    for (const fileId of [null, fileA, fileB]) {
-      secretsService.reset(SecretName.simplefin_token, fileId);
-      secretsService.reset(SecretName.simplefin_accessKey, fileId);
-    }
-    vi.restoreAllMocks();
-  });
-
-  it('claims and stores the budget key without using or replacing global credentials', async () => {
-    secretsService.set(SecretName.simplefin_token, SETUP_TOKEN, fileA);
-    secretsService.set(SecretName.simplefin_accessKey, keyC, fileB);
+  it("stores a claimed key in the claimer's profile only", async () => {
+    secretsService.set(
+      SecretName.simplefin_token,
+      SETUP_TOKEN,
+      profileOf('genericUser'),
+    );
     mockFetch({
       claim: okResponse(keyB),
       accounts: okResponse(JSON.stringify({ accounts: [], errors: [] })),
     });
 
-    await post('/accounts').set('X-Actual-File-Id', fileA).expect(200);
+    await request(app)
+      .post('/accounts')
+      .set('x-actual-token', 'valid-token-user')
+      .expect(200);
 
-    expect(undici.fetch).toHaveBeenCalledWith(
-      'https://bridge.example.com/claim/abc',
-      expect.objectContaining({ method: 'POST' }),
-    );
-    expect(undici.fetch).toHaveBeenLastCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        headers: {
-          Authorization: `Basic ${Buffer.from('other:password').toString('base64')}`,
-        },
-      }),
-    );
-    expect(secretsService.get(SecretName.simplefin_accessKey, fileA)).toBe(
-      keyB,
-    );
-    expect(secretsService.get(SecretName.simplefin_accessKey, fileB)).toBe(
-      keyC,
-    );
-    expect(secretsService.get(SecretName.simplefin_accessKey)).toBe(
-      VALID_ACCESS_KEY,
-    );
-  });
-
-  it('uses the selected budget key for individual and batch transactions', async () => {
-    secretsService.set(SecretName.simplefin_accessKey, VALID_ACCESS_KEY, fileA);
-    secretsService.set(SecretName.simplefin_accessKey, keyB, fileB);
-    mockFetch({
-      accounts: okResponse(
-        JSON.stringify({
-          accounts: [
-            {
-              id: 'account',
-              org: { name: 'Bank' },
-              balance: '0.00',
-              'balance-date': 1704067200,
-              transactions: [],
-            },
-          ],
-          errors: [],
-        }),
-      ),
-    });
-
-    for (const [fileId, credentials] of [
-      [fileA, 'user:pass'],
-      [fileB, 'other:password'],
-    ]) {
-      for (const batch of [false, true]) {
-        const res = await post('/transactions')
-          .set('X-Actual-File-Id', fileId)
-          .send({
-            accountId: batch ? ['account'] : 'account',
-            startDate: batch ? ['2024-01-01'] : '2024-01-01',
-          });
-        expect(res.body.data).not.toHaveProperty('error_code');
-        expect(undici.fetch).toHaveBeenLastCalledWith(
-          expect.any(String),
-          expect.objectContaining({
-            headers: {
-              Authorization: `Basic ${Buffer.from(credentials).toString('base64')}`,
-            },
-          }),
-        );
-      }
-    }
-  });
-
-  it('does not fall back to global credentials when a budget token is invalid', async () => {
-    secretsService.set(SecretName.simplefin_token, 'Forbidden', fileA);
-    const fetch = vi.spyOn(undici, 'fetch');
-    const status = await post('/status').set('X-Actual-File-Id', fileA);
-    expect(status.body.data).toEqual({
-      configured: false,
-      source: 'per-budget-file',
-    });
-    for (const path of ['/accounts', '/transactions']) {
-      const res = await post(path).set('X-Actual-File-Id', fileA);
-      expect(res.body.data.error_code).toBe('INVALID_ACCESS_TOKEN');
-    }
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it('falls back to global credentials after clearing only the budget credentials', async () => {
-    secretsService.set(SecretName.simplefin_token, SETUP_TOKEN, fileA);
     expect(
-      (await post('/status').set('X-Actual-File-Id', fileA)).body.data.source,
-    ).toBe('per-budget-file');
-    secretsService.set(SecretName.simplefin_token, null, fileA);
-    expect(
-      (await post('/status').set('X-Actual-File-Id', fileA)).body.data.source,
-    ).toBe('global');
-    expect((await post('/status')).body.data.source).toBe('global');
-  });
-
-  it.each(['/status', '/accounts', '/transactions'])(
-    'rejects deleted budgets before %s even with retained credentials',
-    async path => {
-      secretsService.set(
+      secretsService.get(
         SecretName.simplefin_accessKey,
-        VALID_ACCESS_KEY,
-        fileA,
-      );
-      getAccountDb().mutate('UPDATE files SET deleted = 1 WHERE id = ?', [
-        fileA,
-      ]);
-      const fetch = vi.spyOn(undici, 'fetch');
-      for (const token of ['valid-token', 'valid-token-user']) {
-        for (const fileId of [fileA, 'missing-budget']) {
-          await request(app)
-            .post(path)
-            .set('x-actual-token', token)
-            .set('X-Actual-File-Id', fileId)
-            .expect(403);
-        }
-      }
-      expect(fetch).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each(['/status', '/accounts', '/transactions'])(
-    'checks budget access before %s',
-    async path => {
-      const fetch = vi.spyOn(undici, 'fetch');
-      await post(path).set('X-Actual-File-Id', '../invalid').expect(400);
-      await request(app)
-        .post(path)
-        .set('x-actual-token', 'valid-token-user')
-        .set('X-Actual-File-Id', fileA)
-        .expect(403);
-      expect(fetch).not.toHaveBeenCalled();
-
-      getAccountDb().mutate(
-        'INSERT INTO user_access (file_id, user_id) VALUES (?, ?)',
-        [fileA, 'genericUser'],
-      );
-      try {
-        await request(app)
-          .post('/status')
-          .set('x-actual-token', 'valid-token-user')
-          .set('X-Actual-File-Id', fileA)
-          .expect(200);
-      } finally {
-        getAccountDb().mutate('DELETE FROM user_access WHERE file_id = ?', [
-          fileA,
-        ]);
-      }
-    },
-  );
+        profileOf('genericUser'),
+      ),
+    ).toBe(keyB);
+    expect(
+      secretsService.get(
+        SecretName.simplefin_accessKey,
+        profileOf('genericAdmin'),
+      ),
+    ).toBeNull();
+  });
 });

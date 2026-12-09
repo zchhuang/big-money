@@ -4,6 +4,7 @@ import * as expressWinston from 'express-winston';
 import * as winston from 'winston';
 
 import { getAccountDb, isAdmin } from '#account-db';
+import { runInProfile } from '#profiles/request-scope';
 import { createProfileService } from '#profiles/service';
 import { canAccessActiveFile } from '#services/user-service';
 
@@ -92,7 +93,9 @@ const requireProfileMiddleware = (
     return;
   }
   res.locals.profileId = profileId;
-  next();
+  // Code below the router that reads profile-owned state (connector secrets)
+  // finds the profile here.
+  runInProfile(profileId, next);
 };
 
 // Requires that the request's budget (requireActiveFileMiddleware) is one of
@@ -115,10 +118,23 @@ const requireProfileBudgetMiddleware = (
   next();
 };
 
-// Actual's other bank-sync connectors (GoCardless, SimpleFIN, Pluggy, Akahu,
-// Enable Banking) read server-wide secrets that only the admin can set, so any
-// account could otherwise read the admin's bank data through them. They stay
-// with the admin until they get per-user secrets (USER_ACCOUNTS.md, Limits).
+// A valid session and its financial profile (requireProfileMiddleware), for
+// routers mounted without validateSessionMiddleware: Actual's other bank-sync
+// connectors, whose secrets belong to the profile.
+const requireProfileSessionMiddleware = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  const session = await validateSession(req, res);
+  if (!session) {
+    return;
+  }
+  res.locals = session;
+  requireProfileMiddleware(req, res, next);
+};
+
+// Server administration only (auth's user management).
 const requireAdminSessionMiddleware = async (
   req: Request,
   res: Response,
@@ -162,6 +178,7 @@ export {
   requireActiveFileMiddleware,
   requireAdminSessionMiddleware,
   requireProfileMiddleware,
+  requireProfileSessionMiddleware,
   requireProfileBudgetMiddleware,
   errorMiddleware,
   requestLoggerMiddleware,

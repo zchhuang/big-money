@@ -5,7 +5,7 @@ import type { Request, Response } from 'express';
 import { sha256String } from '#util/hash';
 import {
   requestLoggerMiddleware,
-  requireAdminSessionMiddleware,
+  requireProfileSessionMiddleware,
 } from '#util/middlewares';
 
 import {
@@ -90,9 +90,9 @@ app.get('/link', function (req, res) {
 
 export { app as handlers };
 app.use(express.json());
-// The bank redirect above is public; every other route reads the server-wide
-// secrets, so it is the admin's alone (USER_ACCOUNTS.md, Limits).
-app.use(requireAdminSessionMiddleware);
+// The bank redirect above is public; every other route acts for the request's
+// financial profile, with its own secrets (PROFILES.md).
+app.use(requireProfileSessionMiddleware);
 
 app.post('/status', async (req, res) => {
   res.send({
