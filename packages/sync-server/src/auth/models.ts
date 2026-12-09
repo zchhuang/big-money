@@ -35,11 +35,13 @@ export type Credential = {
 
 export type AccountStatus = {
   hasAccounts: boolean;
-  // The server still has Actual's shared password and its anonymous user, so
-  // the first sign-up must prove that password to take over the user's data.
+  // The server still signs in with Actual's shared password (active, and no
+  // OpenID ever configured) and has its anonymous user, so the first sign-up
+  // must prove that password to take over the user's data.
   needsClaim: boolean;
   // The server was set up before accounts in a way sign-up cannot take over
-  // (OpenID, or a shared password without its user). Sign-up is refused.
+  // (OpenID now or before, or a shared password that is inactive or has no
+  // user). Sign-up is refused.
   needsOperator: boolean;
   // The server has an owner, so a sign-up needs an invite.
   inviteRequired: boolean;

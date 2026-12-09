@@ -109,3 +109,11 @@ describe('the server-cost routes for a stranger', () => {
     expect(res.status).toBe(401);
   });
 });
+
+// Sign up can carry an invite code in its URL.
+describe('the web app headers', () => {
+  it('send no referrer', async () => {
+    const res = await request(app).get('/signup');
+    expect(res.headers['referrer-policy']).toBe('no-referrer');
+  });
+});

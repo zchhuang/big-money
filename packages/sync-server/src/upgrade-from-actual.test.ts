@@ -123,6 +123,61 @@ describe('upgrading a stock Actual server', () => {
     expect(canAccessActiveFile('stock-budget', bob.id)).toBe(false);
   });
 
+  it('refuses a claim on a server that moved from the shared password to OpenID', async () => {
+    const stateStore = join(dataDir, '.migrate');
+    // Stock Actual's usual path: bootstrap a password, upload a budget, then
+    // enable OpenID. That keeps the password row (inactive) and the shared
+    // user, and the first OpenID login becomes an admin owning the budgets.
+    await migrate(stateStore, name => name < FIRST_BIG_MONEY_MIGRATION);
+    const accountDb = await import('#account-db');
+    expect(
+      await accountDb.bootstrap({ password: SHARED_PASSWORD }),
+    ).not.toHaveProperty('error');
+    const db = accountDb.getAccountDb();
+    const anonymous = db.first(
+      "SELECT id FROM users WHERE user_name = '' AND owner = 1",
+    );
+    db.mutate(
+      "INSERT INTO files (id, group_id, sync_version, name, deleted, owner) VALUES ('oid-budget', 'oid-group', 2, 'Household', 0, ?)",
+      [anonymous.id],
+    );
+    // What stock enableOpenID runs (accounts/openid.ts), without the provider.
+    db.transaction(() => {
+      db.mutate("DELETE FROM auth WHERE method = 'openid'");
+      db.mutate('UPDATE auth SET active = 0');
+      db.mutate(
+        "INSERT INTO auth (method, display_name, extra_data, active) VALUES ('openid', 'OpenID', '{}', 1)",
+      );
+    });
+    db.mutate(
+      "INSERT INTO users (id, user_name, display_name, enabled, owner, role) VALUES ('oid-owner', 'owner@idp.example', 'Owner', 1, 1, 'ADMIN')",
+    );
+    db.mutate("UPDATE files SET owner = 'oid-owner' WHERE owner = ?", [
+      anonymous.id,
+    ]);
+
+    await migrate(stateStore, () => true);
+    const { handlers: accountApp } = await import('#app-account');
+    const status = await request(accountApp).get('/needs-bootstrap');
+    const res = await request(accountApp).post('/signup').send({
+      email: 'claimer@example.com',
+      password: PASSWORD,
+      legacyPassword: SHARED_PASSWORD,
+    });
+
+    expect(status.body.data).toMatchObject({
+      needsClaim: false,
+      needsOperator: true,
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.body.reason).toBe('needs-operator');
+    expect(db.first('SELECT 1 AS present FROM user_credentials')).toBeFalsy();
+    // The shared user was not taken over.
+    expect(
+      db.first('SELECT user_name FROM users WHERE id = ?', [anonymous.id]),
+    ).toEqual({ user_name: '' });
+  });
+
   it('refuses sign-up on a server stock Actual set up with OpenID', async () => {
     await migrate(join(dataDir, '.migrate'), () => true);
     const accountDb = await import('#account-db');

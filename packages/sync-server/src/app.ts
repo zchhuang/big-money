@@ -191,6 +191,9 @@ app.use((req, res, next) => {
   res.set('Cross-Origin-Opener-Policy', 'same-origin');
   res.set('Cross-Origin-Embedder-Policy', 'require-corp');
   res.set('Content-Security-Policy', csp);
+  // Sign up can be opened with an invite code in its URL; keep that URL out
+  // of the Referer header of anything the page loads or links to.
+  res.set('Referrer-Policy', 'no-referrer');
   next();
 });
 if (isDev) {

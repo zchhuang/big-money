@@ -53,6 +53,10 @@ export default defineConfig({
           __dirname,
           'src/scripts/create-invite.ts',
         ),
+        'scripts/revoke-invites': path.resolve(
+          __dirname,
+          'src/scripts/revoke-invites.ts',
+        ),
         'scripts/health-check': path.resolve(
           __dirname,
           'src/scripts/health-check.ts',

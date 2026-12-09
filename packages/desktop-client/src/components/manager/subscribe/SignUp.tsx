@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 
@@ -10,6 +10,7 @@ import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
 
 import { Link } from '#components/common/Link';
+import { useNavigate } from '#hooks/useNavigate';
 import { useDispatch } from '#redux';
 import { loggedIn } from '#users/usersSlice';
 
@@ -21,6 +22,7 @@ export function SignUp() {
   const dispatch = useDispatch();
   const server = useAccountServer();
   const location = useLocation();
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -31,6 +33,14 @@ export function SignUp() {
   );
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Once read, the code leaves the address bar and the history entry.
+  const hasInviteInUrl = new URLSearchParams(location.search).has('invite');
+  useEffect(() => {
+    if (hasInviteInUrl) {
+      void navigate(location.pathname, { replace: true });
+    }
+  }, [hasInviteInUrl, location.pathname, navigate]);
 
   if (!server.checked) {
     return null;

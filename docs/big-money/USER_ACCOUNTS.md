@@ -75,7 +75,10 @@ first one.
    budget.
 7. **Migration.** Decision: the anonymous user (`user_name ''`) that owns today's data becomes the
    first account. The first sign-up must give the old server password once, and keeps the same
-   user id. Plaid and financial rows move to the owner of their file, and their ciphertexts are
+   user id. Only a server that still signs in with that password can be claimed: its password row
+   is active and no OpenID login was ever configured. Stock Actual keeps the password row
+   (inactive) and the shared user when OpenID is enabled, but the data then belongs to OpenID
+   users, so such a server answers `needs-operator` (`upgrade-from-actual.test.ts`). Plaid and financial rows move to the owner of their file, and their ciphertexts are
    re-sealed with `PLAID_ENCRYPTION_KEY`. The migration fails, and changes nothing, if such rows
    exist and the key is missing. Trade-off: the upgrade needs the key in its environment.
 8. **Client.** Decision: the server address comes from the build
@@ -99,7 +102,12 @@ first one.
     looks at the email or hashes the password. This covers the legacy-claim path too, and a
     server that used OpenID still answers `needs-operator` with or without an invite. An invite is
     a random 32-byte token; the `invites` table stores only its SHA-256 hash, who made it, when it
-    expires (7 days by default, 90 at most) and who used it. The account is created and the
+    expires (7 days by default, 90 at most) and who used it. An invite counts only while its
+    creator is an enabled admin (an operator's invite has no creator and always counts), so
+    disabling or demoting the owner ends their invites. The operator ends every unused invite with
+    `revoke-invites`. Creating invites is limited to 20 per 15 minutes per address. The Sign up
+    screen drops `?invite=` from the address after reading it, and the web app sends
+    `Referrer-Policy: no-referrer`. The account is created and the
     invite marked used in one transaction that re-checks it, so an invite admits one account even
     when two sign-ups race. A sign-up that fails for another reason (a taken email) leaves the
     invite unused. The owner creates invites from the server menu (**Invite someone**, which shows
@@ -146,8 +154,10 @@ first one.
 - Change: an `invites` table (migration `1796932800000-invites.ts`), invite checks in `signUp`,
   `POST /account/invites` for the owner, the `create-invite` script, an invite field on Sign up,
   and the owner's **Invite someone** screen.
-- Acceptance: a second sign-up without an invite is refused; a valid invite creates a `BASIC`
-  account once; a used, expired or unknown invite is refused; only the owner can create invites;
+- Acceptance: a second sign-up without an invite is refused, and only one of two simultaneous
+  first sign-ups wins; a valid invite creates a `BASIC` account once; a used, expired, unknown or
+  revoked invite, or one whose creator was disabled or demoted, is refused; only the owner can
+  create invites;
   a stranger without an invite cannot get a session for `/plaid` or `/financial`.
 - Verification: `src/auth/auth.test.ts` (invites), `src/bank-sync-access.test.ts` (server-cost
   routes), `src/upgrade-from-actual.test.ts`, and the e2e `accounts-auth.test.ts`.
@@ -162,12 +172,13 @@ first one.
   else uses them.
 - Outside the dev build, the app reopens the last budget at startup only when an account is
   signed in on the device.
-- A server that used OpenID, or that has a login method but no shared-password user to claim,
-  cannot be upgraded by signing up: sign-up answers `needs-operator`, so a stranger cannot become
+- A server that uses or once used OpenID (even if it started with the shared password), or that
+  has a login method but no active shared password and user to claim, cannot be upgraded by
+  signing up: sign-up answers `needs-operator`, so a stranger cannot become
   its admin. There is no migration path for it yet; start a fresh server.
 - Sign-up limits failed attempts per address (5 per 15 minutes, counted apart from log-in and
   password changes), including refused invites. Successful sign-ups are not limited.
-- Invites cannot be listed or revoked yet; an unused one simply expires. The owner role cannot be
+- Invites cannot be listed or revoked one at a time; `revoke-invites` ends all unused ones. The owner role cannot be
   handed to another account.
 - Rolling back the migrations is not supported. The down migration drops the accounts, and the
   server then has no way to sign in. Restore a backup of the server data instead.

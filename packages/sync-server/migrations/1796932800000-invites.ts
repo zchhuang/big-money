@@ -8,7 +8,9 @@ export async function up() {
     db.exec(`
       CREATE TABLE invites (
         token_hash TEXT PRIMARY KEY,
-        created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+        -- Null for an operator's invite. Deleting the creator deletes their
+        -- invites, so one never turns into an operator's invite.
+        created_by TEXT REFERENCES users(id) ON DELETE CASCADE,
         created_at INTEGER NOT NULL,
         expires_at INTEGER NOT NULL,
         used_at INTEGER,

@@ -41,6 +41,11 @@ export function createInvite({
   return createAuthRepository().createInvite(createdBy, ttl);
 }
 
+// For the operator: ends every unused invite.
+export function revokeInvites(): number {
+  return createAuthRepository().revokeInvites();
+}
+
 function toInvite(value: unknown): string | undefined {
   return typeof value === 'string' &&
     value.length > 0 &&
@@ -158,6 +163,7 @@ export async function changePassword(
   if (
     !credential ||
     typeof currentPassword !== 'string' ||
+    currentPassword.length > MAX_PASSWORD_LENGTH ||
     !(await verifyPassword(currentPassword, credential.passwordHash))
   ) {
     return { error: 'invalid-current-password' };

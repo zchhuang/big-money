@@ -34,6 +34,14 @@ const authRateLimiters = {
   signUp: createAuthRateLimiter(),
   logIn: createAuthRateLimiter(),
   changePassword: createAuthRateLimiter(),
+  // Every request counts: the owner has no reason to make many invites.
+  createInvite: rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    legacyHeaders: false,
+    standardHeaders: true,
+    message: { status: 'error', reason: 'too-many-requests' },
+  }),
 };
 
 // For tests: clears every auth limiter's count for one address.

@@ -45,6 +45,7 @@ export function createAuthRouter(rateLimiters: {
   signUp: RequestHandler;
   logIn: RequestHandler;
   changePassword: RequestHandler;
+  createInvite: RequestHandler;
 }) {
   const router = express.Router();
   router.use((_req, res, next) => {
@@ -103,13 +104,18 @@ export function createAuthRouter(rateLimiters: {
   });
 
   // The owner (the first account) invites each later account.
-  router.post('/invites', requireAdminSessionMiddleware, (_req, res) => {
-    const invite = createInvite({ createdBy: res.locals.user_id });
-    res.send({
-      status: 'ok',
-      data: { invite: invite.token, expiresAt: invite.expiresAt },
-    });
-  });
+  router.post(
+    '/invites',
+    rateLimiters.createInvite,
+    requireAdminSessionMiddleware,
+    (_req, res) => {
+      const invite = createInvite({ createdBy: res.locals.user_id });
+      res.send({
+        status: 'ok',
+        data: { invite: invite.token, expiresAt: invite.expiresAt },
+      });
+    },
+  );
 
   router.post('/login', rateLimiters.logIn, async (req, res) => {
     send(res, await logIn(req.body?.email, req.body?.password));

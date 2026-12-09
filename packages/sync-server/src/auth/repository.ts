@@ -12,6 +12,13 @@ type CredentialRow = {
   password_hash: string;
 };
 
+// An invite counts only while whoever made it may still invite: the operator
+// (no creator) or an enabled admin. Disabling or demoting the owner ends the
+// invites they made.
+const INVITER_STILL_OWNER = `(created_by IS NULL OR EXISTS (
+  SELECT 1 FROM users WHERE users.id = invites.created_by
+    AND users.enabled = 1 AND users.role = 'ADMIN'))`;
+
 function nowSeconds() {
   return Math.floor(Date.now() / 1000);
 }
@@ -51,10 +58,15 @@ export function createAuthRepository() {
       };
     },
     // The shared password and the anonymous user it signs in as, when a
-    // server from before accounts still has them.
+    // server from before accounts still signs in with them. A server that
+    // moved on to OpenID keeps the password row (inactive) and that user, but
+    // its data now belongs to OpenID users, so it is not claimable.
     claimable(): { userId: string; legacyHash: string } | undefined {
+      if (db.first("SELECT 1 FROM auth WHERE method = 'openid'")) {
+        return undefined;
+      }
       const auth = db.first(
-        "SELECT extra_data FROM auth WHERE method = 'password'",
+        "SELECT extra_data FROM auth WHERE method = 'password' AND active = 1",
       );
       const user = db.first(
         "SELECT id FROM users WHERE user_name = '' ORDER BY owner DESC LIMIT 1",
@@ -137,9 +149,13 @@ export function createAuthRepository() {
     },
     inviteUsable(token: string) {
       return !!db.first(
-        'SELECT 1 FROM invites WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?',
+        `SELECT 1 FROM invites WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? AND ${INVITER_STILL_OWNER}`,
         [hashSessionToken(token), nowSeconds()],
       );
+    },
+    // Ends every unused invite; returns how many there were.
+    revokeInvites(): number {
+      return db.mutate('DELETE FROM invites WHERE used_at IS NULL').changes;
     },
     // Marks the invite used by the new account, only if it is still unused
     // and unexpired, so it can admit one sign-up at most.
@@ -147,7 +163,7 @@ export function createAuthRepository() {
       const now = nowSeconds();
       return (
         db.mutate(
-          'UPDATE invites SET used_at = ?, used_by = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?',
+          `UPDATE invites SET used_at = ?, used_by = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? AND ${INVITER_STILL_OWNER}`,
           [now, userId, hashSessionToken(token), now],
         ).changes === 1
       );

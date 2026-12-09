@@ -49,20 +49,23 @@ export class AccountAuthPage {
     await this.page.getByRole('button', { name: 'Log in' }).click();
   }
 
-  /** As the owner: opens Invite someone and returns a new invite code. */
-  async createInvite(): Promise<string> {
+  /** As the owner: opens Invite someone and returns a new code and link. */
+  async createInvite(): Promise<{ code: string; link: string }> {
     await this.page
       .getByRole('button', { name: /^Server (online|offline)$/ })
       .click();
     await this.page.getByRole('button', { name: 'Invite someone' }).click();
     await this.page.getByRole('heading', { name: 'Invite someone' }).waitFor();
     await this.page.getByRole('button', { name: 'Create invite code' }).click();
-    const code = this.page.getByLabel('Invite code', { exact: true });
-    await code.waitFor();
-    const value = (await code.textContent())?.trim();
-    if (!value) throw new Error('No invite code shown');
+    const codeText = this.page.getByLabel('Invite code', { exact: true });
+    await codeText.waitFor();
+    const code = (await codeText.textContent())?.trim();
+    const link = (
+      await this.page.getByLabel('Invite link').textContent()
+    )?.trim();
+    if (!code || !link) throw new Error('No invite shown');
     await this.page.getByRole('button', { name: 'Done' }).click();
-    return value;
+    return { code, link };
   }
 
   async logOut() {

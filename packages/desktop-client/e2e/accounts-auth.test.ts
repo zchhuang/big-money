@@ -45,7 +45,7 @@ test.describe('Accounts', () => {
     await page.getByRole('button', { name: 'Start budgeting' }).click();
     await page.waitForURL('**/budget');
 
-    const invite = await auth.createInvite();
+    const { code: invite, link } = await auth.createInvite();
 
     await auth.logOut();
     await auth.logIn(owner, 'not-the-password');
@@ -62,6 +62,11 @@ test.describe('Accounts', () => {
     await expect(auth.alert).toHaveText(
       'That invite code does not work. It may be used up or expired; ask for a new one.',
     );
+
+    // The link fills in the code and drops it from the address bar.
+    await page.goto(link);
+    await expect(auth.invite).toHaveValue(invite);
+    await expect(page).not.toHaveURL(/invite=/);
 
     // The invited account starts empty on the same device.
     await auth.signUp(friend, PASSWORD, invite);

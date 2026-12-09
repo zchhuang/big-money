@@ -63,6 +63,13 @@ owner can also create one from the app.
 yarn workspace @actual-app/sync-server create-invite [days]
 ```
 
+End every unused invite (invites also stop working when their creator is
+disabled or is no longer an admin)
+
+```bash
+yarn workspace @actual-app/sync-server revoke-invites
+```
+
 ### Documentation
 
 We have a wide range of documentation on how to use Actual. This is all available in our [Community Documentation](https://actualbudget.org/docs/), including topics on [installing](https://actualbudget.org/docs/install/), [Budgeting](https://actualbudget.org/docs/budgeting/), [Account Management](https://actualbudget.org/docs/accounts/), [Tips & Tricks](https://actualbudget.org/docs/getting-started/tips-tricks) and some documentation for developers.

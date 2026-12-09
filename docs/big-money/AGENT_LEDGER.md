@@ -1082,6 +1082,19 @@ and completed-task reports. Their checks are historical results, not new reruns.
   or unknown invite, owner-only creation, a race on one invite, and a stranger
   who cannot reach `/plaid` or `/financial`. The invite tests were
   mutation-checked.
+- **Coordinator re-review (of `4caaa0de1`):**
+  - Must-fix: a stock server that bootstrapped a password and then enabled
+    OpenID kept the inactive password row and the shared user, so the old
+    password could claim an admin account. Now only an active password with no
+    OpenID row can be claimed; otherwise sign-up answers `needs-operator`. A
+    regression test in `upgrade-from-actual.test.ts` failed before the fix.
+  - Invites count only while their creator is an enabled admin.
+    `revoke-invites` ends every unused invite.
+  - Simultaneous first sign-ups are tested.
+  - Sign up drops `?invite=` from the URL, and the web app sends
+    `Referrer-Policy: no-referrer`.
+  - The current password is length-capped on change.
+  - `POST /invites` is rate limited.
 - **Validation:** `yarn typecheck` and `yarn lint:fix` are clean. Tests
   passed: sync-server 906 (911 after the security review, 932 with invites);
   loot-core 1470 (2 skipped) plus 15; desktop-client 1402 (1 skipped); cli

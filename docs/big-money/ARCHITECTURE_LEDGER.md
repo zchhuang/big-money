@@ -231,15 +231,18 @@ with the signed-in account (`accountUserId` in `metadata.json`), listed only to
 it, and refuse to open for another account. Budgeting without a server stays a
 developer tool for the dev build and Playwright.
 
-A server that used OpenID refuses sign-up (`needs-operator`) instead of letting
-the first stranger become its admin.
+A server that uses or once used OpenID refuses sign-up (`needs-operator`)
+instead of letting the first stranger become its admin. Only an active shared
+password with no OpenID row can be claimed: stock Actual keeps the password row,
+inactive, after OpenID is enabled.
 
 Sign-up is first account, then invites (user decision, 2026-12-08). The first
 sign-up claims the server and becomes the owner (`ADMIN`); after that,
 `/account/signup` needs a single-use, expiring invite, checked before the email
 or password. The `invites` table keeps only a SHA-256 hash of each invite
 token. The owner creates invites in the app or with `POST /account/invites`, and
-the operator with the `create-invite` script. So a stranger who can reach the
+the operator with the `create-invite` script. An invite counts only while its
+creator is an enabled admin, and `revoke-invites` ends all unused ones. So a stranger who can reach the
 server cannot get a session, and with it cannot reach `/plaid` or `/financial`,
 which spend the server's Plaid usage.
 

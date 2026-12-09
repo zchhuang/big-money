@@ -7,7 +7,7 @@ import { handlers as accountApp, resetAuthRateLimits } from '#app-account';
 import { validateSessionMiddleware } from '#util/middlewares';
 
 import { MIN_PASSWORD_LENGTH, SESSION_TTL_SECONDS } from './models';
-import { createInvite, resetPassword } from './service';
+import { createInvite, resetPassword, revokeInvites } from './service';
 import { hashSessionToken } from './tokens';
 
 const PASSWORD = 'correct horse battery';
@@ -303,6 +303,88 @@ describe('invites', () => {
     ).toBe(200);
   });
 
+  it('lets only one of two simultaneous first sign-ups claim the server', async () => {
+    const results = await Promise.all([
+      signUp('one@example.com'),
+      signUp('two@example.com'),
+    ]);
+
+    expect(results.map(res => res.statusCode).sort((a, b) => a - b)).toEqual([
+      200, 403,
+    ]);
+    expect(results.map(res => res.body.reason)).toContain('invite-required');
+    expect(credentialedUserIds()).toHaveLength(1);
+    expect(
+      db().all(
+        "SELECT users.id FROM users JOIN user_credentials ON user_credentials.user_id = users.id WHERE users.role = 'ADMIN'",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("ends the owner's invites when the owner is disabled or demoted, but not the operator's", async () => {
+    const owner = (await signUp('owner@example.com')).body.data.token;
+    const fromOwner = async () =>
+      (
+        await request(accountApp)
+          .post('/invites')
+          .set('X-Actual-Token', owner)
+          .send({})
+      ).body.data.invite as string;
+    const demoted = await fromOwner();
+    const disabled = await fromOwner();
+    const fromOperator = invite();
+    const ownerId = credentialedUserIds()[0];
+
+    db().mutate("UPDATE users SET role = 'BASIC' WHERE id = ?", [ownerId]);
+    const afterDemotion = await signUp('one@example.com', PASSWORD, {
+      invite: demoted,
+    });
+    db().mutate("UPDATE users SET role = 'ADMIN', enabled = 0 WHERE id = ?", [
+      ownerId,
+    ]);
+    const afterDisabling = await signUp('two@example.com', PASSWORD, {
+      invite: disabled,
+    });
+    const operators = await signUp('three@example.com', PASSWORD, {
+      invite: fromOperator,
+    });
+
+    expect(afterDemotion.body.reason).toBe('invalid-invite');
+    expect(afterDisabling.body.reason).toBe('invalid-invite');
+    expect(operators.statusCode).toBe(200);
+  });
+
+  it('lets the operator revoke every unused invite', async () => {
+    await signUp('owner@example.com');
+    const used = invite();
+    await signUp('friend@example.com', PASSWORD, { invite: used });
+    const unused = [invite(), invite()];
+
+    expect(revokeInvites()).toBe(2);
+    const res = await signUp('late@example.com', PASSWORD, {
+      invite: unused[0],
+    });
+    expect(res.body.reason).toBe('invalid-invite');
+    expect(db().all('SELECT used_by FROM invites')).toHaveLength(1);
+  });
+
+  it('rate limits creating invites', async () => {
+    const owner = (await signUp('owner@example.com')).body.data.token;
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i++) {
+      statuses.push(
+        (
+          await request(accountApp)
+            .post('/invites')
+            .set('X-Actual-Token', owner)
+            .send({})
+        ).statusCode,
+      );
+    }
+    expect(statuses.slice(0, 20).every(status => status === 200)).toBe(true);
+    expect(statuses[20]).toBe(429);
+  });
+
   it('lets only one of two racing sign-ups use an invite', async () => {
     await signUp('owner@example.com');
     const token = invite();
@@ -552,6 +634,19 @@ describe('changing and resetting the password', () => {
     expect((await logIn('ada@example.com', OTHER_PASSWORD)).statusCode).toBe(
       200,
     );
+  });
+
+  it('refuses an oversized current password without checking it', async () => {
+    const token = (await signUp('ada@example.com')).body.data.token;
+    const res = await request(accountApp)
+      .post('/change-password')
+      .set('X-Actual-Token', token)
+      .send({
+        currentPassword: PASSWORD + 'x'.repeat(1024),
+        password: OTHER_PASSWORD,
+      });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.reason).toBe('invalid-current-password');
   });
 
   it('refuses a change without a session', async () => {
