@@ -1545,3 +1545,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
   the links of unacknowledged removals, and mapping excludes only removed
   transactions with no link here, reading one account's transactions.
   Router tests for the same-account restore and the move failed first.
+
+## 2026-12-09 — W1.1 PR 3b follow-up: restored transactions (`claude/w1-mapping-restore-fix`)
+
+- **Scope:** the coordinator's post-merge finding on #29 (S1 regression),
+  decision D1, and notes N1/N2.
+- **Changes:** a transaction the source restores drops its links in budgets
+  where its account is unmapped, so a removal recorded afterwards while
+  unmapped is excluded at the next mapping. Unmapping no longer keeps
+  excluded links (N2). D1 and the interrupted-sync limit (N1) are documented
+  in FINANCIAL_DATA.md and L012.
+- **Checks:** router tests for both variants failed first; removing the
+  restore delete fails variant (a) again. Guards pin that a restore and
+  re-removal while mapped still deletes, and that a pending removal before
+  the new start date still applies.

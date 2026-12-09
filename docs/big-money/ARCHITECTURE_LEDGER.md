@@ -378,7 +378,9 @@ account where they sit. History is not moved to the new account. A re-map
 never deletes kept rows (coordinator decision, 2026-12-09): removals recorded while the account had no link in the budget are marked
 `financial_transaction_links.removal_excluded` at mapping time and never
 listed (removals still pending at the unmap keep their link and apply, so a
-move or a restore does not leave phantom rows), and removals of unlinked transactions dated before the start date are
+move or a restore does not leave phantom rows, even before the new start date
+(decision D1); a transaction the source restores drops its link in budgets
+where its account is unmapped, so a later removal there is excluded again), and removals of unlinked transactions dated before the start date are
 not listed (migration `1797105600000-financial-removal-excluded`).
 Accounts expose `connections` (provider and connection ID only) so the screen
 can group them under connections. New budget accounts created from the screen

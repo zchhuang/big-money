@@ -88,20 +88,31 @@ decision S1):
   Mapping an account into a budget where it had no link sets
   `removal_excluded` on a new link for each removed transaction that has no
   link here; the plan lists no deletion for those, and the rows stay as the
-  user left them. A transaction that comes back clears the flag.
+  user left them. A transaction that comes back clears the flag, and in a
+  budget where its account is unmapped its link goes altogether, so a removal
+  recorded after that, still while unmapped, is excluded again at the next
+  mapping. Unmapping drops excluded links too.
 - A removal recorded while the account was still mapped, but not yet applied
   by the budget, still applies. Unmapping keeps the links of removed
   transactions whose removal is unacknowledged, so the removal deletes the
   row after a move to another Actual account or a restore of the old
   mapping. Changing only the start date of a mapping changes no links.
 - A removal of a transaction dated before the start date that this mapping
-  never linked is not listed, whenever it happens.
+  never linked is not listed, whenever it happens. The one exception is the
+  pending removal above: the bank removed it while the account was mapped,
+  so it applies after a re-map even when the row is dated before the new
+  start date (coordinator decision D1, 2026-12-09).
 - A removal recorded after the re-map, of a transaction inside the window,
   applies like any other: the source does not say when the bank removed it,
   only when it was observed.
 
 Only rows the current mapping linked (imported, re-adopted, or kept pending a
-removal) follow bank removals. A row the user deleted stays deleted (held `deleted-by-user`),
+removal) follow bank removals.
+
+Known limit: a sync interrupted after writing a row but before its
+acknowledgement leaves that row with no link. If the bank then removes it
+while the account is mapped and the account is unmapped before the next
+sync, the removal counts as recorded while unmapped and the row stays. A row the user deleted stays deleted (held `deleted-by-user`),
 including rows deleted by closing the old Actual account, so its history does
 not move to the new account. Rows in a closed old account are held
 `account-unavailable`. `coordinator.test.ts` covers these cases.

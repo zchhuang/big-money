@@ -716,6 +716,75 @@ describe('financial API mapping again after unmapping', () => {
     },
   );
 
+  // The source brings the transaction back and removes it again.
+  function restoreThenRemove(accountId: string, externalId: string) {
+    store().ingest(bank, [
+      seen(accountId, externalId, { version: 3, date: '2026-07-01' }),
+    ]);
+    store().ingest(bank, [
+      seen(accountId, externalId, {
+        version: 4,
+        status: 'removed',
+        date: '2026-07-01',
+      }),
+    ]);
+  }
+
+  it('does not delete a row whose pending removal was undone and redone while unmapped', async () => {
+    const { account } = seedPendingRemoval();
+    await send(`/accounts/${account.id}/unmap`).expect(200);
+    restoreThenRemove(account.id, 'july');
+    await send(`/accounts/${account.id}/map`, {
+      actualAccountId: 'actual-checking',
+      importStartDate: null,
+    }).expect(200);
+    expect(deletions()).toEqual([]);
+  });
+
+  it('does not delete a kept row removed, restored and removed again across two unmaps', async () => {
+    const { account } = seedUnmapped();
+    remove(account.id, 'july', '2026-07-01');
+    await send(`/accounts/${account.id}/map`, {
+      actualAccountId: 'actual-checking',
+      importStartDate: null,
+    }).expect(200);
+    expect(deletions()).toEqual([]);
+    await send(`/accounts/${account.id}/unmap`).expect(200);
+    restoreThenRemove(account.id, 'july');
+    await send(`/accounts/${account.id}/map`, {
+      actualAccountId: 'actual-checking',
+      importStartDate: null,
+    }).expect(200);
+    expect(deletions()).toEqual([]);
+  });
+
+  it('still deletes a row restored and removed again while the account stays mapped', async () => {
+    const { account, july } = seedPendingRemoval();
+    restoreThenRemove(account.id, 'july');
+    expect(deletions()).toEqual([july]);
+  });
+
+  it('applies a pending removal after a re-map even before the new start date', async () => {
+    const account = store().registerAccount(bank, 'account-1', definition);
+    store().mapAccount(account.id, fileId, 'actual-checking', null);
+    const [january] = store().ingest(bank, [
+      seen(account.id, 'january', { date: '2026-01-01' }),
+    ]);
+    store().acknowledgeLedger(fileId, {
+      transactions: [
+        { canonicalId: january.id, actualTransactionId: 'row-january' },
+      ],
+      removals: [],
+    });
+    remove(account.id, 'january', '2026-01-01');
+    await send(`/accounts/${account.id}/unmap`).expect(200);
+    await send(`/accounts/${account.id}/map`, {
+      actualAccountId: 'actual-checking',
+      importStartDate: '2026-06-01',
+    }).expect(200);
+    expect(deletions()).toEqual([january.id]);
+  });
+
   it('keeps applying removals the budget has not synced when only the start date changes', async () => {
     const account = store().registerAccount(bank, 'account-1', definition);
     store().mapAccount(account.id, fileId, 'actual-checking', null);
