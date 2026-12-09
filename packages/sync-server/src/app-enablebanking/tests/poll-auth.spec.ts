@@ -107,6 +107,11 @@ describe('Enable Banking Express routes', () => {
     });
 
     it('validates credentials by calling getApplication', async () => {
+      // Configure stores nothing without the server key.
+      vi.stubEnv(
+        'PLAID_ENCRYPTION_KEY',
+        Buffer.alloc(32, 7).toString('base64'),
+      );
       mockFetchResponse({ name: 'Test App' });
 
       const res = await request(app)
@@ -118,6 +123,7 @@ describe('Enable Banking Express routes', () => {
         'https://api.enablebanking.com/application',
         expect.anything(),
       );
+      vi.unstubAllEnvs();
     });
 
     it('returns error when getApplication fails', async () => {

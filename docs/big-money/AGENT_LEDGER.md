@@ -1294,8 +1294,13 @@ and completed-task reports. Their checks are historical results, not new reruns.
   middleware instead of the admin gate; `profiles/request-scope.ts` carries
   the profile to connector code below its router; Enable Banking remembers
   which profile started each authorization; deleting a budget no longer
-  clears secrets (they are the profile's). App unchanged: status still says
-  `source: 'global'`.
+  clears secrets (they are the profile's). After review: without the key the
+  server still starts and old secrets wait until a start with it; a new
+  SimpleFIN token clears that profile's old access key; `DELETE /secret`
+  always acts on the profile; Enable Banking configure refuses without the
+  key before contacting the provider. App: status still says
+  `source: 'global'`; the SimpleFIN modal no longer clears a budget's pair
+  after saving shared credentials (it would delete the token just saved).
 - **Checks:** sync-server suite, typecheck and lint (results in the PR);
   mutation checks on Enable Banking's owner check and on profile-keyed reads.
 - **Remaining:** slice 2b (the app's connector settings for everyone, status

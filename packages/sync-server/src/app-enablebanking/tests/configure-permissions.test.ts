@@ -40,3 +40,21 @@ it("stores each person's configuration in their own profile and leaves the other
   expect(secretsService.get(application, admin)).toBe('fixture-admin-id');
   expect(secretsService.get(key, admin)).toBe('fixture-admin-key');
 });
+
+it('refuses without the server key, before sending the credentials anywhere, and stores nothing', async () => {
+  vi.stubEnv('PLAID_ENCRYPTION_KEY', '');
+  const validate = vi
+    .spyOn(enableBankingService, 'validateCredentials')
+    .mockResolvedValue({ name: 'Test app' });
+
+  const res = await request(handlers)
+    .post('/configure')
+    .set('x-actual-token', 'valid-token-user')
+    .send({ applicationId: 'fixture-user-id', secretKey: 'fixture-user-key' })
+    .expect(200);
+
+  expect(res.body.data.error_code).toBe('CONFIGURATION_FAILED');
+  expect(validate).not.toHaveBeenCalled();
+  vi.unstubAllEnvs();
+  expect(secretsService.get(application, profileOf('genericUser'))).toBeNull();
+});

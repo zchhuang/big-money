@@ -38,8 +38,10 @@ their own banks and nobody reads another's.
   two sources); for one profile, server-wide wins over per-budget, then the
   lowest budget id. Rows with no owner stay where they are. Needs the key when
   there is anything to move; atomic; idempotent.
-- Client: unchanged in this slice. The app still offers configuration to
-  admins only; slice 2b opens it to every signed-in person (screenshots).
+- Client: one change in this slice: the SimpleFIN modal no longer clears a
+  budget's own pair after saving shared credentials (a budget has none, and
+  it would delete the token just saved). Slice 2b opens the settings to
+  every signed-in person and renames the source (screenshots).
 
 ## Steps and checks
 

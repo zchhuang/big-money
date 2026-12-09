@@ -4,6 +4,7 @@ import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
 
 import { handleError } from '#app-gocardless/util/handle-error';
+import { readEncryptionKey } from '#plaid/user-ownership-migration';
 import { runInProfile } from '#profiles/request-scope';
 import { SecretName, secretsService } from '#services/secrets-service';
 import {
@@ -272,6 +273,20 @@ app.post(
       return;
     }
 
+    // Without the key nothing can be stored, so do not send the credentials
+    // to Enable Banking at all.
+    if (!readEncryptionKey()) {
+      res.send({
+        status: 'ok',
+        data: {
+          error_code: 'CONFIGURATION_FAILED',
+          error_type:
+            'PLAID_ENCRYPTION_KEY is required to store bank connector secrets',
+        },
+      });
+      return;
+    }
+
     // Validate credentials before persisting to avoid exposing
     // transient bad creds to concurrent requests
     try {
@@ -298,26 +313,8 @@ app.post(
     }
 
     // Only persist after successful validation
-    try {
-      secretsService.set(SecretName.enablebanking_applicationId, applicationId);
-      secretsService.set(SecretName.enablebanking_secretKey, secretKey);
-    } catch (error) {
-      if (
-        error instanceof Error &&
-        error.message === 'profile-secrets-key-missing'
-      ) {
-        res.send({
-          status: 'ok',
-          data: {
-            error_code: 'CONFIGURATION_FAILED',
-            error_type:
-              'PLAID_ENCRYPTION_KEY is required to store bank connector secrets',
-          },
-        });
-        return;
-      }
-      throw error;
-    }
+    secretsService.set(SecretName.enablebanking_applicationId, applicationId);
+    secretsService.set(SecretName.enablebanking_secretKey, secretKey);
 
     res.send({
       status: 'ok',
