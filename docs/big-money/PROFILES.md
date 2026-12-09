@@ -135,10 +135,13 @@ needed. Without the key the server still starts: each secret already given to
 its profile waits in `profile_secrets_waiting`, unsealed as it was stored
 before, and the first start with the key seals it (`sealWaitingSecrets`, from
 `run` in `app.ts`) without looking up owners again. A secret the profile set
-in the meantime is kept. Before sealing, the key must open a value the server
-already sealed (a profile secret or a Plaid access token), when there is one:
-a valid but different key would seal the secrets where nothing could open
-them, so they keep waiting and startup logs an error. The migration changes
+in the meantime is kept. Before sealing, the key must open what the server
+already sealed: the oldest profile secret and the oldest Plaid access token,
+each when there is one. A valid but different key would seal the secrets
+where nothing could open them, so they keep waiting and startup logs an
+error. While they wait, saving a secret with a key that fails this check is
+refused (`/secret` answers 503 `secrets-key-mismatch`), so a value sealed with
+the wrong key never passes for the right one. The migration changes
 nothing on failure, and a rerun changes nothing. Rolling it back is refused
 while any profile has secrets, sealed or waiting. Deleted rows of the old
 plaintext `secrets` table, and of `profile_secrets_waiting` once sealed, can

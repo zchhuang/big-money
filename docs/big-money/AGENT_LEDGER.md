@@ -1318,7 +1318,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
   accepted residual (rows have no author; admins, previous owners and,
   upstream, Enable Banking `/configure` could write a budget's secrets) and
   that the shared-budget drop is conservative. Waiting secrets are sealed only
-  with a key that opens data the server already sealed. The startup warning
+  with a key that opens the oldest profile secret and the oldest Plaid token;
+  while they wait, saving a secret under a key that fails that check is
+  refused (review finding: a value saved with the wrong key could otherwise
+  pass the check). The startup warning
   counts superseded secrets. Rollback tolerates a store without the waiting
   table. Enable Banking comments describe what the cached result is for.
 - **Checks:** sync-server suite, typecheck and lint (results in the PR); new

@@ -299,6 +299,63 @@ describe('moving server and budget secrets to profiles', () => {
     },
   );
 
+  it.each(['a profile secret', 'a Plaid access token'])(
+    'is not fooled by a newer %s sealed with a wrong key',
+    newer => {
+      const wrong = randomBytes(32);
+      db.exec(
+        'CREATE TABLE plaid_items(id TEXT PRIMARY KEY, profile_id TEXT, token TEXT)',
+      );
+      createProfileSecretsSchema(db);
+      const token = (k: Buffer, id: string) =>
+        createVault(k).seal(
+          'fixture-plaid-token',
+          sealContext('profile-bob', id, 'token'),
+        );
+      db.prepare(
+        "INSERT INTO plaid_items VALUES ('item-1', 'profile-bob', ?)",
+      ).run(token(key, 'item-1'));
+      if (newer === 'a profile secret') {
+        // The only profile secret was saved while the wrong key was set.
+        createProfileSecrets(db, wrong).set(
+          'profile-ada',
+          'akahu_appToken',
+          'y',
+        );
+      } else {
+        createProfileSecrets(db, key).set('profile-bob', 'akahu_appToken', 'x');
+        db.prepare(
+          "INSERT INTO plaid_items VALUES ('item-2', 'profile-bob', ?)",
+        ).run(token(wrong, 'item-2'));
+      }
+      legacy('akahu_userToken', 'fixture-akahu');
+      moveSecretsToProfiles(db, null);
+
+      expect(sealWaitingSecrets(db, wrong)).toEqual({
+        waitingForKey: 1,
+        wrongKey: true,
+      });
+    },
+  );
+
+  it('refuses to save a secret with a wrong key while secrets wait', () => {
+    createProfileSecretsSchema(db);
+    createProfileSecrets(db, key).set('profile-bob', 'akahu_appToken', 'x');
+    legacy('akahu_userToken', 'fixture-akahu');
+    moveSecretsToProfiles(db, null);
+
+    expect(() =>
+      createProfileSecrets(db, randomBytes(32)).set(
+        'profile-bob',
+        'akahu_appToken',
+        'y',
+      ),
+    ).toThrow('profile-secrets-key-mismatch');
+    expect(
+      createProfileSecrets(db, key).get('profile-bob', 'akahu_appToken'),
+    ).toBe('x');
+  });
+
   it('holds secrets for their owner without the key, and seals them at a start with it', () => {
     legacy('akahu_userToken', 'fixture-akahu');
 

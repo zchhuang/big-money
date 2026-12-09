@@ -78,7 +78,13 @@ export function createProfileSecrets(
       return value;
     },
     set(profileId: string, name: string, value: string) {
-      const sealed = requireVault().seal(value, context(profileId, name));
+      const sealing = requireVault();
+      // While old secrets wait for the key, a value sealed with a different
+      // key would later pass for the right one and cost them.
+      if (key && countWaiting(db) > 0 && !keyOpensSealedData(db, key)) {
+        throw new Error('profile-secrets-key-mismatch');
+      }
+      const sealed = sealing.seal(value, context(profileId, name));
       db.prepare(
         `INSERT INTO profile_secrets(profile_id, name, value, updated_at) VALUES (?, ?, ?, ?)
          ON CONFLICT(profile_id, name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
@@ -267,17 +273,20 @@ export function sealWaitingSecrets(
   return { waitingForKey: 0 };
 }
 
-// Opens one value already sealed with the server key, a profile secret or a
-// Plaid access token, when there is one.
-function keyOpensSealedData(db: Database.Database, key: Buffer) {
+// Whether the key opens what the server already sealed: the oldest profile
+// secret and the oldest Plaid access token, each when there is one. Oldest,
+// because saving under a wrong key is refused while secrets wait (see `set`),
+// so a newer value could be sealed with the wrong key but the oldest cannot.
+export function keyOpensSealedData(db: Database.Database, key: Buffer) {
   const vault = createVault(key);
-  const secret = db
-    .prepare<[], { profile_id: string; name: string; value: string }>(
-      'SELECT profile_id, name, value FROM profile_secrets LIMIT 1',
-    )
-    .get();
+  const secret = hasTable(db, 'profile_secrets')
+    ? db
+        .prepare<[], { profile_id: string; name: string; value: string }>(
+          'SELECT profile_id, name, value FROM profile_secrets ORDER BY rowid LIMIT 1',
+        )
+        .get()
+    : undefined;
   const item =
-    !secret &&
     hasTable(db, 'plaid_items') &&
     db
       .prepare(
@@ -286,14 +295,15 @@ function keyOpensSealedData(db: Database.Database, key: Buffer) {
       .get()
       ? db
           .prepare<[], { profile_id: string; id: string; token: string }>(
-            'SELECT profile_id, id, token FROM plaid_items LIMIT 1',
+            'SELECT profile_id, id, token FROM plaid_items ORDER BY rowid LIMIT 1',
           )
           .get()
       : undefined;
   try {
     if (secret) {
       vault.open(secret.value, context(secret.profile_id, secret.name));
-    } else if (item) {
+    }
+    if (item) {
       vault.open(item.token, sealContext(item.profile_id, item.id, 'token'));
     }
     return true;
