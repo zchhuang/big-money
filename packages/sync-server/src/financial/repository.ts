@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 
-import { profileHoldsBudget } from '#profiles/repository';
+import { BUDGET_HOLDERS_SQL, profileHoldsBudget } from '#profiles/repository';
 
 import type {
   AccountDefinition,
@@ -48,20 +48,17 @@ const TRANSACTION_SELECT = `SELECT t.id,t.payload,l.actual_transaction_id,COALES
 // A budget's link rows belong to the profile that holds it. Once its owner
 // changes, links of any other profile can never be read again, and would hold
 // their Actual accounts and rows against the new owner. Call this in the same
-// transaction as the owner change, with the new owner's user id.
-export function dropFormerHolderLinks(
-  db: Database.Database,
-  ownerUserId: string,
-) {
+// transaction as the owner change, for each budget it moved. A deleted budget
+// keeps its holder's links.
+export function dropFormerHolderLinks(db: Database.Database, fileId: string) {
   for (const table of [
     'financial_account_links',
     'financial_transaction_links',
   ]) {
     db.prepare(
       `DELETE FROM ${table}
-       WHERE file_id IN (SELECT id FROM files WHERE owner = ?)
-         AND profile_id NOT IN (SELECT id FROM profiles WHERE personal_user_id = ?)`,
-    ).run(ownerUserId, ownerUserId);
+       WHERE file_id = ? AND profile_id NOT IN (${BUDGET_HOLDERS_SQL})`,
+    ).run(fileId, fileId);
   }
 }
 

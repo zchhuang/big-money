@@ -130,11 +130,16 @@ export function transferAllFilesFromUser(ownerId, oldUserId) {
       if (!ownerExists) {
         throw new Error('New owner not found');
       }
+      const moved = getAccountDb().all('SELECT id FROM files WHERE owner = ?', [
+        oldUserId,
+      ]);
       getAccountDb().mutate('UPDATE files set owner = ? WHERE owner = ?', [
         ownerId,
         oldUserId,
       ]);
-      dropFormerHolderLinks(getAccountDb().db, ownerId);
+      for (const file of moved) {
+        dropFormerHolderLinks(getAccountDb().db, file.id);
+      }
     });
   } catch (error) {
     throw new Error(`Failed to transfer files: ${error.message}`);
@@ -154,7 +159,7 @@ export function updateFileOwner(ownerId, fileId) {
       if (result.changes === 0) {
         throw new Error('File not found');
       }
-      dropFormerHolderLinks(getAccountDb().db, ownerId);
+      dropFormerHolderLinks(getAccountDb().db, fileId);
     });
   } catch (error) {
     throw new Error(`Failed to update file owner: ${error.message}`);

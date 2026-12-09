@@ -193,6 +193,24 @@ describe('changing who owns a budget', () => {
     },
   );
 
+  it("changes only the moved budget's links, leaving the new owner's other budgets alone", () => {
+    const ada = personWithMappedBudget();
+    const bob = personWithMappedBudget();
+    // Bob's links in his own budget, and one Ada left in it earlier.
+    getAccountDb().mutate(
+      "INSERT INTO financial_account_links(file_id,profile_id,account_id,actual_account_id) VALUES (?,?,?,'actual-left')",
+      [bob.fileId, ada.profileId, ada.accountId],
+    );
+    const before = links(bob.fileId);
+
+    updateFileOwner(bob.userId, ada.fileId);
+
+    expect(links(bob.fileId)).toEqual(before);
+    expect(links(ada.fileId)).toEqual([]);
+    deleteUser(ada.userId);
+    deleteUser(bob.userId);
+  });
+
   it('rolls the owner change back when dropping links fails', () => {
     const ada = personWithMappedBudget();
     const bob = createPerson();
