@@ -4,15 +4,17 @@ import express from 'express';
 
 import {
   requireActiveFileMiddleware,
+  requireProfileBudgetMiddleware,
+  requireProfileMiddleware,
   validateSessionMiddleware,
 } from '#util/middlewares';
 
 import type { createFinancialService } from './service';
 
 type FinancialService = ReturnType<typeof createFinancialService>;
-// Returns the signed-in user's store, or null when the server has no
+// Returns the request's profile's store, or null when the server has no
 // financial encryption key configured.
-export type OpenFinancialStore = (userId: string) => FinancialService | null;
+export type OpenFinancialStore = (profileId: string) => FinancialService | null;
 
 const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-not-found': 404,
@@ -29,10 +31,10 @@ const statusByReason: Readonly<Record<string, number>> = {
 const MAX_ACKNOWLEDGEMENTS = 10_000;
 // A store that cannot be opened (an unreadable key, say) is a configuration
 // problem, reported like a missing key rather than as an internal failure.
-function open(openStore: OpenFinancialStore, userId: string, res: Response) {
+function open(openStore: OpenFinancialStore, profileId: string, res: Response) {
   let store;
   try {
-    store = openStore(userId);
+    store = openStore(profileId);
   } catch {
     res
       .status(503)
@@ -105,7 +107,9 @@ function failure(error: unknown, res: Response) {
 export function createFinancialRouter(openStore: OpenFinancialStore) {
   const router = express.Router();
   router.use(validateSessionMiddleware);
+  router.use(requireProfileMiddleware);
   router.use(requireActiveFileMiddleware);
+  router.use(requireProfileBudgetMiddleware);
   router.use((_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
@@ -115,7 +119,7 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     action: (req: Request, store: FinancialService, fileId: string) => unknown,
   ) {
     router.post(path, (req, res) => {
-      const store = open(openStore, res.locals.user_id, res);
+      const store = open(openStore, res.locals.profileId, res);
       if (!store) return;
       try {
         res.send({
@@ -128,7 +132,7 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     });
   }
 
-  route('/accounts', (_req, store) => store.accounts());
+  route('/accounts', (_req, store, fileId) => store.accounts(fileId));
   route('/accounts/:id/map', (req, store, fileId) => {
     const actualAccountId: unknown = req.body?.actualAccountId;
     const importStartDate: unknown = req.body?.importStartDate;

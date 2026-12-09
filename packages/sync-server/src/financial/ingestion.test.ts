@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createVault } from '#plaid/vault';
+import { addPerson, createOwnerTables } from '#profiles/testing';
 
 import { runSourceIngestion } from './ingestion';
 import type { SourceAdapter, SourceBatch, SourceTransaction } from './models';
@@ -51,10 +52,10 @@ function batch(patch: Partial<SourceBatch> = {}): SourceBatch {
 beforeEach(() => {
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
-  db.exec('CREATE TABLE users(id TEXT PRIMARY KEY);');
-  db.prepare('INSERT INTO users(id) VALUES (?)').run('user-a');
+  createOwnerTables(db);
+  addPerson(db, 'user-a', 'profile-a');
   applyFinancialSchema(db);
-  store = createFinancialStore(db, createVault(randomBytes(32)), 'user-a');
+  store = createFinancialStore(db, createVault(randomBytes(32)), 'profile-a');
 });
 afterEach(() => db.close());
 

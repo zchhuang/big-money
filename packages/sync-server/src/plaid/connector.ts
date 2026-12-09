@@ -92,7 +92,7 @@ export function createPlaidConnector({
 }: {
   service: PlaidService;
   config: PlaidConfig;
-  /** The authorized owner scope every store call is bound to. */
+  /** The financial profile every store call is bound to (PROFILES.md). */
   scope: string;
 }): Connector {
   const configured = new Set<string>([

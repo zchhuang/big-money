@@ -48,7 +48,8 @@
     "#financial/*": "./src/financial/*.ts",
     "#jobs/*": "./src/jobs/*.ts",
     "#auth/*": "./src/auth/*.ts",
-    "#connectors/*": "./src/connectors/*.ts"
+    "#connectors/*": "./src/connectors/*.ts",
+    "#profiles/*": "./src/profiles/*.ts"
   },
   "publishConfig": {
     "imports": {
@@ -82,7 +83,8 @@
       "#financial/*": "./build/src/financial/*.js",
       "#jobs/*": "./build/src/jobs/*.js",
       "#auth/*": "./build/src/auth/*.js",
-      "#connectors/*": "./build/src/connectors/*.js"
+      "#connectors/*": "./build/src/connectors/*.js",
+      "#profiles/*": "./build/src/profiles/*.js"
     }
   },
   "scripts": {

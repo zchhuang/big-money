@@ -141,43 +141,40 @@ function removalOf(
 }
 
 export function createFinancialService(repository: FinancialRepository) {
+  // An active budget of this profile; the router checked it too.
   function activeBudget(fileId: string) {
     identifier(fileId);
-    if (!repository.isActiveBudget(fileId)) {
+    if (!repository.holdsBudget(fileId)) {
       throw new Error('financial-budget-not-active');
     }
   }
-  // Mapped to an Actual account in a budget that still exists.
-  function isMapped(acct: FinancialAccount) {
-    return (
-      acct.actualFileId !== null &&
-      acct.actualAccountId !== null &&
-      repository.isActiveBudget(acct.actualFileId)
-    );
-  }
   function requireInBudget(value: FinancialTransaction, fileId: string) {
-    const acct = account(value.accountId);
-    if (acct.actualFileId !== fileId || !acct.actualAccountId) {
+    const acct = account(value.accountId, fileId);
+    if (!acct.actualAccountId) {
       throw new Error('financial-transaction-not-in-budget');
     }
   }
-  function account(id: string): FinancialAccount {
-    const result = repository.account(id);
+  function account(id: string, fileId: string | null = null): FinancialAccount {
+    const result = repository.account(id, fileId);
     if (!result) throw new Error('financial-account-not-found');
     return result;
   }
-  function transaction(id: string) {
-    const result = repository.transactionRecord(id);
+  function transaction(id: string, fileId: string | null = null) {
+    const result = repository.transactionRecord(id, fileId);
     if (!result) throw new Error('financial-transaction-not-found');
     return result;
   }
-  // One canonical transaction per budget row, and one budget row per
-  // canonical transaction; repeating the same pair is harmless.
-  function acknowledgeTransaction(id: string, actualTransactionId: string) {
+  // In one budget: one canonical transaction per budget row, and one budget
+  // row per canonical transaction; repeating the same pair is harmless.
+  function acknowledgeTransaction(
+    fileId: string,
+    id: string,
+    actualTransactionId: string,
+  ) {
     identifier(id);
     identifier(actualTransactionId);
-    const existing = transaction(id);
-    const holder = repository.transactionForActual(actualTransactionId);
+    const existing = transaction(id, fileId);
+    const holder = repository.transactionForActual(fileId, actualTransactionId);
     if (
       (existing.actualTransactionId &&
         existing.actualTransactionId !== actualTransactionId) ||
@@ -185,7 +182,7 @@ export function createFinancialService(repository: FinancialRepository) {
     ) {
       throw new Error('financial-transaction-already-mapped');
     }
-    repository.mapTransaction(id, actualTransactionId);
+    repository.mapTransaction(fileId, id, actualTransactionId);
   }
   function writeAlias(source: Source, externalId: string, id: string) {
     const previous = repository.transactionSource(source, externalId);
@@ -415,7 +412,7 @@ export function createFinancialService(repository: FinancialRepository) {
       const known = new Map(
         repository
           .transactionsForSource(source)
-          .map(({ value }) => [value.externalId, value]),
+          .map(value => [value.externalId, value]),
       );
       const candidates =
         batch.coverage.kind === 'full'
@@ -478,16 +475,20 @@ export function createFinancialService(repository: FinancialRepository) {
       if (!id) throw new Error('financial-source-account-not-mapped');
       return account(id);
     },
-    account(id: string) {
-      return account(id);
+    // With a budget, each account carries that budget's mapping; without
+    // one, none.
+    account(id: string, fileId?: string) {
+      if (fileId !== undefined) activeBudget(fileId);
+      return account(id, fileId ?? null);
     },
-    accounts(): FinancialAccount[] {
-      return repository.accounts();
+    accounts(fileId?: string): FinancialAccount[] {
+      if (fileId !== undefined) activeBudget(fileId);
+      return repository.accounts(fileId ?? null);
     },
-    // Maps a canonical account to one Actual account in one of the user's
-    // budgets. Calling it again with the same budget and Actual account
-    // changes only the start date; null imports all history. An account whose
-    // budget was deleted can be mapped again, and starts over in its new one.
+    // Maps a canonical account to one Actual account in one of the profile's
+    // budgets. Each budget has its own mapping, so one account can fill an
+    // account in several budgets. Calling it again with the same Actual
+    // account changes only the start date; null imports all history.
     mapAccount(
       id: string,
       fileId: string,
@@ -499,36 +500,21 @@ export function createFinancialService(repository: FinancialRepository) {
       if (importStartDate !== null && !isCalendarDate(importStartDate)) {
         throw new Error('invalid-financial-date');
       }
-      const existing = account(id);
-      if (
-        isMapped(existing) &&
-        (existing.actualFileId !== fileId ||
-          existing.actualAccountId !== actualId)
-      ) {
-        throw new Error('financial-account-already-mapped');
-      }
-      if (
-        repository
-          .accounts()
-          .some(
-            other =>
-              other.id !== id &&
-              other.actualFileId === fileId &&
-              other.actualAccountId === actualId,
-          )
-      ) {
-        throw new Error('financial-actual-account-already-mapped');
-      }
-      repository.atomic(() => {
+      return repository.atomic(() => {
+        const existing = account(id, fileId);
         if (
-          existing.actualFileId !== null &&
-          existing.actualFileId !== fileId
+          existing.actualAccountId !== null &&
+          existing.actualAccountId !== actualId
         ) {
-          repository.forgetLedgerState(id);
+          throw new Error('financial-account-already-mapped');
         }
-        repository.mapAccount(id, fileId, actualId, importStartDate);
+        const holder = repository.accountForActual(fileId, actualId);
+        if (holder && holder !== id) {
+          throw new Error('financial-actual-account-already-mapped');
+        }
+        repository.mapAccount(fileId, id, actualId, importStartDate);
+        return account(id, fileId);
       });
-      return account(id);
     },
     ingest(source: Source, observations: Observation[]): IngestionResult[] {
       validateSource(source);
@@ -557,7 +543,7 @@ export function createFinancialService(repository: FinancialRepository) {
         for (const { canonicalId, actualTransactionId } of transactions) {
           identifier(canonicalId);
           requireInBudget(transaction(canonicalId).value, fileId);
-          acknowledgeTransaction(canonicalId, actualTransactionId);
+          acknowledgeTransaction(fileId, canonicalId, actualTransactionId);
         }
         for (const canonicalId of removals) {
           identifier(canonicalId);
@@ -566,31 +552,19 @@ export function createFinancialService(repository: FinancialRepository) {
           if (record.value.status !== 'removed') {
             throw new Error('financial-transaction-not-removed');
           }
-          repository.acknowledgeRemoval(canonicalId);
+          repository.acknowledgeRemoval(fileId, canonicalId);
         }
       });
     },
-    // The plan for one budget: its mapped accounts, plus the user's unmapped
-    // ones (held as unmapped). Accounts mapped to another budget are left out.
+    // The plan for one budget: the profile's accounts mapped in it, and the
+    // rest held as unmapped, including those mapped only in other budgets.
     projection(fileId: string, budgetCurrency: string) {
       activeBudget(fileId);
-      const accounts = new Map<string, FinancialAccount>();
-      for (const acct of repository.accounts()) {
-        if (acct.actualFileId === fileId && acct.actualAccountId) {
-          accounts.set(acct.id, acct);
-        } else if (!isMapped(acct)) {
-          accounts.set(acct.id, {
-            ...acct,
-            actualFileId: null,
-            actualAccountId: null,
-            importStartDate: null,
-          });
-        }
-      }
+      const accounts = new Map<string, FinancialAccount>(
+        repository.accounts(fileId).map(acct => [acct.id, acct]),
+      );
       return buildLedgerProjection(
-        repository
-          .transactions()
-          .filter(record => accounts.has(record.value.accountId)),
+        repository.transactions(fileId),
         accounts,
         budgetCurrency,
       );

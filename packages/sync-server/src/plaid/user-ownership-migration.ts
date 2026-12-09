@@ -1,6 +1,5 @@
 import type Database from 'better-sqlite3';
 
-import { financialContext } from '#financial/repository';
 import {
   addImportStartDate,
   addRemovalAcknowledged,
@@ -9,7 +8,6 @@ import {
 } from '#financial/schema';
 
 import { createPlaidSchema, USER_PLAID_TABLES } from './schema';
-import { sealContext } from './store';
 import { createVault } from './vault';
 
 // Moves Plaid Items and financial records from budget ownership to user
@@ -39,6 +37,18 @@ export function readEncryptionKey(env = process.env): Buffer | null {
     );
   }
   return key;
+}
+
+// The contexts this migration sealed with. Later owners use their own, so
+// these stay frozen here; profiles/ownership-migration.ts opens them.
+export function sealContext(userId: string, ...parts: string[]) {
+  return ['user', userId, ...parts].join(':');
+}
+export function financialContext(
+  userId: string,
+  ...parts: (string | number)[]
+) {
+  return JSON.stringify(['financial-user-v1', userId, ...parts]);
 }
 
 function oldFinancialContext(fileId: string, ...parts: (string | number)[]) {

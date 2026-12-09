@@ -3,7 +3,8 @@ import type { NextFunction, Request, Response } from 'express';
 import * as expressWinston from 'express-winston';
 import * as winston from 'winston';
 
-import { isAdmin } from '#account-db';
+import { getAccountDb, isAdmin } from '#account-db';
+import { createProfileService } from '#profiles/service';
 import { canAccessActiveFile } from '#services/user-service';
 
 import { isValidFileId } from './paths';
@@ -74,6 +75,46 @@ const requireActiveFileMiddleware = (
   next();
 };
 
+// Sets res.locals.profileId to the financial profile the request acts for:
+// X-Actual-Profile-Id when the signed-in user is an enabled member of it,
+// otherwise their personal profile. Use after validateSessionMiddleware.
+const requireProfileMiddleware = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  const profileId = createProfileService(getAccountDb().db).resolveProfile(
+    res.locals.user_id,
+    req.get('X-Actual-Profile-Id'),
+  );
+  if (!profileId) {
+    res.status(403).send({ status: 'error', reason: 'profile-access-denied' });
+    return;
+  }
+  res.locals.profileId = profileId;
+  next();
+};
+
+// Requires that the request's budget (requireActiveFileMiddleware) is one of
+// the request's profile's (requireProfileMiddleware). Opening a budget someone
+// shared does not open its owner's bank data. Use after both.
+const requireProfileBudgetMiddleware = (
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  if (
+    !createProfileService(getAccountDb().db).holdsBudget(
+      res.locals.profileId,
+      res.locals.fileId,
+    )
+  ) {
+    res.status(403).send({ status: 'error', reason: 'budget-not-in-profile' });
+    return;
+  }
+  next();
+};
+
 // Actual's other bank-sync connectors (GoCardless, SimpleFIN, Pluggy, Akahu,
 // Enable Banking) read server-wide secrets that only the admin can set, so any
 // account could otherwise read the admin's bank data through them. They stay
@@ -120,6 +161,8 @@ export {
   validateSessionMiddleware,
   requireActiveFileMiddleware,
   requireAdminSessionMiddleware,
+  requireProfileMiddleware,
+  requireProfileBudgetMiddleware,
   errorMiddleware,
   requestLoggerMiddleware,
 };

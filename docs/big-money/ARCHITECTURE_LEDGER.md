@@ -13,6 +13,7 @@ until merged.
 | Plaid module in the sync server     | Authenticated connection lifecycle, provider requests, encrypted provider records, webhook verification | [Plaid infrastructure](PLAID.md)                                       |
 | Financial module in the sync server | Connector-neutral accounts, transaction observations, durable ingestion, and pure ledger projection     | [Financial data contract](FINANCIAL_DATA.md)                           |
 | Job framework in the sync server    | Persisted scheduled and on-demand background jobs with leases, retries, owner scoping, and health       | [Background jobs](JOBS.md)                                             |
+| Profiles in the sync server         | Financial profiles and membership: the owner of bank connections, financial records and budget links    | [Profiles and ownership](PROFILES.md)                                  |
 | Future product work                 | Additional connectors, categorization, subscriptions, portfolios, profiles, and redesign                | [Workstreams and acceptance criteria](ROADMAP.md)                      |
 
 The server's provider and canonical financial stores are separate from Actual's
@@ -257,9 +258,9 @@ only to the admin (the first account); per-budget secrets are owner-only.
 
 **Status:** Contract, Plaid connector, and refresh job definition implemented
 (2026-12-08, W1.1, PR 1a, #16). The job is not registered with the server
-yet. Plaid Items are owned by a user since W6.1a (#12, L008), but the refresh job accepts only `{kind: 'profile'}` owners, while `ResolveConnector` must build Plaid stores scoped by user.
-**Open decision (with W6):** how a profile owner maps to that user scope,
-or whether registration waits for W6 to move Plaid Items to profiles.
+yet. Decided with W6 (2026-12-08): registration waits for L010, which moves
+Plaid Items to profiles; the connector's scope is then the profile id of the
+job's `{kind: 'profile'}` owner, with no profile-to-user mapping.
 Connection health storage and the refresh route come with registration.
 
 `src/connectors/` defines a `Connector` (`collect(connectionId, signal)` and
@@ -282,12 +283,47 @@ fails as `INGESTION_FAILED`, retryable; the retry ingests everything stored.
 Rejected: keying health and refresh by Plaid Item (did not generalize), and
 connector-owned retries or locks (the job framework owns them).
 
+### L010 — Financial profiles own bank data; budgets keep their own links
+
+**Status:** Implemented on `claude/w6-profile-ownership` (2026-12-08); see
+[PROFILES.md](PROFILES.md).
+
+A financial profile, not a person or a budget, owns Plaid Items, link
+sessions, and every canonical financial record. People reach a profile through
+`profile_members(profile_id, user_id, role)`; W6.1 gives each person one
+personal profile (`profiles.personal_user_id` is unique), created at sign-up
+and on first use. A budget belongs to its owner's personal profile, a rule kept
+in one place (`profileHoldsBudget`). Each budget keeps its own links to the
+profile's records: `financial_account_links` (Actual account, import start
+date) and `financial_transaction_links` (budget row, acknowledged removal), so
+one bank account can feed several budgets without one budget seeing or writing
+another's rows (user decision, 2026-12-08).
+
+Requests resolve the profile with `requireProfileMiddleware` (personal by
+default, `X-Actual-Profile-Id` for another the person is an enabled member of)
+and `/financial` also requires its budget to be the profile's
+(`requireProfileBudgetMiddleware`). Repositories put `profile_id` in every
+statement, and ciphertext contexts name the profile. Jobs carry
+`{ kind: 'profile', id }` (L007), and the job framework runs `profiles.isActive`
+before every attempt. Deleting a person deletes their profile's data by foreign
+key and cancels its jobs.
+
+Migration `1796976000000-profiles` moves user-keyed data (L008) to personal
+profiles in one transaction, re-sealing every value, and turns each mapped
+account into a link for its budget.
+
+The cost: a second ciphertext migration, and a rollback that works only on an
+empty store. Rejected: keeping `user_id` as the owner (no path to households)
+and one budget per account (the user wants an account in several budgets).
+Still to build: per-profile secrets for Actual's other bank-sync connectors,
+and households and sharing (W6.2).
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:
 
-- Household sharing between accounts, and per-user secrets for Actual's
-  GoCardless and SimpleFIN connectors (L008).
+- Household sharing between accounts (W6.2), and per-profile secrets for
+  Actual's GoCardless and SimpleFIN connectors (L010).
 - Gmail authorization and Venmo email ingestion, with any scraping job designed
   separately; PayPal and Fidelity connection paths still need validation.
 - Integration of the CLI categorization review and optional local model with
@@ -295,8 +331,8 @@ These are planned work, not implemented architecture:
   the implemented CLI workflow.
 - Portfolio ownership, valuation/history, and investment transaction semantics.
 - Reconciliation previews. Refresh scheduling runs on the job framework (L007);
-  the refresh job is W1's (L009). Registering it waits on how a profile
-  owner maps to the user scope Plaid Items have had since W6.1a.
+  the refresh job is W1's (L009). Since L010 a Plaid connector's scope is
+  the profile id, so the job resolves `{ kind: 'profile', id }` directly.
 
 Use [ROADMAP.md](ROADMAP.md) for priorities, dependencies, and completion gates.
 

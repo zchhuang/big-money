@@ -73,11 +73,13 @@ credentials. Sandbox does not require your real bank login. Sources:
 ## Connection Flow
 
 All routes below are under `/plaid`. Supply `X-Actual-Token` with a session
-token from an account log-in. Since 2026-12-07 Items belong to the signed-in
-user, not to a budget: no `X-Actual-File-Id` is needed, one connection serves
-every budget of that user, and another user's Items answer as not found. Items
-are scoped to the user and environment, and link sessions to the initiating
-user (see [USER_ACCOUNTS.md](USER_ACCOUNTS.md)). This initial implementation targets one local
+token from an account log-in. Items belong to a financial profile, not to a
+budget (since 2026-12-08): no `X-Actual-File-Id` is needed, one connection
+serves every budget of the profile, and another profile's Items answer as not
+found. The profile is the person's personal one, or `X-Actual-Profile-Id` when
+they are a member of it; any other answers 403 `profile-access-denied`. Items
+are scoped to the profile and environment, and link sessions to the profile
+that began them (see [PROFILES.md](PROFILES.md)). This initial implementation targets one local
 server process, not a replicated deployment.
 
 1. `GET /status` reports configuration and enabled product lists (session required).

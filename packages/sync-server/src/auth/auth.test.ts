@@ -87,6 +87,23 @@ describe('sign up', () => {
     expect(user).toEqual({ user_name: 'ada@example.com', role: 'ADMIN' });
   });
 
+  it('gives every new account one personal profile it owns', async () => {
+    await signUp('first@example.com');
+    await signUp('second@example.com', PASSWORD, { invite: invite() });
+    const ids = credentialedUserIds();
+    expect(ids).toHaveLength(2);
+    for (const userId of ids) {
+      expect(
+        db().all(
+          `SELECT profile_members.role FROM profiles
+           JOIN profile_members ON profile_members.profile_id = profiles.id
+           WHERE profiles.personal_user_id = ? AND profile_members.user_id = ?`,
+          [userId, userId],
+        ),
+      ).toEqual([{ role: 'owner' }]);
+    }
+  });
+
   it('makes only the first account an admin', async () => {
     await signUp('first@example.com');
     const second = await signUp('second@example.com', PASSWORD, {
@@ -456,6 +473,12 @@ describe('taking over an existing server', () => {
     expect(
       db().first("SELECT user_name FROM users WHERE id = 'legacy-anonymous'"),
     ).toEqual({ user_name: 'ada@example.com' });
+    // The old user keeps its personal profile, and with it its bank data.
+    expect(
+      db().all(
+        "SELECT id FROM profiles WHERE personal_user_id = 'legacy-anonymous'",
+      ),
+    ).toHaveLength(1);
     expect(
       db().first("SELECT 1 FROM auth WHERE method = 'password'"),
     ).toBeNull();

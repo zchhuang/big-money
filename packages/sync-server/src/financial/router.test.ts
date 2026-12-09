@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getAccountDb } from '#account-db';
 import { createVault } from '#plaid/vault';
+import { createProfileService } from '#profiles/service';
 
 import type { Observation } from './models';
 import { createFinancialRouter } from './router';
@@ -20,24 +21,26 @@ const definition = {
   currency: { code: 'USD', scale: 2 },
 };
 // valid-token signs in as genericAdmin, the owner of fileId and otherFileId;
-// genericUser owns userFileId.
-const ME = 'genericAdmin';
-const THEM = 'genericUser';
+// genericUser (valid-token-user) owns userFileId. ME and THEM are their
+// personal profiles.
+const profiles = createProfileService(getAccountDb().db);
+const ME = profiles.ensurePersonalProfile('genericAdmin');
+const THEM = profiles.ensurePersonalProfile('genericUser');
 let fileId: string;
 let otherFileId: string;
 let userFileId: string;
 let opened: string[];
 
-function store(userId = ME) {
-  return createFinancialStore(getAccountDb().db, vault, userId);
+function store(profileId = ME) {
+  return createFinancialStore(getAccountDb().db, vault, profileId);
 }
-function app(open: OpenFinancialStore = userId => store(userId)) {
+function app(open: OpenFinancialStore = profileId => store(profileId)) {
   return express()
     .use(express.json())
     .use(
-      createFinancialRouter(userId => {
-        opened.push(userId);
-        return open(userId);
+      createFinancialRouter(profileId => {
+        opened.push(profileId);
+        return open(profileId);
       }),
     );
 }
@@ -55,9 +58,9 @@ beforeEach(() => {
   userFileId = `financial-${randomUUID()}`;
   opened = [];
   for (const [id, owner] of [
-    [fileId, ME],
-    [otherFileId, ME],
-    [userFileId, THEM],
+    [fileId, 'genericAdmin'],
+    [otherFileId, 'genericAdmin'],
+    [userFileId, 'genericUser'],
   ]) {
     getAccountDb().mutate(
       'INSERT INTO files (id, owner, deleted) VALUES (?, ?, 0)',
@@ -66,12 +69,14 @@ beforeEach(() => {
   }
 });
 afterEach(() => {
-  for (const userId of [ME, THEM]) {
-    getAccountDb().mutate('DELETE FROM financial_accounts WHERE user_id = ?', [
-      userId,
-    ]);
+  for (const profileId of [ME, THEM]) {
+    getAccountDb().mutate(
+      'DELETE FROM financial_accounts WHERE profile_id = ?',
+      [profileId],
+    );
   }
   for (const id of [fileId, otherFileId, userFileId]) {
+    getAccountDb().mutate('DELETE FROM user_access WHERE file_id = ?', [id]);
     getAccountDb().mutate('DELETE FROM files WHERE id = ?', [id]);
   }
 });
@@ -91,7 +96,34 @@ describe('financial API authorization', () => {
     expect(opened).toEqual([]);
   });
 
-  it("cannot read or map another user's account", async () => {
+  it('refuses a budget shared with the user but held by another profile, and opens no store', async () => {
+    store().registerAccount(source, 'account-1', definition);
+    // Actual's file sharing lets genericUser open the budget itself...
+    getAccountDb().mutate(
+      'INSERT INTO user_access (user_id, file_id) VALUES (?, ?)',
+      ['genericUser', fileId],
+    );
+    for (const path of ['/accounts', '/plan']) {
+      const response = await request(app())
+        .post(path)
+        .set('x-actual-token', 'valid-token-user')
+        .set('x-actual-file-id', fileId)
+        .send({ budgetCurrency: 'USD' })
+        .expect(403);
+      // ...but not the bank data of the profile that holds it.
+      expect(response.body.reason).toBe('budget-not-in-profile');
+    }
+    const named = await request(app())
+      .post('/accounts')
+      .set('x-actual-token', 'valid-token-user')
+      .set('x-actual-file-id', fileId)
+      .set('x-actual-profile-id', ME)
+      .expect(403);
+    expect(named.body.reason).toBe('profile-access-denied');
+    expect(opened).toEqual([]);
+  });
+
+  it("cannot read or map another profile's account", async () => {
     const theirs = store(THEM).registerAccount(source, 'account-1', definition);
     const listed = await send('/accounts').expect(200);
     expect(listed.body.data).toEqual([]);
@@ -100,7 +132,9 @@ describe('financial API authorization', () => {
       importStartDate: null,
     }).expect(404);
     expect(mapped.body.reason).toBe('financial-account-not-found');
-    expect(store(THEM).account(theirs.id).actualAccountId).toBeNull();
+    expect(
+      store(THEM).account(theirs.id, userFileId).actualAccountId,
+    ).toBeNull();
   });
 
   it('reports a server without a financial key as unavailable', async () => {
@@ -150,7 +184,7 @@ describe('financial API accounts', () => {
       actualAccountId: 'actual-checking',
       importStartDate: '2026-11-01',
     });
-    expect(store().account(account.id)).toMatchObject({
+    expect(store().account(account.id, fileId)).toMatchObject({
       actualAccountId: 'actual-checking',
       importStartDate: '2026-11-01',
     });
@@ -182,7 +216,7 @@ describe('financial API accounts', () => {
       code,
     );
     expect(response.body.reason).toBe(reason);
-    expect(store().account(account.id)).toMatchObject({
+    expect(store().account(account.id, fileId)).toMatchObject({
       actualAccountId: 'actual-checking',
       importStartDate: '2026-11-01',
     });
@@ -199,8 +233,10 @@ describe('financial API accounts', () => {
     expect(response.body.reason).toBe(
       'financial-actual-account-already-mapped',
     );
-    expect(store().account(first.id).actualAccountId).toBe('actual-checking');
-    expect(store().account(second.id).actualAccountId).toBeNull();
+    expect(store().account(first.id, fileId).actualAccountId).toBe(
+      'actual-checking',
+    );
+    expect(store().account(second.id, fileId).actualAccountId).toBeNull();
   });
 });
 
@@ -227,8 +263,8 @@ describe('financial API ledger plan', () => {
   }
   // A mapped account holding one posted, one pending, and one removed
   // transaction. Returns their canonical IDs.
-  function seed(budget: string, userId = ME) {
-    const userStore = store(userId);
+  function seed(budget: string, profileId = ME) {
+    const userStore = store(profileId);
     // One bank connection per budget, each mapped into its own budget.
     const bank = { provider: 'fixture', connectionId: `connection-${budget}` };
     const account = userStore.registerAccount(bank, 'account-1', definition);
@@ -243,8 +279,8 @@ describe('financial API ledger plan', () => {
     ]);
     return { posted: posted.id, pending: pending.id, removed: removed.id };
   }
-  function acknowledgedRows(budget: string, userId = ME) {
-    return store(userId)
+  function acknowledgedRows(budget: string, profileId = ME) {
+    return store(profileId)
       .projection(budget, 'USD')
       .upserts.filter(u => u.actualTransactionId !== null);
   }
@@ -376,7 +412,7 @@ describe('financial API ledger plan', () => {
     expect(store().projection(fileId, 'USD').deletions).toHaveLength(1);
   });
 
-  it("cannot acknowledge the user's transactions of another budget", async () => {
+  it("cannot acknowledge the profile's transactions of another budget", async () => {
     const elsewhere = seed(otherFileId);
     seed(fileId);
 
@@ -392,7 +428,7 @@ describe('financial API ledger plan', () => {
     expect(store().projection(otherFileId, 'USD').deletions).toHaveLength(1);
   });
 
-  it("cannot acknowledge another user's transactions", async () => {
+  it("cannot acknowledge another profile's transactions", async () => {
     const theirs = seed(userFileId, THEM);
     seed(fileId);
 
@@ -408,7 +444,7 @@ describe('financial API ledger plan', () => {
     expect(store(THEM).projection(userFileId, 'USD').deletions).toHaveLength(1);
   });
 
-  it("cannot reach another user's budget even with an account of one's own", async () => {
+  it("cannot reach another person's budget even with an account of one's own", async () => {
     seed(fileId);
     const response = await send(
       '/plan',

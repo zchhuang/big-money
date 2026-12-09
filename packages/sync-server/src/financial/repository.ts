@@ -1,5 +1,7 @@
 import type Database from 'better-sqlite3';
 
+import { profileHoldsBudget } from '#profiles/repository';
+
 import type {
   AccountDefinition,
   FinancialAccount,
@@ -13,7 +15,6 @@ import type {
 type AccountRow = {
   id: string;
   payload: string;
-  actual_file_id: string | null;
   actual_account_id: string | null;
   import_start_date: string | null;
 };
@@ -24,39 +25,46 @@ type TransactionRow = {
   removal_acknowledged: 0 | 1;
 };
 
-// Binds each ciphertext to its owner and record. Version 1 used the budget
-// file ID; user-ownership-migration.ts re-sealed those values with this one.
+// Binds each ciphertext to its owning profile and record. Earlier owners'
+// contexts are frozen in the migrations that re-sealed them.
 export function financialContext(
-  userId: string,
+  profileId: string,
   ...parts: (string | number)[]
 ) {
-  return JSON.stringify(['financial-user-v1', userId, ...parts]);
+  return JSON.stringify(['financial-profile-v1', profileId, ...parts]);
 }
 
-const ACCOUNT_COLUMNS =
-  'id,payload,actual_file_id,actual_account_id,import_start_date';
+// A budget's links to an account or transaction are read with it; reads for no
+// budget (null) see none.
+const ACCOUNT_SELECT = `SELECT a.id,a.payload,l.actual_account_id,l.import_start_date
+  FROM financial_accounts a
+  LEFT JOIN financial_account_links l ON l.file_id=? AND l.profile_id=a.profile_id AND l.account_id=a.id`;
+const TRANSACTION_SELECT = `SELECT t.id,t.payload,l.actual_transaction_id,COALESCE(l.removal_acknowledged,0) AS removal_acknowledged
+  FROM financial_transactions t
+  LEFT JOIN financial_transaction_links l ON l.file_id=? AND l.profile_id=t.profile_id AND l.transaction_id=t.id`;
 
-// SQL, encryption, and user scoping only. The service owns financial decisions.
+// SQL, encryption, and profile scoping only. The service owns financial
+// decisions. Calls that take a fileId act on that budget's links only.
 export function createFinancialRepository(
   db: Database.Database,
   vault: Vault,
-  userId: string,
+  profileId: string,
 ) {
   function context(...parts: (string | number)[]) {
-    return financialContext(userId, ...parts);
+    return financialContext(profileId, ...parts);
   }
   function open<T>(ciphertext: string, ...parts: (string | number)[]): T {
     // Only this repository writes these authenticated, encrypted typed records.
     return vault.open(ciphertext, context(...parts)) as T;
   }
-  function accountValue(row: AccountRow): FinancialAccount {
-    return {
+  function accountValue(fileId: string | null) {
+    return (row: AccountRow): FinancialAccount => ({
       ...open<AccountDefinition>(row.payload, 'account', row.id),
       id: row.id,
-      actualFileId: row.actual_file_id,
+      actualFileId: row.actual_account_id === null ? null : fileId,
       actualAccountId: row.actual_account_id,
       importStartDate: row.import_start_date,
-    };
+    });
   }
   function transactionValue(row: TransactionRow): StoredFinancialTransaction {
     return {
@@ -66,118 +74,127 @@ export function createFinancialRepository(
     };
   }
   return {
-    isActiveBudget(fileId: string) {
-      return !!db
-        .prepare('SELECT id FROM files WHERE id=? AND deleted=0')
-        .get(fileId);
+    // An active budget of this profile.
+    holdsBudget(fileId: string) {
+      return profileHoldsBudget(db, profileId, fileId);
     },
     atomic<T>(operation: () => T): T {
       return db.transaction(operation)();
     },
-    account(id: string) {
+    account(id: string, fileId: string | null = null) {
       const row = db
         .prepare<unknown[], AccountRow>(
-          `SELECT ${ACCOUNT_COLUMNS} FROM financial_accounts WHERE user_id=? AND id=?`,
+          `${ACCOUNT_SELECT} WHERE a.profile_id=? AND a.id=?`,
         )
-        .get(userId, id);
-      return row ? accountValue(row) : undefined;
+        .get(fileId, profileId, id);
+      return row ? accountValue(fileId)(row) : undefined;
     },
-    accounts() {
+    accounts(fileId: string | null = null) {
       return db
         .prepare<unknown[], AccountRow>(
-          `SELECT ${ACCOUNT_COLUMNS} FROM financial_accounts WHERE user_id=? ORDER BY id`,
+          `${ACCOUNT_SELECT} WHERE a.profile_id=? ORDER BY a.id`,
         )
-        .all(userId)
-        .map(accountValue);
+        .all(fileId, profileId)
+        .map(accountValue(fileId));
+    },
+    // The account linked to an Actual account in this budget, if any.
+    accountForActual(fileId: string, actualId: string) {
+      return db
+        .prepare<unknown[], { account_id: string }>(
+          'SELECT account_id FROM financial_account_links WHERE file_id=? AND profile_id=? AND actual_account_id=?',
+        )
+        .get(fileId, profileId, actualId)?.account_id;
     },
     accountSource(source: Source, externalId: string) {
       return db
         .prepare<unknown[], { account_id: string }>(
-          'SELECT account_id FROM financial_account_sources WHERE user_id=? AND provider=? AND connection_id=? AND external_id=?',
+          'SELECT account_id FROM financial_account_sources WHERE profile_id=? AND provider=? AND connection_id=? AND external_id=?',
         )
-        .get(userId, source.provider, source.connectionId, externalId)
+        .get(profileId, source.provider, source.connectionId, externalId)
         ?.account_id;
     },
     insertAccount(id: string, definition: AccountDefinition) {
       db.prepare(
-        'INSERT INTO financial_accounts(user_id,id,payload) VALUES (?,?,?)',
-      ).run(userId, id, vault.seal(definition, context('account', id)));
+        'INSERT INTO financial_accounts(profile_id,id,payload) VALUES (?,?,?)',
+      ).run(profileId, id, vault.seal(definition, context('account', id)));
     },
     insertAccountSource(source: Source, externalId: string, id: string) {
       db.prepare(
-        'INSERT OR IGNORE INTO financial_account_sources(user_id,provider,connection_id,external_id,account_id) VALUES (?,?,?,?,?)',
-      ).run(userId, source.provider, source.connectionId, externalId, id);
+        'INSERT OR IGNORE INTO financial_account_sources(profile_id,provider,connection_id,external_id,account_id) VALUES (?,?,?,?,?)',
+      ).run(profileId, source.provider, source.connectionId, externalId, id);
     },
     mapAccount(
-      id: string,
       fileId: string,
+      id: string,
       actualId: string,
       importStartDate: string | null,
     ) {
       db.prepare(
-        'UPDATE financial_accounts SET actual_file_id=?, actual_account_id=?, import_start_date=? WHERE user_id=? AND id=?',
-      ).run(fileId, actualId, importStartDate, userId, id);
+        `INSERT INTO financial_account_links(file_id,profile_id,account_id,actual_account_id,import_start_date) VALUES (?,?,?,?,?)
+         ON CONFLICT(file_id,profile_id,account_id) DO UPDATE SET actual_account_id=excluded.actual_account_id, import_start_date=excluded.import_start_date`,
+      ).run(fileId, profileId, id, actualId, importStartDate);
     },
-    // What a previous budget recorded about an account's rows; a new budget
-    // starts from nothing.
-    forgetLedgerState(accountId: string) {
-      db.prepare(
-        'UPDATE financial_transactions SET actual_transaction_id=NULL, removal_acknowledged=0 WHERE user_id=? AND account_id=?',
-      ).run(userId, accountId);
-    },
-    transactionRecord(id: string) {
+    transactionRecord(id: string, fileId: string | null = null) {
       const row = db
         .prepare<unknown[], TransactionRow>(
-          'SELECT id,payload,actual_transaction_id,removal_acknowledged FROM financial_transactions WHERE user_id=? AND id=?',
+          `${TRANSACTION_SELECT} WHERE t.profile_id=? AND t.id=?`,
         )
-        .get(userId, id);
+        .get(fileId, profileId, id);
       return row ? transactionValue(row) : undefined;
     },
-    transactions() {
+    transactions(fileId: string | null = null) {
       return db
         .prepare<unknown[], TransactionRow>(
-          'SELECT id,payload,actual_transaction_id,removal_acknowledged FROM financial_transactions WHERE user_id=? ORDER BY id',
+          `${TRANSACTION_SELECT} WHERE t.profile_id=? ORDER BY t.id`,
         )
-        .all(userId)
+        .all(fileId, profileId)
         .map(transactionValue);
     },
     // Every transaction this source has reported, whatever its current status.
-    transactionsForSource(source: Source) {
+    transactionsForSource(source: Source): FinancialTransaction[] {
       return db
-        .prepare<unknown[], TransactionRow>(
-          `SELECT id,payload,actual_transaction_id,removal_acknowledged FROM financial_transactions
-           WHERE user_id=? AND id IN (
+        .prepare<unknown[], { id: string; payload: string }>(
+          `SELECT id,payload FROM financial_transactions
+           WHERE profile_id=? AND id IN (
              SELECT transaction_id FROM financial_transaction_sources
-             WHERE user_id=? AND provider=? AND connection_id=?)
+             WHERE profile_id=? AND provider=? AND connection_id=?)
            ORDER BY id`,
         )
-        .all(userId, userId, source.provider, source.connectionId)
-        .map(transactionValue);
+        .all(profileId, profileId, source.provider, source.connectionId)
+        .map(row =>
+          open<FinancialTransaction>(row.payload, 'transaction', row.id),
+        );
     },
     transactionSource(source: Source, externalId: string) {
       return db
         .prepare<unknown[], { transaction_id: string }>(
-          'SELECT transaction_id FROM financial_transaction_sources WHERE user_id=? AND provider=? AND connection_id=? AND external_id=?',
+          'SELECT transaction_id FROM financial_transaction_sources WHERE profile_id=? AND provider=? AND connection_id=? AND external_id=?',
         )
-        .get(userId, source.provider, source.connectionId, externalId)
+        .get(profileId, source.provider, source.connectionId, externalId)
         ?.transaction_id;
     },
     insertTransactionSource(source: Source, externalId: string, id: string) {
       db.prepare(
-        'INSERT OR IGNORE INTO financial_transaction_sources(user_id,provider,connection_id,external_id,transaction_id) VALUES (?,?,?,?,?)',
-      ).run(userId, source.provider, source.connectionId, externalId, id);
+        'INSERT OR IGNORE INTO financial_transaction_sources(profile_id,provider,connection_id,external_id,transaction_id) VALUES (?,?,?,?,?)',
+      ).run(profileId, source.provider, source.connectionId, externalId, id);
     },
     observationVersion(source: Source, externalId: string, version: number) {
       return db
         .prepare<unknown[], { transactionId: string; digest: string }>(
-          'SELECT transaction_id AS transactionId,digest FROM financial_observations WHERE user_id=? AND provider=? AND connection_id=? AND external_id=? AND version=?',
+          'SELECT transaction_id AS transactionId,digest FROM financial_observations WHERE profile_id=? AND provider=? AND connection_id=? AND external_id=? AND version=?',
         )
-        .get(userId, source.provider, source.connectionId, externalId, version);
+        .get(
+          profileId,
+          source.provider,
+          source.connectionId,
+          externalId,
+          version,
+        );
     },
     saveTransaction(value: FinancialTransaction) {
-      db.prepare(`INSERT INTO financial_transactions(user_id,id,account_id,payload) VALUES (?,?,?,?)
-        ON CONFLICT(user_id,id) DO UPDATE SET payload=excluded.payload`).run(
-        userId,
+      db.prepare(`INSERT INTO financial_transactions(profile_id,id,account_id,payload) VALUES (?,?,?,?)
+        ON CONFLICT(profile_id,id) DO UPDATE SET payload=excluded.payload`).run(
+        profileId,
         value.id,
         value.accountId,
         vault.seal(value, context('transaction', value.id)),
@@ -190,9 +207,9 @@ export function createFinancialRepository(
       digest: string,
     ) {
       db.prepare(
-        'INSERT INTO financial_observations(user_id,provider,connection_id,external_id,version,transaction_id,digest,payload) VALUES (?,?,?,?,?,?,?,?)',
+        'INSERT INTO financial_observations(profile_id,provider,connection_id,external_id,version,transaction_id,digest,payload) VALUES (?,?,?,?,?,?,?,?)',
       ).run(
-        userId,
+        profileId,
         source.provider,
         source.connectionId,
         observation.externalId,
@@ -217,9 +234,9 @@ export function createFinancialRepository(
           unknown[],
           { transactionId: string; version: number; payload: string }
         >(
-          'SELECT transaction_id AS transactionId,version,payload FROM financial_observations WHERE user_id=? AND provider=? AND connection_id=? AND external_id=? ORDER BY version DESC LIMIT 1',
+          'SELECT transaction_id AS transactionId,version,payload FROM financial_observations WHERE profile_id=? AND provider=? AND connection_id=? AND external_id=? ORDER BY version DESC LIMIT 1',
         )
-        .get(userId, source.provider, source.connectionId, externalId);
+        .get(profileId, source.provider, source.connectionId, externalId);
       return row
         ? {
             transactionId: row.transactionId,
@@ -237,9 +254,9 @@ export function createFinancialRepository(
     history(source: Source, externalId: string): Observation[] {
       return db
         .prepare<unknown[], { version: number; payload: string }>(
-          'SELECT version,payload FROM financial_observations WHERE user_id=? AND provider=? AND connection_id=? AND external_id=? ORDER BY version',
+          'SELECT version,payload FROM financial_observations WHERE profile_id=? AND provider=? AND connection_id=? AND external_id=? ORDER BY version',
         )
-        .all(userId, source.provider, source.connectionId, externalId)
+        .all(profileId, source.provider, source.connectionId, externalId)
         .map(row =>
           open<Observation>(
             row.payload,
@@ -251,28 +268,31 @@ export function createFinancialRepository(
           ),
         );
     },
-    mapTransaction(id: string, actualId: string) {
+    mapTransaction(fileId: string, id: string, actualId: string) {
       db.prepare(
-        'UPDATE financial_transactions SET actual_transaction_id=? WHERE user_id=? AND id=?',
-      ).run(actualId, userId, id);
+        `INSERT INTO financial_transaction_links(file_id,profile_id,transaction_id,actual_transaction_id) VALUES (?,?,?,?)
+         ON CONFLICT(file_id,profile_id,transaction_id) DO UPDATE SET actual_transaction_id=excluded.actual_transaction_id`,
+      ).run(fileId, profileId, id, actualId);
     },
     // The canonical transaction a budget row is acknowledged for, if any.
-    transactionForActual(actualId: string) {
+    transactionForActual(fileId: string, actualId: string) {
       return db
-        .prepare<unknown[], { id: string }>(
-          'SELECT id FROM financial_transactions WHERE user_id=? AND actual_transaction_id=?',
+        .prepare<unknown[], { transaction_id: string }>(
+          'SELECT transaction_id FROM financial_transaction_links WHERE file_id=? AND profile_id=? AND actual_transaction_id=?',
         )
-        .get(userId, actualId)?.id;
+        .get(fileId, profileId, actualId)?.transaction_id;
     },
-    acknowledgeRemoval(id: string) {
+    acknowledgeRemoval(fileId: string, id: string) {
       db.prepare(
-        'UPDATE financial_transactions SET removal_acknowledged=1 WHERE user_id=? AND id=?',
-      ).run(userId, id);
+        `INSERT INTO financial_transaction_links(file_id,profile_id,transaction_id,removal_acknowledged) VALUES (?,?,?,1)
+         ON CONFLICT(file_id,profile_id,transaction_id) DO UPDATE SET removal_acknowledged=1`,
+      ).run(fileId, profileId, id);
     },
+    // In every budget: a transaction the source brings back is live again.
     clearRemovalAcknowledgement(id: string) {
       db.prepare(
-        'UPDATE financial_transactions SET removal_acknowledged=0 WHERE user_id=? AND id=?',
-      ).run(userId, id);
+        'UPDATE financial_transaction_links SET removal_acknowledged=0 WHERE profile_id=? AND transaction_id=?',
+      ).run(profileId, id);
     },
   };
 }

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { applyFinancialSchema } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
+import { addPerson, createOwnerTables } from '#profiles/testing';
 
 import { readPlaidConfig } from './config';
 import { createPlaidConnector } from './connector';
@@ -16,8 +17,8 @@ import { createPlaidStore } from './store';
 import { createVault } from './vault';
 
 const key = randomBytes(32);
-const userId = 'user-a';
-const otherUserId = 'user-b';
+const profileId = 'profile-a';
+const otherProfileId = 'profile-b';
 const itemId = 'item-fixture';
 const checking = {
   account_id: 'account-1',
@@ -67,7 +68,7 @@ function plaidError(code: string, status = 400, type = 'ITEM_ERROR') {
 }
 
 function connector(
-  scope = userId,
+  scope = profileId,
   env: Record<string, string> = {},
   readKey = key,
   // Runs after a Plaid call settles, past axios's own cancellation checks,
@@ -129,7 +130,7 @@ function connector(
   return { plaid: createPlaidConnector({ service, config, scope }), store };
 }
 
-function seed(products: string[], scope = userId, id = itemId) {
+function seed(products: string[], scope = profileId, id = itemId) {
   createPlaidStore(db, key, 'sandbox').saveItem(scope, id, 'access-fixture', {
     item_id: id,
     products,
@@ -138,7 +139,7 @@ function seed(products: string[], scope = userId, id = itemId) {
 }
 
 function transactions() {
-  return createFinancialStore(db, createVault(key), userId).transactions();
+  return createFinancialStore(db, createVault(key), profileId).transactions();
 }
 
 const syncPage = {
@@ -161,8 +162,9 @@ function defaults(path: string): unknown {
 beforeEach(() => {
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
-  db.exec('CREATE TABLE users(id TEXT PRIMARY KEY);');
-  db.prepare('INSERT INTO users(id) VALUES (?), (?)').run(userId, otherUserId);
+  createOwnerTables(db);
+  addPerson(db, 'user-a', profileId);
+  addPerson(db, 'user-b', otherProfileId);
   applyPlaidSchema(db);
   paths = [];
   signals = [];
@@ -209,7 +211,7 @@ describe('Plaid connector collect', () => {
   it('skips a product the server does not have configured', async () => {
     applyFinancialSchema(db);
     seed(['transactions', 'liabilities']);
-    const { plaid } = connector(userId, { PLAID_OPTIONAL_PRODUCTS: '' });
+    const { plaid } = connector(profileId, { PLAID_OPTIONAL_PRODUCTS: '' });
     expect(await plaid.collect(itemId, signal)).toMatchObject({
       skipped: [{ product: 'liabilities', reason: 'not_configured' }],
     });
@@ -226,7 +228,7 @@ describe('Plaid connector collect', () => {
       action: 'wait',
       retryable: true,
     });
-    expect(store.item(userId, itemId).cursor).toBe('cursor-1');
+    expect(store.item(profileId, itemId).cursor).toBe('cursor-1');
 
     applyFinancialSchema(db);
     respond = path =>
@@ -240,8 +242,8 @@ describe('Plaid connector collect', () => {
 
   it("does not find another user's Item and writes nothing for it", async () => {
     applyFinancialSchema(db);
-    seed(['transactions'], otherUserId, 'item-other');
-    const { plaid, store } = connector(userId);
+    seed(['transactions'], otherProfileId, 'item-other');
+    const { plaid, store } = connector(profileId);
     const error = await plaid.collect('item-other', signal).catch(e => e);
     expect(plaid.classify(error)).toEqual({
       code: 'PLAID_ITEM_NOT_FOUND',
@@ -249,7 +251,7 @@ describe('Plaid connector collect', () => {
       retryable: false,
     });
     expect(paths).toEqual([]);
-    expect(store.item(otherUserId, 'item-other').cursor).toBeNull();
+    expect(store.item(otherProfileId, 'item-other').cursor).toBeNull();
   });
 
   it.each([
@@ -281,7 +283,7 @@ describe('Plaid connector collect', () => {
     applyFinancialSchema(db);
     // What an interrupted Link completion leaves behind.
     createPlaidStore(db, key, 'sandbox').saveItem(
-      userId,
+      profileId,
       itemId,
       'access-fixture',
       {
@@ -320,15 +322,15 @@ describe('Plaid connector collect', () => {
       applyFinancialSchema(db);
       seed(['transactions']);
       const controller = new AbortController();
-      const { plaid, store } = connector(userId, {}, key, called => {
+      const { plaid, store } = connector(profileId, {}, key, called => {
         if (called === method) controller.abort();
       });
-      const before = store.item(userId, itemId);
+      const before = store.item(profileId, itemId);
       await expect(plaid.collect(itemId, controller.signal)).rejects.toThrow();
-      const after = store.item(userId, itemId);
+      const after = store.item(profileId, itemId);
       // One page with has_more false: only the check before the commit stops it.
       expect(after.cursor).toBe(before.cursor);
-      expect(store.records(userId, itemId, kind, 10, 0)).toEqual([]);
+      expect(store.records(profileId, itemId, kind, 10, 0)).toEqual([]);
       if (method === 'accountsGet') {
         expect(after.revision).toBe(before.revision);
       }
@@ -350,7 +352,7 @@ describe('Plaid connector collect', () => {
         : defaults(path);
     await connector().plaid.collect(itemId, signal);
     const controller = new AbortController();
-    const { plaid, store } = connector(userId, {}, key, called => {
+    const { plaid, store } = connector(profileId, {}, key, called => {
       if (called === 'investmentsHoldingsGet') controller.abort();
     });
     respond = path => {
@@ -360,13 +362,13 @@ describe('Plaid connector collect', () => {
       return defaults(path);
     };
     await expect(plaid.collect(itemId, controller.signal)).rejects.toThrow();
-    expect(store.records(userId, itemId, 'holding', 10, 0)).toHaveLength(1);
+    expect(store.records(profileId, itemId, 'holding', 10, 0)).toHaveLength(1);
   });
 
   it('stops without retrying when stored data was sealed under another key', async () => {
     applyFinancialSchema(db);
     seed(['transactions']);
-    const { plaid } = connector(userId, {}, randomBytes(32));
+    const { plaid } = connector(profileId, {}, randomBytes(32));
     const error = await plaid.collect(itemId, signal).catch(e => e);
     expect(plaid.classify(error)).toEqual({
       code: 'PLAID_DECRYPT_FAILED',
@@ -409,14 +411,14 @@ describe('Plaid connector collect', () => {
     };
     await expect(plaid.collect(itemId, controller.signal)).rejects.toThrow();
     expect(pages).toBe(2);
-    expect(store.item(userId, itemId).cursor).toBeNull();
-    expect(store.records(userId, itemId, 'transaction', 10, 0)).toEqual([]);
+    expect(store.item(profileId, itemId).cursor).toBeNull();
+    expect(store.records(profileId, itemId, 'transaction', 10, 0)).toEqual([]);
   });
 
   it("collects one Item when another of the user's Items cannot be read", async () => {
     applyFinancialSchema(db);
     seed(['transactions']);
-    seed(['transactions'], userId, 'item-damaged');
+    seed(['transactions'], profileId, 'item-damaged');
     db.prepare("UPDATE plaid_items SET metadata = 'damaged' WHERE id = ?").run(
       'item-damaged',
     );
@@ -441,7 +443,7 @@ describe('Plaid connector collect', () => {
           }
         : defaults(path);
     await plaid.collect(itemId, signal);
-    expect(store.records(userId, itemId, 'holding', 10, 0)).toHaveLength(1);
+    expect(store.records(profileId, itemId, 'holding', 10, 0)).toHaveLength(1);
 
     respond = path => {
       if (path === '/investments/holdings/get') {
@@ -452,8 +454,8 @@ describe('Plaid connector collect', () => {
     expect(await plaid.collect(itemId, signal)).toMatchObject({
       skipped: [{ product: 'investments', reason: 'not_supported' }],
     });
-    expect(store.records(userId, itemId, 'holding', 10, 0)).toEqual([]);
-    expect(store.records(userId, itemId, 'security', 10, 0)).toEqual([]);
+    expect(store.records(profileId, itemId, 'holding', 10, 0)).toEqual([]);
+    expect(store.records(profileId, itemId, 'security', 10, 0)).toEqual([]);
   });
 
   it('restarts a transaction sync that Plaid reports as mutated mid-pagination', async () => {
@@ -489,7 +491,7 @@ describe('Plaid connector collect', () => {
       action: 'wait',
       retryable: true,
     });
-    expect(store.item(userId, itemId).cursor).toBeNull();
+    expect(store.item(profileId, itemId).cursor).toBeNull();
   });
 
   it.each([

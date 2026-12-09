@@ -11,8 +11,11 @@ import { Configuration, PlaidApi, Products } from 'plaid/legacy';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { getAccountDb } from '#account-db';
 import { applyFinancialSchema } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
+import { createProfileService } from '#profiles/service';
+import { addPerson, createOwnerTables } from '#profiles/testing';
 
 import { readPlaidConfig } from './config';
 import type { PlaidConfig } from './config';
@@ -36,10 +39,11 @@ function configuration(): PlaidConfig {
   if (!config) throw new Error('Test Plaid config required');
   return config;
 }
-// The users the shared test sessions sign in as: valid-token is
-// genericAdmin and valid-token-user is genericUser.
-const userId = 'genericAdmin';
-const secondUserId = 'genericUser';
+// The personal profiles of the users the shared test sessions sign in as:
+// valid-token is genericAdmin and valid-token-user is genericUser.
+const profiles = createProfileService(getAccountDb().db);
+const profileId = profiles.ensurePersonalProfile('genericAdmin');
+const secondProfileId = profiles.ensurePersonalProfile('genericUser');
 const itemId = 'item-test';
 const accessToken = 'access-sandbox-secret';
 const account = {
@@ -95,7 +99,7 @@ function service() {
   );
 }
 function seed() {
-  store.saveItem(userId, itemId, accessToken, {
+  store.saveItem(profileId, itemId, accessToken, {
     item_id: itemId,
     consented_products: ['transactions', 'investments', 'liabilities'],
   });
@@ -139,8 +143,9 @@ function defaults(path: string): unknown {
 beforeEach(() => {
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
-  db.exec('CREATE TABLE users(id TEXT PRIMARY KEY);');
-  db.prepare('INSERT INTO users(id) VALUES (?), (?)').run(userId, secondUserId);
+  createOwnerTables(db);
+  addPerson(db, 'genericAdmin', profileId);
+  addPerson(db, 'genericUser', secondProfileId);
   applyPlaidSchema(db);
   store = createPlaidStore(db, key, 'sandbox');
   calls.length = 0;
@@ -190,22 +195,24 @@ describe('Plaid configuration and encryption', () => {
 describe('Link lifecycle and persistence', () => {
   it('completes Hosted Link, retains investment account detail, and never returns access tokens', async () => {
     const api = service();
-    const link = await api.createLink(userId);
+    const link = await api.createLink(profileId);
     expect(link.url).toBe('https://secure.plaid.com/link/test');
     expect(calls[0].body).toMatchObject({
       products: ['transactions'],
       optional_products: ['investments', 'liabilities'],
     });
     expect(calls[0].body).not.toHaveProperty('account_filters');
-    expect(await api.complete(userId, link.sessionId)).toMatchObject({
+    expect(await api.complete(profileId, link.sessionId)).toMatchObject({
       itemId,
     });
-    expect(store.records(userId, itemId, 'account', 100, 0)).toEqual([account]);
-    expect(JSON.stringify(api.list(userId))).not.toContain(accessToken);
+    expect(store.records(profileId, itemId, 'account', 100, 0)).toEqual([
+      account,
+    ]);
+    expect(JSON.stringify(api.list(profileId))).not.toContain(accessToken);
     expect(
       JSON.stringify(db.prepare('SELECT * FROM plaid_items').all()),
     ).not.toContain(accessToken);
-    expect(await api.complete(userId, link.sessionId)).toMatchObject({
+    expect(await api.complete(profileId, link.sessionId)).toMatchObject({
       itemId,
     });
     expect(
@@ -213,7 +220,7 @@ describe('Link lifecycle and persistence', () => {
     ).toHaveLength(1);
   });
   it('can connect investment-only institutions without requiring Transactions', async () => {
-    await service().createLink(userId, undefined, 'investments');
+    await service().createLink(profileId, undefined, 'investments');
     expect(calls[0].body.products).toEqual(['investments']);
     expect(calls[0].body.optional_products).toEqual(['liabilities']);
   });
@@ -222,7 +229,7 @@ describe('Link lifecycle and persistence', () => {
     const reopenedDb = new Database(db.serialize());
     try {
       const reopened = createPlaidStore(reopenedDb, key, 'sandbox');
-      expect(reopened.token(userId, itemId)).toBe(accessToken);
+      expect(reopened.token(profileId, itemId)).toBe(accessToken);
     } finally {
       reopenedDb.close();
     }
@@ -230,21 +237,21 @@ describe('Link lifecycle and persistence', () => {
       JSON.stringify(db.prepare('SELECT * FROM plaid_items').all()),
     ).not.toContain(accessToken);
   });
-  it('scopes Link sessions to the user who started them', async () => {
+  it('scopes Link sessions to the profile that started them', async () => {
     const api = service();
-    const link = await api.createLink(userId);
-    await expect(api.complete(secondUserId, link.sessionId)).rejects.toThrow(
+    const link = await api.createLink(profileId);
+    await expect(api.complete(secondProfileId, link.sessionId)).rejects.toThrow(
       'plaid-session-not-found',
     );
     expect(calls).toHaveLength(1);
-    expect(api.list(secondUserId)).toEqual([]);
+    expect(api.list(secondProfileId)).toEqual([]);
   });
   it('waits for Link completion before exchanging', async () => {
     const api = service();
-    const link = await api.createLink(userId);
+    const link = await api.createLink(profileId);
     respond = path =>
       path === '/link/token/get' ? { link_sessions: [] } : defaults(path);
-    await expect(api.complete(userId, link.sessionId)).rejects.toThrow(
+    await expect(api.complete(profileId, link.sessionId)).rejects.toThrow(
       'plaid-link-pending',
     );
     expect(calls.some(c => c.path === '/item/public_token/exchange')).toBe(
@@ -253,17 +260,17 @@ describe('Link lifecycle and persistence', () => {
   });
   it('recovers after an accounts outage without re-exchanging the one-time token', async () => {
     const api = service();
-    const link = await api.createLink(userId);
+    const link = await api.createLink(profileId);
     respond = path => {
       if (path === '/accounts/get') throw new Error('offline');
       return defaults(path);
     };
-    await expect(api.complete(userId, link.sessionId)).rejects.toThrow(
+    await expect(api.complete(profileId, link.sessionId)).rejects.toThrow(
       'offline',
     );
-    expect(store.token(userId, itemId)).toBe(accessToken);
+    expect(store.token(profileId, itemId)).toBe(accessToken);
     respond = path => defaults(path);
-    await api.complete(userId, link.sessionId);
+    await api.complete(profileId, link.sessionId);
     expect(
       calls.filter(c => c.path === '/item/public_token/exchange'),
     ).toHaveLength(1);
@@ -271,31 +278,31 @@ describe('Link lifecycle and persistence', () => {
   it('reconnects an existing Item without creating another credential', async () => {
     seed();
     const api = service();
-    const link = await api.createLink(userId, itemId);
+    const link = await api.createLink(profileId, itemId);
     expect(calls[0].body).toHaveProperty('access_token', accessToken);
     expect(calls[0].body).not.toHaveProperty('products');
-    await api.complete(userId, link.sessionId);
+    await api.complete(profileId, link.sessionId);
     expect(calls.some(c => c.path === '/item/public_token/exchange')).toBe(
       false,
     );
   });
-  it('prevents cross-user access and cleans up only after provider revocation succeeds', async () => {
+  it('prevents cross-profile access and cleans up only after provider revocation succeeds', async () => {
     seed();
     const api = service();
-    expect(() => store.token(secondUserId, itemId)).toThrow();
+    expect(() => store.token(secondProfileId, itemId)).toThrow();
     expect(() =>
-      createPlaidStore(db, key, 'production').token(userId, itemId),
+      createPlaidStore(db, key, 'production').token(profileId, itemId),
     ).toThrow();
-    await expect(api.remove(secondUserId, itemId)).rejects.toThrow();
+    await expect(api.remove(secondProfileId, itemId)).rejects.toThrow();
     expect(calls).toHaveLength(0);
     respond = () => {
       throw new Error('offline');
     };
-    await expect(api.remove(userId, itemId)).rejects.toThrow();
-    expect(store.token(userId, itemId)).toBe(accessToken);
+    await expect(api.remove(profileId, itemId)).rejects.toThrow();
+    expect(store.token(profileId, itemId)).toBe(accessToken);
     respond = path => defaults(path);
-    await api.remove(userId, itemId);
-    expect(api.list(userId)).toEqual([]);
+    await api.remove(profileId, itemId);
+    expect(api.list(profileId)).toEqual([]);
   });
   it('creates and reverses the migration schema', () => {
     dropPlaidSchema(db);
@@ -306,8 +313,8 @@ describe('Link lifecycle and persistence', () => {
     ).toEqual([]);
     applyPlaidSchema(db);
     seed();
-    db.prepare('DELETE FROM users WHERE id = ?').run(userId);
-    expect(store.list(userId)).toEqual([]);
+    db.prepare('DELETE FROM users WHERE id = ?').run('genericAdmin');
+    expect(store.list(profileId)).toEqual([]);
   });
 });
 
@@ -351,9 +358,9 @@ describe('transaction and product data', () => {
         next_cursor: 'done',
       };
     };
-    await service().syncTransactions(userId, itemId);
-    expect(store.item(userId, itemId).cursor).toBe('done');
-    expect(store.records(userId, itemId, 'transaction', 100, 0)).toEqual([
+    await service().syncTransactions(profileId, itemId);
+    expect(store.item(profileId, itemId).cursor).toBe('done');
+    expect(store.records(profileId, itemId, 'transaction', 100, 0)).toEqual([
       { transaction_id: 'kept', account_id: 'account-1', amount: 7 },
     ]);
     expect(attempt).toBe(2);
@@ -370,11 +377,11 @@ describe('transaction and product data', () => {
         next_cursor: 'page-2',
       };
     };
-    await expect(service().syncTransactions(userId, itemId)).rejects.toThrow(
+    await expect(service().syncTransactions(profileId, itemId)).rejects.toThrow(
       'offline',
     );
-    expect(store.item(userId, itemId).cursor).toBeNull();
-    expect(store.records(userId, itemId, 'transaction', 100, 0)).toEqual([]);
+    expect(store.item(profileId, itemId).cursor).toBeNull();
+    expect(store.records(profileId, itemId, 'transaction', 100, 0)).toEqual([]);
   });
   it('applies deletions and rejects stale concurrent writes', async () => {
     seed();
@@ -386,7 +393,7 @@ describe('transaction and product data', () => {
       next_cursor: 'first',
     });
     const api = service();
-    await api.syncTransactions(userId, itemId);
+    await api.syncTransactions(profileId, itemId);
     respond = () => ({
       added: [],
       modified: [],
@@ -394,9 +401,9 @@ describe('transaction and product data', () => {
       has_more: false,
       next_cursor: 'second',
     });
-    await api.syncTransactions(userId, itemId);
-    expect(store.records(userId, itemId, 'transaction', 100, 0)).toEqual([]);
-    expect(() => store.apply(userId, itemId, 0, [])).toThrow(
+    await api.syncTransactions(profileId, itemId);
+    expect(store.records(profileId, itemId, 'transaction', 100, 0)).toEqual([]);
+    expect(() => store.apply(profileId, itemId, 0, [])).toThrow(
       'plaid-sync-conflict',
     );
   });
@@ -424,22 +431,24 @@ describe('transaction and product data', () => {
             },
           };
     const api = service();
-    await api.snapshot(userId, itemId, 'investments');
-    await api.snapshot(userId, itemId, 'liabilities');
-    expect(store.records(userId, itemId, 'holding', 100, 0)).toMatchObject([
+    await api.snapshot(profileId, itemId, 'investments');
+    await api.snapshot(profileId, itemId, 'liabilities');
+    expect(store.records(profileId, itemId, 'holding', 100, 0)).toMatchObject([
       { quantity: 0.123456 },
     ]);
-    expect(store.records(userId, itemId, 'liability', 100, 0)).toMatchObject([
-      { interest_rate: { percentage: 4.5 } },
-    ]);
+    expect(store.records(profileId, itemId, 'liability', 100, 0)).toMatchObject(
+      [{ interest_rate: { percentage: 4.5 } }],
+    );
     respond = () => ({ holdings: [], securities: [] });
-    await api.snapshot(userId, itemId, 'investments');
-    expect(store.records(userId, itemId, 'holding', 100, 0)).toEqual([]);
-    expect(store.records(userId, itemId, 'liability', 100, 0)).toHaveLength(1);
+    await api.snapshot(profileId, itemId, 'investments');
+    expect(store.records(profileId, itemId, 'holding', 100, 0)).toEqual([]);
+    expect(store.records(profileId, itemId, 'liability', 100, 0)).toHaveLength(
+      1,
+    );
   });
   it('does not initialize products outside the configured allowlist', async () => {
     seed();
-    await expect(service().snapshot(userId, itemId, 'auth')).rejects.toThrow(
+    await expect(service().snapshot(profileId, itemId, 'auth')).rejects.toThrow(
       'plaid-product-not-configured',
     );
     expect(calls).toHaveLength(0);
@@ -468,15 +477,17 @@ describe('investment activity', () => {
       };
     };
     await service().investmentTransactions(
-      userId,
+      profileId,
       itemId,
       '2026-01-01',
       '2026-11-11',
     );
     expect(
-      store.records(userId, itemId, 'investment_transaction', 100, 0),
+      store.records(profileId, itemId, 'investment_transaction', 100, 0),
     ).toHaveLength(2);
-    expect(store.records(userId, itemId, 'security', 100, 0)).toHaveLength(1);
+    expect(store.records(profileId, itemId, 'security', 100, 0)).toHaveLength(
+      1,
+    );
     expect(calls[1].body.options).toMatchObject({ offset: 1 });
   });
 });
@@ -518,7 +529,7 @@ describe('signed webhooks', () => {
     expect(db.prepare('SELECT * FROM plaid_webhook_events').all()).toHaveLength(
       1,
     );
-    expect(store.item(userId, itemId).status).toBe('attention_required');
+    expect(store.item(profileId, itemId).status).toBe('attention_required');
     await expect(
       receivePlaidWebhook(client(), store, jwt(), Buffer.from('{}')),
     ).rejects.toThrow('body hash');
@@ -546,8 +557,8 @@ describe('financial ingestion after Plaid changes', () => {
           }
         : defaults(path);
     const api = service();
-    const link = await api.createLink(userId);
-    expect(await api.complete(userId, link.sessionId)).toEqual({
+    const link = await api.createLink(profileId);
+    expect(await api.complete(profileId, link.sessionId)).toEqual({
       itemId,
       ingestion: expect.objectContaining({
         status: 'ok',
@@ -556,7 +567,7 @@ describe('financial ingestion after Plaid changes', () => {
       }),
     });
     expect(
-      createFinancialStore(db, createVault(key), userId).resolveAccount(
+      createFinancialStore(db, createVault(key), profileId).resolveAccount(
         { provider: 'plaid', connectionId: itemId },
         'account-1',
       ),
@@ -589,7 +600,34 @@ describe('HTTP authorization', () => {
     ]);
     expect(calls).toHaveLength(0);
   });
-  it("does not list or expose another user's Item", async () => {
+  it('refuses a profile the user is not a member of, and touches no Item', async () => {
+    seed();
+    for (const [method, path] of [
+      ['get', '/items'],
+      ['post', `/items/${itemId}/transactions`],
+      ['delete', `/items/${itemId}`],
+    ] as const) {
+      const result = await request(app())
+        [method](path)
+        .set('x-actual-token', 'valid-token-user')
+        .set('x-actual-profile-id', profileId)
+        .expect(403);
+      expect(result.body).toEqual({
+        status: 'error',
+        reason: 'profile-access-denied',
+      });
+    }
+    // Its own profile, named explicitly, works as the default does.
+    const own = await request(app())
+      .get('/items')
+      .set('x-actual-token', 'valid-token-user')
+      .set('x-actual-profile-id', secondProfileId)
+      .expect(200);
+    expect(own.body.data).toEqual([]);
+    expect(calls).toHaveLength(0);
+    expect(store.token(profileId, itemId)).toBe(accessToken);
+  });
+  it("does not list or expose another profile's Item", async () => {
     seed();
     const listed = await request(app())
       .get('/items')
@@ -609,7 +647,7 @@ describe('HTTP authorization', () => {
       expect(result.headers['cache-control']).toBe('no-store');
     }
     expect(calls).toHaveLength(0);
-    expect(store.token(userId, itemId)).toBe(accessToken);
+    expect(store.token(profileId, itemId)).toBe(accessToken);
   });
   it('sanitizes SDK errors that contain secret-bearing request configs', async () => {
     seed();
@@ -622,7 +660,7 @@ describe('HTTP authorization', () => {
     const result = await request(app())
       .post(`/items/${itemId}/accounts`)
       .set('x-actual-token', 'valid-token')
-      .set('x-actual-file-id', userId)
+      .set('x-actual-file-id', 'any-budget')
       .expect(502);
     expect(JSON.stringify(result.body)).not.toContain('private-secret');
     expect(result.body.code).toBe('ITEM_LOGIN_REQUIRED');
@@ -636,7 +674,7 @@ describe('HTTP authorization', () => {
     const accounts = await request(app())
       .post(`/items/${itemId}/accounts`)
       .set('x-actual-token', 'valid-token')
-      .set('x-actual-file-id', userId)
+      .set('x-actual-file-id', 'any-budget')
       .expect(200);
     expect(accounts.body.data).toEqual({
       updated: 1,
@@ -677,7 +715,7 @@ describe('HTTP authorization', () => {
       ingestion: { status: 'ok', accounts: 1, created: 1, rejected: [] },
     });
     const canonical = () =>
-      createFinancialStore(db, createVault(key), userId).transactions();
+      createFinancialStore(db, createVault(key), profileId).transactions();
     expect(canonical()).toMatchObject([
       { externalId: 'synced-purchase', amount: { minor: '-4250' } },
     ]);
@@ -702,7 +740,7 @@ describe('HTTP authorization', () => {
     const result = await request(app())
       .post(`/items/${itemId}/transactions`)
       .set('x-actual-token', 'valid-token')
-      .set('x-actual-file-id', userId)
+      .set('x-actual-file-id', 'any-budget')
       .expect(200);
     expect(result.body.data).toEqual({
       updated: 0,
@@ -713,6 +751,6 @@ describe('HTTP authorization', () => {
         reason: 'financial-ingestion-failed',
       },
     });
-    expect(store.item(userId, itemId).cursor).toBe('cursor-1');
+    expect(store.item(profileId, itemId).cursor).toBe('cursor-1');
   });
 });

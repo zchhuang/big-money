@@ -16,6 +16,7 @@ is to convert them.
 | `src/financial/`  | Connector-neutral accounts and transaction observations, durable ingestion, pure Actual ledger projection | [FINANCIAL_DATA.md](../../docs/big-money/FINANCIAL_DATA.md)             |
 | `src/jobs/`       | Background jobs: persisted queue, leases, retries, schedules, owner scoping, `/health` summary            | [JOBS.md](../../docs/big-money/JOBS.md)                                 |
 | `src/connectors/` | Provider-neutral connector contract and the `connectors.refresh` job; no provider knowledge               | [Architecture ledger L009](../../docs/big-money/ARCHITECTURE_LEDGER.md) |
+| `src/profiles/`   | Financial profiles and membership: who owns bank data, which budgets a profile holds                      | [PROFILES.md](../../docs/big-money/PROFILES.md)                         |
 | `migrations/`     | Schema for these modules, in Actual's server account database                                             | [Architecture ledger](../../docs/big-money/ARCHITECTURE_LEDGER.md)      |
 
 Both modules follow the
@@ -32,12 +33,13 @@ HTTP and storage.
   `runSourceIngestion`. Adapters only normalize, and provider normalization
   stays with the connector (`plaid/normalize.ts`); `financial/` has no provider
   knowledge.
-- **Scope every query to the signed-in user.** Plaid and financial data belong
-  to a user, not a budget ([USER_ACCOUNTS.md](../../docs/big-money/USER_ACCOUNTS.md)).
-  Construct `createFinancialStore(database, vault, userId)` with
-  `res.locals.user_id` from a validated session; pass a budget's file ID only
-  after `requireActiveFileMiddleware` has checked it. Never accept an unchecked
-  user or file ID.
+- **Scope every query to its financial profile.** Plaid and financial data
+  belong to a profile, not a person or a budget; a budget holds only links
+  ([PROFILES.md](../../docs/big-money/PROFILES.md)). Construct
+  `createFinancialStore(database, vault, profileId)` with `res.locals.profileId`,
+  or in a job or webhook with the profile of the stored connection. Never
+  accept an unchecked profile or file ID, and never query by an Item or record
+  ID alone.
 - **No admin bypass.** A budget file is reachable by its owner (or an inherited
   `user_access` row), whatever the role. Accounts live in `src/auth/`; do not
   revive the shared server password, `/admin` or `/openid`.
@@ -51,10 +53,12 @@ HTTP and storage.
   financial data in tests, fixtures, or docs.
 - **No new HTTP route without a real caller.** Each `/financial` route ships
   with the loot-core handler that calls it.
-- **Routers use the shared middleware.** `validateSessionMiddleware`, then
-  `requireActiveFileMiddleware` (`#util/middlewares`, sets `res.locals.fileId`)
-  for routes that act on one budget. `/plaid` needs no budget. Do not
-  re-implement the file-access check.
+- **Routers use the shared middleware** (`#util/middlewares`):
+  `validateSessionMiddleware`, then `requireProfileMiddleware`
+  (`res.locals.profileId`). Routes that act on one budget add
+  `requireActiveFileMiddleware` (`res.locals.fileId`) and
+  `requireProfileBudgetMiddleware`. `/plaid` needs no budget. Do not
+  re-implement these checks.
 - **Background work is a registered job.** Use `registerJob` (`src/jobs/`),
   not a `setInterval` or a queue of your own. Handlers are idempotent, scope
   stores to `ctx.owner`, honor `ctx.signal`, and throw `PermanentJobError` or

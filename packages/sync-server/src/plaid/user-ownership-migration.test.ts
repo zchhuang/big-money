@@ -9,6 +9,8 @@ import {
   createFinancialSchema,
 } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
+import { moveBankDataToProfiles } from '#profiles/ownership-migration';
+import { createProfileService } from '#profiles/service';
 
 import { createPlaidSchema } from './schema';
 import { createPlaidStore } from './store';
@@ -170,46 +172,55 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe('moving bank data from budgets to users', () => {
+  // Read through today's stores, after the next owner change (users to
+  // their personal profiles) has run too.
   it("gives each budget's Items and records to its owner, readable under the owner's keys", () => {
     seedBudget('ada-home', 'item-home', true, 'checking');
     seedBudget('ada-trip', 'item-trip', false, 'travel');
     seedBudget('bob-home', 'item-bob', true, 'bob-checking');
 
     moveBankDataToUsers(db, key);
+    moveBankDataToProfiles(db, key);
+    const profiles = createProfileService(db);
+    const [adaProfile, bobProfile] = ['ada', 'bob'].map(user =>
+      profiles.ensurePersonalProfile(user),
+    );
 
     const plaid = createPlaidStore(db, key, 'sandbox');
     expect(
       plaid
-        .list('ada')
+        .list(adaProfile)
         .map(item => item.id)
         .sort(),
     ).toEqual(['item-home', 'item-trip']);
-    expect(plaid.list('bob').map(item => item.id)).toEqual(['item-bob']);
-    expect(plaid.token('ada', 'item-trip')).toBe('token-item-trip');
-    expect(() => plaid.token('bob', 'item-home')).toThrow(
+    expect(plaid.list(bobProfile).map(item => item.id)).toEqual(['item-bob']);
+    expect(plaid.token(adaProfile, 'item-trip')).toBe('token-item-trip');
+    expect(() => plaid.token(bobProfile, 'item-home')).toThrow(
       'plaid-item-not-found',
     );
-    expect(plaid.item('ada', 'item-home')).toMatchObject({
+    expect(plaid.item(adaProfile, 'item-home')).toMatchObject({
       cursor: 'cursor-item-home',
       revision: 3,
     });
-    expect(plaid.records('ada', 'item-home', 'account', 10, 0)).toEqual([
+    expect(plaid.records(adaProfile, 'item-home', 'account', 10, 0)).toEqual([
       { name: 'record-item-home' },
     ]);
     expect(
       db.prepare('SELECT count(*) AS n FROM plaid_link_sessions').get(),
     ).toEqual({ n: 0 });
 
-    const ada = createFinancialStore(db, vault, 'ada');
+    const ada = createFinancialStore(db, vault, adaProfile);
     expect(
       ada
-        .accounts()
+        .accounts('ada-home')
         .map(acct => [acct.id, acct.actualFileId, acct.actualAccountId]),
     ).toEqual([
       ['checking', 'ada-home', 'actual-checking'],
       ['travel', null, null],
     ]);
-    expect(ada.account('checking').importStartDate).toBe('2026-11-01');
+    expect(ada.account('checking', 'ada-home').importStartDate).toBe(
+      '2026-11-01',
+    );
     expect(
       ada
         .transactions()
@@ -233,7 +244,7 @@ describe('moving bank data from budgets to users', () => {
       }),
     ]);
     expect(
-      createFinancialStore(db, vault, 'bob')
+      createFinancialStore(db, vault, bobProfile)
         .transactions()
         .map(tx => tx.description),
     ).toEqual(['Purchase in bob-home']);

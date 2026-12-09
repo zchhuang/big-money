@@ -21,6 +21,7 @@ import { createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
 import {
   hasRegisteredJobs,
+  registerOwnerCheck,
   serverJobsHealth,
   startServerJobs,
   stopServerJobs,
@@ -32,6 +33,7 @@ import {
   webhookHandlers as plaidWebhookHandlers,
 } from './plaid/router';
 import { createVault } from './plaid/vault';
+import { createProfileService } from './profiles/service';
 import { requireAdminSessionMiddleware } from './util/middlewares';
 
 const debugSensitive = createDebug('actual-sensitive:server');
@@ -91,13 +93,13 @@ app.use('/plaid', plaidHandlers);
 // API is available exactly when Plaid is configured.
 app.use(
   '/financial',
-  createFinancialRouter(userId => {
+  createFinancialRouter(profileId => {
     const plaid = readPlaidConfig();
     return plaid
       ? createFinancialStore(
           getAccountDb().db,
           createVault(plaid.encryptionKey),
-          userId,
+          profileId,
         )
       : null;
   }),
@@ -237,6 +239,9 @@ export function parseHTTPSConfig(value: string) {
 // It then raises the signal again, so the process still ends by that signal
 // as stock Actual does (exit status 143 or 130, not 0).
 function startBackgroundJobs() {
+  // A profile's jobs run only while it has an enabled owner.
+  const profiles = createProfileService(getAccountDb().db);
+  registerOwnerCheck('profile', profileId => profiles.isActive(profileId));
   startServerJobs(getAccountDb().db);
   if (!hasRegisteredJobs()) return;
   let stopping = false;

@@ -1,0 +1,79 @@
+import type Database from 'better-sqlite3';
+
+import type { ProfileMembership, ProfileRole } from './models';
+
+// The one rule for which budgets a profile holds, shared by the middleware and
+// the financial repository. W6.1: a budget belongs to its owner's personal
+// profile. W6.2 replaces this with an explicit files.profile_id.
+export function profileHoldsBudget(
+  db: Database.Database,
+  profileId: string,
+  fileId: string,
+): boolean {
+  return !!db
+    .prepare(
+      `SELECT 1 FROM files JOIN profiles ON profiles.personal_user_id = files.owner
+       WHERE files.id = ? AND files.deleted = 0 AND profiles.id = ?`,
+    )
+    .get(fileId, profileId);
+}
+
+// SQL only. The service decides when a profile is created and who may use it.
+export function createProfileRepository(db: Database.Database) {
+  return {
+    transaction<T>(action: () => T): T {
+      return db.transaction(action)();
+    },
+    userExists(userId: string): boolean {
+      return !!db.prepare('SELECT 1 FROM users WHERE id = ?').get(userId);
+    },
+    personalProfileId(userId: string): string | undefined {
+      return db
+        .prepare<[string], { id: string }>(
+          'SELECT id FROM profiles WHERE personal_user_id = ?',
+        )
+        .get(userId)?.id;
+    },
+    insertPersonalProfile(profileId: string, userId: string, now: string) {
+      db.prepare(
+        'INSERT INTO profiles (id, personal_user_id, created_at) VALUES (?, ?, ?)',
+      ).run(profileId, userId, now);
+      db.prepare(
+        "INSERT INTO profile_members (profile_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)",
+      ).run(profileId, userId, now);
+    },
+    membership(
+      profileId: string,
+      userId: string,
+    ): ProfileMembership | undefined {
+      const row = db
+        .prepare<[string, string], { role: ProfileRole }>(
+          `SELECT profile_members.role FROM profile_members
+           JOIN users ON users.id = profile_members.user_id
+           WHERE profile_members.profile_id = ? AND profile_members.user_id = ? AND users.enabled = 1`,
+        )
+        .get(profileId, userId);
+      return row ? { profileId, role: row.role } : undefined;
+    },
+    hasEnabledOwner(profileId: string): boolean {
+      return !!db
+        .prepare(
+          `SELECT 1 FROM profile_members JOIN users ON users.id = profile_members.user_id
+           WHERE profile_members.profile_id = ? AND profile_members.role = 'owner' AND users.enabled = 1`,
+        )
+        .get(profileId);
+    },
+    userIdsWithoutPersonalProfile(): string[] {
+      return db
+        .prepare<[], { id: string }>(
+          'SELECT id FROM users WHERE id NOT IN (SELECT personal_user_id FROM profiles WHERE personal_user_id IS NOT NULL) ORDER BY id',
+        )
+        .all()
+        .map(row => row.id);
+    },
+    holdsBudget(profileId: string, fileId: string): boolean {
+      return profileHoldsBudget(db, profileId, fileId);
+    },
+  };
+}
+export type ProfileRepository = ReturnType<typeof createProfileRepository>;

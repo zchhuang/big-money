@@ -31,13 +31,15 @@ Mounted at `/financial` on the sync server, and available only when Plaid is
 configured, because financial records are sealed with the Plaid encryption key.
 Without it every route answers 503 `financial-not-configured`, and with a key
 that cannot be read, 503 `financial-invalid-configuration`. Every route needs
-a session (`X-ACTUAL-TOKEN`) and an `X-Actual-File-Id` the user can access; the
-store is opened only after both checks pass. Responses are `no-store`.
+a session (`X-ACTUAL-TOKEN`), a financial profile the person is a member of
+(their personal profile, or `X-Actual-Profile-Id`), and an `X-Actual-File-Id`
+they can access that belongs to that profile; the store is opened only after
+these checks pass (see [PROFILES.md](PROFILES.md)). Responses are `no-store`.
 
-| Route                              | Body                                 | Returns                       |
-| ---------------------------------- | ------------------------------------ | ----------------------------- |
-| `POST /financial/accounts`         | `{}`                                 | The user's financial accounts |
-| `POST /financial/accounts/:id/map` | `{actualAccountId, importStartDate}` | The account after mapping     |
+| Route                              | Body                                 | Returns                   |
+| ---------------------------------- | ------------------------------------ | ------------------------- |
+| `POST /financial/accounts`         | `{}`                                 | The profile's accounts    |
+| `POST /financial/accounts/:id/map` | `{actualAccountId, importStartDate}` | The account after mapping |
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
@@ -45,12 +47,13 @@ different Actual account is refused with 409 `financial-account-already-mapped`,
 and an Actual account another financial account already uses is refused with
 409 `financial-actual-account-already-mapped`. The account shape is
 `FinancialAccountEntity` in loot-core, which the sync server reuses.
-Accounts belong to the signed-in user, so every budget of that user lists the
-same accounts; each account carries `actualFileId`, the budget it is mapped in
-(or `null`). Mapping an account that is mapped in another active budget is
-refused with 409 `financial-account-already-mapped`; a mapping left in a
-deleted budget is replaced. Another user's account answers 404, and a malformed
-body answers 400.
+Accounts belong to the financial profile, so every budget of the profile lists
+the same accounts, each with that budget's own mapping: `actualFileId` is the
+request's budget when the account is mapped in it, otherwise `null`. One
+account can be mapped in several budgets; each budget keeps its own Actual
+account, start date and rows (since 2026-12-08). Another profile's account
+answers 404, a budget of another profile 403 `budget-not-in-profile`, and a
+malformed body 400.
 
 loot-core calls these through the `financial-accounts-get` and
 `financial-account-map` handlers (`packages/loot-core/src/server/financial/app.ts`),
@@ -60,21 +63,25 @@ coordinator that calls them.
 
 ## Scope and Storage
 
-Construct `createFinancialStore(database, vault, authenticatedUserId)` with the
+Construct `createFinancialStore(database, vault, profileId)` with the
 server's SQLite database and a vault implementing authenticated `seal/open`.
 The existing AES-256-GCM vault can be supplied by the caller. The module does not
 read Plaid credentials or require Plaid to be enabled. Its migration adds separate
 financial tables to Actual's server account database.
 
-The caller must authenticate the user before constructing the handle. Every
-query and encryption context is scoped to that user ID (since 2026-12-07; see
-[USER_ACCOUNTS.md](USER_ACCOUNTS.md)). Operations that touch one budget (map,
-plan, acknowledge) also take the budget's file ID, which the router has already
-checked the user can access; the module checks that the budget is active.
-The plan covers accounts mapped to that budget plus unmapped ones, and an
-acknowledgement for a transaction of an account mapped elsewhere is refused
-with 404 `financial-transaction-not-in-budget`. Do not expose the module through
-an endpoint accepting an unchecked user or file ID.
+The caller must check the profile before constructing the handle: the person
+is a member (`requireProfileMiddleware`), or a job or webhook took it from the
+stored connection. Every query and encryption context is scoped to that profile
+(since 2026-12-08; see [PROFILES.md](PROFILES.md)). Operations that touch one
+budget (map, plan, acknowledge, and listing accounts with their mapping) also
+take the budget's file ID; the module checks that it is an active budget of the
+profile, and reads and writes only that budget's links
+(`financial_account_links`, `financial_transaction_links`). The plan covers
+every account of the profile, those not mapped in this budget held as
+unmapped; an acknowledgement for a transaction whose account is not mapped in
+this budget is refused with 404 `financial-transaction-not-in-budget`. Do not
+expose the module through an endpoint accepting an unchecked profile or file
+ID.
 
 Financial payloads, names, descriptions, and original source documents are
 encrypted with context binding. Source IDs, file/account/transaction IDs, versions,
@@ -194,7 +201,7 @@ from the cash transaction model and remains in the portfolio product models.
 
 ## Identity, Versions, and Financial Meaning
 
-Each source account/transaction alias is scoped by user, provider, connection,
+Each source account/transaction alias is scoped by profile, provider, connection,
 and external ID. Exact replay has no effect even if the receipt timestamp changes.
 A conflicting payload for an existing source version fails the whole batch.
 Older source observations remain in encrypted history without replacing current
@@ -223,8 +230,8 @@ settled ledger writes or destructive deletion instructions.
 
 After the user/client verifies the target account exists in the selected local
 budget, persist its ID and the import start date with `mapAccount`.
-Account/transaction mappings are unique per user and refuse reassignment
-to a different Actual account. Corrections/merge/undo need the explicit
+Account/transaction mappings are unique within a budget and refuse reassignment
+to a different Actual account; each budget of the profile has its own. Corrections/merge/undo need the explicit
 reconciliation workflow planned in W2.2.
 
 `projection(budgetCurrency)` returns an explicit plan:

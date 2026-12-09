@@ -72,7 +72,8 @@ first one.
    but no budget; `/financial` routes still require an accessible active budget for its context.
    Trade-off: a schema and ciphertext migration, because encryption contexts change from file to
    user. Rejected: keeping file keys and only checking the owner, which links each bank once per
-   budget.
+   budget. Superseded on 2026-12-08: a financial profile now owns this data and each budget keeps
+   its own links, so one account can feed several budgets ([PROFILES.md](PROFILES.md)).
 7. **Migration.** Decision: the anonymous user (`user_name ''`) that owns today's data becomes the
    first account. The first sign-up must give the old server password once, and keeps the same
    user id. Only a server that still signs in with that password can be claimed: its password row
