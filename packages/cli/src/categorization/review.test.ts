@@ -70,7 +70,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(directory, { recursive: true, force: true }));
 function persistence(server = 'http://localhost:5006', budget = 'budget-one') {
-  return openReviewState(directory, server, budget);
+  return openReviewState(directory, server, budget, 'fixture-person');
 }
 function review(model?: LocalModel) {
   return createCategorizationReview(

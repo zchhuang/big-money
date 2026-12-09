@@ -222,11 +222,12 @@ checks, credential ownership, and selectively shared views.
   financial records belong to the signed-in user, admin access to other users' data
   is removed, and passwords are reset by a server command. See
   [USER_ACCOUNTS.md](USER_ACCOUNTS.md) for decisions, milestones and limits.
-- **W6.1b — Financial profiles (in progress, 2026-12-08):** a profile owns bank
+- **W6.1b — Financial profiles (built, 2026-12-09):** a profile owns bank
   connections and financial records; each person has a personal profile; each
   budget keeps its own links, so one account can feed several budgets; Actual's
   other connectors keep sealed secrets per profile, set up by each person in the
-  app. Next: the CLI sidecar scope. See [PROFILES.md](PROFILES.md)
+  app; CLI categorization feedback is kept per person. Next: W6.2, after the
+  user decides how sharing works. See [PROFILES.md](PROFILES.md)
   and [the W6.2 plan](../../plans/w6-2-sharing.md).
 
 **Done when:** two test users can use independent profiles with no data/credential

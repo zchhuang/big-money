@@ -45,6 +45,10 @@ profiles with no leakage, and intentional sharing must follow documented roles
 5. **Deployment isolation.** One server for one household (current), or a
    hosted multi-customer service? The latter needs per-tenant keys and an
    operator-access policy before W6.2 can claim isolation.
+6. **Shared categorization corrections.** W6.1 keeps CLI feedback per person
+   on one device. Should household members share corrections on a shared
+   budget? If so, that is a server-side store scoped to the profile, not the
+   local sidecar.
 
 ## Milestones
 

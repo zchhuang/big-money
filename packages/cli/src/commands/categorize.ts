@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import * as api from '@actual-app/api';
 import type { Command } from 'commander';
 
 import { getMetaDir } from '#cache';
@@ -38,6 +39,7 @@ export function registerCategorizeCommand(program: Command) {
           join(getMetaDir(config.dataDir, config.syncId), 'categorization'),
           config.serverUrl,
           config.syncId,
+          await signedInUserId(),
         );
         const model =
           useModel && process.env.ACTUAL_LOCAL_MODEL
@@ -110,4 +112,17 @@ export function registerCategorizeCommand(program: Command) {
     .command('history')
     .description('List correction decisions and their provenance')
     .action(() => run(review => review.history()));
+}
+
+// Feedback is kept per signed-in person (CATEGORIZATION.md), so the CLI must
+// know who that is. An offline or signed-out session has no user ID: refuse.
+export async function signedInUserId(): Promise<string> {
+  const user = await api.internal?.send('subscribe-get-user');
+  const userId = user && 'userId' in user ? user.userId : null;
+  if (typeof userId !== 'string' || !userId) {
+    throw new Error(
+      'Categorization needs the server to confirm who is signed in; check the connection and sign in again.',
+    );
+  }
+  return userId;
 }
