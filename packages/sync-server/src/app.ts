@@ -289,11 +289,15 @@ export async function run() {
 
   // Connector secrets the upgrade held without the key are sealed once it is
   // set (PROFILES.md, Connector secrets).
-  const { waitingForKey } = sealWaitingSecrets(
+  const { waitingForKey, wrongKey } = sealWaitingSecrets(
     getAccountDb().db,
     readEncryptionKey(),
   );
-  if (waitingForKey > 0) {
+  if (wrongKey) {
+    console.error(
+      `PLAID_ENCRYPTION_KEY does not open data this server already sealed; ${waitingForKey} bank connector secrets keep waiting for the right key`,
+    );
+  } else if (waitingForKey > 0) {
     console.warn(
       `${waitingForKey} bank connector secrets wait for PLAID_ENCRYPTION_KEY; set it to use GoCardless, SimpleFIN, Pluggy, Akahu or Enable Banking`,
     );

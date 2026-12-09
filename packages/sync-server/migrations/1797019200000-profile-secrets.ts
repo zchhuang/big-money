@@ -14,10 +14,10 @@ export async function up() {
     getAccountDb().db,
     readEncryptionKey(),
   );
-  const count = dropped.shared + dropped.unowned;
+  const count = dropped.shared + dropped.unowned + dropped.superseded;
   if (count > 0) {
     console.warn(
-      `${count} bank connector secrets were removed (${dropped.shared} on budgets shared with others, ${dropped.unowned} with no owner); their owners enter them again in Settings`,
+      `${count} bank connector secrets were removed (${dropped.shared} on budgets shared with others, ${dropped.unowned} with no owner, ${dropped.superseded} replaced by another credential of the same owner); their owners enter them again in Settings if needed`,
     );
   }
 }

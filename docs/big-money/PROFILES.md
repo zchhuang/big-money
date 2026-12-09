@@ -103,30 +103,49 @@ which keeps today's app working. The app's admin and per-budget wording and
 choices stay until slice 2b.
 
 Migration `1797019200000-profile-secrets` decides once where each old secret
-goes, and nothing decides again later:
+goes, and nothing decides again later. The user decided that old secrets move
+to their owners (2026-12-08):
 
-- Server-wide secrets go to the server owner's personal profile (only an
-  admin could use them). With several owners: the first with a name, then
-  the first created.
-- A budget's own (SimpleFIN, Pluggy) go to that budget owner's profile, but
-  only when nobody else can open the budget. On a budget shared through
-  `user_access`, a collaborator could have saved them, so they are removed
-  rather than becoming the owner's credential.
+- Server-wide secrets go to the server owner's personal profile. Every admin
+  could use them before; now one person holds them. With several owners: the
+  first with a name (one who can sign in, not the anonymous owner from the
+  shared-password days), then the first created.
+- A budget's own (SimpleFIN, Pluggy) go to that budget owner's profile.
+- A connector's secrets move as one credential, never mixed: for one
+  profile, server-wide first, then the lowest budget id. The others are
+  removed (superseded).
 - Secrets with no existing owner (no server owner, a budget without one, or
   an owner who no longer exists) are removed, so a later owner of the budget
   never inherits them.
-- A connector's secrets move as one credential, never mixed: for one
-  profile, server-wide first, then the lowest budget id; the others are
-  removed.
+- A budget's own secrets are also removed when the budget has `user_access`
+  grants to anyone else. This is a conservative choice, not a fix for a known
+  path: `checkFilePermission` was always owner-only, so collaborators never
+  wrote them.
 
-Startup logs how many were removed and why; their owners enter them again.
-Without the key the server still starts: each secret already given to its
-profile waits in `profile_secrets_waiting`, unsealed as it was stored before,
-and the first start with the key seals it (`sealWaitingSecrets`, from `run` in
-`app.ts`) without looking up owners again. It changes nothing on failure, and
-a rerun changes nothing. Rolling it back works only while no profile has
-secrets, sealed or waiting. Deleted rows of the old plaintext `secrets` table
-can stay in the database file's free pages until SQLite reuses them or the
+The old rows record no author, so the owner rule is an accepted residual. A
+budget's own secrets could have been written by someone other than its owner:
+an admin, on any budget (upstream allowed `isAdmin ||`); a previous owner,
+because `updateFileOwner` and `transferAllFilesFromUser` never cleared
+`name:<fileId>` rows; and, upstream, any signed-in person through Enable
+Banking `/configure`. None of this is new exposure: the owner could already
+use that credential on that budget.
+
+Startup logs how many were removed and why; their owners enter them again if
+needed. Without the key the server still starts: each secret already given to
+its profile waits in `profile_secrets_waiting`, unsealed as it was stored
+before, and the first start with the key seals it (`sealWaitingSecrets`, from
+`run` in `app.ts`) without looking up owners again. A secret the profile set
+in the meantime is kept. Before sealing, the key must open what the server
+already sealed: the oldest profile secret and the oldest Plaid access token,
+each when there is one. A valid but different key would seal the secrets
+where nothing could open them, so they keep waiting and startup logs an
+error. While they wait, saving a secret with a key that fails this check is
+refused (`/secret` answers 503 `secrets-key-mismatch`), so a value sealed with
+the wrong key never passes for the right one. The migration changes
+nothing on failure, and a rerun changes nothing. Rolling it back is refused
+while any profile has secrets, sealed or waiting. Deleted rows of the old
+plaintext `secrets` table, and of `profile_secrets_waiting` once sealed, can
+stay in the database file's free pages until SQLite reuses them or the
 operator runs `VACUUM`.
 
 Saving a new SimpleFIN setup token drops the access key claimed from the old

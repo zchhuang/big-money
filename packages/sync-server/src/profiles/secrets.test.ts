@@ -3,6 +3,9 @@ import { randomBytes } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { sealContext } from '#plaid/store';
+import { createVault } from '#plaid/vault';
+
 import {
   createProfileSecrets,
   createProfileSecretsSchema,
@@ -118,7 +121,12 @@ describe('moving server and budget secrets to profiles', () => {
     legacy('pluggyai_clientSecret:bob-away', 'fixture-pl-secret-away');
     legacy('pluggyai_itemIds:bob-away', 'fixture-pl-items-away');
 
-    moveSecretsToProfiles(db, key);
+    // Ada's trip access key, and Bob's home pair, lose to another credential.
+    expect(moveSecretsToProfiles(db, key).dropped).toEqual({
+      shared: 0,
+      unowned: 0,
+      superseded: 3,
+    });
 
     const secrets = createProfileSecrets(db, key);
     expect(secrets.get('profile-ada', 'gocardless_secretId')).toBe(
@@ -155,7 +163,7 @@ describe('moving server and budget secrets to profiles', () => {
 
     expect(moveSecretsToProfiles(db, null)).toEqual({
       waitingForKey: 0,
-      dropped: { shared: 0, unowned: 4 },
+      dropped: { shared: 0, unowned: 4, superseded: 0 },
     });
     // The budget gets an owner, and the server one, after the migration.
     db.exec(
@@ -184,6 +192,7 @@ describe('moving server and budget secrets to profiles', () => {
     expect(moveSecretsToProfiles(db, key).dropped).toEqual({
       shared: 2,
       unowned: 0,
+      superseded: 0,
     });
 
     const secrets = createProfileSecrets(db, key);
@@ -220,6 +229,133 @@ describe('moving server and budget secrets to profiles', () => {
     expect(db.prepare('SELECT * FROM profile_secrets').all()).toEqual(after);
   });
 
+  it('prefers an owner who can sign in over the anonymous password-mode owner', () => {
+    // Ada is the anonymous owner from the shared-password days, created
+    // first and listed first; Carol signed up later as an owner.
+    db.exec('CREATE INDEX users_by_owner ON users(owner, id)');
+    addPerson(db, 'carol', 'profile-carol');
+    db.exec(`
+      UPDATE users SET owner = 0;
+      UPDATE users SET owner = 1, user_name = '' WHERE id = 'ada';
+      UPDATE users SET owner = 1, user_name = 'carol' WHERE id = 'carol';
+    `);
+    legacy('akahu_userToken', 'fixture-akahu');
+
+    moveSecretsToProfiles(db, key);
+
+    const secrets = createProfileSecrets(db, key);
+    expect(secrets.get('profile-carol', 'akahu_userToken')).toBe(
+      'fixture-akahu',
+    );
+    expect(secrets.get('profile-ada', 'akahu_userToken')).toBeNull();
+  });
+
+  it('keeps a secret a profile already set over the one waiting for it', () => {
+    legacy('akahu_userToken', 'fixture-old');
+    moveSecretsToProfiles(db, null);
+    createProfileSecrets(db, key).set(
+      'profile-ada',
+      'akahu_userToken',
+      'fixture-entered-since',
+    );
+
+    sealWaitingSecrets(db, key);
+
+    expect(
+      createProfileSecrets(db, key).get('profile-ada', 'akahu_userToken'),
+    ).toBe('fixture-entered-since');
+  });
+
+  it.each(['a profile secret', 'a Plaid access token'])(
+    'does not seal waiting secrets with a key that does not open %s already sealed',
+    sealed => {
+      createProfileSecretsSchema(db);
+      if (sealed === 'a profile secret') {
+        createProfileSecrets(db, key).set('profile-bob', 'akahu_appToken', 'x');
+      } else {
+        db.exec(
+          'CREATE TABLE plaid_items(id TEXT PRIMARY KEY, profile_id TEXT, token TEXT)',
+        );
+        db.prepare(
+          "INSERT INTO plaid_items VALUES ('item-1', 'profile-bob', ?)",
+        ).run(
+          createVault(key).seal(
+            'fixture-plaid-token',
+            sealContext('profile-bob', 'item-1', 'token'),
+          ),
+        );
+      }
+      legacy('akahu_userToken', 'fixture-akahu');
+      moveSecretsToProfiles(db, null);
+
+      expect(sealWaitingSecrets(db, randomBytes(32))).toEqual({
+        waitingForKey: 1,
+        wrongKey: true,
+      });
+      expect(sealWaitingSecrets(db, key)).toEqual({ waitingForKey: 0 });
+      expect(
+        createProfileSecrets(db, key).get('profile-ada', 'akahu_userToken'),
+      ).toBe('fixture-akahu');
+    },
+  );
+
+  it.each(['a profile secret', 'a Plaid access token'])(
+    'is not fooled by a newer %s sealed with a wrong key',
+    newer => {
+      const wrong = randomBytes(32);
+      db.exec(
+        'CREATE TABLE plaid_items(id TEXT PRIMARY KEY, profile_id TEXT, token TEXT)',
+      );
+      createProfileSecretsSchema(db);
+      const token = (k: Buffer, id: string) =>
+        createVault(k).seal(
+          'fixture-plaid-token',
+          sealContext('profile-bob', id, 'token'),
+        );
+      db.prepare(
+        "INSERT INTO plaid_items VALUES ('item-1', 'profile-bob', ?)",
+      ).run(token(key, 'item-1'));
+      if (newer === 'a profile secret') {
+        // The only profile secret was saved while the wrong key was set.
+        createProfileSecrets(db, wrong).set(
+          'profile-ada',
+          'akahu_appToken',
+          'y',
+        );
+      } else {
+        createProfileSecrets(db, key).set('profile-bob', 'akahu_appToken', 'x');
+        db.prepare(
+          "INSERT INTO plaid_items VALUES ('item-2', 'profile-bob', ?)",
+        ).run(token(wrong, 'item-2'));
+      }
+      legacy('akahu_userToken', 'fixture-akahu');
+      moveSecretsToProfiles(db, null);
+
+      expect(sealWaitingSecrets(db, wrong)).toEqual({
+        waitingForKey: 1,
+        wrongKey: true,
+      });
+    },
+  );
+
+  it('refuses to save a secret with a wrong key while secrets wait', () => {
+    createProfileSecretsSchema(db);
+    createProfileSecrets(db, key).set('profile-bob', 'akahu_appToken', 'x');
+    legacy('akahu_userToken', 'fixture-akahu');
+    moveSecretsToProfiles(db, null);
+
+    expect(() =>
+      createProfileSecrets(db, randomBytes(32)).set(
+        'profile-bob',
+        'akahu_appToken',
+        'y',
+      ),
+    ).toThrow('profile-secrets-key-mismatch');
+    expect(
+      createProfileSecrets(db, key).get('profile-bob', 'akahu_appToken'),
+    ).toBe('x');
+  });
+
   it('holds secrets for their owner without the key, and seals them at a start with it', () => {
     legacy('akahu_userToken', 'fixture-akahu');
 
@@ -249,9 +385,23 @@ describe('moving server and budget secrets to profiles', () => {
     createProfileSecrets(db, key).set('profile-ada', 'akahu_appToken', 'x');
     expect(() => moveSecretsToServer(db)).toThrow();
 
+    // Secrets waiting for the key are refused as well.
     db.exec('DELETE FROM profile_secrets');
     legacy('akahu_userToken', 'fixture-akahu');
     moveSecretsToProfiles(db, null);
     expect(() => moveSecretsToServer(db)).toThrow();
+
+    // A store from before the waiting table rolls back.
+    db.exec(
+      'DELETE FROM profile_secrets_waiting; DROP TABLE profile_secrets_waiting',
+    );
+    moveSecretsToServer(db);
+    expect(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE name LIKE 'profile_secrets%'",
+        )
+        .all(),
+    ).toEqual([]);
   });
 });

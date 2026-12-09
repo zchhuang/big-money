@@ -70,6 +70,18 @@ app.post('/', async (req, res) => {
       keyMissing(res);
       return;
     }
+    if (
+      error instanceof Error &&
+      error.message === 'profile-secrets-key-mismatch'
+    ) {
+      res.status(503).send({
+        status: 'error',
+        reason: 'secrets-key-mismatch',
+        details:
+          'PLAID_ENCRYPTION_KEY does not open the secrets this server already stores',
+      });
+      return;
+    }
     throw error;
   }
 
