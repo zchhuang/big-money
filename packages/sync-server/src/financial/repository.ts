@@ -129,14 +129,6 @@ export function createFinancialRepository(
         .all(fileId, profileId)
         .map(accountValue(fileId));
     },
-    // The account linked to an Actual account in this budget, if any.
-    accountForActual(fileId: string, actualId: string) {
-      return db
-        .prepare<unknown[], { account_id: string }>(
-          'SELECT account_id FROM financial_account_links WHERE file_id=? AND profile_id=? AND actual_account_id=?',
-        )
-        .get(fileId, profileId, actualId)?.account_id;
-    },
     accountSource(source: Source, externalId: string) {
       return db
         .prepare<unknown[], { account_id: string }>(
@@ -161,16 +153,10 @@ export function createFinancialRepository(
       actualId: string,
       importStartDate: string | null,
     ) {
-      // Another profile's link to the same Actual account fails the
-      // UNIQUE(file_id, actual_account_id) constraint, not the upsert target.
-      onUniqueConflict('financial-actual-account-already-mapped', () =>
-        db
-          .prepare(
-            `INSERT INTO financial_account_links(file_id,profile_id,account_id,actual_account_id,import_start_date) VALUES (?,?,?,?,?)
+      db.prepare(
+        `INSERT INTO financial_account_links(file_id,profile_id,account_id,actual_account_id,import_start_date) VALUES (?,?,?,?,?)
          ON CONFLICT(file_id,profile_id,account_id) DO UPDATE SET actual_account_id=excluded.actual_account_id, import_start_date=excluded.import_start_date`,
-          )
-          .run(fileId, profileId, id, actualId, importStartDate),
-      );
+      ).run(fileId, profileId, id, actualId, importStartDate);
     },
     transactionRecord(id: string, fileId: string | null = null) {
       const row = db

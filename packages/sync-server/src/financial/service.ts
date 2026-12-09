@@ -487,8 +487,9 @@ export function createFinancialService(repository: FinancialRepository) {
     },
     // Maps a canonical account to one Actual account in one of the profile's
     // budgets. Each budget has its own mapping, so one account can fill an
-    // account in several budgets. Calling it again with the same Actual
-    // account changes only the start date; null imports all history.
+    // account in several budgets, and several accounts can fill the same
+    // Actual account. Calling it again with the same Actual account changes
+    // only the start date; null imports all history.
     mapAccount(
       id: string,
       fileId: string,
@@ -507,10 +508,6 @@ export function createFinancialService(repository: FinancialRepository) {
           existing.actualAccountId !== actualId
         ) {
           throw new Error('financial-account-already-mapped');
-        }
-        const holder = repository.accountForActual(fileId, actualId);
-        if (holder && holder !== id) {
-          throw new Error('financial-actual-account-already-mapped');
         }
         repository.mapAccount(fileId, id, actualId, importStartDate);
         return account(id, fileId);

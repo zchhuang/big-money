@@ -226,9 +226,13 @@ checks, credential ownership, and selectively shared views.
   connections and financial records; each person has a personal profile; each
   budget keeps its own links, so one account can feed several budgets; Actual's
   other connectors keep sealed secrets per profile, set up by each person in the
-  app; CLI categorization feedback is kept per person. Next: W6.2, after the
-  user decides how sharing works. See [PROFILES.md](PROFILES.md)
-  and [the W6.2 plan](../../plans/w6-2-sharing.md).
+  app; CLI categorization feedback is kept per person. See
+  [PROFILES.md](PROFILES.md).
+- **W6.2 — Sharing and roles (deferred, 2026-12-09):** the user decided not to
+  build sharing or roles now: "just leave the possibility open to share and
+  keep users separate". Profiles and `profile_members` already allow a shared
+  profile later; each person stays in their own. See
+  [the W6.2 plan](../../plans/w6-2-sharing.md).
 
 **Done when:** two test users can use independent profiles with no data/credential
 leakage, and intentional sharing follows documented permissions. A display-name
@@ -361,4 +365,5 @@ implementation or making a coverage promise.
   affects institution eligibility, consent, and billing. Enable products deliberately.
 - Portfolio scope: confirm the desired allocation/performance features before G3;
   trade execution, automated transfers, and authoritative tax reporting are unscoped.
-- Profiles: confirm household sharing versus independent users before W6.2.
+- Profiles: answered 2026-12-09: independent users now, sharing kept possible
+  and deferred (W6.2).

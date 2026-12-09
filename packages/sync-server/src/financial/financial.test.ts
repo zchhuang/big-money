@@ -559,7 +559,7 @@ describe('removal acknowledgement', () => {
 });
 
 describe('one profile, several budgets', () => {
-  it("answers a conflict with another profile's leftover link as already mapped, not a raw database error", () => {
+  it("is not blocked by another profile's leftover link, and still refuses its budget rows", () => {
     const other = createFinancialStore(db, vault, 'profile-b');
     const otherAccount = other.registerAccount(
       { provider: 'plaid', connectionId: 'sandbox-item-2' },
@@ -580,10 +580,11 @@ describe('one profile, several budgets', () => {
     store.ingest(source, [observation()]);
     const [tx] = store.transactions();
 
-    expect(() =>
+    // A leftover link does not block the account: links feed it only
+    // through a profile that holds the budget.
+    expect(
       store.mapAccount(accountId, 'budget-a', 'actual-checking', null),
-    ).toThrow('financial-actual-account-already-mapped');
-    store.mapAccount(accountId, 'budget-a', 'actual-other', null);
+    ).toMatchObject({ actualAccountId: 'actual-checking' });
     expect(() =>
       store.acknowledgeLedger('budget-a', {
         transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-1' }],
@@ -719,13 +720,80 @@ describe('one profile, several budgets', () => {
     expect(
       store.mapAccount(savings, 'budget-b', 'shared-id', null),
     ).toMatchObject({ actualFileId: 'budget-b' });
+  });
+});
+
+describe('several accounts feeding one Actual account', () => {
+  it('maps a second account to an Actual account already in use, and keeps each account to one link per budget', () => {
+    const savings = store.registerAccount(source, 'account-2', definition()).id;
+    store.mapAccount(accountId, 'budget-a', 'actual-checking', null);
+    expect(
+      store.mapAccount(savings, 'budget-a', 'actual-checking', '2026-11-01'),
+    ).toMatchObject({
+      actualAccountId: 'actual-checking',
+      importStartDate: '2026-11-01',
+    });
+    expect(store.account(accountId, 'budget-a').actualAccountId).toBe(
+      'actual-checking',
+    );
     expect(() =>
-      store.mapAccount(
-        store.registerAccount(source, 'account-3', definition()).id,
-        'budget-a',
-        'shared-id',
-        null,
-      ),
-    ).toThrow('financial-actual-account-already-mapped');
+      store.mapAccount(savings, 'budget-a', 'actual-other', null),
+    ).toThrow('financial-account-already-mapped');
+  });
+
+  it('plans rows from both accounts into the one Actual account, each with its own import ID', () => {
+    const savings = store.registerAccount(source, 'account-2', definition()).id;
+    store.mapAccount(accountId, 'budget-a', 'actual-checking', null);
+    store.mapAccount(savings, 'budget-a', 'actual-checking', null);
+    // A move between the two accounts, and two same-day charges of the same
+    // amount: four rows, none merged.
+    store.ingest(source, [
+      observation({
+        externalId: 'move-out',
+        amount: { ...currency, minor: '-5000' },
+      }),
+      observation({
+        externalId: 'move-in',
+        sourceAccountId: 'account-2',
+        accountId: savings,
+        amount: { ...currency, minor: '5000' },
+      }),
+      observation({ externalId: 'coffee-1' }),
+      observation({
+        externalId: 'coffee-2',
+        sourceAccountId: 'account-2',
+        accountId: savings,
+      }),
+    ]);
+    const plan = store.projection('budget-a', 'USD');
+    expect(plan.excluded).toEqual([]);
+    expect(plan.upserts.map(u => u.transaction.account)).toEqual(
+      Array(4).fill('actual-checking'),
+    );
+    expect(new Set(plan.upserts.map(u => u.transaction.imported_id)).size).toBe(
+      4,
+    );
+    expect(plan.upserts.reduce((sum, u) => sum + u.transaction.amount, 0)).toBe(
+      -2598,
+    );
+  });
+
+  it('keeps the start date of each account apart', () => {
+    const savings = store.registerAccount(source, 'account-2', definition()).id;
+    store.mapAccount(accountId, 'budget-a', 'actual-checking', null);
+    store.mapAccount(savings, 'budget-a', 'actual-checking', '2026-11-12');
+    store.ingest(source, [
+      observation({ externalId: 'old-1' }),
+      observation({
+        externalId: 'old-2',
+        sourceAccountId: 'account-2',
+        accountId: savings,
+      }),
+    ]);
+    const plan = store.projection('budget-a', 'USD');
+    expect(plan.upserts).toHaveLength(1);
+    expect(plan.excluded).toEqual([
+      expect.objectContaining({ reason: 'before-import-start' }),
+    ]);
   });
 });

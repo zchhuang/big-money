@@ -1,10 +1,28 @@
 ---
 slug: w6-2-sharing
-status: draft
+status: deferred
 created: 2026-12-08
 ---
 
 # W6.2 — Additional users, households, and sharing
+
+## Status: deferred (2026-12-09)
+
+The user decided: "Don't worry about sharing or roles too much, just leave the
+possibility open to share and keep users separate". Nothing in this plan is
+being built now. What keeps sharing possible without more work:
+
+- A profile, not a person, owns bank data, and people reach it through
+  `profile_members(profile_id, user_id, role)`. A shared profile is a second
+  member row; no re-key or data move.
+- Every repository statement is scoped by `profile_id`, every route resolves
+  the profile through `requireProfileMiddleware`, and jobs run as
+  `{ kind: 'profile', id }`, so the checks a shared profile needs are already
+  in place.
+- Today each person has exactly one personal profile and no route adds a
+  member, so users stay separate.
+
+The decisions below stay open until the user picks sharing up again.
 
 ## Purpose
 
@@ -130,6 +148,7 @@ profiles with no leakage, and intentional sharing must follow documented roles
 
 ## Progress
 
+- [x] Sharing deferred by the user (2026-12-09); users stay separate
 - [ ] Decisions agreed with the user
 - [ ] Milestones 1–6
 

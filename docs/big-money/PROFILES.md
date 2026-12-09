@@ -169,9 +169,11 @@ Changing a budget's owner (`updateFileOwner`, `transferAllFilesFromUser`)
 drops, in the same transaction, the links of every profile that no longer
 holds it (`dropFormerHolderLinks` in `financial/repository.ts`): their
 accounts wait there as unmapped, and the new owner can map the same Actual
-accounts. A mapping or acknowledgement that still meets another profile's
-link answers 409 (`financial-actual-account-already-mapped`,
-`financial-transaction-already-mapped`), never a raw database error. Local
+accounts. An acknowledgement that still meets another profile's link answers
+409 (`financial-transaction-already-mapped`), never a raw database error. A
+mapping does not: several accounts, of one profile or of profiles that held the
+budget at different times, may share an Actual account (since 2026-12-09,
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#several-accounts-in-one-actual-account)). Local
 deletion does not revoke Plaid access or billing; disconnect the Item first.
 
 ## Migration from user-keyed storage
