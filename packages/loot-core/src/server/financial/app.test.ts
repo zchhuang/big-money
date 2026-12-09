@@ -143,6 +143,30 @@ describe('financial account mapping changes', () => {
     );
   });
 
+  it.each([
+    ['investment', 1],
+    ['loan', 1],
+    ['credit_card', 0],
+  ] as const)(
+    'creates a new account for a %s bank account with offbudget %s',
+    async (type, offbudget) => {
+      vi.spyOn(requests, 'post').mockImplementation(async (_url, body) => ({
+        ...serverAccount,
+        type,
+        actualAccountId: (body as { actualAccountId: string }).actualAccountId,
+      }));
+      const result = await mapNew({
+        id: 'canonical-checking',
+        name: 'Fixture',
+        importStartDate: null,
+      });
+      if (!('data' in result)) throw new Error('expected data');
+      expect(
+        await db.getAccount(result.data.actualAccountId ?? ''),
+      ).toMatchObject({ offbudget });
+    },
+  );
+
   it('creates no budget account when the server refuses the mapping', async () => {
     vi.spyOn(requests, 'post').mockRejectedValue(
       new PostError('financial-account-already-mapped'),

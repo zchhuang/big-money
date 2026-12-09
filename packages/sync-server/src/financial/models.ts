@@ -46,6 +46,9 @@ export type StoredFinancialTransaction = {
   actualTransactionId: string | null;
   // The app reported that the removed transaction has no row in the budget.
   removalAcknowledged: boolean;
+  // The source removed it before its account was mapped in this budget, so
+  // the removal does not apply to this budget's rows.
+  removalExcluded: boolean;
 };
 export type IngestionResult = {
   externalId: string;

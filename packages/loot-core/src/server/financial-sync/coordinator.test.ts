@@ -564,15 +564,5 @@ describe('applyLedgerPlan', () => {
       ]);
       expect(await liveRows()).toEqual([]);
     });
-
-    it('deletes a row the bank removed while the account was unmapped', async () => {
-      const s = server([['tx', planned('tx')]]);
-      await sync(s);
-      s.remap('savings');
-      s.remove('tx');
-      const result = await sync(s);
-      expect(result).toMatchObject({ removed: 1 });
-      expect(await liveRows()).toEqual([]);
-    });
   });
 });

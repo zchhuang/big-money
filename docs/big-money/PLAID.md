@@ -301,13 +301,16 @@ has Plaid configured and the budget is synced to it.
   bank accounts it brought, and opens it by itself when a connection
   completes on the page. Each bank account goes to a budget account, a new
   one ("New account: <name>", starting at 0), or nowhere ("Don't import"),
-  from an optional start date. Changing the date of a mapped account takes an
-  explicit "Import from <date>" or "Import all history"; a half-typed date
-  does nothing. Several may go to the same budget account.
+  from a start date. A new mapping starts 90 days back; importing everything
+  needs the "All history" box ticked, and an empty or half-typed date maps
+  nothing ("Choose a start date, or tick All history."). Changing the date of
+  a mapped account takes an explicit "Import from <date>" or "Import all
+  history". New investment and loan accounts are created off budget. Several may go to the same budget account.
   Moving one to another budget account unmaps it first; rows already
-  imported stay where they are and keep following the bank there, and only
-  transactions not imported before go to the new account (see FINANCIAL_DATA.md, mapping
-  again). If the second step fails, the previous mapping is restored.
+  imported stay where they are; those from the new start date follow the
+  bank again there, and removals made while it was unmapped never delete
+  them (see FINANCIAL_DATA.md, mapping again). Only transactions not imported
+  before go to the new account. If the second step fails, the previous mapping is restored.
 - **The wait:** the app asks the server to complete the session every 3
   seconds until the session's expiration, through `plaid-link-pending`. A
   failed request or a Plaid failure doubles the wait (up to a minute) and

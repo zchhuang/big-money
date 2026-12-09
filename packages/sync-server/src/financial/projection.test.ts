@@ -36,11 +36,13 @@ function record(
   patch: Partial<FinancialTransaction> = {},
   actualTransactionId: string | null = null,
   removalAcknowledged = false,
+  removalExcluded = false,
 ): StoredFinancialTransaction {
   return {
     value: { ...value, ...patch },
     actualTransactionId,
     removalAcknowledged,
+    removalExcluded,
   };
 }
 describe('pure ledger projection', () => {

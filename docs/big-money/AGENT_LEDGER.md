@@ -1526,3 +1526,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** a live bank sync after re-mapping (the Sandbox Item's login
   had expired), PR 3a (per-account freshness), a real connection the user
   authorizes.
+
+## 2026-12-09 — W1.1 PR 3b coordinator review (`claude/w1-account-mapping`)
+
+- **Scope:** the coordinator's three blockers on #29 and its nits.
+- **Changes:**
+  - **S1:** a re-map never deletes kept rows. Mapping an account into a budget where it had no link marks the removals already recorded (`removal_excluded`, a new migration). The projection lists no removal of an unlinked transaction before the start date. Docs and L012 are updated, and the coordinator test that pinned the old behaviour is removed.
+  - **S2:** a rejected request is now an error, the restore path runs, and the row is freed in `finally`.
+  - **S3:** a new mapping starts 90 days back. Importing all history needs "All history" ticked, and an empty date maps nothing.
+  - **Nits:**
+    - map-new holds a short mutator only for the batched local writes;
+    - investment and loan accounts are created off budget;
+    - the in-budget count ignores closed accounts;
+    - an on-screen note explains re-adoption.
+- **Checks:** recorded in the PR. Each new test failed first or under mutation.

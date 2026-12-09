@@ -12,6 +12,18 @@ export type MappingChoice =
   | { kind: 'account'; accountId: string }
   | { kind: 'new' };
 
+// A request that throws (the app's server failed, say) answers like one that
+// was refused, so a move still restores what it unmapped.
+async function settled<T extends object>(
+  request: Promise<T>,
+): Promise<T | { error: string }> {
+  try {
+    return await request;
+  } catch {
+    return { error: 'request-failed' };
+  }
+}
+
 // The financial module (and so the mapping screen) is missing or not
 // reachable: nothing to show rather than an error.
 const UNAVAILABLE = new Set([
@@ -84,12 +96,15 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
         Object.entries(previous).filter(([id]) => id !== account.id),
       ),
     );
-    const error = await apply(account, choice, importStartDate);
-    if (error) {
-      setErrors(previous => ({ ...previous, [account.id]: error }));
+    try {
+      const error = await apply(account, choice, importStartDate);
+      if (error) {
+        setErrors(previous => ({ ...previous, [account.id]: error }));
+      }
+    } finally {
+      inFlight.current.delete(account.id);
+      setSaving(previous => previous.filter(id => id !== account.id));
     }
-    inFlight.current.delete(account.id);
-    setSaving(previous => previous.filter(id => id !== account.id));
     await load();
   }
 
@@ -102,22 +117,25 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
     const current = account.actualAccountId;
     const keeps = choice.kind === 'account' && choice.accountId === current;
     if (current && !keeps) {
-      const result = await send('financial-account-unmap', { id: account.id });
+      const result = await settled(
+        send('financial-account-unmap', { id: account.id }),
+      );
       if ('error' in result) return result.error;
     }
     if (choice.kind === 'none') return null;
-    const result =
+    const result = await settled(
       choice.kind === 'account'
-        ? await send('financial-account-map', {
+        ? send('financial-account-map', {
             id: account.id,
             actualAccountId: choice.accountId,
             importStartDate,
           })
-        : await send('financial-account-map-new', {
+        : send('financial-account-map-new', {
             id: account.id,
             name: account.name,
             importStartDate,
-          });
+          }),
+    );
     if (!('error' in result)) {
       if (choice.kind === 'new') {
         await queryClient.invalidateQueries({
@@ -129,11 +147,13 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
     if (!current || keeps) return result.error;
     // Unmapped but not mapped anew: put the previous mapping back, so a
     // failed move does not silently stop the account importing.
-    const restored = await send('financial-account-map', {
-      id: account.id,
-      actualAccountId: current,
-      importStartDate: account.importStartDate,
-    });
+    const restored = await settled(
+      send('financial-account-map', {
+        id: account.id,
+        actualAccountId: current,
+        importStartDate: account.importStartDate,
+      }),
+    );
     return 'error' in restored ? 'financial-mapping-lost' : result.error;
   }
 

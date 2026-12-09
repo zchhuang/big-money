@@ -591,3 +591,101 @@ describe('financial API unmapping', () => {
     expect(JSON.stringify(listed.body.data)).not.toContain('account-1');
   });
 });
+
+describe('financial API mapping again after unmapping', () => {
+  const bank = { provider: 'fixture', connectionId: 'connection-1' };
+  function seen(
+    accountId: string,
+    externalId: string,
+    patch: Partial<Observation> = {},
+  ): Observation {
+    return {
+      externalId,
+      accountId,
+      sourceAccountId: 'account-1',
+      version: 1,
+      observedAt: '2026-11-12T12:00:00Z',
+      date: '2026-11-11',
+      amount: { code: 'USD', scale: 2, minor: '-1299' },
+      description: 'Fixture purchase',
+      status: 'posted',
+      verification: 'verified',
+      raw: { fixture: true },
+      ...patch,
+    };
+  }
+  // Mapped with all history; a January row and a July row are imported and
+  // acknowledged, then the account is unmapped.
+  function seedUnmapped() {
+    const account = store().registerAccount(bank, 'account-1', definition);
+    store().mapAccount(account.id, fileId, 'actual-checking', null);
+    const [january, july] = store().ingest(bank, [
+      seen(account.id, 'january', { date: '2026-01-01' }),
+      seen(account.id, 'july', { date: '2026-07-01' }),
+    ]);
+    store().acknowledgeLedger(fileId, {
+      transactions: [
+        { canonicalId: january.id, actualTransactionId: 'row-january' },
+        { canonicalId: july.id, actualTransactionId: 'row-july' },
+      ],
+      removals: [],
+    });
+    store().unmapAccount(account.id, fileId);
+    return { account, january: january.id, july: july.id };
+  }
+  function remove(accountId: string, externalId: string, date: string) {
+    store().ingest(bank, [
+      seen(accountId, externalId, { version: 2, status: 'removed', date }),
+    ]);
+  }
+  function deletions() {
+    return store()
+      .projection(fileId, 'USD')
+      .deletions.map(deletion => deletion.canonicalId);
+  }
+
+  it('does not delete a row the bank removed while the account was unmapped', async () => {
+    const { account } = seedUnmapped();
+    remove(account.id, 'january', '2026-01-01');
+    remove(account.id, 'july', '2026-07-01');
+    await send(`/accounts/${account.id}/map`, {
+      actualAccountId: 'actual-savings',
+      importStartDate: '2026-06-01',
+    }).expect(200);
+    expect(deletions()).toEqual([]);
+  });
+
+  it('does not delete a row from before the new start date that the bank removes later', async () => {
+    const { account } = seedUnmapped();
+    await send(`/accounts/${account.id}/map`, {
+      actualAccountId: 'actual-savings',
+      importStartDate: '2026-06-01',
+    }).expect(200);
+    remove(account.id, 'january', '2026-01-01');
+    expect(deletions()).toEqual([]);
+  });
+
+  it('deletes a row inside the new window that the bank removes after the re-map', async () => {
+    const { account, july } = seedUnmapped();
+    await send(`/accounts/${account.id}/map`, {
+      actualAccountId: 'actual-savings',
+      importStartDate: '2026-06-01',
+    }).expect(200);
+    remove(account.id, 'july', '2026-07-01');
+    expect(deletions()).toEqual([july]);
+  });
+
+  it('keeps applying removals the budget has not synced when only the start date changes', async () => {
+    const account = store().registerAccount(bank, 'account-1', definition);
+    store().mapAccount(account.id, fileId, 'actual-checking', null);
+    const [july] = store().ingest(bank, [
+      seen(account.id, 'july', { date: '2026-07-01' }),
+    ]);
+    remove(account.id, 'july', '2026-07-01');
+    await send(`/accounts/${account.id}/map`, {
+      actualAccountId: 'actual-checking',
+      importStartDate: '2026-06-01',
+    }).expect(200);
+    expect(deletions()).toEqual([july.id]);
+  });
+});

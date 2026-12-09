@@ -742,16 +742,28 @@ describe('bank account mapping', () => {
     expect(screen.getByText(/starts at 0/)).toBeInTheDocument();
   });
 
+  it('does not count an account mapped to a closed budget account as in this budget', async () => {
+    serveMapping([
+      bankAccount('fa-1', 'Fixture checking', 'acct-checking'),
+      bankAccount('fa-2', 'Fixture old card', 'acct-old'),
+    ]);
+    renderSection();
+    expect(
+      await screen.findByRole('button', {
+        name: 'Accounts · 1 of 2 in this budget',
+      }),
+    ).toBeVisible();
+  });
+
   it('sends a bank account to an existing budget account, keeping the start date', async () => {
     serveMapping([bankAccount('fa-3', 'Fixture card', null)], {
       'financial-account-map': () => ({ data: {} }),
     });
     renderSection();
     await openAccounts();
-    await userEvent.type(
-      screen.getByLabelText('Import transactions from'),
-      '2026-11-01',
-    );
+    const date = screen.getByLabelText('Import transactions from');
+    await userEvent.clear(date);
+    await userEvent.type(date, '2026-11-01');
     await choose('Fixture card', 'Savings');
     await waitFor(() =>
       expect(calls('financial-account-map')).toEqual([
@@ -806,7 +818,12 @@ describe('bank account mapping', () => {
     await choose('Fixture card', 'New account: Fixture card');
     await waitFor(() =>
       expect(calls('financial-account-map-new')).toEqual([
-        { id: 'fa-3', name: 'Fixture card', importStartDate: null },
+        // A start date by default, never all history by accident.
+        {
+          id: 'fa-3',
+          name: 'Fixture card',
+          importStartDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        },
       ]),
     );
   });
@@ -870,12 +887,18 @@ describe('bank account mapping', () => {
     const date = screen.getByLabelText('Import transactions from');
     await userEvent.clear(date);
     await userEvent.tab();
-    // Leaving the field does nothing: an emptied or half-typed date must not
-    // switch the account to all history.
+    // An emptied date is no choice at all: nothing is saved or offered.
     expect(calls('financial-account-map')).toEqual([]);
+    expect(screen.queryByRole('button', { name: /^Import / })).toBeNull();
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'All history' }),
+    );
     expect(
       screen.getByRole('button', { name: 'Import all history' }),
     ).toBeVisible();
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'All history' }),
+    );
     await userEvent.type(date, '2026-11-01');
     await userEvent.click(
       screen.getByRole('button', { name: 'Import from 2026-11-01' }),
@@ -890,6 +913,59 @@ describe('bank account mapping', () => {
       ]),
     );
     expect(calls('financial-account-unmap')).toEqual([]);
+  });
+
+  it('imports all history only when it is ticked, never from an empty date', async () => {
+    serveMapping([bankAccount('fa-3', 'Fixture card', null)], {
+      'financial-account-map': () => ({ data: {} }),
+    });
+    renderSection();
+    await openAccounts();
+    await userEvent.clear(screen.getByLabelText('Import transactions from'));
+    await choose('Fixture card', 'Savings');
+    expect(
+      screen.getByText('Choose a start date, or tick All history.'),
+    ).toBeVisible();
+    expect(calls('financial-account-map')).toEqual([]);
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'All history' }),
+    );
+    await choose('Fixture card', 'Savings');
+    await waitFor(() =>
+      expect(calls('financial-account-map')).toEqual([
+        { id: 'fa-3', actualAccountId: 'acct-savings', importStartDate: null },
+      ]),
+    );
+  });
+
+  it('restores the mapping and frees the row when the new account request throws', async () => {
+    serveMapping(
+      [
+        {
+          ...bankAccount('fa-1', 'Fixture checking', 'acct-checking'),
+          importStartDate: '2026-10-01',
+        },
+      ],
+      {
+        'financial-account-unmap': () => ({ data: {} }),
+        'financial-account-map-new': () => Promise.reject(new Error('boom')),
+        'financial-account-map': () => ({ data: {} }),
+      },
+    );
+    renderSection();
+    await openAccounts();
+    await choose('Fixture checking', 'New account: Fixture checking');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That change could not be saved',
+    );
+    expect(calls('financial-account-map')).toEqual([
+      {
+        id: 'fa-1',
+        actualAccountId: 'acct-checking',
+        importStartDate: '2026-10-01',
+      },
+    ]);
+    expect(screen.queryByText('Saving…')).toBeNull();
   });
 
   it('puts the previous mapping back when a move fails after unmapping', async () => {

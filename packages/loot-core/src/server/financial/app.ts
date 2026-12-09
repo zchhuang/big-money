@@ -6,8 +6,9 @@ import * as db from '#server/db';
 import { PostError } from '#server/errors';
 import { applyLedgerPlan } from '#server/financial-sync/coordinator';
 import type { LedgerSyncResult } from '#server/financial-sync/coordinator';
-import { mutator } from '#server/mutators';
+import { runMutator } from '#server/mutators';
 import { post } from '#server/post';
+import { batchMessages } from '#server/sync';
 import type {
   FinancialAccountEntity,
   LedgerAcknowledgement,
@@ -84,6 +85,11 @@ async function mapFinancialAccount({
  * at a zero balance: its rows from the start date make up the balance, which
  * differs from the bank's until reconciliation exists.
  */
+const OFF_BUDGET_TYPES: ReadonlySet<FinancialAccountEntity['type']> = new Set([
+  'investment',
+  'loan',
+]);
+
 async function mapFinancialAccountToNew({
   id,
   name,
@@ -101,14 +107,22 @@ async function mapFinancialAccountToNew({
     { actualAccountId, importStartDate },
   );
   if ('error' in mapped) return mapped;
+  // Investments and loans are tracked off budget, as Actual suggests for
+  // them; everything else is spending money.
+  const offBudget = OFF_BUDGET_TYPES.has(mapped.data.type);
   try {
-    await db.insertAccount({
-      id: actualAccountId,
-      name: trimmed,
-      offbudget: 0,
-      closed: 0,
-    });
-    await db.insertPayee({ name: '', transfer_acct: actualAccountId });
+    // Only the local writes hold the mutator, not the server round trip.
+    await runMutator(() =>
+      batchMessages(async () => {
+        await db.insertAccount({
+          id: actualAccountId,
+          name: trimmed,
+          offbudget: offBudget ? 1 : 0,
+          closed: 0,
+        });
+        await db.insertPayee({ name: '', transfer_acct: actualAccountId });
+      }),
+    );
   } catch (error) {
     // Best effort: leave no mapping to an account that is not here. If the
     // response to the map itself was lost, the screen shows the mapping to
@@ -211,8 +225,9 @@ export const app = createApp<FinancialHandlers>();
 app.method('financial-accounts-get', getFinancialAccounts);
 app.method('financial-account-map', mapFinancialAccount);
 // Not undoable: undo would remove the account here but not the server's
-// mapping to it. Unmapping is the way back.
-app.method('financial-account-map-new', mutator(mapFinancialAccountToNew));
+// mapping to it. Unmapping is the way back. Not a mutator: it runs its own
+// for the local writes, after the server answered.
+app.method('financial-account-map-new', mapFinancialAccountToNew);
 app.method('financial-account-unmap', unmapFinancialAccount);
 app.method('financial-sync', syncFinancialLedger);
 app.method('bank-connections-get', getBankConnections);

@@ -510,6 +510,21 @@ export function createFinancialService(repository: FinancialRepository) {
           throw new Error('financial-account-already-mapped');
         }
         repository.mapAccount(fileId, id, actualId, importStartDate);
+        // Newly mapped here (for the first time, or again after unmapping):
+        // removals already recorded do not delete rows the user kept.
+        if (existing.actualAccountId === null) {
+          repository.excludeRemovals(
+            fileId,
+            repository
+              .transactions(fileId)
+              .filter(
+                entry =>
+                  entry.value.accountId === id &&
+                  entry.value.status === 'removed',
+              )
+              .map(entry => entry.value.id),
+          );
+        }
         return account(id, fileId);
       });
     },

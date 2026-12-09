@@ -23,6 +23,7 @@ type TransactionRow = {
   payload: string;
   actual_transaction_id: string | null;
   removal_acknowledged: 0 | 1;
+  removal_excluded: 0 | 1;
 };
 
 // Binds each ciphertext to its owning profile and record. Earlier owners'
@@ -39,7 +40,7 @@ export function financialContext(
 const ACCOUNT_SELECT = `SELECT a.id,a.payload,l.actual_account_id,l.import_start_date
   FROM financial_accounts a
   LEFT JOIN financial_account_links l ON l.file_id=? AND l.profile_id=a.profile_id AND l.account_id=a.id`;
-const TRANSACTION_SELECT = `SELECT t.id,t.payload,l.actual_transaction_id,COALESCE(l.removal_acknowledged,0) AS removal_acknowledged
+const TRANSACTION_SELECT = `SELECT t.id,t.payload,l.actual_transaction_id,COALESCE(l.removal_acknowledged,0) AS removal_acknowledged,COALESCE(l.removal_excluded,0) AS removal_excluded
   FROM financial_transactions t
   LEFT JOIN financial_transaction_links l ON l.file_id=? AND l.profile_id=t.profile_id AND l.transaction_id=t.id`;
 
@@ -129,6 +130,7 @@ export function createFinancialRepository(
       value: open<FinancialTransaction>(row.payload, 'transaction', row.id),
       actualTransactionId: row.actual_transaction_id,
       removalAcknowledged: row.removal_acknowledged === 1,
+      removalExcluded: row.removal_excluded === 1,
     };
   }
   return {
@@ -355,11 +357,21 @@ export function createFinancialRepository(
          ON CONFLICT(file_id,profile_id,transaction_id) DO UPDATE SET removal_acknowledged=1`,
       ).run(fileId, profileId, id);
     },
-    // In every budget: a transaction the source brings back is live again.
+    // In every budget: a transaction the source brings back is live again,
+    // and a later removal applies wherever it is mapped.
     clearRemovalAcknowledgement(id: string) {
       db.prepare(
-        'UPDATE financial_transaction_links SET removal_acknowledged=0 WHERE profile_id=? AND transaction_id=?',
+        'UPDATE financial_transaction_links SET removal_acknowledged=0, removal_excluded=0 WHERE profile_id=? AND transaction_id=?',
       ).run(profileId, id);
+    },
+    // These removals happened before the account was mapped in this budget,
+    // so they never delete its rows there.
+    excludeRemovals(fileId: string, ids: readonly string[]) {
+      const exclude = db.prepare(
+        `INSERT INTO financial_transaction_links(file_id,profile_id,transaction_id,removal_excluded) VALUES (?,?,?,1)
+         ON CONFLICT(file_id,profile_id,transaction_id) DO UPDATE SET removal_excluded=1`,
+      );
+      for (const id of ids) exclude.run(fileId, profileId, id);
     },
   };
 }

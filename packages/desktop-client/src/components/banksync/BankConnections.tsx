@@ -71,7 +71,13 @@ export function BankConnections() {
     return {
       accountSummary: {
         total: accounts.length,
-        inBudget: accounts.filter(account => account.actualAccountId).length,
+        // Only open budget accounts count: one mapped to an account closed
+        // or deleted since imports nothing.
+        inBudget: accounts.filter(account =>
+          budgetAccounts.some(
+            budgetAccount => budgetAccount.id === account.actualAccountId,
+          ),
+        ).length,
       },
       accountsPanel: (
         <BankAccountMappings

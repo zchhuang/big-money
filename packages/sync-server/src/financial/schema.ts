@@ -201,6 +201,7 @@ export const PROFILE_FINANCIAL_TABLES = `
       transaction_id TEXT NOT NULL,
       actual_transaction_id TEXT,
       removal_acknowledged INTEGER NOT NULL DEFAULT 0,
+      removal_excluded INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY(file_id, profile_id, transaction_id),
       UNIQUE(file_id, actual_transaction_id),
       FOREIGN KEY(profile_id, transaction_id) REFERENCES financial_transactions(profile_id, id) ON DELETE CASCADE
@@ -212,4 +213,30 @@ export const PROFILE_FINANCIAL_TABLES = `
 // Needs the profiles tables (createProfileSchema) first.
 export function applyFinancialSchema(db: Database.Database) {
   db.exec(PROFILE_FINANCIAL_TABLES);
+}
+
+// A removal recorded before the account was mapped in this budget (while it
+// was unmapped, say) does not apply there: its rows stay as the user left them
+// (docs/big-money/FINANCIAL_DATA.md, Mapping again). The profiles migration
+// builds this table from PROFILE_FINANCIAL_TABLES, which already has the
+// column, so adding it checks first.
+function hasRemovalExcluded(db: Database.Database) {
+  return db
+    .prepare<[], { name: string }>(
+      "SELECT name FROM pragma_table_info('financial_transaction_links')",
+    )
+    .all()
+    .some(column => column.name === 'removal_excluded');
+}
+export function addRemovalExcluded(db: Database.Database) {
+  if (hasRemovalExcluded(db)) return;
+  db.exec(
+    'ALTER TABLE financial_transaction_links ADD COLUMN removal_excluded INTEGER NOT NULL DEFAULT 0;',
+  );
+}
+export function dropRemovalExcluded(db: Database.Database) {
+  if (!hasRemovalExcluded(db)) return;
+  db.exec(
+    'ALTER TABLE financial_transaction_links DROP COLUMN removal_excluded;',
+  );
 }

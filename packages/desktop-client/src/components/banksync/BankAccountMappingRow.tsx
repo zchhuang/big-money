@@ -9,10 +9,13 @@ import { Select } from '@actual-app/components/select';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import * as monthUtils from '@actual-app/core/shared/months';
 import type {
   AccountEntity,
   FinancialAccountEntity,
 } from '@actual-app/core/types/models';
+
+import { Checkbox } from '#components/forms';
 
 import { describeError } from './connectionStatus';
 import type { MappingChoice } from './useFinancialAccounts';
@@ -29,6 +32,13 @@ type BankAccountMappingRowProps = {
 };
 
 const NONE = 'none';
+const CALENDAR_DAY = /^\d{4}-\d{2}-\d{2}$/;
+// How far back a new mapping starts unless the person chooses (PLAID.md).
+const DEFAULT_START_DAYS = 90;
+
+function defaultStartDate() {
+  return monthUtils.subDays(monthUtils.currentDay(), DEFAULT_START_DAYS);
+}
 const NEW = 'new';
 
 function choiceValue(account: FinancialAccountEntity) {
@@ -59,19 +69,36 @@ export function BankAccountMappingRow({
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const mappedTo = account.actualAccountId;
-  const saved = account.importStartDate ?? '';
-  const [startDate, setStartDate] = useState(saved);
-  // A date typed only in part reads as '' but is not a request for all
-  // history; browsers flag it as bad input.
+  const saved = account.importStartDate;
+  // A new mapping starts 90 days back unless the person picks another date
+  // or ticks "All history": importing everything is never a side effect of
+  // an empty field.
+  const [startDate, setStartDate] = useState(
+    saved ?? (mappedTo ? '' : defaultStartDate()),
+  );
+  const [isAllHistory, setIsAllHistory] = useState(
+    mappedTo !== null && saved === null,
+  );
+  // A date typed only in part reads as '' but is not a date.
   const [isDateIncomplete, setIsDateIncomplete] = useState(false);
+  const [needsDate, setNeedsDate] = useState(false);
   const dateInput = useRef<HTMLInputElement>(null);
   // After a save or a failed one, show what is stored.
   useEffect(() => {
-    setStartDate(saved);
+    setStartDate(saved ?? (mappedTo ? '' : defaultStartDate()));
+    setIsAllHistory(mappedTo !== null && saved === null);
     setIsDateIncomplete(false);
-  }, [saved]);
+    setNeedsDate(false);
+  }, [saved, mappedTo]);
+  // The start the person chose: a date, null for all history, or undefined
+  // while there is neither.
+  const chosenStart = isAllHistory
+    ? null
+    : !isDateIncomplete && CALENDAR_DAY.test(startDate)
+      ? startDate
+      : undefined;
   const dateChanged =
-    mappedTo !== null && !isDateIncomplete && startDate !== saved;
+    mappedTo !== null && chosenStart !== undefined && chosenStart !== saved;
   // A mapping to an account closed or deleted since still shows its target.
   const missing =
     mappedTo !== null &&
@@ -124,13 +151,24 @@ export function BankAccountMappingRow({
         <Select
           options={options}
           value={choiceValue(account)}
-          disabled={isSaving || isDateIncomplete}
+          disabled={isSaving}
           onChange={value => {
-            if (dateInput.current?.validity.badInput) {
-              setIsDateIncomplete(true);
+            const choice = parseChoice(value);
+            if (choice.kind === 'none') {
+              onChoose(choice, null);
               return;
             }
-            onChoose(parseChoice(value), startDate === '' ? null : startDate);
+            if (dateInput.current?.validity.badInput) {
+              setIsDateIncomplete(true);
+            }
+            if (
+              chosenStart === undefined ||
+              dateInput.current?.validity.badInput
+            ) {
+              setNeedsDate(true);
+              return;
+            }
+            onChoose(choice, chosenStart);
           }}
           style={{
             width: '100%',
@@ -140,43 +178,63 @@ export function BankAccountMappingRow({
       </View>
       <View style={{ flex: '0 1 160px', gap: 4 }}>
         <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-          {t('From (empty: all history)')}
+          <Trans>From</Trans>
         </Text>
         <Input
           ref={dateInput}
           type="date"
           aria-label={t('Import transactions from')}
-          value={startDate}
-          disabled={isSaving}
+          value={isAllHistory ? '' : startDate}
+          disabled={isSaving || isAllHistory}
           onChangeValue={(value, event) => {
             setStartDate(value);
             setIsDateIncomplete(event.currentTarget.validity.badInput);
+            setNeedsDate(false);
           }}
           style={{ height: isNarrowWidth ? 40 : undefined }}
         />
+        <label
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            fontSize: 12,
+            color: theme.pageTextSubdued,
+          }}
+        >
+          <Checkbox
+            checked={isAllHistory}
+            disabled={isSaving}
+            onChange={event => {
+              setIsAllHistory(event.currentTarget.checked);
+              setNeedsDate(false);
+            }}
+          />
+          <Trans>All history</Trans>
+        </label>
       </View>
       {dateChanged && mappedTo && (
         <Button
           variant="normal"
           isDisabled={isSaving}
           onPress={() =>
-            onChoose(
-              { kind: 'account', accountId: mappedTo },
-              startDate === '' ? null : startDate,
-            )
+            onChoose({ kind: 'account', accountId: mappedTo }, chosenStart)
           }
           style={{ alignSelf: 'flex-end' }}
         >
-          {startDate === ''
+          {chosenStart === null
             ? t('Import all history')
-            : t('Import from {{date}}', { date: startDate })}
+            : t('Import from {{date}}', { date: chosenStart })}
         </Button>
       )}
-      {(sharedWith.length > 0 || error || isSaving || isDateIncomplete) && (
+      {(sharedWith.length > 0 ||
+        error ||
+        isSaving ||
+        isDateIncomplete ||
+        needsDate) && (
         <View style={{ flexBasis: '100%', gap: 2 }}>
-          {isDateIncomplete && (
+          {(isDateIncomplete || needsDate) && (
             <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-              <Trans>Finish the date, or clear it for all history.</Trans>
+              <Trans>Choose a start date, or tick All history.</Trans>
             </Text>
           )}
           {isSaving && (

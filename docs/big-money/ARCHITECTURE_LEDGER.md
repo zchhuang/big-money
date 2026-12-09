@@ -373,9 +373,13 @@ deletes this budget's `financial_account_links` row and that account's
 already imported stay in the budget as the user's own while unmapped. Re-mapping adds no
 copies: import IDs are stable per canonical transaction, and the coordinator's
 import-ID lookup (any account) turns those plan entries into acknowledgements,
-so the earlier rows follow the bank again in the account where they sit
-(changes, and removals made while unmapped). History is not moved to the new
-account.
+so the earlier rows from the new start date follow the bank again in the
+account where they sit. History is not moved to the new account. A re-map
+never deletes kept rows (coordinator decision, 2026-12-09): removals recorded
+before the account was mapped in the budget are marked
+`financial_transaction_links.removal_excluded` at mapping time and never
+listed, and removals of unlinked transactions dated before the start date are
+not listed (migration `1797105600000-financial-removal-excluded`).
 Accounts expose `connections` (provider and connection ID only) so the screen
 can group them under connections. New budget accounts created from the screen
 start at balance 0 until W2.2 reconciliation.

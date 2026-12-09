@@ -18,7 +18,12 @@ export function buildLedgerProjection(
     deletions: [],
     excluded: [],
   };
-  for (const { value, actualTransactionId, removalAcknowledged } of entries) {
+  for (const {
+    value,
+    actualTransactionId,
+    removalAcknowledged,
+    removalExcluded,
+  } of entries) {
     if (value.verification === 'unverified') {
       plan.excluded.push({ canonicalId: value.id, reason: 'unverified' });
       continue;
@@ -33,7 +38,16 @@ export function buildLedgerProjection(
       // rows in this budget from when it was mapped (before a migration
       // rollback or an ownership change dropped its link); those rows stay
       // until the account is mapped here again.
-      if (acct.actualAccountId) {
+      //
+      // Not listed either: a removal from before the account was mapped here
+      // (removalExcluded), or one of a transaction before the start date that
+      // this mapping never imported. Rows like that are the user's own,
+      // kept from an earlier mapping.
+      const isBeforeStart =
+        acct.importStartDate !== null &&
+        value.date < acct.importStartDate &&
+        !actualTransactionId;
+      if (acct.actualAccountId && !removalExcluded && !isBeforeStart) {
         plan.deletions.push({
           canonicalId: value.id,
           actualTransactionId,

@@ -197,6 +197,8 @@ export function describeError(t: TFunction, reason: string): string {
       return t(
         'That account was changed somewhere else meanwhile. Reload the page and choose again.',
       );
+    case 'request-failed':
+      return t('That change could not be saved. Try again.');
     case 'financial-mapping-lost':
       return t(
         'The change failed, and the previous budget account could not be restored, so this account is not importing. Choose again.',
