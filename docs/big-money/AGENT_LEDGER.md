@@ -1357,3 +1357,25 @@ and completed-task reports. Their checks are historical results, not new reruns.
   added: a non-admin AccountSyncCheck test, since the removed gate was always
   true without OpenID and no test could tell the two apart.
 - **Remaining:** slice 3 (CLI sidecar scope).
+
+### 2026-12-09 — W6.1 slice 3: CLI categorization feedback per person
+
+- **Workstream/branch:** W6.1, `claude/w6-cli-sidecar-scope` (on main
+  `f7d575a90`).
+- **Decision (coordinator, for the user):** key the feedback sidecar by the
+  signed-in person (`userId` from `subscribe-get-user`), not the financial
+  profile: no new server route, one-to-one today, corrections are personal.
+  Household sharing of corrections is an open W6.2 question.
+- **Changes:** `openReviewState` takes the user ID and refuses an empty one;
+  `actual categorize` refuses when the server cannot confirm who is signed in.
+  An unscoped file is claimed once: renamed `.claiming-<scope>` (so nobody else
+  can), copied into the person's file, kept as `.claimed-<scope>`; a claim that
+  stopped half way is finished by the same person only.
+- **Checks:** results in the PR.
+- **Review:** fresh-context review found nothing blocking. Fixed: the claim
+  now prints a notice (to the claimant and to anyone who starts empty after
+  it), a claim stopped after writing the new file is tidied, an unreadable
+  file is named in the error, and a test covers the user ID wiring. Left as a
+  documented limit: an older CLI on the same device writing a new unscoped
+  file after the claim.
+- **Remaining:** W6.1 is built; W6.2 waits on the user's sharing decisions.

@@ -40,12 +40,15 @@ can feed several budgets (user decisions, 2026-12-08). Contract:
 
 ### 3. CLI feedback sidecar scope
 
-- Add the profile to the categorization feedback sidecar key.
-  Check: CLI test with two profiles on one device.
+- Add the signed-in **person, not the profile**, to the categorization
+  feedback sidecar key (coordinator, 2026-12-09: no new server route, people
+  and profiles are one-to-one today, corrections are personal). An unscoped
+  file is claimed once by the first person who opens it.
+  Check: CLI test with two people on one device.
 
 ## Progress
 
 - [x] Design agreed with the user (2026-12-08)
 - [x] Slice 1 merged (#18, follow-up #19)
-- [ ] Slice 2
-- [ ] Slice 3
+- [x] Slice 2 merged (#21, follow-ups #22, #23)
+- [x] Slice 3 (CLI feedback per person)

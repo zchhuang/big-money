@@ -70,6 +70,7 @@ try {
         join(directory, 'feedback'),
         'http://fixture.invalid',
         'fixture',
+        'fixture-person',
       ),
     );
   }

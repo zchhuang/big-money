@@ -37,7 +37,7 @@ a budget can belong to a household.
 | Budget row for a transaction, removal applied  | Budget, within the profile  | `financial_transaction_links(file_id, profile_id, transaction_id)` |
 | Rules, categories, schedules, recurring series | Budget                      | Inside the Actual budget file (CRDT), so they follow its access    |
 | Saved reports and filters                      | Budget                      | Inside the budget file                                             |
-| CLI categorization feedback (model input)      | Budget, on one device       | Local sidecar keyed by server URL and sync ID (CATEGORIZATION.md)  |
+| CLI categorization feedback (model input)      | Person, per budget, device  | Local sidecar keyed by server URL, sync ID and user ID             |
 | Inherited connector secrets (SimpleFIN, …)     | Profile                     | `profile_secrets(profile_id, name)`, sealed                        |
 
 One bank link serves every budget of its profile, and one account can fill an
@@ -201,8 +201,6 @@ slice 2, so an admin cannot use or read another person's either.
 
 ## Not yet built
 
-- A profile scope in the CLI feedback sidecar key, so two people on one device
-  do not share it.
 - Households, invitations to a profile, profile switching in the app, and
   roles beyond `owner`: see [W6.2 plan](../../plans/w6-2-sharing.md).
 
@@ -213,3 +211,9 @@ slice 2, so an admin cannot use or read another person's either.
   merged (coordinator, 2026-12-08), so no cleanup migration exists.
 - The server holds the key that seals profile data and secrets: this protects
   against moved or copied rows, not against the server's operator.
+- CLI categorization feedback belongs to the signed-in **person, not the
+  profile**: corrections are personal, and the CLI cannot name a profile. A
+  feedback file written before this (no person in its key) goes to the first
+  person who opens that budget's feedback with the CLI, once; anyone else on
+  the device starts empty. Whether household members share corrections is a
+  W6.2 question.

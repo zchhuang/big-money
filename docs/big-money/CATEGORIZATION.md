@@ -103,7 +103,8 @@ Code lives in `packages/cli/src/categorization/`:
   the small ledger/persistence/model interfaces.
 - `actual-ledger.ts`: adapter to existing Actual API reads/category updates.
 - `review.ts`: queue, learning, suggestions, approval/rejection/undo, and recovery.
-- `storage.ts`: versioned atomic feedback sidecar, scoped to server URL + sync ID.
+- `storage.ts`: versioned atomic feedback sidecar, scoped to server URL, sync ID
+  and the signed-in person's user ID (not their financial profile; PROFILES.md).
 - `model.ts`: loopback-only structured local inference.
 
 The sidecar lives below the CLI cache metadata directory, uses owner-only file
@@ -111,7 +112,15 @@ permissions, and is replaced atomically under the existing CLI lock. It holds
 IDs, decisions, fingerprints, suggestions, and retry state, not raw email bodies
 or bank credentials. Its contents and the CLI budget cache are **not encrypted**
 by Actual's budget E2EE. Protect the local filesystem and include feedback in
-backups. It is local to this CLI cache and does not yet synchronize across devices.
+backups. It is local to this CLI cache and does not yet synchronize across devices. Each
+person signed in with the CLI on a device has their own file; the CLI refuses
+to categorize when the server cannot confirm who is signed in. A file from
+before this scope is claimed once by the first person to open it: it is
+renamed for them, copied, and kept as `….claimed-<scope>` (never read again). The CLI
+says so on stderr, and tells anyone else who opens it afterwards that the
+earlier feedback went to the first person. An older CLI run on the same device
+after the claim writes a new unscoped file, which the next person to open
+feedback with this CLI claims.
 Corrupt/unsupported state fails closed rather than silently forgetting decisions.
 
 W2 should retain stable transaction IDs and respect user-assigned categories on
