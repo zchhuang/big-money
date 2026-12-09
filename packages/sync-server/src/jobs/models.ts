@@ -156,6 +156,10 @@ export type Jobs = {
   cancelOwner: (owner: JobOwner) => void;
   schedule: (input: ScheduleInput) => void;
   unschedule: (id: string, owner: JobOwner) => boolean;
+  /** Every schedule of a type, across owners; for startup reconciliation. */
+  listSchedules: (
+    type: string,
+  ) => { id: string; owner: JobOwner; key: string }[];
   getJob: (jobId: string, owner: JobOwner) => JobView | null;
   listJobs: (
     owner: JobOwner,

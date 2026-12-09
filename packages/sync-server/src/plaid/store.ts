@@ -32,6 +32,20 @@ export function sealContext(profileId: string, ...parts: string[]) {
   return ['profile', profileId, ...parts].join(':');
 }
 
+// ITEM webhooks that mean the user must act. Others (WEBHOOK_UPDATE_ACKNOWLEDGED,
+// NEW_ACCOUNTS_AVAILABLE, ...) leave the status alone.
+const needsAttention = new Set([
+  'ERROR',
+  'PENDING_EXPIRATION',
+  'PENDING_DISCONNECT',
+  'USER_PERMISSION_REVOKED',
+  'USER_ACCOUNT_REVOKED',
+]);
+function itemStatus(code: string) {
+  if (code === 'LOGIN_REPAIRED') return 'connected';
+  return needsAttention.has(code) ? 'attention_required' : null;
+}
+
 export function createPlaidStore(
   db: Database.Database,
   key: Buffer,
@@ -263,8 +277,8 @@ export function createPlaidStore(
           'SELECT * FROM plaid_items WHERE id = ? AND environment = ?',
         )
         .get(itemId, environment);
-      if (!row) return;
-      db.transaction(() => {
+      if (!row) return null;
+      return db.transaction(() => {
         const result = db
           .prepare(
             'INSERT OR IGNORE INTO plaid_webhook_events(id, item_id, type, code, payload, received_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -277,14 +291,35 @@ export function createPlaidStore(
             vault.seal(data, sealContext(row.profile_id, itemId, 'event', id)),
             new Date().toISOString(),
           );
-        if (result.changes && type === 'ITEM') {
-          const status =
-            code === 'LOGIN_REPAIRED' ? 'connected' : 'attention_required';
+        const isNew = result.changes > 0;
+        const status = isNew && type === 'ITEM' ? itemStatus(code) : null;
+        if (status) {
           db.prepare(
             'UPDATE plaid_items SET status=?, updated_at=? WHERE id=?',
           ).run(status, new Date().toISOString(), itemId);
         }
+        return { profileId: row.profile_id, isNew };
       })();
+    },
+    /**
+     * Every Item, split into this environment's and the others' (left from a
+     * switch between Sandbox and Production), for startup scheduling.
+     */
+    connections(): Record<
+      'current' | 'other',
+      { profileId: string; itemId: string }[]
+    > {
+      const rows = db
+        .prepare<
+          unknown[],
+          { profile_id: string; id: string; environment: string }
+        >('SELECT profile_id, id, environment FROM plaid_items')
+        .all();
+      const pick = (current: boolean) =>
+        rows
+          .filter(row => (row.environment === environment) === current)
+          .map(row => ({ profileId: row.profile_id, itemId: row.id }));
+      return { current: pick(true), other: pick(false) };
     },
   };
 }

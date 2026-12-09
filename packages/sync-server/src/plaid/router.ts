@@ -3,6 +3,14 @@ import express from 'express';
 
 import { getAccountDb } from '#account-db';
 import {
+  cancelRefreshes,
+  enqueueRefresh,
+  scheduleRefresh,
+  stopRefreshing,
+} from '#connectors/refresh';
+import type { Jobs } from '#jobs/index';
+import { getServerJobs } from '#jobs/runtime';
+import {
   requireProfileMiddleware,
   validateSessionMiddleware,
 } from '#util/middlewares';
@@ -13,7 +21,7 @@ import { createPlaidService, plaidErrorCode } from './service';
 import { createPlaidIngestion } from './source';
 import { createPlaidStore } from './store';
 import type { RecordKind } from './store';
-import { receivePlaidWebhook } from './webhook';
+import { queueWebhookRefresh, receivePlaidWebhook } from './webhook';
 
 const recordKinds: RecordKind[] = [
   'account',
@@ -25,9 +33,11 @@ const recordKinds: RecordKind[] = [
   'auth',
   'identity',
 ];
-let runtime: ReturnType<typeof createRuntime> | undefined;
-function createRuntime() {
-  const config = readPlaidConfig();
+let runtime: PlaidRuntime | null | undefined;
+export type PlaidRuntime = NonNullable<ReturnType<typeof createPlaidRuntime>>;
+/** Builds Plaid's client, store and service, or null when Plaid is off. */
+export function createPlaidRuntime(env = process.env) {
+  const config = readPlaidConfig(env);
   if (!config) return null;
   const client = createPlaidClient(config);
   const store = createPlaidStore(
@@ -47,9 +57,24 @@ function createRuntime() {
     ),
   };
 }
-function getRuntime() {
-  if (runtime === undefined) runtime = createRuntime();
+/** The server's one Plaid runtime, shared by routes and refresh jobs. */
+export function getPlaidRuntime() {
+  if (runtime === undefined) runtime = createPlaidRuntime();
   return runtime;
+}
+const getRuntime = getPlaidRuntime;
+
+function plaidPayload(itemId: string) {
+  return { provider: 'plaid', connectionId: itemId };
+}
+// Link already succeeded or the Item is already removed: a scheduling failure
+// must not fail the request. Startup schedules every Item again.
+function scheduleQuietly(operation: () => void) {
+  try {
+    operation();
+  } catch {
+    console.warn('Plaid refresh scheduling failed');
+  }
 }
 function failure(error: unknown, res: Response) {
   const message = error instanceof Error ? error.message : '';
@@ -79,31 +104,49 @@ function failure(error: unknown, res: Response) {
   }
 }
 
-export const webhookHandlers = express.Router();
-webhookHandlers.post(
-  '/',
-  express.raw({ type: 'application/json', limit: '256kb' }),
-  async (req, res) => {
-    try {
-      const current = getRuntime();
-      if (!current) {
-        res.sendStatus(503);
-        return;
-      }
-      const jwt = req.get('Plaid-Verification');
-      if (!jwt || !Buffer.isBuffer(req.body)) {
+export function createPlaidWebhookRouter(
+  resolveRuntime = getRuntime,
+  resolveJobs: () => Jobs | null = getServerJobs,
+) {
+  const router = express.Router();
+  router.post(
+    '/',
+    express.raw({ type: 'application/json', limit: '256kb' }),
+    async (req, res) => {
+      try {
+        const current = resolveRuntime();
+        if (!current) {
+          res.sendStatus(503);
+          return;
+        }
+        const jwt = req.get('Plaid-Verification');
+        if (!jwt || !Buffer.isBuffer(req.body)) {
+          res.sendStatus(401);
+          return;
+        }
+        const event = await receivePlaidWebhook(
+          current.client,
+          current.store,
+          jwt,
+          req.body,
+        );
+        // The event is stored; if queueing fails, the schedule catches up. A
+        // non-200 would make Plaid redeliver an event already recorded.
+        scheduleQuietly(() => queueWebhookRefresh(resolveJobs(), event));
+        res.sendStatus(200);
+      } catch {
         res.sendStatus(401);
-        return;
       }
-      await receivePlaidWebhook(current.client, current.store, jwt, req.body);
-      res.sendStatus(200);
-    } catch {
-      res.sendStatus(401);
-    }
-  },
-);
+    },
+  );
+  return router;
+}
+export const webhookHandlers = createPlaidWebhookRouter();
 
-export function createPlaidRouter(resolveRuntime = getRuntime) {
+export function createPlaidRouter(
+  resolveRuntime = getRuntime,
+  resolveJobs: () => Jobs | null = getServerJobs,
+) {
   const router = express.Router();
   router.use(validateSessionMiddleware);
   router.use(requireProfileMiddleware);
@@ -136,7 +179,7 @@ export function createPlaidRouter(resolveRuntime = getRuntime) {
     path: string,
     action: (
       req: Request,
-      service: NonNullable<ReturnType<typeof createRuntime>>['service'],
+      service: PlaidRuntime['service'],
       profileId: string,
     ) => unknown,
   ) {
@@ -175,9 +218,20 @@ export function createPlaidRouter(resolveRuntime = getRuntime) {
       typeof product === 'string' ? product : undefined,
     );
   });
-  route('post', '/sessions/:id/complete', (req, service, profileId) =>
-    service.complete(profileId, String(req.params.id)),
-  );
+  route('post', '/sessions/:id/complete', async (req, service, profileId) => {
+    const result = await service.complete(profileId, String(req.params.id));
+    const jobs = resolveJobs();
+    if (jobs) {
+      scheduleQuietly(() => {
+        const payload = plaidPayload(result.itemId);
+        scheduleRefresh(jobs, profileId, payload);
+        // Collect now rather than at the next run. After re-authorization a
+        // run that started before it must run again, not be joined.
+        enqueueRefresh(jobs, profileId, payload, { rerunIfRunning: true });
+      });
+    }
+    return result;
+  });
   route('post', '/items/:id/accounts', (req, service, profileId) =>
     service.refreshAccounts(profileId, String(req.params.id)),
   );
@@ -243,9 +297,16 @@ export function createPlaidRouter(resolveRuntime = getRuntime) {
       offset,
     );
   });
-  route('delete', '/items/:id', (req, service, profileId) =>
-    service.remove(profileId, String(req.params.id)),
-  );
+  route('delete', '/items/:id', async (req, service, profileId) => {
+    const itemId = String(req.params.id);
+    const jobs = resolveJobs();
+    const payload = plaidPayload(itemId);
+    // Cancel first: a running refresh holds the Item lock that removal waits
+    // on. The schedule goes only once removal succeeded.
+    if (jobs) scheduleQuietly(() => cancelRefreshes(jobs, profileId, payload));
+    await service.remove(profileId, itemId);
+    if (jobs) scheduleQuietly(() => stopRefreshing(jobs, profileId, payload));
+  });
   return router;
 }
 export const handlers = createPlaidRouter();

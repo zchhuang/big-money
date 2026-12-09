@@ -430,6 +430,12 @@ export function createJobRepository(db: Database.Database) {
       );
     },
 
+    listSchedules(type: string) {
+      return db
+        .prepare('SELECT * FROM job_schedules WHERE type = ? ORDER BY id')
+        .all(type) as ScheduleRow[];
+    },
+
     deleteSchedule(id: string, owner: OwnerRef) {
       return (
         db

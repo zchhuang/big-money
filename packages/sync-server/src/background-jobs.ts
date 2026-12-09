@@ -1,0 +1,116 @@
+// Registers the server's background jobs and their owner checks. The one place
+// that knows which providers the provider-neutral refresh job can run.
+import type Database from 'better-sqlite3';
+
+import {
+  connectorRefreshJob,
+  REFRESH_JOB,
+  scheduleRefresh,
+  stopRefreshing,
+} from '#connectors/refresh';
+import type { Jobs } from '#jobs/index';
+import {
+  hasRegisteredJobs,
+  registerJob,
+  registerOwnerCheck,
+  startServerJobs,
+} from '#jobs/runtime';
+import { createPlaidConnector } from '#plaid/connector';
+import { getPlaidRuntime } from '#plaid/router';
+import type { PlaidRuntime } from '#plaid/router';
+import type { PlaidStore } from '#plaid/store';
+
+import { createProfileService } from './profiles/service';
+
+/** Plaid's runtime, or null when it is off or its configuration is invalid. */
+export function plaidRuntimeForJobs(): PlaidRuntime | null {
+  try {
+    return getPlaidRuntime();
+  } catch {
+    // The /plaid/status route reports the invalid configuration.
+    console.warn('Plaid configuration is invalid; refresh jobs are off');
+    return null;
+  }
+}
+
+/** Call before the job system starts. */
+export function registerBackgroundJobs(
+  db: Database.Database,
+  plaid: PlaidRuntime | null,
+) {
+  // A profile's jobs run only while it has an enabled owner.
+  const profiles = createProfileService(db);
+  registerOwnerCheck('profile', profileId => profiles.isActive(profileId));
+  if (!plaid) return;
+  registerJob(
+    connectorRefreshJob((profileId, provider) =>
+      provider === 'plaid'
+        ? createPlaidConnector({
+            service: plaid.service,
+            config: plaid.config,
+            scope: profileId,
+          })
+        : null,
+    ),
+  );
+}
+
+/**
+ * Reconciles Plaid refreshes with the stored Items at every start: schedules
+ * each Item of this Plaid environment, and stops (unschedules and cancels) the
+ * refreshes of anything else, an Item of the other environment (left from a
+ * switch between Sandbox and Production, which this server cannot read) or
+ * one no longer stored. Idempotent; it also repairs a schedule a failed Link
+ * completion missed. One failing connection does not stop the rest.
+ */
+export function scheduleConnectionRefreshes(
+  jobs: Jobs,
+  store: Pick<PlaidStore, 'connections'> | null,
+) {
+  if (!store) return;
+  const { current, other } = store.connections();
+  const live = new Set(current.map(c => `${c.profileId}\n${c.itemId}`));
+  const stale = [...other];
+  for (const { owner, key } of jobs.listSchedules(REFRESH_JOB)) {
+    const itemId = key.startsWith('plaid:') ? key.slice('plaid:'.length) : null;
+    if (owner.kind !== 'profile' || itemId === null) continue;
+    if (!live.has(`${owner.id}\n${itemId}`)) {
+      stale.push({ profileId: owner.id, itemId });
+    }
+  }
+  let failed = 0;
+  for (const [connections, apply] of [
+    [current, scheduleRefresh],
+    [stale, stopRefreshing],
+  ] as const) {
+    for (const { profileId, itemId } of connections) {
+      try {
+        apply(jobs, profileId, { provider: 'plaid', connectionId: itemId });
+      } catch {
+        failed++;
+      }
+    }
+  }
+  if (failed) console.warn(`Scheduling ${failed} connection refreshes failed`);
+}
+
+/**
+ * Starts the server's background jobs: registers job types and owner checks,
+ * starts the worker, and reconciles connection schedules. The one startup
+ * entry, so no job type can run without its owner check. Returns null when no
+ * job type is registered (Plaid off), as stock Actual.
+ */
+export function startBackgroundJobs(
+  db: Database.Database,
+  plaid: PlaidRuntime | null,
+) {
+  registerBackgroundJobs(db, plaid);
+  const jobs = startServerJobs(db);
+  if (!hasRegisteredJobs()) return null;
+  try {
+    scheduleConnectionRefreshes(jobs, plaid?.store ?? null);
+  } catch {
+    console.warn('Scheduling connection refreshes failed');
+  }
+  return jobs;
+}

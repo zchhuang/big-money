@@ -1229,3 +1229,55 @@ and completed-task reports. Their checks are historical results, not new reruns.
   typecheck and lint (results in the PR).
 - **Remaining:** a startup test that `registerOwnerCheck('profile')` is wired
   comes with W1's `connectors.refresh` registration.
+
+### 2026-12-08 — W1.1 PR 1b: Register the Refresh Job, Schedules, and Webhooks
+
+- **Workstream/branch:** W1.1, `claude/w1-refresh-register`, from main
+  `2e58eeca7` (#18, profiles own bank data).
+- **Changes:** `src/background-jobs.ts` registers the profile owner check
+  (moved from `app.ts`) and, when Plaid is configured, `connectors.refresh`
+  with a resolver whose scope is the owner's profile id; an invalid Plaid
+  configuration logs once and registers nothing. `app.ts` schedules every
+  existing Item at start. `scheduleRefresh`/`unscheduleRefresh` (six hours,
+  same key as on-demand). Link completion schedules and queues a refresh;
+  removing an Item unschedules it; scheduling failures never fail the
+  request; removal also cancels a queued or running refresh. A newly stored
+  webhook that brings data (`SYNC_UPDATES_AVAILABLE`, Holdings/Liabilities
+  `DEFAULT_UPDATE`, `LOGIN_REPAIRED`) queues a refresh with `rerunIfRunning`;
+  a repeat delivery and the legacy Transactions codes queue nothing. Startup
+  scheduling removes the other Plaid environment's schedules, and one failing
+  Item does not stop the rest. ITEM webhooks only
+  set `attention_required` for `ERROR`, `PENDING_EXPIRATION`,
+  `PENDING_DISCONNECT`, `USER_PERMISSION_REVOKED`, `USER_ACCOUNT_REVOKED`
+  (before: every code but `LOGIN_REPAIRED`). `store.connections()`,
+  `createPlaidRuntime(env)`, `getPlaidRuntime()` exported.
+- **Coordinator review (must-fix):** a webhook's event id was the body hash
+  alone, and Plaid's bodies carry no id or time, so every later identical
+  event (`SYNC_UPDATES_AVAILABLE`, `ERROR`, `LOGIN_REPAIRED`) was a
+  "duplicate": no refresh, no status change. The id is now the body hash with
+  the signed `iat`; only a replay is a duplicate. Also: Link completion
+  enqueues with `rerunIfRunning`; DELETE cancels before removing and
+  unschedules after; startup stops refreshes of Items no longer stored
+  (new read-only `listSchedules(type)` in the jobs module, JOBS.md); and
+  `startBackgroundJobs(db, plaid)` is the one startup entry `app.ts` calls.
+- **Deliberately not here:** `connection_health`, per-account
+  `last_collected_at`, and a refresh/status route: each lands with the
+  Connections UI that calls it (no route without a caller).
+- **Validation:** `yarn typecheck` and `yarn lint:fix` clean; sync-server
+  tests all pass. Mutation checks: removing the profile owner check, the
+  repeat-delivery guard, the ITEM status table, unscheduling, cancelling on
+  removal, the webhook route's queueing, the other-environment cleanup, or
+  adding a legacy Transactions code each turns a test red. Adversarial
+  fresh-context review: no blocking findings; its four should-fix items
+  (environment-switch schedule leak, legacy webhook codes, untested webhook
+  route and startup scheduling, stale docs) and four nits are fixed.
+  After the coordinator review: replaying vs. re-signing the same body,
+  ERROR→LOGIN_REPAIRED→ERROR status, rerun on a second completion, cancel
+  before Plaid's remove, and orphan cleanup each have a test that fails
+  without the fix (mutation-checked). Live Sandbox run (scratch test, not
+  committed): Link completion → schedule + refresh succeeded, 14 accounts and
+  18 transactions ingested; removal cancelled a queued refresh and dropped
+  the schedule. Webhook delivery not run live (needs a public URL).
+- **Remaining:** the Connections UI (PR 2) with health and status routes,
+  include/ignore and per-account freshness (PR 3a), the mapping screen, and
+  the W1.2–W1.4 plans.

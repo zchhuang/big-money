@@ -139,7 +139,10 @@ Plaid **Auth** means bank account verification; **Link** handles bank login.
 transaction cursor, and a concurrency revision. `plaid_records` indexes Item,
 record kind, provider record ID, and optional account ID, with encrypted typed
 payloads. `plaid_link_sessions` tracks authentication handshakes;
-`plaid_webhook_events` retains verified events durably and deduplicates redelivery.
+`plaid_webhook_events` retains verified events durably. An event's id is the
+hash of its body and its signed `iat`: Plaid's bodies carry no id or time, so a
+later event can repeat an earlier body, and only a replay of the same signed
+delivery is a duplicate.
 
 Transactions commit the entire paginated batch and cursor together. Mutation
 errors restart at the original cursor; failures leave persisted data unchanged.
@@ -150,7 +153,7 @@ ledger units here. Plaid's amount signs and investment quantities differ from
 Actual's cash ledger, so ledger projection/import is a separate next step.
 
 Cached account balances do not imply a paid real-time Balance request. All fetches
-are explicit; automatic refresh scheduling and a webhook worker are not built yet.
+run when a route asks or as a background refresh job (see Refresh Connector).
 Requesting or fetching additional products can initialize billable products.
 
 ## Webhooks and Security
@@ -158,7 +161,7 @@ Requesting or fetching additional products can initialize billable products.
 `POST /plaid/webhook` is mounted before JSON parsing so verification hashes the
 exact request bytes. It validates ES256 signature, Plaid's verification key,
 five-minute JWT age, and body hash. It then persists the event and flags Item
-attention states; it does not perform provider fetches inline. To receive events,
+attention states and queues a refresh job; it does not perform provider fetches inline. To receive events,
 set `PLAID_WEBHOOK_URL` to a publicly reachable HTTPS endpoint/tunnel. Local
 manual retrieval works without exposing a webhook.
 
@@ -220,11 +223,25 @@ L009) that the `connectors.refresh` background job runs.
   retried, and the `RATE_LIMIT_EXCEEDED` error type waits a minute. Only the
   code is kept, never Plaid's message; the full error goes to the
   `actual-sensitive:connectors` debug channel.
-- **Not wired yet:** Plaid Items belong to a user since W6.1a (#12). The
-  refresh job accepts only `{kind: 'profile'}` owners, so registering it
-  waits on one decision, agreed with W6: how a profile owner maps to the
-  user scope the Plaid store needs (or W6's move of Plaid Items to
-  profiles). Until then webhooks do not queue refreshes.
+- **When it runs:** with Plaid configured, the server registers the job at
+  start. Every Item is refreshed every six hours: the schedule is created at
+  Link completion (which queues a refresh at once, and runs one again after a
+  refresh that was already running, as after re-authorization) and again at
+  every start, and removed with the Item. A newly received webhook that brings
+  data queues a refresh (`TRANSACTIONS` `SYNC_UPDATES_AVAILABLE`, `HOLDINGS`
+  and `LIABILITIES` `DEFAULT_UPDATE`, `ITEM` `LOGIN_REPAIRED`); a refresh
+  already running runs once more after. A replay of the same signed
+  delivery queues nothing; a later event with the same body queues again.
+  The legacy Transactions codes Plaid sends beside `SYNC_UPDATES_AVAILABLE`
+  queue nothing, and `NEW_ACCOUNTS_AVAILABLE` needs update-mode Link, not a
+  refresh. Removing an Item first cancels its queued or running refresh
+  (which would hold the Item lock removal waits on), and unschedules it once
+  removal succeeded. At start, the refreshes (schedules and queued jobs) of
+  Items from the other Plaid environment (after a switch between Sandbox and
+  Production) and of Items no longer stored are stopped. Webhooks need
+  `PLAID_WEBHOOK_URL`; without it only the schedule runs. Schedules, webhooks and the existing
+  routes share one Item lock and one job key, so they never collect the
+  same Item twice at once.
 - **Stored data that does not open:** a value sealed under another key,
   moved to another record, or altered fails as `Invalid Plaid ciphertext`,
   which refresh reports as `PLAID_DECRYPT_FAILED` (`configuration`) without

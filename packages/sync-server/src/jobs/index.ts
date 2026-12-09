@@ -90,6 +90,7 @@ export function createJobs(options: JobsOptions): Jobs {
     cancelOwner: service.cancelOwner,
     schedule: service.schedule,
     unschedule: service.unschedule,
+    listSchedules: service.listSchedules,
     getJob: service.getJob,
     listJobs: service.listJobs,
     status: service.status,

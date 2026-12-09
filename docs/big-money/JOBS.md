@@ -131,15 +131,16 @@ financial records), `{kind: 'file', id}` (a budget), `{kind: 'user', id}`, or
 `getServerJobs()` returns the server's `Jobs`; `createJobs()` builds one over
 any connection (tests, scripts).
 
-| Call                                                                                  | Does                                                                                               |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `enqueue(type, {owner, payload, key?, runAt?, rerunIfRunning?})`                      | Queues a job or joins the live one with the same key. Returns `{jobId, joined}`.                   |
-| `waitFor(jobId, owner, {timeoutMs, signal?})`                                         | Resolves `{timedOut, job}` when the job finishes or the wait ends. The job keeps running.          |
-| `cancel(jobId, owner)`                                                                | Cancels a queued job, or asks a running one to stop.                                               |
-| `schedule({id, type, owner, payload, key?, everyMs \| cron, timezone?, firstRunAt?})` | Creates or updates a schedule: an interval or a cron expression.                                   |
-| `unschedule(id, owner)`, `cancelOwner(owner)`                                         | Removes a schedule; cancels everything an owner has.                                               |
-| `getJob`, `listJobs`, `status(owner, type, key)`                                      | Owner-scoped views. `status` gives state, last success, last failure, the error, and the next run. |
-| `health()`                                                                            | Aggregate counts for `/health`.                                                                    |
+| Call                                                                                  | Does                                                                                                            |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `enqueue(type, {owner, payload, key?, runAt?, rerunIfRunning?})`                      | Queues a job or joins the live one with the same key. Returns `{jobId, joined}`.                                |
+| `waitFor(jobId, owner, {timeoutMs, signal?})`                                         | Resolves `{timedOut, job}` when the job finishes or the wait ends. The job keeps running.                       |
+| `cancel(jobId, owner)`                                                                | Cancels a queued job, or asks a running one to stop.                                                            |
+| `schedule({id, type, owner, payload, key?, everyMs \| cron, timezone?, firstRunAt?})` | Creates or updates a schedule: an interval or a cron expression.                                                |
+| `unschedule(id, owner)`, `cancelOwner(owner)`                                         | Removes a schedule; cancels everything an owner has.                                                            |
+| `listSchedules(type)`                                                                 | Every schedule of a type, across owners (`{id, owner, key}`): for startup reconciliation, never a request path. |
+| `getJob`, `listJobs`, `status(owner, type, key)`                                      | Owner-scoped views. `status` gives state, last success, last failure, the error, and the next run.              |
+| `health()`                                                                            | Aggregate counts for `/health`.                                                                                 |
 
 Joining rules: joining a queued job moves its `run_at` earlier when the new
 request is sooner (an on-demand refresh skips a pending backoff), never later.
