@@ -38,11 +38,20 @@ app.post('/', async (req, res) => {
     return;
   }
 
+  if (value != null && typeof value !== 'string') {
+    res.status(400).send({
+      status: 'error',
+      reason: 'invalid-secret-value',
+      details: 'A secret value is a string',
+    });
+    return;
+  }
+
   try {
     if (value == null) {
       secretsService.reset(name, res.locals.profileId);
     } else {
-      secretsService.set(name, String(value), res.locals.profileId);
+      secretsService.set(name, value, res.locals.profileId);
     }
   } catch (error) {
     if (
@@ -65,7 +74,12 @@ app.delete('/:name', async (req, res) => {
     return;
   }
 
-  secretsService.reset(name, res.locals.profileId);
+  // A budget header asked to clear a budget's own secrets, which no longer
+  // exist: today's app sends it after saving the profile's, so clearing the
+  // profile's here would delete what it just saved.
+  if (req.get('X-Actual-File-Id') == null) {
+    secretsService.reset(name, res.locals.profileId);
+  }
   res.status(200).send({ status: 'ok' });
 });
 

@@ -99,6 +99,28 @@ describe('the /secret API', () => {
     );
   });
 
+  it("does not clear the profile's secret when asked to clear a budget's own", async () => {
+    const user = profileOf('genericUser');
+    secretsService.set(name, 'fixture-just-saved', user);
+
+    await request(app)
+      .delete(`/${name}`)
+      .set('x-actual-token', 'valid-token-user')
+      .set('x-actual-file-id', 'any-budget')
+      .expect(200);
+
+    expect(secretsService.get(name, user)).toBe('fixture-just-saved');
+  });
+
+  it('refuses a value that is not a string and stores nothing', async () => {
+    await request(app)
+      .post('/')
+      .set('x-actual-token', 'valid-token-user')
+      .send({ name, value: { not: 'a string' } })
+      .expect(400);
+    expect(stored()).toEqual([]);
+  });
+
   it("refuses another person's profile and writes nothing", async () => {
     const admin = profileOf('genericAdmin');
     profileOf('genericUser');

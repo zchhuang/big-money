@@ -68,7 +68,8 @@ HTTP and storage.
   stores to `ctx.owner`, honor `ctx.signal`, and throw `PermanentJobError` or
   `RetryableJobError` with a code; other errors are stored without their text.
 - **Plaid is opt-in.** The server must start and behave as stock Actual when
-  `PLAID_ENABLED` is unset.
+  `PLAID_ENABLED` is unset, except that Actual's other bank-sync connectors
+  store their secrets only with `PLAID_ENCRYPTION_KEY` set (PROFILES.md).
 
 ## Commands
 

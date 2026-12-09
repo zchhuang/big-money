@@ -30,7 +30,9 @@ import {
   handlers as plaidHandlers,
   webhookHandlers as plaidWebhookHandlers,
 } from './plaid/router';
+import { readEncryptionKey } from './plaid/user-ownership-migration';
 import { createVault } from './plaid/vault';
+import { moveSecretsToProfiles } from './profiles/secrets';
 
 const debugSensitive = createDebug('actual-sensitive:server');
 
@@ -283,6 +285,18 @@ export async function run() {
     } catch (err) {
       console.error(err);
     }
+  }
+
+  // Connector secrets left by an upgrade without the key move once it is set
+  // (PROFILES.md, Connector secrets).
+  const { waitingForKey } = moveSecretsToProfiles(
+    getAccountDb().db,
+    readEncryptionKey(),
+  );
+  if (waitingForKey > 0) {
+    console.warn(
+      `${waitingForKey} bank connector secrets wait for PLAID_ENCRYPTION_KEY; set it to use GoCardless, SimpleFIN, Pluggy, Akahu or Enable Banking`,
+    );
   }
 
   startBackgroundJobs();

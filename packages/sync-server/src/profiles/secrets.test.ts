@@ -173,20 +173,18 @@ describe('moving server and budget secrets to profiles', () => {
     expect(db.prepare('SELECT * FROM profile_secrets').all()).toEqual(after);
   });
 
-  it('refuses without the key when there is something to move, and changes nothing', () => {
+  it('leaves secrets waiting without the key, and moves them once it is set', () => {
     legacy('akahu_userToken', 'fixture-akahu');
 
-    expect(() => moveSecretsToProfiles(db, null)).toThrow(
-      'PLAID_ENCRYPTION_KEY',
-    );
+    expect(moveSecretsToProfiles(db, null)).toEqual({ waitingForKey: 1 });
     expect(legacyNames()).toEqual(['akahu_userToken']);
+    expect(db.prepare('SELECT * FROM profile_secrets').all()).toEqual([]);
+
+    expect(moveSecretsToProfiles(db, key)).toEqual({ waitingForKey: 0 });
+    expect(legacyNames()).toEqual([]);
     expect(
-      db
-        .prepare(
-          "SELECT name FROM sqlite_master WHERE name = 'profile_secrets'",
-        )
-        .all(),
-    ).toEqual([]);
+      createProfileSecrets(db, key).get('profile-ada', 'akahu_userToken'),
+    ).toBe('fixture-akahu');
   });
 
   it('runs without a key when there is nothing to move, and rolls back only an empty store', () => {

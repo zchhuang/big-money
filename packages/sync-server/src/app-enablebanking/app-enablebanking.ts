@@ -230,6 +230,7 @@ let nextWaiterId = 0;
 
 const POLL_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 const COMPLETED_AUTH_TTL_MS = 30 * 1000; // 30 seconds
+const AUTH_OWNER_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 function cleanupPendingAuth(state: string, waiterId?: string) {
   const entry = pendingAuths.get(state);
@@ -361,10 +362,8 @@ app.post(
       );
 
       authOwners.set(state, res.locals.profileId);
-      setTimeout(
-        () => authOwners.delete(state),
-        POLL_TIMEOUT_MS + COMPLETED_AUTH_TTL_MS,
-      );
+      // Long enough for a slow bank login; the state is a random UUID.
+      setTimeout(() => authOwners.delete(state), AUTH_OWNER_TTL_MS).unref();
       res.send({
         status: 'ok',
         data: {

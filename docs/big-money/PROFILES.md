@@ -107,9 +107,13 @@ ones to the server owner's personal profile (only the admin could use them),
 and a budget's own (SimpleFIN, Pluggy) to that budget owner's. A connector's
 secrets move as one credential, never mixed: for one profile, server-wide
 first, then the lowest budget id; the others are removed. Secrets with no
-existing owner stay in `secrets`. It needs the key only when there is
-something to move, changes nothing on failure, and a rerun changes nothing.
-Rolling it back works only while no profile has secrets.
+existing owner stay in `secrets`. Without the key nothing moves and the
+server still starts: the old rows wait, startup logs how many, and the first
+start with the key moves them (`run` in `app.ts`). It changes nothing on
+failure, and a rerun changes nothing. Rolling it back works only while no
+profile has secrets. `DELETE /secret/:name` with `X-Actual-File-Id` deletes
+nothing: today's app sends that to clear a budget's own secrets right after
+saving the profile's.
 
 ## Creation and deletion
 

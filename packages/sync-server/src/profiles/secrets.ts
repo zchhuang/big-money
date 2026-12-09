@@ -130,20 +130,20 @@ function legacySecrets(db: Database.Database): LegacySecret[] {
 // owner, a budget's to the budget owner. A profile gets one credential per
 // connector, never a mix: server-wide first, then the lowest budget id. The
 // others are superseded and removed; secrets with no owner stay where they
-// are. Atomic, and a rerun changes nothing.
+// are. Without the server key nothing moves: the rows wait, the server still
+// starts, and the next start with a key moves them (app.ts). Atomic, and a
+// rerun changes nothing. Returns how many secrets wait for the key.
 export function moveSecretsToProfiles(
   db: Database.Database,
   key: Buffer | null,
-) {
+): { waitingForKey: number } {
   const legacy = legacySecrets(db);
-  if (legacy.length > 0 && !key) {
-    throw new Error(
-      'PLAID_ENCRYPTION_KEY is required to move bank connector secrets to profiles',
-    );
+  if (!key) {
+    createProfileSecretsSchema(db);
+    return { waitingForKey: legacy.length };
   }
   db.transaction(() => {
     createProfileSecretsSchema(db);
-    if (!key) return;
     const profiles = createProfileService(db);
     const serverOwner =
       db
@@ -193,6 +193,7 @@ export function moveSecretsToProfiles(
       }
     }
   })();
+  return { waitingForKey: 0 };
 }
 
 export function moveSecretsToServer(db: Database.Database) {
