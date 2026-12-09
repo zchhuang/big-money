@@ -10,6 +10,9 @@ import { DEFAULTS, ownerOf } from './service';
 
 const debugSensitive = createDebug('actual-sensitive:jobs');
 
+/** The longest delay a handler's `retryAfterMs` can ask for: a week. */
+const MAX_RETRY_AFTER_MS = 7 * 24 * 60 * 60_000;
+
 type AbortKind = 'timeout' | 'cancel' | 'lost' | 'shutdown';
 
 class JobAborted extends Error {
@@ -60,6 +63,8 @@ export function createJobWorker(deps: {
       stopTimers: () => void;
     }
   >();
+  // Runs whose handler is still going after its timeout aborted it.
+  const overrunning = new Set<number>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running = false;
   let closed = false;
@@ -103,7 +108,7 @@ export function createJobWorker(deps: {
       error instanceof RetryableJobError &&
       error.retryAfterMs != null &&
       Number.isFinite(error.retryAfterMs)
-        ? Math.max(error.retryAfterMs, 0)
+        ? Math.min(Math.max(error.retryAfterMs, 0), MAX_RETRY_AFTER_MS)
         : backoffDelay(
             row.attempts,
             definition.backoff ?? DEFAULTS.backoff,
@@ -114,11 +119,20 @@ export function createJobWorker(deps: {
 
   function execute(row: JobRow, runId: number, definition: AnyJobDefinition) {
     const controller = new AbortController();
-    const timeout = setTimeout(
-      () => abort(controller, 'timeout'),
-      definition.timeoutMs ?? DEFAULTS.timeoutMs,
-    );
+    const timeout = setTimeout(() => {
+      overrunning.add(runId);
+      abort(controller, 'timeout');
+    }, definition.timeoutMs ?? DEFAULTS.timeoutMs);
+    let warned = false;
     function renew() {
+      if (overrunning.has(runId) && !warned) {
+        // The run keeps its lease and slot, so it is never run twice here,
+        // but it stalls this worker: say so, and count it in health.
+        warned = true;
+        console.warn(
+          `Job ${row.type} ${row.id} is still running past its timeout; it holds a worker slot until it stops`,
+        );
+      }
       try {
         const lease = repository.heartbeat(
           row.id,
@@ -209,6 +223,7 @@ export function createJobWorker(deps: {
     const done = run().then(completion => {
       stopTimers();
       active.delete(runId);
+      overrunning.delete(runId);
       if (closed || completion === null) return;
       try {
         repository.finish(row.id, runId, now(), completion);
@@ -238,7 +253,9 @@ export function createJobWorker(deps: {
       try {
         service.enqueueDueSchedules();
       } catch (error) {
-        // A broken schedule must not stop queued jobs from running.
+        // Each broken schedule is set aside on its own; this catches the
+        // scheduler's query failing (a busy database), which must not stop
+        // queued jobs from running.
         debugSensitive('Queueing due schedules failed: %O', error);
         console.warn('Job schedules could not be queued; retrying next tick');
       }
@@ -268,6 +285,10 @@ export function createJobWorker(deps: {
     },
     get lastTickAt() {
       return lastTickAt;
+    },
+    /** Handlers in this process still running after their timeout. */
+    get overrunning() {
+      return overrunning.size;
     },
 
     /** Starts polling. Does nothing when no job types are registered. */

@@ -510,6 +510,64 @@ describe('jobs', () => {
     expect(times).toEqual([0, 300_000]);
   });
 
+  it('caps a retry delay the handler asks for, so the job stays readable', async () => {
+    const runner = jobs([
+      definition(async () => {
+        throw new RetryableJobError({ code: 'RATE_LIMIT', retryAfterMs: 1e16 });
+      }),
+    ]);
+    const { jobId } = runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    runner.start();
+    await settle();
+
+    expect(runner.listJobs(alice)).toHaveLength(1);
+    expect(runner.getJob(jobId, alice)?.runAt).toBe(
+      new Date(start + 7 * 24 * 60 * 60_000).toISOString(),
+    );
+  });
+
+  it('rejects run times that are not a valid date', () => {
+    const runner = jobs([definition(async () => undefined)]);
+    const base = { owner: alice, payload: { connectionId: 'conn-1' } };
+    for (const runAt of [Number.NaN, Infinity, 1.5, -1, 1e16]) {
+      expect(() => runner.enqueue('test.refresh', { ...base, runAt })).toThrow(
+        /runAt/,
+      );
+      expect(() =>
+        runner.schedule({
+          ...base,
+          id: 'daily',
+          type: 'test.refresh',
+          everyMs: 60_000,
+          firstRunAt: runAt,
+        }),
+      ).toThrow(/firstRunAt/);
+    }
+    expect(rows('jobs')).toHaveLength(0);
+    expect(rows('job_schedules')).toHaveLength(0);
+  });
+
+  it('reports a handler that ignores its timeout in health', async () => {
+    const runner = jobs([
+      definition(() => new Promise<void>(() => undefined), {
+        timeoutMs: 1_000,
+      }),
+    ]);
+    runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    runner.start();
+    await settle();
+    expect(runner.health().overrunning).toBe(0);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(runner.health()).toMatchObject({ runningJobs: 1, overrunning: 1 });
+  });
+
   it('stops at a permanent error with its action, and stores no message from other errors', async () => {
     const runner = jobs([
       definition(async ctx => {
@@ -619,6 +677,76 @@ describe('jobs', () => {
     expect(aborted).toEqual(['running']);
     expect(runner.getJob(running.jobId, alice)?.state).toBe('cancelled');
     expect(runner.getJob(queued.jobId, alice)?.state).toBe('cancelled');
+  });
+
+  it('runs again when a running job whose cancel was requested is enqueued again', async () => {
+    const started: number[] = [];
+    const runner = jobs([
+      definition(
+        ctx =>
+          new Promise<void>((resolve, reject) => {
+            started.push(ctx.attempt);
+            if (started.length > 1) return resolve();
+            ctx.signal.addEventListener('abort', () =>
+              reject(ctx.signal.reason),
+            );
+          }),
+      ),
+    ]);
+    const input = {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+      key: 'conn-1',
+    };
+    const first = runner.enqueue('test.refresh', input);
+    runner.start();
+    await settle();
+    expect(runner.cancel(first.jobId, alice)).toBe(true);
+    // The user presses "Sync now" while the cancelled run is winding down.
+    const again = runner.enqueue('test.refresh', input);
+    expect(again).toEqual({ jobId: first.jobId, joined: true });
+    await vi.advanceTimersByTimeAsync(12_000);
+
+    expect(started).toEqual([1, 1]);
+    expect(runner.getJob(first.jobId, alice)?.state).toBe('succeeded');
+    expect(rows('job_runs')).toMatchObject([
+      { outcome: 'cancelled' },
+      { outcome: 'succeeded' },
+    ]);
+  });
+
+  it('requeues a cancelled job that was enqueued again when its worker is lost', () => {
+    const db = open();
+    const repository = createJobRepository(db);
+    const job = {
+      id: 'job-1',
+      type: 'test.refresh',
+      owner: { kind: 'profile' as const, id: 'profile-alice' },
+      key: 'k',
+      payload: '{"connectionId":"c"}',
+      maxAttempts: 3,
+      runAt: start,
+      rerunIfRunning: false,
+    };
+    repository.insertOrJoin(job, start);
+    repository.claimDue({
+      workerId: 'gone',
+      now: start,
+      leaseMs: 1_000,
+      types: ['test.refresh'],
+      limit: 1,
+    });
+    repository.cancel('job-1', job.owner, start);
+    repository.insertOrJoin({ ...job, id: 'job-2' }, start);
+    repository.recoverExpired(start + 2_000);
+
+    expect(repository.getJob('job-1', job.owner)).toMatchObject({
+      state: 'queued',
+      attempts: 0,
+      cancel_requested: 0,
+      rerun_requested: 0,
+      error_code: null,
+    });
   });
 
   it('hands running work back on shutdown without spending an attempt', async () => {
@@ -771,10 +899,27 @@ describe('jobs', () => {
       owner: alice,
       payload: { connectionId: 'conn-1' },
     });
+    // A healthy schedule of another owner, due in the same tick.
+    runner.schedule({
+      id: 'healthy',
+      type: 'test.refresh',
+      owner: bob,
+      payload: { connectionId: 'conn-2' },
+      everyMs: 60_000,
+    });
     runner.start();
     await vi.advanceTimersByTimeAsync(2_000);
 
-    expect(ran).toBe(1);
+    expect(ran).toBe(2);
+    expect(runner.listJobs(bob)).toMatchObject([
+      { key: 'schedule:healthy', state: 'succeeded' },
+    ]);
+    // The broken row is pushed out instead of failing every tick.
+    const broken = open()
+      .prepare("SELECT next_run_at FROM job_schedules WHERE id = 'broken'")
+      .pluck()
+      .get();
+    expect(broken).toBeGreaterThan(start + 2_000);
   });
 
   it('keeps the attempt cap a job was queued with when its definition changes', async () => {
@@ -899,6 +1044,7 @@ describe('jobs', () => {
       queued: 0,
       runningJobs: 0,
       overdue: 0,
+      overrunning: 0,
       dead: 0,
       failed: 0,
       lastTickAt: null,
@@ -925,6 +1071,7 @@ describe('jobs', () => {
       queued: 0,
       runningJobs: 0,
       overdue: 0,
+      overrunning: 0,
       dead: 0,
       failed: 1,
       lastTickAt: new Date(start).toISOString(),

@@ -39,6 +39,8 @@ export const DEFAULTS = {
 const PAYLOAD_LIMIT = 4_096;
 const TEXT = /^[\w.:@/-]{1,200}$/;
 const TERMINAL = new Set(['succeeded', 'failed', 'dead', 'cancelled']);
+// The largest time a JavaScript Date can hold.
+const MAX_TIME = 8.64e15;
 
 // oxlint-disable-next-line typescript/no-explicit-any
 export type AnyJobDefinition = JobDefinition<any>;
@@ -69,6 +71,15 @@ function timingOf(schedule: ScheduleRow): ScheduleTiming {
   return schedule.every_ms !== null
     ? { everyMs: schedule.every_ms, cron: null, timezone: null }
     : { everyMs: null, cron: schedule.cron ?? '', timezone: schedule.timezone };
+}
+
+/** A caller's epoch-millisecond time, or `fallback` when it gave none. */
+function checkTime(name: string, value: number | undefined, fallback: number) {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || value < 0 || value > MAX_TIME) {
+    throw new Error(`Invalid ${name}: use epoch milliseconds`);
+  }
+  return value;
 }
 
 function iso(ms: number | null) {
@@ -166,7 +177,7 @@ export function createJobService(deps: {
           key: input.key === undefined ? id : checkKey(input.key),
           payload: serialize(definition, input.payload),
           maxAttempts: definition.maxAttempts ?? DEFAULTS.maxAttempts,
-          runAt: input.runAt ?? now(),
+          runAt: checkTime('runAt', input.runAt, now()),
           rerunIfRunning: input.rerunIfRunning ?? false,
         },
         now(),
@@ -198,8 +209,13 @@ export function createJobService(deps: {
           every_ms: timing.everyMs,
           cron: timing.cron,
           timezone: timing.timezone,
-          next_run_at:
-            input.firstRunAt ?? (timing.everyMs !== null ? at : upcoming),
+          // Applies only when the schedule is created; an update keeps its
+          // next run, or brings it earlier.
+          next_run_at: checkTime(
+            'firstRunAt',
+            input.firstRunAt,
+            timing.everyMs !== null ? at : upcoming,
+          ),
         },
         upcoming,
         at,
@@ -235,6 +251,16 @@ export function createJobService(deps: {
               },
         schedule =>
           nextRunAfter(timingOf(schedule), now(), schedule.next_run_at),
+        (schedule, error) => {
+          debugSensitive(
+            'Schedule %s could not be queued: %O',
+            schedule.id,
+            error,
+          );
+          console.warn(
+            `Job schedule ${schedule.id} (${schedule.type}) could not be queued; retrying in an hour`,
+          );
+        },
       );
     },
 

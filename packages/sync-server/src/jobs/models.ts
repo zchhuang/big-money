@@ -138,6 +138,11 @@ export type JobsHealth = {
   runningJobs: number;
   /** Due for over five minutes, or running on an expired lease. */
   overdue: number;
+  /**
+   * Handlers in this process that ignored their timeout and are still
+   * running. Each holds a worker slot until it stops.
+   */
+  overrunning: number;
   /** Finished in the last 24 hours. */
   dead: number;
   failed: number;

@@ -3,13 +3,12 @@
 import type Database from 'better-sqlite3';
 
 import type { JobDefinition, Jobs, JobsHealth, OwnerCheck } from './models';
-import type { AnyJobDefinition } from './service';
+import type { AnyJobDefinition, OwnerChecks } from './service';
 
 import { createJobs } from './index';
 
 const registered: AnyJobDefinition[] = [];
-const ownerChecks: Partial<Record<'profile' | 'file' | 'user', OwnerCheck>> =
-  {};
+const ownerChecks: OwnerChecks = {};
 let instance: Jobs | null = null;
 
 /** Adds a job type. Call before the server starts. */
@@ -27,10 +26,7 @@ export function registerJob<P>(definition: JobDefinition<P>) {
  * Sets the run-time check for one owner kind, for example W6's
  * `profiles.isActive` for `profile`. Call before the server starts.
  */
-export function registerOwnerCheck(
-  kind: 'profile' | 'file' | 'user',
-  check: OwnerCheck,
-) {
+export function registerOwnerCheck(kind: keyof OwnerChecks, check: OwnerCheck) {
   if (instance) {
     throw new Error(
       `Register the ${kind} owner check before the server starts`,

@@ -80,6 +80,8 @@ const LIVE = "('queued', 'running')";
 const TERMINAL = "('succeeded', 'failed', 'dead', 'cancelled')";
 const OVERDUE_MS = 5 * 60_000;
 const RECENT_MS = 24 * 60 * 60_000;
+/** How long a schedule this version cannot evaluate waits before a retry. */
+const BROKEN_SCHEDULE_RETRY_MS = 60 * 60_000;
 
 export function createJobRepository(db: Database.Database) {
   function immediate<T>(fn: () => T): T {
@@ -103,7 +105,12 @@ export function createJobRepository(db: Database.Database) {
           'UPDATE jobs SET run_at = ?, updated_at = ? WHERE id = ?',
         ).run(job.runAt, now, existing.id);
       }
-      if (existing.state === 'running' && job.rerunIfRunning) {
+      // A run whose cancel was requested is ending: the new request must
+      // still get a run, so it runs again after the cancel lands.
+      if (
+        existing.state === 'running' &&
+        (job.rerunIfRunning || existing.cancel_requested)
+      ) {
         db.prepare(
           'UPDATE jobs SET rerun_requested = 1, updated_at = ? WHERE id = ?',
         ).run(now, existing.id);
@@ -237,21 +244,26 @@ export function createJobRepository(db: Database.Database) {
         if (row.cancel_requested && completion.outcome !== 'succeeded') {
           completion = { outcome: 'cancelled' };
         }
-        if (completion.outcome === 'succeeded') {
-          if (row.rerun_requested) {
-            db.prepare(
-              `UPDATE jobs SET state = 'queued', attempts = 0, run_at = ?,
-                 rerun_requested = 0, cancel_requested = 0, error_code = NULL,
-                 error_action = NULL, error_message = NULL
-               WHERE id = ?`,
-            ).run(now, jobId);
-          } else {
-            db.prepare(
-              `UPDATE jobs SET state = 'succeeded', finished_at = ?,
-                 error_code = NULL, error_action = NULL, error_message = NULL
-               WHERE id = ?`,
-            ).run(now, jobId);
-          }
+        // A rerun asked for during the run (rerunIfRunning, or an enqueue
+        // after a cancel) starts fresh once this run succeeds or is cancelled.
+        if (
+          row.rerun_requested &&
+          (completion.outcome === 'succeeded' ||
+            completion.outcome === 'cancelled')
+        ) {
+          db.prepare(
+            `UPDATE jobs SET state = 'queued', attempts = 0, run_at = ?,
+               rerun_requested = 0, cancel_requested = 0, error_code = NULL,
+               error_action = NULL, error_message = NULL
+             WHERE id = ?`,
+          ).run(now, jobId);
+          closeRun(runId, now, completion.outcome, null);
+        } else if (completion.outcome === 'succeeded') {
+          db.prepare(
+            `UPDATE jobs SET state = 'succeeded', finished_at = ?,
+               error_code = NULL, error_action = NULL, error_message = NULL
+             WHERE id = ?`,
+          ).run(now, jobId);
           closeRun(runId, now, 'succeeded', null);
         } else if (completion.outcome === 'cancelled') {
           db.prepare(
@@ -310,24 +322,31 @@ export function createJobRepository(db: Database.Database) {
           message: 'The worker running this job stopped.',
         };
         for (const row of expired) {
-          const state = row.cancel_requested
-            ? 'cancelled'
-            : row.attempts >= row.max_attempts
-              ? 'dead'
-              : 'queued';
+          // Cancelled, unless it was enqueued again after the cancel: then
+          // it starts fresh, as `finish` does.
+          const fresh = row.cancel_requested === 1 && row.rerun_requested === 1;
+          const state = fresh
+            ? 'queued'
+            : row.cancel_requested
+              ? 'cancelled'
+              : row.attempts >= row.max_attempts
+                ? 'dead'
+                : 'queued';
           // A requeued job runs again anyway, so a pending rerun is spent.
-          // A cancelled one records the cancel, not the lost worker.
-          const stored = state === 'cancelled' ? null : error;
+          // A cancelled or fresh one records nothing about the lost worker.
+          const stored = state === 'cancelled' || fresh ? null : error;
           db.prepare(
-            `UPDATE jobs SET state = ?, run_at = ?, finished_at = ?,
+            `UPDATE jobs SET state = ?, attempts = ?, run_at = ?, finished_at = ?,
                lease_owner = NULL, lease_expires_at = NULL, run_id = NULL,
-               rerun_requested = 0, updated_at = ?,
+               cancel_requested = ?, rerun_requested = 0, updated_at = ?,
                error_code = ?, error_action = NULL, error_message = ?
              WHERE id = ?`,
           ).run(
             state,
+            fresh ? 0 : row.attempts,
             now,
             state === 'queued' ? null : now,
+            fresh ? 0 : row.cancel_requested,
             now,
             stored?.code ?? null,
             stored?.message ?? null,
@@ -375,8 +394,9 @@ export function createJobRepository(db: Database.Database) {
     },
 
     /**
-     * Creates a schedule at `next_run_at`, or updates one. An update can bring
-     * the next run earlier (to `nextRunOnUpdate`), never push it out.
+     * Creates a schedule at `next_run_at`, or updates one. An update keeps
+     * the stored next run (so `firstRunAt` applies only on create) and can
+     * only bring it earlier, to `nextRunOnUpdate`.
      */
     upsertSchedule(
       schedule: ScheduleRow,
@@ -423,32 +443,46 @@ export function createJobRepository(db: Database.Database) {
     /**
      * Queues one job for each schedule that is due (unless `build` returns
      * null), and moves the schedule to the run `next` gives. A schedule with
-     * no next run is removed.
+     * no next run is removed. Each schedule runs in its own savepoint: one
+     * that throws is rolled back and retried an hour later, and the others
+     * still run.
      */
     enqueueDueSchedules(
       now: number,
       build: (schedule: ScheduleRow) => NewJob | null,
       next: (schedule: ScheduleRow) => number | null,
+      onScheduleError: (schedule: ScheduleRow, error: unknown) => void,
     ) {
       return immediate(() => {
         const due = db
           .prepare('SELECT * FROM job_schedules WHERE next_run_at <= ?')
           .all(now) as ScheduleRow[];
+        const where = 'WHERE owner_kind = ? AND owner_id = ? AND id = ?';
+        const moveTo = db.prepare(
+          `UPDATE job_schedules SET next_run_at = ?, updated_at = ? ${where}`,
+        );
+        let failed = 0;
         for (const schedule of due) {
-          const job = build(schedule);
-          if (job) insertOrJoinUnlocked(job, now);
-          const nextRunAt = next(schedule);
-          const where = 'WHERE owner_kind = ? AND owner_id = ? AND id = ?';
           const ids = [schedule.owner_kind, schedule.owner_id, schedule.id];
-          if (nextRunAt === null) {
-            db.prepare(`DELETE FROM job_schedules ${where}`).run(...ids);
-          } else {
-            db.prepare(
-              `UPDATE job_schedules SET next_run_at = ?, updated_at = ? ${where}`,
-            ).run(nextRunAt, now, ...ids);
+          try {
+            // Nested: a savepoint, so a throw undoes only this schedule.
+            db.transaction(() => {
+              const job = build(schedule);
+              if (job) insertOrJoinUnlocked(job, now);
+              const nextRunAt = next(schedule);
+              if (nextRunAt === null) {
+                db.prepare(`DELETE FROM job_schedules ${where}`).run(...ids);
+              } else {
+                moveTo.run(nextRunAt, now, ...ids);
+              }
+            })();
+          } catch (error) {
+            failed++;
+            moveTo.run(now + BROKEN_SCHEDULE_RETRY_MS, now, ...ids);
+            onScheduleError(schedule, error);
           }
         }
-        return due.length;
+        return { due: due.length, failed };
       });
     },
 

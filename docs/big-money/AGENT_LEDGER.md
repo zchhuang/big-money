@@ -995,6 +995,19 @@ and completed-task reports. Their checks are historical results, not new reruns.
   the stored attempt cap and a broken schedule (each fails with its fix
   reverted); a due schedule whose owner check throws now queues its job for
   the worker to retry instead of skipping the run.
+- **Coordinator review of 769e27338:** two bugs, both fixed test-first (each
+  test fails with its fix reverted). An enqueue that joined a running job
+  whose cancel was requested was lost; it now marks a rerun, and `finish` and
+  lease recovery requeue the job fresh. One schedule croner could not
+  evaluate rolled back every schedule each tick; each schedule now runs in
+  its own savepoint, and a broken one is pushed out an hour and logged by id.
+  Nits fixed: `retryAfterMs` is capped at a week and `runAt`/`firstRunAt`
+  must be whole epoch milliseconds (a huge value broke reads); a handler
+  ignoring its timeout is logged and counted as `overrunning` in health; a
+  `jobs_finished` index keeps `/health` off a table scan; JOBS.md now says
+  the claim's guarded UPDATE, not `IMMEDIATE`, is what the two-process test
+  proves; `firstRunAt` applying only on create is documented; SIGTERM/SIGINT
+  re-raise the signal after stopping jobs instead of exiting 0.
 - **Validation:** see the PR's Testing section.
 - **Remaining:** a real job through the framework (W1's refresh), pruning of
   finished jobs, an authenticated status route with its first caller, startup

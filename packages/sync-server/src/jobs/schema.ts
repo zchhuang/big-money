@@ -33,6 +33,8 @@ export function applyJobsSchema(db: Database.Database) {
       WHERE state IN ('queued', 'running');
     CREATE INDEX jobs_due ON jobs (state, run_at);
     CREATE INDEX jobs_owner ON jobs (owner_kind, owner_id, type, job_key, created_at);
+    -- Keeps the unauthenticated /health count to live and recent rows.
+    CREATE INDEX jobs_finished ON jobs (state, finished_at);
     CREATE TABLE job_runs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,

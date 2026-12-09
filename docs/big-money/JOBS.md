@@ -14,9 +14,11 @@ later without a rewrite, because locking is done in the database.
 
 - **Survives restarts.** Jobs, runs, and schedules are rows. A job queued
   before a restart runs after it.
-- **One worker per job.** A worker claims a job by taking a lease in an
-  `IMMEDIATE` transaction, so two workers (connections or processes) never
-  claim the same job. The lease belongs to that claim's run: renewing it and
+- **One worker per job.** A worker claims a job with an `UPDATE … WHERE
+  state = 'queued'`, so of two workers (connections or processes) only one
+  can move a job to `running`. The claim runs in an `IMMEDIATE` transaction,
+  which takes the write lock before reading, so the second worker waits and
+  then skips that job instead of failing on a lock upgrade. The lease belongs to that claim's run: renewing it and
   recording the result are fenced on the run id, so a stale run of a job that
   was recovered since is aborted (`lost`) and its result dropped. A worker
   renews its own leases every third of the lease length (60 s by default) and
@@ -32,15 +34,19 @@ later without a rewrite, because locking is done in the database.
 - **Retries.** A failed attempt is retried after
   `min(maxMs, baseMs × 2^(attempt−1))`, minus up to 50% jitter (defaults:
   30 s base, 1 h cap, 5 attempts). A handler can ask for a delay instead
-  (`retryAfterMs`). At the attempt cap the job is `dead`.
+  (`retryAfterMs`, capped at a week). At the attempt cap the job is `dead`.
 - **Timeouts and cancellation.** Each type has a timeout (default 5 min).
   Timeout, cancellation, a lost lease, and shutdown abort `ctx.signal`. A
   timed-out attempt is retried. A handler that ignores the signal keeps its
-  lease until it settles, so its job is never run twice in the same process.
+  lease and its worker slot until it settles, so its job is never run twice
+  in the same process. Such a run is logged once and counted as
+  `overrunning` in health; enough of them stall the worker.
 - **Clean shutdown.** `stop()` stops claiming, aborts running handlers, and
   waits up to 10 s. Jobs interrupted this way go back to `queued` without
   spending an attempt. A handler still running after that keeps its lease
-  until it expires, and the next start recovers the job.
+  until it expires, and the next start recovers the job. On SIGTERM or
+  SIGINT the server then raises the same signal again, so it still exits by
+  that signal (status 143 or 130), as stock Actual does.
 - **Off by default.** With no job type registered, no timer runs, nothing is
   claimed, and the server behaves as stock Actual. The tables still exist.
 
@@ -138,7 +144,10 @@ any connection (tests, scripts).
 Joining rules: joining a queued job moves its `run_at` earlier when the new
 request is sooner (an on-demand refresh skips a pending backoff), never later.
 With `rerunIfRunning`, joining a running job makes it run once more after it
-succeeds; use this for a webhook saying new data arrived mid-run.
+succeeds; use this for a webhook saying new data arrived mid-run. Joining a
+running job whose cancel was requested always asks for a rerun: once the
+cancel lands, the job is queued again with a fresh attempt count, so a "Sync
+now" pressed right after a cancel is not lost.
 
 Schedules use the same keys: give a schedule and on-demand enqueues the same
 `key` and they coalesce. A schedule that was due several times while the
@@ -147,7 +156,12 @@ A schedule takes either `everyMs` (at least 1 s) or `cron` with an optional
 IANA `timezone` (default: the server's). Cron expressions have five fields, or
 six with seconds first, and are evaluated by
 [croner](https://github.com/Hexagon/croner) (pinned, no dependencies of its
-own). An invalid expression or timezone fails `schedule()`. A cron schedule
+own). An invalid expression or timezone fails `schedule()`. A stored schedule
+that cannot be evaluated (written by another version) is skipped for an hour
+and logged by id; other schedules still run. `schedule()` on an existing id
+updates it but keeps its next run (it can only move earlier), so
+`firstRunAt` applies only when the schedule is created. `runAt` and
+`firstRunAt` must be whole epoch milliseconds. A cron schedule
 first runs at its next matching time; after downtime it runs once, then at the
 next matching time after now. Daylight-saving changes follow croner's rules.
 
@@ -178,8 +192,11 @@ rejects; it fails without retrying).
 route is exactly as in stock Actual and runs no query. It needs no session,
 so `jobs` holds only aggregates: whether jobs are enabled and the worker is running, the
 registered types, queued and running counts, `overdue` (due for over five
-minutes, or running on an expired lease), `dead` and `failed` counts for the
-last 24 hours, and the last scheduler tick. No owners, keys, or errors.
+minutes, or running on an expired lease), `overrunning` (handlers in this
+process still running past their timeout), `dead` and `failed` counts for the
+last 24 hours, and the last scheduler tick. No owners, keys, or errors. The
+counts read only live and recently finished rows through the `jobs_finished`
+index, so they stay cheap as finished jobs pile up before pruning exists.
 
 ## Storage
 
@@ -195,10 +212,14 @@ recovery, two workers on separate connections, a run kept leased past its
 lease length, a stalled worker that must not rerun its own job, a stale run
 aborted and its result dropped after another worker took over, a stale
 payload, two separate processes
-claiming 200 jobs (fails when the claim is not atomic), lease expiry after a
+claiming 200 jobs (fails when the claim's `state = 'queued'` guard is
+removed; that guard is what prevents a double claim, and the test cannot tell
+whether `IMMEDIATE` is there), lease expiry after a
 crash, backoff and the attempt cap, cron schedules in a timezone with
 downtime catch-up, invalid cron, `retryAfterMs`, permanent errors, error
-redaction, timeouts, cancellation, shutdown, schedules across a restart,
+redaction, timeouts, a handler ignoring its timeout, cancellation, an
+enqueue after a cancel, shutdown, schedules across a restart, a broken
+schedule beside a healthy one, invalid run times,
 owner scoping, `waitFor`, and the disabled state. `runtime.test.ts` covers the
 server registry.
 

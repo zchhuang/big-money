@@ -74,6 +74,7 @@ export function createJobs(options: JobsOptions): Jobs {
       queued: counts.queued,
       runningJobs: counts.running,
       overdue: counts.overdue,
+      overrunning: worker.overrunning,
       dead: counts.dead,
       failed: counts.failed,
       lastTickAt:
