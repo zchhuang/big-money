@@ -1494,3 +1494,25 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Checks:** typecheck and lint clean; `yarn test` 0 failed. Each new test
   failed before its fix.
 - **Remaining:** PR 3b (the many-to-one mapping screen).
+
+## 2026-12-09 — W1.1 PR 3b: account mapping screen (`claude/w1-account-mapping`)
+
+- **Scope:** the many-to-one mapping screen, stacked on #28, with the
+  coordinator's three decisions (unmap route, `connections` on accounts,
+  new budget accounts at 0) and W6's release note.
+- **Changes:** `POST /financial/accounts/:id/unmap` deletes this budget's
+  account link and that account's transaction links in one transaction;
+  imported rows stay. Re-mapping links those rows by import ID instead of
+  adding copies (ARCHITECTURE_LEDGER L012). Accounts list
+  `{provider, connectionId}` pairs. loot-core adds `financial-account-unmap`
+  and `financial-account-map-new` (creates the zero-balance account only after
+  the server maps it; not undoable). Bank Sync shows an Accounts disclosure
+  per connection, opened after a new connection, with a picker, start date,
+  shared-account note and the zero-balance note.
+- **Checks:** typecheck and lint clean; `yarn test` 0 failed (sync-server
+  1124, web 1464, core 1484). Removing the transaction-link delete fails the
+  re-map test. Exercised on the local Sandbox server: two bank accounts into
+  one budget account, a new account, Don't import, and mapping again.
+- **Remaining:** a live bank sync after re-mapping (the Sandbox Item's login
+  had expired), PR 3a (per-account freshness), a real connection the user
+  authorizes.
