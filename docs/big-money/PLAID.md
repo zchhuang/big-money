@@ -181,6 +181,32 @@ ingestion safely. A repeated completion call on an already-complete session
 runs ingestion again, which retries one that failed and otherwise reports
 everything `unchanged`. Rejections list the source IDs of the records refused. See [FINANCIAL_DATA.md](FINANCIAL_DATA.md#source-adapters).
 
+## Refresh Connector
+
+`plaid/connector.ts` adapts an owner-scoped Plaid service to the
+provider-neutral `Connector` contract (`src/connectors/`, architecture ledger
+L008) that the `connectors.refresh` background job runs.
+
+- **What a refresh collects:** accounts, then each of Transactions,
+  Investments holdings, and Liabilities that the Item was initialized with
+  (`products` or `billed_products` in its stored metadata) and the server has
+  configured. A product the Item has but the server does not is reported as
+  skipped. Auth, Identity, and investment activity are not refreshed.
+- **Idempotency:** each step commits through the existing revision-checked
+  store, and ingestion reads every stored record, so a rerun after a crash
+  or a lost lease adds nothing twice. A failed ingestion does not stop the
+  remaining products; the run then fails as retryable `INGESTION_FAILED`.
+- **Errors:** Plaid codes map to an action. Sign-in problems
+  (`ITEM_LOGIN_REQUIRED`, `INSUFFICIENT_CREDENTIALS`, …) are `reauthorize`;
+  a removed Item or token is `reconnect`; unsupported institutions or
+  products are `unsupported`; key and product setup errors are
+  `configuration`. These stop without retrying. Outages, `PRODUCT_NOT_READY`,
+  Plaid server errors, and codes not in the table are retried, and
+  `RATE_LIMIT_EXCEEDED` waits a minute. Only the code is kept, never Plaid's
+  message.
+- **Not wired yet:** the job is registered once W6 moves Plaid Items to
+  profile ownership. Until then webhooks do not queue refreshes.
+
 ## Scope and Next Steps
 
 This is a foundation for the primary account-based financial data products,

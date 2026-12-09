@@ -10,12 +10,13 @@ is to convert them.
 
 ## Big Money modules
 
-| Path             | Responsibility                                                                                            | Read before changing                                               |
-| ---------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `src/plaid/`     | Plaid connection lifecycle, provider requests, encrypted provider records, signed webhook intake          | [PLAID.md](../../docs/big-money/PLAID.md)                          |
-| `src/financial/` | Connector-neutral accounts and transaction observations, durable ingestion, pure Actual ledger projection | [FINANCIAL_DATA.md](../../docs/big-money/FINANCIAL_DATA.md)        |
-| `src/jobs/`      | Background jobs: persisted queue, leases, retries, schedules, owner scoping, `/health` summary            | [JOBS.md](../../docs/big-money/JOBS.md)                            |
-| `migrations/`    | Schema for these modules, in Actual's server account database                                             | [Architecture ledger](../../docs/big-money/ARCHITECTURE_LEDGER.md) |
+| Path              | Responsibility                                                                                            | Read before changing                                                    |
+| ----------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `src/plaid/`      | Plaid connection lifecycle, provider requests, encrypted provider records, signed webhook intake          | [PLAID.md](../../docs/big-money/PLAID.md)                               |
+| `src/financial/`  | Connector-neutral accounts and transaction observations, durable ingestion, pure Actual ledger projection | [FINANCIAL_DATA.md](../../docs/big-money/FINANCIAL_DATA.md)             |
+| `src/jobs/`       | Background jobs: persisted queue, leases, retries, schedules, owner scoping, `/health` summary            | [JOBS.md](../../docs/big-money/JOBS.md)                                 |
+| `src/connectors/` | Provider-neutral connector contract and the `connectors.refresh` job; no provider knowledge               | [Architecture ledger L008](../../docs/big-money/ARCHITECTURE_LEDGER.md) |
+| `migrations/`     | Schema for these modules, in Actual's server account database                                             | [Architecture ledger](../../docs/big-money/ARCHITECTURE_LEDGER.md)      |
 
 Both modules follow the
 [Module Responsibilities](../../AGENTS.md#module-responsibilities) layering:

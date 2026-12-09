@@ -1,0 +1,133 @@
+// The `connectors.refresh` job: collects one connection for one profile.
+// Scheduling, retries, coalescing and leases belong to the job framework
+// (docs/big-money/JOBS.md); this file maps a connector's outcome onto it.
+import { PermanentJobError, RetryableJobError } from '#jobs/index';
+import type { EnqueueResult, JobDefinition, Jobs } from '#jobs/index';
+
+import type {
+  Connector,
+  ConnectorAction,
+  ConnectorFailure,
+  RefreshPayload,
+} from './models';
+
+export const REFRESH_JOB = 'connectors.refresh';
+
+/**
+ * Returns the connector for a provider bound to one profile's stores, or
+ * null when that provider is not configured for it.
+ */
+export type ResolveConnector = (
+  profileId: string,
+  provider: string,
+) => Connector | null;
+
+const PROVIDER = /^[a-z][a-z0-9_-]{0,31}$/;
+// Printable ASCII only: connection ids are provider identifiers.
+const CONNECTION_ID = /^[\x21-\x7e]{1,200}$/;
+
+/** Validates a queued or stored payload. Extra fields are ignored. */
+export function parseRefreshPayload(raw: unknown): RefreshPayload {
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('invalid-refresh-payload');
+  }
+  const provider: unknown = 'provider' in raw ? raw.provider : undefined;
+  const connectionId: unknown =
+    'connectionId' in raw ? raw.connectionId : undefined;
+  if (
+    typeof provider !== 'string' ||
+    !PROVIDER.test(provider) ||
+    typeof connectionId !== 'string' ||
+    !CONNECTION_ID.test(connectionId)
+  ) {
+    throw new Error('invalid-refresh-payload');
+  }
+  return { provider, connectionId };
+}
+
+/** One key per connection, shared by schedules, webhooks and "Sync now". */
+export function refreshKey(payload: RefreshPayload) {
+  return `${payload.provider}:${payload.connectionId}`;
+}
+
+/**
+ * Queues a refresh, or joins the one already queued or running for this
+ * connection. The caller must have authorized `profileId`.
+ */
+export function enqueueRefresh(
+  jobs: Jobs,
+  profileId: string,
+  payload: RefreshPayload,
+  options: { rerunIfRunning?: boolean; runAt?: number } = {},
+): EnqueueResult {
+  return jobs.enqueue(REFRESH_JOB, {
+    owner: { kind: 'profile', id: profileId },
+    payload,
+    key: refreshKey(payload),
+    ...options,
+  });
+}
+
+// Our own words for each action: provider messages are never stored.
+const messages: Record<ConnectorAction, string> = {
+  wait: 'The provider is unavailable. Collection will be retried.',
+  reauthorize: 'Sign in to this connection again.',
+  reauthorize_soon: 'This connection needs you to sign in again soon.',
+  reconnect: 'This connection was removed. Connect the account again.',
+  fix_input: 'The data from this source could not be read.',
+  unsupported: 'This institution or product cannot be collected.',
+  configuration: 'The server is not set up for this connection.',
+  user_input: 'This connection is waiting for you to finish a step.',
+};
+
+function toJobError(failure: ConnectorFailure) {
+  const message = messages[failure.action];
+  return failure.retryable
+    ? new RetryableJobError({
+        code: failure.code,
+        message,
+        retryAfterMs: failure.retryAfterMs,
+      })
+    : new PermanentJobError({
+        code: failure.code,
+        action: failure.action,
+        message,
+      });
+}
+
+export function connectorRefreshJob(
+  resolve: ResolveConnector,
+): JobDefinition<RefreshPayload> {
+  return {
+    type: REFRESH_JOB,
+    parsePayload: parseRefreshPayload,
+    timeoutMs: 5 * 60_000,
+    maxAttempts: 5,
+    async run({ payload, owner, signal }) {
+      // Stores come from the owner only; the payload names a connection
+      // inside that owner's scope.
+      if (owner.kind !== 'profile') {
+        throw new PermanentJobError({
+          code: 'OWNER_INVALID',
+          action: 'configuration',
+          message: messages.configuration,
+        });
+      }
+      const connector = resolve(owner.id, payload.provider);
+      if (!connector) {
+        throw new PermanentJobError({
+          code: 'CONNECTOR_UNAVAILABLE',
+          action: 'configuration',
+          message: messages.configuration,
+        });
+      }
+      try {
+        await connector.collect(payload.connectionId, signal);
+      } catch (error) {
+        // After an abort (timeout, cancel, takeover, shutdown) the framework
+        // records the outcome from the abort reason, whatever is thrown here.
+        throw toJobError(connector.classify(error));
+      }
+    },
+  };
+}

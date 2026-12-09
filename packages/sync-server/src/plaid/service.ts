@@ -79,7 +79,10 @@ export function createPlaidService(
       undefined,
       ['account'],
     );
-    return { ingestion: ingest(fileId, itemId) };
+    return {
+      updated: result.data.accounts.length,
+      ingestion: ingest(fileId, itemId),
+    };
   }
   async function finish(fileId: string, userId: string, sessionId: string) {
     const session = store.session(sessionId, fileId, userId);

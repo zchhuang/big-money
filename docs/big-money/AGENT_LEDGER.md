@@ -1012,3 +1012,30 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** a real job through the framework (W1's refresh), pruning of
   finished jobs, an authenticated status route with its first caller, startup
   and shutdown docs, the rest of W8.
+
+### 2026-12-08 — W1.1 Refresh Core: Connector Contract and Plaid Connector (PR 1a)
+
+- **Workstream/branch:** W1.1, `claude/w1-connectors-ed7b3f`, on main at
+  472b31e23 (W8 jobs merged).
+- **Plan:** the W1 plan was reviewed adversarially before building. Blocking
+  findings were adopted: Plaid tables are re-keyed by W6's profile ownership
+  (decided by the user), health and refresh are provider-neutral rather than
+  keyed by Plaid Item, refresh respects which products an Item has, and the
+  error taxonomy is finer. Scheduling, retries, and locking belong to W8.
+- **Changes:** `src/connectors/` (`models.ts` contract and action taxonomy,
+  `refresh.ts` with `connectorRefreshJob`, `parseRefreshPayload`,
+  `refreshKey`, `enqueueRefresh`); `src/plaid/connector.ts` (product-aware
+  collect, Plaid error classification); `refreshAccounts` now also returns
+  the account count; `#connectors/*` import alias. Architecture ledger L008,
+  PLAID.md "Refresh Connector", ROADMAP W1 note, sync-server guide row.
+- **Deliberately not in this PR:** registering the job, the
+  `connection_health` table, the refresh route, webhook-triggered refresh,
+  and the ITEM webhook status fix. Each needs W6's profile-scoped Plaid
+  store, which has not started (PR 12 goes first).
+- **Validation:** see the PR's Testing section. Mutation checks: removing the
+  owner check, the product filter, the ingestion-failure throw, or the
+  coalescing key each turns a test red. An abort pass-through was found
+  redundant (the framework decides outcomes from the abort reason) and removed.
+- **Remaining:** PR 1b after W6 (registration, health, route, webhook),
+  then the Connections UI, include/ignore and per-account freshness, and the
+  W1.2–W1.4 plans.
