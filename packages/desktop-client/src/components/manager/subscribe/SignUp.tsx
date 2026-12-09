@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router';
 
 import { ButtonWithLoading } from '@actual-app/components/button';
 import { BigInput } from '@actual-app/components/input';
@@ -19,17 +20,22 @@ export function SignUp() {
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const server = useAccountServer();
+  const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [legacyPassword, setLegacyPassword] = useState('');
+  // An owner can share a link with the code in it: /signup?invite=<code>.
+  const [invite, setInvite] = useState(
+    () => new URLSearchParams(location.search).get('invite') ?? '',
+  );
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   if (!server.checked) {
     return null;
   }
-  const { hasAccounts, needsClaim } = server;
+  const { hasAccounts, needsClaim, inviteRequired } = server;
 
   async function onSubmit() {
     if (loading || email === '' || password === '') {
@@ -45,6 +51,7 @@ export function SignUp() {
       email,
       password,
       ...(needsClaim ? { legacyPassword } : {}),
+      ...(inviteRequired ? { invite: invite.trim() } : {}),
     });
     setLoading(false);
     if (result.error) {
@@ -73,7 +80,32 @@ export function SignUp() {
         </Text>
       )}
 
+      {inviteRequired && (
+        <Text
+          style={{
+            marginBottom: 15,
+            color: theme.pageTextSubdued,
+            lineHeight: 1.4,
+          }}
+        >
+          <Trans>
+            This server is invite-only. Ask the person who runs it for an invite
+            code.
+          </Trans>
+        </Text>
+      )}
+
       <View style={{ gap: 10 }}>
+        {inviteRequired && (
+          <BigInput
+            aria-label={t('Invite code')}
+            placeholder={t('Invite code')}
+            autoComplete="off"
+            value={invite}
+            onChangeValue={setInvite}
+            onEnter={onSubmit}
+          />
+        )}
         <BigInput
           autoFocus
           aria-label={t('Email')}

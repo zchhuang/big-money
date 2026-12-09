@@ -1,6 +1,7 @@
 import type { RequestHandler, Response } from 'express';
 import express from 'express';
 
+import { requireAdminSessionMiddleware } from '#util/middlewares';
 import { validateSession } from '#util/validate-user';
 
 import type { AuthError } from './models';
@@ -8,6 +9,7 @@ import { ACCOUNT_AUTH_METHOD } from './models';
 import {
   accountStatus,
   changePassword,
+  createInvite,
   logIn,
   logOut,
   signUp,
@@ -21,6 +23,8 @@ const statusByError: Readonly<Record<AuthError, number>> = {
   'email-taken': 409,
   'claim-password-required': 403,
   'needs-operator': 403,
+  'invite-required': 403,
+  'invalid-invite': 403,
   'account-not-found': 404,
 };
 
@@ -93,8 +97,18 @@ export function createAuthRouter(rateLimiters: {
         req.body?.email,
         req.body?.password,
         req.body?.legacyPassword,
+        req.body?.invite,
       ),
     );
+  });
+
+  // The owner (the first account) invites each later account.
+  router.post('/invites', requireAdminSessionMiddleware, (_req, res) => {
+    const invite = createInvite({ createdBy: res.locals.user_id });
+    res.send({
+      status: 'ok',
+      data: { invite: invite.token, expiresAt: invite.expiresAt },
+    });
   });
 
   router.post('/login', rateLimiters.logIn, async (req, res) => {

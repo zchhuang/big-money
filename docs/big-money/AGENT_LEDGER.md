@@ -1070,12 +1070,28 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Sign-up, log-in and password changes have separate rate limiters.
   - New: an upgrade test from a database built by stock Actual's migrations
     and password bootstrap.
+- **Invite-only sign-up (user decision, 2026-12-08, "First account, then
+  invites"):** the first sign-up claims the server and becomes its owner.
+  After that, `/account/signup` answers `invite-required` or `invalid-invite`
+  before checking the email or hashing the password, the claim path included,
+  and a server that used OpenID still answers `needs-operator`. An `invites`
+  table (migration `1796932800000`) stores only token hashes. Invites last 7
+  days and are used up in the sign-up transaction. The owner uses **Invite
+  someone** or `POST /account/invites`; the operator uses `create-invite`.
+  New tests cover a second sign-up without an invite, a valid, used, expired
+  or unknown invite, owner-only creation, a race on one invite, and a stranger
+  who cannot reach `/plaid` or `/financial`. The invite tests were
+  mutation-checked.
 - **Validation:** `yarn typecheck` and `yarn lint:fix` are clean. Tests
-  passed: sync-server 906 (911 after the security review); loot-core 1454 (2 skipped) plus 15; desktop-client
-  1406 (1 skipped); cli 220; api 42. `accounts-auth` e2e passes 2 on the host
-  against an HTTPS server. The new deny and scrub tests were mutation-checked.
+  passed: sync-server 906 (911 after the security review, 932 with invites);
+  loot-core 1470 (2 skipped) plus 15; desktop-client 1402 (1 skipped); cli
+  220; api 42. The `accounts-auth` e2e (owner signs up, invites one person,
+  refused without, used or bogus invites) passes on the host against a fresh
+  HTTPS server. `create-invite` was run against a built server. The new deny
+  and scrub tests were mutation-checked.
 - **Not verified:** the e2e in Docker (containers never left "Created"), and
   the interactive prompt of `reset-user-password` (its logic is covered by
   `auth.test`).
 - **Remaining:** household sharing and per-user secrets for the legacy
-  connectors (W6), and an e2e run in CI once one exists.
+  connectors (W6; W6.2 profile invites will extend the `invites` table),
+  listing and revoking invites, and an e2e run in CI once one exists.

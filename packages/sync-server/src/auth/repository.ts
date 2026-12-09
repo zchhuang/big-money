@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { getAccountDb } from '#account-db';
 
-import type { AccountStatus, Credential } from './models';
+import type { AccountStatus, Credential, Invite } from './models';
 import { ACCOUNT_AUTH_METHOD, SESSION_TTL_SECONDS } from './models';
 import { createSessionToken, hashSessionToken } from './tokens';
 
@@ -43,7 +43,12 @@ export function createAuthRepository() {
       // would become its admin, so the operator has to move it over first.
       const needsOperator =
         !hasAccounts && !needsClaim && !!db.first('SELECT 1 FROM auth LIMIT 1');
-      return { hasAccounts, needsClaim, needsOperator };
+      return {
+        hasAccounts,
+        needsClaim,
+        needsOperator,
+        inviteRequired: hasAccounts,
+      };
     },
     // The shared password and the anonymous user it signs in as, when a
     // server from before accounts still has them.
@@ -117,6 +122,33 @@ export function createAuthRepository() {
         db.mutate(
           'UPDATE user_credentials SET password_hash = ?, updated_at = ? WHERE user_id = ? AND password_hash = ?',
           [passwordHash, new Date().toISOString(), userId, expected],
+        ).changes === 1
+      );
+    },
+    createInvite(createdBy: string | null, ttlSeconds: number): Invite {
+      const token = createSessionToken();
+      const now = nowSeconds();
+      const expiresAt = now + ttlSeconds;
+      db.mutate(
+        'INSERT INTO invites (token_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?)',
+        [hashSessionToken(token), createdBy, now, expiresAt],
+      );
+      return { token, expiresAt };
+    },
+    inviteUsable(token: string) {
+      return !!db.first(
+        'SELECT 1 FROM invites WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?',
+        [hashSessionToken(token), nowSeconds()],
+      );
+    },
+    // Marks the invite used by the new account, only if it is still unused
+    // and unexpired, so it can admit one sign-up at most.
+    useInvite(token: string, userId: string) {
+      const now = nowSeconds();
+      return (
+        db.mutate(
+          'UPDATE invites SET used_at = ?, used_by = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?',
+          [now, userId, hashSessionToken(token), now],
         ).changes === 1
       );
     },

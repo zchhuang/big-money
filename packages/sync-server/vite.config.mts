@@ -49,6 +49,10 @@ export default defineConfig({
           __dirname,
           'src/scripts/reset-user-password.ts',
         ),
+        'scripts/create-invite': path.resolve(
+          __dirname,
+          'src/scripts/create-invite.ts',
+        ),
         'scripts/health-check': path.resolve(
           __dirname,
           'src/scripts/health-check.ts',

@@ -55,6 +55,14 @@ Reset one account's password (it signs that account out everywhere)
 yarn workspace @actual-app/sync-server reset-user-password <email>
 ```
 
+Invite someone once the server has an owner. The first sign-up claims the
+server; after that, each new account needs a single-use invite code. The
+owner can also create one from the app.
+
+```bash
+yarn workspace @actual-app/sync-server create-invite [days]
+```
+
 ### Documentation
 
 We have a wide range of documentation on how to use Actual. This is all available in our [Community Documentation](https://actualbudget.org/docs/), including topics on [installing](https://actualbudget.org/docs/install/), [Budgeting](https://actualbudget.org/docs/budgeting/), [Account Management](https://actualbudget.org/docs/accounts/), [Tips & Tricks](https://actualbudget.org/docs/getting-started/tips-tricks) and some documentation for developers.

@@ -105,10 +105,16 @@ describe('upgrading a stock Actual server', () => {
       db.first("SELECT 1 AS present FROM auth WHERE method = 'password'"),
     ).toBeFalsy();
 
-    // 4. A later sign-up is an ordinary account that cannot reach it.
+    // 4. A later sign-up, with an invite, is an ordinary account that cannot
+    // reach it.
+    const { createInvite } = await import('#auth/service');
     const other = await request(accountApp)
       .post('/signup')
-      .send({ email: 'bob@example.com', password: PASSWORD });
+      .send({
+        email: 'bob@example.com',
+        password: PASSWORD,
+        invite: createInvite({}).token,
+      });
     expect(other.statusCode).toBe(200);
     const bob = db.first(
       "SELECT users.id, users.role FROM users JOIN user_credentials ON user_credentials.user_id = users.id WHERE email = 'bob@example.com'",

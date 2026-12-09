@@ -104,6 +104,10 @@ export function LoggedInUser({ hideIfNoServer, style }: LoggedInUserProps) {
       case 'change-password':
         void onChangePassword();
         break;
+      case 'invite':
+        await onCloseBudget();
+        void navigate('/invite');
+        break;
       case 'sign-in':
         await onCloseBudget();
         void navigate('/login');
@@ -198,6 +202,15 @@ export function LoggedInUser({ hideIfNoServer, style }: LoggedInUserProps) {
         userData?.loginMethod === 'password')
     ) {
       baseMenu.push({ name: 'change-password', text: t('Change password') });
+    }
+    // The owner (the first account) lets each later account in.
+    if (
+      serverUrl &&
+      !userData?.offline &&
+      userData?.loginMethod === 'account' &&
+      isAdmin
+    ) {
+      baseMenu.push({ name: 'invite', text: t('Invite someone') });
     }
     if (serverUrl) {
       baseMenu.push({ name: 'sign-out', text: t('Log out') });

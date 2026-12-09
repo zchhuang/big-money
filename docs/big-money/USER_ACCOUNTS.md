@@ -29,6 +29,9 @@ first one.
   - **Bank data per user:** one bank link serves any of the user's budgets.
   - **Password reset by server command:** no email verification, no sharing, and the demo stays a
     developer-only path.
+- Chosen on 2026-12-08: **first account, then invites.** The first sign-up claims the server and
+  becomes its owner. After that, sign-up is closed, and the owner adds each person with an invite
+  or an operator command.
 
 ## Decisions
 
@@ -58,9 +61,9 @@ first one.
 5. **Passwords.** Decision: at least 12 characters, no composition rules, argon2id (the existing
    options), and the same `invalid-login` answer for an unknown login and a wrong password. An
    unknown login still runs a hash check, so timing doesn't reveal which logins exist. The auth
-   rate limiter applies to sign-up and log-in. Sign-up still answers that an email is taken, so
-   it can confirm an email has an account; the rate limiter slows that down, and on one
-   household's server this is accepted.
+   rate limiter applies to sign-up and log-in. Once the server has an owner, sign-up checks the
+   invite before the email, so only someone holding a valid invite can learn that an email is
+   taken (decision 10).
 6. **Bank data ownership.** Decision: `plaid_items`, `plaid_link_sessions` and every
    `financial_*` table are keyed by `user_id` instead of `file_id`. A financial account is mapped
    to one Actual account in one budget (`actual_file_id`, `actual_account_id`). A budget's ledger
@@ -89,6 +92,22 @@ first one.
    point.
 9. **Password reset.** Decision: `yarn workspace @actual-app/sync-server run reset-user-password
    <email>` prompts for a new password on the server machine and ends every session of that user.
+10. **Who can sign up.** Decision (user, 2026-12-08): the first sign-up claims the server (taking
+    over the legacy user with the old password if there is one) and becomes the owner, the
+    `ADMIN` role. Once any account exists, `/account/signup` answers `403 invite-required`
+    without an invite, and `403 invalid-invite` for an unknown, used or expired one, before it
+    looks at the email or hashes the password. This covers the legacy-claim path too, and a
+    server that used OpenID still answers `needs-operator` with or without an invite. An invite is
+    a random 32-byte token; the `invites` table stores only its SHA-256 hash, who made it, when it
+    expires (7 days by default, 90 at most) and who used it. The account is created and the
+    invite marked used in one transaction that re-checks it, so an invite admits one account even
+    when two sign-ups race. A sign-up that fails for another reason (a taken email) leaves the
+    invite unused. The owner creates invites from the server menu (**Invite someone**, which shows
+    the code and a `/signup?invite=` link) or `POST /account/invites`; the operator runs
+    `yarn workspace @actual-app/sync-server create-invite [days]`. Invited accounts are `BASIC`
+    and see only their own budgets and bank data. Rejected: open sign-up (a stranger reaching the
+    server could create an account and spend the server's Plaid usage) and an email allow-list
+    (it needs the owner to know addresses in advance and still lets anyone claim a listed one).
 
 ## Milestones
 
@@ -122,6 +141,17 @@ first one.
   second user does not see it.
 - Verification: the e2e `accounts-auth.test.ts` in Docker per `running-vrts`.
 
+### 5. Invite-only sign-up after the first account
+
+- Change: an `invites` table (migration `1796932800000-invites.ts`), invite checks in `signUp`,
+  `POST /account/invites` for the owner, the `create-invite` script, an invite field on Sign up,
+  and the owner's **Invite someone** screen.
+- Acceptance: a second sign-up without an invite is refused; a valid invite creates a `BASIC`
+  account once; a used, expired or unknown invite is refused; only the owner can create invites;
+  a stranger without an invite cannot get a session for `/plaid` or `/financial`.
+- Verification: `src/auth/auth.test.ts` (invites), `src/bank-sync-access.test.ts` (server-cost
+  routes), `src/upgrade-from-actual.test.ts`, and the e2e `accounts-auth.test.ts`.
+
 ## Limits
 
 - No email verification, no self-service reset, and no sharing. `user_access` rows from Actual's
@@ -136,7 +166,9 @@ first one.
   cannot be upgraded by signing up: sign-up answers `needs-operator`, so a stranger cannot become
   its admin. There is no migration path for it yet; start a fresh server.
 - Sign-up limits failed attempts per address (5 per 15 minutes, counted apart from log-in and
-  password changes). Successful sign-ups are not limited.
+  password changes), including refused invites. Successful sign-ups are not limited.
+- Invites cannot be listed or revoked yet; an unused one simply expires. The owner role cannot be
+  handed to another account.
 - Rolling back the migrations is not supported. The down migration drops the accounts, and the
   server then has no way to sign in. Restore a backup of the server data instead.
 - Local copies of budgets on a shared device are hidden from other users, not encrypted.

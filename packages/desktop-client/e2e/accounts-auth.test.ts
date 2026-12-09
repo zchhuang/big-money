@@ -1,7 +1,8 @@
-// Needs a running Big Money sync server that serves this build, for example:
+// Needs a fresh Big Money sync server that serves this build, for example:
 //   E2E_ACCOUNT_SERVER=1 E2E_START_URL=https://<host>:5106 yarn e2e accounts-auth
-// The default e2e run has no server (the app falls back to local mode), so
-// this file is skipped there.
+// The first sign-up claims the server, so start each run with an empty data
+// directory. The default e2e run has no server (the app falls back to local
+// mode), so this file is skipped there.
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
@@ -12,7 +13,7 @@ const PASSWORD = 'correct-horse-battery';
 test.describe('Accounts', () => {
   test.skip(
     !process.env.E2E_ACCOUNT_SERVER,
-    'Needs a Big Money account server; set E2E_ACCOUNT_SERVER and E2E_START_URL',
+    'Needs a fresh Big Money account server; set E2E_ACCOUNT_SERVER and E2E_START_URL',
   );
 
   let page: Page;
@@ -29,49 +30,64 @@ test.describe('Accounts', () => {
     await page?.close();
   });
 
-  test('signs up, logs out and in, and keeps budgets per account', async () => {
-    // Unique per run: the server's accounts outlive the test.
+  test('the owner signs up, invites one person, and budgets stay per account', async () => {
     const run = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-    const alpha = `alpha-${run}@example.test`;
-    const beta = `beta-${run}@example.test`;
+    const owner = `owner-${run}@example.test`;
+    const friend = `friend-${run}@example.test`;
+    const stranger = `stranger-${run}@example.test`;
 
-    await auth.signUp(alpha, 'too-short');
+    // The first sign-up needs no invite and claims the server.
+    await auth.signUp(owner, 'too-short');
     await expect(auth.alert).toHaveText(
       'Use a password of at least 12 characters.',
     );
-
-    await auth.signUp(alpha, PASSWORD);
+    await auth.signUp(owner, PASSWORD);
     await page.getByRole('button', { name: 'Start budgeting' }).click();
     await page.waitForURL('**/budget');
 
+    const invite = await auth.createInvite();
+
     await auth.logOut();
-    await auth.logIn(alpha, 'not-the-password');
+    await auth.logIn(owner, 'not-the-password');
     await expect(auth.alert).toHaveText(
       'That email and password do not match an account.',
     );
 
-    // A second account on the same device starts empty.
-    await auth.signUp(beta, PASSWORD);
+    // Sign-up is closed to anyone without an invite.
+    await auth.signUp(stranger, PASSWORD);
+    await expect(auth.alert).toHaveText(
+      'Enter the invite code you were given.',
+    );
+    await auth.signUp(stranger, PASSWORD, 'not-a-real-invite');
+    await expect(auth.alert).toHaveText(
+      'That invite code does not work. It may be used up or expired; ask for a new one.',
+    );
+
+    // The invited account starts empty on the same device.
+    await auth.signUp(friend, PASSWORD, invite);
     await expect(
       page.getByRole('button', { name: 'Start budgeting' }),
     ).toBeVisible();
     await expect(page.getByText('My Finances')).toHaveCount(0);
+    // Only the owner can invite.
+    await page
+      .getByRole('button', { name: /^Server (online|offline)$/ })
+      .click();
+    await expect(
+      page.getByRole('button', { name: 'Invite someone' }),
+    ).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
+    // The invite worked once.
     await auth.logOut();
-    await auth.logIn(alpha, PASSWORD);
+    await auth.signUp(stranger, PASSWORD, invite);
+    await expect(auth.alert).toHaveText(
+      'That invite code does not work. It may be used up or expired; ask for a new one.',
+    );
+
+    await page.getByRole('link', { name: 'Log in' }).click();
+    await auth.logIn(owner, PASSWORD);
     await expect(page.getByText('My Finances')).toBeVisible();
     await expect(page.getByText('My Finances')).toHaveCount(1);
-  });
-
-  test('refuses a second account with the same email', async () => {
-    const email = `dup-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.test`;
-    await auth.signUp(email, PASSWORD);
-    await page.getByRole('button', { name: 'Start budgeting' }).waitFor();
-    await auth.logOut();
-
-    await auth.signUp(email.toUpperCase(), PASSWORD);
-    await expect(auth.alert).toHaveText(
-      'An account with that email already exists. Log in instead.',
-    );
   });
 });

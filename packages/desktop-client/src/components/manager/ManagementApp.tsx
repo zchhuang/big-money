@@ -22,6 +22,7 @@ import { ServerURL } from './ServerURL';
 import { isLocalModeAllowed } from './subscribe/accountServer';
 import { ChangePassword } from './subscribe/ChangePassword';
 import { Error } from './subscribe/Error';
+import { InviteSomeone } from './subscribe/InviteSomeone';
 import { Login } from './subscribe/Login';
 import { SignUp } from './subscribe/SignUp';
 import { WelcomeScreen } from './WelcomeScreen';
@@ -129,6 +130,7 @@ export function ManagementApp() {
                 )}
 
                 <Route path="/change-password" element={<ChangePassword />} />
+                <Route path="/invite" element={<InviteSomeone />} />
                 {files && files.length > 0 ? (
                   <Route path="/" element={<BudgetFileSelection />} />
                 ) : (

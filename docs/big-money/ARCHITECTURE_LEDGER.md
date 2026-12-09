@@ -234,6 +234,15 @@ developer tool for the dev build and Playwright.
 A server that used OpenID refuses sign-up (`needs-operator`) instead of letting
 the first stranger become its admin.
 
+Sign-up is first account, then invites (user decision, 2026-12-08). The first
+sign-up claims the server and becomes the owner (`ADMIN`); after that,
+`/account/signup` needs a single-use, expiring invite, checked before the email
+or password. The `invites` table keeps only a SHA-256 hash of each invite
+token. The owner creates invites in the app or with `POST /account/invites`, and
+the operator with the `create-invite` script. So a stranger who can reach the
+server cannot get a session, and with it cannot reach `/plaid` or `/financial`,
+which spend the server's Plaid usage.
+
 The cost: Actual's sharing, user directory and OpenID are gone; an account is
 one person; hiding a local copy is not encryption; and server-wide secrets for
 Actual's other bank-sync providers are still shared. Passwords are reset only by
