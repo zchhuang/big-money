@@ -20,6 +20,7 @@
   "imports": {
     "#db": "./src/db.js",
     "#account-db": "./src/account-db.js",
+    "#app-account": "./src/app-account.js",
     "#load-config": "./src/load-config.js",
     "#migrations": "./src/migrations.ts",
     "#accounts/*": "./src/accounts/*.js",
@@ -46,12 +47,14 @@
     "#plaid/*": "./src/plaid/*.ts",
     "#financial/*": "./src/financial/*.ts",
     "#jobs/*": "./src/jobs/*.ts",
+    "#auth/*": "./src/auth/*.ts",
     "#connectors/*": "./src/connectors/*.ts"
   },
   "publishConfig": {
     "imports": {
       "#db": "./build/src/db.js",
       "#account-db": "./build/src/account-db.js",
+      "#app-account": "./build/src/app-account.js",
       "#load-config": "./build/src/load-config.js",
       "#migrations": "./build/src/migrations.js",
       "#accounts/*": "./build/src/accounts/*.js",
@@ -78,6 +81,7 @@
       "#plaid/*": "./build/src/plaid/*.js",
       "#financial/*": "./build/src/financial/*.js",
       "#jobs/*": "./build/src/jobs/*.js",
+      "#auth/*": "./build/src/auth/*.js",
       "#connectors/*": "./build/src/connectors/*.js"
     }
   },
@@ -92,8 +96,9 @@
     "db:downgrade": "yarn build && cross-env NODE_ENV=development node build/scripts/run-migrations.js down",
     "db:test-migrate": "yarn build && cross-env NODE_ENV=test node build/scripts/run-migrations.js up",
     "db:test-downgrade": "yarn build && cross-env NODE_ENV=test node build/scripts/run-migrations.js down",
-    "reset-password": "yarn build && node build/scripts/reset-password.js",
-    "disable-openid": "yarn build && node build/scripts/disable-openid.js",
+    "reset-user-password": "yarn build && node build/scripts/reset-user-password.js",
+    "create-invite": "yarn build && node build/scripts/create-invite.js",
+    "revoke-invites": "yarn build && node build/scripts/revoke-invites.js",
     "health-check": "yarn build && node build/scripts/health-check.js"
   },
   "dependencies": {

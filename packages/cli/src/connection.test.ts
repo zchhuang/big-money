@@ -32,6 +32,7 @@ function metaDirFor(syncId: string) {
 function setConfig(overrides: Record<string, unknown> = {}) {
   vi.mocked(resolveConfig).mockResolvedValue({
     serverUrl: 'http://test',
+    email: 'cli@example.test',
     password: 'pw',
     dataDir,
     syncId: 'sync-1',
@@ -60,10 +61,11 @@ describe('withConnection', () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  it('calls api.init with password when no sessionToken', async () => {
+  it('calls api.init with email and password when no sessionToken', async () => {
     await withConnection({}, async () => 'ok', { mutates: false });
     expect(api.init).toHaveBeenCalledWith({
       serverURL: 'http://test',
+      email: 'cli@example.test',
       password: 'pw',
       dataDir,
       verbose: undefined,

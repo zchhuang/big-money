@@ -129,6 +129,18 @@ describe('secretsService', () => {
   });
 
   describe('secrets api', () => {
+    // The admin (valid-token) owns the budget file these tests use: owning
+    // it, not the admin role, is what grants its credentials.
+    beforeAll(() => {
+      getAccountDb().mutate(
+        'INSERT OR REPLACE INTO files (id, deleted, owner) VALUES (?, FALSE, ?)',
+        [testFileId, 'genericAdmin'],
+      );
+    });
+    afterAll(() => {
+      getAccountDb().mutate('DELETE FROM files WHERE id = ?', [testFileId]);
+    });
+
     beforeEach(() => {
       getAccountDb().mutate('DELETE FROM secrets WHERE name = ?', [
         testSecretName,
@@ -277,6 +289,39 @@ describe('secretsService', () => {
       ).toBeNull();
     });
 
+    it("refuses an admin another user's budget file credentials", async () => {
+      getAccountDb().mutate(
+        'INSERT INTO files (id, deleted, owner) VALUES (?, FALSE, ?)',
+        ['basic-user-secret-file', 'genericUser'],
+      );
+      secretsService.set(
+        testSecretName,
+        'owner-value',
+        'basic-user-secret-file',
+      );
+
+      const post = await request(app)
+        .post('/')
+        .set('X-Actual-File-Id', 'basic-user-secret-file')
+        .set('x-actual-token', 'valid-token-admin')
+        .send({ name: testSecretName, value: 'admin-value' });
+      const remove = await request(app)
+        .delete(`/${testSecretName}`)
+        .set('X-Actual-File-Id', 'basic-user-secret-file')
+        .set('x-actual-token', 'valid-token-admin');
+      const check = await request(app)
+        .get(`/${testSecretName}`)
+        .set('X-Actual-File-Id', 'basic-user-secret-file')
+        .set('x-actual-token', 'valid-token-admin');
+
+      expect([post.statusCode, remove.statusCode, check.statusCode]).toEqual([
+        403, 403, 403,
+      ]);
+      expect(secretsService.get(testSecretName, 'basic-user-secret-file')).toBe(
+        'owner-value',
+      );
+    });
+
     it('POST returns 400 for unknown secret names', async () => {
       const res = await request(app)
         .post('/')
@@ -311,7 +356,7 @@ describe('secretsService', () => {
         });
       });
 
-      it('GET returns 204 for admin users when secret exists', async () => {
+      it('GET returns 204 for the file owner when the secret exists', async () => {
         const res = await request(app)
           .get(`/${testSecretName}`)
           .set('X-Actual-File-Id', 'test-file-id')

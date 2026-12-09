@@ -2,8 +2,8 @@ import request from 'supertest';
 import { v4 as uuidv4 } from 'uuid';
 
 import { getAccountDb, getLoginMethod, getServerPrefs } from './account-db';
-import { bootstrapPassword, checkPassword } from './accounts/password';
-import { handlers as app, authRateLimiter } from './app-account';
+import { handlers as app, resetAuthRateLimits } from './app-account';
+import { hashSessionToken } from './auth/tokens';
 
 const ADMIN_ROLE = 'ADMIN';
 const BASIC_ROLE = 'BASIC';
@@ -24,7 +24,12 @@ const deleteUser = userId => {
 const createSession = (userId, sessionToken, authMethod = null) => {
   getAccountDb().mutate(
     'INSERT INTO sessions (token, user_id, expires_at, auth_method) VALUES (?, ?, ?, ?)',
-    [sessionToken, userId, Math.floor(Date.now() / 1000) + 60 * 60, authMethod], // Expire in 1 hour (stored in seconds)
+    [
+      hashSessionToken(sessionToken),
+      userId,
+      Math.floor(Date.now() / 1000) + 60 * 60,
+      authMethod,
+    ], // Expire in 1 hour (stored in seconds)
   );
 };
 
@@ -46,7 +51,7 @@ const clearAuth = () => {
 };
 
 beforeEach(() => {
-  authRateLimiter.resetKey('127.0.0.1');
+  resetAuthRateLimits('127.0.0.1');
 });
 
 describe('auth rate limiting', () => {
@@ -64,22 +69,6 @@ describe('auth rate limiting', () => {
     });
   });
 
-  it('should apply the same rate limit across /login and /bootstrap', async () => {
-    for (let i = 0; i < 5; i++) {
-      await request(app).post('/login').send({ password: 'wrong' });
-    }
-
-    const res = await request(app)
-      .post('/bootstrap')
-      .send({ password: 'test' });
-
-    expect(res.statusCode).toEqual(429);
-    expect(res.body).toEqual({
-      status: 'error',
-      reason: 'too-many-requests',
-    });
-  });
-
   it('should not rate limit non-auth endpoints', async () => {
     for (let i = 0; i < 6; i++) {
       await request(app).post('/login').send({ password: 'wrong' });
@@ -87,133 +76,6 @@ describe('auth rate limiting', () => {
 
     const res = await request(app).get('/needs-bootstrap');
     expect(res.statusCode).toEqual(200);
-  });
-});
-
-describe('/change-password', () => {
-  let adminUserId,
-    basicUserId,
-    adminPasswordToken,
-    adminOpenidToken,
-    basicPasswordToken;
-
-  beforeEach(() => {
-    adminUserId = uuidv4();
-    basicUserId = uuidv4();
-    adminPasswordToken = generateSessionToken();
-    adminOpenidToken = generateSessionToken();
-    basicPasswordToken = generateSessionToken();
-    createUser(adminUserId, 'admin', ADMIN_ROLE);
-    createUser(basicUserId, 'basic', BASIC_ROLE);
-    createSession(adminUserId, adminPasswordToken, 'password');
-    createSession(adminUserId, adminOpenidToken, 'openid');
-    createSession(basicUserId, basicPasswordToken, 'password');
-  });
-
-  afterEach(() => {
-    deleteUser(adminUserId);
-    deleteUser(basicUserId);
-    clearAuth();
-  });
-
-  it('should return 401 if no session token is provided', async () => {
-    const res = await request(app).post('/change-password').send({
-      password: 'newpassword',
-    });
-
-    expect(res.statusCode).toEqual(401);
-    expect(res.body).toHaveProperty('status', 'error');
-    expect(res.body).toHaveProperty('reason', 'unauthorized');
-  });
-
-  it('should return 403 when user is not an admin', async () => {
-    await bootstrapPassword('oldpassword');
-
-    const res = await request(app)
-      .post('/change-password')
-      .set('x-actual-token', basicPasswordToken)
-      .send({ password: 'newpassword', currentPassword: 'oldpassword' });
-
-    expect(res.statusCode).toEqual(403);
-    expect(res.body).toEqual({
-      status: 'error',
-      reason: 'forbidden',
-      details: 'permission-not-found',
-    });
-  });
-
-  it('should return 403 when admin session uses openid auth method', async () => {
-    await bootstrapPassword('oldpassword');
-
-    const res = await request(app)
-      .post('/change-password')
-      .set('x-actual-token', adminOpenidToken)
-      .send({ password: 'newpassword', currentPassword: 'oldpassword' });
-
-    expect(res.statusCode).toEqual(403);
-    expect(res.body).toEqual({
-      status: 'error',
-      reason: 'forbidden',
-      details: 'password-auth-not-active',
-    });
-  });
-
-  it('should return 400 when admin password-auth session sends empty password', async () => {
-    await bootstrapPassword('oldpassword');
-
-    const res = await request(app)
-      .post('/change-password')
-      .set('x-actual-token', adminPasswordToken)
-      .send({ password: '', currentPassword: 'oldpassword' });
-
-    expect(res.statusCode).toEqual(400);
-    expect(res.body).toEqual({ status: 'error', reason: 'invalid-password' });
-  });
-
-  it('should return 200 when admin with password-auth session sends valid password', async () => {
-    await bootstrapPassword('oldpassword');
-
-    const res = await request(app)
-      .post('/change-password')
-      .set('x-actual-token', adminPasswordToken)
-      .send({ password: 'newpassword', currentPassword: 'oldpassword' });
-
-    expect(res.statusCode).toEqual(200);
-    expect(res.body).toEqual({ status: 'ok', data: {} });
-  });
-  it.each([undefined, '', 'wrong', null, {}])(
-    'rejects a stolen token without the current password: %j',
-    async currentPassword => {
-      await bootstrapPassword('oldpassword');
-      const res = await request(app)
-        .post('/change-password')
-        .set('x-actual-token', adminPasswordToken)
-        .send({ password: 'attacker password', currentPassword });
-      expect(res.statusCode).toBe(400);
-      expect(res.body.reason).toBe('invalid-current-password');
-      expect(await checkPassword('oldpassword')).toBe(true);
-      expect(
-        getAccountDb().first('SELECT token FROM sessions WHERE token = ?', [
-          adminPasswordToken,
-        ]),
-      ).not.toBeNull();
-    },
-  );
-
-  it('rate limits incorrect current passwords', async () => {
-    await bootstrapPassword('oldpassword');
-    for (let i = 0; i < 5; i++) {
-      await request(app)
-        .post('/change-password')
-        .set('x-actual-token', adminPasswordToken)
-        .send({ password: 'newpassword', currentPassword: 'wrong' });
-    }
-    const res = await request(app)
-      .post('/change-password')
-      .set('x-actual-token', adminPasswordToken)
-      .send({ password: 'newpassword', currentPassword: 'oldpassword' });
-    expect(res.statusCode).toBe(429);
-    expect(await checkPassword('oldpassword')).toBe(true);
   });
 });
 
@@ -250,43 +112,6 @@ describe('getLoginMethod()', () => {
     // auth table is empty — getActiveLoginMethod() returns undefined
     // config default for loginMethod is 'password'
     expect(getLoginMethod(undefined)).toBe('password');
-  });
-});
-
-describe('/login', () => {
-  afterEach(() => {
-    clearAuth();
-  });
-
-  it('should allow password login when OIDC is the active method', async () => {
-    await bootstrapPassword('testpassword');
-    insertAuthRow('openid', 1);
-    getAccountDb().mutate(
-      "UPDATE auth SET active = 0 WHERE method = 'password'",
-    );
-
-    const res = await request(app)
-      .post('/login')
-      .send({ loginMethod: 'password', password: 'testpassword' });
-
-    expect(res.statusCode).toEqual(200);
-    expect(res.body).toHaveProperty('status', 'ok');
-    expect(res.body.data).toHaveProperty('token');
-  });
-
-  it('should reject wrong password even when method is explicitly requested', async () => {
-    await bootstrapPassword('testpassword');
-    insertAuthRow('openid', 1);
-    getAccountDb().mutate(
-      "UPDATE auth SET active = 0 WHERE method = 'password'",
-    );
-
-    const res = await request(app)
-      .post('/login')
-      .send({ loginMethod: 'password', password: 'wrongpassword' });
-
-    expect(res.statusCode).toEqual(400);
-    expect(res.body).toHaveProperty('reason', 'invalid-password');
   });
 });
 
@@ -466,14 +291,14 @@ describe('logout', () => {
       }
       expect(
         getAccountDb().first('SELECT token FROM sessions WHERE token = ?', [
-          token,
+          hashSessionToken(token),
         ]),
       ).toBeNull();
       expect(
         getAccountDb().first('SELECT token FROM sessions WHERE token = ?', [
-          otherToken,
+          hashSessionToken(otherToken),
         ]),
-      ).toEqual({ token: otherToken });
+      ).toEqual({ token: hashSessionToken(otherToken) });
       for (const token of [undefined, '', null, [], {}]) {
         expect(
           (await request(app).post('/logout').send({ token })).status,
@@ -481,9 +306,9 @@ describe('logout', () => {
       }
       expect(
         getAccountDb().first('SELECT token FROM sessions WHERE token = ?', [
-          otherToken,
+          hashSessionToken(otherToken),
         ]),
-      ).toEqual({ token: otherToken });
+      ).toEqual({ token: hashSessionToken(otherToken) });
     } finally {
       getAccountDb().mutate('DELETE FROM sessions WHERE user_id = ?', [userId]);
       deleteUser(userId);

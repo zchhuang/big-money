@@ -1,4 +1,3 @@
-import { isAdmin } from '#account-db';
 import { FileNotFound, GenericFileError } from '#app-sync/errors';
 import type { WrappedDatabase } from '#db';
 import { isValidFileId, isValidGroupId } from '#util/paths';
@@ -165,15 +164,11 @@ class FilesService {
   }
 
   find({ userId, limit = 1000 }: { userId: string; limit?: number }) {
-    const canSeeAll = isAdmin(userId);
-
-    return (
-      canSeeAll
-        ? this.accountDb.all('SELECT * FROM files WHERE deleted = 0 LIMIT ?', [
-            limit,
-          ])
-        : this.accountDb.all(
-            `SELECT files.*
+    // Big Money: an admin lists only their own and shared files, like
+    // everyone else (docs/big-money/USER_ACCOUNTS.md).
+    return this.accountDb
+      .all(
+        `SELECT files.*
         FROM files
         WHERE files.owner = ? and deleted = 0
       UNION
@@ -183,9 +178,9 @@ class FilesService {
           ON user_access.file_id = files.id
           AND user_access.user_id = ?
        WHERE files.deleted = 0 LIMIT ?`,
-            [userId, userId, limit],
-          )
-    ).map((item: RawFile) => this.validate(item));
+        [userId, userId, limit],
+      )
+      .map((item: RawFile) => this.validate(item));
   }
 
   findUsersWithAccess(fileId: FileId) {

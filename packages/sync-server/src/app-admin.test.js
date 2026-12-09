@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { getAccountDb } from './account-db';
 import { handlers as app } from './app-admin';
+import { hashSessionToken } from './auth/tokens';
 
 const ADMIN_ROLE = 'ADMIN';
 const BASIC_ROLE = 'BASIC';
@@ -23,7 +24,7 @@ const deleteUser = userId => {
 const createSession = (userId, sessionToken) => {
   getAccountDb().mutate(
     'INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)',
-    [sessionToken, userId, Date.now() + 1000 * 60 * 60], // Expire in 1 hour
+    [hashSessionToken(sessionToken), userId, Date.now() + 1000 * 60 * 60], // Expire in 1 hour
   );
 };
 
@@ -80,7 +81,7 @@ describe('disabled-user session revocation', () => {
 
     const session = getAccountDb().first(
       'SELECT token FROM sessions WHERE token = ?',
-      [targetSessionToken],
+      [hashSessionToken(targetSessionToken)],
     );
     expect(session).toBeNull();
   });
@@ -95,7 +96,7 @@ describe('disabled-user session revocation', () => {
 
     const session = getAccountDb().first(
       'SELECT token FROM sessions WHERE token = ?',
-      [targetSessionToken],
+      [hashSessionToken(targetSessionToken)],
     );
     expect(session).toBeNull();
   });

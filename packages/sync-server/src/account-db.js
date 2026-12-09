@@ -9,6 +9,7 @@ import {
   setPasswordHash,
   verifyPassword,
 } from './accounts/password';
+import { hashSessionToken } from './auth/tokens';
 import { openDatabase } from './db';
 import { config } from './load-config';
 
@@ -219,13 +220,17 @@ export async function disableOpenID(loginSettings) {
 }
 
 export function getSession(token) {
+  if (typeof token !== 'string' || !token) {
+    return null;
+  }
   const accountDb = getAccountDb();
+  // Sessions store a hash of the token (src/auth/tokens.ts).
   return accountDb.first(
     `SELECT sessions.*
      FROM sessions
      JOIN users ON users.id = sessions.user_id
      WHERE sessions.token = ? AND users.enabled = 1`,
-    [token],
+    [hashSessionToken(token)],
   );
 }
 

@@ -17,6 +17,7 @@ Requires Node.js >= 22.
 ```bash
 # Set connection details
 export ACTUAL_SERVER_URL=http://localhost:5006
+export ACTUAL_EMAIL=you@example.com
 export ACTUAL_PASSWORD=your-password
 export ACTUAL_SYNC_ID=your-sync-id   # Found in Settings → Advanced → Sync ID
 
@@ -44,7 +45,8 @@ Configuration is resolved in this order (highest priority first):
 | Variable                     | Description                                           |
 | ---------------------------- | ----------------------------------------------------- |
 | `ACTUAL_SERVER_URL`          | URL of the Actual sync server (required)              |
-| `ACTUAL_PASSWORD`            | Server password (required unless using token)         |
+| `ACTUAL_EMAIL`               | Account email (required with a password)              |
+| `ACTUAL_PASSWORD`            | Account password (required unless using token)        |
 | `ACTUAL_SESSION_TOKEN`       | Session token (alternative to password)               |
 | `ACTUAL_SYNC_ID`             | Budget Sync ID (required for most commands)           |
 | `ACTUAL_DATA_DIR`            | Local directory for cached budget data                |
@@ -78,6 +80,7 @@ Example `.actualrc.json`:
 ```json
 {
   "serverUrl": "http://localhost:5006",
+  "email": "you@example.com",
   "password": "your-password",
   "syncId": "1cfdbb80-6274-49bf-b0c2-737235a4c81f",
   "cacheTtl": 60,
@@ -93,7 +96,8 @@ Example `.actualrc.json`:
 | Flag                      | Description                                     |
 | ------------------------- | ----------------------------------------------- |
 | `--server-url <url>`      | Server URL                                      |
-| `--password <pw>`         | Server password                                 |
+| `--email <email>`         | Account email (required with a password)        |
+| `--password <pw>`         | Account password                                |
 | `--session-token <token>` | Session token                                   |
 | `--sync-id <id>`          | Budget Sync ID                                  |
 | `--data-dir <path>`       | Data directory                                  |
@@ -206,6 +210,7 @@ yarn start:server-dev
 
 # 4. Run the CLI directly from the build output
 ACTUAL_SERVER_URL=http://localhost:5006 \
+ACTUAL_EMAIL=you@example.com \
 ACTUAL_PASSWORD=your-password \
 ACTUAL_SYNC_ID=your-sync-id \
 node packages/cli/dist/cli.js accounts list

@@ -3,12 +3,14 @@ import { deserializeClock, getClock } from '@actual-app/crdt';
 import { v4 as uuidv4 } from 'uuid';
 
 import { expectSnapshotWithDiffer } from '#mocks/util';
+import * as asyncStorage from '#platform/server/asyncStorage';
 import * as connection from '#platform/server/connection';
 import * as fs from '#platform/server/fs';
 import * as monthUtils from '#shared/months';
 
 import * as budgetActions from './budget/actions';
 import * as budget from './budget/base';
+import { exportBuffer } from './cloud-storage';
 import * as db from './db';
 import { handlers } from './main';
 import {
@@ -19,6 +21,7 @@ import {
 } from './mutators';
 import * as prefs from './prefs';
 import * as sheet from './sheet';
+import { safeUnzip } from './util/zip';
 
 vi.mock('./post');
 
@@ -34,15 +37,21 @@ afterEach(async () => {
   global.currentMonth = null;
 });
 
-async function createTestBudget(name) {
+async function createTestBudget(
+  name,
+  { id = 'test-budget', metadata = {} } = {},
+) {
   const templatePath = fs.join(__dirname, '/../mocks/files', name);
-  const budgetPath = fs.join(__dirname, '/../mocks/files/budgets/test-budget');
+  const budgetPath = fs.join(__dirname, '/../mocks/files/budgets', id);
   fs._setDocumentDir(fs.join(budgetPath, '..'));
 
   await fs.mkdir(budgetPath);
-  await fs.copyFile(
-    fs.join(templatePath, 'metadata.json'),
+  const template = JSON.parse(
+    await fs.readFile(fs.join(templatePath, 'metadata.json')),
+  );
+  await fs.writeFile(
     fs.join(budgetPath, 'metadata.json'),
+    JSON.stringify({ ...template, id, ...metadata }),
   );
   await fs.copyFile(
     fs.join(templatePath, 'db.sqlite'),
@@ -53,14 +62,148 @@ async function createTestBudget(name) {
 describe('Budgets', () => {
   afterEach(async () => {
     fs._setDocumentDir(null);
-    const budgetPath = fs.join(
-      __dirname,
-      '/../mocks/files/budgets/test-budget',
-    );
-
-    if (await fs.exists(budgetPath)) {
-      await fs.removeDirRecursively(budgetPath);
+    vi.mocked(asyncStorage.getItem).mockReset();
+    for (const id of ['test-budget', 'theirs-budget', 'untagged-budget']) {
+      const budgetPath = fs.join(__dirname, '/../mocks/files/budgets', id);
+      if (await fs.exists(budgetPath)) {
+        await fs.removeDirRecursively(budgetPath);
+      }
     }
+  });
+
+  describe('per-account local copies', () => {
+    // asyncStorage is an automatic mock here; only the signed-in account
+    // matters to these tests.
+    function signInAs(userId) {
+      vi.mocked(asyncStorage.getItem).mockImplementation(async key =>
+        key === 'account-user-id' ? userId : undefined,
+      );
+    }
+    async function readMetadata(id) {
+      return JSON.parse(
+        await fs.readFile(
+          fs.join(__dirname, '/../mocks/files/budgets', id, 'metadata.json'),
+        ),
+      );
+    }
+
+    async function seedThreeBudgets() {
+      await createTestBudget('default-budget-template', {
+        metadata: { accountUserId: 'user-a', budgetName: 'Mine' },
+      });
+      await createTestBudget('default-budget-template', {
+        id: 'theirs-budget',
+        metadata: { accountUserId: 'user-b', budgetName: 'Theirs' },
+      });
+      await createTestBudget('default-budget-template', {
+        id: 'untagged-budget',
+        metadata: { budgetName: 'Untagged' },
+      });
+    }
+
+    test('reopens the last budget only for a signed-in account when one is required', async () => {
+      await createTestBudget('default-budget-template', {
+        id: 'untagged-budget',
+        metadata: { budgetName: 'Untagged' },
+      });
+      vi.mocked(asyncStorage.getItem).mockImplementation(async key =>
+        key === 'lastBudget' ? 'untagged-budget' : undefined,
+      );
+      const handler = handlers['get-last-opened-backup'];
+      expect(await runHandler(handler, { requireAccount: true })).toBe(null);
+      expect(await runHandler(handler, {})).toBe('untagged-budget');
+
+      vi.mocked(asyncStorage.getItem).mockImplementation(async key =>
+        key === 'lastBudget'
+          ? 'untagged-budget'
+          : key === 'account-user-id'
+            ? 'user-a'
+            : undefined,
+      );
+      expect(await runHandler(handler, { requireAccount: true })).toBe(
+        'untagged-budget',
+      );
+    });
+
+    test("lists only the signed-in account's budgets", async () => {
+      await seedThreeBudgets();
+      signInAs('user-a');
+
+      const budgets = await runHandler(handlers['get-budgets']);
+
+      expect(budgets.map(b => b.id)).toEqual(['test-budget']);
+    });
+
+    test('lists only untagged budgets when nobody is signed in', async () => {
+      await seedThreeBudgets();
+
+      const budgets = await runHandler(handlers['get-budgets']);
+
+      expect(budgets.map(b => b.id)).toEqual(['untagged-budget']);
+    });
+
+    test("refuses to open another account's budget", async () => {
+      await seedThreeBudgets();
+      signInAs('user-a');
+
+      const { error } = await runHandler(handlers['load-budget'], {
+        id: 'theirs-budget',
+      });
+
+      expect(error).toBe('budget-not-found');
+      expect(prefs.getPrefs()).toBe(null);
+      expect(db.getDatabase()).toBe(null);
+      expect((await readMetadata('theirs-budget')).accountUserId).toBe(
+        'user-b',
+      );
+    });
+
+    test('drops a stored session token on open and keeps it and the tag out of exports', async () => {
+      await createTestBudget('default-budget-template', {
+        metadata: { accountUserId: 'user-a', userId: 'stored-session-token' },
+      });
+      signInAs('user-a');
+
+      const { error } = await runHandler(handlers['load-budget'], {
+        id: 'test-budget',
+      });
+      expect(error).toBe(undefined);
+      expect(prefs.getPrefs().userId).toBe(undefined);
+
+      vi.stubEnv(
+        'ACTUAL_DATA_DIR',
+        fs.join(__dirname, '/../mocks/files/budgets'),
+      );
+      // The zip format cannot hold the suite's fixed 1970 clock.
+      global.restoreDateNow();
+      let entries;
+      try {
+        entries = safeUnzip((await exportBuffer()).data);
+      } finally {
+        global.restoreFakeDateNow();
+        vi.unstubAllEnvs();
+      }
+      const exported = JSON.parse(
+        Buffer.from(entries['metadata.json']).toString('utf8'),
+      );
+      expect(exported.id).toBe('test-budget');
+      expect(exported).not.toHaveProperty('userId');
+      expect(exported).not.toHaveProperty('accountUserId');
+    });
+
+    test('gives an untagged budget to the account that opens it', async () => {
+      await seedThreeBudgets();
+      signInAs('user-a');
+
+      const { error } = await runHandler(handlers['load-budget'], {
+        id: 'untagged-budget',
+      });
+
+      expect(error).toBe(undefined);
+      // savePrefs does not write metadata.json under test, so read the
+      // loaded prefs instead.
+      expect(prefs.getPrefs().accountUserId).toBe('user-a');
+    });
   });
 
   test('budget is successfully loaded', async () => {

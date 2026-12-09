@@ -2,10 +2,7 @@ import type { Request, Response } from 'express';
 import express from 'express';
 
 import { getAccountDb } from '#account-db';
-import {
-  requireActiveFileMiddleware,
-  validateSessionMiddleware,
-} from '#util/middlewares';
+import { validateSessionMiddleware } from '#util/middlewares';
 
 import { createPlaidClient } from './client';
 import { readPlaidConfig } from './config';
@@ -128,14 +125,14 @@ export function createPlaidRouter(resolveRuntime = getRuntime) {
         .send({ status: 'error', reason: 'plaid-invalid-configuration' });
     }
   });
-  router.use(requireActiveFileMiddleware);
+  // Bank connections belong to the signed-in user, not to a budget, so these
+  // routes need a session but no budget file.
   function route(
     method: 'get' | 'post' | 'delete',
     path: string,
     action: (
       req: Request,
       service: NonNullable<ReturnType<typeof createRuntime>>['service'],
-      fileId: string,
       userId: string,
     ) => unknown,
   ) {
@@ -148,20 +145,15 @@ export function createPlaidRouter(resolveRuntime = getRuntime) {
             .send({ status: 'error', reason: 'plaid-not-configured' });
           return;
         }
-        const data = await action(
-          req,
-          current.service,
-          res.locals.fileId,
-          res.locals.user_id,
-        );
+        const data = await action(req, current.service, res.locals.user_id);
         res.send({ status: 'ok', data: data ?? null });
       } catch (error) {
         failure(error, res);
       }
     });
   }
-  route('get', '/items', (_req, service, fileId) => service.list(fileId));
-  route('post', '/link', (req, service, fileId, userId) => {
+  route('get', '/items', (_req, service, userId) => service.list(userId));
+  route('post', '/link', (req, service, userId) => {
     const itemId: unknown = req.body?.itemId;
     if (
       itemId !== undefined &&
@@ -174,22 +166,21 @@ export function createPlaidRouter(resolveRuntime = getRuntime) {
       throw new Error('invalid-product');
     }
     return service.createLink(
-      fileId,
       userId,
       typeof itemId === 'string' ? itemId : undefined,
       typeof product === 'string' ? product : undefined,
     );
   });
-  route('post', '/sessions/:id/complete', (req, service, fileId, userId) =>
-    service.complete(fileId, userId, String(req.params.id)),
+  route('post', '/sessions/:id/complete', (req, service, userId) =>
+    service.complete(userId, String(req.params.id)),
   );
-  route('post', '/items/:id/accounts', (req, service, fileId) =>
-    service.refreshAccounts(fileId, String(req.params.id)),
+  route('post', '/items/:id/accounts', (req, service, userId) =>
+    service.refreshAccounts(userId, String(req.params.id)),
   );
-  route('post', '/items/:id/transactions', (req, service, fileId) =>
-    service.syncTransactions(fileId, String(req.params.id)),
+  route('post', '/items/:id/transactions', (req, service, userId) =>
+    service.syncTransactions(userId, String(req.params.id)),
   );
-  route('post', '/items/:id/snapshot/:product', (req, service, fileId) => {
+  route('post', '/items/:id/snapshot/:product', (req, service, userId) => {
     const product = req.params.product;
     if (
       product !== 'investments' &&
@@ -199,12 +190,12 @@ export function createPlaidRouter(resolveRuntime = getRuntime) {
     ) {
       throw new Error('invalid-product');
     }
-    return service.snapshot(fileId, String(req.params.id), product);
+    return service.snapshot(userId, String(req.params.id), product);
   });
   route(
     'post',
     '/items/:id/investment-transactions',
-    (req, service, fileId) => {
+    (req, service, userId) => {
       const start: unknown = req.body?.startDate;
       const end: unknown = req.body?.endDate;
       function date(value: unknown): value is string {
@@ -219,14 +210,14 @@ export function createPlaidRouter(resolveRuntime = getRuntime) {
         throw new Error('invalid-date-range');
       }
       return service.investmentTransactions(
-        fileId,
+        userId,
         String(req.params.id),
         start,
         end,
       );
     },
   );
-  route('get', '/items/:id/records/:kind', (req, service, fileId) => {
+  route('get', '/items/:id/records/:kind', (req, service, userId) => {
     const kind = recordKinds.find(kind => kind === req.params.kind);
     const limit = Number(req.query.limit ?? 100);
     const offset = Number(req.query.offset ?? 0);
@@ -240,10 +231,10 @@ export function createPlaidRouter(resolveRuntime = getRuntime) {
     ) {
       throw new Error('invalid-record-query');
     }
-    return service.records(fileId, String(req.params.id), kind, limit, offset);
+    return service.records(userId, String(req.params.id), kind, limit, offset);
   });
-  route('delete', '/items/:id', (req, service, fileId) =>
-    service.remove(fileId, String(req.params.id)),
+  route('delete', '/items/:id', (req, service, userId) =>
+    service.remove(userId, String(req.params.id)),
   );
   return router;
 }

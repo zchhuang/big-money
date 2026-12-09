@@ -71,7 +71,7 @@ background refresh, and the other W1 milestones remain open; this is not a claim
 that W1.1 or W1 is complete.
 
 **W1.1 refresh core (PR 1a):** the provider-neutral connector contract and
-`connectors.refresh` job definition (`src/connectors/`, ledger L008) and the
+`connectors.refresh` job definition (`src/connectors/`, ledger L009) and the
 Plaid connector are implemented and tested on fixtures: product-aware
 collection, no duplicates on rerun, failed ingestion retried, and errors
 mapped to actions. The job is not registered until W6's profile ownership
@@ -213,6 +213,12 @@ checks, credential ownership, and selectively shared views.
 - **W6.2 — Additional users:** define invitation/login/recovery, profile switching,
   isolated credentials/data, and explicit sharing roles. Test server routes,
   queries, jobs, exports, caches, and AI context for cross-profile access.
+
+- **W6.1a — User accounts (in progress, 2026-12-07):** sign-up and log-in per person
+  on one locally hosted server, with no server-choice step. Budgets, Plaid Items and
+  financial records belong to the signed-in user, admin access to other users' data
+  is removed, and passwords are reset by a server command. See
+  [USER_ACCOUNTS.md](USER_ACCOUNTS.md) for decisions, milestones and limits.
 
 **Done when:** two test users can use independent profiles with no data/credential
 leakage, and intentional sharing follows documented permissions. A display-name

@@ -1,4 +1,5 @@
 import { getAccountDb } from './src/account-db';
+import { hashSessionToken } from './src/auth/tokens';
 import { run as runMigrations } from './src/migrations';
 
 const GENERIC_ADMIN_ID = 'genericAdmin';
@@ -44,7 +45,7 @@ const setSessionUser = (userId, token = 'valid-token') => {
   try {
     const db = getAccountDb();
     const session = db.first('SELECT token FROM sessions WHERE token = ?', [
-      token,
+      hashSessionToken(token),
     ]);
     if (!session) {
       throw new Error(`Session not found for token: ${token}`);
@@ -52,7 +53,7 @@ const setSessionUser = (userId, token = 'valid-token') => {
 
     db.mutate('UPDATE sessions SET user_id = ? WHERE token = ?', [
       userId,
-      token,
+      hashSessionToken(token),
     ]);
   } catch (error) {
     console.error(`Error updating session for user ${userId}:`, error);
@@ -75,16 +76,16 @@ export async function setup() {
     await db.mutate('DELETE FROM sessions');
     await db.mutate(
       'INSERT INTO sessions (token, expires_at, user_id) VALUES (?, ?, ?)',
-      ['valid-token', NEVER_EXPIRES, 'genericAdmin'],
+      [hashSessionToken('valid-token'), NEVER_EXPIRES, 'genericAdmin'],
     );
     await db.mutate(
       'INSERT INTO sessions (token, expires_at, user_id) VALUES (?, ?, ?)',
-      ['valid-token-admin', NEVER_EXPIRES, 'genericAdmin'],
+      [hashSessionToken('valid-token-admin'), NEVER_EXPIRES, 'genericAdmin'],
     );
 
     await db.mutate(
       'INSERT INTO sessions (token, expires_at, user_id) VALUES (?, ?, ?)',
-      ['valid-token-user', NEVER_EXPIRES, 'genericUser'],
+      [hashSessionToken('valid-token-user'), NEVER_EXPIRES, 'genericUser'],
     );
 
     await db.mutate('COMMIT');

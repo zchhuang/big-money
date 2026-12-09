@@ -9,15 +9,15 @@ import { createFinancialStore } from '#financial/store';
 
 import { readPlaidConfig } from './config';
 import { createPlaidConnector } from './connector';
-import { createPlaidSchema } from './schema';
+import { applyPlaidSchema } from './schema';
 import { createPlaidService } from './service';
 import { createPlaidIngestion } from './source';
 import { createPlaidStore } from './store';
 import { createVault } from './vault';
 
 const key = randomBytes(32);
-const fileId = '11111111-1111-4111-8111-111111111111';
-const otherFileId = '22222222-2222-4222-8222-222222222222';
+const userId = 'user-a';
+const otherUserId = 'user-b';
 const itemId = 'item-fixture';
 const checking = {
   account_id: 'account-1',
@@ -65,7 +65,7 @@ function plaidError(code: string, status = 400, type = 'ITEM_ERROR') {
   });
 }
 
-function connector(scope = fileId, env: Record<string, string> = {}) {
+function connector(scope = userId, env: Record<string, string> = {}) {
   const config = readPlaidConfig({
     PLAID_ENABLED: 'true',
     PLAID_CLIENT_ID: 'test-id',
@@ -103,7 +103,7 @@ function connector(scope = fileId, env: Record<string, string> = {}) {
   return { plaid: createPlaidConnector({ service, config, scope }), store };
 }
 
-function seed(products: string[], scope = fileId, id = itemId) {
+function seed(products: string[], scope = userId, id = itemId) {
   createPlaidStore(db, key, 'sandbox').saveItem(scope, id, 'access-fixture', {
     item_id: id,
     products,
@@ -112,7 +112,7 @@ function seed(products: string[], scope = fileId, id = itemId) {
 }
 
 function transactions() {
-  return createFinancialStore(db, createVault(key), fileId).transactions();
+  return createFinancialStore(db, createVault(key), userId).transactions();
 }
 
 const syncPage = {
@@ -135,11 +135,9 @@ function defaults(path: string): unknown {
 beforeEach(() => {
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
-  db.exec(
-    'CREATE TABLE files(id TEXT PRIMARY KEY, deleted INTEGER NOT NULL DEFAULT 0);',
-  );
-  db.prepare('INSERT INTO files(id) VALUES (?), (?)').run(fileId, otherFileId);
-  createPlaidSchema(db);
+  db.exec('CREATE TABLE users(id TEXT PRIMARY KEY);');
+  db.prepare('INSERT INTO users(id) VALUES (?), (?)').run(userId, otherUserId);
+  applyPlaidSchema(db);
   paths = [];
   respond = defaults;
 });
@@ -184,7 +182,7 @@ describe('Plaid connector collect', () => {
   it('skips a product the server does not have configured', async () => {
     applyFinancialSchema(db);
     seed(['transactions', 'liabilities']);
-    const { plaid } = connector(fileId, { PLAID_OPTIONAL_PRODUCTS: '' });
+    const { plaid } = connector(userId, { PLAID_OPTIONAL_PRODUCTS: '' });
     expect(await plaid.collect(itemId, signal)).toMatchObject({
       skipped: [{ product: 'liabilities', reason: 'not_configured' }],
     });
@@ -201,7 +199,7 @@ describe('Plaid connector collect', () => {
       action: 'wait',
       retryable: true,
     });
-    expect(store.item(fileId, itemId).cursor).toBe('cursor-1');
+    expect(store.item(userId, itemId).cursor).toBe('cursor-1');
 
     applyFinancialSchema(db);
     respond = path =>
@@ -213,10 +211,10 @@ describe('Plaid connector collect', () => {
     expect(transactions()).toMatchObject([{ externalId: 'tx-1' }]);
   });
 
-  it("does not find another budget's Item and writes nothing for it", async () => {
+  it("does not find another user's Item and writes nothing for it", async () => {
     applyFinancialSchema(db);
-    seed(['transactions'], otherFileId, 'item-other');
-    const { plaid, store } = connector(fileId);
+    seed(['transactions'], otherUserId, 'item-other');
+    const { plaid, store } = connector(userId);
     const error = await plaid.collect('item-other', signal).catch(e => e);
     expect(plaid.classify(error)).toEqual({
       code: 'PLAID_ITEM_NOT_FOUND',
@@ -224,7 +222,7 @@ describe('Plaid connector collect', () => {
       retryable: false,
     });
     expect(paths).toEqual([]);
-    expect(store.item(otherFileId, 'item-other').cursor).toBeNull();
+    expect(store.item(otherUserId, 'item-other').cursor).toBeNull();
   });
 
   it.each([
@@ -256,7 +254,7 @@ describe('Plaid connector collect', () => {
     applyFinancialSchema(db);
     // What an interrupted Link completion leaves behind.
     createPlaidStore(db, key, 'sandbox').saveItem(
-      fileId,
+      userId,
       itemId,
       'access-fixture',
       {

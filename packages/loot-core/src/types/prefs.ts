@@ -92,6 +92,9 @@ export type MetadataPrefs = Partial<{
   resetClock: boolean;
   lastScheduleRun: string;
   userId: string; // TODO: delete this (unused)
+  // The Big Money account that owns this local copy. Budgets tagged for
+  // another account are left out of the list and refuse to open.
+  accountUserId: string;
 }>;
 
 /**
@@ -163,6 +166,8 @@ export type GlobalPrefs = Partial<{
 // GlobalPrefsJson represents what's saved in the global-store.json file
 export type GlobalPrefsJson = Partial<{
   'user-id'?: string;
+  // The signed-in Big Money account; set at log-in, cleared at log-out.
+  'account-user-id'?: string;
   'user-key'?: string;
   'encrypt-keys'?: string;
   lastBudget?: string;

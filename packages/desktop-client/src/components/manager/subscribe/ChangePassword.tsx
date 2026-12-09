@@ -28,12 +28,8 @@ export function ChangePassword() {
         return t('The current password is incorrect');
       case 'too-many-requests':
         return t('Too many attempts. Please try again later.');
-      case 'sign-in-failed':
-        return t(
-          'Your password was changed, but signing in failed. Please sign in again.',
-        );
       case 'invalid-password':
-        return t('Password cannot be empty');
+        return t('Use at least 12 characters');
       case 'password-match':
         return t('Passwords do not match');
       case 'network-failure':
@@ -55,19 +51,13 @@ export function ChangePassword() {
     } else {
       setMessage(t('Password successfully changed'));
       setCurrentPassword('');
-      const result = await send('subscribe-sign-in', { password });
-      if (result.error) {
-        setMessage(null);
-        setError('sign-in-failed');
-        return;
-      }
       void navigate('/');
     }
   }
 
   return (
     <View style={{ maxWidth: 500, marginTop: -30 }}>
-      <Title text={t('Change server password')} />
+      <Title text={t('Change password')} />
       <Text
         style={{
           fontSize: 16,
@@ -76,8 +66,8 @@ export function ChangePassword() {
         }}
       >
         <Trans>
-          This will change the password for this server instance. All existing
-          sessions will be signed out.
+          This changes the password for your account. You stay signed in here;
+          every other device is signed out.
         </Trans>
       </Text>
 

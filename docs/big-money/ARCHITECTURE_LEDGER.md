@@ -37,8 +37,9 @@ compatibility. Visual redesign remains a separate roadmap workstream.
 
 **Status:** Plaid infrastructure implemented; live connectivity unverified.
 
-Plaid uses the existing server's authenticated sessions, budget access checks,
-and SQLite storage. Hosted Link supplies initial consent without requiring new
+Plaid uses the server's authenticated sessions and SQLite storage. Since
+2026-12-07 (L008) Plaid Items belong to a user, not to a budget file, and the
+`/plaid` routes need a session but no active budget. Hosted Link supplies initial consent without requiring new
 client UI. Provider tokens and payloads use authenticated encryption with a
 server-held key; the server can decrypt them, so this storage is not end-to-end
 encrypted. Plaid requests leave the local machine for Plaid's external service.
@@ -71,6 +72,9 @@ start date, serves the ledger plan (`/plan`), and records what the app wrote
 (`/acknowledge`); loot-core is its only caller. The plan type is a shared
 contract in `loot-core/src/types/models/ledger-plan.ts`.
 It reuses the Plaid encryption key, so it exists only when Plaid is configured.
+Since 2026-12-07 (L008) the financial store is keyed by user; a financial
+account maps to one Actual account in one budget (`actualFileId`), and each
+budget's plan covers the accounts mapped to it plus unmapped ones.
 
 Sources enter through one `SourceAdapter` interface and one ingestion job
 (2026-12-06). An adapter lives beside its connector and only normalizes;
@@ -205,7 +209,51 @@ Stored errors are a code, an action, and a message the handler wrote; other
 error text is never stored or logged outside the sensitive debug channel.
 `/health` reports aggregates only. See [JOBS.md](JOBS.md).
 
-### L008 — Collect every source through one provider-neutral connector contract
+### L008 — Per-user accounts own budgets and bank data
+
+**Status:** Implemented on `user-accounts` (2026-12-07); see
+[USER_ACCOUNTS.md](USER_ACCOUNTS.md).
+
+The server has its own accounts: email and an argon2id password in
+`user_credentials`, managed by `sync-server/src/auth/`. Actual's shared server
+password, header and OpenID sign-in, `/admin` and `/openid` are off. Sessions
+store only a SHA-256 hash of a random token and expire after 30 days, renewing
+on use. A budget file is reachable by its owner (or an inherited `user_access`
+row); the admin role no longer bypasses that. Plaid Items, link sessions and
+every `financial_*` table are keyed by `user_id`, and their ciphertexts are
+sealed under user contexts. A migration moves existing rows to the owner of
+their budget and re-seals them, and fails without changing anything if the
+encryption key is missing or a budget has no owner.
+
+On the client, the server address is fixed at build time or taken from the page
+origin, and the app opens on Log in or Sign up. Local budget copies are tagged
+with the signed-in account (`accountUserId` in `metadata.json`), listed only to
+it, and refuse to open for another account. Budgeting without a server stays a
+developer tool for the dev build and Playwright.
+
+A server that uses or once used OpenID refuses sign-up (`needs-operator`)
+instead of letting the first stranger become its admin. Only an active shared
+password with no OpenID row can be claimed: stock Actual keeps the password row,
+inactive, after OpenID is enabled.
+
+Sign-up is first account, then invites (user decision, 2026-12-08). The first
+sign-up claims the server and becomes the owner (`ADMIN`); after that,
+`/account/signup` needs a single-use, expiring invite, checked before the email
+or password. The `invites` table keeps only a SHA-256 hash of each invite
+token. The owner creates invites in the app or with `POST /account/invites`, and
+the operator with the `create-invite` script. An invite counts only while its
+creator is an enabled admin, and `revoke-invites` ends all unused ones. So a stranger who can reach the
+server cannot get a session, and with it cannot reach `/plaid` or `/financial`,
+which spend the server's Plaid usage.
+
+The cost: Actual's sharing, user directory and OpenID are gone; an account is
+one person; hiding a local copy is not encryption; and server-wide secrets for
+Actual's other bank-sync providers are still shared. Passwords are reset only by
+the server command `reset-user-password`. Until they have per-user secrets,
+the routes and global secrets of Actual's other bank-sync providers are open
+only to the admin (the first account); per-budget secrets are owner-only.
+
+### L009 — Collect every source through one provider-neutral connector contract
 
 **Status:** Contract, Plaid connector, and refresh job definition implemented
 (2026-12-08, W1.1, PR 1a). The job is not registered with the server yet: it
@@ -236,7 +284,8 @@ connector-owned retries or locks (the job framework owns them).
 
 These are planned work, not implemented architecture:
 
-- Profile identity, household sharing, and isolation beyond current budget scopes.
+- Household sharing between accounts, and per-user secrets for Actual's
+  GoCardless and SimpleFIN connectors (L008).
 - Gmail authorization and Venmo email ingestion, with any scraping job designed
   separately; PayPal and Fidelity connection paths still need validation.
 - Integration of the CLI categorization review and optional local model with
@@ -244,7 +293,7 @@ These are planned work, not implemented architecture:
   the implemented CLI workflow.
 - Portfolio ownership, valuation/history, and investment transaction semantics.
 - Reconciliation previews. Refresh scheduling runs on the job framework (L007);
-  the refresh job is W1's (L008) and waits on W6's profile ownership to be
+  the refresh job is W1's (L009) and waits on W6's profile ownership to be
   registered.
 
 Use [ROADMAP.md](ROADMAP.md) for priorities, dependencies, and completion gates.

@@ -122,6 +122,9 @@ describe('FilesService', () => {
   );
 
   test('find should return a list of files', () => {
+    getAccountDb().mutate(
+      "UPDATE files SET owner = 'genericAdmin' WHERE id = '1'",
+    );
     const files = filesService.find({ userId: 'genericAdmin' });
     expect(files.length).toBe(1);
     expect(files[0]).toEqual(
@@ -135,11 +138,15 @@ describe('FilesService', () => {
         encryptTest: 'test',
         encryptKeyId: 'keyid',
         deleted: false,
+        owner: 'genericAdmin',
       }),
     );
   });
 
   test('find should respect the limit parameter', () => {
+    getAccountDb().mutate(
+      "UPDATE files SET owner = 'genericAdmin' WHERE id = '1'",
+    );
     filesService.set(
       new File({
         id: crypto.randomBytes(16).toString('hex'),
@@ -148,6 +155,7 @@ describe('FilesService', () => {
         name: 'file2',
         encryptMeta: '{"key":"value2"}',
         deleted: false,
+        owner: 'genericAdmin',
       }),
     );
     // Make sure that the file was inserted
@@ -215,10 +223,9 @@ describe('FilesService', () => {
       }),
     );
 
+    // Big Money: an admin sees only its own files, not every file.
     expect(filesService.find({ userId: 'genericUser' })).toHaveLength(1);
-    expect(
-      filesService.find({ userId: 'genericAdmin' }).length,
-    ).toBeGreaterThan(1);
+    expect(filesService.find({ userId: 'genericAdmin' })).toHaveLength(1);
   });
 
   test.each([['update-group', null]])(

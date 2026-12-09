@@ -23,6 +23,7 @@ import { useNavigate } from '#hooks/useNavigate';
 import { useDispatch, useSelector } from '#redux';
 import { getUserData, signOut } from '#users/usersSlice';
 
+import { isLocalModeAllowed } from './manager/subscribe/accountServer';
 import { PrivacyFilter } from './PrivacyFilter';
 import { useMultiuserEnabled, useServerURL } from './ServerContext';
 
@@ -102,6 +103,10 @@ export function LoggedInUser({ hideIfNoServer, style }: LoggedInUserProps) {
     switch (type) {
       case 'change-password':
         void onChangePassword();
+        break;
+      case 'invite':
+        await onCloseBudget();
+        void navigate('/invite');
         break;
       case 'sign-in':
         await onCloseBudget();
@@ -193,17 +198,30 @@ export function LoggedInUser({ hideIfNoServer, style }: LoggedInUserProps) {
     if (
       serverUrl &&
       !userData?.offline &&
-      userData?.loginMethod === 'password'
+      (userData?.loginMethod === 'account' ||
+        userData?.loginMethod === 'password')
     ) {
       baseMenu.push({ name: 'change-password', text: t('Change password') });
     }
-    if (serverUrl) {
-      baseMenu.push({ name: 'sign-out', text: t('Sign out') });
+    // The owner (the first account) lets each later account in.
+    if (
+      serverUrl &&
+      !userData?.offline &&
+      userData?.loginMethod === 'account' &&
+      isAdmin
+    ) {
+      baseMenu.push({ name: 'invite', text: t('Invite someone') });
     }
-    baseMenu.push({
-      name: 'config-server',
-      text: serverUrl ? t('Change server URL') : t('Start using a server'),
-    });
+    if (serverUrl) {
+      baseMenu.push({ name: 'sign-out', text: t('Log out') });
+    }
+    // Choosing a server is a developer tool; production builds use one.
+    if (isLocalModeAllowed()) {
+      baseMenu.push({
+        name: 'config-server',
+        text: serverUrl ? t('Change server URL') : t('Start using a server'),
+      });
+    }
 
     const adminMenu: (MenuItem | typeof Menu.line)[] = [];
     if (multiuserEnabled && isAdmin) {

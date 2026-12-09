@@ -34,10 +34,10 @@ that cannot be read, 503 `financial-invalid-configuration`. Every route needs
 a session (`X-ACTUAL-TOKEN`) and an `X-Actual-File-Id` the user can access; the
 store is opened only after both checks pass. Responses are `no-store`.
 
-| Route                              | Body                                 | Returns                         |
-| ---------------------------------- | ------------------------------------ | ------------------------------- |
-| `POST /financial/accounts`         | `{}`                                 | The budget's financial accounts |
-| `POST /financial/accounts/:id/map` | `{actualAccountId, importStartDate}` | The account after mapping       |
+| Route                              | Body                                 | Returns                       |
+| ---------------------------------- | ------------------------------------ | ----------------------------- |
+| `POST /financial/accounts`         | `{}`                                 | The user's financial accounts |
+| `POST /financial/accounts/:id/map` | `{actualAccountId, importStartDate}` | The account after mapping     |
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
@@ -45,7 +45,12 @@ different Actual account is refused with 409 `financial-account-already-mapped`,
 and an Actual account another financial account already uses is refused with
 409 `financial-actual-account-already-mapped`. The account shape is
 `FinancialAccountEntity` in loot-core, which the sync server reuses.
-An account from another budget answers 404, and a malformed body answers 400.
+Accounts belong to the signed-in user, so every budget of that user lists the
+same accounts; each account carries `actualFileId`, the budget it is mapped in
+(or `null`). Mapping an account that is mapped in another active budget is
+refused with 409 `financial-account-already-mapped`; a mapping left in a
+deleted budget is replaced. Another user's account answers 404, and a malformed
+body answers 400.
 
 loot-core calls these through the `financial-accounts-get` and
 `financial-account-map` handlers (`packages/loot-core/src/server/financial/app.ts`),
@@ -55,17 +60,21 @@ coordinator that calls them.
 
 ## Scope and Storage
 
-Construct `createFinancialStore(database, vault, authorizedFileId)` with the
+Construct `createFinancialStore(database, vault, authenticatedUserId)` with the
 server's SQLite database and a vault implementing authenticated `seal/open`.
 The existing AES-256-GCM vault can be supplied by the caller. The module does not
 read Plaid credentials or require Plaid to be enabled. Its migration adds separate
 financial tables to Actual's server account database.
 
-The caller must authenticate/authorize a person or job for the budget before
-constructing the handle. The module checks that the budget is active and scopes
-every query, mapping, and encryption context to that file ID. Budget ownership
-currently follows Actual's files; W6 will define independent profiles and sharing.
-Do not expose the module through an endpoint accepting an unchecked file ID.
+The caller must authenticate the user before constructing the handle. Every
+query and encryption context is scoped to that user ID (since 2026-12-07; see
+[USER_ACCOUNTS.md](USER_ACCOUNTS.md)). Operations that touch one budget (map,
+plan, acknowledge) also take the budget's file ID, which the router has already
+checked the user can access; the module checks that the budget is active.
+The plan covers accounts mapped to that budget plus unmapped ones, and an
+acknowledgement for a transaction of an account mapped elsewhere is refused
+with 404 `financial-transaction-not-in-budget`. Do not expose the module through
+an endpoint accepting an unchecked user or file ID.
 
 Financial payloads, names, descriptions, and original source documents are
 encrypted with context binding. Source IDs, file/account/transaction IDs, versions,
@@ -185,7 +194,7 @@ from the cash transaction model and remains in the portfolio product models.
 
 ## Identity, Versions, and Financial Meaning
 
-Each source account/transaction alias is scoped by budget, provider, connection,
+Each source account/transaction alias is scoped by user, provider, connection,
 and external ID. Exact replay has no effect even if the receipt timestamp changes.
 A conflicting payload for an existing source version fails the whole batch.
 Older source observations remain in encrypted history without replacing current
@@ -214,7 +223,7 @@ settled ledger writes or destructive deletion instructions.
 
 After the user/client verifies the target account exists in the selected local
 budget, persist its ID and the import start date with `mapAccount`.
-Account/transaction mappings are unique within a budget and refuse reassignment
+Account/transaction mappings are unique per user and refuse reassignment
 to a different Actual account. Corrections/merge/undo need the explicit
 reconciliation workflow planned in W2.2.
 
