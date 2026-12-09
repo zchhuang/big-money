@@ -44,7 +44,8 @@
     "#util/title": "./src/util/title/index.js",
     "#util/*": "./src/util/*.ts",
     "#plaid/*": "./src/plaid/*.ts",
-    "#financial/*": "./src/financial/*.ts"
+    "#financial/*": "./src/financial/*.ts",
+    "#jobs/*": "./src/jobs/*.ts"
   },
   "publishConfig": {
     "imports": {
@@ -74,7 +75,8 @@
       "#util/title": "./build/src/util/title/index.js",
       "#util/*": "./build/src/util/*.js",
       "#plaid/*": "./build/src/plaid/*.js",
-      "#financial/*": "./build/src/financial/*.js"
+      "#financial/*": "./build/src/financial/*.js",
+      "#jobs/*": "./build/src/jobs/*.js"
     }
   },
   "scripts": {
@@ -101,6 +103,7 @@
     "better-sqlite3": "^13.0.3",
     "convict": "^6.2.5",
     "cors": "^2.8.6",
+    "croner": "11.0.1",
     "date-fns": "^4.4.0",
     "debug": "^4.4.3",
     "express": "^5.3.0",

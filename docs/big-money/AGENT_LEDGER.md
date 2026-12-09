@@ -961,3 +961,54 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - The new migration, backup and scanner tests fail without their fixes.
   - Docker Playwright/VRT on `b65340cdd`: `170 passed`, no flakes, no
     snapshot changes. Later commits touch no rendered UI.
+
+### 2026-12-08 — W8.1 Background Job Framework
+
+- **Workstream/branch:** W8.1 (scheduled jobs), `claude/w8-jobs-b1e84a`.
+- **Decision (user, 2026-12-08):** an in-process scheduler on SQLite, chosen
+  over a library with Redis or Postgres and over a separate worker process;
+  the user then asked for cron expressions. Recorded as architecture ledger
+  L007; contract in [JOBS.md](JOBS.md).
+- **Changes:** `packages/sync-server/src/jobs/` (models, errors, schema,
+  repository, service, timing, worker, runtime), migration
+  `1796808600000-jobs`, `croner` 11.0.1 for cron times, `/health` gains a
+  `jobs` summary only when a job type is registered, SIGTERM/SIGINT stop jobs
+  first only then. Owner kinds include `profile`, agreed with the W6 session;
+  the W1 session writes the `connectors.refresh` handler on this API.
+- **Review (fresh-context subagent):** no blocking findings. Fixed: a worker
+  waking from a stall could recover and rerun its own job, and a stale run
+  could overwrite the new run's record (leases are now fenced per run, and a
+  tick renews its own leases first); lease renewal and takeover were untested;
+  this ledger entry was missing. Nits fixed: a lost job keeps no pending
+  rerun, a cancelled lost job stores no error, a stale payload fails as
+  `INVALID_PAYLOAD`, `/health` is unchanged when jobs are off.
+- **Owner check (W6 request):** `registerOwnerCheck(kind, check)` runs before
+  every attempt and before a schedule queues a job. An inactive owner's jobs
+  fail as `OWNER_INACTIVE` without running; a check that throws retries as
+  `OWNER_CHECK_FAILED`; inactive owners' schedules queue nothing.
+- **Second review (fresh-context subagent):** no blocking findings. Fixed:
+  schedules kept creating failing jobs for a disabled owner; no test for a
+  throwing check; ledgers not updated for the owner check. Nits fixed: the
+  attempt cap comes from the stored job, a failing schedule no longer stops
+  claims, startup runs no health query when jobs are off.
+- **Third review (last commit only):** no blocking findings. Added tests for
+  the stored attempt cap and a broken schedule (each fails with its fix
+  reverted); a due schedule whose owner check throws now queues its job for
+  the worker to retry instead of skipping the run.
+- **Coordinator review of 769e27338:** two bugs, both fixed test-first (each
+  test fails with its fix reverted). An enqueue that joined a running job
+  whose cancel was requested was lost; it now marks a rerun, and `finish` and
+  lease recovery requeue the job fresh. One schedule croner could not
+  evaluate rolled back every schedule each tick; each schedule now runs in
+  its own savepoint, and a broken one is pushed out an hour and logged by id.
+  Nits fixed: `retryAfterMs` is capped at a week and `runAt`/`firstRunAt`
+  must be whole epoch milliseconds (a huge value broke reads); a handler
+  ignoring its timeout is logged and counted as `overrunning` in health; a
+  `jobs_finished` index keeps `/health` off a table scan; JOBS.md now says
+  the claim's guarded UPDATE, not `IMMEDIATE`, is what the two-process test
+  proves; `firstRunAt` applying only on create is documented; SIGTERM/SIGINT
+  re-raise the signal after stopping jobs instead of exiting 0.
+- **Validation:** see the PR's Testing section.
+- **Remaining:** a real job through the framework (W1's refresh), pruning of
+  finished jobs, an authenticated status route with its first caller, startup
+  and shutdown docs, the rest of W8.
