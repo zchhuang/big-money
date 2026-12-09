@@ -1372,4 +1372,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
   can), copied into the person's file, kept as `.claimed-<scope>`; a claim that
   stopped half way is finished by the same person only.
 - **Checks:** results in the PR.
+- **Review:** fresh-context review found nothing blocking. Fixed: the claim
+  now prints a notice (to the claimant and to anyone who starts empty after
+  it), a claim stopped after writing the new file is tidied, an unreadable
+  file is named in the error, and a test covers the user ID wiring. Left as a
+  documented limit: an older CLI on the same device writing a new unscoped
+  file after the claim.
 - **Remaining:** W6.1 is built; W6.2 waits on the user's sharing decisions.

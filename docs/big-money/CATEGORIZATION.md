@@ -116,7 +116,11 @@ backups. It is local to this CLI cache and does not yet synchronize across devic
 person signed in with the CLI on a device has their own file; the CLI refuses
 to categorize when the server cannot confirm who is signed in. A file from
 before this scope is claimed once by the first person to open it: it is
-renamed for them, copied, and kept as `….claimed-<scope>` (never read again).
+renamed for them, copied, and kept as `….claimed-<scope>` (never read again). The CLI
+says so on stderr, and tells anyone else who opens it afterwards that the
+earlier feedback went to the first person. An older CLI run on the same device
+after the claim writes a new unscoped file, which the next person to open
+feedback with this CLI claims.
 Corrupt/unsupported state fails closed rather than silently forgetting decisions.
 
 W2 should retain stable transaction IDs and respect user-assigned categories on

@@ -35,12 +35,10 @@ export function registerCategorizeCommand(program: Command) {
         if (config.noLock) {
           throw new Error('Categorization requires the budget lock');
         }
-        const persistence = openReviewState(
-          join(getMetaDir(config.dataDir, config.syncId), 'categorization'),
-          config.serverUrl,
-          config.syncId,
-          await signedInUserId(),
-        );
+        const persistence = await openFeedback({
+          ...config,
+          syncId: config.syncId,
+        });
         const model =
           useModel && process.env.ACTUAL_LOCAL_MODEL
             ? createLocalModel({
@@ -125,4 +123,29 @@ export async function signedInUserId(): Promise<string> {
     );
   }
   return userId;
+}
+
+// Opens the signed-in person's feedback for this budget, and says so when
+// feedback from before it was kept per person moved on this device.
+export async function openFeedback(config: {
+  dataDir: string;
+  serverUrl: string;
+  syncId: string;
+}) {
+  const persistence = openReviewState(
+    join(getMetaDir(config.dataDir, config.syncId), 'categorization'),
+    config.serverUrl,
+    config.syncId,
+    await signedInUserId(),
+  );
+  if (persistence.earlierFeedback === 'claimed') {
+    process.stderr.write(
+      'Categorization feedback saved on this computer before it was kept per person is now yours.\n',
+    );
+  } else if (persistence.earlierFeedback === 'claimed-by-another') {
+    process.stderr.write(
+      'Categorization feedback saved on this computer before it was kept per person went to the first person who used it; yours starts empty.\n',
+    );
+  }
+  return persistence;
 }

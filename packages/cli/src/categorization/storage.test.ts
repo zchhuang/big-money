@@ -63,6 +63,12 @@ function writeUnscopedFile() {
   return join(directory, `categorization-${scope}.json`);
 }
 
+function scopeOf(person: string) {
+  return createHash('sha256')
+    .update(JSON.stringify([new URL(server).href, budget, person]))
+    .digest('hex');
+}
+
 const ids = (person: string) =>
   open(person).state.entries.map(entry => entry.transactionId);
 
@@ -82,19 +88,50 @@ describe('feedback storage per person', () => {
   it('gives an unscoped file to the first person who opens it, once', () => {
     const unscoped = writeUnscopedFile();
 
-    expect(ids('person-a')).toEqual(['from-before']);
+    const first = open('person-a');
+    expect(first.earlierFeedback).toBe('claimed');
+    expect(first.state.entries.map(e => e.transactionId)).toEqual([
+      'from-before',
+    ]);
     expect(existsSync(unscoped)).toBe(false);
-    expect(ids('person-b')).toEqual([]);
-    expect(ids('person-a')).toEqual(['from-before']);
+    const other = open('person-b');
+    expect(other.state.entries).toEqual([]);
+    expect(other.earlierFeedback).toBe('claimed-by-another');
+    const again = open('person-a');
+    expect(again.state.entries.map(e => e.transactionId)).toEqual([
+      'from-before',
+    ]);
+    expect(again.earlierFeedback).toBeUndefined();
+  });
+
+  it('says nothing about earlier feedback when there was none', () => {
+    expect(open('person-a').earlierFeedback).toBeUndefined();
+  });
+
+  it('tidies a claim that stopped after writing the new file', () => {
+    rejectOne('person-a', 'a-only');
+    const unscoped = writeUnscopedFile();
+    renameSync(unscoped, `${unscoped}.claiming-${scopeOf('person-a')}`);
+
+    expect(ids('person-a')).toEqual(['a-only']);
+    expect(existsSync(`${unscoped}.claiming-${scopeOf('person-a')}`)).toBe(
+      false,
+    );
+    expect(existsSync(`${unscoped}.claimed-${scopeOf('person-a')}`)).toBe(true);
+  });
+
+  it('names the file when saved feedback is unreadable', () => {
+    const unscoped = writeUnscopedFile();
+    writeFileSync(unscoped, '{"version":2}');
+    expect(() => open('person-a')).toThrow(
+      /Invalid categorization state.*categorization-/,
+    );
   });
 
   it('finishes a claim that stopped half way for the same person only', () => {
     const unscoped = writeUnscopedFile();
-    const personA = createHash('sha256')
-      .update(JSON.stringify([new URL(server).href, budget, 'person-a']))
-      .digest('hex');
     // The first step of a claim: the file is renamed for its new owner.
-    renameSync(unscoped, `${unscoped}.claiming-${personA}`);
+    renameSync(unscoped, `${unscoped}.claiming-${scopeOf('person-a')}`);
 
     expect(ids('person-b')).toEqual([]);
     expect(ids('person-a')).toEqual(['from-before']);

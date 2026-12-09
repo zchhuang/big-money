@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import * as api from '@actual-app/api';
 
-import { signedInUserId } from './categorize';
+import { openFeedback, signedInUserId } from './categorize';
 
 vi.mock('@actual-app/api', () => ({
   internal: { send: vi.fn() },
@@ -8,13 +12,39 @@ vi.mock('@actual-app/api', () => ({
 
 const send = vi.mocked(api.internal!.send);
 
+let dataDir: string;
+beforeEach(() => {
+  dataDir = mkdtempSync(join(tmpdir(), 'big-money-categorize-'));
+});
+afterEach(() => rmSync(dataDir, { recursive: true, force: true }));
+
+function signedInAs(userId: string | null) {
+  send.mockResolvedValueOnce({ offline: false, userId } as never);
+}
+
 // The feedback file is keyed by the person the server confirms (CATEGORIZATION.md).
-it('uses the user ID the server confirmed for this session', async () => {
-  send.mockResolvedValueOnce({
-    offline: false,
-    userId: 'fixture-person',
-  } as never);
-  await expect(signedInUserId()).resolves.toBe('fixture-person');
+it('gives each person the server confirms their own feedback for a budget', async () => {
+  const config = {
+    dataDir,
+    serverUrl: 'http://localhost:5006',
+    syncId: 'fixture-budget',
+  };
+  signedInAs('person-a');
+  const mine = await openFeedback(config);
+  mine.state.entries.push({
+    transactionId: 'a-only',
+    fingerprint: 'fixture-hash',
+    state: 'rejected',
+    attempts: 0,
+  });
+  mine.save();
+
+  signedInAs('person-b');
+  expect((await openFeedback(config)).state.entries).toEqual([]);
+  signedInAs('person-a');
+  expect(
+    (await openFeedback(config)).state.entries.map(e => e.transactionId),
+  ).toEqual(['a-only']);
   expect(send).toHaveBeenCalledWith('subscribe-get-user');
 });
 

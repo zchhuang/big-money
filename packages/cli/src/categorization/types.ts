@@ -50,7 +50,13 @@ export type ReviewLedger = {
   categories(): Promise<ReviewCategory[]>;
   setCategory(transactionId: string, category: string | null): Promise<void>;
 };
-export type ReviewPersistence = { state: ReviewState; save(): void };
+export type ReviewPersistence = {
+  state: ReviewState;
+  save(): void;
+  // Set when feedback from before it was kept per person was found on this
+  // open: this person just claimed it, or someone else on the device had.
+  earlierFeedback?: 'claimed' | 'claimed-by-another';
+};
 export type LocalModel = {
   suggest(
     transaction: ReviewTransaction,

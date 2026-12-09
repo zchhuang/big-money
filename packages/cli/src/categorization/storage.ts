@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -15,14 +16,31 @@ function scopeOf(parts: string[]): string {
 }
 
 function readState(filename: string, scope: string): ReviewState | null {
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(readFileSync(filename, 'utf8'));
-    validateState(parsed, scope);
-    return parsed;
+    parsed = JSON.parse(readFileSync(filename, 'utf8'));
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      return null;
-    }
+    if (isMissing(error)) return null;
+    throw new Error(`${String(error)} (${filename})`);
+  }
+  try {
+    validateState(parsed, scope);
+  } catch (error) {
+    throw new Error(`${(error as Error).message} (${filename})`);
+  }
+  return parsed;
+}
+
+function isMissing(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
+}
+
+function renameIfPresent(from: string, to: string): boolean {
+  try {
+    renameSync(from, to);
+    return true;
+  } catch (error) {
+    if (isMissing(error)) return false;
     throw error;
   }
 }
@@ -53,15 +71,7 @@ function claimUnscoped(
 ): ReviewState | null {
   const unscoped = join(directory, `categorization-${unscopedScope}.json`);
   const claiming = `${unscoped}.claiming-${scope}`;
-  try {
-    renameSync(unscoped, claiming);
-  } catch (error) {
-    if (
-      !(error instanceof Error && 'code' in error && error.code === 'ENOENT')
-    ) {
-      throw error;
-    }
-  }
+  renameIfPresent(unscoped, claiming);
   const claimed = readState(claiming, unscopedScope);
   if (!claimed) return null;
   const state: ReviewState = { ...claimed, scope };
@@ -87,15 +97,32 @@ export function openReviewState(
   const scope = scopeOf([server, syncId, userId]);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const filename = join(directory, `categorization-${scope}.json`);
-  const state: ReviewState = readState(filename, scope) ??
-    claimUnscoped(directory, scopeOf([server, syncId]), filename, scope) ?? {
-      version: 1,
-      scope,
-      entries: [],
-      decisions: [],
-    };
+  const unscopedScope = scopeOf([server, syncId]);
+  const unscoped = `categorization-${unscopedScope}.json`;
+  let earlierFeedback: ReviewPersistence['earlierFeedback'];
+  let state = readState(filename, scope);
+  if (state) {
+    // A claim that stopped after writing this person's file: finish it.
+    renameIfPresent(
+      join(directory, `${unscoped}.claiming-${scope}`),
+      join(directory, `${unscoped}.claimed-${scope}`),
+    );
+  } else {
+    state = claimUnscoped(directory, unscopedScope, filename, scope);
+    if (state) {
+      earlierFeedback = 'claimed';
+    } else {
+      state = { version: 1, scope, entries: [], decisions: [] };
+      if (
+        readdirSync(directory).some(name => name.startsWith(`${unscoped}.`))
+      ) {
+        earlierFeedback = 'claimed-by-another';
+      }
+    }
+  }
   return {
     state,
+    earlierFeedback,
     save() {
       validateState(state, scope);
       writeState(filename, state);
