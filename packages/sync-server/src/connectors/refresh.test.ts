@@ -11,6 +11,8 @@ import {
   enqueueRefresh,
   REFRESH_JOB,
   refreshKey,
+  scheduleRefresh,
+  unscheduleRefresh,
 } from './refresh';
 
 const profile = { kind: 'profile', id: 'profile-a' } as const;
@@ -232,6 +234,23 @@ describe('connectors.refresh job', () => {
       lastError: { code: 'CONNECTOR_UNAVAILABLE', action: 'configuration' },
     });
     expect(log).toEqual([]);
+  });
+
+  it('schedules one refresh per connection that on-demand requests join', () => {
+    const system = start({});
+    const payload = { provider: 'fixture', connectionId: 'conn-1' };
+    const key = refreshKey(payload);
+    scheduleRefresh(system, profile.id, payload, 60_000);
+    // Scheduling again (every startup, every Link) keeps one schedule.
+    scheduleRefresh(system, profile.id, payload, 60_000);
+    expect(system.status(profile, REFRESH_JOB, key).nextRunAt).toEqual(
+      expect.any(String),
+    );
+    expect(system.status(otherProfile, REFRESH_JOB, key).nextRunAt).toBeNull();
+
+    expect(unscheduleRefresh(system, otherProfile.id, payload)).toBe(false);
+    expect(unscheduleRefresh(system, profile.id, payload)).toBe(true);
+    expect(system.status(profile, REFRESH_JOB, key).nextRunAt).toBeNull();
   });
 
   it.each([

@@ -179,8 +179,8 @@ names it `Actual`. Source: `packages/desktop-electron/legacy-data-dir.ts`.
 
 ### L007 — Run background jobs in the sync server, persisted in SQLite
 
-**Status:** Framework implemented (2026-12-08, W8.1); no job type registered
-yet. The connector refresh job (W1) is its first consumer.
+**Status:** Framework implemented (2026-12-08, W8.1). Its first job type is
+the connector refresh (W1, L009), registered when Plaid is configured.
 
 The user chose an in-process scheduler over a library with its own database
 (BullMQ with Redis, pg-boss with Postgres) and over a separate worker process.
@@ -257,11 +257,15 @@ only to the admin (the first account); per-budget secrets are owner-only.
 ### L009 — Collect every source through one provider-neutral connector contract
 
 **Status:** Contract, Plaid connector, and refresh job definition implemented
-(2026-12-08, W1.1, PR 1a, #16). The job is not registered with the server
-yet. Decided with W6 (2026-12-08): registration waits for L010, which moves
-Plaid Items to profiles; the connector's scope is then the profile id of the
-job's `{kind: 'profile'}` owner, with no profile-to-user mapping.
-Connection health storage and the refresh route come with registration.
+(2026-12-08, W1.1, PR 1a, #16). Registered with the server in PR 1b when
+Plaid is configured (`src/background-jobs.ts`): the connector's scope is the
+profile id of the job's `{kind: 'profile'}` owner (L010), with no
+profile-to-user mapping, as decided with W6. Each Plaid Item gets a refresh
+every six hours, scheduled at Link completion and again at every start;
+Link completion also queues one at once; removing the Item unschedules it;
+and a newly received webhook that brings data queues one. Connection health
+storage and a refresh route come with the Connections UI, their first
+caller.
 
 `src/connectors/` defines a `Connector` (`collect(connectionId, signal)` and
 `classify(error)`) and the `connectors.refresh` job (L007) that runs one. The
@@ -331,8 +335,8 @@ These are planned work, not implemented architecture:
   the implemented CLI workflow.
 - Portfolio ownership, valuation/history, and investment transaction semantics.
 - Reconciliation previews. Refresh scheduling runs on the job framework (L007);
-  the refresh job is W1's (L009). Since L010 a Plaid connector's scope is
-  the profile id, so the job resolves `{ kind: 'profile', id }` directly.
+  the refresh job is W1's (L009) and is registered when Plaid is
+  configured.
 
 Use [ROADMAP.md](ROADMAP.md) for priorities, dependencies, and completion gates.
 

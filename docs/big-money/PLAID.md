@@ -158,7 +158,7 @@ Requesting or fetching additional products can initialize billable products.
 `POST /plaid/webhook` is mounted before JSON parsing so verification hashes the
 exact request bytes. It validates ES256 signature, Plaid's verification key,
 five-minute JWT age, and body hash. It then persists the event and flags Item
-attention states; it does not perform provider fetches inline. To receive events,
+attention states and queues a refresh job; it does not perform provider fetches inline. To receive events,
 set `PLAID_WEBHOOK_URL` to a publicly reachable HTTPS endpoint/tunnel. Local
 manual retrieval works without exposing a webhook.
 
@@ -220,11 +220,16 @@ L009) that the `connectors.refresh` background job runs.
   retried, and the `RATE_LIMIT_EXCEEDED` error type waits a minute. Only the
   code is kept, never Plaid's message; the full error goes to the
   `actual-sensitive:connectors` debug channel.
-- **Not wired yet:** Plaid Items belong to a user since W6.1a (#12). The
-  refresh job accepts only `{kind: 'profile'}` owners, so registering it
-  waits on one decision, agreed with W6: how a profile owner maps to the
-  user scope the Plaid store needs (or W6's move of Plaid Items to
-  profiles). Until then webhooks do not queue refreshes.
+- **When it runs:** with Plaid configured, the server registers the job at
+  start. Every Item is refreshed every six hours: the schedule is created at
+  Link completion (which also queues a refresh at once) and again at every
+  start, and removed with the Item. A newly received webhook that brings
+  data queues a refresh (`TRANSACTIONS` updates, `HOLDINGS` and
+  `LIABILITIES` `DEFAULT_UPDATE`, `ITEM` `LOGIN_REPAIRED` and
+  `NEW_ACCOUNTS_AVAILABLE`); a refresh already running runs once more after.
+  A repeated delivery queues nothing. Schedules, webhooks and the existing
+  routes share one Item lock and one job key, so they never collect the
+  same Item twice at once.
 - **Stored data that does not open:** a value sealed under another key,
   moved to another record, or altered fails as `Invalid Plaid ciphertext`,
   which refresh reports as `PLAID_DECRYPT_FAILED` (`configuration`) without

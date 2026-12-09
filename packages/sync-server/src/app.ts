@@ -17,11 +17,15 @@ import * as pluggai from './app-pluggyai/app-pluggyai';
 import * as secretApp from './app-secrets';
 import * as simpleFinApp from './app-simplefin/app-simplefin';
 import * as syncApp from './app-sync';
+import {
+  plaidRuntimeForJobs,
+  registerBackgroundJobs,
+  scheduleConnectionRefreshes,
+} from './background-jobs';
 import { createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
 import {
   hasRegisteredJobs,
-  registerOwnerCheck,
   serverJobsHealth,
   startServerJobs,
   stopServerJobs,
@@ -33,7 +37,6 @@ import {
   webhookHandlers as plaidWebhookHandlers,
 } from './plaid/router';
 import { createVault } from './plaid/vault';
-import { createProfileService } from './profiles/service';
 import { requireAdminSessionMiddleware } from './util/middlewares';
 
 const debugSensitive = createDebug('actual-sensitive:server');
@@ -239,11 +242,16 @@ export function parseHTTPSConfig(value: string) {
 // It then raises the signal again, so the process still ends by that signal
 // as stock Actual does (exit status 143 or 130, not 0).
 function startBackgroundJobs() {
-  // A profile's jobs run only while it has an enabled owner.
-  const profiles = createProfileService(getAccountDb().db);
-  registerOwnerCheck('profile', profileId => profiles.isActive(profileId));
-  startServerJobs(getAccountDb().db);
+  const db = getAccountDb().db;
+  const plaid = plaidRuntimeForJobs();
+  registerBackgroundJobs(db, plaid);
+  const jobs = startServerJobs(db);
   if (!hasRegisteredJobs()) return;
+  try {
+    scheduleConnectionRefreshes(jobs, plaid);
+  } catch {
+    console.warn('Scheduling connection refreshes failed');
+  }
   let stopping = false;
   const shutdown = (signal: NodeJS.Signals) => {
     if (stopping) return;

@@ -29,7 +29,8 @@ setup, and limitations; inspect source before changing its behavior.
 
 Live Sandbox/Production linking is not yet verified. A connection UI, automatic
 refresh worker, and projection into Actual's budget ledger remain unfinished.
-Verified webhooks are stored, but do not yet trigger background refresh jobs.
+Verified webhooks are stored and queue a background refresh; each Plaid Item is
+also refreshed on a schedule.
 Inherited Actual features are a starting point; confirm their behavior before
 rebuilding functionality that already exists.
 
@@ -75,9 +76,10 @@ that W1.1 or W1 is complete.
 Plaid connector are implemented and tested on fixtures: product-aware
 collection, no duplicates on rerun, failed ingestion retried, and errors
 mapped to actions. Plaid Items are profile-owned since W6.1 (ledger L010);
-the job is registered after L010 lands, resolving its `{ kind: 'profile' }`
-owner straight to the connector's scope. Connection health, the refresh route, the webhook
-trigger, and the Connections UI remain open.
+PR 1b registers the job, resolving its `{ kind: 'profile' }` owner straight to
+the connector's scope, schedules every Item, and queues a refresh from
+webhooks. Connection health, a refresh route, and the Connections UI remain
+open.
 
 ### W2. Financial Data and Reconciliation
 

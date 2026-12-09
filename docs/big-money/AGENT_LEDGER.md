@@ -1212,3 +1212,28 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** per-profile secrets for SimpleFIN, GoCardless, Pluggy, Akahu
   and Enable Banking; the CLI sidecar's profile scope; W6.2
   ([plan](../../plans/w6-2-sharing.md)).
+
+### 2026-12-08 — W1.1 PR 1b: Register the Refresh Job, Schedules, and Webhooks
+
+- **Workstream/branch:** W1.1, `claude/w1-refresh-register`, from main
+  `2e58eeca7` (#18, profiles own bank data).
+- **Changes:** `src/background-jobs.ts` registers the profile owner check
+  (moved from `app.ts`) and, when Plaid is configured, `connectors.refresh`
+  with a resolver whose scope is the owner's profile id; an invalid Plaid
+  configuration logs once and registers nothing. `app.ts` schedules every
+  existing Item at start. `scheduleRefresh`/`unscheduleRefresh` (six hours,
+  same key as on-demand). Link completion schedules and queues a refresh;
+  removing an Item unschedules it; scheduling failures never fail the
+  request. A newly stored webhook that brings data queues a refresh with
+  `rerunIfRunning`; a repeat delivery queues nothing. ITEM webhooks only
+  set `attention_required` for `ERROR`, `PENDING_EXPIRATION`,
+  `PENDING_DISCONNECT`, `USER_PERMISSION_REVOKED`, `USER_ACCOUNT_REVOKED`
+  (before: every code but `LOGIN_REPAIRED`). `store.connections()`,
+  `createPlaidRuntime(env)`, `getPlaidRuntime()` exported.
+- **Deliberately not here:** `connection_health`, per-account
+  `last_collected_at`, and a refresh/status route: each lands with the
+  Connections UI that calls it (no route without a caller).
+- **Validation:** see the PR's Testing section.
+- **Remaining:** the Connections UI (PR 2) with health and status routes,
+  include/ignore and per-account freshness (PR 3a), the mapping screen, and
+  the W1.2–W1.4 plans.

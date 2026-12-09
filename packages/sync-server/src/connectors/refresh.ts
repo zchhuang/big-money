@@ -148,3 +148,43 @@ export function connectorRefreshJob(
     },
   };
 }
+
+/** How often a connection is refreshed when nothing else asks for it. */
+export const REFRESH_EVERY_MS = 6 * 60 * 60_000;
+
+function scheduleId(payload: RefreshPayload) {
+  return `refresh:${refreshKey(payload)}`;
+}
+
+/**
+ * Refreshes a connection periodically. Idempotent: scheduling again keeps
+ * one schedule and its next run. Uses the same key as on-demand refreshes,
+ * so a due schedule joins a refresh that is already queued or running.
+ */
+export function scheduleRefresh(
+  jobs: Jobs,
+  profileId: string,
+  payload: RefreshPayload,
+  everyMs = REFRESH_EVERY_MS,
+) {
+  jobs.schedule({
+    id: scheduleId(payload),
+    type: REFRESH_JOB,
+    owner: { kind: 'profile', id: profileId },
+    payload,
+    key: refreshKey(payload),
+    everyMs,
+  });
+}
+
+/** Stops the periodic refresh. False when the profile had none. */
+export function unscheduleRefresh(
+  jobs: Jobs,
+  profileId: string,
+  payload: RefreshPayload,
+) {
+  return jobs.unschedule(scheduleId(payload), {
+    kind: 'profile',
+    id: profileId,
+  });
+}

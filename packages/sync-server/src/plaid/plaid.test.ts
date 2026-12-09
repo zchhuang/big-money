@@ -12,8 +12,11 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getAccountDb } from '#account-db';
+import { connectorRefreshJob } from '#connectors/refresh';
 import { applyFinancialSchema } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
+import { createJobs } from '#jobs/index';
+import { applyJobsSchema } from '#jobs/schema';
 import { createProfileService } from '#profiles/service';
 import { addPerson, createOwnerTables } from '#profiles/testing';
 
@@ -25,7 +28,7 @@ import { createPlaidService } from './service';
 import { createPlaidIngestion } from './source';
 import { createPlaidStore } from './store';
 import { createVault } from './vault';
-import { receivePlaidWebhook } from './webhook';
+import { queueWebhookRefresh, receivePlaidWebhook } from './webhook';
 
 const key = randomBytes(32);
 const env = {
@@ -547,6 +550,98 @@ describe('signed webhooks', () => {
   });
 });
 
+describe('webhook-triggered refresh', () => {
+  async function deliver(type: string, code: string) {
+    const { privateKey, publicKey } = generateKeyPairSync('ec', {
+      namedCurve: 'prime256v1',
+    });
+    respond = () => ({
+      key: {
+        ...publicKey.export({ format: 'jwk' }),
+        alg: 'ES256',
+        expired_at: null,
+      },
+    });
+    const body = Buffer.from(
+      JSON.stringify({
+        item_id: itemId,
+        webhook_type: type,
+        webhook_code: code,
+      }),
+    );
+    const head = Buffer.from(
+      JSON.stringify({ alg: 'ES256', kid: 'test-key' }),
+    ).toString('base64url');
+    const claims = Buffer.from(
+      JSON.stringify({
+        iat: Date.now() / 1000,
+        request_body_sha256: createHash('sha256').update(body).digest('hex'),
+      }),
+    ).toString('base64url');
+    const jwt = `${head}.${claims}.${sign('sha256', Buffer.from(`${head}.${claims}`), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
+    return receivePlaidWebhook(client(), store, jwt, body);
+  }
+  function jobs() {
+    applyJobsSchema(db);
+    return createJobs({
+      db,
+      pollMs: 5,
+      definitions: [connectorRefreshJob(() => null)],
+    });
+  }
+  const owner = () => ({ kind: 'profile', id: profileId }) as const;
+
+  it.each([
+    ['TRANSACTIONS', 'SYNC_UPDATES_AVAILABLE'],
+    ['HOLDINGS', 'DEFAULT_UPDATE'],
+    ['ITEM', 'LOGIN_REPAIRED'],
+  ])(
+    'queues one refresh for %s %s, and none for a repeat delivery',
+    async (type, code) => {
+      seed();
+      const system = jobs();
+      queueWebhookRefresh(system, await deliver(type, code));
+      const [queued] = system.listJobs(owner());
+      expect(queued).toMatchObject({
+        type: 'connectors.refresh',
+        key: `plaid:${itemId}`,
+        state: 'queued',
+      });
+      // Let the first refresh finish, so a repeat could not just join it.
+      system.start();
+      await system.waitFor(queued.id, owner(), { timeoutMs: 5_000 });
+      await system.stop({ graceMs: 100 });
+      queueWebhookRefresh(system, await deliver(type, code));
+      expect(system.listJobs(owner())).toHaveLength(1);
+      expect(system.listJobs({ kind: 'profile', id: secondProfileId })).toEqual(
+        [],
+      );
+    },
+  );
+
+  it('queues nothing for a webhook that brings no new data', async () => {
+    seed();
+    const system = jobs();
+    queueWebhookRefresh(
+      system,
+      await deliver('ITEM', 'WEBHOOK_UPDATE_ACKNOWLEDGED'),
+    );
+    expect(system.listJobs(owner())).toEqual([]);
+  });
+
+  it.each([
+    ['ERROR', 'attention_required'],
+    ['PENDING_EXPIRATION', 'attention_required'],
+    ['USER_PERMISSION_REVOKED', 'attention_required'],
+    ['WEBHOOK_UPDATE_ACKNOWLEDGED', 'connected'],
+    ['NEW_ACCOUNTS_AVAILABLE', 'connected'],
+  ])('sets an Item status from ITEM %s to %s', async (code, status) => {
+    seed();
+    await deliver('ITEM', code);
+    expect(store.item(profileId, itemId).status).toBe(status);
+  });
+});
+
 describe('financial ingestion after Plaid changes', () => {
   it('ingests an Item when its Link session completes', async () => {
     applyFinancialSchema(db);
@@ -587,6 +682,47 @@ describe('HTTP authorization', () => {
       .use(express.json())
       .use(createPlaidRouter(() => current));
   }
+  it('schedules a refresh when Link completes and unschedules it when the Item is removed', async () => {
+    applyJobsSchema(db);
+    const system = createJobs({
+      db,
+      definitions: [connectorRefreshJob(() => null)],
+    });
+    const current = {
+      config: configuration(),
+      client: client(),
+      store,
+      service: service(),
+    };
+    const server = express()
+      .use(express.json())
+      .use(
+        createPlaidRouter(
+          () => current,
+          () => system,
+        ),
+      );
+    const link = await request(server)
+      .post('/link')
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    await request(server)
+      .post(`/sessions/${link.body.data.sessionId}/complete`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    const owner = { kind: 'profile', id: profileId } as const;
+    const key = `plaid:${itemId}`;
+    expect(system.status(owner, 'connectors.refresh', key)).toMatchObject({
+      state: 'queued',
+      nextRunAt: expect.any(String),
+    });
+
+    await request(server)
+      .delete(`/items/${itemId}`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(system.unschedule(`refresh:${key}`, owner)).toBe(false);
+  });
   it('requires a session, and needs no budget', async () => {
     await request(app()).get('/status').expect(401);
     await request(app()).get('/items').expect(401);

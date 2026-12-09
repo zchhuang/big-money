@@ -5,6 +5,9 @@ import {
   verify,
 } from 'node:crypto';
 
+import { enqueueRefresh } from '#connectors/refresh';
+import type { Jobs } from '#jobs/index';
+
 import type { PlaidClient } from './client';
 import type { PlaidStore } from './store';
 
@@ -88,13 +91,53 @@ export async function receivePlaidWebhook(
   ) {
     throw new Error('Invalid Plaid event');
   }
-  // Hashing the exact signed body makes delivery retries idempotent. Store the
-  // event durably; data refresh is explicit until a background worker is added.
-  store.event(
+  // Hashing the exact signed body makes delivery retries idempotent.
+  const stored = store.event(
     digest.toString('hex'),
     event.item_id,
     event.webhook_type,
     event.webhook_code,
     event,
+  );
+  if (!stored) return null;
+  return {
+    itemId: event.item_id,
+    type: event.webhook_type,
+    code: event.webhook_code,
+    ...stored,
+  };
+}
+
+export type PlaidWebhookEvent = Awaited<ReturnType<typeof receivePlaidWebhook>>;
+
+// Webhooks that say Plaid has data a refresh would collect.
+const refreshing: Record<string, readonly string[]> = {
+  TRANSACTIONS: [
+    'SYNC_UPDATES_AVAILABLE',
+    'INITIAL_UPDATE',
+    'HISTORICAL_UPDATE',
+    'DEFAULT_UPDATE',
+    'TRANSACTIONS_REMOVED',
+  ],
+  HOLDINGS: ['DEFAULT_UPDATE'],
+  LIABILITIES: ['DEFAULT_UPDATE'],
+  ITEM: ['LOGIN_REPAIRED', 'NEW_ACCOUNTS_AVAILABLE'],
+};
+
+/**
+ * Queues a refresh for a newly received webhook that brings data. A repeat
+ * delivery queues nothing; a refresh already running runs once more after.
+ */
+export function queueWebhookRefresh(
+  jobs: Jobs | null,
+  event: PlaidWebhookEvent,
+) {
+  if (!jobs || !event?.isNew) return;
+  if (!refreshing[event.type]?.includes(event.code)) return;
+  enqueueRefresh(
+    jobs,
+    event.profileId,
+    { provider: 'plaid', connectionId: event.itemId },
+    { rerunIfRunning: true },
   );
 }
