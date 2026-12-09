@@ -792,6 +792,48 @@ describe('HTTP authorization', () => {
     expect(system.unschedule(`refresh:${key}`, owner)).toBe(false);
     expect(system.getJob(queued.id, owner)?.state).toBe('cancelled');
   });
+  it('disconnects an Item whose stored token cannot be read, and stops refreshing it', async () => {
+    applyJobsSchema(db);
+    const system = createJobs({
+      db,
+      definitions: [connectorRefreshJob(() => null)],
+    });
+    const current = {
+      config: configuration(),
+      client: client(),
+      store,
+      service: service(),
+    };
+    const server = express()
+      .use(express.json())
+      .use(
+        createPlaidRouter(
+          () => current,
+          () => system,
+        ),
+      );
+    const link = await request(server)
+      .post('/link')
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    await request(server)
+      .post(`/sessions/${link.body.data.sessionId}/complete`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    db.prepare("UPDATE plaid_items SET token = 'damaged' WHERE id = ?").run(
+      itemId,
+    );
+    calls.length = 0;
+    await request(server)
+      .delete(`/items/${itemId}`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(store.list(profileId)).toEqual([]);
+    // Without a token there is nothing to revoke at Plaid.
+    expect(calls.map(call => call.path)).not.toContain('/item/remove');
+    const owner = { kind: 'profile', id: profileId } as const;
+    expect(system.unschedule(`refresh:plaid:${itemId}`, owner)).toBe(false);
+  });
   it('reruns a refresh already running when Link completes again, and cancels it before removing the Item', async () => {
     applyJobsSchema(db);
     const gate = new AbortController();

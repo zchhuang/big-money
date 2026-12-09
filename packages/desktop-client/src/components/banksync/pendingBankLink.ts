@@ -70,13 +70,19 @@ export function writePendingBankLink(
   }
 }
 
-/** Forgets every pending sign-in on this browser; run on sign-out. */
-export function clearPendingBankLinks() {
+/**
+ * Forgets the pending sign-ins on this browser: all of them on sign-out, or
+ * all but one account's when an account signs in.
+ */
+export function clearPendingBankLinks({ except }: { except?: string } = {}) {
   try {
     const keys: string[] = [];
     for (let index = 0; index < window.localStorage.length; index++) {
       const key = window.localStorage.key(index);
-      if (key?.startsWith(PREFIX)) keys.push(key);
+      if (!key?.startsWith(PREFIX)) continue;
+      // The scope is "server|account|budget".
+      if (except !== undefined && key.split('|').at(-2) === except) continue;
+      keys.push(key);
     }
     for (const key of keys) window.localStorage.removeItem(key);
   } catch {

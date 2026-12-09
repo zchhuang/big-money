@@ -161,6 +161,14 @@ export function createPlaidService(
     store.completeSession(sessionId, itemId);
     return { itemId, ingestion };
   }
+  async function revoke(access_token: string) {
+    try {
+      await client.itemRemove({ access_token });
+    } catch (error) {
+      // Plaid already forgot it: nothing is left to revoke there.
+      if (!deadToken.has(plaidErrorCode(error) ?? '')) throw error;
+    }
+  }
   return {
     async createLink(profileId: string, itemId?: string, product?: string) {
       if (product) requireProduct(product);
@@ -453,13 +461,17 @@ export function createPlaidService(
     },
     remove(profileId: string, itemId: string) {
       return exclusive(itemId, async () => {
-        const access_token = store.token(profileId, itemId);
+        // The profile must own it, whatever state its token is in.
+        store.item(profileId, itemId);
+        let access_token: string | null = null;
         try {
-          await client.itemRemove({ access_token });
-        } catch (error) {
-          // Plaid already forgot it: nothing is left to revoke there.
-          if (!deadToken.has(plaidErrorCode(error) ?? '')) throw error;
+          access_token = store.token(profileId, itemId);
+        } catch {
+          // The stored token cannot be read (damaged, or sealed with another
+          // key): Plaid cannot be asked to revoke it, but the person can
+          // still remove the connection from here.
         }
+        if (access_token !== null) await revoke(access_token);
         store.remove(profileId, itemId);
       });
     },

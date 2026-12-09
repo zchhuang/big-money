@@ -1472,3 +1472,20 @@ and completed-task reports. Their checks are historical results, not new reruns.
   (many-to-one mapping screen, on W6 PR #25, with W6's release note), a real
   connection the user authorizes, and a real Hosted Link round trip (Sandbox
   Items here were seeded by token exchange).
+
+## 2026-12-09 — W1.1 PR 2 follow-up (`claude/w1-connections-followup`)
+
+- **Scope:** the coordinator's follow-ups after #27 merged.
+- **Changes:** the `signOut` thunk takes `{ explicit }`. Only the Sign out
+  menu item and leaving the server clear pending bank sign-ins, so token
+  expiry no longer erases a wait (the previous claim that it kept them was
+  false). `loggedIn` clears every other account's waits. The waits are
+  cleared before the server call. "Open bank sign-in" opens without an
+  opener. Removing an Item whose stored token cannot be read drops the
+  local row and its schedule without calling Plaid (Disconnect and the
+  replace-on-reconnect path were stuck forever). A sign-in started before
+  the scope loads is stored once it arrives. "Expires soon" leads the hint
+  over "stale".
+- **Checks:** typecheck and lint clean; `yarn test` 0 failed. Each new test
+  failed before its fix.
+- **Remaining:** PR 3b (the many-to-one mapping screen).

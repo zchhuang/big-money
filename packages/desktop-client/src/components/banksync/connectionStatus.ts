@@ -130,7 +130,9 @@ export function connectionHint(
   if (health.state === 'retrying') {
     return t('The last refresh failed. Trying again automatically.');
   }
-  if (health.state === 'stale') {
+  // A login that expires soon is the one thing the person can fix, so it
+  // leads even when the data is also stale.
+  if (health.state === 'stale' && health.action !== 'reauthorize_soon') {
     return t('This has not refreshed for a while. Try Refresh now.');
   }
   if (
