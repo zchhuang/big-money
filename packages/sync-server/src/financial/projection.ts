@@ -29,7 +29,10 @@ export function buildLedgerProjection(
       // Listed even when no row was ever acknowledged (one may have been
       // written before an interrupted sync) and after the removal is
       // acknowledged (a row may still arrive from another device). An
-      // unmapped account can never have had a row written.
+      // unmapped account's removals are not listed, even though it may have
+      // rows in this budget from when it was mapped (before a migration
+      // rollback or an ownership change dropped its link); those rows stay
+      // until the account is mapped here again.
       if (acct.actualAccountId) {
         plan.deletions.push({
           canonicalId: value.id,
