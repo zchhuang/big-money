@@ -41,18 +41,24 @@ export function allowSharedActualAccounts(db: Database.Database) {
 }
 
 // Going back to one financial account per Actual account keeps, for each
-// Actual account, the link of the lowest profile and account ID. The others
-// become unmapped; their financial records stay.
+// Actual account, a link of a profile that still holds the budget (the rule of
+// profileHoldsBudget), then the lowest profile and account ID. The others
+// become unmapped; their financial records and budget-row links stay, so
+// mapping the same account again later reconnects its rows.
 export function restoreOneLinkPerActualAccount(db: Database.Database) {
   return db.transaction(() => {
     const { changes } = db
       .prepare(
         `DELETE FROM financial_account_links WHERE rowid NOT IN (
            SELECT rowid FROM (
-             SELECT rowid, row_number() OVER (
-               PARTITION BY file_id, actual_account_id
-               ORDER BY profile_id, account_id
-             ) AS n FROM financial_account_links
+             SELECT l.rowid, row_number() OVER (
+               PARTITION BY l.file_id, l.actual_account_id
+               ORDER BY EXISTS (
+                 SELECT 1 FROM files
+                 JOIN profiles ON profiles.personal_user_id = files.owner
+                 WHERE files.id = l.file_id AND profiles.id = l.profile_id
+               ) DESC, l.profile_id, l.account_id
+             ) AS n FROM financial_account_links l
            ) WHERE n = 1
          )`,
       )

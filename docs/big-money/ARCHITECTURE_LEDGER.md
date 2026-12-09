@@ -349,7 +349,7 @@ account, not an Actual transfer. Budget access still decides whose links count
 (`requireProfileBudgetMiddleware`, `holdsBudget`).
 
 The cost: a table rebuild migration, and a `down` that drops all but one link
-per Actual account. Rejected: one Actual account per financial account (the
+per Actual account (the budget holder's first). Rejected: one Actual account per financial account (the
 user's decision) and a separate "group" table (nothing needs one yet).
 
 ## Boundaries still to decide

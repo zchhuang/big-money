@@ -289,9 +289,11 @@ follows from it:
   it no longer holds) no longer blocks a mapping. Links still come only from a
   profile that holds the budget, which every route checks.
 
-Going back (`down`) keeps, for each Actual account, the link of the lowest
-profile and account ID; the other accounts become unmapped and their records
-stay.
+Going back (`down`) keeps, for each Actual account, one link: a profile that
+still holds the budget first, then the lowest profile and account ID. The
+other accounts become unmapped. Their records and budget-row links stay, so
+their rows already in the budget stop following the bank until the same
+account is mapped there again.
 
 ## Ledger Coordinator
 

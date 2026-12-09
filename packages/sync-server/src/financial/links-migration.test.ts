@@ -88,6 +88,29 @@ describe('several financial accounts per Actual account', () => {
     expect(links()).toHaveLength(2);
   });
 
+  it("going back keeps the budget holder's link over another profile's leftover", () => {
+    allowSharedActualAccounts(db);
+    // profile-0 sorts first but no longer holds budget-a.
+    addPerson(db, 'user-0', 'profile-0');
+    db.prepare(
+      "INSERT INTO financial_accounts(profile_id,id,payload) VALUES ('profile-0','account-0','sealed')",
+    ).run();
+    db.prepare(
+      "INSERT INTO financial_account_links(file_id,profile_id,account_id,actual_account_id) VALUES ('budget-a','profile-0','account-0','actual-checking')",
+    ).run();
+    link('account-2', 'actual-checking', null);
+
+    expect(restoreOneLinkPerActualAccount(db)).toEqual({ removed: 1 });
+
+    expect(links()).toEqual([
+      {
+        account_id: 'account-2',
+        actual_account_id: 'actual-checking',
+        import_start_date: null,
+      },
+    ]);
+  });
+
   it('going back keeps the first link of each Actual account and reports the rest', () => {
     allowSharedActualAccounts(db);
     link('account-1', 'actual-checking', null);
