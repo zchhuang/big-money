@@ -36,6 +36,14 @@ export function createProfileSecretsSchema(db: Database.Database) {
       updated_at TEXT NOT NULL,
       PRIMARY KEY (profile_id, name)
     );
+    -- Old secrets already given to a profile by the migration, kept as they
+    -- were stored before (not sealed) until a start with the server key.
+    CREATE TABLE IF NOT EXISTS profile_secrets_waiting (
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      value TEXT NOT NULL,
+      PRIMARY KEY (profile_id, name)
+    );
   `);
 }
 
@@ -96,12 +104,7 @@ type LegacySecret = {
 };
 
 function legacySecrets(db: Database.Database): LegacySecret[] {
-  const hasTable = db
-    .prepare(
-      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'secrets'",
-    )
-    .get();
-  if (!hasTable) return [];
+  if (!hasTable(db, 'secrets')) return [];
   return db
     .prepare<[], { name: string; value: unknown }>(
       'SELECT name, value FROM secrets ORDER BY name',
@@ -124,51 +127,69 @@ function legacySecrets(db: Database.Database): LegacySecret[] {
     });
 }
 
+function hasTable(db: Database.Database, name: string) {
+  return !!db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(name);
+}
+
 // Before W6.1 slice 2 a connector's secrets were server-wide (only the admin
-// could use them) or, for SimpleFIN and Pluggy, kept for one budget. Each
-// moves to its owner's personal profile: server-wide ones to the server
-// owner, a budget's to the budget owner. A profile gets one credential per
-// connector, never a mix: server-wide first, then the lowest budget id. The
-// others are superseded and removed; secrets with no owner stay where they
-// are. Without the server key nothing moves: the rows wait, the server still
-// starts, and the next start with a key moves them (app.ts). Atomic, and a
-// rerun changes nothing. Returns how many secrets wait for the key.
+// could use them) or, for SimpleFIN and Pluggy, kept for one budget. The
+// migration decides once where each goes, and nothing decides again later:
+// - server-wide ones go to the server owner (the first named owner, then the
+//   first created), a budget's to the budget's owner;
+// - a budget's secret is dropped when the budget has no existing owner, or is
+//   shared with anyone else through `user_access`: a collaborator could have
+//   saved it, and it must not become the owner's credential;
+// - a profile gets one credential per connector, never a mix: server-wide
+//   first, then the lowest budget id; the others are dropped.
+// With the key each is sealed into `profile_secrets`; without it each waits,
+// already given to its profile, in `profile_secrets_waiting` until a start
+// with the key (`sealWaitingSecrets`). Atomic; a rerun changes nothing.
 export function moveSecretsToProfiles(
   db: Database.Database,
   key: Buffer | null,
-): { waitingForKey: number } {
-  const legacy = legacySecrets(db);
-  if (!key) {
+): { waitingForKey: number; dropped: { shared: number; unowned: number } } {
+  return db.transaction(() => {
     createProfileSecretsSchema(db);
-    return { waitingForKey: legacy.length };
-  }
-  db.transaction(() => {
-    createProfileSecretsSchema(db);
+    const dropped = { shared: 0, unowned: 0 };
+    const legacy = legacySecrets(db);
+    if (legacy.length === 0) {
+      return { waitingForKey: countWaiting(db), dropped };
+    }
     const profiles = createProfileService(db);
     const serverOwner =
       db
         .prepare<[], { id: string }>(
-          "SELECT id FROM users WHERE owner = 1 ORDER BY user_name = '' LIMIT 1",
+          "SELECT id FROM users WHERE owner = 1 ORDER BY user_name = '', rowid LIMIT 1",
         )
         .get()?.id ?? null;
-    const ownerOf = (fileId: string | null) =>
-      fileId === null
-        ? serverOwner
-        : (db
-            .prepare<[string], { owner: string | null }>(
-              'SELECT owner FROM files WHERE id = ?',
-            )
-            .get(fileId)?.owner ?? null);
+    const sharing = hasTable(db, 'user_access')
+      ? db.prepare<[string, string]>(
+          'SELECT 1 FROM user_access WHERE file_id = ? AND user_id <> ?',
+        )
+      : null;
+    const isPerson = db.prepare<[string]>('SELECT 1 FROM users WHERE id = ?');
+    const fileOwner = db.prepare<[string], { owner: string | null }>(
+      'SELECT owner FROM files WHERE id = ?',
+    );
 
     // profile → connector → source ('' = server-wide) → secrets
     const plan = new Map<string, Map<Connector, Map<string, LegacySecret[]>>>();
     for (const secret of legacy) {
-      const owner = ownerOf(secret.fileId);
-      const profileId =
-        owner && db.prepare('SELECT 1 FROM users WHERE id = ?').get(owner)
-          ? profiles.ensurePersonalProfile(owner)
-          : null;
-      if (!profileId) continue;
+      const owner =
+        secret.fileId === null
+          ? serverOwner
+          : (fileOwner.get(secret.fileId)?.owner ?? null);
+      if (!owner || !isPerson.get(owner)) {
+        dropped.unowned++;
+        continue;
+      }
+      if (secret.fileId !== null && sharing?.get(secret.fileId, owner)) {
+        dropped.shared++;
+        continue;
+      }
+      const profileId = profiles.ensurePersonalProfile(owner);
       const byConnector = plan.get(profileId) ?? new Map();
       plan.set(profileId, byConnector);
       const bySource = byConnector.get(secret.connector) ?? new Map();
@@ -177,36 +198,71 @@ export function moveSecretsToProfiles(
       bySource.set(source, [...(bySource.get(source) ?? []), secret]);
     }
 
-    const secrets = createProfileSecrets(db, key);
-    const remove = db.prepare('DELETE FROM secrets WHERE name = ?');
+    const secrets = key ? createProfileSecrets(db, key) : null;
+    const wait = db.prepare(
+      'INSERT OR IGNORE INTO profile_secrets_waiting(profile_id, name, value) VALUES (?, ?, ?)',
+    );
     for (const [profileId, byConnector] of plan) {
       for (const bySource of byConnector.values()) {
         const [chosen] = [...bySource.keys()].sort();
         for (const secret of bySource.get(chosen) ?? []) {
-          if (secrets.get(profileId, secret.name) === null) {
+          if (!secrets) {
+            wait.run(profileId, secret.name, secret.value);
+          } else if (secrets.get(profileId, secret.name) === null) {
             secrets.set(profileId, secret.name, secret.value);
           }
         }
-        for (const group of bySource.values()) {
-          for (const secret of group) remove.run(secret.rowName);
-        }
       }
     }
+    // Every connector secret is now given to a profile or dropped.
+    const remove = db.prepare('DELETE FROM secrets WHERE name = ?');
+    for (const secret of legacy) remove.run(secret.rowName);
+    return { waitingForKey: countWaiting(db), dropped };
+  })();
+}
+
+function countWaiting(db: Database.Database) {
+  return db
+    .prepare<[], { count: number }>(
+      'SELECT count(*) AS count FROM profile_secrets_waiting',
+    )
+    .get()!.count;
+}
+
+// At startup: seals the secrets the migration gave to profiles while the
+// server had no key. Decides no owners. Returns how many still wait.
+export function sealWaitingSecrets(
+  db: Database.Database,
+  key: Buffer | null,
+): { waitingForKey: number } {
+  if (!hasTable(db, 'profile_secrets_waiting')) return { waitingForKey: 0 };
+  if (!key) return { waitingForKey: countWaiting(db) };
+  db.transaction(() => {
+    const secrets = createProfileSecrets(db, key);
+    const rows = db
+      .prepare<[], { profile_id: string; name: string; value: string }>(
+        'SELECT profile_id, name, value FROM profile_secrets_waiting',
+      )
+      .all();
+    for (const row of rows) {
+      if (secrets.get(row.profile_id, row.name) === null) {
+        secrets.set(row.profile_id, row.name, row.value);
+      }
+    }
+    db.exec('DELETE FROM profile_secrets_waiting');
   })();
   return { waitingForKey: 0 };
 }
 
 export function moveSecretsToServer(db: Database.Database) {
-  const hasTable = db
-    .prepare(
-      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'profile_secrets'",
-    )
-    .get();
-  if (!hasTable) return;
-  if (db.prepare('SELECT 1 FROM profile_secrets LIMIT 1').get()) {
+  if (!hasTable(db, 'profile_secrets')) return;
+  if (
+    db.prepare('SELECT 1 FROM profile_secrets LIMIT 1').get() ||
+    db.prepare('SELECT 1 FROM profile_secrets_waiting LIMIT 1').get()
+  ) {
     throw new Error(
       'Bank connector secrets are stored per profile and cannot be moved back; remove them first',
     );
   }
-  db.exec('DROP TABLE profile_secrets');
+  db.exec('DROP TABLE profile_secrets_waiting; DROP TABLE profile_secrets');
 }

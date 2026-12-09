@@ -170,6 +170,7 @@ app.get('/auth_callback', async (req: Request, res: Response) => {
       // Always cache the result so retries within TTL can read it
       completedAuths.set(state, result);
       setTimeout(() => completedAuths.delete(state), COMPLETED_AUTH_TTL_MS);
+      forgetOwnerSoon(state);
 
       const pending = pendingAuths.get(state);
       if (pending) {
@@ -188,6 +189,7 @@ app.get('/auth_callback', async (req: Request, res: Response) => {
 
       completedAuths.set(state, errorResult);
       setTimeout(() => completedAuths.delete(state), COMPLETED_AUTH_TTL_MS);
+      forgetOwnerSoon(state);
 
       const pending = pendingAuths.get(state);
       if (pending) {
@@ -226,6 +228,11 @@ const pendingAuths = new Map<string, PendingAuth>();
 // Which financial profile started each authorization (its state). Only that
 // profile may complete or poll it, and the bank callback uses its secrets.
 const authOwners = new Map<string, string>();
+// A finished authorization keeps its owner only while its result waits to be
+// collected (the poll that collects it forgets it at once).
+function forgetOwnerSoon(state: string) {
+  setTimeout(() => authOwners.delete(state), COMPLETED_AUTH_TTL_MS).unref();
+}
 const completedAuths = new Map<string, unknown>();
 let nextWaiterId = 0;
 
@@ -432,6 +439,7 @@ app.post(
       if (state) {
         completedAuths.set(state, result);
         setTimeout(() => completedAuths.delete(state), COMPLETED_AUTH_TTL_MS);
+        forgetOwnerSoon(state);
 
         const pending = pendingAuths.get(state);
         if (pending) {
@@ -452,6 +460,7 @@ app.post(
       if (state) {
         completedAuths.set(state, errorResult);
         setTimeout(() => completedAuths.delete(state), COMPLETED_AUTH_TTL_MS);
+        forgetOwnerSoon(state);
 
         const pending = pendingAuths.get(state);
         if (pending) {
@@ -500,6 +509,7 @@ app.post(
       if (completedAuths.has(state)) {
         const result = completedAuths.get(state);
         completedAuths.delete(state);
+        authOwners.delete(state);
         res.send({ status: 'ok', data: result });
         return;
       }
@@ -550,6 +560,8 @@ app.post(
         return;
       }
 
+      // The result is delivered: the authorization is over.
+      authOwners.delete(state);
       res.send({
         status: 'ok',
         data: result,

@@ -102,19 +102,38 @@ Status routes still answer `source: 'global'` when a profile's secrets are set,
 which keeps today's app working. The app's admin and per-budget wording and
 choices stay until slice 2b.
 
-Migration `1797019200000-profile-secrets` moves the old secrets: server-wide
-ones to the server owner's personal profile (only the admin could use them),
-and a budget's own (SimpleFIN, Pluggy) to that budget owner's. A connector's
-secrets move as one credential, never mixed: for one profile, server-wide
-first, then the lowest budget id; the others are removed. Secrets with no
-existing owner stay in `secrets`. Without the key nothing moves and the
-server still starts: the old rows wait, startup logs how many, and the first
-start with the key moves them (`run` in `app.ts`). It changes nothing on
-failure, and a rerun changes nothing. Rolling it back works only while no
-profile has secrets. Saving a new SimpleFIN setup token drops the access key
-claimed from the old one, so the next sync claims the new token. The app no
-longer clears a budget's own SimpleFIN pair after saving shared credentials,
-since there is none.
+Migration `1797019200000-profile-secrets` decides once where each old secret
+goes, and nothing decides again later:
+
+- Server-wide secrets go to the server owner's personal profile (only an
+  admin could use them). With several owners: the first with a name, then
+  the first created.
+- A budget's own (SimpleFIN, Pluggy) go to that budget owner's profile, but
+  only when nobody else can open the budget. On a budget shared through
+  `user_access`, a collaborator could have saved them, so they are removed
+  rather than becoming the owner's credential.
+- Secrets with no existing owner (no server owner, a budget without one, or
+  an owner who no longer exists) are removed, so a later owner of the budget
+  never inherits them.
+- A connector's secrets move as one credential, never mixed: for one
+  profile, server-wide first, then the lowest budget id; the others are
+  removed.
+
+Startup logs how many were removed and why; their owners enter them again.
+Without the key the server still starts: each secret already given to its
+profile waits in `profile_secrets_waiting`, unsealed as it was stored before,
+and the first start with the key seals it (`sealWaitingSecrets`, from `run` in
+`app.ts`) without looking up owners again. It changes nothing on failure, and
+a rerun changes nothing. Rolling it back works only while no profile has
+secrets, sealed or waiting. Deleted rows of the old plaintext `secrets` table
+can stay in the database file's free pages until SQLite reuses them or the
+operator runs `VACUUM`.
+
+Saving a new SimpleFIN setup token drops the access key claimed from the old
+one, so the next sync claims the new token. The app no longer clears a
+budget's own SimpleFIN pair after saving shared credentials, since there is
+none. Enable Banking forgets an authorization once its result is collected,
+or 30 seconds after it finishes, and after an hour at most.
 
 ## Creation and deletion
 

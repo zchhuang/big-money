@@ -32,7 +32,7 @@ import {
 } from './plaid/router';
 import { readEncryptionKey } from './plaid/user-ownership-migration';
 import { createVault } from './plaid/vault';
-import { moveSecretsToProfiles } from './profiles/secrets';
+import { sealWaitingSecrets } from './profiles/secrets';
 
 const debugSensitive = createDebug('actual-sensitive:server');
 
@@ -287,9 +287,9 @@ export async function run() {
     }
   }
 
-  // Connector secrets left by an upgrade without the key move once it is set
-  // (PROFILES.md, Connector secrets).
-  const { waitingForKey } = moveSecretsToProfiles(
+  // Connector secrets the upgrade held without the key are sealed once it is
+  // set (PROFILES.md, Connector secrets).
+  const { waitingForKey } = sealWaitingSecrets(
     getAccountDb().db,
     readEncryptionKey(),
   );

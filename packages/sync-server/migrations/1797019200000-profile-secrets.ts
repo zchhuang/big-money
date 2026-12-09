@@ -7,10 +7,19 @@ import {
 
 // The secrets of Actual's other bank-sync connectors move from server-wide and
 // per-budget rows to their owners' financial profiles, sealed with
-// PLAID_ENCRYPTION_KEY (docs/big-money/PROFILES.md). Needs the key when any
-// are stored.
+// PLAID_ENCRYPTION_KEY, or held for a start with the key
+// (docs/big-money/PROFILES.md, Connector secrets).
 export async function up() {
-  moveSecretsToProfiles(getAccountDb().db, readEncryptionKey());
+  const { dropped } = moveSecretsToProfiles(
+    getAccountDb().db,
+    readEncryptionKey(),
+  );
+  const count = dropped.shared + dropped.unowned;
+  if (count > 0) {
+    console.warn(
+      `${count} bank connector secrets were removed (${dropped.shared} on budgets shared with others, ${dropped.unowned} with no owner); their owners enter them again in Settings`,
+    );
+  }
 }
 
 export async function down() {

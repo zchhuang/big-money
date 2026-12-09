@@ -329,6 +329,13 @@ describe('Enable Banking Express routes', () => {
       expect(pollRes.body.status).toBe('ok');
       expect(pollRes.body.data.session_id).toBe('session-abc');
       expect(pollRes.body.data.accounts).toHaveLength(1);
+
+      // Collected: the authorization is forgotten, so nobody can poll it again.
+      const again = await request(app).post('/poll-auth').send({ state });
+      expect(again.body.data).toEqual({
+        error_code: 'INVALID_INPUT',
+        error_type: 'Unknown state',
+      });
     }, 10000);
 
     it('lets only the profile that started an authorization poll, complete or finish it', async () => {

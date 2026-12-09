@@ -36,8 +36,10 @@ their own banks and nobody reads another's.
   a poll from another profile finds nothing.
 - Migration: move each connector's secrets as a group (never mix a pair from
   two sources); for one profile, server-wide wins over per-budget, then the
-  lowest budget id. Rows with no owner stay where they are. Needs the key when
-  there is anything to move; atomic; idempotent.
+  lowest budget id. Rows with no owner, and a budget's rows when the budget is
+  shared through `user_access`, are removed. Owners are decided once, at
+  migration; without the key rows wait already given to a profile and a
+  start with the key seals them. Atomic; idempotent.
 - Client: one change in this slice: the SimpleFIN modal no longer clears a
   budget's own pair after saving shared credentials (a budget has none, and
   it would delete the token just saved). Slice 2b opens the settings to

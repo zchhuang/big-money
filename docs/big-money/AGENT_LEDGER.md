@@ -1301,6 +1301,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
   key before contacting the provider. App: status still says
   `source: 'global'`; the SimpleFIN modal no longer clears a budget's pair
   after saving shared credentials (it would delete the token just saved).
+  Coordinator review: the migration decides owners once (no re-planning at
+  boot; secrets held without the key wait already given to a profile), drops
+  per-budget secrets on budgets shared through `user_access` and secrets with
+  no owner, and picks the server owner deterministically.
 - **Checks:** sync-server suite, typecheck and lint (results in the PR);
   mutation checks on Enable Banking's owner check and on profile-keyed reads.
 - **Remaining:** slice 2b (the app's connector settings for everyone, status

@@ -48,18 +48,25 @@ describe('the /secret API', () => {
     expect(stored()).toEqual([]);
   });
 
-  it('answers 404 for an unknown name, and 400 when setting one', async () => {
-    await request(app)
-      .get('/not_a_secret')
-      .set('x-actual-token', 'valid-token-user')
-      .expect(404);
-    await request(app)
-      .post('/')
-      .set('x-actual-token', 'valid-token-user')
-      .send({ name: 'not_a_secret', value: 'x' })
-      .expect(400);
-    expect(stored()).toEqual([]);
-  });
+  it.each(['not_a_secret', 'constructor', 'toString'])(
+    'answers 404 for the unknown name %s, and 400 when setting it',
+    async unknown => {
+      await request(app)
+        .get(`/${unknown}`)
+        .set('x-actual-token', 'valid-token-user')
+        .expect(404);
+      await request(app)
+        .delete(`/${unknown}`)
+        .set('x-actual-token', 'valid-token-user')
+        .expect(404);
+      await request(app)
+        .post('/')
+        .set('x-actual-token', 'valid-token-user')
+        .send({ name: unknown, value: 'x' })
+        .expect(400);
+      expect(stored()).toEqual([]);
+    },
+  );
 
   it("keeps each person's secrets in their own profile, whatever budget header they send", async () => {
     const admin = profileOf('genericAdmin');

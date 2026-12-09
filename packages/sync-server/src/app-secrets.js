@@ -1,5 +1,6 @@
 import express from 'express';
 
+import { isConnectorSecretName } from './profiles/secrets';
 import { SecretName, secretsService } from './services/secrets-service';
 import {
   requestLoggerMiddleware,
@@ -29,7 +30,7 @@ function keyMissing(res) {
 app.post('/', async (req, res) => {
   const { name, value } = req.body || {};
 
-  if (!(name in SecretName)) {
+  if (!isConnectorSecretName(name)) {
     res.status(400).send({
       status: 'error',
       reason: 'invalid-secret-name',
@@ -77,7 +78,7 @@ app.post('/', async (req, res) => {
 
 app.delete('/:name', async (req, res) => {
   const name = req.params.name;
-  if (!(name in SecretName)) {
+  if (!isConnectorSecretName(name)) {
     res.status(404).send('key not found');
     return;
   }
@@ -88,7 +89,7 @@ app.delete('/:name', async (req, res) => {
 
 app.get('/:name', async (req, res) => {
   const name = req.params.name;
-  if (!(name in SecretName)) {
+  if (!isConnectorSecretName(name)) {
     res.status(404).send('key not found');
     return;
   }
