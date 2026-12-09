@@ -10,7 +10,7 @@ import type { SourceIngestionResult } from '#financial/models';
 
 import type { PlaidConfig } from './config';
 import type { PlaidService } from './service';
-import { plaidErrorCode } from './service';
+import { plaidErrorCode, plaidErrorType } from './service';
 
 // Products a refresh collects, in order. Auth and Identity are read on
 // demand, and investment activity needs a date range: neither is refreshed.
@@ -21,6 +21,8 @@ const CODE = /^[A-Z0-9_]{1,64}$/;
 
 const permanent: Record<string, ConnectorAction> = {
   ITEM_LOGIN_REQUIRED: 'reauthorize',
+  USER_PERMISSION_REVOKED: 'reauthorize',
+  ADDITIONAL_CONSENT_REQUIRED: 'reauthorize',
   INSUFFICIENT_CREDENTIALS: 'reauthorize',
   INVALID_CREDENTIALS: 'reauthorize',
   INVALID_MFA: 'reauthorize',
@@ -39,6 +41,18 @@ const permanent: Record<string, ConnectorAction> = {
   INVALID_PRODUCT: 'configuration',
 };
 
+// Plaid's answer when one product has nothing to collect for this Item. The
+// other products are still collected.
+const productUnavailable = new Set([
+  'PRODUCTS_NOT_SUPPORTED',
+  'NO_INVESTMENT_ACCOUNTS',
+  'NO_INVESTMENT_AUTH_ACCOUNTS',
+  'NO_LIABILITY_ACCOUNTS',
+]);
+
+// Plaid rejected the request itself; retrying sends the same request.
+const requestErrorTypes = new Set(['INVALID_REQUEST', 'INVALID_INPUT']);
+
 class IngestionFailed extends Error {
   constructor() {
     super('plaid-ingestion-failed');
@@ -46,9 +60,11 @@ class IngestionFailed extends Error {
   }
 }
 
-function itemProducts(metadata: unknown): Set<string> {
+/** The Item's products, or null when its metadata has none recorded. */
+function itemProducts(metadata: unknown): Set<string> | null {
+  if (typeof metadata !== 'object' || metadata === null) return null;
   const found = new Set<string>();
-  if (typeof metadata !== 'object' || metadata === null) return found;
+  let recorded = false;
   // `products` and `billed_products` are what the Item was initialized
   // with. A product that is only consented would be billed when first used.
   const fields: unknown[] = [
@@ -57,12 +73,13 @@ function itemProducts(metadata: unknown): Set<string> {
   ];
   for (const value of fields) {
     if (Array.isArray(value)) {
+      recorded = true;
       for (const product of value) {
         if (typeof product === 'string') found.add(product);
       }
     }
   }
-  return found;
+  return recorded ? found : null;
 }
 
 export function createPlaidConnector({
@@ -100,6 +117,9 @@ export function createPlaidConnector({
       const item = service.list(scope).find(row => row.id === itemId);
       if (!item) throw new Error('plaid-item-not-found');
       const products = itemProducts(item.metadata);
+      // Left by a Link completion that stopped before reading the Item.
+      // Update mode completes it again and records the products.
+      if (!products) throw new Error('plaid-metadata-missing');
       const outcome: CollectOutcome = { collected: [], skipped: [] };
       let ingestionFailed = false;
       function ingested(result: SourceIngestionResult) {
@@ -121,10 +141,16 @@ export function createPlaidConnector({
           continue;
         }
         signal.throwIfAborted();
-        outcome.collected.push({
-          product,
-          updated: await collectProduct(itemId, product, ingested),
-        });
+        try {
+          outcome.collected.push({
+            product,
+            updated: await collectProduct(itemId, product, ingested),
+          });
+        } catch (error) {
+          const code = plaidErrorCode(error);
+          if (!code || !productUnavailable.has(code)) throw error;
+          outcome.skipped.push({ product, reason: 'not_supported' });
+        }
       }
       if (ingestionFailed) throw new IngestionFailed();
       return outcome;
@@ -141,6 +167,13 @@ export function createPlaidConnector({
           retryable: false,
         };
       }
+      if (message === 'plaid-metadata-missing') {
+        return {
+          code: 'PLAID_METADATA_MISSING',
+          action: 'reauthorize',
+          retryable: false,
+        };
+      }
       if (message === 'plaid-sync-conflict') {
         return { code: 'PLAID_SYNC_CONFLICT', action: 'wait', retryable: true };
       }
@@ -154,9 +187,13 @@ export function createPlaidConnector({
       }
       const action = permanent[code];
       if (action) return { code, action, retryable: false };
-      if (code === 'RATE_LIMIT_EXCEEDED') {
-        // Plaid sends no Retry-After; a minute is its documented window.
+      const type = plaidErrorType(error);
+      if (type === 'RATE_LIMIT_EXCEEDED') {
+        // Plaid sends no Retry-After; its limits are per minute.
         return { code, action: 'wait', retryable: true, retryAfterMs: 60_000 };
+      }
+      if (type && requestErrorTypes.has(type)) {
+        return { code, action: 'configuration', retryable: false };
       }
       // Institution outages, products not ready, Plaid's own errors and
       // codes added after this table: retry with backoff.

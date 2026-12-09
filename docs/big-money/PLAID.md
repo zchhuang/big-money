@@ -196,14 +196,21 @@ L008) that the `connectors.refresh` background job runs.
   store, and ingestion reads every stored record, so a rerun after a crash
   or a lost lease adds nothing twice. A failed ingestion does not stop the
   remaining products; the run then fails as retryable `INGESTION_FAILED`.
-- **Errors:** Plaid codes map to an action. Sign-in problems
-  (`ITEM_LOGIN_REQUIRED`, `INSUFFICIENT_CREDENTIALS`, …) are `reauthorize`;
-  a removed Item or token is `reconnect`; unsupported institutions or
-  products are `unsupported`; key and product setup errors are
-  `configuration`. These stop without retrying. Outages, `PRODUCT_NOT_READY`,
-  Plaid server errors, and codes not in the table are retried, and
-  `RATE_LIMIT_EXCEEDED` waits a minute. Only the code is kept, never Plaid's
-  message.
+- **One product unavailable:** when Plaid answers a product with
+  `PRODUCTS_NOT_SUPPORTED`, `NO_INVESTMENT_ACCOUNTS`,
+  `NO_INVESTMENT_AUTH_ACCOUNTS`, or `NO_LIABILITY_ACCOUNTS`, that product is
+  reported as skipped (`not_supported`) and the rest are still collected.
+- **Errors:** Plaid codes map to an action. Sign-in and consent problems
+  (`ITEM_LOGIN_REQUIRED`, `USER_PERMISSION_REVOKED`,
+  `ADDITIONAL_CONSENT_REQUIRED`, …) are `reauthorize`, as is an Item whose
+  metadata lacks its products (an interrupted Link completion); a removed
+  Item or token is `reconnect`; unsupported institutions are `unsupported`;
+  key and product setup errors, and any `INVALID_REQUEST` or `INVALID_INPUT`
+  error type, are `configuration`. These stop without retrying. Outages,
+  `PRODUCT_NOT_READY`, Plaid server errors, and codes not in the table are
+  retried, and the `RATE_LIMIT_EXCEEDED` error type waits a minute. Only the
+  code is kept, never Plaid's message; the full error goes to the
+  `actual-sensitive:connectors` debug channel.
 - **Not wired yet:** the job is registered once W6 moves Plaid Items to
   profile ownership. Until then webhooks do not queue refreshes.
 

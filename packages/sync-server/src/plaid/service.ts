@@ -7,7 +7,10 @@ import type { PlaidConfig } from './config';
 import type { PlaidIngestion } from './source';
 import type { FinancialRecord, PlaidStore, RecordKind } from './store';
 
-export function plaidErrorCode(error: unknown): string | undefined {
+function plaidErrorField(
+  error: unknown,
+  field: 'error_code' | 'error_type',
+): string | undefined {
   if (typeof error !== 'object' || error === null || !('response' in error)) {
     return;
   }
@@ -20,14 +23,18 @@ export function plaidErrorCode(error: unknown): string | undefined {
     return;
   }
   const data = response.data;
-  if (
-    typeof data === 'object' &&
-    data !== null &&
-    'error_code' in data &&
-    typeof data.error_code === 'string'
-  ) {
-    return data.error_code;
-  }
+  if (typeof data !== 'object' || data === null || !(field in data)) return;
+  const value: unknown = data[field as keyof typeof data];
+  return typeof value === 'string' ? value : undefined;
+}
+
+export function plaidErrorCode(error: unknown): string | undefined {
+  return plaidErrorField(error, 'error_code');
+}
+
+/** Plaid's error family, for example `RATE_LIMIT_EXCEEDED` or `ITEM_ERROR`. */
+export function plaidErrorType(error: unknown): string | undefined {
+  return plaidErrorField(error, 'error_type');
 }
 
 export function createPlaidService(

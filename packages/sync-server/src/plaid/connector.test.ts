@@ -49,14 +49,18 @@ let db: Database.Database;
 let paths: string[];
 let respond: (path: string) => unknown;
 
-function plaidError(code: string, status = 400) {
+function plaidError(code: string, status = 400, type = 'ITEM_ERROR') {
   // Shaped like an axios error from the Plaid SDK, including the request
   // config that carries secrets.
   return Object.assign(new Error(`Plaid says private-detail ${code}`), {
     config: { data: '{"secret":"private-secret"}' },
     response: {
       status,
-      data: { error_code: code, error_message: 'private-detail' },
+      data: {
+        error_type: type,
+        error_code: code,
+        error_message: 'private-detail',
+      },
     },
   });
 }
@@ -223,6 +227,52 @@ describe('Plaid connector collect', () => {
     expect(store.item(otherFileId, 'item-other').cursor).toBeNull();
   });
 
+  it.each([
+    ['liabilities', '/liabilities/get', 'NO_LIABILITY_ACCOUNTS'],
+    ['investments', '/investments/holdings/get', 'NO_INVESTMENT_ACCOUNTS'],
+    ['investments', '/investments/holdings/get', 'PRODUCTS_NOT_SUPPORTED'],
+  ])(
+    'skips %s when Plaid answers %s with %s and keeps the rest',
+    async (product, path, code) => {
+      applyFinancialSchema(db);
+      seed(['transactions', product]);
+      const { plaid } = connector();
+      respond = requested => {
+        if (requested === path) throw plaidError(code);
+        return defaults(requested);
+      };
+      expect(await plaid.collect(itemId, signal)).toEqual({
+        collected: [
+          { product: 'accounts', updated: 1 },
+          { product: 'transactions', updated: 1 },
+        ],
+        skipped: [{ product, reason: 'not_supported' }],
+      });
+      expect(transactions()).toMatchObject([{ externalId: 'tx-1' }]);
+    },
+  );
+
+  it('fails without calling Plaid when the Item has no product metadata', async () => {
+    applyFinancialSchema(db);
+    // What an interrupted Link completion leaves behind.
+    createPlaidStore(db, key, 'sandbox').saveItem(
+      fileId,
+      itemId,
+      'access-fixture',
+      {
+        item_id: itemId,
+      },
+    );
+    const { plaid } = connector();
+    const error = await plaid.collect(itemId, signal).catch(e => e);
+    expect(plaid.classify(error)).toEqual({
+      code: 'PLAID_METADATA_MISSING',
+      action: 'reauthorize',
+      retryable: false,
+    });
+    expect(paths).toEqual([]);
+  });
+
   it('stops before the next request when the run is aborted', async () => {
     applyFinancialSchema(db);
     seed(['transactions']);
@@ -239,46 +289,106 @@ describe('Plaid connector collect', () => {
 
 describe('Plaid connector classify', () => {
   it.each([
-    ['ITEM_LOGIN_REQUIRED', 400, { action: 'reauthorize', retryable: false }],
     [
-      'INSUFFICIENT_CREDENTIALS',
+      'ITEM_LOGIN_REQUIRED',
+      'ITEM_ERROR',
       400,
       { action: 'reauthorize', retryable: false },
     ],
-    ['ITEM_NOT_FOUND', 400, { action: 'reconnect', retryable: false }],
-    ['INVALID_ACCESS_TOKEN', 400, { action: 'reconnect', retryable: false }],
-    ['INSTITUTION_DOWN', 400, { action: 'wait', retryable: true }],
-    ['PRODUCT_NOT_READY', 400, { action: 'wait', retryable: true }],
     [
+      'INSUFFICIENT_CREDENTIALS',
+      'ITEM_ERROR',
+      400,
+      { action: 'reauthorize', retryable: false },
+    ],
+    [
+      'USER_PERMISSION_REVOKED',
+      'ITEM_ERROR',
+      400,
+      { action: 'reauthorize', retryable: false },
+    ],
+    [
+      'ADDITIONAL_CONSENT_REQUIRED',
+      'ITEM_ERROR',
+      400,
+      { action: 'reauthorize', retryable: false },
+    ],
+    [
+      'ITEM_NOT_FOUND',
+      'ITEM_ERROR',
+      400,
+      { action: 'reconnect', retryable: false },
+    ],
+    [
+      'INVALID_ACCESS_TOKEN',
+      'INVALID_INPUT',
+      400,
+      { action: 'reconnect', retryable: false },
+    ],
+    [
+      'INSTITUTION_DOWN',
+      'INSTITUTION_ERROR',
+      400,
+      { action: 'wait', retryable: true },
+    ],
+    [
+      'PRODUCT_NOT_READY',
+      'ITEM_ERROR',
+      400,
+      { action: 'wait', retryable: true },
+    ],
+    [
+      'TRANSACTIONS_SYNC_LIMIT',
+      'RATE_LIMIT_EXCEEDED',
+      429,
+      { action: 'wait', retryable: true, retryAfterMs: 60_000 },
+    ],
+    [
+      'ACCOUNTS_LIMIT',
       'RATE_LIMIT_EXCEEDED',
       429,
       { action: 'wait', retryable: true, retryAfterMs: 60_000 },
     ],
     [
       'INSTITUTION_NO_LONGER_SUPPORTED',
+      'INSTITUTION_ERROR',
       400,
       { action: 'unsupported', retryable: false },
     ],
     [
-      'PRODUCTS_NOT_SUPPORTED',
+      'INVALID_API_KEYS',
+      'INVALID_INPUT',
       400,
-      { action: 'unsupported', retryable: false },
+      { action: 'configuration', retryable: false },
     ],
-    ['INVALID_API_KEYS', 400, { action: 'configuration', retryable: false }],
-    ['INTERNAL_SERVER_ERROR', 500, { action: 'wait', retryable: true }],
-    ['SOMETHING_NEW', 400, { action: 'wait', retryable: true }],
-  ] as const)('maps %s from a real collect', async (code, status, expected) => {
-    applyFinancialSchema(db);
-    seed(['transactions']);
-    const { plaid } = connector();
-    respond = () => {
-      throw plaidError(code, status);
-    };
-    const error = await plaid.collect(itemId, signal).catch(e => e);
-    const failure = plaid.classify(error);
-    expect(failure).toEqual({ code, ...expected });
-    expect(JSON.stringify(failure)).not.toMatch(/private-/);
-  });
+    [
+      'INVALID_FIELD',
+      'INVALID_REQUEST',
+      400,
+      { action: 'configuration', retryable: false },
+    ],
+    [
+      'INTERNAL_SERVER_ERROR',
+      'API_ERROR',
+      500,
+      { action: 'wait', retryable: true },
+    ],
+    ['SOMETHING_NEW', 'ITEM_ERROR', 400, { action: 'wait', retryable: true }],
+  ] as const)(
+    'maps %s (%s) from a real collect',
+    async (code, type, status, expected) => {
+      applyFinancialSchema(db);
+      seed(['transactions']);
+      const { plaid } = connector();
+      respond = () => {
+        throw plaidError(code, status, type);
+      };
+      const error = await plaid.collect(itemId, signal).catch(e => e);
+      const failure = plaid.classify(error);
+      expect(failure).toEqual({ code, ...expected });
+      expect(JSON.stringify(failure)).not.toMatch(/private-/);
+    },
+  );
 
   it('retries a network failure that has no Plaid code', () => {
     const { plaid } = connector();

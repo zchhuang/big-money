@@ -1036,6 +1036,16 @@ and completed-task reports. Their checks are historical results, not new reruns.
   owner check, the product filter, the ingestion-failure throw, or the
   coalescing key each turns a test red. An abort pass-through was found
   redundant (the framework decides outcomes from the abort reason) and removed.
+- **Review (fresh-context subagent):** no blocking findings. Fixed
+  test-first (each new test failed before its fix): the rate-limit branch
+  read `error_code` although `RATE_LIMIT_EXCEEDED` is Plaid's `error_type`;
+  one product with nothing to collect (`NO_LIABILITY_ACCOUNTS`, …) failed or
+  retried the whole connection and now is skipped as `not_supported`;
+  `USER_PERMISSION_REVOKED` and `ADDITIONAL_CONSENT_REQUIRED` were retried
+  instead of asking to sign in again; `INVALID_REQUEST`/`INVALID_INPUT` types
+  were retried; an Item with no product metadata refreshed accounts only and
+  reported success. Nit fixed: the original error now goes to the
+  `actual-sensitive:connectors` debug channel.
 - **Remaining:** PR 1b after W6 (registration, health, route, webhook),
   then the Connections UI, include/ignore and per-account freshness, and the
   W1.2–W1.4 plans.

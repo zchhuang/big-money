@@ -1,6 +1,8 @@
 // The `connectors.refresh` job: collects one connection for one profile.
 // Scheduling, retries, coalescing and leases belong to the job framework
 // (docs/big-money/JOBS.md); this file maps a connector's outcome onto it.
+import createDebug from 'debug';
+
 import { PermanentJobError, RetryableJobError } from '#jobs/index';
 import type { EnqueueResult, JobDefinition, Jobs } from '#jobs/index';
 
@@ -12,6 +14,9 @@ import type {
 } from './models';
 
 export const REFRESH_JOB = 'connectors.refresh';
+
+// Off unless DEBUG enables it: provider errors can carry tokens or amounts.
+const debugSensitive = createDebug('actual-sensitive:connectors');
 
 /**
  * Returns the connector for a provider bound to one profile's stores, or
@@ -126,6 +131,9 @@ export function connectorRefreshJob(
       } catch (error) {
         // After an abort (timeout, cancel, takeover, shutdown) the framework
         // records the outcome from the abort reason, whatever is thrown here.
+        // The job stores only the classified code, so keep the original
+        // where a developer can find it.
+        debugSensitive('Collecting %s failed: %O', payload.provider, error);
         throw toJobError(connector.classify(error));
       }
     },
