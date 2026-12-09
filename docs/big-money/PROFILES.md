@@ -99,8 +99,8 @@ started an authorization is remembered with its state; only that profile can
 poll or complete it, and the callback finishes it with that profile's secrets.
 Deleting a budget leaves its owner's secrets, which serve their other budgets.
 Status routes still answer `source: 'global'` when a profile's secrets are set,
-which keeps today's app working; the app still offers configuration to admins
-only until slice 2b.
+which keeps today's app working. The app's admin and per-budget wording and
+choices stay until slice 2b.
 
 Migration `1797019200000-profile-secrets` moves the old secrets: server-wide
 ones to the server owner's personal profile (only the admin could use them),
@@ -111,9 +111,10 @@ existing owner stay in `secrets`. Without the key nothing moves and the
 server still starts: the old rows wait, startup logs how many, and the first
 start with the key moves them (`run` in `app.ts`). It changes nothing on
 failure, and a rerun changes nothing. Rolling it back works only while no
-profile has secrets. `DELETE /secret/:name` with `X-Actual-File-Id` deletes
-nothing: today's app sends that to clear a budget's own secrets right after
-saving the profile's.
+profile has secrets. Saving a new SimpleFIN setup token drops the access key
+claimed from the old one, so the next sync claims the new token. The app no
+longer clears a budget's own SimpleFIN pair after saving shared credentials,
+since there is none.
 
 ## Creation and deletion
 

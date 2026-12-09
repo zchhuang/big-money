@@ -52,6 +52,14 @@ app.post('/', async (req, res) => {
       secretsService.reset(name, res.locals.profileId);
     } else {
       secretsService.set(name, value, res.locals.profileId);
+      // A new SimpleFIN setup token makes the access key claimed from the old
+      // one stale; /simplefin/accounts claims the new token only without one.
+      if (name === SecretName.simplefin_token) {
+        secretsService.reset(
+          SecretName.simplefin_accessKey,
+          res.locals.profileId,
+        );
+      }
     }
   } catch (error) {
     if (
@@ -74,12 +82,7 @@ app.delete('/:name', async (req, res) => {
     return;
   }
 
-  // A budget header asked to clear a budget's own secrets, which no longer
-  // exist: today's app sends it after saving the profile's, so clearing the
-  // profile's here would delete what it just saved.
-  if (req.get('X-Actual-File-Id') == null) {
-    secretsService.reset(name, res.locals.profileId);
-  }
+  secretsService.reset(name, res.locals.profileId);
   res.status(200).send({ status: 'ok' });
 });
 

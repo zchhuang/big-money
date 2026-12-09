@@ -99,9 +99,9 @@ describe('the /secret API', () => {
     );
   });
 
-  it("does not clear the profile's secret when asked to clear a budget's own", async () => {
+  it("clears the profile's secret whatever budget header the app sends", async () => {
     const user = profileOf('genericUser');
-    secretsService.set(name, 'fixture-just-saved', user);
+    secretsService.set(name, 'fixture-value', user);
 
     await request(app)
       .delete(`/${name}`)
@@ -109,7 +109,33 @@ describe('the /secret API', () => {
       .set('x-actual-file-id', 'any-budget')
       .expect(200);
 
-    expect(secretsService.get(name, user)).toBe('fixture-just-saved');
+    expect(secretsService.get(name, user)).toBeNull();
+  });
+
+  it('drops the claimed SimpleFIN access key when a new setup token is saved', async () => {
+    const user = profileOf('genericUser');
+    const admin = profileOf('genericAdmin');
+    for (const profile of [user, admin]) {
+      secretsService.set(
+        SecretName.simplefin_accessKey,
+        'fixture-old-key',
+        profile,
+      );
+    }
+
+    await request(app)
+      .post('/')
+      .set('x-actual-token', 'valid-token-user')
+      .send({ name: SecretName.simplefin_token, value: 'fixture-new-token' })
+      .expect(200);
+
+    expect(secretsService.get(SecretName.simplefin_token, user)).toBe(
+      'fixture-new-token',
+    );
+    expect(secretsService.get(SecretName.simplefin_accessKey, user)).toBeNull();
+    expect(secretsService.get(SecretName.simplefin_accessKey, admin)).toBe(
+      'fixture-old-key',
+    );
   });
 
   it('refuses a value that is not a string and stores nothing', async () => {

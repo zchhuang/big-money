@@ -298,8 +298,26 @@ app.post(
     }
 
     // Only persist after successful validation
-    secretsService.set(SecretName.enablebanking_applicationId, applicationId);
-    secretsService.set(SecretName.enablebanking_secretKey, secretKey);
+    try {
+      secretsService.set(SecretName.enablebanking_applicationId, applicationId);
+      secretsService.set(SecretName.enablebanking_secretKey, secretKey);
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === 'profile-secrets-key-missing'
+      ) {
+        res.send({
+          status: 'ok',
+          data: {
+            error_code: 'CONFIGURATION_FAILED',
+            error_type:
+              'PLAID_ENCRYPTION_KEY is required to store bank connector secrets',
+          },
+        });
+        return;
+      }
+      throw error;
+    }
 
     res.send({
       status: 'ok',
