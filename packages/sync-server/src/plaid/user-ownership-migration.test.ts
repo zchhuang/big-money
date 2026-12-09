@@ -264,6 +264,16 @@ describe('moving bank data from budgets to users', () => {
     expect(snapshot()).toBe(before);
   });
 
+  it('refuses to run inside an open transaction, where dropping tables would cascade, and keeps every row', () => {
+    seedBudget('ada-home', 'item-home', true, 'checking');
+    const before = snapshot();
+
+    expect(() => db.transaction(() => moveBankDataToUsers(db, key))()).toThrow(
+      'bank-data-migration-foreign-keys-on',
+    );
+    expect(snapshot()).toBe(before);
+  });
+
   it('refuses to run without the encryption key when bank data is stored', () => {
     seedBudget('ada-home', 'item-home', true, 'checking');
     const before = snapshot();

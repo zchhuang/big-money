@@ -1,5 +1,6 @@
 // @ts-strict-ignore
 import { getAccountDb } from '#account-db';
+import { dropFormerHolderLinks } from '#financial/repository';
 import { getServerJobs } from '#jobs/runtime';
 import { createProfileService } from '#profiles/service';
 
@@ -133,6 +134,7 @@ export function transferAllFilesFromUser(ownerId, oldUserId) {
         ownerId,
         oldUserId,
       ]);
+      dropFormerHolderLinks(getAccountDb().db, ownerId);
     });
   } catch (error) {
     throw new Error(`Failed to transfer files: ${error.message}`);
@@ -144,13 +146,16 @@ export function updateFileOwner(ownerId, fileId) {
     throw new Error('Invalid parameters');
   }
   try {
-    const result = getAccountDb().mutate(
-      'UPDATE files set owner = ? WHERE id = ?',
-      [ownerId, fileId],
-    );
-    if (result.changes === 0) {
-      throw new Error('File not found');
-    }
+    getAccountDb().transaction(() => {
+      const result = getAccountDb().mutate(
+        'UPDATE files set owner = ? WHERE id = ?',
+        [ownerId, fileId],
+      );
+      if (result.changes === 0) {
+        throw new Error('File not found');
+      }
+      dropFormerHolderLinks(getAccountDb().db, ownerId);
+    });
   } catch (error) {
     throw new Error(`Failed to update file owner: ${error.message}`);
   }

@@ -355,6 +355,16 @@ describe('moving bank data from users to profiles', () => {
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 
+  it('refuses to run inside an open transaction, where dropping tables would cascade, and keeps every row', () => {
+    seedUser('ada', 'item-ada', 'checking', null);
+    const before = snapshot();
+
+    expect(() =>
+      db.transaction(() => moveBankDataToProfiles(db, key))(),
+    ).toThrow('profile-migration-foreign-keys-on');
+    expect(snapshot()).toBe(before);
+  });
+
   it('refuses to run without the right key when bank data is stored', () => {
     seedUser('ada', 'item-ada', 'checking', null);
     const before = snapshot();

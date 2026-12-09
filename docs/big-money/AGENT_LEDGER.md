@@ -1212,3 +1212,20 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** per-profile secrets for SimpleFIN, GoCardless, Pluggy, Akahu
   and Enable Banking; the CLI sidecar's profile scope; W6.2
   ([plan](../../plans/w6-2-sharing.md)).
+
+### 2026-12-08 — W6.1 follow-up after PR 18: budget owner changes
+
+- **Workstream/branch:** W6.1, `claude/w6-transfer-links` (on main
+  `2e58eeca7`, after #18), from the coordinator's security review of #18.
+- **Changes:** `updateFileOwner` and `transferAllFilesFromUser` drop the links
+  of profiles that no longer hold the budget, atomically with the owner change
+  (`dropFormerHolderLinks`); before, the old owner's links blocked the new
+  owner's mapping with a 500 and came back if the budget returned. The
+  financial repository answers a cross-profile UNIQUE conflict with the
+  409 reasons. Both table rebuilds (L008's and L010's migrations) refuse to
+  run when `foreign_keys` is still on, as inside an outer transaction, where
+  dropping tables would cascade away kept rows.
+- **Checks:** each new test failed before its fix; sync-server suite,
+  typecheck and lint (results in the PR).
+- **Remaining:** a startup test that `registerOwnerCheck('profile')` is wired
+  comes with W1's `connectors.refresh` registration.

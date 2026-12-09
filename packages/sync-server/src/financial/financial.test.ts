@@ -559,6 +559,39 @@ describe('removal acknowledgement', () => {
 });
 
 describe('one profile, several budgets', () => {
+  it("answers a conflict with another profile's leftover link as already mapped, not a raw database error", () => {
+    const other = createFinancialStore(db, vault, 'profile-b');
+    const otherAccount = other.registerAccount(
+      { provider: 'plaid', connectionId: 'sandbox-item-2' },
+      'account-1',
+      definition(),
+    ).id;
+    other.ingest({ provider: 'plaid', connectionId: 'sandbox-item-2' }, [
+      observation({ accountId: otherAccount }),
+    ]);
+    const [otherTx] = other.transactions();
+    // Links a profile keeps in a budget it no longer holds.
+    db.prepare(
+      "INSERT INTO financial_account_links(file_id,profile_id,account_id,actual_account_id) VALUES ('budget-a','profile-b',?,'actual-checking')",
+    ).run(otherAccount);
+    db.prepare(
+      "INSERT INTO financial_transaction_links(file_id,profile_id,transaction_id,actual_transaction_id) VALUES ('budget-a','profile-b',?,'row-1')",
+    ).run(otherTx.id);
+    store.ingest(source, [observation()]);
+    const [tx] = store.transactions();
+
+    expect(() =>
+      store.mapAccount(accountId, 'budget-a', 'actual-checking', null),
+    ).toThrow('financial-actual-account-already-mapped');
+    store.mapAccount(accountId, 'budget-a', 'actual-other', null);
+    expect(() =>
+      store.acknowledgeLedger('budget-a', {
+        transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-1' }],
+        removals: [],
+      }),
+    ).toThrow('financial-transaction-already-mapped');
+  });
+
   it('holds an account mapped in one budget as unmapped in another until it is mapped there', () => {
     const savings = store.registerAccount(source, 'account-2', definition()).id;
     store.ingest(source, [

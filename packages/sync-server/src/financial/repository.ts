@@ -45,6 +45,41 @@ const TRANSACTION_SELECT = `SELECT t.id,t.payload,l.actual_transaction_id,COALES
 
 // SQL, encryption, and profile scoping only. The service owns financial
 // decisions. Calls that take a fileId act on that budget's links only.
+// A budget's link rows belong to the profile that holds it. Once its owner
+// changes, links of any other profile can never be read again, and would hold
+// their Actual accounts and rows against the new owner. Call this in the same
+// transaction as the owner change, with the new owner's user id.
+export function dropFormerHolderLinks(
+  db: Database.Database,
+  ownerUserId: string,
+) {
+  for (const table of [
+    'financial_account_links',
+    'financial_transaction_links',
+  ]) {
+    db.prepare(
+      `DELETE FROM ${table}
+       WHERE file_id IN (SELECT id FROM files WHERE owner = ?)
+         AND profile_id NOT IN (SELECT id FROM profiles WHERE personal_user_id = ?)`,
+    ).run(ownerUserId, ownerUserId);
+  }
+}
+
+function onUniqueConflict<T>(reason: string, write: () => T): T {
+  try {
+    return write();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'SQLITE_CONSTRAINT_UNIQUE'
+    ) {
+      throw new Error(reason);
+    }
+    throw error;
+  }
+}
+
 export function createFinancialRepository(
   db: Database.Database,
   vault: Vault,
@@ -129,10 +164,16 @@ export function createFinancialRepository(
       actualId: string,
       importStartDate: string | null,
     ) {
-      db.prepare(
-        `INSERT INTO financial_account_links(file_id,profile_id,account_id,actual_account_id,import_start_date) VALUES (?,?,?,?,?)
+      // Another profile's link to the same Actual account fails the
+      // UNIQUE(file_id, actual_account_id) constraint, not the upsert target.
+      onUniqueConflict('financial-actual-account-already-mapped', () =>
+        db
+          .prepare(
+            `INSERT INTO financial_account_links(file_id,profile_id,account_id,actual_account_id,import_start_date) VALUES (?,?,?,?,?)
          ON CONFLICT(file_id,profile_id,account_id) DO UPDATE SET actual_account_id=excluded.actual_account_id, import_start_date=excluded.import_start_date`,
-      ).run(fileId, profileId, id, actualId, importStartDate);
+          )
+          .run(fileId, profileId, id, actualId, importStartDate),
+      );
     },
     transactionRecord(id: string, fileId: string | null = null) {
       const row = db
@@ -269,10 +310,14 @@ export function createFinancialRepository(
         );
     },
     mapTransaction(fileId: string, id: string, actualId: string) {
-      db.prepare(
-        `INSERT INTO financial_transaction_links(file_id,profile_id,transaction_id,actual_transaction_id) VALUES (?,?,?,?)
+      onUniqueConflict('financial-transaction-already-mapped', () =>
+        db
+          .prepare(
+            `INSERT INTO financial_transaction_links(file_id,profile_id,transaction_id,actual_transaction_id) VALUES (?,?,?,?)
          ON CONFLICT(file_id,profile_id,transaction_id) DO UPDATE SET actual_transaction_id=excluded.actual_transaction_id`,
-      ).run(fileId, profileId, id, actualId);
+          )
+          .run(fileId, profileId, id, actualId),
+      );
     },
     // The canonical transaction a budget row is acknowledged for, if any.
     transactionForActual(fileId: string, actualId: string) {
