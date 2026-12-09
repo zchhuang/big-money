@@ -7,8 +7,9 @@ import { createFinancialService } from './service';
 // Composition entry point for a financial profile's records. Build it only
 // for a profile the caller is a member of (requireProfileMiddleware) or that
 // owns the connection a job or webhook acts on. Budget-level calls (map,
-// plan, acknowledge) take a budget of that profile, checked again here. Repository: persistence. Service: business rules.
-// Projection: pure conversion.
+// plan, acknowledge) take a budget of that profile, checked again here.
+// Repository: persistence. Service: business rules. Projection: pure
+// conversion.
 export function createFinancialStore(
   db: Database.Database,
   vault: Vault,

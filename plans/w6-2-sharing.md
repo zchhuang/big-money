@@ -117,7 +117,7 @@ profiles with no leakage, and intentional sharing must follow documented roles
 ## Inputs from W6.1 (2026-12-08)
 
 - Profiles, membership with `role = 'owner'`, per-budget links and the profile
-  middleware are on `claude/w6-profile-ownership` (PROFILES.md, L009).
+  middleware are on `claude/w6-profile-ownership` (PROFILES.md, L010).
 - Jobs are owned by `{ kind: 'profile', id }`, and the job framework checks
   `profiles.isActive` before every run. Member removal needs no job change.
 - Actual's `user_access` sharing still opens a budget file without its bank

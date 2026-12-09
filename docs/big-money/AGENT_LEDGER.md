@@ -1127,7 +1127,7 @@ and completed-task reports. Their checks are historical results, not new reruns.
   sign-up creates the personal profile in its transaction; `deleteUser`
   cancels the person's and the profile's jobs; `app.ts` registers
   `profiles.isActive` as the jobs owner check. Contract in
-  [PROFILES.md](PROFILES.md), decision L009. #12's migration now keeps its own
+  [PROFILES.md](PROFILES.md), decision L010. #12's migration now keeps its own
   frozen user contexts.
 - **Coordination:** W1 (connection health keyed by `profile_id`, after this
   migration) and W8 (owner `{ kind: 'profile', id }`, owner check) agreed the

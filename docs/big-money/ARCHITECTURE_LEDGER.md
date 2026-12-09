@@ -254,7 +254,7 @@ the server command `reset-user-password`. Until they have per-user secrets,
 the routes and global secrets of Actual's other bank-sync providers are open
 only to the admin (the first account); per-budget secrets are owner-only.
 
-### L009 — Financial profiles own bank data; budgets keep their own links
+### L010 — Financial profiles own bank data; budgets keep their own links
 
 **Status:** Implemented on `claude/w6-profile-ownership` (2026-12-08); see
 [PROFILES.md](PROFILES.md).
@@ -294,7 +294,7 @@ and households and sharing (W6.2).
 These are planned work, not implemented architecture:
 
 - Household sharing between accounts (W6.2), and per-profile secrets for
-  Actual's GoCardless and SimpleFIN connectors (L009).
+  Actual's GoCardless and SimpleFIN connectors (L010).
 - Gmail authorization and Venmo email ingestion, with any scraping job designed
   separately; PayPal and Fidelity connection paths still need validation.
 - Integration of the CLI categorization review and optional local model with

@@ -282,6 +282,48 @@ describe('moving bank data from users to profiles', () => {
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 
+  it('keeps a mapping only in a budget the profile holds, dropping ones into shared or deleted budgets', () => {
+    db.exec("INSERT INTO files(id, owner, deleted) VALUES ('cy-old', 'cy', 1)");
+    seedUser('ada', 'item-ada', 'checking', {
+      fileId: 'ada-home',
+      actualAccountId: 'actual-checking',
+    });
+    // Bob mapped into Ada's budget through Actual's file sharing, onto the
+    // same Actual account; Cy's budget has since been deleted.
+    seedUser('bob', 'item-bob', 'bob-checking', {
+      fileId: 'ada-home',
+      actualAccountId: 'actual-checking',
+    });
+    seedUser('cy', 'item-cy', 'cy-checking', {
+      fileId: 'cy-old',
+      actualAccountId: 'actual-cy',
+    });
+
+    moveBankDataToProfiles(db, key);
+
+    const [ada, bob, cy] = ['ada', 'bob', 'cy'].map(profileOf);
+    expect(
+      db
+        .prepare(
+          'SELECT file_id, profile_id, account_id FROM financial_account_links',
+        )
+        .all(),
+    ).toEqual([
+      { file_id: 'ada-home', profile_id: ada, account_id: 'checking' },
+    ]);
+    expect(
+      db
+        .prepare('SELECT DISTINCT profile_id FROM financial_transaction_links')
+        .all(),
+    ).toEqual([{ profile_id: ada }]);
+    // Their records stay, unmapped.
+    for (const profile of [bob, cy]) {
+      expect(
+        createFinancialStore(db, vault, String(profile)).transactions(),
+      ).toHaveLength(2);
+    }
+  });
+
   it('runs again without change, only giving new users a profile', () => {
     seedUser('ada', 'item-ada', 'checking', {
       fileId: 'ada-home',

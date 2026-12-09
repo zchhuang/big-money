@@ -17,6 +17,7 @@ import {
 } from '#plaid/user-ownership-migration';
 import { createVault } from '#plaid/vault';
 
+import { profileHoldsBudget } from './repository';
 import { createProfileSchema, dropProfileSchema } from './schema';
 import { createProfileService } from './service';
 
@@ -221,8 +222,10 @@ export function moveBankDataToProfiles(
     // transaction ids and acknowledged removals.
     const financialIndexes = createBeside(db, PROFILE_FINANCIAL_TABLES);
     const accountBudget = new Map<string, string>();
-    const budgetExists = (fileId: string) =>
-      !!db.prepare('SELECT 1 FROM files WHERE id = ?').get(fileId);
+    // Only a budget the profile holds keeps its mapping. A mapping into a
+    // budget someone shared (user_access) or one since deleted could never
+    // be read again, and would block the owner's own mapping; the account
+    // waits there as unmapped instead.
     for (const row of all('SELECT * FROM financial_accounts')) {
       const userId = String(row.user_id);
       const profileId = profileOf(userId);
@@ -239,7 +242,11 @@ export function moveBankDataToProfiles(
       );
       const fileId =
         row.actual_file_id === null ? null : String(row.actual_file_id);
-      if (fileId && row.actual_account_id !== null && budgetExists(fileId)) {
+      if (
+        fileId &&
+        row.actual_account_id !== null &&
+        profileHoldsBudget(db, profileId, fileId)
+      ) {
         accountBudget.set(`${userId}\u0000${id}`, fileId);
         run(
           'INSERT INTO financial_account_links_new(file_id, profile_id, account_id, actual_account_id, import_start_date) VALUES (?, ?, ?, ?, ?)',

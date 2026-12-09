@@ -75,7 +75,9 @@ at most one budget row.
 Each sealed value's authenticated context binds its owning profile and its
 record identity (`sealContext` in `plaid/store.ts`, `financialContext` in
 `financial/repository.ts`). A value copied to another profile's row fails to
-open. The server holds the key, so this protects against moved rows, not
+open. Plaid's `client_user_id` is a hash of the profile id, so an Item
+linked before profiles gets a new one the next time it is updated through Link;
+Plaid does not tie an Item to it. The server holds the key, so this protects against moved rows, not
 against the person operating the server.
 
 ## Creation and deletion
@@ -95,8 +97,10 @@ after user accounts' `1796889600000-bank-data-per-user`. In one transaction it
 creates the profile tables, gives every person a personal profile, moves each
 Plaid and financial row from its user to that user's profile, turns each
 mapped account into a link for its budget (with its budget rows and
-acknowledged removals), and re-seals every value under its new context. It
-needs `PLAID_ENCRYPTION_KEY` only when there are rows to move and refuses to
+acknowledged removals) when the profile holds that budget, and re-seals every
+value under its new context. A mapping into a budget someone shared through
+`user_access`, or into a deleted budget, is dropped and the account waits
+there as unmapped. It needs `PLAID_ENCRYPTION_KEY` only when there are rows to move and refuses to
 run without it; any failure changes nothing. Running it again on moved tables
 only gives profiles to people who lack one. Rolling it back works only on an
 empty store, because a profile's links to several budgets do not fit one
