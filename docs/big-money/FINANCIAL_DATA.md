@@ -36,10 +36,11 @@ a session (`X-ACTUAL-TOKEN`), a financial profile the person is a member of
 they can access that belongs to that profile; the store is opened only after
 these checks pass (see [PROFILES.md](PROFILES.md)). Responses are `no-store`.
 
-| Route                              | Body                                 | Returns                   |
-| ---------------------------------- | ------------------------------------ | ------------------------- |
-| `POST /financial/accounts`         | `{}`                                 | The profile's accounts    |
-| `POST /financial/accounts/:id/map` | `{actualAccountId, importStartDate}` | The account after mapping |
+| Route                                | Body                                 | Returns                     |
+| ------------------------------------ | ------------------------------------ | --------------------------- |
+| `POST /financial/accounts`           | `{}`                                 | The profile's accounts      |
+| `POST /financial/accounts/:id/map`   | `{actualAccountId, importStartDate}` | The account after mapping   |
+| `POST /financial/accounts/:id/unmap` | `{}`                                 | The account after unmapping |
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
@@ -56,10 +57,71 @@ account, start date and rows (since 2026-12-08). Another profile's account
 answers 404, a budget of another profile 403 `budget-not-in-profile`, and a
 malformed body 400.
 
-loot-core calls these through the `financial-accounts-get` and
-`financial-account-map` handlers (`packages/loot-core/src/server/financial/app.ts`),
-which check that the Actual account exists and is open before calling the
-server. The ledger plan and acknowledgement routes arrive with the ledger
+Each account lists `connections`, the `{provider, connectionId}` pairs it was
+collected from (a Plaid Item's connection ID, say), so a client can show the
+accounts under their bank connection. The provider's own account ID is never
+returned (since 2026-12-09).
+
+**Unmapping** (since 2026-12-09) removes, in one transaction, this budget's
+link for the account and its transaction links in this budget. Other budgets
+and other accounts sharing the Actual account keep theirs. Rows already in the
+budget stay as ordinary rows that no longer follow the bank while the account
+is unmapped: bank changes and removals do not reach them. An account not
+mapped in this budget answers 404 `financial-account-not-mapped`; another
+profile's account 404.
+
+**Mapping again** (to the same or another Actual account) does not duplicate
+those rows. Rows from the new start date on are taken back under the bank
+where they sit: the plan carries every live transaction from the start date
+with the same import ID (`big-money:<canonicalId>`) and no linked row, and the
+app's coordinator finds the row already in the budget by that import ID, in
+whatever account it now sits, and links it instead of adding it (see
+`decideSync`). From then on bank changes reach it again. Rows are not moved:
+they stay in the old Actual account, and only transactions not already in the
+budget are added to the new one.
+
+A re-map never deletes rows the user kept (since 2026-12-09, coordinator
+decision S1):
+
+- A removal the source recorded while the account had no link in this budget
+  (while it was unmapped, or before its first mapping) does not apply there.
+  Mapping an account into a budget where it had no link sets
+  `removal_excluded` on a new link for each removed transaction that has no
+  link here; the plan lists no deletion for those, and the rows stay as the
+  user left them. A transaction that comes back clears the flag.
+- A removal recorded while the account was still mapped, but not yet applied
+  by the budget, still applies. Unmapping keeps the links of removed
+  transactions whose removal is unacknowledged, so the removal deletes the
+  row after a move to another Actual account or a restore of the old
+  mapping. Changing only the start date of a mapping changes no links.
+- A removal of a transaction dated before the start date that this mapping
+  never linked is not listed, whenever it happens.
+- A removal recorded after the re-map, of a transaction inside the window,
+  applies like any other: the source does not say when the bank removed it,
+  only when it was observed.
+
+Only rows the current mapping linked (imported, re-adopted, or kept pending a
+removal) follow bank removals. A row the user deleted stays deleted (held `deleted-by-user`),
+including rows deleted by closing the old Actual account, so its history does
+not move to the new account. Rows in a closed old account are held
+`account-unavailable`. `coordinator.test.ts` covers these cases.
+
+loot-core calls these through the `financial-accounts-get`,
+`financial-account-map`, `financial-account-unmap` and
+`financial-account-map-new` handlers
+(`packages/loot-core/src/server/financial/app.ts`). Mapping checks that the
+Actual account exists and is open before calling the server.
+`financial-account-map-new` maps the account to a new Actual account ID first
+and creates the account under that ID only once the server agreed (off
+budget for investment and loan accounts, on budget otherwise; the local
+writes run in their own short mutation, not across the server call),
+so a refused request leaves no empty account. If creating it fails, the
+handler unmaps again (best effort); if the map's response is lost, the screen
+shows a mapping to a missing account until the person chooses again. The new account starts at 0:
+its balance is the sum of the rows imported from the start date and differs
+from the bank's until reconciliation (W2.2). It is not undoable, since undo
+would remove the account but not the server's mapping; unmapping is the way
+back. The ledger plan and acknowledgement routes arrive with the ledger
 coordinator that calls them.
 
 ## Scope and Storage

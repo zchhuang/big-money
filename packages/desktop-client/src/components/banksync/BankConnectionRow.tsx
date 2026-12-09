@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -39,6 +40,12 @@ type BankConnectionRowProps = {
   onReconnect: () => void;
   onRefresh: () => void;
   onDisconnect: () => void;
+  /** How many of its bank accounts go to this budget; absent: none shown. */
+  accountSummary?: { total: number; inBudget: number };
+  /** Where its bank accounts go, shown under the row when opened. */
+  accountsPanel?: ReactNode;
+  /** Open the accounts at once, as after connecting a new bank. */
+  showAccounts?: boolean;
 };
 
 export function BankConnectionRow({
@@ -49,9 +56,17 @@ export function BankConnectionRow({
   onReconnect,
   onRefresh,
   onDisconnect,
+  accountSummary,
+  accountsPanel,
+  showAccounts = false,
 }: BankConnectionRowProps) {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState(showAccounts);
+  // A connection finished while the page was open opens its accounts.
+  useEffect(() => {
+    if (showAccounts) setAccountsOpen(true);
+  }, [showAccounts]);
   // Touch-primary on phone: DESIGN.md asks for 40px targets there.
   const { isNarrowWidth } = useResponsive();
   const size = isNarrowWidth ? 'extra-large' : undefined;
@@ -81,6 +96,26 @@ export function BankConnectionRow({
         <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
           {hint ?? refreshSchedule(t, connection.refreshEveryMs)}
         </Text>
+        {accountSummary && (
+          <Button
+            variant="bare"
+            size={size}
+            aria-expanded={accountsOpen}
+            onPress={() => setAccountsOpen(open => !open)}
+            style={{
+              alignSelf: 'flex-start',
+              marginLeft: -6,
+              fontSize: 12,
+              color: theme.pageTextSubdued,
+            }}
+          >
+            <span aria-hidden="true">{accountsOpen ? '▾ ' : '▸ '}</span>
+            {t('Accounts · {{inBudget}} of {{total}} in this budget', {
+              inBudget: accountSummary.inBudget,
+              total: accountSummary.total,
+            })}
+          </Button>
+        )}
       </View>
 
       <View
@@ -166,6 +201,7 @@ export function BankConnectionRow({
           </>
         )}
       </View>
+      {accountsOpen && accountsPanel}
     </View>
   );
 }

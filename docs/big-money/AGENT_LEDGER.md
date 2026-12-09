@@ -1494,3 +1494,54 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Checks:** typecheck and lint clean; `yarn test` 0 failed. Each new test
   failed before its fix.
 - **Remaining:** PR 3b (the many-to-one mapping screen).
+
+## 2026-12-09 — W1.1 PR 3b: account mapping screen (`claude/w1-account-mapping`)
+
+- **Scope:** the many-to-one mapping screen, stacked on #28, with the
+  coordinator's three decisions (unmap route, `connections` on accounts,
+  new budget accounts at 0) and W6's release note.
+- **Changes:** `POST /financial/accounts/:id/unmap` deletes this budget's
+  account link and that account's transaction links in one transaction;
+  imported rows stay. Re-mapping links those rows by import ID instead of
+  adding copies (ARCHITECTURE_LEDGER L012). Accounts list
+  `{provider, connectionId}` pairs. loot-core adds `financial-account-unmap`
+  and `financial-account-map-new` (creates the zero-balance account only after
+  the server maps it; not undoable). Bank Sync shows an Accounts disclosure
+  per connection, opened after a new connection, with a picker, start date,
+  shared-account note and the zero-balance note.
+- **Checks:** typecheck and lint clean; `yarn test` 0 failed (sync-server
+  1124, web 1464, core 1484). Removing the transaction-link delete fails the
+  re-map test. Exercised on the local Sandbox server: two bank accounts into
+  one budget account, a new account, Don't import, and mapping again.
+- **Review:** a fresh-context review said "fix first". Fixed: the docs
+  claimed unmapped rows never follow the bank again, but re-mapping takes
+  them back where they sit (docs corrected, four coordinator tests on a real
+  budget); a half-typed or cleared date on a mapped account switched it to
+  all history on blur (now an explicit button); a failed move after unmapping
+  now restores the previous mapping; a failed local create after map-new
+  unmaps again; saves are tracked per row; the list reloads when a
+  connection refreshes. Documented, not changed: closing the old account
+  deletes its rows, so their history does not move. Not done: investment and
+  loan accounts created from the screen are on-budget.
+- **Remaining:** a live bank sync after re-mapping (the Sandbox Item's login
+  had expired), PR 3a (per-account freshness), a real connection the user
+  authorizes.
+
+## 2026-12-09 — W1.1 PR 3b coordinator review (`claude/w1-account-mapping`)
+
+- **Scope:** the coordinator's three blockers on #29 and its nits.
+- **Changes:**
+  - **S1:** a re-map never deletes kept rows. Mapping an account into a budget where it had no link marks the removals already recorded (`removal_excluded`, a new migration). The projection lists no removal of an unlinked transaction before the start date. Docs and L012 are updated, and the coordinator test that pinned the old behaviour is removed.
+  - **S2:** a rejected request is now an error, the restore path runs, and the row is freed in `finally`.
+  - **S3:** a new mapping starts 90 days back. Importing all history needs "All history" ticked, and an empty date maps nothing.
+  - **Nits:**
+    - map-new holds a short mutator only for the batched local writes;
+    - investment and loan accounts are created off budget;
+    - the in-budget count ignores closed accounts;
+    - an on-screen note explains re-adoption.
+- **Checks:** recorded in the PR. Each new test failed first or under mutation.
+- **Re-review (S1 should-fix):** exclusion marked removals still pending from
+  before an unmap, so a move or restore left phantom rows. Unmapping now keeps
+  the links of unacknowledged removals, and mapping excludes only removed
+  transactions with no link here, reading one account's transactions.
+  Router tests for the same-account restore and the move failed first.

@@ -23,6 +23,7 @@ type TransactionRow = {
   payload: string;
   actual_transaction_id: string | null;
   removal_acknowledged: 0 | 1;
+  removal_excluded: 0 | 1;
 };
 
 // Binds each ciphertext to its owning profile and record. Earlier owners'
@@ -39,7 +40,7 @@ export function financialContext(
 const ACCOUNT_SELECT = `SELECT a.id,a.payload,l.actual_account_id,l.import_start_date
   FROM financial_accounts a
   LEFT JOIN financial_account_links l ON l.file_id=? AND l.profile_id=a.profile_id AND l.account_id=a.id`;
-const TRANSACTION_SELECT = `SELECT t.id,t.payload,l.actual_transaction_id,COALESCE(l.removal_acknowledged,0) AS removal_acknowledged
+const TRANSACTION_SELECT = `SELECT t.id,t.payload,l.actual_transaction_id,COALESCE(l.removal_acknowledged,0) AS removal_acknowledged,COALESCE(l.removal_excluded,0) AS removal_excluded
   FROM financial_transactions t
   LEFT JOIN financial_transaction_links l ON l.file_id=? AND l.profile_id=t.profile_id AND l.transaction_id=t.id`;
 
@@ -89,13 +90,39 @@ export function createFinancialRepository(
     // Only this repository writes these authenticated, encrypted typed records.
     return vault.open(ciphertext, context(...parts)) as T;
   }
-  function accountValue(fileId: string | null) {
+  // Which connections each account came from: provider and connection ID
+  // only, never the provider's own account ID.
+  function connectionsOf(accountId: string | null) {
+    const rows = db
+      .prepare<
+        unknown[],
+        { account_id: string; provider: string; connection_id: string }
+      >(
+        `SELECT DISTINCT account_id, provider, connection_id
+         FROM financial_account_sources
+         WHERE profile_id=? AND (? IS NULL OR account_id=?)
+         ORDER BY provider, connection_id`,
+      )
+      .all(profileId, accountId, accountId);
+    const byAccount = new Map<string, FinancialAccount['connections']>();
+    for (const row of rows) {
+      const list = byAccount.get(row.account_id) ?? [];
+      list.push({ provider: row.provider, connectionId: row.connection_id });
+      byAccount.set(row.account_id, list);
+    }
+    return byAccount;
+  }
+  function accountValue(
+    fileId: string | null,
+    connections: Map<string, FinancialAccount['connections']>,
+  ) {
     return (row: AccountRow): FinancialAccount => ({
       ...open<AccountDefinition>(row.payload, 'account', row.id),
       id: row.id,
       actualFileId: row.actual_account_id === null ? null : fileId,
       actualAccountId: row.actual_account_id,
       importStartDate: row.import_start_date,
+      connections: connections.get(row.id) ?? [],
     });
   }
   function transactionValue(row: TransactionRow): StoredFinancialTransaction {
@@ -103,6 +130,7 @@ export function createFinancialRepository(
       value: open<FinancialTransaction>(row.payload, 'transaction', row.id),
       actualTransactionId: row.actual_transaction_id,
       removalAcknowledged: row.removal_acknowledged === 1,
+      removalExcluded: row.removal_excluded === 1,
     };
   }
   return {
@@ -119,7 +147,7 @@ export function createFinancialRepository(
           `${ACCOUNT_SELECT} WHERE a.profile_id=? AND a.id=?`,
         )
         .get(fileId, profileId, id);
-      return row ? accountValue(fileId)(row) : undefined;
+      return row ? accountValue(fileId, connectionsOf(id))(row) : undefined;
     },
     accounts(fileId: string | null = null) {
       return db
@@ -127,7 +155,7 @@ export function createFinancialRepository(
           `${ACCOUNT_SELECT} WHERE a.profile_id=? ORDER BY a.id`,
         )
         .all(fileId, profileId)
-        .map(accountValue(fileId));
+        .map(accountValue(fileId, connectionsOf(null)));
     },
     accountSource(source: Source, externalId: string) {
       return db
@@ -157,6 +185,38 @@ export function createFinancialRepository(
         `INSERT INTO financial_account_links(file_id,profile_id,account_id,actual_account_id,import_start_date) VALUES (?,?,?,?,?)
          ON CONFLICT(file_id,profile_id,account_id) DO UPDATE SET actual_account_id=excluded.actual_account_id, import_start_date=excluded.import_start_date`,
       ).run(fileId, profileId, id, actualId, importStartDate);
+    },
+    // This budget's link to the account and to each of its transactions, in
+    // one go. Rows already in the budget stay there as the user's own.
+    // Except the links of `pendingRemovals`: transactions the source removed
+    // whose removal this budget has not applied yet. Those stay, so the
+    // removal still deletes the row once the account is mapped again.
+    unmapAccount(
+      fileId: string,
+      id: string,
+      pendingRemovals: readonly string[],
+    ) {
+      db.prepare(
+        'DELETE FROM financial_account_links WHERE file_id=? AND profile_id=? AND account_id=?',
+      ).run(fileId, profileId, id);
+      db.prepare(
+        `DELETE FROM financial_transaction_links
+         WHERE file_id=? AND profile_id=? AND transaction_id IN (
+           SELECT id FROM financial_transactions WHERE profile_id=? AND account_id=?
+         ) AND NOT (
+           removal_acknowledged=0
+           AND transaction_id IN (SELECT value FROM json_each(?))
+         )`,
+      ).run(fileId, profileId, profileId, id, JSON.stringify(pendingRemovals));
+    },
+    // One account's transactions, read with this budget's links.
+    accountTransactions(fileId: string, accountId: string) {
+      return db
+        .prepare<unknown[], TransactionRow>(
+          `${TRANSACTION_SELECT} WHERE t.profile_id=? AND t.account_id=? ORDER BY t.id`,
+        )
+        .all(fileId, profileId, accountId)
+        .map(transactionValue);
     },
     transactionRecord(id: string, fileId: string | null = null) {
       const row = db
@@ -316,11 +376,23 @@ export function createFinancialRepository(
          ON CONFLICT(file_id,profile_id,transaction_id) DO UPDATE SET removal_acknowledged=1`,
       ).run(fileId, profileId, id);
     },
-    // In every budget: a transaction the source brings back is live again.
+    // In every budget: a transaction the source brings back is live again,
+    // and a later removal applies wherever it is mapped.
     clearRemovalAcknowledgement(id: string) {
       db.prepare(
-        'UPDATE financial_transaction_links SET removal_acknowledged=0 WHERE profile_id=? AND transaction_id=?',
+        'UPDATE financial_transaction_links SET removal_acknowledged=0, removal_excluded=0 WHERE profile_id=? AND transaction_id=?',
       ).run(profileId, id);
+    },
+    // These removals were recorded while the account had no link in this
+    // budget, so they never delete its rows there. A transaction that still
+    // has a link here (a removal pending since before the unmap) keeps it
+    // and still applies.
+    excludeRemovals(fileId: string, ids: readonly string[]) {
+      const exclude = db.prepare(
+        `INSERT INTO financial_transaction_links(file_id,profile_id,transaction_id,removal_excluded) VALUES (?,?,?,1)
+         ON CONFLICT(file_id,profile_id,transaction_id) DO NOTHING`,
+      );
+      for (const id of ids) exclude.run(fileId, profileId, id);
     },
   };
 }

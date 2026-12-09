@@ -15,6 +15,7 @@ const account: FinancialAccount = {
   actualFileId: 'budget',
   actualAccountId: 'actual-bank',
   importStartDate: null,
+  connections: [],
 };
 const value: FinancialTransaction = {
   id: 'purchase',
@@ -35,11 +36,13 @@ function record(
   patch: Partial<FinancialTransaction> = {},
   actualTransactionId: string | null = null,
   removalAcknowledged = false,
+  removalExcluded = false,
 ): StoredFinancialTransaction {
   return {
     value: { ...value, ...patch },
     actualTransactionId,
     removalAcknowledged,
+    removalExcluded,
   };
 }
 describe('pure ledger projection', () => {

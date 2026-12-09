@@ -361,6 +361,35 @@ The cost: a table rebuild migration, and a `down` that drops all but one link
 per Actual account (the budget holder's first). Rejected: one Actual account per financial account (the
 user's decision) and a separate "group" table (nothing needs one yet).
 
+### L012 — Unmapping keeps imported rows; re-mapping links them by import ID
+
+**Status:** Implemented on `claude/w1-account-mapping` (2026-12-09); see
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#financial-api).
+
+Decision (coordinator, 2026-12-09): `POST /financial/accounts/:id/unmap`,
+scoped like mapping (session, profile, active budget the profile holds),
+deletes this budget's `financial_account_links` row and that account's
+`financial_transaction_links` rows for this budget in one transaction. Rows
+already imported stay in the budget as the user's own while unmapped. Re-mapping adds no
+copies: import IDs are stable per canonical transaction, and the coordinator's
+import-ID lookup (any account) turns those plan entries into acknowledgements,
+so the earlier rows from the new start date follow the bank again in the
+account where they sit. History is not moved to the new account. A re-map
+never deletes kept rows (coordinator decision, 2026-12-09): removals recorded while the account had no link in the budget are marked
+`financial_transaction_links.removal_excluded` at mapping time and never
+listed (removals still pending at the unmap keep their link and apply, so a
+move or a restore does not leave phantom rows), and removals of unlinked transactions dated before the start date are
+not listed (migration `1797105600000-financial-removal-excluded`).
+Accounts expose `connections` (provider and connection ID only) so the screen
+can group them under connections. New budget accounts created from the screen
+start at balance 0 until W2.2 reconciliation.
+
+Rejected: deleting imported rows on unmap (destroys the user's edits and
+categories), moving them to the new account on re-map (silently rewrites
+history), ignoring rows outside the new account on re-map (imports every
+transaction twice), and keeping transaction links after unmap (bank changes
+would keep reaching rows of an account the user stopped importing).
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

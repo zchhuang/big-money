@@ -6,10 +6,16 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import type { BankConnectionEntity } from '@actual-app/core/types/models';
+import { useQuery } from '@tanstack/react-query';
 
+import { accountQueries } from '#accounts';
+
+import { BankAccountMappings } from './BankAccountMappings';
 import { BankConnectionRow } from './BankConnectionRow';
 import { describeError } from './connectionStatus';
 import { reopenSignIn, useBankConnections } from './useBankConnections';
+import { useFinancialAccounts } from './useFinancialAccounts';
 
 /**
  * Source health for bank connections (DESIGN.md section 5): each connection
@@ -26,11 +32,24 @@ export function BankConnections() {
     listError,
     actionError,
     link,
+    justConnected,
     connect,
     cancelLink,
     refresh,
     remove,
   } = useBankConnections();
+  // Reloaded when a connection completes or refreshes: accounts arrive
+  // with its first refresh, and a bank may add more later.
+  const financial = useFinancialAccounts(
+    [
+      justConnected,
+      ...connections.map(
+        connection =>
+          `${connection.connectionId}:${connection.health.lastSuccessAt}`,
+      ),
+    ].join('|'),
+  );
+  const { data: budgetAccounts = [] } = useQuery(accountQueries.listActive());
   const { isNarrowWidth } = useResponsive();
   const size = isNarrowWidth ? 'extra-large' : undefined;
   const [now, setNow] = useState(() => Date.now());
@@ -40,6 +59,41 @@ export function BankConnections() {
   }, []);
 
   if (loading || !available) return null;
+
+  // Where its bank accounts go, when the budget can map them at all.
+  function accountsOf(connection: BankConnectionEntity) {
+    if (!financial.available) return {};
+    const accounts = financial.forConnection(
+      connection.provider,
+      connection.connectionId,
+    );
+    const name = connection.institution.name ?? t('this bank');
+    return {
+      accountSummary: {
+        total: accounts.length,
+        // Only open budget accounts count: one mapped to an account closed
+        // or deleted since imports nothing.
+        inBudget: accounts.filter(account =>
+          budgetAccounts.some(
+            budgetAccount => budgetAccount.id === account.actualAccountId,
+          ),
+        ).length,
+      },
+      accountsPanel: (
+        <BankAccountMappings
+          connectionName={name}
+          accounts={accounts}
+          allAccounts={financial.accounts}
+          budgetAccounts={budgetAccounts}
+          saving={financial.saving}
+          errors={financial.errors}
+          onChoose={(account, choice, importStartDate) =>
+            void financial.choose(account, choice, importStartDate)
+          }
+        />
+      ),
+    };
+  }
   const isLinking = link.status === 'waiting' || link.status === 'starting';
   const errors = [
     { source: 'link', reason: link.status === 'error' ? link.error : null },
@@ -164,6 +218,8 @@ export function BankConnections() {
               }
               onRefresh={() => void refresh(connection.connectionId)}
               onDisconnect={() => void remove(connection.connectionId)}
+              showAccounts={connection.connectionId === justConnected}
+              {...accountsOf(connection)}
             />
           ))
         )}

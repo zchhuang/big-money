@@ -171,6 +171,7 @@ describe('financial API accounts', () => {
         actualFileId: null,
         actualAccountId: null,
         importStartDate: null,
+        connections: [source],
       },
     ]);
     expect(listed.headers['cache-control']).toBe('no-store');
@@ -453,5 +454,279 @@ describe('financial API ledger plan', () => {
     ).expect(403);
     expect(response.body.reason).toBe('file-access-denied');
     expect(opened).toEqual([]);
+  });
+});
+
+describe('financial API unmapping', () => {
+  const bank = { provider: 'fixture', connectionId: 'connection-1' };
+  function observation(
+    accountId: string,
+    externalId: string,
+    sourceAccountId: string,
+  ): Observation {
+    return {
+      externalId,
+      accountId,
+      sourceAccountId,
+      version: 1,
+      observedAt: '2026-11-12T12:00:00Z',
+      date: '2026-11-11',
+      amount: { code: 'USD', scale: 2, minor: '-1299' },
+      description: 'Fixture purchase',
+      status: 'posted',
+      verification: 'verified',
+      raw: { fixture: true },
+    };
+  }
+  // Two bank accounts feeding one Actual account, each with an imported row
+  // acknowledged in this budget; the first is also mapped in another budget.
+  function seed() {
+    const first = store().registerAccount(bank, 'account-1', definition);
+    const second = store().registerAccount(bank, 'account-2', definition);
+    for (const account of [first, second]) {
+      store().mapAccount(account.id, fileId, 'actual-checking', null);
+    }
+    store().mapAccount(first.id, otherFileId, 'actual-other', null);
+    const [fromFirst, fromSecond] = store().ingest(bank, [
+      observation(first.id, 'tx-first', 'account-1'),
+      observation(second.id, 'tx-second', 'account-2'),
+    ]);
+    store().acknowledgeLedger(fileId, {
+      transactions: [
+        { canonicalId: fromFirst.id, actualTransactionId: 'row-first' },
+        { canonicalId: fromSecond.id, actualTransactionId: 'row-second' },
+      ],
+      removals: [],
+    });
+    store().acknowledgeLedger(otherFileId, {
+      transactions: [
+        { canonicalId: fromFirst.id, actualTransactionId: 'row-other' },
+      ],
+      removals: [],
+    });
+    return {
+      first,
+      second,
+      fromFirst: fromFirst.id,
+      fromSecond: fromSecond.id,
+    };
+  }
+  function upserts(budget: string) {
+    return store().projection(budget, 'USD').upserts;
+  }
+
+  it("removes one account's mapping and row links in this budget only", async () => {
+    const { first, second, fromFirst, fromSecond } = seed();
+    const response = await send(`/accounts/${first.id}/unmap`).expect(200);
+    expect(response.body.data).toMatchObject({
+      id: first.id,
+      actualFileId: null,
+      actualAccountId: null,
+      importStartDate: null,
+    });
+    expect(store().account(first.id, fileId).actualAccountId).toBeNull();
+    // Its rows leave this budget's plan; the account sharing the Actual
+    // account and the other budget keep theirs.
+    expect(upserts(fileId).map(u => u.canonicalId)).toEqual([fromSecond]);
+    expect(store().account(second.id, fileId).actualAccountId).toBe(
+      'actual-checking',
+    );
+    expect(upserts(otherFileId)).toEqual([
+      expect.objectContaining({
+        canonicalId: fromFirst,
+        actualTransactionId: 'row-other',
+      }),
+    ]);
+  });
+
+  it('maps it again elsewhere with the same import IDs, and no row linked yet', async () => {
+    const { first, fromFirst } = seed();
+    const before = upserts(fileId).find(u => u.canonicalId === fromFirst);
+    await send(`/accounts/${first.id}/unmap`).expect(200);
+    await send(`/accounts/${first.id}/map`, {
+      actualAccountId: 'actual-savings',
+      importStartDate: null,
+    }).expect(200);
+    const after = upserts(fileId).find(u => u.canonicalId === fromFirst);
+    // The app finds the row already imported by this ID, in whatever
+    // account it sits, and links it rather than adding a copy.
+    expect(after).toMatchObject({
+      actualTransactionId: null,
+      transaction: {
+        account: 'actual-savings',
+        imported_id: before?.transaction.imported_id,
+      },
+    });
+    expect(before?.transaction.imported_id).toBe(`big-money:${fromFirst}`);
+  });
+
+  it('answers 404 for an account not mapped in this budget, and changes nothing', async () => {
+    const account = store().registerAccount(bank, 'account-1', definition);
+    store().mapAccount(account.id, otherFileId, 'actual-other', null);
+    const response = await send(`/accounts/${account.id}/unmap`).expect(404);
+    expect(response.body.reason).toBe('financial-account-not-mapped');
+    expect(store().account(account.id, otherFileId).actualAccountId).toBe(
+      'actual-other',
+    );
+  });
+
+  it("answers 404 for another profile's account, and changes nothing", async () => {
+    const theirs = store(THEM).registerAccount(bank, 'account-1', definition);
+    store(THEM).mapAccount(theirs.id, userFileId, 'actual-theirs', null);
+    await send(`/accounts/${theirs.id}/unmap`).expect(404);
+    expect(store(THEM).account(theirs.id, userFileId).actualAccountId).toBe(
+      'actual-theirs',
+    );
+  });
+
+  it('lists which connection each account came from, and nothing else of the source', async () => {
+    const account = store().registerAccount(bank, 'account-1', definition);
+    const listed = await send('/accounts').expect(200);
+    expect(listed.body.data).toEqual([
+      expect.objectContaining({
+        id: account.id,
+        connections: [{ provider: 'fixture', connectionId: 'connection-1' }],
+      }),
+    ]);
+    expect(JSON.stringify(listed.body.data)).not.toContain('account-1');
+  });
+});
+
+describe('financial API mapping again after unmapping', () => {
+  const bank = { provider: 'fixture', connectionId: 'connection-1' };
+  function seen(
+    accountId: string,
+    externalId: string,
+    patch: Partial<Observation> = {},
+  ): Observation {
+    return {
+      externalId,
+      accountId,
+      sourceAccountId: 'account-1',
+      version: 1,
+      observedAt: '2026-11-12T12:00:00Z',
+      date: '2026-11-11',
+      amount: { code: 'USD', scale: 2, minor: '-1299' },
+      description: 'Fixture purchase',
+      status: 'posted',
+      verification: 'verified',
+      raw: { fixture: true },
+      ...patch,
+    };
+  }
+  // Mapped with all history; a January row and a July row are imported and
+  // acknowledged, then the account is unmapped.
+  function seedUnmapped() {
+    const account = store().registerAccount(bank, 'account-1', definition);
+    store().mapAccount(account.id, fileId, 'actual-checking', null);
+    const [january, july] = store().ingest(bank, [
+      seen(account.id, 'january', { date: '2026-01-01' }),
+      seen(account.id, 'july', { date: '2026-07-01' }),
+    ]);
+    store().acknowledgeLedger(fileId, {
+      transactions: [
+        { canonicalId: january.id, actualTransactionId: 'row-january' },
+        { canonicalId: july.id, actualTransactionId: 'row-july' },
+      ],
+      removals: [],
+    });
+    store().unmapAccount(account.id, fileId);
+    return { account, january: january.id, july: july.id };
+  }
+  function remove(accountId: string, externalId: string, date: string) {
+    store().ingest(bank, [
+      seen(accountId, externalId, { version: 2, status: 'removed', date }),
+    ]);
+  }
+  function deletions() {
+    return store()
+      .projection(fileId, 'USD')
+      .deletions.map(deletion => deletion.canonicalId);
+  }
+
+  it('does not delete a row the bank removed while the account was unmapped', async () => {
+    const { account } = seedUnmapped();
+    remove(account.id, 'january', '2026-01-01');
+    remove(account.id, 'july', '2026-07-01');
+    await send(`/accounts/${account.id}/map`, {
+      actualAccountId: 'actual-savings',
+      importStartDate: '2026-06-01',
+    }).expect(200);
+    expect(deletions()).toEqual([]);
+  });
+
+  it('does not delete a row from before the new start date that the bank removes later', async () => {
+    const { account } = seedUnmapped();
+    await send(`/accounts/${account.id}/map`, {
+      actualAccountId: 'actual-savings',
+      importStartDate: '2026-06-01',
+    }).expect(200);
+    remove(account.id, 'january', '2026-01-01');
+    expect(deletions()).toEqual([]);
+  });
+
+  it('deletes a row inside the new window that the bank removes after the re-map', async () => {
+    const { account, july } = seedUnmapped();
+    await send(`/accounts/${account.id}/map`, {
+      actualAccountId: 'actual-savings',
+      importStartDate: '2026-06-01',
+    }).expect(200);
+    remove(account.id, 'july', '2026-07-01');
+    expect(deletions()).toEqual([july]);
+  });
+
+  // Mapped, a July row imported and acknowledged, then its removal recorded
+  // but not yet synced by the budget.
+  function seedPendingRemoval() {
+    const account = store().registerAccount(bank, 'account-1', definition);
+    store().mapAccount(account.id, fileId, 'actual-checking', null);
+    const [july] = store().ingest(bank, [
+      seen(account.id, 'july', { date: '2026-07-01' }),
+    ]);
+    store().acknowledgeLedger(fileId, {
+      transactions: [{ canonicalId: july.id, actualTransactionId: 'row-july' }],
+      removals: [],
+    });
+    remove(account.id, 'july', '2026-07-01');
+    expect(deletions()).toEqual([july.id]);
+    return { account, july: july.id };
+  }
+
+  it.each([
+    [
+      'mapped back to the same account (a failed move restored)',
+      'actual-checking',
+    ],
+    ['moved to another account', 'actual-savings'],
+  ])(
+    'still deletes a removal recorded before the unmap when %s',
+    async (_case, actualAccountId) => {
+      const { account, july } = seedPendingRemoval();
+      await send(`/accounts/${account.id}/unmap`).expect(200);
+      await send(`/accounts/${account.id}/map`, {
+        actualAccountId,
+        importStartDate: null,
+      }).expect(200);
+      expect(store().projection(fileId, 'USD').deletions).toEqual([
+        expect.objectContaining({
+          canonicalId: july,
+          actualTransactionId: 'row-july',
+        }),
+      ]);
+    },
+  );
+
+  it('keeps applying removals the budget has not synced when only the start date changes', async () => {
+    const account = store().registerAccount(bank, 'account-1', definition);
+    store().mapAccount(account.id, fileId, 'actual-checking', null);
+    const [july] = store().ingest(bank, [
+      seen(account.id, 'july', { date: '2026-07-01' }),
+    ]);
+    remove(account.id, 'july', '2026-07-01');
+    await send(`/accounts/${account.id}/map`, {
+      actualAccountId: 'actual-checking',
+      importStartDate: '2026-06-01',
+    }).expect(200);
+    expect(deletions()).toEqual([july.id]);
   });
 });

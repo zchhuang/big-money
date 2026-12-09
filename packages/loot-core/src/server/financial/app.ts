@@ -1,10 +1,14 @@
+import { v4 as uuidv4 } from 'uuid';
+
 import * as connection from '#platform/server/connection';
 import { createApp } from '#server/app';
 import * as db from '#server/db';
 import { PostError } from '#server/errors';
 import { applyLedgerPlan } from '#server/financial-sync/coordinator';
 import type { LedgerSyncResult } from '#server/financial-sync/coordinator';
+import { runMutator } from '#server/mutators';
 import { post } from '#server/post';
+import { batchMessages } from '#server/sync';
 import type {
   FinancialAccountEntity,
   LedgerAcknowledgement,
@@ -29,6 +33,8 @@ export type { BankRefresh };
 export type FinancialHandlers = {
   'financial-accounts-get': typeof getFinancialAccounts;
   'financial-account-map': typeof mapFinancialAccount;
+  'financial-account-map-new': typeof mapFinancialAccountToNew;
+  'financial-account-unmap': typeof unmapFinancialAccount;
   'financial-sync': typeof syncFinancialLedger;
   'bank-connections-get': typeof getBankConnections;
   'bank-connection-link-scope': typeof getBankConnectionLinkScope;
@@ -69,6 +75,76 @@ async function mapFinancialAccount({
   return request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
     { actualAccountId, importStartDate },
+  );
+}
+
+/**
+ * Fills a new budget account from a bank account. The server maps it first,
+ * under an ID made here, and the account is created only once that worked,
+ * so a refused or failed request leaves no empty account behind. It starts
+ * at a zero balance: its rows from the start date make up the balance, which
+ * differs from the bank's until reconciliation exists.
+ */
+const OFF_BUDGET_TYPES: ReadonlySet<FinancialAccountEntity['type']> = new Set([
+  'investment',
+  'loan',
+]);
+
+async function mapFinancialAccountToNew({
+  id,
+  name,
+  importStartDate,
+}: {
+  id: FinancialAccountEntity['id'];
+  name: string;
+  importStartDate: string | null;
+}): Promise<FinancialResult<FinancialAccountEntity>> {
+  const trimmed = name.trim();
+  if (!trimmed) return { error: 'invalid-account-name' };
+  const actualAccountId = uuidv4();
+  const mapped = await request<FinancialAccountEntity>(
+    `/accounts/${encodeURIComponent(id)}/map`,
+    { actualAccountId, importStartDate },
+  );
+  if ('error' in mapped) return mapped;
+  // Investments and loans are tracked off budget, as Actual suggests for
+  // them; everything else is spending money.
+  const offBudget = OFF_BUDGET_TYPES.has(mapped.data.type);
+  try {
+    // Only the local writes hold the mutator, not the server round trip.
+    await runMutator(() =>
+      batchMessages(async () => {
+        await db.insertAccount({
+          id: actualAccountId,
+          name: trimmed,
+          offbudget: offBudget ? 1 : 0,
+          closed: 0,
+        });
+        await db.insertPayee({ name: '', transfer_acct: actualAccountId });
+      }),
+    );
+  } catch (error) {
+    // Best effort: leave no mapping to an account that is not here. If the
+    // response to the map itself was lost, the screen shows the mapping to
+    // a missing account, and choosing again fixes it.
+    await unmapFinancialAccount({ id });
+    throw error;
+  }
+  return mapped;
+}
+
+/**
+ * Stops filling a budget account from this bank account. Rows it already
+ * wrote stay as the user's own.
+ */
+async function unmapFinancialAccount({
+  id,
+}: {
+  id: FinancialAccountEntity['id'];
+}): Promise<FinancialResult<FinancialAccountEntity>> {
+  return request<FinancialAccountEntity>(
+    `/accounts/${encodeURIComponent(id)}/unmap`,
+    {},
   );
 }
 
@@ -148,6 +224,11 @@ async function syncFinancialLedger(): Promise<
 export const app = createApp<FinancialHandlers>();
 app.method('financial-accounts-get', getFinancialAccounts);
 app.method('financial-account-map', mapFinancialAccount);
+// Not undoable: undo would remove the account here but not the server's
+// mapping to it. Unmapping is the way back. Not a mutator: it runs its own
+// for the local writes, after the server answered.
+app.method('financial-account-map-new', mapFinancialAccountToNew);
+app.method('financial-account-unmap', unmapFinancialAccount);
 app.method('financial-sync', syncFinancialLedger);
 app.method('bank-connections-get', getBankConnections);
 app.method('bank-connection-link-scope', getBankConnectionLinkScope);

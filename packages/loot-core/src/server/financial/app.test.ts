@@ -92,6 +92,126 @@ describe('financial account handlers', () => {
   });
 });
 
+describe('financial account mapping changes', () => {
+  const unmap = app.handlers['financial-account-unmap'];
+  const mapNew = app.handlers['financial-account-map-new'];
+
+  it('unmaps an account through the server for this budget', async () => {
+    const request = vi
+      .spyOn(requests, 'post')
+      .mockResolvedValue({ ...serverAccount, actualAccountId: null });
+    expect(await unmap({ id: 'canonical/checking' })).toEqual({
+      data: { ...serverAccount, actualAccountId: null },
+    });
+    expect(request).toHaveBeenCalledWith(
+      getServer()?.FINANCIAL_SERVER + '/accounts/canonical%2Fchecking/unmap',
+      {},
+      expect.objectContaining({ 'X-Actual-File-Id': 'financial-budget' }),
+    );
+  });
+
+  it('creates a budget account with no starting balance once the server has mapped it', async () => {
+    const request = vi
+      .spyOn(requests, 'post')
+      .mockImplementation(async (_url, body) => ({
+        ...serverAccount,
+        actualAccountId: (body as { actualAccountId: string }).actualAccountId,
+      }));
+    const result = await mapNew({
+      id: 'canonical-checking',
+      name: 'Fixture checking',
+      importStartDate: '2026-11-01',
+    });
+    if (!('data' in result)) throw new Error('expected data');
+    const created = await db.getAccount(result.data.actualAccountId ?? '');
+    if (!created) throw new Error('expected the new account');
+    expect(created).toMatchObject({
+      name: 'Fixture checking',
+      offbudget: 0,
+      closed: 0,
+    });
+    expect(
+      await db.all('SELECT * FROM transactions WHERE acct = ?', [created.id]),
+    ).toEqual([]);
+    expect(request).toHaveBeenCalledWith(
+      getServer()?.FINANCIAL_SERVER + '/accounts/canonical-checking/map',
+      {
+        actualAccountId: result.data.actualAccountId,
+        importStartDate: '2026-11-01',
+      },
+      expect.anything(),
+    );
+  });
+
+  it.each([
+    ['investment', 1],
+    ['loan', 1],
+    ['credit_card', 0],
+  ] as const)(
+    'creates a new account for a %s bank account with offbudget %s',
+    async (type, offbudget) => {
+      vi.spyOn(requests, 'post').mockImplementation(async (_url, body) => ({
+        ...serverAccount,
+        type,
+        actualAccountId: (body as { actualAccountId: string }).actualAccountId,
+      }));
+      const result = await mapNew({
+        id: 'canonical-checking',
+        name: 'Fixture',
+        importStartDate: null,
+      });
+      if (!('data' in result)) throw new Error('expected data');
+      expect(
+        await db.getAccount(result.data.actualAccountId ?? ''),
+      ).toMatchObject({ offbudget });
+    },
+  );
+
+  it('creates no budget account when the server refuses the mapping', async () => {
+    vi.spyOn(requests, 'post').mockRejectedValue(
+      new PostError('financial-account-already-mapped'),
+    );
+    const before = await db.all('SELECT id FROM accounts');
+    expect(
+      await mapNew({
+        id: 'canonical-checking',
+        name: 'Fixture checking',
+        importStartDate: null,
+      }),
+    ).toEqual({ error: 'financial-account-already-mapped' });
+    expect(await db.all('SELECT id FROM accounts')).toEqual(before);
+  });
+
+  it('removes the server mapping again when the budget account cannot be created', async () => {
+    const request = vi
+      .spyOn(requests, 'post')
+      .mockResolvedValue({ ...serverAccount, actualAccountId: 'unused' });
+    vi.spyOn(db, 'insertAccount').mockRejectedValue(new Error('disk full'));
+    await expect(
+      mapNew({
+        id: 'canonical-checking',
+        name: 'Fixture',
+        importStartDate: null,
+      }),
+    ).rejects.toThrow('disk full');
+    expect(
+      request.mock.calls.map(([url]) => String(url).split('/').pop()),
+    ).toEqual(['map', 'unmap']);
+  });
+
+  it('refuses a blank name without calling the server', async () => {
+    const request = vi.spyOn(requests, 'post');
+    expect(
+      await mapNew({
+        id: 'canonical-checking',
+        name: '  ',
+        importStartDate: null,
+      }),
+    ).toEqual({ error: 'invalid-account-name' });
+    expect(request).not.toHaveBeenCalled();
+  });
+});
+
 describe('financial sync handler', () => {
   const sync = app.handlers['financial-sync'];
   const plan: LedgerPlan = {
