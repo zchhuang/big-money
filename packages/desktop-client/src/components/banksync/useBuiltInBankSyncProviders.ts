@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { send } from '@actual-app/core/platform/client/connection';
 import type {
   AccountEntity,
-  BankSyncCredentialSource,
   BankSyncProviders,
 } from '@actual-app/core/types/models';
 import type { SyncServerSimpleFinAccount } from '@actual-app/core/types/models/simplefin';
@@ -12,7 +11,6 @@ import type { SyncServerSimpleFinAccount } from '@actual-app/core/types/models/s
 import { authorizeBank as authorizeEnableBanking } from '#enablebanking';
 import { authorizeBank } from '#gocardless';
 import { useAkahuStatus } from '#hooks/useAkahuStatus';
-import { useCurrentAccess } from '#hooks/useCurrentAccess';
 import { useEnableBankingStatus } from '#hooks/useEnableBankingStatus';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
 import { useGoCardlessStatus } from '#hooks/useGoCardlessStatus';
@@ -56,8 +54,6 @@ export type BuiltInBankSyncProviderState = {
   displayName: string;
   description: string;
   isConfigured: boolean;
-  credentialSource: BankSyncCredentialSource;
-  supportsPerBudgetFile: boolean;
   canConfigure: boolean;
   isLoading?: boolean;
   onConfigure: ProviderAction;
@@ -74,22 +70,6 @@ type SecretSetResponse = {
 type UseBuiltInBankSyncProvidersOptions = {
   upgradingAccountId?: AccountEntity['id'];
 };
-
-export function getPermissionWarning(
-  syncServerStatus: 'offline' | 'no-server' | 'online',
-  isAdmin: boolean,
-  isFileOwner: boolean,
-): 'general' | 'file-owner' | null {
-  if (syncServerStatus !== 'online') {
-    return null;
-  }
-
-  if (isAdmin) {
-    return null;
-  }
-
-  return isFileOwner ? 'file-owner' : 'general';
-}
 
 async function ensureSuccessResponse(
   response: SecretSetResponse,
@@ -110,8 +90,9 @@ export function useBuiltInBankSyncProviders({
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const syncServerStatus = useSyncServerStatus();
-  const { cloudFileId, isAdmin, isFileOwner } = useCurrentAccess();
-  const canConfigureProviders = isAdmin;
+  // Each signed-in person configures their own credentials, kept in their
+  // financial profile on the server (docs/big-money/PROFILES.md).
+  const canConfigureProviders = syncServerStatus === 'online';
 
   const [loadingSimpleFinAccounts, setLoadingSimpleFinAccounts] =
     useState(false);
@@ -174,18 +155,14 @@ export function useBuiltInBankSyncProviders({
         modal: {
           name: 'simplefin-init',
           options: {
-            onSuccess: perBudgetFile => {
-              setSimpleFinStatus({
-                configured: true,
-                source: perBudgetFile ? 'per-budget-file' : 'global',
-              });
+            onSuccess: () => {
+              setSimpleFinStatus({ configured: true, source: 'profile' });
             },
-            credentialSource: simpleFinStatus.source ?? 'global',
           },
         },
       }),
     );
-  }, [dispatch, simpleFinStatus.source, setSimpleFinStatus]);
+  }, [dispatch, setSimpleFinStatus]);
 
   const onPluggyAiInit = useCallback(() => {
     dispatch(
@@ -193,18 +170,14 @@ export function useBuiltInBankSyncProviders({
         modal: {
           name: 'pluggyai-init',
           options: {
-            onSuccess: perBudgetFile => {
-              setPluggyAiStatus({
-                configured: true,
-                source: perBudgetFile ? 'per-budget-file' : 'global',
-              });
+            onSuccess: () => {
+              setPluggyAiStatus({ configured: true, source: 'profile' });
             },
-            credentialSource: pluggyAiStatus.source ?? 'global',
           },
         },
       }),
     );
-  }, [dispatch, pluggyAiStatus.source, setPluggyAiStatus]);
+  }, [dispatch, setPluggyAiStatus]);
 
   const onEnableBankingInit = useCallback(() => {
     dispatch(
@@ -274,16 +247,10 @@ export function useBuiltInBankSyncProviders({
 
   const onSimpleFinReset = useCallback(async () => {
     try {
-      const fileId =
-        simpleFinStatus.source === 'per-budget-file' ? cloudFileId : null;
-      if (simpleFinStatus.source === 'per-budget-file' && !fileId) {
-        throw new Error(t('Budget file ID is required.'));
-      }
       await ensureSuccessResponse(
         await send('secret-set', {
           name: 'simplefin_token',
           value: null,
-          fileId,
         }),
         'Failed to clear SimpleFIN token',
       );
@@ -291,7 +258,6 @@ export function useBuiltInBankSyncProviders({
         await send('secret-set', {
           name: 'simplefin_accessKey',
           value: null,
-          fileId,
         }),
         'Failed to clear SimpleFIN access key',
       );
@@ -299,27 +265,14 @@ export function useBuiltInBankSyncProviders({
     } catch (error) {
       notifyResetFailure('SimpleFIN', error);
     }
-  }, [
-    cloudFileId,
-    notifyResetFailure,
-    simpleFinStatus.source,
-    setSimpleFinStatus,
-    t,
-  ]);
+  }, [notifyResetFailure, setSimpleFinStatus]);
 
   const onPluggyAiReset = useCallback(async () => {
     try {
-      const fileId =
-        pluggyAiStatus.source === 'per-budget-file' ? cloudFileId : null;
-      if (pluggyAiStatus.source === 'per-budget-file' && !fileId) {
-        throw new Error(t('Budget file ID is required.'));
-      }
-
       await ensureSuccessResponse(
         await send('secret-set', {
           name: 'pluggyai_clientId',
           value: null,
-          fileId,
         }),
         'Failed to clear Pluggy.ai client ID',
       );
@@ -327,7 +280,6 @@ export function useBuiltInBankSyncProviders({
         await send('secret-set', {
           name: 'pluggyai_clientSecret',
           value: null,
-          fileId,
         }),
         'Failed to clear Pluggy.ai client secret',
       );
@@ -335,7 +287,6 @@ export function useBuiltInBankSyncProviders({
         await send('secret-set', {
           name: 'pluggyai_itemIds',
           value: null,
-          fileId,
         }),
         'Failed to clear Pluggy.ai item IDs',
       );
@@ -343,13 +294,7 @@ export function useBuiltInBankSyncProviders({
     } catch (error) {
       notifyResetFailure('Pluggy.ai', error);
     }
-  }, [
-    cloudFileId,
-    notifyResetFailure,
-    pluggyAiStatus.source,
-    setPluggyAiStatus,
-    t,
-  ]);
+  }, [notifyResetFailure, setPluggyAiStatus]);
 
   const onEnableBankingReset = useCallback(async () => {
     try {
@@ -675,8 +620,6 @@ export function useBuiltInBankSyncProviders({
               'Link a European bank account to automatically download transactions.',
             ),
             isConfigured: configuredProviders.goCardless,
-            credentialSource: 'global',
-            supportsPerBudgetFile: false,
             canConfigure: canConfigureProviders,
             onConfigure: onGoCardlessInit,
             onLink: onConnectGoCardless,
@@ -692,11 +635,7 @@ export function useBuiltInBankSyncProviders({
               'Link a North American bank account to automatically download transactions.',
             ),
             isConfigured: configuredProviders.simpleFin,
-            credentialSource: simpleFinStatus.source ?? 'global',
-            supportsPerBudgetFile: true,
-            canConfigure:
-              syncServerStatus === 'online' &&
-              (isAdmin || (isFileOwner && simpleFinStatus.source !== 'global')),
+            canConfigure: canConfigureProviders,
             isLoading: loadingSimpleFinAccounts,
             onConfigure: onSimpleFinInit,
             onLink: onConnectSimpleFin,
@@ -711,11 +650,7 @@ export function useBuiltInBankSyncProviders({
             'Link a Brazilian bank account to automatically download transactions.',
           ),
           isConfigured: configuredProviders.pluggyai,
-          credentialSource: pluggyAiStatus.source ?? 'global',
-          supportsPerBudgetFile: true,
-          canConfigure:
-            syncServerStatus === 'online' &&
-            (isAdmin || (isFileOwner && pluggyAiStatus.source !== 'global')),
+          canConfigure: canConfigureProviders,
           onConfigure: onPluggyAiInit,
           onLink: onConnectPluggyAi,
           onReset: onPluggyAiReset,
@@ -730,8 +665,6 @@ export function useBuiltInBankSyncProviders({
           'Link a New Zealand bank account to automatically download transactions.',
         ),
         isConfigured: configuredProviders.akahu,
-        credentialSource: 'global',
-        supportsPerBudgetFile: false,
         canConfigure: canConfigureProviders,
         isLoading: loadingAkahuAccounts,
         onConfigure: onAkahuInit,
@@ -748,8 +681,6 @@ export function useBuiltInBankSyncProviders({
           'Link a European bank account via Enable Banking, a free alternative to GoCardless for PSD2-supported banks.',
         ),
         isConfigured: configuredProviders.enableBanking,
-        credentialSource: 'global',
-        supportsPerBudgetFile: false,
         canConfigure: canConfigureProviders,
         isLoading: isEnableBankingLoading,
         onConfigure: onEnableBankingInit,
@@ -761,16 +692,11 @@ export function useBuiltInBankSyncProviders({
     return baseProviders;
   }, [
     canConfigureProviders,
-    isAdmin,
-    isFileOwner,
     configuredProviders.enableBanking,
     configuredProviders.goCardless,
     configuredProviders.pluggyai,
     configuredProviders.simpleFin,
     configuredProviders.akahu,
-    pluggyAiStatus,
-    simpleFinStatus,
-    syncServerStatus,
     enableBankingEnabled,
     akahuEnabled,
     isEnableBankingLoading,
@@ -794,15 +720,8 @@ export function useBuiltInBankSyncProviders({
     t,
   ]);
 
-  const permissionWarning = getPermissionWarning(
-    syncServerStatus,
-    isAdmin,
-    isFileOwner,
-  );
-
   return {
     providers,
     syncServerStatus,
-    permissionWarning,
   };
 }

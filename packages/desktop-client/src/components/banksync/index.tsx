@@ -27,8 +27,7 @@ export function BankSync() {
   const { data: accounts = [] } = useAccounts();
   const dispatch = useDispatch();
   const syncSourceReadable = useMemo(() => getSyncSourceReadable(t), [t]);
-  const { providers, syncServerStatus, permissionWarning } =
-    useBuiltInBankSyncProviders();
+  const { providers, syncServerStatus } = useBuiltInBankSyncProviders();
 
   const [hoveredAccount, setHoveredAccount] = useState<
     AccountEntity['id'] | null
@@ -86,7 +85,6 @@ export function BankSync() {
       <BuiltInProviders
         providers={providers}
         syncServerStatus={syncServerStatus}
-        permissionWarning={permissionWarning}
       />
 
       {hasLinkedAccounts && <AutomaticSyncSettings />}

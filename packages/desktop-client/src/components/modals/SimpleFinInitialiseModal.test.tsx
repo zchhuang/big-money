@@ -6,29 +6,21 @@ import { TestProviders } from '#mocks';
 
 import { SimpleFinInitialiseModal } from './SimpleFinInitialiseModal';
 
-vi.mock('#hooks/useCurrentAccess', () => ({
-  useCurrentAccess: () => ({ cloudFileId: 'budget-a', isAdmin: true }),
-}));
-
 vi.mock('@actual-app/core/platform/client/connection', () => ({
   send: vi.fn(),
   listen: vi.fn(),
   unlisten: vi.fn(),
 }));
 
-async function switchToGlobal() {
+async function saveToken() {
   const onSuccess = vi.fn();
   render(
     <TestProviders>
-      <SimpleFinInitialiseModal
-        credentialSource="per-budget-file"
-        onSuccess={onSuccess}
-      />
+      <SimpleFinInitialiseModal onSuccess={onSuccess} />
     </TestProviders>,
   );
-  fireEvent.click(screen.getByLabelText('For this budget only'));
   fireEvent.change(screen.getByLabelText('Token:'), {
-    target: { value: 'new-global-token' },
+    target: { value: 'fixture-token' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
   return onSuccess;
@@ -38,31 +30,25 @@ beforeEach(() => {
   vi.mocked(send).mockReset();
 });
 
-// The server keeps one SimpleFIN pair per financial profile, so a budget has
-// no pair of its own to clear: clearing one after saving would delete the
-// token just saved (PROFILES.md, Connector secrets).
-it('saves the token and clears nothing after it when switching to shared credentials', async () => {
-  const onSuccess = await switchToGlobal();
-  await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(false));
+// The server keeps one SimpleFIN token per financial profile and drops the
+// access key claimed from an older one (PROFILES.md, Connector secrets).
+it("saves the token as the person's own, with no budget and no per-budget choice", async () => {
+  const onSuccess = await saveToken();
+  await waitFor(() => expect(onSuccess).toHaveBeenCalledWith());
   expect(vi.mocked(send).mock.calls).toEqual([
-    [
-      'secret-set',
-      { name: 'simplefin_token', value: 'new-global-token', fileId: null },
-    ],
-    ['secret-set', { name: 'simplefin_accessKey', value: null, fileId: null }],
+    ['secret-set', { name: 'simplefin_token', value: 'fixture-token' }],
   ]);
+  expect(screen.queryByText('For this budget only')).toBeNull();
 });
 
-it('does not report success when clearing the old access key fails', async () => {
-  vi.mocked(send)
-    .mockResolvedValueOnce(undefined)
-    .mockResolvedValueOnce({ error: 'internal' });
-  const onSuccess = await switchToGlobal();
+it('does not report success when saving fails', async () => {
+  vi.mocked(send).mockResolvedValueOnce({ error: 'internal' });
+  const onSuccess = await saveToken();
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: 'Save and continue' }),
     ).toBeEnabled(),
   );
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(1);
   expect(onSuccess).not.toHaveBeenCalled();
 });

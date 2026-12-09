@@ -40,9 +40,8 @@ app.post(
       status: 'ok',
       data: {
         configured,
-        // 'global' keeps today's app working: it sends no budget for the
-        // profile's own secrets (slice 2b renames this).
-        source: configured ? 'global' : null,
+        // The token always belongs to the request's financial profile.
+        source: configured ? 'profile' : null,
       },
     });
   }),

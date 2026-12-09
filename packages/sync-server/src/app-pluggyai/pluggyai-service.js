@@ -16,10 +16,9 @@ function hasCredentials(profileId) {
   );
 }
 
-// 'global' keeps today's app working: it sends no budget for the profile's
-// own secrets (slice 2b renames this).
+// Pluggy's credentials always belong to the request's financial profile.
 function getCredentialSource(profileId) {
-  return hasCredentials(profileId) ? 'global' : null;
+  return hasCredentials(profileId) ? 'profile' : null;
 }
 
 function getPluggyClient(profileId) {

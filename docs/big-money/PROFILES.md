@@ -98,9 +98,12 @@ included. Enable Banking's bank callback has no session, so the profile that
 started an authorization is remembered with its state; only that profile can
 poll or complete it, and the callback finishes it with that profile's secrets.
 Deleting a budget leaves its owner's secrets, which serve their other budgets.
-Status routes still answer `source: 'global'` when a profile's secrets are set,
-which keeps today's app working. The app's admin and per-budget wording and
-choices stay until slice 2b.
+SimpleFIN and Pluggy status answers `source: 'profile'` when the profile's
+secrets are set. The app offers every provider's setup to anyone signed in,
+saves without a budget, and says the credentials are the person's own; it no
+longer offers "for this budget only" or labels credentials "global" (slice
+2b). An app from before 2b, talking to this server, labels configured SimpleFIN
+or Pluggy credentials "this budget only", which is wrong but harmless.
 
 Migration `1797019200000-profile-secrets` decides once where each old secret
 goes, and nothing decides again later. The user decided that old secrets move
@@ -198,8 +201,6 @@ slice 2, so an admin cannot use or read another person's either.
 
 ## Not yet built
 
-- The app's connector settings for everyone, not only admins, and a status
-  `source` that says "profile" (slice 2b, with screenshots).
 - A profile scope in the CLI feedback sidecar key, so two people on one device
   do not share it.
 - Households, invitations to a profile, profile switching in the app, and

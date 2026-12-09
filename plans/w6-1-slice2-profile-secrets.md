@@ -42,8 +42,10 @@ their own banks and nobody reads another's.
   start with the key seals them. Atomic; idempotent.
 - Client: one change in this slice: the SimpleFIN modal no longer clears a
   budget's own pair after saving shared credentials (a budget has none, and
-  it would delete the token just saved). Slice 2b opens the settings to
-  every signed-in person and renames the source (screenshots).
+  it would delete the token just saved). Slice 2b (done) opens the settings
+  to every signed-in person, drops the per-budget choice and the "global"
+  label, and renames the source to `profile` (screenshots in
+  `docs/pr-evidence/connector-settings/`).
 
 ## Steps and checks
 

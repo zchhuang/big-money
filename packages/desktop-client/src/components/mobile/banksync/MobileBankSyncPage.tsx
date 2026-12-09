@@ -37,8 +37,7 @@ export function MobileBankSyncPage() {
     'mobile.bankSyncProvidersCollapsed',
   );
   const syncSourceReadable = useMemo(() => getSyncSourceReadable(t), [t]);
-  const { providers, syncServerStatus, permissionWarning } =
-    useBuiltInBankSyncProviders();
+  const { providers, syncServerStatus } = useBuiltInBankSyncProviders();
 
   const openAccounts = useMemo(
     () => accounts.filter(a => !a.closed),
@@ -115,7 +114,6 @@ export function MobileBankSyncPage() {
         <BuiltInProviders
           providers={providers}
           syncServerStatus={syncServerStatus}
-          permissionWarning={permissionWarning}
           isCollapsed={providersCollapsed}
           onToggleCollapse={() => setProvidersCollapsed(!providersCollapsed)}
         />

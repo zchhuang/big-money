@@ -47,9 +47,7 @@ Server Version 24.10.0 or higher are required for this feature.
 
     <img width="510" alt="The Set-up SimpleFIN dialog with an empty Token field" src="/img/advanced/bank-sync/simplefin-setup-modal@2x.webp" />
 
-To use separate SimpleFIN credentials for this budget, enable **For this budget only** during setup. The budget must be uploaded to your sync server first. Administrators can choose global or budget-specific credentials; other budget owners can configure budget-specific credentials when global credentials are not active.
-
-Budget-specific credentials take precedence over global credentials. Resetting them affects only that budget, which will then use global credentials if available.
+Each person signed in to the server sets up their own SimpleFIN credentials. They are used for all of that person's budgets, and nobody else on the server can use or see them. Resetting them affects only you.
 
 ### Link Accounts with SimpleFIN
 

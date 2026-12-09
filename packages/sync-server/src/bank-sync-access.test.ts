@@ -15,15 +15,20 @@ import { app } from './app';
 // profile, with that profile's own secrets: anyone signed in reaches their
 // own, and nobody reaches another's (PROFILES.md).
 describe.each([
-  ['gocardless', ['gocardless_secretId', 'gocardless_secretKey']],
-  ['simplefin', ['simplefin_token', 'simplefin_accessKey']],
+  ['gocardless', ['gocardless_secretId', 'gocardless_secretKey'], undefined],
+  ['simplefin', ['simplefin_token', 'simplefin_accessKey'], 'profile'],
   [
     'pluggyai',
     ['pluggyai_clientId', 'pluggyai_clientSecret', 'pluggyai_itemIds'],
+    'profile',
   ],
-  ['akahu', ['akahu_userToken', 'akahu_appToken']],
-  ['enablebanking', ['enablebanking_applicationId', 'enablebanking_secretKey']],
-] as const)('the /%s connector', (connector, names) => {
+  ['akahu', ['akahu_userToken', 'akahu_appToken'], undefined],
+  [
+    'enablebanking',
+    ['enablebanking_applicationId', 'enablebanking_secretKey'],
+    undefined,
+  ],
+] as const)('the /%s connector', (connector, names, configuredSource) => {
   withConnectorSecretsKey();
 
   it('refuses a request without a session', async () => {
@@ -47,6 +52,11 @@ describe.each([
     expect(asAdmin.body.data.configured).toBe(true);
     expect(asUser.status).toBe(200);
     expect(asUser.body.data.configured).toBe(false);
+    // SimpleFIN and Pluggy name where the credentials live: the profile.
+    expect(asAdmin.body.data.source).toBe(configuredSource);
+    expect(asUser.body.data.source).toBe(
+      configuredSource === undefined ? undefined : null,
+    );
   });
 
   it("refuses another person's profile", async () => {

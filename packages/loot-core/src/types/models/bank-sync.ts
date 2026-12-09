@@ -29,7 +29,8 @@ export const SYNC_PROVIDERS = [
 ] as const;
 
 export type BankSyncProviders = (typeof SYNC_PROVIDERS)[number];
-export type BankSyncCredentialSource = 'per-budget-file' | 'global';
+// Connector credentials belong to the signed-in person's financial profile.
+export type BankSyncCredentialSource = 'profile';
 export type BankSyncProviderStatus = {
   configured?: boolean;
   source?: BankSyncCredentialSource;

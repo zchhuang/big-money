@@ -15,7 +15,6 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
 import { APP_NAME } from '#appName';
-import { Warning } from '#components/alerts';
 import { Link } from '#components/common/Link';
 
 import type { BuiltInBankSyncProviderState } from './useBuiltInBankSyncProviders';
@@ -23,7 +22,6 @@ import type { BuiltInBankSyncProviderState } from './useBuiltInBankSyncProviders
 type BuiltInProvidersProps = {
   providers: BuiltInBankSyncProviderState[];
   syncServerStatus: 'offline' | 'no-server' | 'online';
-  permissionWarning: 'general' | 'file-owner' | null;
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
 };
@@ -31,7 +29,6 @@ type BuiltInProvidersProps = {
 export function BuiltInProviders({
   providers,
   syncServerStatus,
-  permissionWarning,
   isCollapsed = false,
   onToggleCollapse,
 }: BuiltInProvidersProps) {
@@ -78,6 +75,10 @@ export function BuiltInProviders({
           <Trans>
             Set up a bank sync provider, then link new accounts or connect an
             existing {{ appName: APP_NAME }} account.
+          </Trans>{' '}
+          <Trans>
+            The credentials you enter are yours: other people on this server set
+            up their own.
           </Trans>
         </Paragraph>
       </View>
@@ -153,25 +154,6 @@ export function BuiltInProviders({
                     <Text size="extra-large" style={{ fontWeight: 600 }}>
                       {provider.displayName}
                     </Text>
-                    {provider.isConfigured && provider.credentialSource && (
-                      <Text
-                        size="small"
-                        style={{
-                          alignSelf: 'flex-start',
-                          borderRadius: 999,
-                          backgroundColor: theme.buttonPrimaryBackground,
-                          color: theme.buttonPrimaryText,
-                          fontWeight: 500,
-                          padding: '2px 8px',
-                        }}
-                      >
-                        {provider.credentialSource === 'global' ? (
-                          <Trans>global</Trans>
-                        ) : (
-                          <Trans>this budget only</Trans>
-                        )}
-                      </Text>
-                    )}
                   </View>
                   <Text
                     size="medium"
@@ -257,36 +239,9 @@ export function BuiltInProviders({
                   <Trans>Link bank account</Trans>
                 </ButtonWithLoading>
               </View>
-              {provider.supportsPerBudgetFile &&
-                provider.credentialSource === 'global' &&
-                !provider.canConfigure && (
-                  <Text size="medium" style={{ color: theme.pageTextSubdued }}>
-                    <Trans>
-                      Reset credentials before setting credentials for this
-                      budget file.
-                    </Trans>
-                  </Text>
-                )}
             </View>
           ))}
         </View>
-      )}
-
-      {permissionWarning && (
-        <Warning>
-          {permissionWarning === 'file-owner' ? (
-            <Trans>
-              You don&apos;t have the required permissions to configure all bank
-              sync providers. You can set up Pluggy.ai because you are the owner
-              of this budget file.
-            </Trans>
-          ) : (
-            <Trans>
-              You don&apos;t have the required permissions to configure bank
-              sync providers. Please contact an Admin.
-            </Trans>
-          )}
-        </Warning>
       )}
     </View>
   );
