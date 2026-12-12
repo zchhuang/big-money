@@ -297,3 +297,202 @@ describe('source batch ingestion', () => {
     expect(store.transactions()).toHaveLength(0);
   });
 });
+
+describe('bank balances in a batch', () => {
+  function withBalance(
+    balance: SourceBatch['accounts'][number]['balance'],
+    patch: Partial<SourceBatch> = {},
+  ) {
+    return batch({
+      accounts: [
+        {
+          externalId: 'wallet-account',
+          definition: { name: 'Fixture wallet', type: 'wallet', currency },
+          balance,
+        },
+      ],
+      ...patch,
+    });
+  }
+  const current = { ...currency, minor: '50000' };
+
+  it('keeps the latest balance each source reports, and never an older one', () => {
+    store.ingestBatch(
+      withBalance({ current, asOf: '2026-11-12T08:00:00Z' }, { version: 2 }),
+    );
+    store.ingestBatch(
+      withBalance(
+        { current: { ...current, minor: '1' }, asOf: '2026-11-01T00:00:00Z' },
+        { version: 1 },
+      ),
+    );
+    const [saved] = store.balances();
+    expect(saved).toEqual({
+      accountId: store.accounts()[0].id,
+      source,
+      current,
+      asOf: '2026-11-12T08:00:00Z',
+    });
+    expect(
+      db.prepare('SELECT payload FROM financial_account_balances').get(),
+    ).not.toMatchObject({ payload: expect.stringContaining('50000') });
+  });
+
+  it('forgets a balance the source no longer reports, and keeps it when the source says nothing', () => {
+    store.ingestBatch(withBalance({ current, asOf: '2026-11-12T08:00:00Z' }));
+    store.ingestBatch(withBalance(undefined, { version: 2 }));
+    expect(store.balances()).toHaveLength(1);
+    store.ingestBatch(withBalance(null, { version: 3 }));
+    expect(store.balances()).toEqual([]);
+  });
+
+  it('rejects a balance it cannot trust without rejecting the account or its transactions', () => {
+    const summary = store.ingestBatch(
+      withBalance({
+        current: { code: 'EUR', scale: 2, minor: '100' },
+        asOf: '2026-11-12T08:00:00Z',
+      }),
+    );
+    expect(summary).toMatchObject({ accounts: 1, created: 1 });
+    expect(summary.rejected).toEqual([
+      {
+        kind: 'balance',
+        externalId: 'wallet-account',
+        reason: 'financial-account-currency-mismatch',
+      },
+    ]);
+    expect(store.balances()).toEqual([]);
+    for (const asOf of ['yesterday', '']) {
+      expect(
+        store.ingestBatch(withBalance({ current, asOf }, { version: 2 }))
+          .rejected,
+      ).toMatchObject([
+        { kind: 'balance', reason: 'invalid-financial-timestamp' },
+      ]);
+    }
+  });
+
+  it('plans an opening row from the balance once the account is mapped', () => {
+    db.prepare(
+      "INSERT INTO files(id, owner) VALUES ('budget-a', 'user-a')",
+    ).run();
+    store.ingestBatch(withBalance({ current, asOf: '2026-11-12T08:00:00Z' }));
+    const [acct] = store.accounts();
+    expect(store.projection('budget-a', 'USD').openings).toEqual([]);
+    store.mapAccount(acct.id, 'budget-a', 'actual-wallet', null);
+    const plan = store.projection('budget-a', 'USD');
+    expect(plan.openings).toMatchObject([
+      {
+        financialAccountId: acct.id,
+        transaction: { account: 'actual-wallet', amount: 51299 },
+      },
+    ]);
+    expect(plan.balances).toMatchObject([
+      { account: 'actual-wallet', bankBalance: 50000 },
+    ]);
+  });
+});
+
+describe('acknowledged opening rows', () => {
+  const current = { ...currency, minor: '50000' };
+  function mapped(budget = 'budget-a') {
+    db.prepare('INSERT OR IGNORE INTO files(id, owner) VALUES (?, ?)').run(
+      budget,
+      'user-a',
+    );
+    store.ingestBatch(
+      batch({
+        accounts: [
+          {
+            externalId: 'wallet-account',
+            definition: { name: 'Fixture wallet', type: 'wallet', currency },
+            balance: { current, asOf: '2026-11-12T08:00:00Z' },
+          },
+        ],
+      }),
+    );
+    const [acct] = store.accounts();
+    store.mapAccount(acct.id, budget, 'actual-wallet', null);
+    return acct.id;
+  }
+  function openingRow(budget = 'budget-a') {
+    return store.projection(budget, 'USD').openings?.[0]?.actualTransactionId;
+  }
+
+  it('plans the opening with the budget row the app wrote for it, per budget', () => {
+    const id = mapped();
+    mapped('budget-b');
+    expect(openingRow()).toBeNull();
+
+    const ack = { financialAccountId: id, actualTransactionId: 'row-open' };
+    store.acknowledgeLedger('budget-a', {
+      transactions: [],
+      removals: [],
+      openings: [ack],
+    });
+    // Repeating it is harmless.
+    store.acknowledgeLedger('budget-a', {
+      transactions: [],
+      removals: [],
+      openings: [ack],
+    });
+
+    expect(openingRow()).toBe('row-open');
+    expect(openingRow('budget-b')).toBeNull();
+  });
+
+  it('refuses a second row for an opening, a row already used, and an account not mapped here, recording nothing', () => {
+    const id = mapped();
+    const [tx] = store.transactions();
+    store.acknowledgeLedger('budget-a', {
+      transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-tx' }],
+      removals: [],
+      openings: [{ financialAccountId: id, actualTransactionId: 'row-open' }],
+    });
+    for (const [openings, reason] of [
+      [
+        [{ financialAccountId: id, actualTransactionId: 'row-other' }],
+        'financial-transaction-already-mapped',
+      ],
+      [
+        [{ financialAccountId: id, actualTransactionId: 'row-tx' }],
+        'financial-transaction-already-mapped',
+      ],
+      [
+        [{ financialAccountId: 'unknown', actualTransactionId: 'row-x' }],
+        'financial-account-not-found',
+      ],
+    ] as const) {
+      expect(() =>
+        store.acknowledgeLedger('budget-a', {
+          transactions: [],
+          removals: [],
+          openings: [...openings],
+        }),
+      ).toThrow(reason);
+    }
+    store.unmapAccount(id, 'budget-a');
+    expect(() =>
+      store.acknowledgeLedger('budget-a', {
+        transactions: [],
+        removals: [],
+        openings: [{ financialAccountId: id, actualTransactionId: 'row-y' }],
+      }),
+    ).toThrow('financial-account-not-mapped');
+  });
+
+  it('forgets the opening row when the account is unmapped, so a new mapping finds it again', () => {
+    const id = mapped();
+    store.acknowledgeLedger('budget-a', {
+      transactions: [],
+      removals: [],
+      openings: [{ financialAccountId: id, actualTransactionId: 'row-open' }],
+    });
+    // Changing only the start date keeps it.
+    store.mapAccount(id, 'budget-a', 'actual-wallet', '2026-11-01');
+    expect(openingRow()).toBe('row-open');
+    store.unmapAccount(id, 'budget-a');
+    store.mapAccount(id, 'budget-a', 'actual-other', null);
+    expect(openingRow()).toBeNull();
+  });
+});

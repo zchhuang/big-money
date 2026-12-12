@@ -413,6 +413,64 @@ describe('financial API ledger plan', () => {
     expect(store().projection(fileId, 'USD').deletions).toHaveLength(1);
   });
 
+  it('records the row of an opening, and refuses a malformed one or one in another budget', async () => {
+    const bank = { provider: 'fixture', connectionId: 'connection-opening' };
+    function withBalance(budget: string) {
+      const own = store();
+      own.ingestBatch({
+        source: bank,
+        version: 1,
+        observedAt: '2026-11-12T12:00:00Z',
+        accounts: [
+          {
+            externalId: 'account-1',
+            definition,
+            balance: {
+              current: { code: 'USD', scale: 2, minor: '1000' },
+              asOf: '2026-11-12T12:00:00Z',
+            },
+          },
+        ],
+        transactions: [],
+        coverage: { kind: 'full' },
+        rejected: [],
+      });
+      const [acct] = own.accounts();
+      own.mapAccount(acct.id, budget, `actual-${budget}`, null);
+      return acct.id;
+    }
+    const id = withBalance(fileId);
+    withBalance(otherFileId);
+    const ack = { financialAccountId: id, actualTransactionId: 'row-open' };
+
+    await send('/acknowledge', {
+      transactions: [],
+      removals: [],
+      openings: [{ financialAccountId: id }],
+    }).expect(400);
+    await send(
+      '/acknowledge',
+      { transactions: [], removals: [], openings: [ack] },
+      otherFileId,
+    ).expect(200);
+    expect(
+      store().projection(fileId, 'USD').openings?.[0].actualTransactionId,
+    ).toBeNull();
+
+    await send('/acknowledge', {
+      transactions: [],
+      removals: [],
+      openings: [ack],
+    }).expect(200);
+    const response = await send('/plan', { budgetCurrency: 'USD' }).expect(200);
+    expect(response.body.data.openings).toEqual([
+      expect.objectContaining({
+        financialAccountId: id,
+        actualTransactionId: 'row-open',
+      }),
+    ]);
+  });
+
   it("cannot acknowledge the profile's transactions of another budget", async () => {
     const elsewhere = seed(otherFileId);
     seed(fileId);

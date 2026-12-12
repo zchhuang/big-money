@@ -215,6 +215,8 @@ export const PROFILE_FINANCIAL_TABLES = `
 // Needs the profiles tables (createProfileSchema) first.
 export function applyFinancialSchema(db: Database.Database) {
   db.exec(PROFILE_FINANCIAL_TABLES);
+  addAccountBalances(db);
+  addOpeningRows(db);
   addPortfolioTables(db);
 }
 
@@ -242,4 +244,55 @@ export function dropRemovalExcluded(db: Database.Database) {
   db.exec(
     'ALTER TABLE financial_transaction_links DROP COLUMN removal_excluded;',
   );
+}
+
+// The latest balance each source reported for each account. One row per
+// account and source; an older source version never replaces a newer one.
+// The amount is sealed; the version and as-of time are indexed metadata.
+export function addAccountBalances(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS financial_account_balances (
+      profile_id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      connection_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      as_of TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      PRIMARY KEY(profile_id, account_id, provider, connection_id),
+      FOREIGN KEY(profile_id, account_id) REFERENCES financial_accounts(profile_id, id) ON DELETE CASCADE
+    );
+  `);
+}
+export function dropAccountBalances(db: Database.Database) {
+  db.exec('DROP TABLE IF EXISTS financial_account_balances;');
+}
+// The budget row holding each mapped account's opening (Starting Balance),
+// acknowledged like a transaction's, so a device that has not received it
+// does not write a second. Unmapping deletes the link and with it this row ID.
+function hasOpeningRows(db: Database.Database) {
+  return db
+    .prepare<[], { name: string }>(
+      "SELECT name FROM pragma_table_info('financial_account_links')",
+    )
+    .all()
+    .some(column => column.name === 'opening_transaction_id');
+}
+export function addOpeningRows(db: Database.Database) {
+  if (!hasOpeningRows(db)) {
+    db.exec(
+      'ALTER TABLE financial_account_links ADD COLUMN opening_transaction_id TEXT;',
+    );
+  }
+  db.exec(
+    'CREATE UNIQUE INDEX IF NOT EXISTS financial_account_links_opening ON financial_account_links(file_id, opening_transaction_id);',
+  );
+}
+export function dropOpeningRows(db: Database.Database) {
+  db.exec('DROP INDEX IF EXISTS financial_account_links_opening;');
+  if (hasOpeningRows(db)) {
+    db.exec(
+      'ALTER TABLE financial_account_links DROP COLUMN opening_transaction_id;',
+    );
+  }
 }

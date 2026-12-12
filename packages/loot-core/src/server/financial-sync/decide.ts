@@ -21,10 +21,38 @@ function bankChanges(
   return changes;
 }
 
+/**
+ * What a live row needs to match the bank's version: nothing, the changes,
+ * or the reason it is held. Shared by bank rows and opening rows.
+ */
+export function decideBankChange(
+  existing: BudgetRow,
+  planned: PlannedTransaction,
+  openAccounts: ReadonlySet<string>,
+):
+  | { changes: BankFieldChanges }
+  | { reason: 'account-unavailable' | 'locked' | 'split' }
+  | null {
+  const changes = bankChanges(existing, planned);
+  if (Object.keys(changes).length === 0) return null;
+  // Actual closes an account only at a zero balance; a bank change would
+  // break that without the user seeing it.
+  if (!openAccounts.has(existing.account)) {
+    return { reason: 'account-unavailable' };
+  }
+  if (existing.reconciled) return { reason: 'locked' };
+  // The children's amounts must add up to the parent's; only the user can
+  // redistribute them.
+  if (existing.is_parent && changes.amount !== undefined) {
+    return { reason: 'split' };
+  }
+  return { changes };
+}
+
 // The row an import ID belongs to. The ID is unique to one canonical
 // transaction, so the row is found in whatever account the user moved it to.
 // A live row wins over a deleted one; two live rows are ambiguous.
-function findByImportedId(
+export function findByImportedId(
   rows: readonly BudgetRow[],
   importedId: string,
 ): BudgetRow | 'ambiguous' | undefined {
@@ -131,28 +159,15 @@ export function decideSync(
       continue;
     }
 
-    const changes = bankChanges(existing, transaction);
-    if (Object.keys(changes).length === 0) continue;
-
-    if (!openAccounts.has(existing.account)) {
-      // Actual closes an account only at a zero balance; a bank change would
-      // break that without the user seeing it.
-      decision.held.push({
-        canonicalId,
-        id: existing.id,
-        reason: 'account-unavailable',
-      });
-    } else if (existing.reconciled) {
-      decision.held.push({ canonicalId, id: existing.id, reason: 'locked' });
-    } else if (existing.is_parent && changes.amount !== undefined) {
-      // The children's amounts must add up to the parent's; only the user
-      // can redistribute them.
-      decision.held.push({ canonicalId, id: existing.id, reason: 'split' });
+    const change = decideBankChange(existing, transaction, openAccounts);
+    if (change === null) continue;
+    if ('reason' in change) {
+      decision.held.push({ canonicalId, id: existing.id, ...change });
     } else {
       decision.updates.push({
         canonicalId,
         id: existing.id,
-        changes,
+        changes: change.changes,
         isParent: existing.is_parent,
       });
     }

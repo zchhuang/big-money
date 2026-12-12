@@ -419,10 +419,30 @@ describe('atomic source ingestion', () => {
       transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-1' }],
       removals: [],
     });
+    store.ingestBatch({
+      source,
+      version: 2,
+      observedAt: '2026-11-12T12:00:00Z',
+      accounts: [
+        {
+          externalId: 'account-1',
+          definition: definition(),
+          balance: {
+            current: { code: 'USD', scale: 2, minor: '100' },
+            asOf: '2026-11-12T12:00:00Z',
+          },
+        },
+      ],
+      transactions: [],
+      coverage: { kind: 'partial', removed: [] },
+      rejected: [],
+    });
+    expect(store.balances()).toHaveLength(1);
     const other = createFinancialStore(db, vault, 'profile-b');
     other.registerAccount(source, 'account-1', definition());
     db.prepare('DELETE FROM users WHERE id=?').run('user-a');
     for (const table of [
+      'financial_account_balances',
       'financial_observations',
       'financial_transaction_links',
       'financial_account_links',
@@ -433,7 +453,7 @@ describe('atomic source ingestion', () => {
       db.prepare('SELECT profile_id FROM financial_accounts').all(),
     ).toEqual([{ profile_id: 'profile-b' }]);
     db.exec(
-      'DROP TABLE financial_transaction_links; DROP TABLE financial_account_links;',
+      'DROP TABLE financial_account_balances; DROP TABLE financial_transaction_links; DROP TABLE financial_account_links;',
     );
     dropFinancialSchema(db);
     expect(

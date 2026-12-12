@@ -384,7 +384,7 @@ where its account is unmapped, so a later removal there is excluded again), and 
 not listed (migration `1797105600000-financial-removal-excluded`).
 Accounts expose `connections` (provider and connection ID only) so the screen
 can group them under connections. New budget accounts created from the screen
-start at balance 0 until W2.2 reconciliation.
+start at balance 0; since L015 the next sync adds their Starting Balance row.
 
 Rejected: deleting imported rows on unmap (destroys the user's edits and
 categories), moving them to the new account on re-map (silently rewrites
@@ -455,6 +455,43 @@ same safety rules), storing feedback in the budget database (it would sync
 one person's corrections to everyone who opens the budget, against W6's
 per-person rule), and reusing the CLI's sidecar from the app (the browser
 cannot read the CLI's cache, and the two run against different copies).
+
+### L015 — Bank balances feed opening rows the budget follows
+
+**Status:** Implemented on `claude/w2-2-balances` (2026-12-11), PR 1 of
+`plans/w2-2-reconciliation.md`; see
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#bank-balances-and-opening-rows).
+
+The source contract carries an optional balance per account, signed like
+transactions; the financial module keeps the latest per account and source
+(`financial_account_balances`, migration
+`1797150000000-financial-account-balances`, amount sealed). The ledger plan
+gains `openings` (bank balance less the posted rows planned for the account)
+and `balances` (per Actual account, the sum of its mapped accounts' bank
+balances). Both are optional in the shared `LedgerPlan` so an app and server
+of different versions still sync. The app writes each opening as a Starting
+Balance row with import ID `big-money:opening:<financial account id>`, finds
+it by that ID, and acknowledges its row like a bank row's
+(`financial_account_links.opening_transaction_id`, same migration), so a
+device that has not received another device's opening holds it as
+`missing-row` instead of writing a second (coordinator review, 2026-12-11).
+
+User decisions (2026-12-11): the opening follows the bank until the account
+is reconciled (D1), like a bank row, and is not written into an account
+holding rows of the user's own (D2). Transfers will be linked automatically
+only for unique pairs with a transfer signal on uncategorized rows (D3), and
+a transfer between two accounts of one budget account keeps both rows (D4);
+those are later PRs of the plan.
+
+The cost: an opening that follows can hide a bank-side gap until the account
+is reconciled. Rejected: an opening written once (wrong while Plaid's
+history is still arriving, and after a start-date change), storing the
+opening's amount on the server (a second source of truth beside the budget
+row; only its row ID is stored), waiting for an acknowledged bank row before
+writing an opening (strands loans and quiet accounts with no transactions),
+and
+computing it in the app from budget rows (the app cannot tell rows the bank
+sent from rows the user changed).
 
 ## Boundaries still to decide
 

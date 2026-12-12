@@ -1,6 +1,9 @@
 import type { FinancialSyncResult } from '@actual-app/core/server/financial/app';
 
-import { financialSyncNotifications } from './syncNotifications';
+import {
+  financialSyncNotifications,
+  hasLedgerChanges,
+} from './syncNotifications';
 
 function result(
   overrides: {
@@ -23,6 +26,8 @@ function result(
         removed: 0,
         held: [],
         excluded: 0,
+        openings: { added: 0, updated: 0, held: [] },
+        balances: [],
         ...overrides.ledger,
       },
     },
@@ -41,6 +46,36 @@ describe('financialSyncNotifications', () => {
         message:
           'Bank sync added 3, matched 1, updated 2 and removed 4 transactions.',
       },
+    ]);
+  });
+
+  it('counts a starting balance written or brought to the bank as a change', () => {
+    for (const openings of [
+      { added: 1, updated: 0, held: [] },
+      { added: 0, updated: 1, held: [] },
+    ]) {
+      const outcome = result({ ledger: { openings } });
+      expect(hasLedgerChanges(outcome)).toBe(true);
+      expect(financialSyncNotifications(outcome)).toEqual([
+        {
+          type: 'message',
+          message: 'Bank sync set the starting balance to match the bank.',
+        },
+      ]);
+    }
+    // An opening that was not written is not a change, and not a warning.
+    const held = result({
+      ledger: {
+        openings: {
+          added: 0,
+          updated: 0,
+          held: [{ financialAccountId: 'a', id: null, reason: 'own-history' }],
+        },
+      },
+    });
+    expect(hasLedgerChanges(held)).toBe(false);
+    expect(financialSyncNotifications(held)).toEqual([
+      { type: 'message', message: 'Bank activity is up to date.' },
     ]);
   });
 
