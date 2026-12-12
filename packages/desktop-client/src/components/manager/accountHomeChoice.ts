@@ -10,20 +10,22 @@ export type AccountHome =
   | { kind: 'list' };
 
 /**
- * What a signed-in account sees on the home route: its first budget is made
- * for it, its only budget opens, and the list appears only for several
- * budgets, one that cannot open, or after it closed the auto-opened one.
+ * What a signed-in account sees on the home route right after signing in:
+ * its first budget is made for it, its only budget opens, and the list
+ * appears for several budgets or one that cannot open. Any other time
+ * (a new tab, after Switch file) `shouldAutoOpen` is false and the list
+ * shows.
  */
 export function chooseAccountHome({
   files,
   isOffline,
-  hasAutoOpened,
+  shouldAutoOpen,
 }: {
   files: readonly File[];
   isOffline: boolean;
-  hasAutoOpened: boolean;
+  shouldAutoOpen: boolean;
 }): AccountHome {
-  if (isOffline || hasAutoOpened) {
+  if (isOffline || !shouldAutoOpen) {
     return { kind: 'list' };
   }
   if (files.length === 0) {
@@ -45,19 +47,18 @@ export function chooseAccountHome({
   }
 }
 
-// The account whose budget was opened for it in this tab since it signed in.
-// Kept in sessionStorage so a reload does not reopen a budget they closed.
-const AUTO_OPENED_KEY = 'big-money-auto-opened-for';
+// Set by Log in and Sign up, used up by the account home's first decision.
+// Kept in sessionStorage so a reload in between does not lose it.
+const AUTO_OPEN_KEY = 'big-money-auto-open-pending';
 
-export function hasAutoOpenedFor(userId: string): boolean {
-  return globalThis.sessionStorage?.getItem(AUTO_OPENED_KEY) === userId;
+/** Called on each sign-in, so the account home opens the budget once. */
+export function markAutoOpenPending() {
+  globalThis.sessionStorage?.setItem(AUTO_OPEN_KEY, '1');
 }
 
-export function markAutoOpenedFor(userId: string) {
-  globalThis.sessionStorage?.setItem(AUTO_OPENED_KEY, userId);
-}
-
-/** Called on each sign-in, so a new sign-in opens the budget again. */
-export function resetAutoOpened() {
-  globalThis.sessionStorage?.removeItem(AUTO_OPENED_KEY);
+/** True once after a sign-in; clears the flag. */
+export function takeAutoOpenPending(): boolean {
+  const isPending = globalThis.sessionStorage?.getItem(AUTO_OPEN_KEY) === '1';
+  globalThis.sessionStorage?.removeItem(AUTO_OPEN_KEY);
+  return isPending;
 }

@@ -48,11 +48,12 @@ yarn workspace @actual-app/web e2e
 ```
 
 The app opens on Log in or Sign up, which need the sync server: run
-`yarn start:server-dev` and open localhost:5006. After signing in, the account
-home (`components/manager/AccountHome.tsx`) makes the first budget ("My
-budget"), opens a single budget, or lists several. `yarn start` alone (port 3001) has no server and shows an error. For demo data, open `/dev/local` in a
-dev build: it switches to budgeting without a server (`isLocalModeAllowed`),
-with the welcome screen and "Try the demo"; `/dev/server` switches back.
-Playwright runs get local mode on their own, so most e2e tests start there. The
-accounts e2e test (`e2e/accounts-auth.test.ts`) explains how to run it against
-a server.
+`yarn start:server-dev` and open localhost:5006. Right after signing in, the
+account home (`components/manager/AccountHome.tsx`) makes the first budget
+("My budget"), opens a single budget, or lists several; any other visit to it
+shows the list. `yarn start` alone (port 3001) has no server and shows an
+error. For demo data, open `/dev/local` in a dev build: it switches to
+budgeting without a server (`isLocalModeAllowed`), with the welcome screen and
+"Try the demo"; `/dev/server` switches back and signs you out. Playwright runs
+get local mode on their own, so most e2e tests start there. The accounts e2e
+test (`e2e/accounts-auth.test.ts`) explains how to run it against a server.

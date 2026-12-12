@@ -8,23 +8,17 @@ import {
 } from '#budgetfiles/budgetfilesSlice';
 import { useDispatch, useSelector } from '#redux';
 
-import {
-  chooseAccountHome,
-  hasAutoOpenedFor,
-  markAutoOpenedFor,
-} from './accountHomeChoice';
+import { chooseAccountHome, takeAutoOpenPending } from './accountHomeChoice';
 import { BudgetFileSelection } from './BudgetFileSelection';
 
 /**
- * The signed-in account's home: makes its first budget, or opens its only
- * one, and shows the budget list only when there is a choice to make.
+ * The signed-in account's home. Right after Log in or Sign up it makes the
+ * first budget, or opens the only one; otherwise, and when there is a choice
+ * to make, it shows the budget list.
  */
 export function AccountHome() {
   const dispatch = useDispatch();
   const userData = useSelector(state => state.user.data);
-  // An account without an id still gets the guard, so it can close a budget.
-  const userId =
-    (userData && 'userId' in userData ? userData.userId : null) ?? '';
   const isOffline = Boolean(userData?.offline);
   const [showList, setShowList] = useState(false);
 
@@ -38,16 +32,17 @@ export function AccountHome() {
       if (isCancelled) {
         return;
       }
+      // Used up by this decision, whatever it is, so a later run (coming
+      // back online, Switch file) shows the list instead of reopening.
       const home = chooseAccountHome({
         files: files ?? [],
         isOffline,
-        hasAutoOpened: hasAutoOpenedFor(userId),
+        shouldAutoOpen: takeAutoOpenPending(),
       });
       if (home.kind === 'list') {
         setShowList(true);
         return;
       }
-      markAutoOpenedFor(userId);
       if (home.kind === 'create') {
         await dispatch(createBudget({ budgetName: home.budgetName }));
       } else if (home.kind === 'open') {
@@ -61,12 +56,17 @@ export function AccountHome() {
         setShowList(true);
       }
     }
-    void run();
+    run().catch(() => {
+      // The files could not be listed: the list shows its own state.
+      if (!isCancelled) {
+        setShowList(true);
+      }
+    });
 
     return () => {
       isCancelled = true;
     };
-  }, [dispatch, isOffline, userId]);
+  }, [dispatch, isOffline]);
 
   return showList ? <BudgetFileSelection /> : null;
 }

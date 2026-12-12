@@ -21,14 +21,14 @@ function remote(cloudFileId: string): File {
 describe('chooseAccountHome', () => {
   it('creates the first budget for an account with none', () => {
     expect(
-      chooseAccountHome({ files: [], isOffline: false, hasAutoOpened: false }),
+      chooseAccountHome({ files: [], isOffline: false, shouldAutoOpen: true }),
     ).toEqual({ kind: 'create', budgetName: FIRST_BUDGET_NAME });
     expect(FIRST_BUDGET_NAME).toBe('My budget');
   });
 
   it('does not create a budget while the server cannot be reached', () => {
     expect(
-      chooseAccountHome({ files: [], isOffline: true, hasAutoOpened: false }),
+      chooseAccountHome({ files: [], isOffline: true, shouldAutoOpen: true }),
     ).toEqual({ kind: 'list' });
   });
 
@@ -37,14 +37,14 @@ describe('chooseAccountHome', () => {
       chooseAccountHome({
         files: [local('budget-1')],
         isOffline: false,
-        hasAutoOpened: false,
+        shouldAutoOpen: true,
       }),
     ).toEqual({ kind: 'open', id: 'budget-1' });
     expect(
       chooseAccountHome({
         files: [remote('cloud-1')],
         isOffline: false,
-        hasAutoOpened: false,
+        shouldAutoOpen: true,
       }),
     ).toEqual({ kind: 'download', cloudFileId: 'cloud-1' });
   });
@@ -55,7 +55,7 @@ describe('chooseAccountHome', () => {
       chooseAccountHome({
         files: [local('budget-1')],
         isOffline: false,
-        hasAutoOpened: true,
+        shouldAutoOpen: false,
       }),
     ).toEqual({ kind: 'list' });
   });
@@ -65,7 +65,7 @@ describe('chooseAccountHome', () => {
       chooseAccountHome({
         files: [local('budget-1'), remote('cloud-2')],
         isOffline: false,
-        hasAutoOpened: false,
+        shouldAutoOpen: true,
       }),
     ).toEqual({ kind: 'list' });
     expect(
@@ -82,33 +82,34 @@ describe('chooseAccountHome', () => {
           },
         ],
         isOffline: false,
-        hasAutoOpened: false,
+        shouldAutoOpen: true,
       }),
     ).toEqual({ kind: 'list' });
   });
 });
 
-describe('the once-per-sign-in guard', () => {
+describe('the once-per-sign-in auto-open', () => {
   afterEach(() => {
     globalThis.sessionStorage.clear();
     vi.resetModules();
   });
 
-  it('survives a page reload, so a closed budget stays closed', async () => {
+  it('is pending only after a sign-in, and only once', async () => {
+    const guard = await import('./accountHomeChoice');
+    // A home reached any other way (a new tab, Switch file) shows the list.
+    expect(guard.takeAutoOpenPending()).toBe(false);
+
+    guard.markAutoOpenPending();
+    expect(guard.takeAutoOpenPending()).toBe(true);
+    expect(guard.takeAutoOpenPending()).toBe(false);
+  });
+
+  it('survives a reload between sign-in and the home', async () => {
     const first = await import('./accountHomeChoice');
-    expect(first.hasAutoOpenedFor('user-1')).toBe(false);
-    first.markAutoOpenedFor('user-1');
+    first.markAutoOpenPending();
 
     vi.resetModules();
     const reloaded = await import('./accountHomeChoice');
-    expect(reloaded.hasAutoOpenedFor('user-1')).toBe(true);
-    expect(reloaded.hasAutoOpenedFor('user-2')).toBe(false);
-  });
-
-  it('is cleared by a new sign-in', async () => {
-    const guard = await import('./accountHomeChoice');
-    guard.markAutoOpenedFor('user-1');
-    guard.resetAutoOpened();
-    expect(guard.hasAutoOpenedFor('user-1')).toBe(false);
+    expect(reloaded.takeAutoOpenPending()).toBe(true);
   });
 });

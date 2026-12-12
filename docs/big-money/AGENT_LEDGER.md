@@ -1586,5 +1586,9 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Log in no longer redirects to Sign up on a server that needs its operator.
   - USER_ACCOUNTS.md decisions 8 and 11 and milestone 6, AGENTS.md, the
     desktop-client guide and the PR rules say how agents reach demo data.
+- **Review (fresh context):** "Switch file" reopened the budget in a new tab,
+  and coming back online could open one under the person. Fixed with a
+  one-shot auto-open flag set by Log in and Sign up; a load failure shows the
+  list. The new-tab e2e step failed on the pre-fix build.
 - **Checks:** recorded in the PR. The new unit tests failed first; the
   accounts e2e passed against a local server.

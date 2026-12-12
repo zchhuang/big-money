@@ -93,8 +93,9 @@ first one.
    own, which is how the existing e2e suite keeps running, and a dev build gets them only after
    opening `/dev/local` (`/dev/server` goes back). Any other build that cannot reach its server,
    the dev build included, shows an error; in a dev build it names `yarn start:server-dev` and
-   `/dev/local`. A browser left in local mode from before is pointed back at the server, so it
-   gets Log in. Trade-off: hiding a local copy is not encryption; anyone with access to the device
+   `/dev/local` (`/dev/server` also signs the developer out). A browser or desktop app left in
+   local mode from before (Actual's "Don't use a server") is pointed back at the server, so it
+   gets Log in; its local budgets with no owner go to the next account that signs in there. Trade-off: hiding a local copy is not encryption; anyone with access to the device
    can read it. Rejected: making every e2e test open `/dev/local`, which would change their entry
    points for no gain.
 9. **Password reset.** Decision: `yarn workspace @actual-app/sync-server run reset-user-password
@@ -123,8 +124,10 @@ first one.
 11. **After signing in** (2026-12-11). Decision: the account home opens the budget instead of a
     welcome screen. With no budget it makes one named "My budget" (`FIRST_BUDGET_NAME`) and opens
     it; with exactly one it opens or downloads it; with several, or offline, or a broken copy, it
-    shows the budget list. It opens a budget on its own once per sign-in: closing it ("Switch
-    file") shows the list. If opening fails, the list shows with the error. The list offers
+    shows the budget list. Only a sign-in auto-opens: Log in and Sign up set a one-shot flag
+    (sessionStorage) that the home uses up on its first decision. Reaching the home any other way
+    (a new tab, "Switch file", coming back online) shows the list; a new tab still reopens the
+    last budget as before. If opening fails, the list shows with the error. The list offers
     "Create new file" but not importing or test files. Sign out returns to Log in.
 
 ## Milestones

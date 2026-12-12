@@ -9,7 +9,7 @@ import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
 
 import { Link } from '#components/common/Link';
-import { resetAutoOpened } from '#components/manager/accountHomeChoice';
+import { markAutoOpenPending } from '#components/manager/accountHomeChoice';
 import { useNavigate } from '#hooks/useNavigate';
 import { useDispatch } from '#redux';
 import { loggedIn } from '#users/usersSlice';
@@ -49,7 +49,7 @@ export function Login() {
       setError(result.error);
       return;
     }
-    resetAutoOpened();
+    markAutoOpenPending();
     void dispatch(loggedIn());
   }
 

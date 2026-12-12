@@ -3,7 +3,7 @@
 // The first sign-up claims the server, so start each run with an empty data
 // directory. The default e2e run has no server (the app falls back to local
 // mode), so this file is skipped there.
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { AccountAuthPage } from './page-models/account-auth-page';
@@ -16,18 +16,21 @@ test.describe('Accounts', () => {
     'Needs a fresh Big Money account server; set E2E_ACCOUNT_SERVER and E2E_START_URL',
   );
 
+  let context: BrowserContext;
   let page: Page;
   let auth: AccountAuthPage;
 
   test.beforeEach(async ({ browser }) => {
-    page = await browser.newPage();
+    // A context of its own, so a test can open a second tab.
+    context = await browser.newContext();
+    page = await context.newPage();
     auth = new AccountAuthPage(page);
     // One page load per test: the server allows 500 requests a minute.
     await page.goto('/');
   });
 
   test.afterEach(async () => {
-    await page?.close();
+    await context?.close();
   });
 
   test('the owner signs up, invites one person, and budgets stay per account', async () => {
@@ -87,10 +90,19 @@ test.describe('Accounts', () => {
     await auth.signUp(friend, PASSWORD, invite);
     await page.waitForURL('**/budget');
     await expect(budgetName).toHaveText('My budget');
-    // A budget closed after a reload stays closed.
+    // In a new tab the last budget reopens, and Switch file there shows
+    // the list instead of opening it again (only a sign-in auto-opens).
+    const tab = await context.newPage();
+    const tabAuth = new AccountAuthPage(tab);
+    await tab.goto('/');
+    await expect(tab.getByTestId('budget-name')).toHaveText('My budget');
+    await tabAuth.switchFile();
+    await expect(tab.getByText('My budget')).toBeVisible();
+    await expect(tab.getByTestId('budget-name')).toHaveCount(0);
+    await tab.close();
+    // Closing it there leaves no last budget, so this tab lists it too.
     await page.reload();
-    await expect(budgetName).toHaveText('My budget');
-    await auth.switchFile();
+    await page.getByText('Files', { exact: true }).waitFor();
     await expect(page.getByText('My budget')).toBeVisible();
     await expect(page.getByText('My Finances')).toHaveCount(0);
     // Only the owner can invite.
