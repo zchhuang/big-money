@@ -34,6 +34,34 @@ export function describeRefundHeld(
   }
 }
 
+// Why the budget holds a match, as the end of a sentence in a message.
+function heldClause(t: TFunction, reason: RefundHeldReason): string {
+  switch (reason) {
+    case 'applied-on-its-way':
+      return t('another device applies it, and it arrives with the next sync');
+    case 'row-missing':
+      return t('one of its rows is not in this budget');
+    case 'reconciled':
+      return t('one of its rows is reconciled');
+    case 'off-budget':
+      return t('it is in an off-budget account');
+    case 'split':
+      return t('the money in is split');
+    case 'linked-elsewhere':
+      return t('one of its rows is in a transfer');
+    case 'purchase-uncategorized':
+      return t('the purchase has no category');
+    case 'split-partial':
+      return t('it pays back part of a split purchase');
+    case 'categorized':
+      return t('it has a category of its own');
+    case 'categorized-by-you':
+      return t('you changed its category');
+    default:
+      return t('the budget cannot apply it yet');
+  }
+}
+
 /** The share a repayment is of its purchase, as a word. */
 export function describeShare(t: TFunction, share: number): string {
   switch (share) {
@@ -80,18 +108,36 @@ export function describeRefundNotice(
         return t('The match could not be changed. Try again.');
     }
   }
+  if (notice.outcome === 'undone' && notice.incomplete) {
+    return t(
+      'Undone, except for the match it replaced: that one changed since, so it stays as it is.',
+    );
+  }
   if (notice.held) {
-    const reason = describeRefundHeld(t, notice.held);
-    if (notice.outcome === 'matched' || notice.outcome === 'picked') {
-      return t('Matched. Its category stays as it is for now: {{reason}}.', {
-        reason,
-        interpolation: { escapeValue: false },
-      });
+    const reason = heldClause(t, notice.held);
+    const options = { reason, interpolation: { escapeValue: false } };
+    switch (notice.outcome) {
+      case 'matched':
+      case 'picked':
+        return t(
+          'Matched. Its category stays as it is for now: {{reason}}.',
+          options,
+        );
+      case 'undone':
+        // Back to an automatic match over the inflow's own category: the
+        // budget gave that category back, and the row asks again.
+        return notice.held === 'categorized'
+          ? t('Undone. The match waits for you again: {{reason}}.', options)
+          : t(
+              'Undone. The budget keeps it as it is for now: {{reason}}.',
+              options,
+            );
+      default:
+        return t(
+          'Done. The budget keeps it as it is for now: {{reason}}.',
+          options,
+        );
     }
-    return t('Done. The budget keeps it as it is for now: {{reason}}.', {
-      reason,
-      interpolation: { escapeValue: false },
-    });
   }
   const later = notice.applied
     ? ''

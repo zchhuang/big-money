@@ -21,6 +21,7 @@ import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 
 import { PaysBackPicker } from './PaysBackPicker';
+import { isBankRow } from './refundReviewModel';
 import { RefundReviewSection } from './RefundReviewSection';
 import { ReviewKeyLegend } from './ReviewKeyLegend';
 import { describeReviewOutcome, describeReviewProblem } from './reviewMessages';
@@ -474,7 +475,10 @@ export function ReviewQueuePage() {
                   setSplittingId(item.id);
                 }}
                 onPaysBack={
-                  refunds.isAvailable && item.amount > 0 && !item.parentId
+                  refunds.isAvailable &&
+                  item.amount > 0 &&
+                  !item.parentId &&
+                  isBankRow(item.importedId)
                     ? () => {
                         setSplittingId(null);
                         setPayingBackId(item.id);

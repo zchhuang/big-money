@@ -5,7 +5,7 @@ import type {
   RefundHeldReason,
   RefundReviewItem,
 } from '@actual-app/core/server/financial-sync/refunds';
-import type { RefundDecision } from '@actual-app/core/types/models';
+import type { RefundUndoStep } from '@actual-app/core/types/models';
 
 export type RefundOutcome =
   | 'matched'
@@ -21,16 +21,22 @@ export type RefundNotice =
       applied: boolean;
       /** Why the budget left the category as it was, if it held it. */
       held?: RefundHeldReason | null;
+      /** Undo stopped short: why the server refused a later step. */
+      incomplete?: string | null;
     }
   | { kind: 'problem'; error: string };
 
-type UndoEntry = {
-  matchId: string;
-  /** The match's revision after the decision. */
-  revision: number;
-  /** What puts the match back as it was. */
-  decision: RefundDecision;
-};
+/** What puts the matches one decision or pick changed back, in order. */
+type UndoEntry = RefundUndoStep[];
+
+// Refusals that no retry gets past: the Undo is dropped, so the ones
+// before it still work.
+const STALE_UNDO = new Set([
+  'financial-refund-changed',
+  'financial-refund-not-found',
+  'financial-refund-conflict',
+  'financial-refund-decision-not-allowed',
+]);
 
 /**
  * The review queue's refunds and repayments, the user's decisions about
@@ -106,15 +112,17 @@ export function useRefundReview() {
         if ('error' in result) return { kind: 'problem', error: result.error };
         setUndoStack(stack => [
           ...stack,
-          {
-            matchId: item.entry.matchId,
-            revision: result.data.revision,
-            decision: {
-              kind: 'restore',
-              status: item.entry.status,
-              decidedBy: item.entry.decidedBy,
+          [
+            {
+              matchId: item.entry.matchId,
+              revision: result.data.revision,
+              decision: {
+                kind: 'restore',
+                status: item.entry.status,
+                decidedBy: item.entry.decidedBy,
+              },
             },
-          },
+          ],
         ]);
         const outcome: RefundOutcome =
           kind === 'link'
@@ -138,27 +146,11 @@ export function useRefundReview() {
           inflowId,
         });
         if ('error' in result) return { kind: 'problem', error: result.error };
-        // A pick that confirms a match the list showed puts that back as it
-        // was; a new match is taken back by saying it is not one. (A match
-        // the inflow had with another purchase, which the pick rejected,
-        // stays rejected.)
-        const listed = items?.find(
-          i => i.entry.matchId === result.data.matchId,
-        );
-        setUndoStack(stack => [
-          ...stack,
-          {
-            matchId: result.data.matchId,
-            revision: result.data.revision,
-            decision: listed
-              ? {
-                  kind: 'restore',
-                  status: listed.entry.status,
-                  decidedBy: listed.entry.decidedBy,
-                }
-              : { kind: 'reject' },
-          },
-        ]);
+        // The server says what takes the pick back: the picked match, then
+        // any match it took the inflow from. A pick that changed nothing
+        // has nothing to undo.
+        const steps = result.data.undo;
+        if (steps.length > 0) setUndoStack(stack => [...stack, steps]);
         return {
           kind: 'outcome',
           outcome: 'picked',
@@ -171,14 +163,20 @@ export function useRefundReview() {
       const last = undoStack.at(-1);
       if (!last) return Promise.resolve();
       return run(async () => {
-        const result = await send('financial-refund-decide', last);
-        if ('error' in result) return { kind: 'problem', error: result.error };
+        const result = await send('financial-refund-undo', { steps: last });
+        if ('error' in result) {
+          if (STALE_UNDO.has(result.error)) {
+            setUndoStack(stack => stack.slice(0, -1));
+          }
+          return { kind: 'problem', error: result.error };
+        }
         setUndoStack(stack => stack.slice(0, -1));
         return {
           kind: 'outcome',
           outcome: 'undone',
           applied: result.data.applied,
           held: result.data.held,
+          incomplete: result.data.incomplete,
         };
       });
     },

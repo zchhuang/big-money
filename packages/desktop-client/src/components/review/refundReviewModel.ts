@@ -4,6 +4,17 @@ import * as monthUtils from '@actual-app/core/shared/months';
 /** Automatic matches stay in view this long, so a wrong one can be undone. */
 export const RECENT_MATCH_DAYS = 30;
 
+/**
+ * Whether a budget row came from a connected bank, so the server knows it
+ * and "Pays back…" can match it. Opening balances are the budget's own.
+ */
+export function isBankRow(importedId: string | null | undefined) {
+  return (
+    !!importedId?.startsWith('big-money:') &&
+    !importedId.startsWith('big-money:opening:')
+  );
+}
+
 /** Whether the row waits for the user (the one place it uses Bullion). */
 export function needsDecision(item: RefundReviewItem) {
   const { state } = item;

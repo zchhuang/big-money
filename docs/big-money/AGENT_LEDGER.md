@@ -2613,7 +2613,7 @@ and completed-task reports. Their checks are historical results, not new reruns.
     Split on phone). The page shares one refund review between the section
     and the picker, so a pick's message and Undo sit in the section.
   - Undo restores a decision's previous status and decider; Undo of a pick
-    restores a proposal it confirmed, otherwise rejects it.
+    follows the server's steps (see the review fixes below).
   - FINANCIAL_DATA.md (In the review queue), DESIGN.md (the Review Queue as
     built), L020 status, the plan's Progress and Surprises, a release note.
 - **Checks:** results in the PR. The loot-core and UI tests failed first.
@@ -2626,4 +2626,20 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Notes:** the sync server's dev proxy points at port 3001; with another
   worktree's web server there, the screenshots used a local proxy in front
   of this worktree's servers.
+- **Review fixes (coordinator, 2026-12-12):**
+  - `/refunds/pick` returns `undo`, the steps that take it back
+    (`undoOfPick`): the picked match, then each match it took the inflow
+    from, restored as it was. A pick that changed nothing has none.
+    `financial-refund-undo` applies them in order and syncs once; this
+    replaces the budget's guess from the listed proposal.
+  - An Undo the server refuses as changed, gone, in conflict or not allowed
+    is dropped, in the refunds and the transfers hooks.
+  - Held reasons in messages are sentences; an Undo back to an automatic
+    match over the inflow's category says the match waits again.
+  - Candidates are posted and in on-budget accounts, tie-broken by the
+    server's ID; "Pays back…" only on bank rows. `PICK_WINDOW_DAYS` moved
+    to `shared/refunds.ts` for the empty-list message. Picker buttons name
+    payee, date and amount; focus goes to the message after the last Undo.
+  - Each fix's test failed first; dropping the replaced matches from the
+    server's steps fails the server test.
 - **Remaining:** milestone 5 (Sandbox and Venmo fixture acceptance).

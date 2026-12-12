@@ -28,7 +28,7 @@ import {
 } from './portfolio/service';
 import { buildLedgerProjection } from './projection';
 import type { RefundRepository } from './refunds/repository';
-import { createRefundService } from './refunds/service';
+import { createRefundService, undoOfPick } from './refunds/service';
 import type { FinancialRepository } from './repository';
 import type { TransferRepository } from './transfers/repository';
 import { createTransferService } from './transfers/service';
@@ -827,7 +827,15 @@ export function createFinancialService(
           id => requireInBudget(transaction(id).value, fileId),
         );
         refunds.detect(transfers.liveRows());
-        return refunds.matches().find(m => m.id === picked?.id) ?? null;
+        const now = refunds.matches();
+        const match = now.find(m => m.id === picked.match?.id);
+        if (!match) return null;
+        return {
+          ...match,
+          undo: undoOfPick(match, picked.previous, picked.replaced, id =>
+            now.find(m => m.id === id),
+          ),
+        };
       });
     },
   };

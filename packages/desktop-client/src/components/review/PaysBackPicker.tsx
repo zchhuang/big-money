@@ -9,6 +9,7 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
 import type { RefundCandidate } from '@actual-app/core/server/financial-sync/refunds';
+import { PICK_WINDOW_DAYS } from '@actual-app/core/shared/refunds';
 
 import { FinancialText } from '#components/FinancialText';
 
@@ -92,9 +93,10 @@ export function PaysBackPicker({
     body = (
       <Text style={{ color: theme.pageTextSubdued }}>
         {t(
-          'No bank purchase of at least {{amount}} in the 90 days before it.',
+          'No bank purchase of {{amount}} or more in the {{days}} days before it.',
           {
-            amount: signedAmount(amount, format),
+            amount: format(Math.abs(amount)),
+            days: PICK_WINDOW_DAYS,
             interpolation: { escapeValue: false },
           },
         )}
@@ -175,8 +177,10 @@ export function PaysBackPicker({
                 </FinancialText>
               )}
               <Button
-                aria-label={t('Match: {{payee}}', {
+                aria-label={t('Match: {{payee}}, {{date}}, {{amount}}', {
                   payee,
+                  date: formatDate(purchase.date),
+                  amount: signedAmount(purchase.amount, format),
                   interpolation: { escapeValue: false },
                 })}
                 variant="normal"

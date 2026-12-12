@@ -104,6 +104,7 @@ function queueItem(
     fingerprint: id,
     state: 'pending',
     attempts: 0,
+    importedId: `big-money:${id}`,
   };
 }
 function candidate(id: string, share: number, amount: number): RefundCandidate {
@@ -139,7 +140,9 @@ function serve(
       case 'financial-refunds-review':
         return listOf();
       case 'financial-refund-decide':
-        return { data: { revision: 4, applied: true } };
+        return { data: { revision: 4, applied: true, held: null } };
+      case 'financial-refund-undo':
+        return { data: { applied: true, held: null, incomplete: null } };
       case 'get-categories':
         return {
           grouped: [],
@@ -285,17 +288,94 @@ describe('Refunds and repayments in the review queue', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Undone.')).toBeInTheDocument();
     expect(calls).toContainEqual({
-      name: 'financial-refund-decide',
+      name: 'financial-refund-undo',
       args: {
-        matchId: 'proposed',
-        revision: 4,
-        decision: {
-          kind: 'restore',
-          status: 'proposed',
-          decidedBy: 'automatic',
-        },
+        steps: [
+          {
+            matchId: 'proposed',
+            revision: 4,
+            decision: {
+              kind: 'restore',
+              status: 'proposed',
+              decidedBy: 'automatic',
+            },
+          },
+        ],
       },
     });
+    // That was the last Undo: its button is gone, so focus goes to the
+    // message.
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe('Undone.'),
+    );
+  });
+
+  it('says in a sentence what Undo left waiting, when the budget holds it', async () => {
+    serve(
+      { data: [refund('held', { kind: 'held', reason: 'categorized' })] },
+      {
+        'financial-refund-undo': () => ({
+          data: { applied: true, held: 'categorized', incomplete: null },
+        }),
+      },
+    );
+    renderPage();
+
+    await userEvent.click(
+      within(await rowOf('? has a category')).getByRole('button', {
+        name: /^Match anyway:/,
+      }),
+    );
+    await screen.findByText("Matched. It now has its purchase's category.");
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(
+      await screen.findByText(
+        'Undone. The match waits for you again: it has a category of its own.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('drops an Undo the server can no longer do, so the one before it still works', async () => {
+    const calls = serve(
+      {
+        data: [
+          refund('first', { kind: 'proposed' }),
+          refund('second', { kind: 'proposed' }),
+        ],
+      },
+      {
+        'financial-refund-undo': (args: unknown) =>
+          (args as { steps: { matchId: string }[] }).steps[0].matchId ===
+          'second'
+            ? { error: 'financial-refund-changed' }
+            : { data: { applied: true, held: null, incomplete: null } },
+      },
+    );
+    renderPage();
+
+    const matchButtons = await screen.findAllByRole('button', {
+      name: /^Match:/,
+    });
+    await userEvent.click(matchButtons[0]);
+    await screen.findByText("Matched. It now has its purchase's category.");
+    await userEvent.click(
+      (await screen.findAllByRole('button', { name: /^Match:/ }))[1],
+    );
+    await screen.findByText("Matched. It now has its purchase's category.");
+    const undoOf = () =>
+      calls
+        .filter(c => c.name === 'financial-refund-undo')
+        .map(
+          c => (c.args as { steps: { matchId: string }[] }).steps[0].matchId,
+        );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByText(
+      'This match changed since the list loaded. The list is up to date now.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByText('Undone.');
+    expect(undoOf()).toEqual(['second', 'first']);
   });
 
   it('unmatches an automatic match', async () => {
@@ -372,6 +452,42 @@ describe('Pays back… in the category queue', () => {
     );
   });
 
+  it('is offered on bank rows only', async () => {
+    const own = { ...queueItem('t-own', 'Fixture Cash', 2500) };
+    delete own.importedId;
+    const opening = {
+      ...queueItem('t-open', 'Fixture Opening', 2500),
+      importedId: 'big-money:opening:acct',
+    };
+    serve(
+      { data: [] },
+      {
+        'categorization-queue': () => ({
+          items: [inflow, own, opening],
+          undo: null,
+        }),
+      },
+    );
+    renderPage();
+
+    expect(
+      await screen.findByRole('button', { name: 'Pays back…: Fixture Friend' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Pays back…/ })).toHaveLength(
+      1,
+    );
+  });
+
+  // A new match taken back, then the proposal it replaced put back.
+  const pickUndo = [
+    { matchId: 'picked', revision: 1, decision: { kind: 'reject' } },
+    {
+      matchId: 'replaced',
+      revision: 2,
+      decision: { kind: 'restore', status: 'proposed', decidedBy: 'automatic' },
+    },
+  ];
+
   it('lists the purchases it could pay back, and matches the one picked; Undo takes it back', async () => {
     let queue = [inflow];
     const calls = serve(
@@ -383,11 +499,16 @@ describe('Pays back… in the category queue', () => {
         }),
         'financial-refund-pick': () => {
           queue = [];
-          return { data: { matchId: 'picked', revision: 1, applied: true } };
+          return {
+            data: {
+              matchId: 'picked',
+              revision: 1,
+              applied: true,
+              held: null,
+              undo: pickUndo,
+            },
+          };
         },
-        'financial-refund-decide': () => ({
-          data: { revision: 2, applied: true },
-        }),
       },
     );
     renderPage();
@@ -406,8 +527,14 @@ describe('Pays back… in the category queue', () => {
     expect(within(picker).getByText('half')).toBeInTheDocument();
     expect(within(picker).getByText('part')).toBeInTheDocument();
 
+    // Each Match says which purchase: payee, date, amount.
     await userEvent.click(
-      within(picker).getByRole('button', { name: 'Match: Fixture Dinner' }),
+      within(picker).getByRole('button', {
+        name: `Match: Fixture Dinner, ${monthUtils.format(
+          monthUtils.subDays(today, 5),
+          'MM/dd/yyyy',
+        )}, −50.00`,
+      }),
     );
     expect(
       await screen.findByText("Matched. It now has its purchase's category."),
@@ -432,8 +559,8 @@ describe('Pays back… in the category queue', () => {
     queue = [inflow];
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(calls).toContainEqual({
-      name: 'financial-refund-decide',
-      args: { matchId: 'picked', revision: 1, decision: { kind: 'reject' } },
+      name: 'financial-refund-undo',
+      args: { steps: pickUndo },
     });
     // Its own category back, the inflow is in the queue again.
     expect(
@@ -441,30 +568,23 @@ describe('Pays back… in the category queue', () => {
     ).toBeInTheDocument();
   });
 
-  it('puts back a proposal the pick confirmed, rather than rejecting it, on Undo', async () => {
-    // The server proposed this inflow for the purchase the user then picks:
-    // the pick links that same match.
-    const proposal = refund(
-      'proposed',
-      { kind: 'proposed' },
-      {
-        kind: 'reimbursement',
-        share: 2,
-      },
-    );
-    proposal.inflow.id = 't-back';
-    const calls = serve(
-      { data: [proposal] },
+  it('has nothing to undo after a pick that changed nothing', async () => {
+    serve(
+      { data: [] },
       {
         'categorization-queue': () => ({ items: [inflow], undo: null }),
         'financial-refund-candidates': () => ({
           data: [candidate('Dinner', 2, -5000)],
         }),
+        // The user had matched these two already.
         'financial-refund-pick': () => ({
-          data: { matchId: 'proposed', revision: 4, applied: true, held: null },
-        }),
-        'financial-refund-decide': () => ({
-          data: { revision: 5, applied: true, held: null },
+          data: {
+            matchId: 'mine',
+            revision: 4,
+            applied: true,
+            held: null,
+            undo: [],
+          },
         }),
       },
     );
@@ -474,23 +594,55 @@ describe('Pays back… in the category queue', () => {
       await screen.findByRole('button', { name: 'Pays back…: Fixture Friend' }),
     );
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Match: Fixture Dinner' }),
+      await screen.findByRole('button', { name: /^Match: Fixture Dinner,/ }),
+    );
+    await screen.findByText("Matched. It now has its purchase's category.");
+    expect(
+      screen.queryByRole('button', { name: 'Undo' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('says when Undo could not put back everything the pick replaced', async () => {
+    serve(
+      { data: [] },
+      {
+        'categorization-queue': () => ({ items: [inflow], undo: null }),
+        'financial-refund-candidates': () => ({
+          data: [candidate('Dinner', 2, -5000)],
+        }),
+        'financial-refund-pick': () => ({
+          data: {
+            matchId: 'picked',
+            revision: 1,
+            applied: true,
+            held: null,
+            undo: pickUndo,
+          },
+        }),
+        'financial-refund-undo': () => ({
+          data: {
+            applied: true,
+            held: null,
+            incomplete: 'financial-refund-changed',
+          },
+        }),
+      },
+    );
+    renderPage();
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Pays back…: Fixture Friend' }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^Match: Fixture Dinner,/ }),
     );
     await screen.findByText("Matched. It now has its purchase's category.");
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
-
-    expect(calls).toContainEqual({
-      name: 'financial-refund-decide',
-      args: {
-        matchId: 'proposed',
-        revision: 4,
-        decision: {
-          kind: 'restore',
-          status: 'proposed',
-          decidedBy: 'automatic',
-        },
-      },
-    });
+    expect(
+      await screen.findByText(
+        'Undone, except for the match it replaced: that one changed since, so it stays as it is.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('says when the budget holds the match instead of giving the category', async () => {
@@ -507,6 +659,7 @@ describe('Pays back… in the category queue', () => {
             revision: 1,
             applied: true,
             held: 'purchase-uncategorized',
+            undo: [],
           },
         }),
       },
@@ -517,7 +670,7 @@ describe('Pays back… in the category queue', () => {
       await screen.findByRole('button', { name: 'Pays back…: Fixture Friend' }),
     );
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Match: Fixture Dinner' }),
+      await screen.findByRole('button', { name: /^Match: Fixture Dinner,/ }),
     );
     expect(
       await screen.findByText(
@@ -543,7 +696,7 @@ describe('Pays back… in the category queue', () => {
     await userEvent.click(open);
     expect(
       await screen.findByText(
-        'No bank purchase of at least +25.00 in the 90 days before it.',
+        'No bank purchase of 25.00 or more in the 90 days before it.',
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));

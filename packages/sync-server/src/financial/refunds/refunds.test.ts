@@ -404,6 +404,77 @@ describe('refund matching', () => {
     });
   });
 
+  it('returns the steps that take a pick back, and they put the replaced proposal back', async () => {
+    const ids = seed();
+    const [lunch] = store().ingest(bank, [
+      observation(ids.onCard, 'lunch', {
+        date: '2026-11-12',
+        amount: { ...usd, minor: '-5000' },
+      }),
+    ]);
+    const proposal = matchOf(ids.quarter);
+    expect(proposal).toMatchObject({
+      status: 'proposed',
+      decidedBy: 'automatic',
+    });
+
+    const picked = (
+      await send('/refunds/pick', {
+        purchaseId: lunch.id,
+        inflowId: ids.quarter,
+      }).expect(200)
+    ).body.data;
+
+    // The new match is taken back first, so the inflow is free for the
+    // proposal it replaced.
+    expect(picked.undo).toEqual([
+      {
+        matchId: picked.id,
+        revision: picked.revision,
+        decision: { kind: 'reject' },
+      },
+      {
+        matchId: proposal.id,
+        revision: 2,
+        decision: {
+          kind: 'restore',
+          status: 'proposed',
+          decidedBy: 'automatic',
+        },
+      },
+    ]);
+    for (const step of picked.undo) {
+      await send('/refunds/decide', step).expect(200);
+    }
+    expect(matchOf(ids.quarter)).toMatchObject({
+      id: proposal.id,
+      purchaseTransactionId: ids.dinner,
+      status: 'proposed',
+      decidedBy: 'automatic',
+    });
+    expect(
+      store()
+        .refundMatches()
+        .find(m => m.id === picked.id),
+    ).toMatchObject({ status: 'rejected', decidedBy: 'user' });
+
+    // Picking a pair the user already matched changes nothing, so there is
+    // nothing to undo.
+    await send('/refunds/decide', {
+      matchId: proposal.id,
+      revision: matchOf(ids.quarter).revision,
+      decision: { kind: 'link' },
+    }).expect(200);
+    const again = (
+      await send('/refunds/pick', {
+        purchaseId: ids.dinner,
+        inflowId: ids.quarter,
+      }).expect(200)
+    ).body.data;
+    expect(again).toMatchObject({ id: proposal.id, status: 'linked' });
+    expect(again.undo).toEqual([]);
+  });
+
   it('leaves a row in a live transfer to the transfer (decision 7)', async () => {
     const ids = seed();
     // A payment from checking to the card that the card names after the shop.

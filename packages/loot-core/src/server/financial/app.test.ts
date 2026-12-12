@@ -1053,6 +1053,7 @@ describe('refund review handlers', () => {
   const decide = app.handlers['financial-refund-decide'];
   const candidates = app.handlers['financial-refund-candidates'];
   const pick = app.handlers['financial-refund-pick'];
+  const undo = app.handlers['financial-refund-undo'];
 
   function side(id: string, account = 'acct-open') {
     return {
@@ -1297,6 +1298,17 @@ describe('refund review handlers', () => {
       account: 'acct-savings',
     });
     await db.updateTransaction({ id: moved, transfer_id: other });
+    // Pending at the bank, and in an off-budget account.
+    const pending = await bankRow('pending', -2500, { date: '2026-11-19' });
+    await db.updateTransaction({ id: pending, pending: true });
+    await db.insertAccount({ id: 'acct-off', name: 'Off', offbudget: 1 });
+    await bankRow('off-budget', -2500, {
+      date: '2026-11-19',
+      account: 'acct-off',
+    });
+    // Two equal purchases on one day list in a stable order.
+    await bankRow('tie-b', -2500, { date: '2026-11-05' });
+    await bankRow('tie-a', -2500, { date: '2026-11-05' });
 
     const result = await candidates({ inflowId: inflow });
 
@@ -1304,6 +1316,8 @@ describe('refund review handlers', () => {
     expect(
       result.data.map(c => [c.canonicalId, c.share, c.purchase.date]),
     ).toEqual([
+      ['tie-a', 1, '2026-11-05'],
+      ['tie-b', 1, '2026-11-05'],
       ['full', 1, '2026-11-01'],
       ['older-full', 1, '2026-09-01'],
       ['half', 2, '2026-11-15'],
@@ -1371,6 +1385,7 @@ describe('refund review handlers', () => {
         revision: 1,
         applied: true,
         held: 'purchase-uncategorized',
+        undo: [],
       },
     });
   });
@@ -1378,8 +1393,25 @@ describe('refund review handlers', () => {
   it('records a pick by the rows the server knows, then syncs', async () => {
     const inflow = await bankRow('back', 2500, { date: '2026-11-20' });
     const purchase = await bankRow('full', -2500, { date: '2026-11-01' });
+    const steps = [
+      { matchId: 'match-9', revision: 1, decision: { kind: 'reject' } },
+      {
+        matchId: 'match-3',
+        revision: 2,
+        decision: {
+          kind: 'restore',
+          status: 'proposed',
+          decidedBy: 'automatic',
+        },
+      },
+    ];
     const calls = server({
-      '/refunds/pick': () => ({ id: 'match-9', status: 'linked', revision: 1 }),
+      '/refunds/pick': () => ({
+        id: 'match-9',
+        status: 'linked',
+        revision: 1,
+        undo: steps,
+      }),
       '/plan': emptyPlan,
       '/acknowledge': () => null,
     });
@@ -1387,11 +1419,89 @@ describe('refund review handlers', () => {
     const result = await pick({ purchaseId: purchase, inflowId: inflow });
 
     expect(result).toEqual({
-      data: { matchId: 'match-9', revision: 1, applied: true, held: null },
+      data: {
+        matchId: 'match-9',
+        revision: 1,
+        applied: true,
+        held: null,
+        undo: steps,
+      },
     });
     expect(calls[0]).toEqual({
       path: '/refunds/pick',
       body: { purchaseId: 'full', inflowId: 'back' },
     });
+  });
+
+  it('takes a decision back in order, then syncs once', async () => {
+    const steps = [
+      { matchId: 'match-9', revision: 1, decision: { kind: 'reject' } },
+      {
+        matchId: 'match-3',
+        revision: 2,
+        decision: {
+          kind: 'restore',
+          status: 'proposed',
+          decidedBy: 'automatic',
+        },
+      },
+    ] as const;
+    const calls = server({
+      '/refunds/decide': () => ({ revision: 3 }),
+      '/plan': emptyPlan,
+      '/acknowledge': () => null,
+    });
+
+    const result = await undo({ steps: [...steps] });
+
+    expect(result).toEqual({
+      data: { applied: true, held: null, incomplete: null },
+    });
+    expect(calls.map(c => [c.path, c.body])).toEqual([
+      ['/refunds/decide', steps[0]],
+      ['/refunds/decide', steps[1]],
+      ['/plan', expect.anything()],
+    ]);
+  });
+
+  it('stops an Undo at the first step the server refuses', async () => {
+    const steps = [
+      { matchId: 'match-9', revision: 1, decision: { kind: 'reject' } },
+      { matchId: 'match-3', revision: 2, decision: { kind: 'reject' } },
+    ] as const;
+    // The first step refused: nothing changed, nothing to sync.
+    let calls = server({
+      '/refunds/decide': () => {
+        throw new PostError('financial-refund-changed');
+      },
+    });
+    expect(await undo({ steps: [...steps] })).toEqual({
+      error: 'financial-refund-changed',
+    });
+    expect(calls.map(c => c.path)).toEqual(['/refunds/decide']);
+
+    // A later step refused: what was undone is applied, and said.
+    vi.restoreAllMocks();
+    let n = 0;
+    calls = server({
+      '/refunds/decide': () => {
+        if (n++ === 0) return { revision: 2 };
+        throw new PostError('financial-refund-conflict');
+      },
+      '/plan': emptyPlan,
+      '/acknowledge': () => null,
+    });
+    expect(await undo({ steps: [...steps] })).toEqual({
+      data: {
+        applied: true,
+        held: null,
+        incomplete: 'financial-refund-conflict',
+      },
+    });
+    expect(calls.map(c => c.path)).toEqual([
+      '/refunds/decide',
+      '/refunds/decide',
+      '/plan',
+    ]);
   });
 });

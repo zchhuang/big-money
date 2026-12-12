@@ -61,6 +61,14 @@ export function RefundReviewSection({
     const row = rows[Math.min(index, rows.length - 1)];
     (row?.querySelector('button') ?? regionRef.current)?.focus();
   }, [review.isBusy, review.items, regionRef]);
+  // After an Undo: once the last one is gone, its button goes with it, so
+  // focus goes to the message.
+  const undoing = useRef(false);
+  useEffect(() => {
+    if (review.isBusy || !undoing.current) return;
+    undoing.current = false;
+    if (!review.canUndo) regionRef.current?.focus();
+  }, [review.isBusy, review.canUndo, regionRef]);
 
   if (!review.isAvailable && !review.notice) return null;
   const hasRows = items.length > 0;
@@ -135,7 +143,10 @@ export function RefundReviewSection({
               variant="normal"
               size={size}
               isDisabled={review.isBusy}
-              onPress={() => void review.undo().then(onChanged)}
+              onPress={() => {
+                undoing.current = true;
+                void review.undo().then(onChanged);
+              }}
             >
               <Trans>Undo</Trans>
             </Button>

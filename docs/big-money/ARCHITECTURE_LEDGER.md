@@ -680,7 +680,9 @@ repayments section and "Pays back…", through the app handlers
 `financial-refunds-review`, `financial-refund-decide`,
 `financial-refund-candidates` and `financial-refund-pick`. The candidates
 come from the budget's own bank rows; the pick turns them into server IDs
-by their import IDs.
+by their import IDs. The server's pick answer carries `undo`, the steps
+that take it back, since only the server knows what the pick changed;
+`financial-refund-undo` applies them in order.
 
 `financial/refunds/` owns its tables (`financial_refund_matches`,
 `financial_refund_applied`) and follows the transfer module's shape: a pure

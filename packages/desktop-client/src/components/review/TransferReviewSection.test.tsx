@@ -222,6 +222,59 @@ describe('Transfers in the review queue', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('drops an Undo the server can no longer do, so the one before it still works', async () => {
+    const calls = serve(
+      {
+        data: [
+          transfer('first', { kind: 'proposed' }),
+          transfer('second', { kind: 'proposed' }),
+        ],
+      },
+      {
+        'financial-transfer-decide': (args: unknown) => {
+          const { matchId, decision } = args as {
+            matchId: string;
+            decision: { kind: string };
+          };
+          if (decision.kind === 'restore' && matchId === 'second') {
+            return { error: 'financial-transfer-changed' };
+          }
+          return { data: { revision: 4, applied: true } };
+        },
+      },
+    );
+    renderPage();
+
+    await userEvent.click(
+      (await screen.findAllByRole('button', { name: /^Link:/ }))[0],
+    );
+    await screen.findByText('Linked as a transfer.');
+    await userEvent.click(
+      (await screen.findAllByRole('button', { name: /^Link:/ }))[1],
+    );
+    await waitFor(() =>
+      expect(
+        calls.filter(c => c.name === 'financial-transfer-decide'),
+      ).toHaveLength(2),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByText(
+      'This transfer changed since the list loaded. The list is up to date now.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByText('Undone.');
+    const undone = calls
+      .filter(
+        c =>
+          c.name === 'financial-transfer-decide' &&
+          (c.args as { decision: { kind: string } }).decision.kind ===
+            'restore',
+      )
+      .map(c => (c.args as { matchId: string }).matchId);
+    expect(undone).toEqual(['second', 'first']);
+  });
+
   it('unlinks an automatic link', async () => {
     const calls = serve({ data: [transfer('linked', { kind: 'linked' })] });
     renderPage();

@@ -1,6 +1,7 @@
 import * as db from '#server/db';
 import { fromDateRepr, toDateRepr } from '#server/models';
 import { subDays } from '#shared/months';
+import { PICK_WINDOW_DAYS } from '#shared/refunds';
 import type {
   LedgerAcknowledgement,
   LedgerPlan,
@@ -676,11 +677,6 @@ export async function reviewRefunds(
   });
 }
 
-/**
- * How far back "Pays back…" looks for the purchase: the wider of the
- * server's windows (90 days for refunds, 60 for repayments).
- */
-export const PICK_WINDOW_DAYS = 90;
 const BANK = 'big-money:';
 const OPENING = 'big-money:opening:';
 
@@ -706,10 +702,11 @@ export function shareOf(inflow: number, purchase: number) {
 }
 
 /**
- * "Pays back…": the purchases an inflow could pay back. Bank outflows of
- * at least its amount, up to `PICK_WINDOW_DAYS` before it and not in a
- * transfer: the whole purchase first, then even shares, then any other
- * part; newest first within each.
+ * "Pays back…": the purchases an inflow could pay back. Posted bank
+ * outflows of at least its amount in on-budget accounts, up to
+ * `PICK_WINDOW_DAYS` before it and not in a transfer: the whole purchase
+ * first, then even shares, then any other part; newest first within each,
+ * then by the server's ID, so every device lists them alike.
  */
 export async function refundCandidates(
   inflowId: string,
@@ -738,11 +735,13 @@ export async function refundCandidates(
     amount: number;
     imported_id: string;
   }>(
-    `SELECT id, amount, imported_id FROM v_transactions_internal
-      WHERE is_child = 0 AND tombstone = 0 AND transfer_id IS NULL
-        AND amount <= ? AND date >= ? AND date <= ?
-        AND imported_id LIKE 'big-money:%'
-        AND imported_id NOT LIKE 'big-money:opening:%'`,
+    `SELECT t.id, t.amount, t.imported_id FROM v_transactions_internal t
+       JOIN accounts a ON a.id = t.account
+      WHERE t.is_child = 0 AND t.tombstone = 0 AND t.transfer_id IS NULL
+        AND t.pending = 0 AND a.offbudget = 0
+        AND t.amount <= ? AND t.date >= ? AND t.date <= ?
+        AND t.imported_id LIKE 'big-money:%'
+        AND t.imported_id NOT LIKE 'big-money:opening:%'`,
     [-inflow.amount, toDateRepr(since), inflow.date],
   );
   const shown = await showRows(rows.map(r => r.id));
@@ -764,6 +763,7 @@ export async function refundCandidates(
     .sort(
       (a, b) =>
         order(a.share) - order(b.share) ||
-        (a.purchase.date < b.purchase.date ? 1 : -1),
+        b.purchase.date.localeCompare(a.purchase.date) ||
+        a.canonicalId.localeCompare(b.canonicalId),
     );
 }

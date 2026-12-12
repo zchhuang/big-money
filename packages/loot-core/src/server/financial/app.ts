@@ -33,6 +33,7 @@ import type {
   LedgerPlan,
   RefundDecision,
   RefundReviewEntry,
+  RefundUndoStep,
   TransferDecision,
   TransferReviewEntry,
 } from '#types/models';
@@ -66,6 +67,7 @@ export type FinancialHandlers = {
   'financial-transfer-combine': typeof combineTransfer;
   'financial-refunds-review': typeof getRefundReview;
   'financial-refund-decide': typeof decideRefund;
+  'financial-refund-undo': typeof undoRefund;
   'financial-refund-candidates': typeof getRefundCandidates;
   'financial-refund-pick': typeof pickRefund;
   'bank-connections-get': typeof getBankConnections;
@@ -362,6 +364,42 @@ function refundHeld(
   );
 }
 
+/**
+ * Undo in the review queue: the decisions that put refund matches back as
+ * they were, in order, then one sync. A refused first step changes nothing
+ * and is the error; a refused later step stops there, and the steps before
+ * it stand (`incomplete` names the refusal).
+ */
+async function undoRefund({ steps }: { steps: RefundUndoStep[] }): Promise<
+  FinancialResult<{
+    applied: boolean;
+    held: RefundHeldReason | null;
+    incomplete: string | null;
+  }>
+> {
+  let incomplete: string | null = null;
+  for (const [index, step] of steps.entries()) {
+    const decided = await request<{ revision: number }>('/refunds/decide', {
+      matchId: step.matchId,
+      revision: step.revision,
+      decision: step.decision,
+    });
+    if ('error' in decided) {
+      if (index === 0) return decided;
+      incomplete = decided.error;
+      break;
+    }
+  }
+  const synced = await syncFinancialLedger({ refresh: false });
+  return {
+    data: {
+      applied: 'data' in synced,
+      held: steps[0] ? refundHeld(synced, steps[0].matchId) : null,
+      incomplete,
+    },
+  };
+}
+
 /** "Pays back…": the purchases a bank inflow could pay back. */
 async function getRefundCandidates({
   inflowId,
@@ -389,6 +427,8 @@ async function pickRefund({
     revision: number;
     applied: boolean;
     held: RefundHeldReason | null;
+    /** What takes the pick back, in order; empty when it changed nothing. */
+    undo: RefundUndoStep[];
   }>
 > {
   const ids = await db.all<{ id: string; imported_id: string | null }>(
@@ -406,10 +446,11 @@ async function pickRefund({
   const purchase = serverId(purchaseId);
   const inflow = serverId(inflowId);
   if (!purchase || !inflow) return { error: 'financial-refund-not-bank-row' };
-  const picked = await request<{ id: string; revision: number }>(
-    '/refunds/pick',
-    { purchaseId: purchase, inflowId: inflow },
-  );
+  const picked = await request<{
+    id: string;
+    revision: number;
+    undo?: RefundUndoStep[];
+  }>('/refunds/pick', { purchaseId: purchase, inflowId: inflow });
   if ('error' in picked) return picked;
   const synced = await syncFinancialLedger({ refresh: false });
   return {
@@ -418,6 +459,7 @@ async function pickRefund({
       revision: picked.data.revision,
       applied: 'data' in synced,
       held: refundHeld(synced, picked.data.id),
+      undo: picked.data.undo ?? [],
     },
   };
 }
@@ -554,6 +596,7 @@ app.method('financial-transfer-decide', decideTransfer);
 app.method('financial-transfer-combine', combineTransfer);
 app.method('financial-refunds-review', getRefundReview);
 app.method('financial-refund-decide', decideRefund);
+app.method('financial-refund-undo', undoRefund);
 app.method('financial-refund-candidates', getRefundCandidates);
 app.method('financial-refund-pick', pickRefund);
 app.method('bank-connections-get', getBankConnections);

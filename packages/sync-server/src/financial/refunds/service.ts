@@ -4,6 +4,7 @@ import type {
   LedgerAcknowledgement,
   LedgerPlan,
   RefundDecision,
+  RefundUndoStep,
 } from '@actual-app/core/types/models';
 
 import type {
@@ -16,11 +17,63 @@ import { identifier } from '#financial/validation';
 
 import { detectRefunds, sameParty, shareOf } from './detect';
 import { LIVE_REFUND_STATUSES } from './models';
-import type { RefundEvidence, RefundSignal } from './models';
+import type { RefundEvidence, RefundMatch, RefundSignal } from './models';
 import { refundPlan, refundReview } from './projection';
 import type { RefundRepository } from './repository';
 
 type RefundReport = NonNullable<LedgerAcknowledgement['refunds']>[number];
+
+/**
+ * The steps that take a pick back, in the order they apply: the picked match
+ * first (so the inflow is free again), then the matches it took the inflow
+ * from, each restored as it was. `now` reads a match as it stands after the
+ * pick; one that is gone or no longer rejected by the user is left as it is.
+ * A pick that changed nothing has no steps.
+ */
+export function undoOfPick(
+  picked: RefundMatch,
+  previous: RefundMatch | null,
+  replaced: readonly RefundMatch[],
+  now: (id: string) => RefundMatch | undefined,
+): RefundUndoStep[] {
+  const steps: RefundUndoStep[] = [];
+  const unchanged =
+    previous !== null &&
+    previous.status === picked.status &&
+    previous.decidedBy === picked.decidedBy;
+  if (!unchanged) {
+    steps.push({
+      matchId: picked.id,
+      revision: picked.revision,
+      decision: restoring(previous),
+    });
+  }
+  for (const before of replaced) {
+    const current = now(before.id);
+    if (!current || current.status !== 'rejected') continue;
+    if (current.decidedBy !== 'user') continue;
+    steps.push({
+      matchId: current.id,
+      revision: current.revision,
+      decision: restoring(before),
+    });
+  }
+  return steps;
+}
+
+// What puts a match back as `before` was: a live match is restored with its
+// status and decider; one the pick made, or one that was not live, is
+// rejected.
+function restoring(before: RefundMatch | null): RefundDecision {
+  if (before && (before.status === 'proposed' || before.status === 'linked')) {
+    return {
+      kind: 'restore',
+      status: before.status,
+      decidedBy: before.decidedBy,
+    };
+  }
+  return { kind: 'reject' };
+}
 
 function days(date: string) {
   return Date.UTC(
@@ -231,7 +284,9 @@ export function createRefundService(
      * rows must be in their budget, settled, in one currency, the inflow no
      * more than what is left of the purchase, and neither in a live transfer.
      * A live match the inflow had with another purchase is rejected. Returns
-     * the match, linked by the user.
+     * the match, linked by the user, with what the pick changed for Undo:
+     * the picked match as it was (`previous`, null when the pick made it)
+     * and the matches it took the inflow from, as they were (`replaced`).
      */
     pick(
       purchaseId: string,
@@ -265,12 +320,14 @@ export function createRefundService(
       }
       requireRoom(purchaseId, inflowId);
       const matches = refunds.matches();
+      const replaced: RefundMatch[] = [];
       for (const other of matches) {
         if (
           other.inflowTransactionId === inflowId &&
           other.purchaseTransactionId !== purchaseId &&
           LIVE_REFUND_STATUSES.includes(other.status)
         ) {
+          replaced.push(other);
           refunds.update(
             other.id,
             'rejected',
@@ -305,7 +362,7 @@ export function createRefundService(
       );
       if (existing) {
         if (existing.status === 'linked' && existing.decidedBy === 'user') {
-          return existing;
+          return { match: existing, previous: existing, replaced };
         }
         refunds.update(
           existing.id,
@@ -314,7 +371,11 @@ export function createRefundService(
           evidence,
           existing.revision + 1,
         );
-        return refunds.match(existing.id);
+        return {
+          match: refunds.match(existing.id),
+          previous: existing,
+          replaced,
+        };
       }
       const id = randomUUID();
       refunds.insert({
@@ -327,7 +388,7 @@ export function createRefundService(
         evidence,
         revision: 1,
       });
-      return refunds.match(id);
+      return { match: refunds.match(id), previous: null, replaced };
     },
   };
 }

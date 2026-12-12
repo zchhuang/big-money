@@ -1065,7 +1065,8 @@ the purchase back by more than its amount.
 `POST /financial/refunds/pick` takes `{ purchaseId, inflowId }`: the user's
 "Pays back…". It links the pair as the user's, a refund when the
 counterparties match and a reimbursement otherwise, and rejects any other
-live match of the inflow. It answers 409 `financial-refund-over-purchase`
+live match of the inflow. The answer is the match with `undo`, the steps
+that take the pick back (see Undo, below). It answers 409 `financial-refund-over-purchase`
 when the inflow is more than what the purchase's links leave, and 409
 `financial-refund-pick-not-allowed` when the rows are not both settled, the
 inflow is not an inflow paying back an outflow, or a row is in a live
@@ -1162,27 +1163,43 @@ applies, or one the user decided, is not listed; the 30 days count from
 restores the status and decider the match had. The section is hidden when
 the financial server does not serve the budget.
 
-**Pays back…** is on money in in the category queue (not on a split's
-part). It opens inline under the row, as a split does, and lists the
-purchases from `financial-refund-candidates`: bank outflows of at least the
-inflow's amount, up to 90 days before it (the wider of the two windows),
-not in a transfer and not opening balances. The whole purchase comes
-first, then even shares (½ to ⅙, as the server counts them), then any
-other part, newest first within each; eight are shown. Picking one sends
-`financial-refund-pick`. It turns the two budget rows into the server's IDs
-(their import IDs; a row that did not come from the bank is refused with
-`financial-refund-not-bank-row`), records the pick with `/refunds/pick`, and
-applies the plan. The list does not know what is left of a purchase: one
-already paid back in full is listed, and the server refuses it (409
-`financial-refund-over-purchase`, shown as "already paid back in full").
-Undo of a pick restores the match as the list showed it when the pick
-confirmed a listed proposal, and otherwise rejects it. A match on another
-purchase that the pick rejected stays rejected.
+**Pays back…** is on money in in the category queue that came from the
+bank (a `big-money:` import ID that is not an opening balance), not on a
+split's part. It opens inline under the row, as a split does, and lists the
+purchases from `financial-refund-candidates`: posted bank outflows in
+on-budget accounts, of at least the inflow's amount, up to 90 days before
+it (`PICK_WINDOW_DAYS` in `shared/refunds.ts`, the wider of the two
+windows), not in a transfer and not opening balances. The whole purchase
+comes first, then even shares (½ to ⅙, as the server counts them), then any
+other part; newest first within each, then by the server's ID; eight are
+shown. Picking one sends `financial-refund-pick`. It turns the two budget
+rows into the server's IDs (their import IDs; a row that did not come from
+the bank is refused with `financial-refund-not-bank-row`), records the pick
+with `/refunds/pick`, and applies the plan. The list does not know what is
+left of a purchase: one already paid back in full is listed, and the server
+refuses it (409 `financial-refund-over-purchase`, shown as "already paid
+back in full").
 
-Decide and pick return why the budget held the match, if it did (from the
-sync's `refunds.held`). A user's match is not listed, so the message says it
-instead: "Its category stays as it is for now: the purchase has no
-category."
+**Undo.** `/refunds/pick` answers the match with `undo`: the decisions that
+take the pick back, in order (`RefundUndoStep`, at the revisions the pick
+left). The picked match comes first: restored as it was, or rejected when
+the pick made it. Then each match the pick took the inflow from is restored
+as it was, so a proposal it replaced comes back. A pick of a pair the user
+had already matched changes nothing and has no steps, so no Undo. A
+decision's Undo is one step that restores the status and decider it had.
+`financial-refund-undo` sends the steps with `/refunds/decide` in order and
+syncs once. A refused first step changes nothing and is the error; a
+refused later step stops there, the steps before it stand, and the message
+says the replaced match stays as it is. An Undo the server refuses as
+changed, gone, in conflict or not allowed is dropped from the stack, so the
+ones before it still work (the transfers section does the same).
+
+Decide, pick and Undo return why the budget held the match, if it did (from
+the sync's `refunds.held`). A user's match is not listed, so the message
+says it in a sentence instead: "Matched. Its category stays as it is for
+now: the purchase has no category." After an Undo back to an automatic
+match over the inflow's own category, the budget gives that category back
+and the message says the match waits for the user again.
 
 ## Ledger Coordinator
 

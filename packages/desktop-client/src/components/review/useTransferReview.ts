@@ -23,6 +23,14 @@ type UndoEntry = {
   before: Pick<TransferReviewItem['entry'], 'status' | 'decidedBy'>;
 };
 
+// Refusals no retry gets past: such an Undo is dropped.
+const STALE_UNDO = new Set([
+  'financial-transfer-changed',
+  'financial-transfer-not-found',
+  'financial-transfer-conflict',
+  'financial-transfer-decision-not-allowed',
+]);
+
 /**
  * The review queue's transfers and the user's decisions about them. Each
  * decision goes to the server, which the budget then follows; the list
@@ -153,7 +161,14 @@ export function useTransferReview() {
           kind: 'restore',
           ...last.before,
         });
-        if ('error' in result) return { kind: 'problem', error: result.error };
+        if ('error' in result) {
+          // No retry gets past these: drop the Undo, so the ones before it
+          // still work.
+          if (STALE_UNDO.has(result.error)) {
+            setUndoStack(stack => stack.slice(0, -1));
+          }
+          return { kind: 'problem', error: result.error };
+        }
         setUndoStack(stack => stack.slice(0, -1));
         return {
           kind: 'outcome',
