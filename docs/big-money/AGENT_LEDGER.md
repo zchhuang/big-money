@@ -2321,3 +2321,33 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - With the user: Gmail authorization and checking against real mail.
   - Then the Gmail transport, the connector and refresh job, and the Bank
     Sync row.
+
+## 2026-12-12 — W2.2 slice 1 on Plaid Sandbox (`claude/w2-2-sandbox-run`)
+
+- **Scope:** run W2.2 slice 1 against Plaid Sandbox and record the evidence
+  in ROADMAP.md (W2). Docs and screenshots only: the run found no bug.
+- **How:**
+  - A throwaway local server with the Sandbox keys from the server's env
+    file, loaded without printing them. The data directory and test account
+    were in the session scratchpad, deleted afterwards.
+  - One Item seeded by token exchange with Plaid's custom Sandbox user
+    (checking, savings, card, 8 invented transactions). A temporary
+    uncommitted test file did the exchange and the first `/transactions/sync`.
+  - The app was driven in Playwright's Chromium. The desktop app's browser
+    pane blocks network requests from shared workers, so the app never
+    leaves "Initializing the connection" there.
+  - Another session's web dev server held port 3001, so the sync server's
+    dev proxy was pointed at 3002 for the run. That edit was reverted, not
+    committed.
+- **Results:**
+  - Mapping and one sync gave 8 transactions and 3 Starting Balances, each
+    account matching the bank, and both pairs (savings transfer and card
+    payment) linked automatically.
+  - Unlink returned both rows to the category queue and held through the
+    next sync.
+  - Disconnect removed the Item (0 Items left).
+  - Screenshots: `docs/pr-evidence/w2-2-sandbox/`.
+- **Remaining:**
+  - Pending rows and cached-balance age, and transfer timing beyond 1 day,
+    need the user's own institutions.
+  - The on-screen gaps listed in ROADMAP are unchanged.
