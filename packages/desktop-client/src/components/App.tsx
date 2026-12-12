@@ -42,9 +42,7 @@ import { DevelopmentTopBar } from './DevelopmentTopBar';
 import { FatalError } from './FatalError';
 import { FinancesApp } from './FinancesApp';
 import { ManagementApp } from './manager/ManagementApp';
-import { getAccountServerURL } from './manager/subscribe/accountServer';
 import { Modals } from './Modals';
-import { useSetServerURL } from './ServerContext';
 import { SidebarProvider } from './sidebar/SidebarProvider';
 import { UpdateNotification } from './UpdateNotification';
 
@@ -54,7 +52,6 @@ function AppInner() {
   const { t } = useTranslation();
   const { showBoundary: showErrorBoundary } = useErrorBoundary();
   const dispatch = useDispatch();
-  const setServerURL = useSetServerURL();
   const userData = useSelector(state => state.user.data);
 
   useEffect(() => {
@@ -90,16 +87,6 @@ function AppInner() {
         }),
       );
       await initConnection();
-
-      // The app works with one server. On the web the backend has already
-      // pointed at the page's origin when it started; the desktop app's
-      // backend learns its server here, before a session or budget is
-      // restored. Switching servers drops the other server's session.
-      const serverURL = getAccountServerURL();
-      await send('set-server-url', { url: serverURL, validate: false });
-      // The server context may have read the old address; refresh it without
-      // waiting on the server's version.
-      void setServerURL(serverURL, { validate: false });
 
       // Load any global prefs
       dispatch(
@@ -147,7 +134,7 @@ function AppInner() {
     }
 
     initAll().catch(showErrorBoundary);
-  }, [cloudFileId, dispatch, setServerURL, showErrorBoundary, t]);
+  }, [cloudFileId, dispatch, showErrorBoundary, t]);
 
   useEffect(() => {
     if (userData?.tokenExpired) {

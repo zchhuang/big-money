@@ -97,7 +97,9 @@ const lazyLoadBackend = async (isDev: boolean) => {
   }
 
   try {
-    await bundle.initApp(isDev);
+    // Point at the app's server before any handler runs, so a session from
+    // another server is dropped before anything can send it.
+    await bundle.initApp(isDev, undefined, bundle.getDesktopAccountServerURL());
   } catch (error) {
     // Don't let this become an unhandled rejection (which would kill the
     // process silently). Report it so the renderer can show the user what

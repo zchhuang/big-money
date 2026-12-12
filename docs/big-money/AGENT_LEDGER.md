@@ -3453,12 +3453,15 @@ and completed-task reports. Their checks are historical results, not new reruns.
     (`subscribe-get-user`); the old `did-bootstrap` flag no longer counts as
     signed in, so a device left in local mode gets Log in.
     `get-did-bootstrap` and the null server URL are gone.
-  - The app points at its server on every start, before a session or budget
-    is restored: on the web the backend does it as it starts (the page origin
-    in the worker's init message), and the desktop app from `App`'s init.
-    Switching servers drops the session, keys and last budget of the old
-    one (`forgetSession`, shared with sign-out), so its token is never sent
-    to the new one. The log-in screens show the error screen when the server
+  - The backend points at the app's server as it starts (`initApp`), before
+    any handler runs: on the web the page origin comes in the worker's init
+    message; the desktop backend is built with the same
+    `REACT_APP_BIG_MONEY_SERVER_URL` as its window (`vite.desktop.config`)
+    and `desktop-electron/server.ts` passes it in. Addresses are compared
+    normalized (`shared/server-url.ts`: case, default port, trailing
+    slash). Switching servers drops the session, keys and last budget of
+    the old one (`forgetSession`, shared with sign-out), so its token is
+    never sent anywhere. The log-in screens show the error screen when the server
     does not answer.
   - Desktop e2e: `onboarding.test` and `settings.test` deleted, with the
     page-model methods and `bootstrap-page.ts`; `navigation-security` waits
@@ -3476,7 +3479,12 @@ and completed-task reports. Their checks are historical results, not new reruns.
   Review round: `e2e/account-server.test.ts` (a signed-in browser that
   stored another server sends nothing there and gets Log in; red on the
   previous build) and a `set-server-url` unit test (the old token survived
-  a switch; red before `forgetSession`).
+  a switch; red before `forgetSession`). Second round: `main-init.test.ts`
+  (`initApp` with another stored server and a token sends nothing with the
+  token, red when `initApp` ignores its server; the same server spelled
+  with a slash or `:443` keeps the session, red with an exact comparison),
+  `shared/server-url.test.ts`, and the e2e test checks it records the
+  backend's own requests.
 - **Remaining:** PR 1b (`'no-server'` status), PR 2 (upload offer), PR 3
   (desktop app onto the server, desktop e2e run for real, and bring back
   the Electron export-download test deleted with `settings.test.ts`), PR 4.

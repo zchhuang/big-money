@@ -231,8 +231,9 @@ in the desktop app, and the app opens on Log in or Sign up. Local budget copies
 are tagged with the signed-in account (`accountUserId` in `metadata.json`),
 listed only to it, and refuse to open for another account. There is no
 budgeting without a server (self-hosted PR 1): nobody is signed in until the
-app knows its server. The app points at its server on every start, before it
-restores a session; a session issued by another server is dropped, never sent.
+app knows its server. The backend points at that server as it starts, before
+any handler runs (`initApp`); a session issued by another server is dropped,
+never sent.
 
 A server that uses or once used OpenID refuses sign-up (`needs-operator`)
 instead of letting the first stranger become its admin. Only an active shared

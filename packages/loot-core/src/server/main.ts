@@ -5,6 +5,7 @@ import * as fs from '#platform/server/fs';
 import { logger, setVerboseMode } from '#platform/server/log';
 import * as sqlite from '#platform/server/sqlite';
 import { q } from '#shared/query';
+import { desktopServerURL, normalizeServerURL } from '#shared/server-url';
 import { amountToInteger, integerToAmount } from '#shared/util';
 import type { Handlers } from '#types/handlers';
 
@@ -210,23 +211,33 @@ async function ensureUsable(dir) {
 }
 
 /**
- * @param accountServerURL The server this app works with, when the client
- *   knows it at start (on the web, the page's origin).
- */
-/**
  * Makes `url` the server this device works with. A session belongs to the
  * server that issued it, so switching servers drops it before the new server
  * can see it, and the person logs in there.
  */
 async function pointAtServer(url: string) {
-  url = url.replace(/\/+$/, '');
-  if ((await asyncStorage.getItem('server-url')) !== url) {
+  url = normalizeServerURL(url);
+  const stored = await asyncStorage.getItem('server-url');
+  if (!stored || normalizeServerURL(stored) !== url) {
     await forgetSession();
   }
   await asyncStorage.setItem('server-url', url);
   setServer(url);
 }
 
+/**
+ * The server the desktop app's backend works with, set when it is built
+ * (`REACT_APP_BIG_MONEY_SERVER_URL`, as for the desktop app's window).
+ */
+export function getDesktopAccountServerURL(): string {
+  return desktopServerURL(process.env.REACT_APP_BIG_MONEY_SERVER_URL);
+}
+
+/**
+ * @param accountServerURL The server this app works with. The backend points
+ *   at it before any handler can run, so no request reaches another server:
+ *   on the web the page's origin, in the desktop app the build's server.
+ */
 export async function initApp(isDev, socketName, accountServerURL?: string) {
   await sqlite.init();
   asyncStorage.init();

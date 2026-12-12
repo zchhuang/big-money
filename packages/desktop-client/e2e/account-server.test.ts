@@ -97,13 +97,15 @@ test.describe('The account server', () => {
     expect(oldToken).toEqual(expect.any(String));
     await editStoredState(page, { set: { 'server-url': FOREIGN_SERVER } });
     const foreign = recordRequestsTo(context, FOREIGN_SERVER);
+    const toThisServer = recordRequestsTo(context, new URL(page.url()).origin);
     const sentOldToken: string[] = [];
     context.on('request', request => {
-      const headers = request.headers();
-      if (
-        headers['x-actual-token'] === oldToken ||
-        request.postData()?.includes(String(oldToken))
-      ) {
+      const carried = [
+        request.url(),
+        ...Object.values(request.headers()),
+        request.postData() ?? '',
+      ];
+      if (carried.some(part => part.includes(String(oldToken)))) {
         sentOldToken.push(request.url());
       }
     });
@@ -114,6 +116,11 @@ test.describe('The account server', () => {
     await expect(new AccountAuthPage(page).logInHeading).toBeVisible({
       timeout: 60_000,
     });
+    // The backend's requests are recorded: it asked this server whether it
+    // has accounts. Without that, the checks below would pass on nothing.
+    expect(
+      toThisServer.some(url => url.endsWith('/account/needs-bootstrap')),
+    ).toBe(true);
     expect(foreign).toEqual([]);
     expect(sentOldToken).toEqual([]);
     expect(await readStoredValue(page, 'user-token')).toBeUndefined();

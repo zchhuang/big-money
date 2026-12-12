@@ -91,8 +91,9 @@ first one.
    its server shows an error, which in a dev build names `yarn start:server-dev`. A browser or
    desktop app left in local mode from before (Actual's "Don't use a server") is not signed in
    until it knows its server, so it gets Log in; its local budgets with no owner go to the next
-   account that signs in there. The app points at its server each time it starts, before it
-   restores a session or a budget (on the web the backend does this as it starts). A device
+   account that signs in there. The backend points at the app's server as it starts, before it
+   answers anything: on the web the page's origin, in the desktop app the server it was built
+   with (the same `REACT_APP_BIG_MONEY_SERVER_URL` as its window). A device
    that stored another server drops that server's session unsent and its owner logs in again.
    Trade-off: hiding a local copy is not encryption; anyone with access to the device can read
    it.
