@@ -43,8 +43,8 @@ function isTyping(target: EventTarget | null) {
 /**
  * The review queue (W3.1, DESIGN.md section 5): every uncategorized
  * transaction in open budget accounts, cleared from the keyboard. Choices go
- * through the same engine as `actual categorize`, so saved corrections,
- * suggestions and undo behave the same in both.
+ * through the same engine as `actual categorize`, so corrections, suggestions
+ * and undo follow the same rules in both; each keeps its own feedback.
  */
 export function ReviewQueuePage() {
   const { t } = useTranslation();
@@ -179,6 +179,12 @@ export function ReviewQueuePage() {
     const targets = actionTargets(items, focusedId, selected);
     const focused = items.find(item => item.id === focusedId);
     const key = event.key;
+    // Like the buttons, actions wait for the last one to finish: a repeated
+    // key must not resend a change already made.
+    if (review.isBusy && ['Enter', 'c', 'a', 'd', 's', 'z'].includes(key)) {
+      event.preventDefault();
+      return;
+    }
     let handled = true;
     if (key === 'ArrowDown' || key === 'j') {
       setFocusedId(moveFocus(items, focusedId, 1));
@@ -194,7 +200,7 @@ export function ReviewQueuePage() {
       dismiss(targets);
     } else if (key === 's' && focused && !focused.parentId) {
       setSplittingId(focused.id);
-    } else if (key === 'z' && !event.shiftKey) {
+    } else if (key === 'z' && !event.shiftKey && review.queue?.undo) {
       void review.undo();
     } else if (key === 'Escape' && selected.size > 0) {
       setSelected(new Set());

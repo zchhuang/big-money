@@ -46,6 +46,7 @@ export function reviewErrorCode(error: unknown): ReviewErrorCode {
   if (message.includes('changed since')) return 'changed';
   if (message.includes('already categorized')) return 'already-categorized';
   if (message.includes('not eligible')) return 'not-eligible';
+  if (message.includes('generate a suggestion')) return 'no-suggestion';
   if (message.includes('eligible category')) return 'invalid-category';
   if (message.includes('No current suggestion')) return 'no-suggestion';
   if (message.includes('No suggestion to reject')) return 'no-suggestion';
@@ -91,6 +92,51 @@ export function createReviewService({ location }: ReviewServiceDeps) {
     return ungroupTransactions(data as TransactionEntity[]);
   }
 
+  /** The parts of a split the review made, if they are still exactly those. */
+  async function madeSplit(parentId: string, made: Set<string>) {
+    const transactions = await groupedTransaction(parentId);
+    const parent = transactions.find(t => t.id === parentId);
+    const children = transactions.filter(t => t.parent_id === parentId);
+    const isIntact =
+      !!parent?.is_parent &&
+      children.length === made.size &&
+      children.every(c => made.has(c.id));
+    return isIntact ? children : null;
+  }
+
+  async function joinSplit(parentId: string, children: TransactionEntity[]) {
+    await batchUpdateTransactions({
+      deleted: children.map(c => ({ id: c.id })),
+      updated: [{ id: parentId, is_parent: false }],
+    });
+  }
+
+  function batchDecisions(
+    persistence: Awaited<ReturnType<typeof open>>['persistence'],
+    batch: string,
+  ) {
+    return persistence.state.decisions.filter(
+      d => d.status === 'applied' && (d.batch ?? d.id) === batch,
+    );
+  }
+
+  /** Whether a batch, and the split it made if any, can be undone as one. */
+  async function canUndo(
+    engine: Awaited<ReturnType<typeof open>>['engine'],
+    decisions: { transactionId: string; splitParent?: string }[],
+    batch: string,
+  ) {
+    if (!(await engine.canUndoBatch(batch))) return false;
+    const parentId = decisions.find(d => d.splitParent)?.splitParent;
+    return (
+      !parentId ||
+      (await madeSplit(
+        parentId,
+        new Set(decisions.map(d => d.transactionId)),
+      )) !== null
+    );
+  }
+
   return {
     queue(): Promise<ReviewQueue> {
       return serialize(async () => {
@@ -101,13 +147,19 @@ export function createReviewService({ location }: ReviewServiceDeps) {
         await engine.suggest({ limit: 100 });
         const items = await engine.queue();
         const latest = engine.latestBatch();
+        // Offer undo only when it would succeed as a whole.
+        const isUndoable =
+          !!latest && (await canUndo(engine, latest.decisions, latest.batch));
         return {
           items,
-          undo: latest && {
-            batch: latest.batch,
-            count: latest.decisions.length,
-            split: latest.decisions.some(d => d.splitParent),
-          },
+          undo:
+            latest && isUndoable
+              ? {
+                  batch: latest.batch,
+                  count: latest.decisions.length,
+                  split: latest.decisions.some(d => d.splitParent),
+                }
+              : null,
         };
       });
     },
@@ -152,9 +204,11 @@ export function createReviewService({ location }: ReviewServiceDeps) {
     undo(batch: string): Promise<{ undone: number; error?: ReviewErrorCode }> {
       return serialize(async () => {
         const { engine, persistence } = await open();
-        const decisions = persistence.state.decisions.filter(
-          d => d.status === 'applied' && (d.batch ?? d.id) === batch,
-        );
+        const decisions = batchDecisions(persistence, batch);
+        // All or nothing: check the categories and any split first.
+        if (!(await canUndo(engine, decisions, batch))) {
+          return { undone: 0, error: 'changed' };
+        }
         let undone = 0;
         try {
           undone = (await engine.undoBatch(batch)).length;
@@ -163,21 +217,12 @@ export function createReviewService({ location }: ReviewServiceDeps) {
         }
         const parentId = decisions.find(d => d.splitParent)?.splitParent;
         if (parentId) {
-          const transactions = await groupedTransaction(parentId);
-          const parent = transactions.find(t => t.id === parentId);
-          const children = transactions.filter(t => t.parent_id === parentId);
-          const made = new Set(decisions.map(d => d.transactionId));
-          if (
-            !parent?.is_parent ||
-            children.length !== made.size ||
-            children.some(c => !made.has(c.id) || c.category)
-          ) {
-            return { undone, error: 'changed' };
-          }
-          await batchUpdateTransactions({
-            deleted: children.map(c => ({ id: c.id })),
-            updated: [{ id: parentId, is_parent: false }],
-          });
+          const children = await madeSplit(
+            parentId,
+            new Set(decisions.map(d => d.transactionId)),
+          );
+          if (!children) return { undone, error: 'changed' };
+          await joinSplit(parentId, children);
         }
         return { undone };
       });
@@ -192,7 +237,7 @@ export function createReviewService({ location }: ReviewServiceDeps) {
       lines: ReviewSplitLine[],
     ): Promise<ReviewBatchResult | { error: ReviewErrorCode }> {
       return serialize(async () => {
-        const { engine, ledger } = await open();
+        const { engine, ledger, persistence } = await open();
         const target = (await ledger.transactions()).find(t => t.id === id);
         const categories = await ledger.categories();
         if (!target?.eligible || target.parentId) {
@@ -247,6 +292,16 @@ export function createReviewService({ location }: ReviewServiceDeps) {
               error: reviewErrorCode(error),
             });
           }
+        }
+        if (result.failed.length > 0) {
+          // A split is one change: when a part cannot be categorized, put the
+          // categories back and join the transaction again.
+          for (const decision of batchDecisions(persistence, batch).reverse()) {
+            await engine.undo(decision.id);
+          }
+          const children = await madeSplit(id, new Set(childIds));
+          if (children) await joinSplit(id, children);
+          return { error: result.failed[0].error };
         }
         return result;
       });

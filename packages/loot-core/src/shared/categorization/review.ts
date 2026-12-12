@@ -17,19 +17,28 @@ import type {
  * Identifies one version of a transaction. A suggestion or decision made for
  * one version is not applied to another.
  */
+// Suggestions compare every applied decision against every queued row, so
+// hashes of the same values are remembered (bounded) rather than recomputed.
+const fingerprints = new Map<string, string>();
+
 export function fingerprint(transaction: ReviewTransaction): string {
   // Category excluded: the journal compares it separately during apply/undo.
-  return sha256Hex(
-    JSON.stringify([
-      transaction.id,
-      transaction.account,
-      transaction.payee,
-      transaction.merchant,
-      transaction.amount,
-      transaction.date,
-      transaction.importedId,
-    ]),
-  );
+  const text = JSON.stringify([
+    transaction.id,
+    transaction.account,
+    transaction.payee,
+    transaction.merchant,
+    transaction.amount,
+    transaction.date,
+    transaction.importedId,
+  ]);
+  let hash = fingerprints.get(text);
+  if (hash === undefined) {
+    if (fingerprints.size >= 10_000) fingerprints.clear();
+    hash = sha256Hex(text);
+    fingerprints.set(text, hash);
+  }
+  return hash;
 }
 
 function eligibleCategories(
@@ -180,6 +189,21 @@ export function createCategorizationReview<T extends ReviewTransaction>(
     await save();
     return decision;
   }
+  async function canUndoBatch(batch: string) {
+    const decisions = state.decisions.filter(
+      d => d.status === 'applied' && (d.batch ?? d.id) === batch,
+    );
+    if (decisions.length === 0) return false;
+    const byId = new Map(
+      (await ledger.transactions()).map(t => [t.id, t] as const),
+    );
+    return decisions.every(d => {
+      const tx = byId.get(d.transactionId);
+      return (
+        !!tx && tx.category === d.category && fingerprint(tx) === d.fingerprint
+      );
+    });
+  }
   return {
     async queue(): Promise<QueueItem<T>[]> {
       const transactions = await ledger.transactions();
@@ -209,11 +233,20 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         suggestion?: Suggestion;
       }[] = [];
       let attempts = 0;
+      // Saved once at the end, and after each model call so slow work is not
+      // lost: a queue of thousands must not rewrite the file per row.
+      let isDirty = false;
       for (const tx of transactions.filter(t => t.eligible && !t.category)) {
         if (attempts >= limit) break;
+        const known = state.entries.length;
+        const before = JSON.stringify(
+          state.entries.find(e => e.transactionId === tx.id),
+        );
         const saved = entry(tx);
+        if (state.entries.length !== known) isDirty = true;
         const allowed = eligibleCategories(tx, categories);
         validateSuggestion(saved, tx, allowed, transactions);
+        if (JSON.stringify(saved) !== before) isDirty = true;
         if (saved.state === 'rejected' || saved.state === 'suggested') {
           continue;
         }
@@ -256,13 +289,19 @@ export function createCategorizationReview<T extends ReviewTransaction>(
             now() +
             Math.min(3_600_000, 30_000 * 2 ** Math.min(saved.attempts - 1, 7));
         }
-        await save();
+        if (model && !correction) {
+          await save();
+          isDirty = false;
+        } else {
+          isDirty = true;
+        }
         results.push({
           transactionId: tx.id,
           state: saved.state,
           suggestion: saved.suggestion,
         });
       }
+      if (isDirty) await save();
       return results;
     },
     async approve(id: string, categoryId?: string, options?: ApproveOptions) {
@@ -358,13 +397,26 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         decisions: applied.filter(d => (d.batch ?? d.id) === batch),
       };
     },
-    /** Undoes every applied decision of a batch, newest first. */
+    /**
+     * Whether every applied decision of a batch can still be undone: each
+     * transaction keeps the values the review gave it.
+     */
+    canUndoBatch,
+    /**
+     * Undoes every applied decision of a batch, newest first, or none of them
+     * when any transaction changed since.
+     */
     async undoBatch(batch: string) {
       const decisions = state.decisions
         .filter(d => d.status === 'applied' && (d.batch ?? d.id) === batch)
         .reverse();
       if (decisions.length === 0) {
         throw new Error('No applied decisions to undo');
+      }
+      if (!(await canUndoBatch(batch))) {
+        throw new Error(
+          'Transaction changed since approval; preserving its current values',
+        );
       }
       const undone: Decision[] = [];
       for (const decision of decisions) {

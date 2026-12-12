@@ -157,15 +157,35 @@ describe('createCategorizationReview', () => {
     expect(engine.latestBatch()).toBeNull();
   });
 
-  it('stops undoing a batch at a transaction changed since', async () => {
+  it('undoes none of a batch when one transaction changed since', async () => {
     const engine = review();
     await engine.approve('one', 'food', { batch: 'bulk' });
     await engine.approve('two', 'food', { batch: 'bulk' });
     transactions[0].category = 'travel';
+    expect(await engine.canUndoBatch('bulk')).toBe(false);
     await expect(engine.undoBatch('bulk')).rejects.toThrow('changed since');
-    // The newer decision was undone; the changed one is preserved.
-    expect(transactions[1].category).toBeNull();
-    expect(transactions[0].category).toBe('travel');
+    // All or nothing: the untouched one keeps its category too.
+    expect(transactions.slice(0, 2).map(t => t.category)).toEqual([
+      'travel',
+      'food',
+    ]);
+  });
+
+  it('saves suggestions once per pass, not once per queued transaction', async () => {
+    const engine = review();
+    await engine.approve('one', 'food');
+    await engine.approve('two', 'food');
+    transactions.push(
+      ...Array.from({ length: 20 }, (_, i) => transaction(`more-${i}`)),
+    );
+    events = [];
+    const results = await engine.suggest({ limit: 100 });
+    expect(results.filter(r => r.state === 'suggested')).toHaveLength(22);
+    expect(events.filter(e => e.startsWith('save'))).toHaveLength(1);
+    // Nothing changed: nothing to save.
+    events = [];
+    await engine.suggest({ limit: 100 });
+    expect(events).toEqual([]);
   });
 
   it('keeps batch and split parent in saved decisions', async () => {

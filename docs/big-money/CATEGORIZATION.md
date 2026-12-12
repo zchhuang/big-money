@@ -38,9 +38,12 @@ current suggestion.
   the suggestion. The queue never replaces a category set anywhere else; a row
   categorized elsewhere in the meantime is left as it is and reported.
 - **Bulk edits and splits are one change.** Each is a batch in the journal and
-  is undone together. A split is made through Actual's own split code; its
-  undo clears the parts' categories and joins them back into one transaction,
-  but only when the parts are still exactly the ones the queue made.
+  is undone together or not at all: if any transaction in it changed since,
+  the queue does not offer the undo and refuses it. A split is made through
+  Actual's own split code; its undo clears the parts' categories and joins
+  them back into one transaction, but only when the parts are still exactly
+  the ones the queue made. A part that cannot be categorized undoes the whole
+  split.
 - **Undo is the queue's own.** Changes made here are not on the app's global
   undo stack. Cmd/Ctrl+Z on this screen undoes the queue's last change, and
   only if the transactions have not changed since; otherwise it keeps the
@@ -219,6 +222,13 @@ from personal budgets and report coverage as well as accuracy.
 App checks: `yarn workspace @actual-app/core exec vitest --run src/shared/categorization src/server/categorization`
 (engine and the worker service against a real budget database) and
 `yarn workspace @actual-app/web exec vitest --run src/components/review`.
+
+Known limits of the app queue: a split is written before its parts'
+decisions are journaled, so an interruption between the two leaves an
+ordinary split with uncategorized parts (shown in the queue) that the queue
+cannot join back. Renaming or merging a payee changes the fingerprint, so
+earlier corrections stop counting toward suggestions and their undo is
+refused. Feedback entries are never pruned.
 
 Remaining integration work: W8 periodic inference dispatch, local-model
 suggestions in the app, shared/synchronized feedback (including between the CLI

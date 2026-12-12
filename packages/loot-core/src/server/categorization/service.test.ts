@@ -141,14 +141,20 @@ describe('review service', () => {
     );
   });
 
-  it('refuses to undo a change someone made since, and keeps it', async () => {
-    const { batch } = await service().approve([{ id: 't1', category: 'food' }]);
+  it('refuses to undo a batch when someone changed part of it since', async () => {
+    const { batch } = await service().approve([
+      { id: 't1', category: 'food' },
+      { id: 't2', category: 'food' },
+    ]);
     await db.updateTransaction({ id: 't1', category: 'travel' });
+    // Not offered, and refused as a whole when asked.
+    expect((await service().queue()).undo).toBeNull();
     expect(await service().undo(batch)).toEqual({
       undone: 0,
       error: 'changed',
     });
     expect(await categoryOf('t1')).toBe('travel');
+    expect(await categoryOf('t2')).toBe('food');
   });
 
   it('splits into categorized parts and joins them back on undo', async () => {

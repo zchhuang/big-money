@@ -61,10 +61,14 @@ const refund = item('t-refund', 'Fixture refund', { amount: 1500 });
 
 type Calls = { name: string; args: unknown }[];
 
-function serve(queue: ReviewQueue) {
+function serve(
+  queue: ReviewQueue,
+  overrides: Record<string, () => Promise<unknown>> = {},
+) {
   const calls: Calls = [];
   vi.mocked(send).mockImplementation((async (name: string, args?: unknown) => {
     calls.push({ name, args });
+    if (overrides[name]) return overrides[name]();
     switch (name) {
       case 'categorization-queue':
         return queue;
@@ -150,6 +154,30 @@ describe('ReviewQueuePage', () => {
         args: { ids: ['t-market'] },
       }),
     );
+  });
+
+  it('ignores action keys while the last change is still running', async () => {
+    let finish: (() => void) | undefined;
+    const calls = serve(
+      { items: [market, airline], undo: null },
+      {
+        'categorization-approve': () =>
+          new Promise(resolve => {
+            finish = () => resolve({ batch: 'b', applied: [], failed: [] });
+          }),
+      },
+    );
+    renderPage();
+    await focusList();
+
+    await userEvent.keyboard('a');
+    await userEvent.keyboard('a');
+    await userEvent.keyboard('z');
+    expect(calls.filter(c => c.name === 'categorization-approve')).toHaveLength(
+      1,
+    );
+    expect(calls.some(c => c.name === 'categorization-undo')).toBe(false);
+    act(() => finish?.());
   });
 
   it('categorizes a selection with one explicit choice', async () => {
