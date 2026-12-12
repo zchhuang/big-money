@@ -1,6 +1,7 @@
 import type {
   Adoption,
   HeldReason,
+  HistoryPreview,
   Overlap,
 } from '@actual-app/core/server/financial-sync/history-preview';
 import * as monthUtils from '@actual-app/core/shared/months';
@@ -82,6 +83,59 @@ export function outcomeOf(overlap: Overlap): Outcome {
     return row.split ? 'merge-split' : 'merge';
   }
   return 'beside';
+}
+
+/**
+ * The account after the import, given the person's choices:
+ * - `ownRemains`: a row of the user's own stays, so the sync keeps the
+ *   account's own starting balance and writes no opening;
+ * - `account`: its posted balance, in hundredths, without that opening;
+ * - `pending`: its pending rows, apart, as the balance check keeps them.
+ * A kept or merged row takes the bank's transaction, with its amount and
+ * status: it leaves the side it is on, and the bank's transaction, already
+ * among the adds on its own side, is that row from then on. Any other bank
+ * transaction is added, except one Actual's import leaves out.
+ */
+export function afterImport(
+  preview: Pick<HistoryPreview, 'ownRowsOutside' | 'balances'>,
+  overlaps: readonly Overlap[],
+  decisions: Decisions,
+): { ownRemains: boolean; account: number; pending: number } {
+  const rows = new Set<string>();
+  const taken = new Set<string>();
+  let posted = 0;
+  let pending = 0;
+  function remove(amount: number, isPending: boolean) {
+    if (isPending) pending += amount;
+    else posted += amount;
+  }
+  function take(overlap: Overlap, rowId: string) {
+    const row = overlap.rows.find(r => r.id === rowId);
+    if (!row) return;
+    taken.add(row.id);
+    remove(row.amount, row.pending);
+  }
+  overlaps.forEach((overlap, index) => {
+    for (const row of overlap.rows) rows.add(row.id);
+    if (overlap.kind === 'adopt' || overlap.kind === 'choose') {
+      const kept = decisions[index];
+      if (kept) take(overlap, kept);
+      return;
+    }
+    const outcome = outcomeOf(overlap);
+    if (outcome === 'merge' || outcome === 'merge-split') {
+      take(overlap, overlap.rows[0].id);
+    } else if (outcome === 'left-out') {
+      remove(overlap.transaction.amount, overlap.transaction.pending);
+    }
+  });
+  const { balances } = preview;
+  return {
+    ownRemains:
+      preview.ownRowsOutside > 0 || [...rows].some(id => !taken.has(id)),
+    account: balances.account + balances.adds + balances.follows - posted,
+    pending: balances.pending - pending,
+  };
 }
 
 /** Whether the target account follows Actual's own bank sync. */
