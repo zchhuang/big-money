@@ -2062,3 +2062,30 @@ and completed-task reports. Their checks are historical results, not new reruns.
   without the budget check.
 - **Remaining:** the review list for proposed transfers, rejecting and
   linking by hand, and D4 (PR 4).
+
+## 2026-12-12 — W2.2 PR 4: transfers in the review queue (`claude/w2-2-transfer-review`)
+
+- **Scope:** PR 4 of `plans/w2-2-reconciliation.md` (design in its §9): a
+  Transfers section on `/review` with proposals, held links (including
+  "waiting for another device"), recent automatic links, D4 pairs inside one
+  budget account, and Undo for this visit's decisions.
+- **Changes:** server `transfers/projection.ts` `transferReview`, service
+  `review` and `decide`, routes `POST /financial/transfers` and
+  `/transfers/decide` (link, reject, restore; a stale revision is refused).
+  loot-core: `reviewTransfers` gives each entry its state from the budget's
+  rows; handlers `financial-transfers-review`, `financial-transfer-decide`
+  (applies the plan with no bank refresh) and `financial-transfer-combine`
+  (D4). desktop-client: `transferReviewModel`, `useTransferReview`,
+  `TransferReviewRow`, `TransferReviewSection`, `transferMessages`. Docs:
+  FINANCIAL_DATA.md (The review list), L016, ROADMAP, release note.
+- **Decisions made without asking:** transfers sit in the existing review
+  queue rather than a screen of their own; automatic links are shown for 30
+  days; Delete both asks first (confirm-delete); a combine has no Undo; links
+  made by hand between bank rows stay unrecorded.
+- **Checks:** recorded in the PR. Fail-first: dropping the 30-day filter,
+  deleting before the confirmation, and undoing with the old revision each
+  fail a UI test. Exercised on a throwaway local server with fixture bank
+  rows seeded through the store (no Plaid calls): link, then Undo, in the
+  real app. Screenshots in `docs/pr-evidence/transfer-review/`.
+- **Remaining:** recording hand-made links between bank rows; W2.2 card
+  settlements and the rest of the plan.

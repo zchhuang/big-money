@@ -71,13 +71,15 @@ export function TransferReviewSection({
   }
 
   return (
-    <View style={{ gap: 8 }}>
+    // Spaced like the review queue below it, with room between the two.
+    <View style={{ gap: 8, marginBottom: 18 }}>
       <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 10,
+          padding: isNarrow ? '12px 0 0' : '4px 0 0',
         }}
       >
         <View style={{ gap: 2 }}>
