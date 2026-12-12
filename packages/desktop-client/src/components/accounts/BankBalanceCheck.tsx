@@ -136,7 +136,10 @@ export function BankBalanceCheck({
               gap: 6,
             }}
           >
-            <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+            <Text
+              role="status"
+              style={{ fontSize: 12, color: theme.pageTextSubdued }}
+            >
               {t(
                 '{{count}} bank transactions in this account are held back, so it may differ from the bank.',
                 {

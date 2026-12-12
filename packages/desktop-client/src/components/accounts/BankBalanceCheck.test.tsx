@@ -1,9 +1,9 @@
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
-import { send } from '@actual-app/core/platform/client/connection';
+import { listen, send } from '@actual-app/core/platform/client/connection';
 import type { BankBalanceCheck as Check } from '@actual-app/core/server/financial-sync/models';
 import type { HeldRow } from '@actual-app/core/types/models';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
@@ -59,6 +59,18 @@ function answer({
 }
 function sent(name: string) {
   return vi.mocked(send).mock.calls.filter(([n]) => n === name);
+}
+
+// What a change to the budget's rows sends, here or from another device.
+function rowsChanged() {
+  for (const [name, handler] of vi.mocked(listen).mock.calls) {
+    if (name === 'sync-event') {
+      (handler as (event: unknown) => void)({
+        type: 'applied',
+        tables: ['transactions'],
+      });
+    }
+  }
 }
 
 function ReviewPage() {
@@ -209,5 +221,44 @@ describe('BankBalanceCheck', () => {
     expect(
       screen.queryByRole('button', { name: 'See why' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('drops the line once the held row is unlocked, though the balance is unchanged', async () => {
+    answer({
+      held: {
+        data: { asOf: '2026-11-12T10:00:00.000Z', rows: [heldRow('a')] },
+      },
+    });
+    renderCheck(vi.fn());
+    await screen.findByText(/1 bank transaction in this account is held back/);
+
+    // Unlocked on the account page: the same balance and bank figures, and
+    // nothing held any more.
+    answer();
+    act(() => rowsChanged());
+
+    await waitFor(() =>
+      expect(screen.queryByText(/held back/)).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Differs from the bank',
+    );
+  });
+
+  it('announces the held line to screen readers', async () => {
+    answer({
+      held: {
+        data: { asOf: '2026-11-12T10:00:00.000Z', rows: [heldRow('a')] },
+      },
+    });
+    renderCheck(vi.fn());
+
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole('status')
+          .some(status => /held back/.test(status.textContent ?? '')),
+      ).toBe(true),
+    );
   });
 });

@@ -3315,3 +3315,14 @@ and completed-task reports. Their checks are historical results, not new reruns.
     - The Item, the server's data and the seed script were removed afterwards.
   - Screenshots in `docs/pr-evidence/w2-3-held-links/`. "Before" was taken with main's three client files on the same budget: no Review button, "1 bank transactions", and no balance-check line.
 - **Remaining:** slice 3 onward per the plan; not run on a real budget or bank link.
+- **Review fixes (coordinator, 2026-12-12):**
+  - The balance-check line reads the list again on every change to the budget's rows (`sync-event` for transactions, accounts or preferences). Unlocking, reconciling or splitting the held row cleared nothing before, since the balance stays put.
+  - One account's list counts each row against the account its bank account maps to: the upsert's or opening's account, or the deletion's, falling back to the row's when an older server sent none. A row the user moved no longer counts against the account it was moved to. A removal from an older server with no row here is in the full list only, as documented in FINANCIAL_DATA.
+  - The held line is its own `role="status"`.
+  - The plan's decision 1 now says `not-imported` gets its own warning.
+  - Tests:
+    - The line clears after an unlock that leaves the balance unchanged.
+    - The held line is announced.
+    - A moved row counts in checking and not in savings.
+    - The older-server removal is in no account's list. This pins existing behaviour, so it passes on the old code.
+  - Five breaks, each red.
