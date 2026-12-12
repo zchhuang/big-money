@@ -292,9 +292,22 @@ with the conditions below each decision; the user may revisit any of them.
 ## Progress
 
 - [x] Decisions approved (coordinator, 2026-12-12, with conditions)
-- [ ] M1 server replace
+- [x] M1 server replace, and the re-link guard (2026-12-12; Sandbox: a
+      second Item for the same bank account was refused and its note shown)
 - [ ] M2 budget preview, write and undo
 - [ ] M3 on screen
 - [ ] M4 Sandbox acceptance
 
 ## Surprises
+
+- The Plaid adapter had no way to recognise a bank account across Items, so
+  M1 added a fingerprint (institution, type, subtype, mask), sealed with the
+  account. Accounts stored before it get it on their next refresh; in the
+  Sandbox run the server's start-up refresh filled it in before the screen
+  was opened.
+- The guard only sees an old link that is still mapped. An owner who unmaps
+  the old link first and then maps the new one still gets the duplicates;
+  M2's replacement is the fix. Disconnecting an Item keeps its mapping, so
+  the usual re-link is covered.
+- `replaces` has no caller in the app until M2. It is a field on the existing
+  `/map` and `/preview` routes, not a new route.

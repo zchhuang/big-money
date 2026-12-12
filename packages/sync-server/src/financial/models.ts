@@ -24,7 +24,15 @@ export type FinancialAccount = FinancialAccountEntity;
 export type AccountDefinition = Pick<
   FinancialAccountEntity,
   'name' | 'type' | 'currency'
->;
+> & {
+  /**
+   * What identifies the bank account across connections, when the source
+   * can say: Plaid's institution, account type, subtype and mask. Two
+   * accounts with the same one are the same bank account linked twice.
+   * Stored sealed with the account and never sent to the app.
+   */
+  fingerprint?: string;
+};
 // What a source reports an account holds, as of when the source last
 // updated it. Signed like transactions: an asset is positive, a debt
 // (a card or loan balance owed) negative.

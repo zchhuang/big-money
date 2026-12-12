@@ -119,14 +119,23 @@ export function createFinancialRepository(
     fileId: string | null,
     connections: Map<string, FinancialAccount['connections']>,
   ) {
-    return (row: AccountRow): FinancialAccount => ({
-      ...open<AccountDefinition>(row.payload, 'account', row.id),
-      id: row.id,
-      actualFileId: row.actual_account_id === null ? null : fileId,
-      actualAccountId: row.actual_account_id,
-      importStartDate: row.import_start_date,
-      connections: connections.get(row.id) ?? [],
-    });
+    return (row: AccountRow): FinancialAccount => {
+      const { name, type, currency } = open<AccountDefinition>(
+        row.payload,
+        'account',
+        row.id,
+      );
+      return {
+        name,
+        type,
+        currency,
+        id: row.id,
+        actualFileId: row.actual_account_id === null ? null : fileId,
+        actualAccountId: row.actual_account_id,
+        importStartDate: row.import_start_date,
+        connections: connections.get(row.id) ?? [],
+      };
+    };
   }
   function transactionValue(row: TransactionRow): StoredFinancialTransaction {
     return {
@@ -167,6 +176,42 @@ export function createFinancialRepository(
         )
         .get(profileId, source.provider, source.connectionId, externalId)
         ?.account_id;
+    },
+    // Each account's fingerprint, for the accounts that have one.
+    fingerprints() {
+      const rows = db
+        .prepare<unknown[], { id: string; payload: string }>(
+          'SELECT id,payload FROM financial_accounts WHERE profile_id=?',
+        )
+        .all(profileId);
+      const result = new Map<string, string>();
+      for (const row of rows) {
+        const { fingerprint } = open<AccountDefinition>(
+          row.payload,
+          'account',
+          row.id,
+        );
+        if (fingerprint !== undefined) result.set(row.id, fingerprint);
+      }
+      return result;
+    },
+    // Gives an account the fingerprint its source now reports; the rest of
+    // its stored definition stays.
+    setFingerprint(id: string, fingerprint: string) {
+      const row = db
+        .prepare<unknown[], { payload: string }>(
+          'SELECT payload FROM financial_accounts WHERE profile_id=? AND id=?',
+        )
+        .get(profileId, id);
+      if (!row) throw new Error('financial-account-not-found');
+      const definition = open<AccountDefinition>(row.payload, 'account', id);
+      db.prepare(
+        'UPDATE financial_accounts SET payload=? WHERE profile_id=? AND id=?',
+      ).run(
+        vault.seal({ ...definition, fingerprint }, context('account', id)),
+        profileId,
+        id,
+      );
     },
     insertAccount(id: string, definition: AccountDefinition) {
       db.prepare(

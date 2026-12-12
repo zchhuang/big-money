@@ -109,6 +109,21 @@ export function BankAccountMappings({
     return t('Holdings are not collected for this connection');
   }
 
+  // A bank account linked again beside its old link: the server refuses to
+  // import both (plans/w2-3-replace.md, decision 6).
+  function relinkNote(account: FinancialAccountListEntity) {
+    const twin = allAccounts.find(other => other.id === account.looksLike);
+    if (!twin) return null;
+    const target = budgetAccounts.find(a => a.id === twin.actualAccountId);
+    return t(
+      'This looks like {{name}}, linked before and already importing into {{account}}. Importing both would add every transaction twice, with a second Starting Balance, so it cannot be imported beside it.',
+      {
+        name: labelOf(twin, institutions),
+        account: target?.name ?? t('a budget account'),
+      },
+    );
+  }
+
   return (
     <View style={{ flexBasis: '100%', gap: 6, paddingTop: 4 }}>
       <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
@@ -132,7 +147,7 @@ export function BankAccountMappings({
             <BankAccountMappingRow
               key={account.id}
               account={account}
-              note={holdingsNote(account)}
+              note={relinkNote(account) ?? holdingsNote(account)}
               collected={accountCollection(
                 t,
                 collectionThrough(account, provider, connectionId),

@@ -3524,3 +3524,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - A stored evaluation time later than the current clock is ignored, so a clock that jumped back cannot freeze evaluation. `apply` takes the time it is applied as a third argument. The test was red first.
   - The purge test checks that another profile's recent alerts survive. Its evaluations report nothing, so the asserts cannot race them.
   - JOBS.md and ALERTS.md: the hook is at most once (an alert can be up to about an hour late until the sweep), and switching Plaid between Sandbox and Production deletes the other environment's alerts.
+
+## 2026-12-12 — W2.3 slice 4, M1: replacing a mapping on the server, and the re-link guard
+
+- **Scope/branch:** `claude/w2-3-replace-m1`, from main cbad7e048 (after #90, the approved plan, merged as 172ca526f).
+- **Changes:**
+  - `financial/`: `AccountDefinition.fingerprint`, sealed with the account and never returned; recorded on refresh for older accounts. `looksLike` in a budget's account list. `/map` and `/preview` refuse a lookalike of an account mapped in the budget (409 `financial-account-looks-mapped`), except a move. `replaces` on both: unmap the old account and map the new one in one transaction (409 `financial-replace-mismatch` unless it fills the same Actual account here).
+  - `plaid/source.ts`: the fingerprint from the Item's institution and the account's type, subtype and mask.
+  - App: a note on the lookalike's row, and messages for both refusals. loot-core `FinancialAccountListEntity.looksLike` (optional).
+  - Docs: FINANCIAL_DATA (Replacing a source, with the approved conditions on D2, D4, D5), PLAID, the plan's progress and surprises. Release note `relink-guard.md`.
+- **Checks:**
+  - 9 router tests and 4 Plaid adapter tests. Before the change, 11 of the first 12 were red; the "maps one unlike any mapped" test passes on main and guards against a too-wide guard. The test that a replacement and its undo leave one opening for the Actual account was written after, and goes red when the replacement does not unmap. Two app tests red first.
+  - Breaks, each red: the guard off; replace without unmap; no mismatch check; no fingerprint backfill; the fingerprint leaking into the list; no mask in the fingerprint; no fingerprint at all; no mask guard; the app note and the refusal message. Not red: marking an account mapped itself as `looksLike` when two lookalikes are both mapped, which no test sets up.
+  - Plaid Sandbox on a throwaway server: two Items for ins_109508, the first's Plaid Checking mapped. On main the second's row shows nothing; on this branch it names the first and choosing a budget account for it is refused with the message. Items removed, server stopped, data deleted.
+- **Remaining:** M2 (budget preview, write and undo; the app sends `replaces`), M3 (screen, provider-link copy), M4 (Sandbox acceptance). The guard misses an old link the owner unmapped first.

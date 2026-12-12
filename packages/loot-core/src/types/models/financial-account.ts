@@ -28,6 +28,14 @@ export type FinancialAccountEntity = {
  */
 export type FinancialAccountListEntity = FinancialAccountEntity & {
   holdings: 'tracked' | 'missing' | null;
+  /**
+   * When it is not mapped in this budget: the mapped account it looks like
+   * (same institution, account type and last digits, through another
+   * connection), a bank account linked again. Mapping it plainly is refused;
+   * it replaces that account instead. Null otherwise; absent from an older
+   * server.
+   */
+  looksLike?: string | null;
   /** One entry for each connection it comes from. */
   collections: AccountCollection[];
 };

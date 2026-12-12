@@ -27,6 +27,8 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-already-mapped': 409,
   'financial-preview-changed': 409,
   'financial-mapping-changed': 409,
+  'financial-account-looks-mapped': 409,
+  'financial-replace-mismatch': 409,
   'financial-account-not-mapped': 404,
   'financial-transaction-not-found': 404,
   'financial-transaction-already-mapped': 409,
@@ -241,6 +243,14 @@ const TRANSFER_OUTCOMES: readonly LedgerTransferOutcome[] = [
 function isTransferOutcome(value: unknown): value is LedgerTransferOutcome {
   return TRANSFER_OUTCOMES.some(outcome => outcome === value);
 }
+// A replacement's old financial account, when one is sent.
+function optionalAccountId(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') {
+    throw new Error('invalid-financial-account-id');
+  }
+  return value;
+}
 function failure(error: unknown, res: Response) {
   const reason = error instanceof Error ? error.message : '';
   if (reason.startsWith('invalid-')) {
@@ -301,6 +311,7 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     if (moveFrom !== undefined && typeof moveFrom !== 'string') {
       throw new Error('invalid-actual-account-id');
     }
+    const replaces = optionalAccountId(req.body?.replaces);
     if (previewRevision === undefined && budgetCurrency !== undefined) {
       throw new Error('invalid-preview-revision');
     }
@@ -325,6 +336,7 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
           ? { preview: { revision: previewRevision, budgetCurrency } }
           : {}),
         ...(isString(moveFrom) ? { moveFrom } : {}),
+        ...(replaces !== undefined ? { replaces } : {}),
       },
     );
   });
@@ -342,12 +354,14 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     if (!isBudgetCurrency(budgetCurrency)) {
       throw new Error('invalid-budget-currency');
     }
+    const replaces = optionalAccountId(req.body?.replaces);
     return store.previewMapping(
       String(req.params.id),
       fileId,
       actualAccountId,
       importStartDate,
       budgetCurrency,
+      { ...(replaces !== undefined ? { replaces } : {}) },
     );
   });
   route('/accounts/:id/unmap', (req, store, fileId) =>

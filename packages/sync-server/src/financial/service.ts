@@ -363,6 +363,9 @@ export function createFinancialService(
     validateSource(source);
     identifier(externalId);
     identifier(definition.name);
+    if (definition.fingerprint !== undefined) {
+      identifier(definition.fingerprint);
+    }
     validateCurrency(definition.currency);
     if (
       ![
@@ -390,6 +393,15 @@ export function createFinancialService(
           existing.currency.scale !== definition.currency.scale
         ) {
           throw new Error('financial-account-definition-conflict');
+        }
+        // A source that now says which bank account it is (an account
+        // stored before fingerprints, say) records it; one that cannot say
+        // leaves the stored one.
+        if (
+          definition.fingerprint !== undefined &&
+          repository.fingerprints().get(id) !== definition.fingerprint
+        ) {
+          repository.setFingerprint(id, definition.fingerprint);
         }
       } else {
         repository.insertAccount(id, definition);
@@ -577,11 +589,36 @@ export function createFinancialService(
       ...refunds.plan(fileId, plan, entries, accounts),
     };
   }
+  // For each account not mapped in this budget, the mapped account it looks
+  // like: the same fingerprint, so the same bank account through another
+  // connection (a Plaid Item linked again).
+  function lookalikes(fileId: string) {
+    const fingerprints = repository.fingerprints();
+    const accounts = repository.accounts(fileId);
+    const mappedBy = new Map<string, string>();
+    for (const acct of accounts) {
+      const fingerprint = fingerprints.get(acct.id);
+      if (acct.actualAccountId !== null && fingerprint !== undefined) {
+        mappedBy.set(fingerprint, mappedBy.get(fingerprint) ?? acct.id);
+      }
+    }
+    const result = new Map<string, string>();
+    for (const acct of accounts) {
+      const fingerprint = fingerprints.get(acct.id);
+      const twin =
+        fingerprint === undefined ? undefined : mappedBy.get(fingerprint);
+      if (acct.actualAccountId === null && twin !== undefined) {
+        result.set(acct.id, twin);
+      }
+    }
+    return result;
+  }
   function mapInTransaction(
     id: string,
     fileId: string,
     actualId: string,
     importStartDate: string | null,
+    { guard = true }: { guard?: boolean } = {},
   ) {
     const existing = account(id, fileId);
     if (
@@ -589,6 +626,17 @@ export function createFinancialService(
       existing.actualAccountId !== actualId
     ) {
       throw new Error('financial-account-already-mapped');
+    }
+    // Mapping a bank account linked again beside its old link adds every
+    // row a second time, with a second opening: it replaces the old one
+    // instead (plans/w2-3-replace.md, decision 6). A move keeps its own
+    // account and is not asked.
+    if (
+      guard &&
+      existing.actualAccountId === null &&
+      lookalikes(fileId).has(id)
+    ) {
+      throw new Error('financial-account-looks-mapped');
     }
     repository.mapAccount(fileId, id, actualId, importStartDate);
     // Newly mapped here (for the first time, or again after unmapping):
@@ -620,6 +668,20 @@ export function createFinancialService(
         )
         .map(entry => entry.value.id),
     );
+  }
+  // Unmaps the account a replacement retires: it must be another account,
+  // mapped in this budget to the Actual account the new one fills.
+  function replaceInTransaction(
+    id: string,
+    fileId: string,
+    actualId: string,
+    replaces: string,
+  ) {
+    const old = account(replaces, fileId);
+    if (old.id === id || old.actualAccountId !== actualId) {
+      throw new Error('financial-replace-mismatch');
+    }
+    unmapInTransaction(replaces, fileId);
   }
   // This account's part of the budget's plan: its rows and its opening. The
   // revision hashes them without the Actual account's ID, so a preview for an
@@ -748,8 +810,10 @@ export function createFinancialService(
     accountList(fileId?: string): FinancialAccountListEntity[] {
       if (fileId !== undefined) activeBudget(fileId);
       const collections = repository.accountCollections();
+      const twins = fileId === undefined ? null : lookalikes(fileId);
       return repository.accounts(fileId ?? null).map(account => ({
         ...account,
+        ...(twins ? { looksLike: twins.get(account.id) ?? null } : {}),
         collections: collections.get(account.id) ?? [],
         holdings:
           account.type !== 'investment'
@@ -772,6 +836,7 @@ export function createFinancialService(
       {
         preview: expected,
         moveFrom,
+        replaces,
       }: {
         // The preview the user confirmed: refused if what it showed changed.
         preview?: { revision: string; budgetCurrency: string };
@@ -779,11 +844,21 @@ export function createFinancialService(
         // mapped again in the same transaction, so a refused move keeps the
         // old mapping; refused if the mapping is no longer this.
         moveFrom?: string;
+        // A replacement: the financial account that fills this Actual
+        // account now (the old link of a bank account linked again). It is
+        // unmapped in the same transaction; refused unless it is mapped
+        // here to this Actual account. Mapping it back the same way undoes
+        // the replacement.
+        replaces?: string;
       } = {},
     ) {
       activeBudget(fileId);
       identifier(actualId);
       if (moveFrom !== undefined) identifier(moveFrom);
+      if (replaces !== undefined) identifier(replaces);
+      if (moveFrom !== undefined && replaces !== undefined) {
+        throw new Error('invalid-financial-replacement');
+      }
       if (importStartDate !== null && !isCalendarDate(importStartDate)) {
         throw new Error('invalid-financial-date');
       }
@@ -794,7 +869,12 @@ export function createFinancialService(
           }
           if (moveFrom !== actualId) unmapInTransaction(id, fileId);
         }
-        mapInTransaction(id, fileId, actualId, importStartDate);
+        if (replaces !== undefined) {
+          replaceInTransaction(id, fileId, actualId, replaces);
+        }
+        mapInTransaction(id, fileId, actualId, importStartDate, {
+          guard: moveFrom === undefined,
+        });
         // The user confirmed a preview: refuse if what it showed changed
         // since (plans/w2-3-history.md).
         if (
@@ -817,9 +897,11 @@ export function createFinancialService(
       actualId: string,
       importStartDate: string | null,
       budgetCurrency: string,
+      { replaces }: { replaces?: string } = {},
     ): MappingPreview {
       activeBudget(fileId);
       identifier(actualId);
+      if (replaces !== undefined) identifier(replaces);
       if (importStartDate !== null && !isCalendarDate(importStartDate)) {
         throw new Error('invalid-financial-date');
       }
@@ -830,7 +912,14 @@ export function createFinancialService(
           if (existing !== null && existing !== actualId) {
             unmapInTransaction(id, fileId);
           }
-          mapInTransaction(id, fileId, actualId, importStartDate);
+          if (replaces !== undefined) {
+            replaceInTransaction(id, fileId, actualId, replaces);
+          }
+          // A preview of a move is asked like a plain mapping; only an
+          // account new to this budget is checked.
+          mapInTransaction(id, fileId, actualId, importStartDate, {
+            guard: existing === null,
+          });
           result = preview(id, fileId, actualId, budgetCurrency);
           throw ROLLBACK;
         });
