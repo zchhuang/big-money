@@ -217,7 +217,7 @@ the user may revisit.
 - [x] Decisions approved (2026-12-12, all four as recommended, by the coordinator; the user may revisit)
 - [x] Milestone 1 (2026-12-12): `/preview`, its rollback-based service call and revision, the map's revision check, and loot-core's thin `financial-account-preview` handler (the sync-server guide wants each route shipped with its caller)
 - [x] Milestone 2 (2026-12-12): `financial-sync/history-preview.ts` (summary by month, overlap kinds `merges`/`adopt`/`choose`/`held`, `adoptRows`), the preview handler's summary and overlaps and bank-sync flag, and `previewRevision` and `adopt` on the map handlers, with the mapping undone if adoption fails
-- [ ] Milestone 3. From the review of M2 (coordinator, 2026-12-12), the screen must:
+- [x] Milestone 3 (2026-12-12): the preview panel in the mapping row (`MappingPreviewPanel`, `MappingPreviewOverlap`, `mappingPreviewModel`), required for a first mapping, a move, a new account and an earlier start date; the M2 second-review follow-ups (the mapping read before an adoption, a lost map answer checked, every held reason, `split` on overlap rows). From the review of M2 (coordinator, 2026-12-12), the screen had to:
   - tell the user to turn off Actual's bank sync for the account first, when its overlaps are held as `actual-bank-sync`;
   - explain `financial-adoption-changed` (a chosen row changed: nothing was adopted and the mapping was put back), `financial-adoption-failed`, and `financial-adoption-not-undone` (the account stays mapped with nothing adopted), and `financial-sync-in-progress`.
 - [ ] Milestone 4
@@ -231,6 +231,13 @@ the user may revisit.
   adoptable, and `adoptRows` refuses them even if asked. A planned row that
   Actual's import would merge into a reconciled row is `held` too, because
   that import skips it and the bank's row does not reach the budget.
+- M3: "Import anyway" is not a button of its own. Unticking a pair, or
+  "None of these" on a choice, adds the bank's transaction beside the
+  person's row, which is what it would have done.
+- M3: map-new on a move had the same gap the second M2 review found in the
+  map handler: its move back after a failed account creation used a start
+  date it might not have read, which would have meant all history. It now
+  reads the mapping first too.
 - Review of M2 (coordinator, 2026-12-12):
   - Actual's own bank sync re-reads 90 days on each run, so an adopted row
     either gets a copy from it or loses its import ID to it. Overlaps in

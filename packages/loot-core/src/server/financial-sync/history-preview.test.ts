@@ -145,7 +145,7 @@ describe('findOverlaps', () => {
         .map(o => [
           o.transaction.imported_id,
           o.kind,
-          o.reason ?? null,
+          o.reasons ?? null,
           o.rows.map(r => r.id).sort(byId),
         ])
         .sort((a, b) => byId(String(a[0]), String(b[0]))),
@@ -153,9 +153,9 @@ describe('findOverlaps', () => {
       ['big-money:a', 'merges', null, [handEntered]],
       ['big-money:b', 'adopt', null, [fromFile]],
       ['big-money:c', 'choose', null, [...twins].sort(byId)],
-      ['big-money:d', 'held', 'reconciled', [reconciledFile]],
-      ['big-money:e', 'held', 'split', [splitFile]],
-      ['big-money:f', 'held', 'reconciled', [reconciledByHand]],
+      ['big-money:d', 'held', ['reconciled'], [reconciledFile]],
+      ['big-money:e', 'held', ['split'], [splitFile]],
+      ['big-money:f', 'held', ['reconciled'], [reconciledByHand]],
       ['big-money:h', 'merges', null, [splitByHand]],
     ]);
     expect(overlaps.find(o => o.kind === 'merges')?.rows[0]).toEqual({
@@ -164,13 +164,20 @@ describe('findOverlaps', () => {
       amount: -1299,
       payee: 'My payee',
       importedId: null,
+      split: false,
     });
+    // A split entered by hand merges too; the screen says so.
+    expect(
+      overlaps.find(o => o.transaction.imported_id === 'big-money:h')?.rows[0]
+        .split,
+    ).toBe(true);
     expect(overlaps.find(o => o.kind === 'adopt')?.rows[0]).toEqual({
       id: fromFile,
       date: '2026-11-05',
       amount: -4500,
       payee: 'My payee',
       importedId: 'ofx-1',
+      split: false,
     });
     expect(await stored()).toEqual(before);
   });
@@ -191,26 +198,41 @@ describe('findOverlaps', () => {
     ]);
   });
 
-  it("holds every overlap in an account on Actual's own bank sync, which would add copies", async () => {
-    db.runQuery(
-      "UPDATE accounts SET account_sync_source = 'simpleFin' WHERE id = ?",
-      ['checking'],
-    );
-    const fromBank = await row({
-      date: '2026-11-05',
-      amount: -4500,
-      imported_id: 'simplefin-1',
-    });
-    const handEntered = await row({ date: '2026-11-10', amount: -1299 });
-    const overlaps = await findOverlaps('checking', [
-      planned('b', '2026-11-06', -4500),
-      planned('a', '2026-11-11', -1299),
-    ]);
-    expect(overlaps.map(o => [o.kind, o.reason, o.rows[0].id])).toEqual([
-      ['held', 'actual-bank-sync', handEntered],
-      ['held', 'actual-bank-sync', fromBank],
-    ]);
-  });
+  it.each([
+    ['a sync source', 'account_sync_source', 'simpleFin'],
+    ['only a linked bank account', 'account_id', 'bank-account-1'],
+  ])(
+    "holds every overlap in an account on Actual's own bank sync (%s), which would add copies",
+    async (_case, column, value) => {
+      db.runQuery(`UPDATE accounts SET ${column} = ? WHERE id = ?`, [
+        value,
+        'checking',
+      ]);
+      const reconciled = await row({
+        date: '2026-11-20',
+        amount: -999,
+        imported_id: 'simplefin-2',
+        reconciled: true,
+      });
+      const fromBank = await row({
+        date: '2026-11-05',
+        amount: -4500,
+        imported_id: 'simplefin-1',
+      });
+      const handEntered = await row({ date: '2026-11-10', amount: -1299 });
+      const overlaps = await findOverlaps('checking', [
+        planned('b', '2026-11-06', -4500),
+        planned('a', '2026-11-11', -1299),
+        planned('f', '2026-11-20', -999),
+      ]);
+      expect(overlaps.map(o => [o.kind, o.reasons, o.rows[0].id])).toEqual([
+        ['held', ['actual-bank-sync'], handEntered],
+        ['held', ['actual-bank-sync'], fromBank],
+        // Every reason, the most restrictive first.
+        ['held', ['actual-bank-sync', 'reconciled'], reconciled],
+      ]);
+    },
+  );
 
   it('holds a row that is one side of a transfer', async () => {
     await db.insertAccount({ id: 'savings', name: 'Savings' });
@@ -229,8 +251,38 @@ describe('findOverlaps', () => {
     const overlaps = await findOverlaps('checking', [
       planned('b', '2026-11-06', -4500),
     ]);
-    expect(overlaps.map(o => [o.kind, o.reason, o.rows[0].id])).toEqual([
-      ['held', 'transfer', out],
+    expect(overlaps.map(o => [o.kind, o.reasons, o.rows[0].id])).toEqual([
+      ['held', ['transfer'], out],
+    ]);
+  });
+
+  it('lists every reason a row is held, the most restrictive first', async () => {
+    await db.insertAccount({ id: 'savings', name: 'Savings' });
+    const out = await row({
+      date: '2026-11-05',
+      amount: -4500,
+      imported_id: 'ofx-1',
+      reconciled: true,
+    });
+    const into = await db.insertTransaction({
+      account: 'savings',
+      date: '2026-11-05',
+      amount: 4500,
+      transfer_id: out,
+    });
+    await db.updateTransaction({ id: out, transfer_id: into });
+    const splitRow = await split({
+      date: '2026-11-07',
+      amount: -4500,
+      imported_id: 'ofx-2',
+    });
+    const overlaps = await findOverlaps('checking', [
+      planned('b', '2026-11-06', -4500),
+    ]);
+    expect(
+      overlaps.map(o => [o.kind, o.reasons, o.rows.map(r => r.id).sort()]),
+    ).toEqual([
+      ['held', ['reconciled', 'transfer', 'split'], [out, splitRow].sort()],
     ]);
   });
 

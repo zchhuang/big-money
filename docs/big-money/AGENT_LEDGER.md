@@ -3129,3 +3129,34 @@ and completed-task reports. Their checks are historical results, not new reruns.
     no plan check, not all or none, written rows kept in the adds, no lock
     check, no lock held, skipped not a failure, undo failure ignored. Plus
     overlaps from all upserts (1 red).
+
+## 2026-12-12 — W2.3 slice 1, milestone 3: the preview on screen (`claude/w2-3-preview-m3`)
+
+- **Scope:** `plans/w2-3-history.md` milestone 3, and the coordinator's
+  follow-ups from the second review of M2.
+- **Changes:**
+  - Bank Sync: choosing a budget account (first mapping or move), a new
+    account, or an earlier start date opens a preview under the row
+    (`MappingPreviewPanel`, `MappingPreviewOverlap`, `mappingPreviewModel`).
+    Import sends the revision and the rows kept; "Start after them" moves
+    the date and previews again; Cancel saves nothing. A later start date
+    saves at once. Messages for every adoption error and the stale preview.
+  - loot-core: the map handler reads the mapping before an adoption and
+    refuses without it; a lost map answer is checked against the server's
+    mapping; map-new reads the mapping before a move. Overlaps carry every
+    held reason, most restrictive first, and rows carry `split`.
+  - FINANCIAL_DATA: the screen, held reasons, another device syncing during
+    an adoption, and `post` having no timeout.
+- **Checks:**
+  - Fail-first: handler 4 red (+1 for map-new), history-preview 6 red. The
+    16 changed and new UI tests fail on main's screen.
+  - Mutations, each red, then reverted: 7 on the screen's logic and 8 on
+    the handlers and overlaps (including the lock never released).
+  - Exercised on a throwaway local server with one Plaid Sandbox Item and
+    invented budget rows. All five overlap kinds showed; Import with one
+    choice kept the user's payees, merged the split, added the reconciled
+    row's bank copy beside it as told, and a second sync changed nothing.
+    The Item, account and data were removed afterwards. Screenshots in
+    `docs/pr-evidence/w2-3-preview/`.
+- **Remaining:** milestone 4 (Sandbox acceptance and ROADMAP evidence),
+  then slice 2 (the held list).

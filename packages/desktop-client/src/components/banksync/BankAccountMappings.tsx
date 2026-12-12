@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import type { HistoryPreview } from '@actual-app/core/server/financial-sync/history-preview';
 import type {
   AccountEntity,
   BankConnectionEntity,
@@ -12,7 +13,7 @@ import type {
 
 import { BankAccountMappingRow } from './BankAccountMappingRow';
 import { accountCollection, collectionThrough } from './connectionStatus';
-import type { MappingChoice } from './useFinancialAccounts';
+import type { ConfirmedPreview, MappingChoice } from './useFinancialAccounts';
 
 type BankAccountMappingsProps = {
   connectionName: string;
@@ -31,11 +32,17 @@ type BankAccountMappingsProps = {
   connectionId: string;
   /** The time ages are measured from. */
   now: number;
+  onPreview: (
+    account: FinancialAccountEntity,
+    choice: Exclude<MappingChoice, { kind: 'none' }>,
+    importStartDate: string | null,
+  ) => Promise<{ data: HistoryPreview } | { error: string }>;
   onChoose: (
     account: FinancialAccountEntity,
     choice: MappingChoice,
     importStartDate: string | null,
-  ) => void;
+    confirmed?: ConfirmedPreview,
+  ) => Promise<string | null>;
 };
 
 /**
@@ -53,6 +60,7 @@ export function BankAccountMappings({
   provider,
   connectionId,
   now,
+  onPreview,
   onChoose,
 }: BankAccountMappingsProps) {
   const { t } = useTranslation();
@@ -110,8 +118,11 @@ export function BankAccountMappings({
                 .map(other => other.name)}
               isSaving={saving.includes(account.id)}
               error={errors[account.id] ?? null}
-              onChoose={(choice, importStartDate) =>
-                onChoose(account, choice, importStartDate)
+              onPreview={(choice, importStartDate) =>
+                onPreview(account, choice, importStartDate)
+              }
+              onChoose={(choice, importStartDate, confirmed) =>
+                onChoose(account, choice, importStartDate, confirmed)
               }
             />
           ))}

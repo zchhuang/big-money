@@ -105,19 +105,39 @@ How it works:
     - `adopt`: exactly one row of another source fits, and it fits no
       other planned row;
     - `choose`: several rows fit, or a row fits several planned rows;
-    - `held`, with a `reason`: the only rows that fit are reconciled or
+    - `held`, with `reasons`: the only rows that fit are reconciled or
       split, or one side of a transfer (`transfer`), or Actual would merge
-      into a reconciled row, which its import skips.
+      into a reconciled row, which its import skips. `reasons` lists every
+      reason any of the rows has, the most restrictive first:
+      `actual-bank-sync`, `reconciled`, `transfer`, `split`.
+  - Each row says whether it is a split (`split`), so the screen can say
+    "Will merge into your split" for a hand-entered one.
   - In an account on Actual's own bank sync, every overlap is `held` with
-    reason `actual-bank-sync`. That sync re-reads about 90 days on each run.
+    `actual-bank-sync` first among its reasons. That sync re-reads about 90
+    days on each run. It counts as on when the account has a linked bank
+    account (`account_id`) or a sync source (`account_sync_source`).
     With strict ID checks an adopted row no longer matches it, so it adds a
     copy. Without them it fuzzy-matches the row and writes its own import ID
     back, and Big Money then adds a copy. The user turns Actual's bank sync
     off for the account first.
 - **Adoption** (`financial-account-map` with `previewRevision` and `adopt`):
   - It holds the financial sync's lock from the map to the last write, so
-    no sync can add the bank's rows in between; a sync already running
-    refuses it with `financial-sync-in-progress`, before anything is mapped.
+    no sync on this device can add the bank's rows in between; a sync
+    already running refuses it with `financial-sync-in-progress`, before
+    anything is mapped. Another device of the same budget is not locked out:
+    if it syncs in that moment, it can add the bank's rows the user chose
+    to keep, and the adoption then finds their import IDs taken and undoes
+    the map (`financial-adoption-changed`). The copies that device wrote
+    stay, as any synced rows do.
+  - It reads the current mapping first, and does not start when it cannot,
+    since putting the mapping back needs it.
+  - When the answer to the map is lost (`network-failure`), it reads the
+    mapping again. If the server made the map, the adoption goes on (or is
+    undone) as if the answer had come; if not, the error is returned. If
+    the mapping cannot be read either, the error is
+    `financial-adoption-not-undone`, since the map may have been made.
+    Requests have no timeout (`post`), so a server that never answers keeps
+    the lock held, and the sync waits, until the connection fails.
   - The server maps first, and the app reads the new plan. Then, in one
     mutation, each chosen row gets the bank transaction's import ID, after
     a check that:
@@ -136,7 +156,23 @@ How it works:
   - The next sync finds the row by import ID and changes only what the bank
     owns (D1): amount, date and status until the row is reconciled. Payee,
     category, notes and the cleared flag stay the user's.
-- The screen is the next milestone (`plans/w2-3-history.md`).
+- **The screen** (since 2026-12-12, M3): on Bank Sync, choosing a budget
+  account or a new one for a bank account, or an earlier start date for a
+  mapped one, opens the preview under the row. Nothing is saved until the
+  person imports from it; a later start date only keeps rows out, so it
+  saves at once.
+  - It shows the rows and the money in and out by month, pending rows, the
+    Starting Balance, and each overlap, oldest first: a unique pair ticked
+    to keep, a choice between several (Import stays disabled until it is
+    made, "None of these" included), "Will merge into your transaction" or
+    "…into your split", and held rows with every reason and what the sync
+    will do (added beside, or left out after a reconciled match).
+  - An account on Actual's own bank sync gets a note to unlink it first.
+  - "Start after them" moves the start date to the day after the last
+    overlap and previews again.
+  - A stale preview (`financial-preview-changed`, or
+    `financial-adoption-changed`) is replaced by a new one, with the reason
+    shown. Every adoption error has its own message.
 
 Each account lists `connections`, the `{provider, connectionId}` pairs it was
 collected from (a Plaid Item's connection ID, say), so a client can show the

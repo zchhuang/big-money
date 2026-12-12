@@ -261,6 +261,24 @@ export function describeError(t: TFunction, reason: string): string {
       return t(
         "This account's budget account was changed somewhere else. Choose again.",
       );
+    case 'financial-preview-changed':
+      return t(
+        "The bank's transactions changed since this preview. Check the new one, then import.",
+      );
+    case 'financial-adoption-changed':
+      return t(
+        'One of the transactions you chose to keep changed since the preview, so nothing was imported or kept. Check the new preview.',
+      );
+    case 'financial-adoption-failed':
+      return t(
+        'Your transactions could not be kept, so nothing was imported. Try again.',
+      );
+    case 'financial-adoption-not-undone':
+      return t(
+        'Your transactions could not be kept, and the import could not be cancelled: this account may now import without them, adding copies. Choose "Don\'t import" for it, then try again.',
+      );
+    case 'financial-sync-in-progress':
+      return t('A bank sync is running. Try again when it finishes.');
     case 'account-closed':
       return t('That budget account is closed. Choose another.');
     case 'account-not-found':
