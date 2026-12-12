@@ -226,7 +226,25 @@ holds only USD today; accounts in any other currency, and their transactions,
 are rejected with a reason and not stored in the financial module.
 `createPlaidIngestion` composes the adapter with the store for an authorized
 budget. The Plaid service runs it for the affected Item after every account
-refresh, transaction sync, and Link completion.
+refresh, transaction sync, holdings snapshot, investment-activity read, and Link
+completion.
+
+The same batch carries the Item's investment data (see Portfolio):
+
+- **Securities:** every stored security.
+- **Holdings:** for each investment account the last holdings read covered,
+  its full position set. A position that fails normalization rejects that
+  account's holdings, so they are never sent partial.
+- **Activity:** every stored investment transaction. The window runs from
+  their earliest to their latest date, because the store does not keep the
+  windows it read. W1.2 PR 3 records the real window before anything relies
+  on a row missing from one.
+
+Plaid's numbers are read through `String()` into the exact parsers, and never
+go through float arithmetic. Activity amounts change sign on the integer
+string, since Plaid's positive amount means cash out. Portfolio money (values,
+cost basis, amounts, fees) keeps sub-cent digits at a finer scale, up to 12,
+rather than rounding: Sandbox holdings values carry up to 5 decimals.
 
 To add a source, write its adapter beside its connector and pass it to
 `runSourceIngestion`. No change to `financial/` should be needed; if one is, the
@@ -341,7 +359,8 @@ latest version the store has seen for it:
   - `portfolio.activity(accountId)`, by date.
 - Another profile's account reads as not found.
 - No HTTP route exists until a screen needs one (W5.1).
-- The Plaid adapter for these parts is W1.2 PR 2b.
+- The Plaid adapter (`plaid/source.ts`) sends these parts; see Source
+  Adapters.
 
 ## Connector Sequence
 

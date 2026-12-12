@@ -5,6 +5,7 @@ import type { LinkTokenCreateRequest } from 'plaid/legacy';
 import type { PlaidClient } from './client';
 import type { PlaidConfig } from './config';
 import { itemProducts } from './item-products';
+import { isShortHolding } from './normalize';
 import type { PlaidIngestion } from './source';
 import type { FinancialRecord, PlaidStore, RecordKind } from './store';
 
@@ -366,11 +367,20 @@ export function createPlaidService(
             { access_token },
             { signal },
           );
-          replace.push('holding', 'security');
+          replace.push('holding', 'security', 'investment_account');
           records.push(
+            ...data.accounts.map(account => ({
+              kind: 'investment_account' as const,
+              id: account.account_id,
+              accountId: account.account_id,
+              data: account,
+            })),
             ...data.holdings.map(h => ({
               kind: 'holding' as const,
-              id: `${h.account_id}:${h.security_id}`,
+              // A long and a short position in one security are two holdings.
+              id: `${h.account_id}:${h.security_id}${
+                isShortHolding(h) ? ':short' : ''
+              }`,
               accountId: h.account_id,
               data: h,
             })),
@@ -420,7 +430,10 @@ export function createPlaidService(
           undefined,
           replace,
         );
-        return { updated: records.length };
+        return {
+          updated: records.length,
+          ingestion: ingest(profileId, itemId),
+        };
       });
     },
     /**
@@ -437,7 +450,9 @@ export function createPlaidService(
         signal?.throwIfAborted();
         const row = store.item(profileId, itemId);
         const replace: RecordKind[] =
-          product === 'investments' ? ['holding', 'security'] : ['liability'];
+          product === 'investments'
+            ? ['holding', 'security', 'investment_account']
+            : ['liability'];
         store.apply(
           profileId,
           itemId,
@@ -490,7 +505,10 @@ export function createPlaidService(
           }
         }
         store.apply(profileId, itemId, row.revision, records);
-        return { updated: records.length };
+        return {
+          updated: records.length,
+          ingestion: ingest(profileId, itemId),
+        };
       });
     },
     remove(profileId: string, itemId: string) {

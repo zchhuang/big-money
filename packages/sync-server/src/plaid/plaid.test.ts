@@ -28,6 +28,7 @@ import { createPlaidService } from './service';
 import type { PlaidService } from './service';
 import { createPlaidIngestion } from './source';
 import { createPlaidStore, sealContext } from './store';
+import type { FinancialRecord } from './store';
 import { createVault } from './vault';
 import { queueWebhookRefresh, receivePlaidWebhook } from './webhook';
 
@@ -475,6 +476,7 @@ describe('transaction and product data', () => {
               },
             ],
             securities: [{ security_id: 'security-1', ticker_symbol: 'ABC' }],
+            accounts: [{ account_id: 'account-1' }],
           }
         : {
             liabilities: {
@@ -494,7 +496,7 @@ describe('transaction and product data', () => {
     expect(store.records(profileId, itemId, 'liability', 100, 0)).toMatchObject(
       [{ interest_rate: { percentage: 4.5 } }],
     );
-    respond = () => ({ holdings: [], securities: [] });
+    respond = () => ({ holdings: [], securities: [], accounts: [] });
     await api.snapshot(profileId, itemId, 'investments');
     expect(store.records(profileId, itemId, 'holding', 100, 0)).toEqual([]);
     expect(store.records(profileId, itemId, 'liability', 100, 0)).toHaveLength(
@@ -831,6 +833,139 @@ describe('financial ingestion after Plaid changes', () => {
         'account-1',
       ),
     ).toMatchObject({ type: 'bank', name: 'Brokerage' });
+  });
+});
+
+describe('portfolio ingestion after investment reads', () => {
+  const brokerage = {
+    account_id: 'brokerage',
+    name: 'Fixture brokerage',
+    type: 'investment',
+    subtype: 'brokerage',
+    balances: { iso_currency_code: 'USD', unofficial_currency_code: null },
+  };
+  const fund = {
+    security_id: 'sec-fund',
+    name: 'Fixture Index Fund',
+    ticker_symbol: 'FIXT',
+    figi: null,
+    type: 'mutual fund',
+    is_cash_equivalent: false,
+    close_price: 101.25,
+    close_price_as_of: '2026-12-10',
+    iso_currency_code: 'USD',
+    unofficial_currency_code: null,
+  };
+  function position(quantity: number) {
+    return {
+      account_id: 'brokerage',
+      security_id: 'sec-fund',
+      quantity,
+      institution_price: 101.25,
+      institution_value: quantity * 101.25,
+      cost_basis: null,
+      iso_currency_code: 'USD',
+      unofficial_currency_code: null,
+    };
+  }
+  function portfolio() {
+    const financial = createFinancialStore(db, createVault(key), profileId);
+    const id = financial.resolveAccount(
+      { provider: 'plaid', connectionId: itemId },
+      'brokerage',
+    ).id;
+    return { latest: financial.portfolio.latestHoldings(id), financial, id };
+  }
+  beforeEach(() => {
+    applyFinancialSchema(db);
+    seed();
+    // Stored as plain JSON, the way the vault returns it.
+    const record: FinancialRecord = JSON.parse(
+      JSON.stringify({
+        kind: 'account',
+        id: 'brokerage',
+        accountId: 'brokerage',
+        data: brokerage,
+      }),
+    );
+    store.apply(profileId, itemId, store.item(profileId, itemId).revision, [
+      record,
+    ]);
+  });
+
+  it('stores the accounts a holdings read covers, keeps a short apart, and ingests', async () => {
+    respond = () => ({
+      accounts: [brokerage],
+      holdings: [position(12.5), position(-3)],
+      securities: [fund],
+    });
+    const api = service();
+    const result = await api.snapshot(profileId, itemId, 'investments');
+    expect(result.ingestion).toMatchObject({
+      status: 'ok',
+      portfolio: { snapshots: { written: 1 } },
+    });
+    expect(
+      store.records(profileId, itemId, 'investment_account', 100, 0),
+    ).toEqual([expect.objectContaining({ account_id: 'brokerage' })]);
+    expect(
+      portfolio().latest?.positions.map(entry => [entry.side, entry.quantity]),
+    ).toEqual([
+      ['long', { units: '125', scale: 1 }],
+      ['short', { units: '3', scale: 0 }],
+    ]);
+
+    // Everything sold: the covered account now holds nothing.
+    respond = () => ({ accounts: [brokerage], holdings: [], securities: [] });
+    await api.snapshot(profileId, itemId, 'investments');
+    expect(portfolio().latest?.positions).toEqual([]);
+
+    // Plaid says the Item has no investment accounts: nothing stays covered.
+    await api.clearSnapshot(profileId, itemId, 'investments');
+    expect(
+      store.records(profileId, itemId, 'investment_account', 100, 0),
+    ).toEqual([]);
+  });
+
+  it('ingests investment activity after reading it', async () => {
+    respond = () => ({
+      investment_transactions: [
+        {
+          investment_transaction_id: 'act-buy',
+          account_id: 'brokerage',
+          security_id: 'sec-fund',
+          date: '2026-12-01',
+          name: 'Bought Fixture Index Fund',
+          quantity: 2.5,
+          amount: 250,
+          price: 100,
+          fees: null,
+          type: 'buy',
+          subtype: 'buy',
+          iso_currency_code: 'USD',
+          unofficial_currency_code: null,
+        },
+      ],
+      securities: [fund],
+      total_investment_transactions: 1,
+    });
+    const result = await service().investmentTransactions(
+      profileId,
+      itemId,
+      '2026-11-01',
+      '2026-12-11',
+    );
+    expect(result.ingestion).toMatchObject({
+      status: 'ok',
+      portfolio: { activity: { created: 1 } },
+    });
+    const { financial, id } = portfolio();
+    expect(financial.portfolio.activity(id)).toEqual([
+      expect.objectContaining({
+        type: 'buy',
+        amount: { code: 'USD', scale: 2, minor: '-25000' },
+      }),
+    ]);
   });
 });
 

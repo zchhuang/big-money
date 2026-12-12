@@ -261,10 +261,18 @@ Hosted Link URL is not a substitute for registering required OAuth redirects.
 | `GET /items/:id/records/:kind?limit=100&offset=0` | Stored records (maximum page size 500)                                    |
 
 Record kinds are `account`, `transaction`, `security`, `holding`,
-`investment_transaction`, `liability`, `auth`, and `identity`. TypeScript models
-use Plaid's full product schemas. Auth and Identity are disabled by the default
-product allowlist; explicitly configure them before using those endpoints.
-Plaid **Auth** means bank account verification; **Link** handles bank login.
+`investment_account`, `investment_transaction`, `liability`, `auth`, and
+`identity`.
+
+- `investment_account` holds the accounts a holdings read covered (the
+  response's `accounts`), so an account with no holding records is known to
+  hold nothing, rather than not having been read.
+- A holding's ID is `account:security`, with `:short` added for a short
+  position (a negative quantity, or tax lots that are all short), so a long and
+  a short position in one security are kept apart. TypeScript models
+  use Plaid's full product schemas. Auth and Identity are disabled by the default
+  product allowlist; explicitly configure them before using those endpoints.
+  Plaid **Auth** means bank account verification; **Link** handles bank login.
 
 `plaid_items` stores encrypted credentials and metadata, environment, state,
 transaction cursor, and a concurrency revision. `plaid_records` indexes Item,
@@ -277,7 +285,11 @@ delivery is a duplicate.
 
 Transactions commit the entire paginated batch and cursor together. Mutation
 errors restart at the original cursor; failures leave persisted data unchanged.
-Snapshots replace holdings, securities, liabilities, Auth, or Identity records.
+Snapshots replace holdings (with securities and covered accounts),
+liabilities, Auth, or Identity records. The holdings snapshot and the
+investment-activity read each run the financial ingestion afterwards, as
+transaction sync does, and return its result. The refresh connector reports
+a failed ingestion after a holdings read as `INGESTION_FAILED`.
 Investment transaction history currently upserts the requested window; it does
 not detect historical deletions. No amounts are rounded or converted into Actual
 ledger units here. Plaid's amount signs and investment quantities differ from

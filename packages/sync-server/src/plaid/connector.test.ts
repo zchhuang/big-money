@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { Configuration, PlaidApi } from 'plaid/legacy';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { dropPortfolioTables } from '#financial/portfolio/schema';
 import { applyFinancialSchema } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
 import { addPerson, createOwnerTables } from '#profiles/testing';
@@ -256,6 +257,44 @@ describe('Plaid connector collect', () => {
     await plaid.collect(itemId, signal);
     // The transaction came from the first run's stored records.
     expect(transactions()).toMatchObject([{ externalId: 'tx-1' }]);
+  });
+
+  it('treats a failed ingestion after the holdings read as a failure', async () => {
+    applyFinancialSchema(db);
+    seed(['investments']);
+    respond = path =>
+      path === '/investments/holdings/get'
+        ? {
+            accounts: [],
+            holdings: [],
+            securities: [
+              {
+                security_id: 'sec-fund',
+                name: 'Fixture fund',
+                ticker_symbol: null,
+                figi: null,
+                type: 'etf',
+                is_cash_equivalent: false,
+                close_price: null,
+                close_price_as_of: null,
+                iso_currency_code: 'USD',
+                unofficial_currency_code: null,
+              },
+            ],
+          }
+        : defaults(path);
+    // The accounts step ingests; the portfolio tables are gone by the time
+    // the holdings read ingests its security.
+    const { plaid } = connector(profileId, {}, key, method => {
+      if (method === 'investmentsHoldingsGet') dropPortfolioTables(db);
+    });
+    const error = await plaid.collect(itemId, signal).catch(e => e);
+    expect(plaid.classify(error)).toEqual({
+      code: 'INGESTION_FAILED',
+      action: 'wait',
+      retryable: true,
+    });
+    expect(paths).toContain('/investments/holdings/get');
   });
 
   it("does not find another user's Item and writes nothing for it", async () => {

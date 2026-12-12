@@ -95,7 +95,9 @@ export function createPlaidConnector({
       ingested(result.ingestion);
       return result.updated;
     }
-    return (await service.snapshot(scope, itemId, product, signal)).updated;
+    const result = await service.snapshot(scope, itemId, product, signal);
+    ingested(result.ingestion);
+    return result.updated;
   }
   return {
     provider: 'plaid',

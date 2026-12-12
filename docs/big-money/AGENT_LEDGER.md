@@ -1745,3 +1745,40 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** the Plaid adapter (PR 2b; no float arithmetic before parsing,
   per the coordinator), activity refresh and backfill (PR 3), unsupported
   accounts (PR 4).
+
+## 2026-12-11 — W1.2 PR 2b: Plaid portfolio adapter (`claude/w1-2-plaid-portfolio`)
+
+- **Scope:** the Plaid half of the W5.1 ingest. It builds on #38.
+- **Changes:**
+  - `plaid/normalize.ts`: `plaidSecurity`, `plaidPosition`, `plaidActivity`,
+    `exactMoney` and `isShortHolding`.
+  - `plaid/source.ts` sends securities, covered accounts' holdings and
+    activity in the batch.
+  - A new record kind `investment_account` (the accounts a holdings read
+    covered). Short holdings get their own record ID.
+  - The holdings snapshot and the activity read ingest afterwards, and the
+    connector reports a failure.
+- **Decisions:**
+  - No float arithmetic: numbers go through `String()` into the exact parsers,
+    and signs flip on the integer.
+  - Portfolio money keeps sub-cent digits (scale up to 12).
+  - A lot without a quantity drops the position's lots, not the account's
+    snapshot.
+  - The activity window is the span of stored rows until PR 3 records the real
+    one.
+  - An unknown activity type becomes `other`.
+- **Checks:**
+  - Adapter tests written first and failing (14).
+  - Mutations each fail a test: not storing covered accounts, no short key,
+    no ingestion after the activity read, no connector report, no sign flip,
+    sending uncovered accounts, sending partial holdings, rounding money.
+  - Live Sandbox `ins_109508` (throwaway script, counts only, Item removed):
+    - all three ingestions ok;
+    - 14 accounts, 2 investment accounts with snapshots, 13 positions with
+      quantity scales up to 8 and value scales up to 5;
+    - 13 securities and 1,169 activity records (buy 438, sell 366, cash 292,
+      fee 73);
+    - no rejections, and the replay was unchanged.
+- **Remaining:** PR 3 (trailing activity re-read with real windows, backfill
+  job, refresh calls activity), PR 4 (unsupported accounts, "Add
+  investments").

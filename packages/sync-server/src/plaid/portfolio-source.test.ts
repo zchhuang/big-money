@@ -1,0 +1,460 @@
+import { randomBytes } from 'node:crypto';
+
+import Database from 'better-sqlite3';
+import {
+  HoldingTaxLotPositionType,
+  InvestmentTransactionSubtype,
+  InvestmentTransactionType,
+} from 'plaid/legacy';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { applyFinancialSchema } from '#financial/schema';
+import { createFinancialStore } from '#financial/store';
+import { addPerson, createOwnerTables } from '#profiles/testing';
+
+import type { FinancialRecord } from './models';
+import {
+  exactMoney,
+  plaidActivity,
+  plaidPosition,
+  plaidSecurity,
+} from './normalize';
+import type {
+  PlaidActivityInput,
+  PlaidPositionInput,
+  PlaidSecurityInput,
+} from './normalize';
+import { applyPlaidSchema } from './schema';
+import { createPlaidIngestion } from './source';
+import { createPlaidStore } from './store';
+import { createVault } from './vault';
+
+// An invented brokerage Item, shaped like the Plaid responses the store keeps.
+const key = randomBytes(32);
+const profileId = 'profile-a';
+const itemId = 'item-brokerage';
+const usd = { USD: 2 };
+let db: Database.Database;
+let store: ReturnType<typeof createPlaidStore>;
+let ingest: ReturnType<typeof createPlaidIngestion>;
+
+function security(patch: Partial<PlaidSecurityInput> = {}): PlaidSecurityInput {
+  return {
+    security_id: 'sec-fund',
+    name: 'Fixture Index Fund',
+    ticker_symbol: 'FIXT',
+    figi: null,
+    type: 'mutual fund',
+    subtype: null,
+    is_cash_equivalent: false,
+    close_price: 101.25,
+    close_price_as_of: '2026-12-10',
+    iso_currency_code: 'USD',
+    unofficial_currency_code: null,
+    ...patch,
+  };
+}
+function holding(patch: Partial<PlaidPositionInput> = {}): PlaidPositionInput {
+  return {
+    account_id: 'brokerage',
+    security_id: 'sec-fund',
+    quantity: 12.5,
+    institution_price: 101.25,
+    institution_price_as_of: '2026-12-10',
+    institution_value: 1265.625,
+    cost_basis: null,
+    iso_currency_code: 'USD',
+    unofficial_currency_code: null,
+    tax_lots: [],
+    ...patch,
+  };
+}
+function activity(patch: Partial<PlaidActivityInput> = {}): PlaidActivityInput {
+  return {
+    investment_transaction_id: 'act-buy',
+    account_id: 'brokerage',
+    security_id: 'sec-fund',
+    date: '2026-12-01',
+    name: 'Bought Fixture Index Fund',
+    quantity: 2.5,
+    amount: 250,
+    price: 100,
+    fees: null,
+    type: InvestmentTransactionType.Buy,
+    subtype: InvestmentTransactionSubtype.Buy,
+    iso_currency_code: 'USD',
+    unofficial_currency_code: null,
+    ...patch,
+  };
+}
+// Stored records come back from the vault as plain JSON.
+function json(value: unknown): FinancialRecord {
+  return JSON.parse(JSON.stringify(value));
+}
+function account(id: string, type = 'investment') {
+  return json({
+    kind: 'account',
+    id,
+    accountId: id,
+    data: {
+      account_id: id,
+      name: `Fixture ${id}`,
+      type,
+      subtype: null,
+      balances: { iso_currency_code: 'USD', unofficial_currency_code: null },
+    },
+  });
+}
+// The holdings response's accounts: the accounts the holdings cover.
+function covered(id: string) {
+  return json({
+    kind: 'investment_account',
+    id,
+    accountId: id,
+    data: { account_id: id },
+  });
+}
+function holdingRecord(value: PlaidPositionInput, id?: string) {
+  return json({
+    kind: 'holding',
+    id: id ?? `${value.account_id}:${value.security_id}`,
+    accountId: value.account_id,
+    data: value,
+  });
+}
+function securityRecord(value: PlaidSecurityInput) {
+  return json({ kind: 'security', id: value.security_id, data: value });
+}
+function activityRecord(value: PlaidActivityInput) {
+  return json({
+    kind: 'investment_transaction',
+    id: value.investment_transaction_id,
+    accountId: value.account_id,
+    data: value,
+  });
+}
+function apply(records: FinancialRecord[]) {
+  store.apply(
+    profileId,
+    itemId,
+    store.item(profileId, itemId).revision,
+    records,
+  );
+}
+function run() {
+  const result = ingest(profileId, itemId);
+  if (result.status !== 'ok') throw new Error(`failed: ${result.reason}`);
+  return result;
+}
+function financial() {
+  return createFinancialStore(db, createVault(key), profileId);
+}
+function accountId(id: string) {
+  return financial().resolveAccount(
+    { provider: 'plaid', connectionId: itemId },
+    id,
+  ).id;
+}
+
+beforeEach(() => {
+  db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  createOwnerTables(db);
+  addPerson(db, 'user-a', profileId);
+  applyPlaidSchema(db);
+  applyFinancialSchema(db);
+  store = createPlaidStore(db, key, 'sandbox');
+  ingest = createPlaidIngestion(db, key, store);
+  store.saveItem(profileId, itemId, 'access-sandbox-fixture', {});
+});
+afterEach(() => db.close());
+
+describe('Plaid portfolio adapter', () => {
+  it('turns stored holdings, securities and activity into the portfolio, exactly', () => {
+    apply([
+      account('brokerage'),
+      covered('brokerage'),
+      securityRecord(security()),
+      holdingRecord(holding()),
+      activityRecord(activity()),
+      activityRecord(
+        activity({
+          investment_transaction_id: 'act-dividend',
+          security_id: null,
+          date: '2026-12-05',
+          type: InvestmentTransactionType.Cash,
+          subtype: InvestmentTransactionSubtype.Dividend,
+          quantity: 0,
+          amount: -12.34,
+          price: 0,
+          name: 'Dividend',
+        }),
+      ),
+    ]);
+    const summary = run();
+    expect(summary.rejected).toEqual([]);
+    expect(summary.portfolio).toMatchObject({
+      securities: { created: 1 },
+      snapshots: { written: 1 },
+      activity: { created: 2 },
+    });
+    const snapshot = financial().portfolio.latestHoldings(
+      accountId('brokerage'),
+    );
+    expect(snapshot?.positions).toEqual([
+      expect.objectContaining({
+        side: 'long',
+        quantity: { units: '125', scale: 1 },
+        price: { code: 'USD', units: '10125', scale: 2 },
+        // Sub-cent digits are kept, not rounded.
+        value: { code: 'USD', scale: 3, minor: '1265625' },
+        costBasis: null,
+      }),
+    ]);
+    const records = financial().portfolio.activity(accountId('brokerage'));
+    expect(records.map(record => [record.type, record.amount])).toEqual([
+      // Plaid's positive amount is cash out; the portfolio's is cash in.
+      ['buy', { code: 'USD', scale: 2, minor: '-25000' }],
+      ['cash', { code: 'USD', scale: 2, minor: '1234' }],
+    ]);
+  });
+
+  it('writes nothing when the same stored state is read again', () => {
+    apply([
+      account('brokerage'),
+      covered('brokerage'),
+      securityRecord(security()),
+      holdingRecord(holding()),
+      activityRecord(activity()),
+    ]);
+    run();
+    apply([]); // A later sync advances the revision with nothing new.
+    expect(run().portfolio).toMatchObject({
+      securities: { unchanged: 1 },
+      snapshots: { written: 0, unchanged: 1 },
+      activity: { unchanged: 1 },
+    });
+  });
+
+  it('records an empty snapshot for a covered account that holds nothing', () => {
+    apply([account('brokerage'), covered('brokerage')]);
+    expect(run().portfolio?.snapshots.written).toBe(1);
+    expect(
+      financial().portfolio.latestHoldings(accountId('brokerage'))?.positions,
+    ).toEqual([]);
+  });
+
+  it('says nothing about an investment account the holdings did not cover', () => {
+    apply([account('brokerage'), account('ira'), covered('brokerage')]);
+    run();
+    expect(financial().portfolio.latestHoldings(accountId('ira'))).toBeNull();
+  });
+
+  it('keeps a long and a short position in one security apart', () => {
+    apply([
+      account('brokerage'),
+      covered('brokerage'),
+      securityRecord(security()),
+      holdingRecord(holding()),
+      holdingRecord(
+        holding({ quantity: -3, institution_value: -303.75 }),
+        'brokerage:sec-fund:short',
+      ),
+    ]);
+    run();
+    expect(
+      financial()
+        .portfolio.latestHoldings(accountId('brokerage'))
+        ?.positions.map(position => [position.side, position.quantity]),
+    ).toEqual([
+      ['long', { units: '125', scale: 1 }],
+      ['short', { units: '3', scale: 0 }],
+    ]);
+  });
+
+  it('rejects only the account whose holdings it cannot normalize, never sending part of them', () => {
+    apply([
+      account('brokerage'),
+      account('ira'),
+      covered('brokerage'),
+      covered('ira'),
+      securityRecord(security()),
+      holdingRecord(holding()),
+      holdingRecord(
+        holding({ security_id: 'sec-euro', iso_currency_code: 'EUR' }),
+      ),
+      holdingRecord(holding({ account_id: 'ira' })),
+    ]);
+    const summary = run();
+    expect(summary.rejected).toEqual([
+      {
+        kind: 'holding',
+        externalId: 'brokerage',
+        reason: 'unsupported-currency',
+      },
+    ]);
+    expect(
+      financial().portfolio.latestHoldings(accountId('brokerage')),
+    ).toBeNull();
+    expect(
+      financial().portfolio.latestHoldings(accountId('ira'))?.positions,
+    ).toHaveLength(1);
+  });
+
+  it('reports a stored record that fails its check under its account or ID', () => {
+    apply([
+      account('brokerage'),
+      covered('brokerage'),
+      securityRecord(security()),
+      json({
+        kind: 'holding',
+        id: 'brokerage:sec-fund',
+        accountId: 'brokerage',
+        data: { account_id: 'brokerage', security_id: 'sec-fund' },
+      }),
+      json({
+        kind: 'investment_transaction',
+        id: 'act-broken',
+        accountId: 'brokerage',
+        data: { investment_transaction_id: 'act-broken' },
+      }),
+      json({ kind: 'security', id: 'sec-broken', data: { name: 1 } }),
+    ]);
+    expect(run().rejected).toEqual([
+      {
+        kind: 'security',
+        externalId: 'sec-broken',
+        reason: 'malformed-record',
+      },
+      { kind: 'holding', externalId: 'brokerage', reason: 'malformed-record' },
+      {
+        kind: 'activity',
+        externalId: 'act-broken',
+        reason: 'malformed-record',
+      },
+    ]);
+  });
+
+  it('reads activity as one window from its earliest to its latest date', () => {
+    apply([
+      account('brokerage'),
+      securityRecord(security()),
+      activityRecord(activity({ date: '2026-10-02' })),
+      activityRecord(
+        activity({ investment_transaction_id: 'act-late', date: '2026-12-09' }),
+      ),
+    ]);
+    const summary = run();
+    expect(summary.rejected).toEqual([]);
+    expect(summary.portfolio?.activity.created).toBe(2);
+  });
+
+  it('leaves the portfolio out of a batch for an Item without investment data', () => {
+    apply([account('checking', 'depository')]);
+    expect(run()).not.toHaveProperty('portfolio');
+  });
+});
+
+describe('Plaid portfolio normalization', () => {
+  it('reads a negative quantity as a short position of that size', () => {
+    expect(plaidPosition(holding({ quantity: -3 }), usd)).toMatchObject({
+      side: 'short',
+      quantity: { units: '3', scale: 0 },
+    });
+  });
+
+  it('reads a position whose every tax lot is short as short', () => {
+    const lot = {
+      institution_lot_id: null,
+      original_purchase_datetime: '2025-03-04T15:00:00Z',
+      quantity: 12.5,
+      purchase_price: 90,
+      cost_basis: 1125,
+      current_value: null,
+      position_type: HoldingTaxLotPositionType.Short,
+    };
+    expect(plaidPosition(holding({ tax_lots: [lot] }), usd)).toMatchObject({
+      side: 'short',
+      taxLots: [
+        {
+          quantity: { units: '125', scale: 1 },
+          costBasis: { code: 'USD', scale: 2, minor: '112500' },
+          purchasedOn: '2025-03-04',
+        },
+      ],
+    });
+  });
+
+  it('keeps no tax lots when one lot has no quantity, rather than losing the position', () => {
+    const lot = {
+      institution_lot_id: null,
+      original_purchase_datetime: null,
+      quantity: null,
+      purchase_price: null,
+      cost_basis: null,
+      current_value: null,
+      position_type: null,
+    };
+    expect(plaidPosition(holding({ tax_lots: [lot] }), usd).taxLots).toEqual(
+      [],
+    );
+  });
+
+  it('parses what Plaid printed, exponent form included, with no float maths', () => {
+    expect(plaidPosition(holding({ quantity: 9.5e-7 }), usd).quantity).toEqual({
+      units: '95',
+      scale: 8,
+    });
+    // A computed double keeps the digits it prints as, inside money's limit.
+    expect(exactMoney(1234.5678, 'USD', usd)).toEqual({
+      code: 'USD',
+      scale: 4,
+      minor: '12345678',
+    });
+    expect(() => exactMoney(0.1 + 0.2, 'USD', usd)).toThrow(
+      'financial-precision-loss',
+    );
+    expect(() => exactMoney(1, 'EUR', usd)).toThrow('unsupported-currency');
+  });
+
+  it('flips the cash sign of activity on the integer, not the float', () => {
+    expect(
+      plaidActivity(activity({ amount: 1234.5678, fees: 1.5 }), usd),
+    ).toMatchObject({
+      amount: { code: 'USD', scale: 4, minor: '-12345678' },
+      fees: { code: 'USD', scale: 2, minor: '150' },
+    });
+    expect(plaidActivity(activity({ amount: 0 }), usd).amount.minor).toBe('0');
+  });
+
+  it('maps activity types it does not know to other, keeping the subtype', () => {
+    // A type newer than this SDK, as a stored record could carry.
+    const novel: PlaidActivityInput = JSON.parse(
+      JSON.stringify({ ...activity(), type: 'novel' }),
+    );
+    expect(plaidActivity(novel, usd)).toMatchObject({
+      type: 'other',
+      subtype: 'buy',
+    });
+  });
+
+  it('reads a security without a type or close price', () => {
+    expect(
+      plaidSecurity(security({ type: null, close_price: null })),
+    ).toMatchObject({ type: 'other', closePrice: null });
+    expect(
+      plaidSecurity(security({ iso_currency_code: null })).closePrice,
+    ).toBeNull();
+    expect(plaidSecurity(security())).toEqual({
+      externalId: 'sec-fund',
+      name: 'Fixture Index Fund',
+      ticker: 'FIXT',
+      figi: null,
+      type: 'mutual fund',
+      subtype: null,
+      isCashEquivalent: false,
+      closePrice: { code: 'USD', units: '10125', scale: 2 },
+      closePriceAsOf: '2026-12-10',
+    });
+  });
+});

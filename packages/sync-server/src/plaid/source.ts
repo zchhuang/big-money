@@ -10,11 +10,29 @@ import type {
   SourceRejection,
   SourceTransaction,
 } from '#financial/models';
+import type {
+  SourceActivity,
+  SourceHoldings,
+  SourcePosition,
+  SourceSecurity,
+} from '#financial/portfolio/models';
 import { isFinancialDataError } from '#financial/service';
 import { createFinancialStore } from '#financial/store';
 
-import { plaidAccount, plaidSourceTransaction } from './normalize';
-import type { PlaidAccountInput, PlaidTransactionInput } from './normalize';
+import {
+  plaidAccount,
+  plaidActivity,
+  plaidPosition,
+  plaidSecurity,
+  plaidSourceTransaction,
+} from './normalize';
+import type {
+  PlaidAccountInput,
+  PlaidActivityInput,
+  PlaidPositionInput,
+  PlaidSecurityInput,
+  PlaidTransactionInput,
+} from './normalize';
 import type { PlaidStore } from './store';
 import { createVault } from './vault';
 
@@ -62,7 +80,75 @@ function isStoredTransaction(value: unknown): value is PlaidTransactionInput {
     isOptionalString(value.pending_transaction_id)
   );
 }
+function isNullableNumber(value: unknown): value is number | null {
+  return value === null || typeof value === 'number';
+}
+function isStoredSecurity(value: unknown): value is PlaidSecurityInput {
+  return (
+    isRecord(value) &&
+    typeof value.security_id === 'string' &&
+    isNullableString(value.name) &&
+    isNullableString(value.ticker_symbol) &&
+    isOptionalString(value.figi) &&
+    isNullableString(value.type) &&
+    isOptionalString(value.subtype) &&
+    (value.is_cash_equivalent === null ||
+      typeof value.is_cash_equivalent === 'boolean') &&
+    isNullableNumber(value.close_price) &&
+    isNullableString(value.close_price_as_of) &&
+    isNullableString(value.iso_currency_code) &&
+    isNullableString(value.unofficial_currency_code)
+  );
+}
+function isStoredTaxLot(value: unknown) {
+  return (
+    isRecord(value) &&
+    isNullableNumber(value.quantity) &&
+    isNullableNumber(value.cost_basis) &&
+    isNullableString(value.original_purchase_datetime) &&
+    (value.position_type === null ||
+      value.position_type === 'LONG' ||
+      value.position_type === 'SHORT')
+  );
+}
+function isStoredHolding(value: unknown): value is PlaidPositionInput {
+  return (
+    isRecord(value) &&
+    typeof value.account_id === 'string' &&
+    typeof value.security_id === 'string' &&
+    typeof value.quantity === 'number' &&
+    typeof value.institution_price === 'number' &&
+    isOptionalString(value.institution_price_as_of) &&
+    typeof value.institution_value === 'number' &&
+    isNullableNumber(value.cost_basis) &&
+    isNullableString(value.iso_currency_code) &&
+    isNullableString(value.unofficial_currency_code) &&
+    (value.tax_lots === undefined ||
+      (Array.isArray(value.tax_lots) && value.tax_lots.every(isStoredTaxLot)))
+  );
+}
+function isStoredActivity(value: unknown): value is PlaidActivityInput {
+  return (
+    isRecord(value) &&
+    typeof value.investment_transaction_id === 'string' &&
+    typeof value.account_id === 'string' &&
+    isNullableString(value.security_id) &&
+    typeof value.date === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.quantity === 'number' &&
+    typeof value.amount === 'number' &&
+    typeof value.price === 'number' &&
+    isNullableNumber(value.fees) &&
+    typeof value.type === 'string' &&
+    typeof value.subtype === 'string' &&
+    isNullableString(value.iso_currency_code) &&
+    isNullableString(value.unofficial_currency_code)
+  );
+}
 function reason(error: unknown) {
+  if (error instanceof Error && error.message === 'unsupported-currency') {
+    return error.message;
+  }
   return isFinancialDataError(error) ? error.message : 'normalization-failed';
 }
 
@@ -136,6 +222,84 @@ function readItem(
       });
     }
   }
+  const securities: SourceSecurity[] = [];
+  for (const { id, value: stored } of snapshot.securities) {
+    if (!isStoredSecurity(stored)) {
+      rejected.push({
+        kind: 'security',
+        externalId: id,
+        reason: 'malformed-record',
+      });
+      continue;
+    }
+    try {
+      securities.push(plaidSecurity(stored));
+    } catch (error) {
+      rejected.push({
+        kind: 'security',
+        externalId: id,
+        reason: reason(error),
+      });
+    }
+  }
+  // Holdings are sent only for investment accounts the last holdings read
+  // covered, each as its full set or not at all.
+  const byAccount = new Map<string, SourcePosition[]>();
+  const failed = new Map<string, string>();
+  for (const { value: stored } of snapshot.holdings) {
+    const accountId = isRecord(stored) ? stored.account_id : undefined;
+    if (typeof accountId !== 'string') continue; // No account to report under.
+    if (!isStoredHolding(stored)) {
+      failed.set(accountId, failed.get(accountId) ?? 'malformed-record');
+      continue;
+    }
+    try {
+      const positions = byAccount.get(accountId) ?? [];
+      positions.push(plaidPosition(stored, currencies));
+      byAccount.set(accountId, positions);
+    } catch (error) {
+      failed.set(accountId, failed.get(accountId) ?? reason(error));
+    }
+  }
+  const investmentAccounts = new Set(
+    accounts
+      .filter(entry => entry.definition.type === 'investment')
+      .map(entry => entry.externalId),
+  );
+  const holdings: SourceHoldings[] = [];
+  for (const { id } of snapshot.investmentAccounts) {
+    if (!investmentAccounts.has(id)) continue;
+    const failure = failed.get(id);
+    if (failure) {
+      rejected.push({ kind: 'holding', externalId: id, reason: failure });
+      continue;
+    }
+    holdings.push({ sourceAccountId: id, positions: byAccount.get(id) ?? [] });
+  }
+  const records: SourceActivity[] = [];
+  for (const { id, value: stored } of snapshot.activity) {
+    if (!isStoredActivity(stored)) {
+      rejected.push({
+        kind: 'activity',
+        externalId: id,
+        reason: 'malformed-record',
+      });
+      continue;
+    }
+    try {
+      records.push(plaidActivity(stored, currencies));
+    } catch (error) {
+      rejected.push({
+        kind: 'activity',
+        externalId: id,
+        reason: reason(error),
+      });
+    }
+  }
+  // The store keeps no record of the windows it read, so the window is the
+  // span of the stored rows (W1.2 PR 3 records the real one before anything
+  // relies on rows missing from a window).
+  const dates = records.map(record => record.date).sort();
   return {
     source: { provider: 'plaid', connectionId: itemId },
     version: snapshot.revision,
@@ -146,6 +310,16 @@ function readItem(
     // its transaction records are the Item's full current set.
     coverage: { kind: 'full' },
     rejected,
+    ...(securities.length ? { securities } : {}),
+    ...(snapshot.investmentAccounts.length ? { holdings } : {}),
+    ...(records.length
+      ? {
+          activity: {
+            window: { from: dates[0], to: dates[dates.length - 1] },
+            records,
+          },
+        }
+      : {}),
   };
 }
 
