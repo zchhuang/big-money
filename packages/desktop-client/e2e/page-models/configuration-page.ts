@@ -1,41 +1,76 @@
-import type { Locator, Page } from '@playwright/test';
+import { expect } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 
+import { AccountAuthPage } from './account-auth-page';
 import { BootstrapPage } from './bootstrap-page';
 import { BudgetPage } from './budget-page';
+import { getOwnerCredentials } from './owner';
 
 export class ConfigurationPage {
   readonly page: Page;
-  readonly heading: Locator;
 
   constructor(page: Page) {
     this.page = page;
-
-    this.heading = page.getByRole('heading');
   }
 
+  /**
+   * Signs in as the run's owner when the page shows Log in, and leaves the
+   * page on the budget list.
+   */
+  async signIn() {
+    const auth = new AccountAuthPage(this.page);
+    // Signed in, the app lists the budgets or opens one.
+    const budgetName = this.page.getByTestId('budget-name');
+    const signedIn = this.page
+      .getByText('Files', { exact: true })
+      .or(budgetName);
+    await auth.logInHeading.or(signedIn).first().waitFor({ timeout: 60_000 });
+    if (await auth.logInHeading.isVisible()) {
+      const { email, password } = getOwnerCredentials();
+      await auth.logIn(email, password);
+      await signedIn.first().waitFor();
+    }
+    // An open budget would reopen on the next load and hide `/dev/demo`.
+    if (await budgetName.isVisible()) {
+      await auth.switchFile();
+    }
+  }
+
+  /**
+   * Signs in as the run's owner, then makes the demo budget on the server
+   * and opens it.
+   */
   async createTestFile() {
-    await this.page
-      .getByRole('button', { name: 'Try the demo', exact: true })
-      .click();
+    await this.signIn();
+    return this.openDemo();
+  }
+
+  /** Signs in and makes a new, empty budget on the server. */
+  async createEmptyFile() {
+    await this.signIn();
+    const uploaded = waitForBudgetUpload(this.page.context());
+    await this.page.getByRole('button', { name: 'Create new file' }).click();
     const budgetPage = new BudgetPage(this.page);
-    // Wait for the budget page to be fully mounted before returning so
-    // callers don't race the virtualized budget-table's layout step.
-    await budgetPage.waitFor();
+    await Promise.all([budgetPage.waitFor(), uploaded]);
     return budgetPage;
   }
 
-  async createDemoFile() {
-    await this.page.getByRole('button', { name: 'Try the demo' }).click();
+  /**
+   * Opens `/dev/demo` (dev and e2e builds only), which makes the demo budget
+   * for the signed-in account, saves it on the server, turns sync on, and
+   * only then shows it. No budget may be open: the app would reopen it
+   * instead.
+   */
+  async openDemo() {
+    await this.page.goto('/dev/demo');
     const budgetPage = new BudgetPage(this.page);
-    await budgetPage.waitFor();
+    await budgetPage.waitFor({ timeout: 60_000 });
     return budgetPage;
   }
 
-  async clickOnConnectServer() {
-    await this.page
-      .getByRole('button', { name: 'Connect to a sync server' })
-      .click();
-  }
+  // The desktop app's e2e (packages/desktop-electron/e2e) still starts
+  // without a server, on the welcome screen. These go when the desktop app
+  // becomes a window onto the server.
 
   async clickOnNoServer() {
     await this.page.getByRole('button', { name: "Don't use a server" }).click();
@@ -47,53 +82,57 @@ export class ConfigurationPage {
     return new BootstrapPage(this.page);
   }
 
-  async startFresh() {
-    await this.page.getByRole('button', { name: 'Start budgeting' }).click();
-
+  /** On the welcome screen, without a server. */
+  async createDemoFile() {
+    await this.page.getByRole('button', { name: 'Try the demo' }).click();
     const budgetPage = new BudgetPage(this.page);
     await budgetPage.waitFor();
     return budgetPage;
   }
+}
 
-  async importBudget(type: 'YNAB4' | 'nYNAB' | 'Actual', file: string) {
-    const fileChooserPromise = this.page.waitForEvent('filechooser');
-    await this.page.getByRole('button', { name: 'Import my budget' }).click();
+/**
+ * Resolves on the next successful response from the server at this path.
+ * The app's backend runs in a worker, whose requests only the context sees.
+ */
+function waitForServerResponse(context: BrowserContext, path: string) {
+  return context.waitForEvent('response', {
+    predicate: response =>
+      new URL(response.url()).pathname === path && response.ok(),
+    timeout: 60_000,
+  });
+}
 
-    switch (type) {
-      case 'YNAB4':
-        await this.page
-          .getByRole('button', {
-            name: 'YNAB4 The old unsupported desktop app',
-          })
-          .click();
-        await this.page
-          .getByRole('button', { name: 'Select zip file...' })
-          .click();
-        break;
+/** Resolves when the app has saved a budget file on the server. */
+export function waitForBudgetUpload(context: BrowserContext) {
+  return waitForServerResponse(context, '/sync/upload-user-file');
+}
 
-      case 'nYNAB':
-        await this.page
-          .getByRole('button', { name: 'nYNAB The newer web app' })
-          .click();
-        await this.page.getByRole('button', { name: 'Select file...' }).click();
-        break;
+/**
+ * The budget list's row for this device's copy of a budget. The run's owner
+ * has every test's demo on the server, each named "Test Budget"; only this
+ * device's copy is not waiting to be downloaded.
+ */
+export function localBudgetRow(page: Page, name = 'Test Budget') {
+  return page
+    .getByRole('grid', { name: 'Budget files' })
+    .getByRole('row')
+    .filter({ hasText: name })
+    .filter({ hasNotText: 'Available for download' });
+}
 
-      case 'Actual':
-        await this.page
-          .getByRole('button', {
-            name: 'Know Thy Wealth Import a file exported from Know Thy Wealth',
-          })
-          .click();
-        await this.page.getByRole('button', { name: 'Select file...' }).click();
-        break;
-
-      default:
-        throw new Error(`Unrecognized import type: ${String(type)}`);
+/**
+ * Opens this device's copy of a budget from the budget list. The list
+ * refreshes from the server several times after a tab opens, and a refresh
+ * between pointer down and up cancels the row's press, so click until the
+ * budget opens, as a user would.
+ */
+export async function openLocalBudget(page: Page, name = 'Test Budget') {
+  await expect(async () => {
+    if (await page.getByTestId('budget-table').isVisible()) {
+      return;
     }
-
-    const fileChooser = await fileChooserPromise;
-    await fileChooser.setFiles(file);
-
-    return new BudgetPage(this.page);
-  }
+    await localBudgetRow(page, name).click({ timeout: 5_000 });
+    await page.getByTestId('budget-table').waitFor({ timeout: 10_000 });
+  }).toPass({ timeout: 60_000 });
 }

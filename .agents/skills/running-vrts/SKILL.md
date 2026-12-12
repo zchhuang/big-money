@@ -46,8 +46,9 @@ Patterns to copy:
 
 - Date-picker popover VRT: `e2e/transactions.test.ts` ("by date").
 - Report VRTs: `e2e/reports.test.ts`.
-- Tests use the demo budget (`ConfigurationPage.createTestFile()`), whose data
-  is pinned (date ranges show 2016), so snapshots are largely date-stable.
+- Tests use the demo budget (`ConfigurationPage.createTestFile()`: sign in as
+  the run's owner, then `/dev/demo`), whose data is pinned (date ranges show
+  2016), so snapshots are largely date-stable.
 - Popovers render with a `[data-popover]` attribute — a good screenshot
   locator.
 - Page models live in `e2e/page-models/`.
@@ -56,18 +57,29 @@ Patterns to copy:
 
 Run all yarn commands from the repo root.
 
-1. Start the dev server with HTTPS (background it; ready when
-   `https://localhost:3001` returns 200 — `ignoreHTTPSErrors` is already set in
-   the Playwright config):
+1. Build what the server serves, and the server (an e2e build keeps the
+   `/dev/demo` route):
 
    ```sh
-   HTTPS=true yarn start
+   REACT_APP_NETLIFY=true yarn build:browser --skip-translations
+   yarn workspace @actual-app/sync-server build
    ```
 
-2. The container runs with `--network host`. On Linux it can reach
-   `https://localhost:3001` directly. On macOS/Windows it cannot — get the
-   machine's LAN IP (`ipconfig getifaddr en0` on macOS) and use
-   `https://<LAN_IP>:3001` instead.
+2. Start a fresh app server on the host, over HTTPS (the app needs a secure
+   context). The container runs with `--network host`: on Linux use
+   `127.0.0.1`; on macOS/Windows it cannot reach the host's loopback, so use
+   the LAN IP (`ipconfig getifaddr en0` on macOS). Make a self-signed
+   certificate for it in a scratch directory, then (background it; ready when
+   `https://<HOST>:5106/health` answers):
+
+   ```sh
+   ACTUAL_HTTPS_KEY=<key.pem> ACTUAL_HTTPS_CERT=<cert.pem> \
+     E2E_SERVER_HOSTNAME=<HOST> E2E_SERVER_PORT=5106 \
+     node packages/desktop-client/e2e/server/start-server.mjs
+   ```
+
+   Each run claims the server (`e2e/global-setup.ts` signs up its owner), so
+   stop it (SIGTERM removes its data) and start a fresh one for every run.
 
 3. Run the Playwright docker image directly. The `bin/run-vrt` wrapper passes
    `-it`, which fails without a TTY, so in an agent shell invoke docker
@@ -76,13 +88,16 @@ Run all yarn commands from the repo root.
    ```sh
    docker run --rm --network host -v "$(pwd)":/work/ -w /work/ \
      mcr.microsoft.com/playwright:v1.61.1-jammy /bin/bash -c \
-     "E2E_START_URL=https://<HOST>:3001 yarn vrt --update-snapshots -g '<test name>' <file>.test.ts"
+     "E2E_START_URL=https://<HOST>:5106 yarn vrt --update-snapshots=changed -g '<test name>' <file>.test.ts"
    ```
+
+   Give the mode (`=changed`): a bare `--update-snapshots` takes the next
+   argument as its mode and fails when that is a file name.
 
    Pin the image tag to the repo's Playwright version (`@playwright/test` in
    `packages/desktop-client/package.json` — currently 1.61.1 →
    `v1.61.1-jammy`). The equivalent user-facing wrapper is
-   `yarn vrt:docker --e2e-start-url https://<HOST>:3001 --update-snapshots`.
+   `yarn vrt:docker --e2e-start-url https://<HOST>:5106 --update-snapshots`.
 
 4. **Always scope `--update-snapshots`** with `-g`/file args to the new or
    changed test only — an unscoped update rewrites every screenshot in the

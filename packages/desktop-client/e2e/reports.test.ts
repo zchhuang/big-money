@@ -423,7 +423,7 @@ test.describe('Reports without transactions', () => {
     const navigation = new Navigation(page);
 
     await page.goto('/');
-    await configurationPage.startFresh();
+    await configurationPage.createEmptyFile();
 
     const reportsPage = await navigation.goToReportsPage();
     await reportsPage.waitToLoad();

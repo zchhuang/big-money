@@ -8,7 +8,6 @@ import React, {
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
-import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
 import type { Query } from '@actual-app/core/shared/query';
 import { isPreviewId } from '@actual-app/core/shared/transactions';
@@ -341,12 +340,11 @@ function TransactionListWithPreviews({
         onToggleTransactionCleared={onToggleTransactionCleared}
         belowBalances={
           !isReconciling && (
-            <View style={{ padding: '10px 10px 0' }}>
-              <BankBalanceCheck
-                accountId={account.id}
-                onAdjust={onCreateReconciliationTransaction}
-              />
-            </View>
+            <BankBalanceCheck
+              accountId={account.id}
+              onAdjust={onCreateReconciliationTransaction}
+              style={{ margin: '10px 10px 0' }}
+            />
           )
         }
       />
