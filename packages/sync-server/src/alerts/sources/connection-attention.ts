@@ -15,21 +15,35 @@ export function connectionKey(provider: string, connectionId: string) {
   return `${provider}:${connectionId}`;
 }
 
+type Verdict = { severity: AlertSeverity; reason: string };
+
 /**
- * - `action_needed`: refreshing stopped until the person acts (`action`).
+ * - `action_needed`: refreshing stopped. An `action` alert when the person
+ *   can fix it; a `warning` when the action is `wait` (the source kept
+ *   failing and there is nothing for them to do).
  * - `reauthorize_soon` on a connection still collecting: sign in before it
  *   stops.
  * - `stale`: refreshes stopped arriving with no failure to show.
  * - `healthy`: nothing; an open alert resolves.
  * - `pending`, `refreshing`, `retrying`: not judged yet. An open alert stays
  *   as it is, so a retry or a running refresh does not resolve it early.
+ *
+ * The reason is what the alert tells the person, so it, not the health's
+ * state, is the variant: a "sign in soon" alert stays one alert while
+ * refreshes come and go underneath it.
  */
-function judge(
-  health: ConnectionHealth,
-): { severity: AlertSeverity } | 'clear' | 'unknown' {
-  if (health.state === 'action_needed') return { severity: 'action' };
-  if (health.action === 'reauthorize_soon') return { severity: 'warning' };
-  if (health.state === 'stale') return { severity: 'warning' };
+function judge(health: ConnectionHealth): Verdict | 'clear' | 'unknown' {
+  if (health.state === 'action_needed') {
+    const action = health.action ?? 'wait';
+    return {
+      severity: action === 'wait' ? 'warning' : 'action',
+      reason: action,
+    };
+  }
+  if (health.action === 'reauthorize_soon') {
+    return { severity: 'warning', reason: 'reauthorize_soon' };
+  }
+  if (health.state === 'stale') return { severity: 'warning', reason: 'stale' };
   if (health.state === 'healthy') return 'clear';
   return 'unknown';
 }
@@ -52,7 +66,7 @@ export function connectionAttention(
       type: 'connection.attention',
       dedupeKey: key,
       severity: verdict.severity,
-      variant: `${state}:${action ?? 'none'}`,
+      variant: `${verdict.severity}:${verdict.reason}`,
       payload: {
         provider: connection.provider,
         connectionId: connection.connectionId,
