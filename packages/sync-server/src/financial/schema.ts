@@ -1,5 +1,7 @@
 import type Database from 'better-sqlite3';
 
+import { addPortfolioTables } from './portfolio/schema';
+
 export function createFinancialSchema(db: Database.Database) {
   db.exec(`
     CREATE TABLE financial_accounts (
@@ -213,6 +215,7 @@ export const PROFILE_FINANCIAL_TABLES = `
 // Needs the profiles tables (createProfileSchema) first.
 export function applyFinancialSchema(db: Database.Database) {
   db.exec(PROFILE_FINANCIAL_TABLES);
+  addPortfolioTables(db);
 }
 
 // A removal recorded before the account was mapped in this budget (while it

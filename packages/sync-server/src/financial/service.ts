@@ -14,66 +14,22 @@ import type {
   SourceRejection,
 } from './models';
 import { validateCurrency, validateMoney } from './money';
+import type { PortfolioRepository } from './portfolio/repository';
+import {
+  createPortfolioService,
+  validatePortfolioBatch,
+} from './portfolio/service';
 import { buildLedgerProjection } from './projection';
 import type { FinancialRepository } from './repository';
+import {
+  identifier,
+  isCalendarDate,
+  stable,
+  validateSource,
+  validateTimestamp,
+  validateVersion,
+} from './validation';
 
-// Deterministic representation makes source retries independent of JSON key order.
-function stable(value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    if (typeof value === 'number' && !Number.isFinite(value)) {
-      throw new Error('invalid-financial-json');
-    }
-    const result = JSON.stringify(value);
-    if (result === undefined) throw new Error('invalid-financial-json');
-    return result;
-  }
-  if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']';
-  if (
-    Object.getPrototypeOf(value) !== Object.prototype &&
-    Object.getPrototypeOf(value) !== null
-  ) {
-    throw new Error('invalid-financial-json');
-  }
-  return (
-    '{' +
-    Object.entries(value)
-      .filter(([, entry]) => entry !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([key, entry]) => JSON.stringify(key) + ':' + stable(entry))
-      .join(',') +
-    '}'
-  );
-}
-function identifier(value: string) {
-  if (typeof value !== 'string' || !value.trim() || value.length > 500) {
-    throw new Error('invalid-financial-identifier');
-  }
-}
-function validateSource(source: Source) {
-  identifier(source.provider);
-  identifier(source.connectionId);
-}
-function isCalendarDate(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    !Number.isNaN(Date.parse(value)) &&
-    new Date(value).toISOString().slice(0, 10) === value
-  );
-}
-function validateVersion(version: number) {
-  if (!Number.isSafeInteger(version) || version < 0) {
-    throw new Error('invalid-financial-version');
-  }
-}
-function validateTimestamp(value: string) {
-  if (
-    !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
-    Number.isNaN(Date.parse(value))
-  ) {
-    throw new Error('invalid-financial-timestamp');
-  }
-}
 function validateObservation(observation: Observation) {
   identifier(observation.externalId);
   identifier(observation.accountId);
@@ -140,7 +96,10 @@ function removalOf(
   };
 }
 
-export function createFinancialService(repository: FinancialRepository) {
+export function createFinancialService(
+  repository: FinancialRepository,
+  portfolioRepository: PortfolioRepository,
+) {
   // An active budget of this profile; the router checked it too.
   function activeBudget(fileId: string) {
     identifier(fileId);
@@ -356,6 +315,9 @@ export function createFinancialService(repository: FinancialRepository) {
   // One source batch in one transaction. A record the service refuses is
   // rolled back to its own savepoint and reported; the rest of the batch
   // still commits. Rejected records are never treated as removed.
+  const portfolio = createPortfolioService(portfolioRepository, id =>
+    account(id),
+  );
   function ingestBatch(batch: SourceBatch): SourceIngestionSummary {
     const { source, version, observedAt } = batch;
     return repository.atomic(() => {
@@ -432,6 +394,8 @@ export function createFinancialService(repository: FinancialRepository) {
           removed++;
         }
       }
+      // Investment data, after the accounts it belongs to are registered.
+      const portfolioSummary = portfolio.ingest(batch, accounts, attempt);
       function count(...kinds: IngestionResult['outcome'][]) {
         return outcomes.filter(outcome => kinds.includes(outcome)).length;
       }
@@ -445,6 +409,7 @@ export function createFinancialService(repository: FinancialRepository) {
         removed,
         ignored: count('stale', 'superseded'),
         rejected,
+        ...(portfolioSummary ? { portfolio: portfolioSummary } : {}),
       };
     });
   }
@@ -466,8 +431,12 @@ export function createFinancialService(repository: FinancialRepository) {
         throw new Error('invalid-financial-timestamp');
       }
       validateTimestamp(batch.observedAt);
+      validatePortfolioBatch(batch);
       return ingestBatch(batch);
     },
+    // Securities, holding snapshots and investment activity
+    // (financial/portfolio). Read-only here; batches write them.
+    portfolio: portfolio.reads,
     resolveAccount(source: Source, externalId: string): FinancialAccount {
       validateSource(source);
       identifier(externalId);

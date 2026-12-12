@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  decimalToPrice,
+  decimalToQuantity,
+  validatePrice,
+  validateQuantity,
+} from './numbers';
+
+describe('exact quantities and prices', () => {
+  it.each([
+    ['10', { units: '10', scale: 0 }],
+    ['10.50', { units: '105', scale: 1 }],
+    ['0.000000001', { units: '1', scale: 9 }],
+    ['-2.25', { units: '-225', scale: 2 }],
+    ['-0', { units: '0', scale: 0 }],
+    ['0.000', { units: '0', scale: 0 }],
+  ])('reads %s exactly at its smallest scale', (decimal, expected) => {
+    expect(decimalToQuantity(decimal)).toEqual(expected);
+  });
+
+  it('reads a price with up to ten decimals in its currency', () => {
+    expect(decimalToPrice('101.1234567891', 'USD')).toEqual({
+      code: 'USD',
+      units: '1011234567891',
+      scale: 10,
+    });
+  });
+
+  it.each([
+    // What String() gives for a double that is not the decimal it looks like.
+    ['0.30000000000000004', 'financial-precision-loss'],
+    ['1.0000000001', 'financial-precision-loss'],
+    ['1e-7', 'invalid-financial-decimal'],
+    ['1.5e+21', 'invalid-financial-decimal'],
+    ['NaN', 'invalid-financial-decimal'],
+    ['', 'invalid-financial-decimal'],
+    ['1.', 'invalid-financial-decimal'],
+    ['9'.repeat(41), 'invalid-financial-decimal'],
+  ])('refuses the quantity %s', (decimal, reason) => {
+    expect(() => decimalToQuantity(decimal)).toThrow(reason);
+  });
+
+  it('refuses a price past ten decimals or with a bad currency code', () => {
+    expect(() => decimalToPrice('1.00000000001', 'USD')).toThrow(
+      'financial-precision-loss',
+    );
+    expect(() => decimalToPrice('1', 'usd')).toThrow(
+      'invalid-financial-currency',
+    );
+  });
+
+  it.each([
+    { units: '1', scale: 10 },
+    { units: '1', scale: -1 },
+    { units: '1', scale: 1.5 },
+    { units: '01', scale: 0 },
+    { units: '1.5', scale: 0 },
+    { units: '-0', scale: 0 },
+  ])('refuses the stored quantity %j', quantity => {
+    expect(() => validateQuantity(quantity)).toThrow(
+      'invalid-financial-quantity',
+    );
+  });
+
+  it('refuses a stored price with too many decimals', () => {
+    expect(() => validatePrice({ code: 'USD', units: '1', scale: 11 })).toThrow(
+      'invalid-financial-price',
+    );
+    expect(() =>
+      validatePrice({ code: 'USD', units: '1', scale: 10 }),
+    ).not.toThrow();
+  });
+});

@@ -1,0 +1,608 @@
+import { randomBytes } from 'node:crypto';
+
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import type { SourceBatch } from '#financial/models';
+import { applyFinancialSchema } from '#financial/schema';
+import { createFinancialStore } from '#financial/store';
+import { createVault } from '#plaid/vault';
+import { addPerson, createOwnerTables } from '#profiles/testing';
+
+import type { SourceActivity, SourcePosition, SourceSecurity } from './models';
+
+// An invented brokerage: one investment account, one checking account.
+const usd = { code: 'USD', scale: 2 };
+const source = { provider: 'fixture-broker', connectionId: 'broker-1' };
+const vault = createVault(randomBytes(32));
+let db: Database.Database;
+let store: ReturnType<typeof createFinancialStore>;
+
+function security(patch: Partial<SourceSecurity> = {}): SourceSecurity {
+  return {
+    externalId: 'sec-fund',
+    name: 'Fixture Index Fund',
+    ticker: 'FIXT',
+    figi: null,
+    type: 'mutual fund',
+    subtype: null,
+    isCashEquivalent: false,
+    closePrice: { code: 'USD', units: '10125', scale: 2 },
+    closePriceAsOf: '2026-12-10',
+    ...patch,
+  };
+}
+function position(patch: Partial<SourcePosition> = {}): SourcePosition {
+  return {
+    securityExternalId: 'sec-fund',
+    side: 'long',
+    quantity: { units: '125', scale: 1 },
+    price: { code: 'USD', units: '10125', scale: 2 },
+    priceAsOf: '2026-12-10',
+    value: { ...usd, minor: '126563' },
+    costBasis: null,
+    taxLots: [],
+    ...patch,
+  };
+}
+function activity(patch: Partial<SourceActivity> = {}): SourceActivity {
+  return {
+    externalId: 'act-buy',
+    sourceAccountId: 'brokerage',
+    securityExternalId: 'sec-fund',
+    date: '2026-12-01',
+    type: 'buy',
+    subtype: 'buy',
+    quantity: { units: '25', scale: 1 },
+    price: { code: 'USD', units: '10000', scale: 2 },
+    amount: { ...usd, minor: '-25000' },
+    fees: null,
+    description: 'Bought Fixture Index Fund',
+    ...patch,
+  };
+}
+function batch(patch: Partial<SourceBatch> = {}): SourceBatch {
+  return {
+    source,
+    version: 1,
+    observedAt: '2026-12-11T12:00:00Z',
+    accounts: [
+      {
+        externalId: 'brokerage',
+        definition: {
+          name: 'Fixture brokerage',
+          type: 'investment',
+          currency: usd,
+        },
+      },
+      {
+        externalId: 'checking',
+        definition: { name: 'Fixture checking', type: 'bank', currency: usd },
+      },
+    ],
+    transactions: [],
+    coverage: { kind: 'partial', removed: [] },
+    rejected: [],
+    securities: [security()],
+    holdings: [{ sourceAccountId: 'brokerage', positions: [position()] }],
+    activity: {
+      window: { from: '2026-11-01', to: '2026-12-11' },
+      records: [activity()],
+    },
+    ...patch,
+  };
+}
+function brokerage(target = store) {
+  return target.resolveAccount(source, 'brokerage').id;
+}
+
+beforeEach(() => {
+  db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  createOwnerTables(db);
+  addPerson(db, 'user-a', 'profile-a');
+  addPerson(db, 'user-b', 'profile-b');
+  applyFinancialSchema(db);
+  store = createFinancialStore(db, vault, 'profile-a');
+});
+afterEach(() => db.close());
+
+describe('portfolio ingestion', () => {
+  it('stores securities, a holdings snapshot and activity from one batch', () => {
+    const summary = store.ingestBatch(batch());
+    expect(summary.rejected).toEqual([]);
+    expect(summary.portfolio).toEqual({
+      securities: { created: 1, updated: 0, unchanged: 0 },
+      snapshots: { written: 1, unchanged: 0, stale: 0 },
+      activity: { created: 1, updated: 0, unchanged: 0, stale: 0 },
+    });
+    const [fund] = store.portfolio.securities();
+    expect(fund).toEqual({
+      id: expect.any(String),
+      name: 'Fixture Index Fund',
+      ticker: 'FIXT',
+      figi: null,
+      type: 'mutual fund',
+      subtype: null,
+      isCashEquivalent: false,
+      closePrice: { code: 'USD', units: '10125', scale: 2 },
+      closePriceAsOf: '2026-12-10',
+    });
+    const snapshot = store.portfolio.latestHoldings(brokerage());
+    expect(snapshot).toMatchObject({
+      accountId: brokerage(),
+      source,
+      version: 1,
+      observedAt: '2026-12-11T12:00:00Z',
+      positions: [
+        {
+          securityId: fund.id,
+          side: 'long',
+          quantity: { units: '125', scale: 1 },
+          // Unknown basis stays unknown.
+          costBasis: null,
+        },
+      ],
+    });
+    expect(store.portfolio.activity(brokerage())).toEqual([
+      expect.objectContaining({
+        accountId: brokerage(),
+        securityId: fund.id,
+        type: 'buy',
+        amount: { ...usd, minor: '-25000' },
+        version: 1,
+        source,
+      }),
+    ]);
+  });
+
+  it('writes nothing when the same batch, or the same content later, is read again', () => {
+    store.ingestBatch(batch());
+    const replay = store.ingestBatch(batch());
+    const later = store.ingestBatch(
+      batch({ version: 2, observedAt: '2026-12-12T12:00:00Z' }),
+    );
+    for (const summary of [replay, later]) {
+      expect(summary.portfolio).toEqual({
+        securities: { created: 0, updated: 0, unchanged: 1 },
+        snapshots: { written: 0, unchanged: 1, stale: 0 },
+        activity: { created: 0, updated: 0, unchanged: 1, stale: 0 },
+      });
+    }
+    expect(store.portfolio.holdingHistory(brokerage())).toHaveLength(1);
+    expect(store.portfolio.securities()).toHaveLength(1);
+  });
+
+  it('writes one new snapshot when a price changes, and keeps the earlier one', () => {
+    store.ingestBatch(batch());
+    const repriced = position({
+      price: { code: 'USD', units: '10250', scale: 2 },
+      value: { ...usd, minor: '128125' },
+    });
+    const summary = store.ingestBatch(
+      batch({
+        version: 2,
+        observedAt: '2026-12-12T12:00:00Z',
+        holdings: [{ sourceAccountId: 'brokerage', positions: [repriced] }],
+      }),
+    );
+    expect(summary.portfolio?.snapshots).toEqual({
+      written: 1,
+      unchanged: 0,
+      stale: 0,
+    });
+    const history = store.portfolio.holdingHistory(brokerage());
+    expect(history.map(entry => entry.version)).toEqual([1, 2]);
+    expect(
+      store.portfolio.latestHoldings(brokerage())?.positions[0].price,
+    ).toEqual({ code: 'USD', units: '10250', scale: 2 });
+  });
+
+  it('ignores an older read that arrives after a newer one', () => {
+    const sold = batch({
+      version: 2,
+      holdings: [{ sourceAccountId: 'brokerage', positions: [] }],
+      activity: {
+        window: { from: '2026-11-01', to: '2026-12-11' },
+        records: [activity({ description: 'Corrected description' })],
+      },
+    });
+    store.ingestBatch(sold);
+    const summary = store.ingestBatch(batch());
+    expect(summary.portfolio?.snapshots.stale).toBe(1);
+    expect(summary.portfolio?.activity.stale).toBe(1);
+    expect(store.portfolio.latestHoldings(brokerage())?.positions).toEqual([]);
+    expect(store.portfolio.activity(brokerage())[0].description).toBe(
+      'Corrected description',
+    );
+  });
+
+  it('writes nothing when the source lists the same positions in another order', () => {
+    const short = position({
+      side: 'short',
+      quantity: { units: '3', scale: 0 },
+    });
+    store.ingestBatch(
+      batch({
+        holdings: [
+          { sourceAccountId: 'brokerage', positions: [position(), short] },
+        ],
+      }),
+    );
+    const summary = store.ingestBatch(
+      batch({
+        version: 2,
+        holdings: [
+          { sourceAccountId: 'brokerage', positions: [short, position()] },
+        ],
+      }),
+    );
+    expect(summary.portfolio?.snapshots.unchanged).toBe(1);
+    expect(store.portfolio.holdingHistory(brokerage())).toHaveLength(1);
+  });
+
+  it('treats a read older than one that repeated the latest state as stale', () => {
+    // Version 3 repeats version 1; version 2 arrives last and is older.
+    store.ingestBatch(batch());
+    store.ingestBatch(batch({ version: 3 }));
+    const summary = store.ingestBatch(
+      batch({
+        version: 2,
+        holdings: [{ sourceAccountId: 'brokerage', positions: [] }],
+        activity: {
+          window: { from: '2026-11-01', to: '2026-12-11' },
+          records: [activity({ description: 'Older text' })],
+        },
+      }),
+    );
+    expect(summary.portfolio?.snapshots.stale).toBe(1);
+    expect(summary.portfolio?.activity.stale).toBe(1);
+    expect(store.portfolio.holdingHistory(brokerage())).toHaveLength(1);
+  });
+
+  it('stores an empty snapshot when everything was sold', () => {
+    store.ingestBatch(batch());
+    store.ingestBatch(
+      batch({
+        version: 2,
+        holdings: [{ sourceAccountId: 'brokerage', positions: [] }],
+      }),
+    );
+    expect(store.portfolio.holdingHistory(brokerage())).toHaveLength(2);
+    expect(store.portfolio.latestHoldings(brokerage())?.positions).toEqual([]);
+  });
+
+  it('keeps an account untouched when the batch has no holdings for it', () => {
+    store.ingestBatch(batch());
+    const summary = store.ingestBatch(batch({ version: 2, holdings: [] }));
+    expect(summary.portfolio?.snapshots).toEqual({
+      written: 0,
+      unchanged: 0,
+      stale: 0,
+    });
+    expect(store.portfolio.latestHoldings(brokerage())?.version).toBe(1);
+  });
+
+  it('keeps a long and a short position in the same security apart', () => {
+    store.ingestBatch(
+      batch({
+        holdings: [
+          {
+            sourceAccountId: 'brokerage',
+            positions: [
+              position(),
+              position({
+                side: 'short',
+                quantity: { units: '3', scale: 0 },
+                value: { ...usd, minor: '-30375' },
+              }),
+            ],
+          },
+        ],
+      }),
+    );
+    expect(
+      store.portfolio
+        .latestHoldings(brokerage())
+        ?.positions.map(entry => [entry.side, entry.quantity]),
+    ).toEqual([
+      ['long', { units: '125', scale: 1 }],
+      ['short', { units: '3', scale: 0 }],
+    ]);
+  });
+
+  it.each([
+    [
+      'a second long position in one security',
+      [position(), position({ quantity: { units: '1', scale: 0 } })],
+      'financial-duplicate-position',
+    ],
+    [
+      'an unknown security',
+      [position(), position({ securityExternalId: 'sec-unknown' })],
+      'financial-security-unknown',
+    ],
+    [
+      'a negative quantity',
+      [position({ quantity: { units: '-1', scale: 0 } })],
+      'invalid-financial-quantity',
+    ],
+    [
+      'a quantity with ten decimals',
+      [position({ quantity: { units: '1', scale: 10 } })],
+      'invalid-financial-quantity',
+    ],
+  ])(
+    'rejects the whole account snapshot for %s, never storing part of it',
+    (_case, positions, reason) => {
+      store.ingestBatch(batch());
+      const summary = store.ingestBatch(
+        batch({
+          version: 2,
+          holdings: [{ sourceAccountId: 'brokerage', positions }],
+        }),
+      );
+      expect(summary.rejected).toEqual([
+        { kind: 'holding', externalId: 'brokerage', reason },
+      ]);
+      expect(store.portfolio.latestHoldings(brokerage())?.version).toBe(1);
+      expect(store.portfolio.holdingHistory(brokerage())).toHaveLength(1);
+    },
+  );
+
+  it('resolves a security an earlier batch introduced', () => {
+    store.ingestBatch(batch());
+    const summary = store.ingestBatch(
+      batch({
+        version: 2,
+        securities: [],
+        holdings: [
+          {
+            sourceAccountId: 'brokerage',
+            positions: [position({ quantity: { units: '13', scale: 0 } })],
+          },
+        ],
+      }),
+    );
+    expect(summary.rejected).toEqual([]);
+    expect(summary.portfolio?.snapshots.written).toBe(1);
+  });
+
+  it('updates a security whose reference data changed', () => {
+    store.ingestBatch(batch());
+    const summary = store.ingestBatch(
+      batch({ version: 2, securities: [security({ ticker: 'FIXX' })] }),
+    );
+    expect(summary.portfolio?.securities).toEqual({
+      created: 0,
+      updated: 1,
+      unchanged: 0,
+    });
+    expect(store.portfolio.securities()).toEqual([
+      expect.objectContaining({ ticker: 'FIXX' }),
+    ]);
+  });
+
+  it('refuses holdings and activity for an account that is not an investment account', () => {
+    const summary = store.ingestBatch(
+      batch({
+        holdings: [{ sourceAccountId: 'checking', positions: [position()] }],
+        activity: {
+          window: { from: '2026-11-01', to: '2026-12-11' },
+          records: [activity({ sourceAccountId: 'checking' })],
+        },
+      }),
+    );
+    expect(summary.rejected).toEqual([
+      {
+        kind: 'holding',
+        externalId: 'checking',
+        reason: 'financial-portfolio-account-not-investment',
+      },
+      {
+        kind: 'activity',
+        externalId: 'act-buy',
+        reason: 'financial-portfolio-account-not-investment',
+      },
+    ]);
+  });
+
+  it('refuses holdings for an account the batch did not register', () => {
+    const summary = store.ingestBatch(
+      batch({
+        holdings: [{ sourceAccountId: 'elsewhere', positions: [position()] }],
+        activity: undefined,
+      }),
+    );
+    expect(summary.rejected).toEqual([
+      {
+        kind: 'holding',
+        externalId: 'elsewhere',
+        reason: 'financial-source-account-unavailable',
+      },
+    ]);
+  });
+
+  it('updates activity the source corrected, and keeps cash activity without a security', () => {
+    store.ingestBatch(batch());
+    const summary = store.ingestBatch(
+      batch({
+        version: 2,
+        activity: {
+          window: { from: '2026-11-01', to: '2026-12-11' },
+          records: [
+            activity({ fees: { ...usd, minor: '-100' } }),
+            activity({
+              externalId: 'act-dividend',
+              securityExternalId: null,
+              type: 'cash',
+              subtype: 'dividend',
+              quantity: { units: '0', scale: 0 },
+              price: null,
+              amount: { ...usd, minor: '1250' },
+              description: 'Dividend',
+            }),
+          ],
+        },
+      }),
+    );
+    expect(summary.portfolio?.activity).toEqual({
+      created: 1,
+      updated: 1,
+      unchanged: 0,
+      stale: 0,
+    });
+    const records = store.portfolio.activity(brokerage());
+    expect(records.map(record => [record.type, record.securityId])).toEqual([
+      ['buy', expect.any(String)],
+      ['cash', null],
+    ]);
+    expect(records[0].fees).toEqual({ ...usd, minor: '-100' });
+  });
+
+  it('rejects activity dated outside its window and activity with an inexact amount', () => {
+    const summary = store.ingestBatch(
+      batch({
+        holdings: [],
+        activity: {
+          window: { from: '2026-11-01', to: '2026-12-11' },
+          records: [
+            activity({ externalId: 'act-late', date: '2026-12-12' }),
+            activity({
+              externalId: 'act-bad',
+              amount: { ...usd, minor: '1.5' },
+            }),
+          ],
+        },
+      }),
+    );
+    expect(summary.rejected).toEqual([
+      {
+        kind: 'activity',
+        externalId: 'act-late',
+        reason: 'financial-activity-outside-window',
+      },
+      {
+        kind: 'activity',
+        externalId: 'act-bad',
+        reason: 'invalid-financial-amount',
+      },
+    ]);
+    expect(store.portfolio.activity(brokerage())).toEqual([]);
+  });
+
+  it('rejects a changed record under a version the store already holds', () => {
+    store.ingestBatch(batch());
+    const summary = store.ingestBatch(
+      batch({
+        holdings: [
+          {
+            sourceAccountId: 'brokerage',
+            positions: [position({ quantity: { units: '1', scale: 0 } })],
+          },
+        ],
+        activity: {
+          window: { from: '2026-11-01', to: '2026-12-11' },
+          records: [activity({ description: 'Different' })],
+        },
+      }),
+    );
+    expect(summary.rejected).toEqual([
+      {
+        kind: 'holding',
+        externalId: 'brokerage',
+        reason: 'financial-source-version-conflict',
+      },
+      {
+        kind: 'activity',
+        externalId: 'act-buy',
+        reason: 'financial-source-version-conflict',
+      },
+    ]);
+  });
+
+  it('fails the whole batch, writing nothing, when the activity window is malformed', () => {
+    expect(() =>
+      store.ingestBatch(
+        batch({
+          activity: {
+            window: { from: '2026-12-11', to: '2026-11-01' },
+            records: [],
+          },
+        }),
+      ),
+    ).toThrow('invalid-financial-date');
+    expect(store.accounts()).toEqual([]);
+    expect(store.portfolio.securities()).toEqual([]);
+  });
+
+  it('leaves a batch without investment data as it was', () => {
+    const summary = store.ingestBatch(
+      batch({
+        securities: undefined,
+        holdings: undefined,
+        activity: undefined,
+      }),
+    );
+    expect(summary).not.toHaveProperty('portfolio');
+  });
+
+  it("keeps each profile's portfolio to itself", () => {
+    const other = createFinancialStore(db, vault, 'profile-b');
+    store.ingestBatch(batch());
+    other.ingestBatch(
+      batch({
+        holdings: [
+          {
+            sourceAccountId: 'brokerage',
+            positions: [position({ quantity: { units: '7', scale: 0 } })],
+          },
+        ],
+      }),
+    );
+    expect(brokerage(other)).not.toBe(brokerage());
+    expect(
+      store.portfolio.latestHoldings(brokerage())?.positions[0].quantity,
+    ).toEqual({ units: '125', scale: 1 });
+    expect(
+      other.portfolio.latestHoldings(brokerage(other))?.positions[0].quantity,
+    ).toEqual({ units: '7', scale: 0 });
+    // Another profile's account IDs read as unknown, not as empty.
+    expect(() => store.portfolio.latestHoldings(brokerage(other))).toThrow(
+      'financial-account-not-found',
+    );
+    expect(store.portfolio.securities()[0].id).not.toBe(
+      other.portfolio.securities()[0].id,
+    );
+  });
+
+  it("deletes a profile's portfolio with the profile", () => {
+    store.ingestBatch(batch());
+    db.prepare("DELETE FROM profiles WHERE id = 'profile-a'").run();
+    for (const table of [
+      'portfolio_securities',
+      'portfolio_security_sources',
+      'portfolio_holding_snapshots',
+      'portfolio_activity',
+      'portfolio_activity_sources',
+    ]) {
+      expect(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()).toEqual({
+        n: 0,
+      });
+    }
+  });
+
+  it('seals what it stores', () => {
+    store.ingestBatch(batch());
+    const stored = JSON.stringify(
+      [
+        'portfolio_securities',
+        'portfolio_holding_snapshots',
+        'portfolio_activity',
+      ].map(table => db.prepare(`SELECT payload FROM ${table}`).all()),
+    );
+    expect(stored).not.toContain('Fixture Index Fund');
+    expect(stored).not.toContain('FIXT');
+    expect(stored).not.toContain('Bought');
+  });
+});

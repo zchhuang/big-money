@@ -128,8 +128,11 @@ become budget rows.
 
 - **PR 1 (Sandbox coverage check, `plaid:check-investments`):** merged
   (#32), exercised on Sandbox.
-- **Next:** canonical ingestion, the activity refresh and explicit backfill,
-  and unsupported-account behavior.
+- **Canonical ingestion, part 1 (`claude/w1-2-portfolio-ingest`):** the
+  portfolio contract, exact quantity and price types, and `financial/portfolio`
+  storage, tested on fixture batches (FINANCIAL_DATA.md, Portfolio; L013).
+- **Next:** the Plaid adapter for holdings and activity (part 2), the activity
+  refresh and explicit backfill, and unsupported-account behavior.
 - **Billing (decided 2026-12-11):** Investments and Liabilities are requested
   through `additional_consented_products`, and investment activity calls are
   approved. The change is in its own PR (`claude/w1-2-consented-products`).
@@ -257,7 +260,8 @@ two, L three or more.
 - **W5.1 — Holdings snapshot and overview (L):** every investment account's
   holdings, cash and value, with as-of and source, reconciled to the broker's
   total. Built in two halves:
-  - _Ingest (in progress under W1.2, 2026-12-11):_ securities, holding
+  - _Ingest (in progress under W1.2, 2026-12-11; contract and storage done on
+    `claude/w1-2-portfolio-ingest`, the Plaid adapter next):_ securities, holding
     snapshots and activity in `SourceBatch`; exact quantity and price types;
     `financial/portfolio/` storage owned by the profile; a Plaid holdings
     adapter; investment accounts as off-budget tracking accounts; an activity

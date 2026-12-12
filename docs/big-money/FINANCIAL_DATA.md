@@ -232,6 +232,87 @@ To add a source, write its adapter beside its connector and pass it to
 `runSourceIngestion`. No change to `financial/` should be needed; if one is, the
 interface is missing something and should be extended for every source.
 
+## Portfolio
+
+Investment data lives in `financial/portfolio/` (W1.2, the ingest half of
+W5.1). It is a separate model, not ledger transactions: holdings and
+investment activity never become budget rows. Cash transactions on an
+`investment` account are still refused
+(`financial-investment-requires-product-model`); activity is how those
+accounts report what happened.
+
+A `SourceBatch` may carry three optional parts. A batch with none of them
+behaves as before, and its summary has no `portfolio`.
+
+- `securities`: what the source says about each security the batch mentions:
+  name, ticker, FIGI, type and subtype, cash equivalence, and close price with
+  its date. CUSIP and ISIN are licensed and never stored. Each source alias
+  maps to one canonical security. Matching one security across sources is
+  W5's. A later batch may refer to a security an earlier batch introduced.
+- `holdings`: for each listed account, its **full** position set as read at
+  the batch's `observedAt`.
+  - A position is a security, a `side` (`long` or `short`), a quantity
+    magnitude, a price with its date, a value, a cost basis, and tax lots.
+    Unknown cost basis is `null`, never zero.
+  - One position per security and side, so a long and a short position in one
+    security stay apart.
+  - An empty list means the account holds nothing. An account the batch does
+    not list keeps its last snapshot.
+  - If any position fails (an unknown security, a bad number, a duplicate
+    security and side), the whole account's snapshot is rejected, so part of
+    a position set is never stored as the whole.
+- `activity`: a **partial** read for one window (`from`..`to`, calendar
+  dates, inclusive).
+  - Each record has a type (`buy`, `sell`, `cancel`, `cash`, `fee`,
+    `transfer`, `other`), a subtype, a signed quantity, a price, an amount
+    (inflow positive, like transactions), fees, and an optional security.
+  - A record dated outside its window is rejected. A malformed window fails
+    the batch whole.
+  - A `cancel` is stored as its own record; applying it is valuation's job
+    (W5.1).
+  - A record missing from a re-read window is never deleted. Flagging it for
+    review arrives with the trailing re-read (W1.2 PR 3).
+
+Holdings and activity are accepted only for accounts of type `investment` that
+the same batch registered. Rejections use the kinds `security`, `holding`
+(under the source account ID) and `activity`.
+
+**Exact numbers.** Quantities are `{units, scale}` with scale 0–9, and prices
+are `{code, units, scale}` with scale 0–10; both are signed integer strings.
+`decimalToQuantity` and `decimalToPrice` (`portfolio/numbers.ts`) parse a
+provider's decimal at its smallest exact scale. They refuse exponent notation,
+and refuse digits past the scale that are not zeros (what `String()` prints for
+a double that is not the decimal it looks like), rather than round.
+
+**Versions.** Every record and snapshot compares the batch version with the
+latest version the store has seen for it:
+
+- Identical content is `unchanged` at any version, and writes nothing beyond
+  noting that version. A batch older than one that repeated the latest state
+  is still stale.
+- Different content at a lower version is `stale` and ignored.
+- Different content at the same version is rejected
+  (`financial-source-version-conflict`).
+- Different content at a higher version updates the record. For holdings it
+  adds a snapshot, so each account keeps a dated series per source, and a
+  price change writes exactly one new snapshot.
+- The order positions are listed in carries no meaning.
+
+**Storage.** The `portfolio_*` tables (migration
+`1797148800000-financial-portfolio`) belong to the profile.
+
+- Every row is deleted with the profile, directly or through its account.
+- Payloads are sealed with the profile's financial context. IDs, versions,
+  receipt times and activity dates are plaintext.
+- The financial service exposes reads only:
+  - `portfolio.securities()`;
+  - `portfolio.latestHoldings(accountId)`;
+  - `portfolio.holdingHistory(accountId)`, oldest first;
+  - `portfolio.activity(accountId)`, by date.
+- Another profile's account reads as not found.
+- No HTTP route exists until a screen needs one (W5.1).
+- The Plaid adapter for these parts is W1.2 PR 2b.
+
 ## Connector Sequence
 
 The steps below are what the ingestion job does for an adapter, and what a

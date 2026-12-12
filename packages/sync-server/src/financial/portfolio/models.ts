@@ -1,0 +1,114 @@
+import type { Money } from '#financial/models';
+
+// A count of shares, units or contracts as an exact signed decimal:
+// units × 10^-scale. Never a float.
+export type Quantity = { units: string; scale: number };
+// A price per unit in a currency, with its own scale (prices often carry more
+// digits than the currency's minor unit): units × 10^-scale of `code`.
+export type Price = { code: string; scale: number; units: string };
+
+// What a source says about a security. One canonical security per source
+// alias; matching the same security across sources (by FIGI) is W5's.
+// CUSIP and ISIN are licensed data and are never stored. Unlike cash
+// transactions, portfolio records keep no raw source document: the connector
+// keeps its own copy (plaid_records).
+export type SourceSecurity = {
+  externalId: string;
+  name: string | null;
+  ticker: string | null;
+  figi: string | null;
+  type: string;
+  subtype: string | null;
+  isCashEquivalent: boolean;
+  closePrice: Price | null;
+  closePriceAsOf: string | null; // Calendar date.
+};
+export type TaxLot = {
+  quantity: Quantity;
+  costBasis: Money | null;
+  purchasedOn: string | null; // Calendar date.
+};
+// One position in one security. Quantity is a magnitude; `side` gives its
+// direction, so a long and a short position in one security stay apart.
+export type SourcePosition = {
+  securityExternalId: string;
+  side: 'long' | 'short';
+  quantity: Quantity;
+  price: Price | null;
+  priceAsOf: string | null; // Calendar date.
+  value: Money | null;
+  // The position's total cost. Unknown is null, never zero.
+  costBasis: Money | null;
+  taxLots: TaxLot[];
+};
+// Everything one account holds, as read at the batch's observedAt. A security
+// absent from `positions` is not held; an empty list means nothing is.
+export type SourceHoldings = {
+  sourceAccountId: string;
+  positions: SourcePosition[];
+};
+export const ACTIVITY_TYPES = [
+  'buy',
+  'sell',
+  'cancel',
+  'cash',
+  'fee',
+  'transfer',
+  'other',
+] as const;
+export type ActivityType = (typeof ACTIVITY_TYPES)[number];
+export type SourceActivity = {
+  externalId: string;
+  sourceAccountId: string;
+  securityExternalId: string | null; // Null for cash-only activity.
+  date: string; // Calendar date supplied by the source.
+  type: ActivityType;
+  subtype: string | null;
+  quantity: Quantity; // Signed: positive adds units, negative removes them.
+  price: Price | null;
+  amount: Money; // Cash effect on the account: inflow positive.
+  fees: Money | null;
+  description: string;
+};
+// Activity is always a partial read: the records the source returned for the
+// window `from`..`to` (calendar dates, inclusive).
+export type SourceActivityWindow = {
+  window: { from: string; to: string };
+  records: SourceActivity[];
+};
+
+// Canonical records, as stored and read back.
+export type Security = Omit<SourceSecurity, 'externalId'> & {
+  id: string;
+};
+export type Position = Omit<SourcePosition, 'securityExternalId'> & {
+  securityId: string;
+};
+export type HoldingSnapshot = {
+  id: string;
+  accountId: string;
+  source: { provider: string; connectionId: string };
+  version: number;
+  observedAt: string;
+  positions: Position[];
+};
+export type Activity = Omit<
+  SourceActivity,
+  'externalId' | 'sourceAccountId' | 'securityExternalId'
+> & {
+  id: string;
+  accountId: string;
+  securityId: string | null;
+  version: number;
+  source: { provider: string; connectionId: string };
+};
+export type PortfolioSummary = {
+  securities: { created: number; updated: number; unchanged: number };
+  snapshots: { written: number; unchanged: number; stale: number };
+  activity: {
+    created: number;
+    updated: number;
+    unchanged: number;
+    stale: number;
+  };
+};
