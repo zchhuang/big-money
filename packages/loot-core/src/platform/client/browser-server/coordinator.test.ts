@@ -485,6 +485,31 @@ describe('SharedWorker coordinator', () => {
         });
       });
 
+      it('never makes a closed tab the lobby leader', () => {
+        const { closingTab, newLeader } = holdRequestFromClosingTab();
+        const otherTab = connectTab(coordinator);
+        sendInit(otherTab);
+        sendMsg(otherTab, { id: 'req-other', name: 'get-budgets' });
+
+        // The first tab waiting closes, then the starting group dies
+        sendMsg(closingTab, { type: 'tab-closing' });
+        closingTab.postMessage.mockClear();
+        otherTab.postMessage.mockClear();
+        sendMsg(newLeader, { type: 'tab-closing' });
+
+        expect(closingTab.postMessage).not.toHaveBeenCalled();
+        expect(otherTab.postMessage).toHaveBeenCalledWith({
+          type: '__role-change',
+          role: 'LEADER',
+          budgetId: '__lobby',
+        });
+        simulateWorkerConnect(otherTab);
+        expect(otherTab.postMessage).toHaveBeenCalledWith({
+          type: '__to-worker',
+          msg: { id: 'req-other', name: 'get-budgets' },
+        });
+      });
+
       it('makes the waiting tab the lobby leader when the starting group dies', () => {
         const { closingTab, newLeader } = holdRequestFromClosingTab();
 

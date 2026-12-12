@@ -3360,3 +3360,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Checks after merging c43852802: typecheck and lint clean;
     `yarn test --no-cache` lage success 10, failed 0; e2e 166 passed (4
     workers, no retries); full VRT in docker 165 passed, 1 skipped.
+- **Second review (coordinator, 2026-12-12):** a test that a tab which
+  closes while waiting is never made lobby leader (red without the purge in
+  `removePort`).
+- **Remaining (existing gap, not fixed here):** if the starting leader's
+  backend reports `app-init-failure` (`coordinator.ts`, the
+  `app-init-failure` branch), its group stays, and requests held for it
+  wait until another backend connects.
