@@ -128,6 +128,9 @@ function merchantOf(
       : {}),
   };
 }
+// Plaid has no refund category; its raw name sometimes says so. Only these
+// whole words count ("Returnable" does not).
+const REFUND_WORD = /\b(refund|return|credit)\b/i;
 // Normalizes one Plaid transaction before its account and batch are known.
 export function plaidSourceTransaction(
   transaction: PlaidTransactionInput,
@@ -160,6 +163,7 @@ export function plaidSourceTransaction(
         }
       : {}),
     ...(counterparty ? { counterparty } : {}),
+    ...(REFUND_WORD.test(transaction.name) ? { refundHint: true } : {}),
     ...(transaction.pending_transaction_id
       ? { replacesExternalId: transaction.pending_transaction_id }
       : {}),

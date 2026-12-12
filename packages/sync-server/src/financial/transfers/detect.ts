@@ -147,6 +147,9 @@ export function detectTransfers(
   accountNames: ReadonlyMap<string, string>,
   matches: readonly TransferMatch[],
   windowDays: number = TRANSFER_WINDOW_DAYS,
+  // Rows in a linked refund match: a refund the budget has applied is not
+  // proposed as a transfer.
+  excluded: ReadonlySet<string> = new Set(),
 ): TransferDetection {
   const byId = new Map(transactions.map(t => [t.id, t]));
   const change: TransferMatchChange[] = [];
@@ -188,7 +191,9 @@ export function detectTransfers(
     }
   }
 
-  const free = transactions.filter(t => qualifies(t) && !taken.has(t.id));
+  const free = transactions.filter(
+    t => qualifies(t) && !taken.has(t.id) && !excluded.has(t.id),
+  );
   const inflows = new Map<string, FinancialTransaction[]>();
   for (const t of free) {
     if (BigInt(t.amount.minor) <= 0n) continue;

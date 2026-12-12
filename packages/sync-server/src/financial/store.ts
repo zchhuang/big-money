@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 
 import type { Vault } from './models';
 import { createPortfolioRepository } from './portfolio/repository';
+import { createRefundRepository } from './refunds/repository';
 import { createFinancialRepository } from './repository';
 import { createFinancialService } from './service';
 import { createTransferRepository } from './transfers/repository';
@@ -28,5 +29,6 @@ export function createFinancialStore(
     createFinancialRepository(db, vault, profileId),
     createPortfolioRepository(db, vault, profileId),
     createTransferRepository(db, vault, profileId),
+    createRefundRepository(db, vault, profileId),
   );
 }

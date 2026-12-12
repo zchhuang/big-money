@@ -120,6 +120,42 @@ export type LedgerPlanUnlink = {
   linkedAt: string | null;
 };
 
+/**
+ * A refund or repayment and the purchase it pays back, both rows in this
+ * budget (W2.2 slice 2). The budget gives the inflow the purchase's
+ * category, and follows it, until the user sets the inflow's category by
+ * hand. Listed while the server holds the match linked.
+ */
+export type LedgerPlanRefund = {
+  matchId: string;
+  /** Changes with the match's status; sent back with the report. */
+  revision: number;
+  kind: 'refund' | 'reimbursement';
+  purchase: LedgerPlanTransferSide;
+  inflow: LedgerPlanTransferSide;
+  decidedBy: 'automatic' | 'user';
+  /** A device of this budget reported it applied at this revision. */
+  appliedHere: boolean;
+  /** When the budget's last applied report reached the server (ISO 8601). */
+  appliedAt: string | null;
+};
+
+/**
+ * A refund match that is not linked, listed until this budget reports it
+ * unapplied at this revision, so a category the budget gave the inflow is
+ * taken back.
+ */
+export type LedgerPlanRefundUndo = {
+  matchId: string;
+  revision: number;
+  kind: 'refund' | 'reimbursement';
+  purchase: LedgerPlanTransferSide;
+  inflow: LedgerPlanTransferSide;
+  /** A device of this budget reported the match applied at some revision. */
+  appliedHere: boolean;
+  appliedAt: string | null;
+};
+
 export type LedgerPlan = {
   upserts: Array<{
     canonicalId: string;
@@ -148,7 +184,17 @@ export type LedgerPlan = {
   /** Missing from servers older than transfer matching. */
   transfers?: LedgerPlanTransfer[];
   unlinks?: LedgerPlanUnlink[];
+  /** Missing from servers older than refund matching. */
+  refunds?: LedgerPlanRefund[];
+  refundUndos?: LedgerPlanRefundUndo[];
 };
+
+/**
+ * What a budget did with a refund match: `applied` (the inflow has the
+ * purchase's category, or the budget holds it as the user's), `unapplied`
+ * (the category the budget gave is taken back, or was never given).
+ */
+export type LedgerRefundOutcome = 'applied' | 'unapplied';
 
 /**
  * What a budget did with a transfer: `linked` (written now, or found linked),
@@ -173,6 +219,12 @@ export type LedgerAcknowledgement = {
     matchId: string;
     revision: number;
     outcome: LedgerTransferOutcome;
+  }>;
+  /** Missing from apps older than refund matching. */
+  refunds?: Array<{
+    matchId: string;
+    revision: number;
+    outcome: LedgerRefundOutcome;
   }>;
 };
 
@@ -209,3 +261,29 @@ export type TransferDecision =
       status: 'proposed' | 'linked';
       decidedBy: 'automatic' | 'user' | 'source-changed';
     };
+
+export type RefundSignal = 'same-counterparty' | 'refund-word' | 'same-account';
+
+/**
+ * A refund match for the review queue: a proposal, or an automatic link the
+ * user has not confirmed. Both rows are mapped in the budget.
+ */
+export type RefundReviewEntry = {
+  matchId: string;
+  revision: number;
+  kind: 'refund' | 'reimbursement';
+  status: 'proposed' | 'linked';
+  decidedBy: 'automatic' | 'user' | 'source-changed';
+  signals: RefundSignal[];
+  /** 1: the whole purchase; 2–6: that even share; 0: another part. */
+  share: number;
+  /** Neither row had another candidate. */
+  unique: boolean;
+  purchase: LedgerPlanTransferSide;
+  inflow: LedgerPlanTransferSide;
+  appliedHere: boolean;
+  appliedAt: string | null;
+};
+
+/** The user's decision about a refund match; as for transfers. */
+export type RefundDecision = TransferDecision;

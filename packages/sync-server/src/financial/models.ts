@@ -61,6 +61,9 @@ export type Observation = {
   // Left out when the source names nobody, or the money moved between the
   // user's own accounts.
   counterparty?: Counterparty;
+  // The source calls it a refund: a Plaid name saying "refund", "return" or
+  // "credit", or a Venmo refund. Left out when it says nothing.
+  refundHint?: boolean;
   replacesExternalId?: string;
   raw: Json;
 };

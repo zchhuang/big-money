@@ -2416,3 +2416,28 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - The new tests failed first.
   - Removing the validation fails its test.
 - **Remaining:** milestones 2–5.
+
+## 2026-12-12 — W2.2 slice 2, milestone 2: refund matching (`claude/w2-2-refund-matching`)
+
+- **Scope:** milestone 2 of `plans/w2-2-refunds.md`: the server matches
+  refunds and repayments to purchases. Built on milestone 1 (#54).
+- **Changes:**
+  - `refundHint` on observations (Plaid names with "refund", "return",
+    "credit"; Venmo refunds), validated.
+  - `financial/refunds/`: models, pure `detect.ts`, schema and migration
+    `1797326400000-financial-refunds`, sealed repository, service,
+    projection.
+  - Financial service: transfer matching skips rows of linked refunds;
+    refund matching skips rows of live transfers. Plan `refunds` and
+    `refundUndos`; acknowledgement `refunds`.
+  - Routes `/financial/refunds`, `/refunds/decide`, `/refunds/pick`.
+  - loot-core ledger-plan types for refunds.
+  - FINANCIAL_DATA.md, ARCHITECTURE_LEDGER L019, the plan's Progress and
+    Surprises.
+- **Found:**
+  - Venmo request-settled evidence is not available; reimbursements rest on a
+    person counterparty and an exact share (plan, Surprises).
+  - After adding the migration, Vitest's transform cache kept the old
+    migration list (as the troubleshooting skill says); cleared it.
+- **Checks:** results in the PR. The new tests failed first.
+- **Remaining:** milestones 3–5.

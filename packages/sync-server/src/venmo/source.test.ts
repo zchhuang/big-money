@@ -361,6 +361,12 @@ describe('venmoEmailSource', () => {
       'venmo:payment:4100000000000000002:funding': null,
       'venmo:transfer:4100000000000000009': null,
     });
+    expect(
+      store
+        .transactions()
+        .filter(t => t.refundHint)
+        .map(t => t.externalId),
+    ).toEqual(['venmo:refund:4100000000000000012']);
   });
 
   it.each([-1, 1.5, Number.MAX_SAFE_INTEGER])('refuses the cursor %s', at => {

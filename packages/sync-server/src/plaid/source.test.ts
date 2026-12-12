@@ -431,6 +431,18 @@ describe('Plaid counterparty', () => {
     });
   });
 
+  it.each([
+    ['FIXTURE SHOP #12 RETURN', true],
+    ['Refund - Fixture Shop', true],
+    ['FIXTURE SHOP CREDIT', true],
+    ['FIXTURE SHOP #12', undefined],
+    ['Returnable bottles', undefined],
+  ])("reads Plaid's name %s as refund hint %s", (name, refundHint) => {
+    expect(normalized({ name, merchant_name: 'Fixture Shop' }).refundHint).toBe(
+      refundHint,
+    );
+  });
+
   it('names no counterparty when Plaid names no merchant', () => {
     expect(normalized({}).counterparty).toBeUndefined();
     expect(

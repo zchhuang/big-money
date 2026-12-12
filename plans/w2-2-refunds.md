@@ -252,10 +252,16 @@ if they stay small.
 ## Progress
 
 - [x] Decisions approved (2026-12-12)
-- [ ] Milestone 1
-- [ ] Milestone 2
+- [x] Milestone 1 (2026-12-12, PR #54)
+- [x] Milestone 2 (2026-12-12, server matching)
 - [ ] Milestone 3
 - [ ] Milestone 4
 - [ ] Milestone 5
 
 ## Surprises
+
+- **Venmo request-settled evidence is not read yet** (milestone 2). The
+  Venmo parser does not keep payment requests, so decision 4's "request"
+  evidence is not available. Reimbursements are proposed on a person
+  counterparty and an exact share (1/1 to 1/6), never linked without asking.
+  Reading requests is left for a later Venmo change.
