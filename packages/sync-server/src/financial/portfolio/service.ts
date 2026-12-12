@@ -30,6 +30,7 @@ import {
   validateQuantity,
 } from './numbers';
 import type { PortfolioRepository } from './repository';
+import { currentSnapshot } from './selection';
 
 type Attempt = <T>(
   kind: SourceRejection['kind'],
@@ -416,31 +417,11 @@ export function createPortfolioService(
         requireAccount(accountId);
         return repository.snapshots(accountId);
       },
-      // Each source's latest snapshot by its own version; across sources
-      // (an account several connections feed, a relink), the one read most
-      // recently. Version counters of different sources do not compare.
+      // The snapshot current now, by the rule the value history uses
+      // (selection.ts).
       latestHoldings: (accountId: string): HoldingSnapshot | null => {
         requireAccount(accountId);
-        const bySource = new Map<string, HoldingSnapshot>();
-        for (const snapshot of repository.snapshots(accountId)) {
-          bySource.set(
-            JSON.stringify([
-              snapshot.source.provider,
-              snapshot.source.connectionId,
-            ]),
-            snapshot,
-          );
-        }
-        let latest: HoldingSnapshot | null = null;
-        for (const snapshot of bySource.values()) {
-          if (
-            !latest ||
-            Date.parse(snapshot.confirmedAt) >= Date.parse(latest.confirmedAt)
-          ) {
-            latest = snapshot;
-          }
-        }
-        return latest;
+        return currentSnapshot(repository.snapshots(accountId));
       },
       // By date.
       activity: (accountId: string): Activity[] => {

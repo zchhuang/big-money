@@ -1,0 +1,280 @@
+import type {
+  PortfolioHolding,
+  PortfolioValuePoint,
+} from '@actual-app/core/types/models';
+
+import type { Currency, Money } from '#financial/models';
+
+import type {
+  HoldingSnapshot,
+  Position,
+  Price,
+  Quantity,
+  Security,
+} from './models';
+import { snapshotChanges } from './selection';
+
+// Pure valuation of holdings snapshots (W5.1; W5 plan, section 4). Every
+// money figure is exact integer arithmetic. The order is fixed: each
+// holding's quantity × price is computed exactly, rounded once to the
+// currency's minor unit, half away from zero; totals are sums of those
+// rounded values, so a total always equals the rows a user sees. No SQL, no
+// clock.
+
+/**
+ * `value` × 10^-scale, to `target` decimals, half away from zero. A value
+ * with fewer decimals is padded.
+ */
+export function roundHalfAwayFromZero(
+  value: bigint,
+  scale: number,
+  target: number,
+): bigint {
+  if (scale <= target) return value * 10n ** BigInt(target - scale);
+  const divisor = 10n ** BigInt(scale - target);
+  const magnitude = value < 0n ? -value : value;
+  let rounded = magnitude / divisor;
+  if ((magnitude % divisor) * 2n >= divisor) rounded += 1n;
+  return value < 0n ? -rounded : rounded;
+}
+
+function money(currency: Currency, minor: bigint): Money {
+  return {
+    code: currency.code,
+    scale: currency.scale,
+    minor: minor.toString(),
+  };
+}
+function sameCurrency(value: Money, currency: Currency) {
+  return value.code === currency.code && value.scale === currency.scale;
+}
+
+/**
+ * Quantity × price in the account's currency, rounded once; negative for a
+ * short. Null when the price is in another currency.
+ */
+export function holdingValue(
+  quantity: Quantity,
+  price: Price,
+  side: Position['side'],
+  currency: Currency,
+): Money | null {
+  if (price.code !== currency.code) return null;
+  const exact = BigInt(quantity.units) * BigInt(price.units);
+  const rounded = roundHalfAwayFromZero(
+    exact,
+    quantity.scale + price.scale,
+    currency.scale,
+  );
+  return money(currency, side === 'short' ? -rounded : rounded);
+}
+
+// The broker's value for a short position may come with either sign; it is
+// compared as a debt.
+function brokerValue(position: Position, currency: Currency) {
+  if (!position.value || !sameCurrency(position.value, currency)) return null;
+  const minor = BigInt(position.value.minor);
+  const magnitude = minor < 0n ? -minor : minor;
+  return position.side === 'short' ? -magnitude : minor;
+}
+
+function isCashSecurity(security: Security | undefined) {
+  return security?.type === 'cash' || security?.isCashEquivalent === true;
+}
+
+/** `numerator` / `denominator`, rounded half away from zero. */
+function divideHalfAwayFromZero(numerator: bigint, denominator: bigint) {
+  const negative = numerator < 0n !== denominator < 0n;
+  const n = numerator < 0n ? -numerator : numerator;
+  const d = denominator < 0n ? -denominator : denominator;
+  let quotient = n / d;
+  if ((n % d) * 2n >= d) quotient += 1n;
+  return negative ? -quotient : quotient;
+}
+
+/** Percent of `total`, to 2 decimals; null for a zero total. */
+function weightOf(value: bigint, total: bigint) {
+  if (total === 0n) return null;
+  return Number(divideHalfAwayFromZero(value * 10000n, total)) / 100;
+}
+
+export type SnapshotValuation = {
+  holdings: PortfolioHolding[];
+  total: Money;
+  cash: Money;
+  /** Null when no holding's gain is known; partial when `unknownBasis` > 0. */
+  unrealizedGain: Money | null;
+  unknownValues: number;
+  /** Non-cash holdings whose gain is known. */
+  knownBasis: number;
+  unknownBasis: number;
+  holdingBreaks: number;
+  priceAsOf: string | null;
+};
+
+/** Values every position of a snapshot in the account's currency. */
+export function valueSnapshot(
+  positions: readonly Position[],
+  securities: ReadonlyMap<string, Security>,
+  currency: Currency,
+): SnapshotValuation {
+  let total = 0n;
+  let cash = 0n;
+  let gain = 0n;
+  let unknownValues = 0;
+  let knownBasis = 0;
+  let unknownBasis = 0;
+  let holdingBreaks = 0;
+  let priceAsOf: string | null = null;
+  const rows = positions.map(position => {
+    const security = securities.get(position.securityId);
+    const isCash = isCashSecurity(security);
+    const fromPrice =
+      position.price &&
+      holdingValue(position.quantity, position.price, position.side, currency);
+    const reported = brokerValue(position, currency);
+    let value: bigint | null = null;
+    let valueFrom: PortfolioHolding['valueFrom'] = null;
+    if (fromPrice) {
+      value = BigInt(fromPrice.minor);
+      valueFrom = 'price';
+    } else if (reported !== null) {
+      value = reported;
+      valueFrom = 'broker';
+    }
+    let valueBreak: bigint | null = null;
+    if (valueFrom === 'price' && value !== null && reported !== null) {
+      const difference = value - reported;
+      if (difference > 1n || difference < -1n) {
+        valueBreak = difference;
+        holdingBreaks++;
+      }
+    }
+    if (value === null) {
+      unknownValues++;
+    } else {
+      total += value;
+      if (isCash) cash += value;
+    }
+    // Unknown basis is unknown gain, never zero. A short's basis sign is
+    // not settled until lots (W5.3), so its gain is unknown too.
+    let unrealizedGain: bigint | null = null;
+    if (!isCash) {
+      if (
+        value !== null &&
+        position.side === 'long' &&
+        position.costBasis &&
+        sameCurrency(position.costBasis, currency)
+      ) {
+        unrealizedGain = value - BigInt(position.costBasis.minor);
+        gain += unrealizedGain;
+        knownBasis++;
+      } else {
+        unknownBasis++;
+      }
+    }
+    if (
+      position.priceAsOf &&
+      (priceAsOf === null || position.priceAsOf < priceAsOf)
+    ) {
+      priceAsOf = position.priceAsOf;
+    }
+    return {
+      position,
+      security,
+      isCash,
+      value,
+      valueFrom,
+      valueBreak,
+      unrealizedGain,
+    };
+  });
+  const holdings: PortfolioHolding[] = rows.map(row => ({
+    securityId: row.position.securityId,
+    name: row.security?.name ?? null,
+    ticker: row.security?.ticker ?? null,
+    type: row.security?.type ?? 'other',
+    subtype: row.security?.subtype ?? null,
+    isCash: row.isCash,
+    side: row.position.side,
+    quantity: row.position.quantity,
+    price: row.position.price,
+    priceAsOf: row.position.priceAsOf,
+    value: row.value === null ? null : money(currency, row.value),
+    valueFrom: row.valueFrom,
+    costBasis: row.position.costBasis,
+    unrealizedGain:
+      row.unrealizedGain === null ? null : money(currency, row.unrealizedGain),
+    weight: row.value === null ? null : weightOf(row.value, total),
+    valueBreak:
+      row.valueBreak === null ? null : money(currency, row.valueBreak),
+  }));
+  // Largest first, so the screen reads from what matters.
+  holdings.sort((a, b) => {
+    const left = a.value ? BigInt(a.value.minor) : null;
+    const right = b.value ? BigInt(b.value.minor) : null;
+    if (left === right) return 0;
+    if (left === null) return 1;
+    if (right === null) return -1;
+    return left > right ? -1 : 1;
+  });
+  return {
+    holdings,
+    total: money(currency, total),
+    cash: money(currency, cash),
+    // No known gain is an unknown gain, never zero.
+    unrealizedGain: knownBasis === 0 ? null : money(currency, gain),
+    unknownValues,
+    knownBasis,
+    unknownBasis,
+    holdingBreaks,
+    priceAsOf,
+  };
+}
+
+function calendarDate(timestamp: string) {
+  return new Date(timestamp).toISOString().slice(0, 10);
+}
+
+/**
+ * The account's value on each day its current snapshot changed: the
+ * snapshot `currentSnapshot` picks at each moment one was first or last
+ * read (selection.ts), so the last point is always the snapshot the
+ * overview shows. Days are UTC. Several changes in one day keep the last;
+ * a day that ends on the previous point's snapshot adds no point.
+ */
+export function valueHistory(
+  snapshots: readonly HoldingSnapshot[],
+  securities: ReadonlyMap<string, Security>,
+  currency: Currency,
+): PortfolioValuePoint[] {
+  const byDate = new Map<string, HoldingSnapshot>();
+  for (const { at, snapshot } of snapshotChanges(snapshots)) {
+    byDate.set(calendarDate(at), snapshot);
+  }
+  const points: PortfolioValuePoint[] = [];
+  let previous: HoldingSnapshot | null = null;
+  for (const [date, snapshot] of byDate) {
+    if (snapshot === previous) continue;
+    previous = snapshot;
+    const valued = valueSnapshot(snapshot.positions, securities, currency);
+    points.push({
+      date,
+      value: valued.total,
+      unknownValues: valued.unknownValues,
+    });
+  }
+  return points;
+}
+
+/**
+ * The weekday before `date` (YYYY-MM-DD): the last close a price should be
+ * as of. Market holidays are not known here (W8.1's calendar).
+ */
+export function previousWeekday(date: string): string {
+  const day = new Date(`${date}T00:00:00Z`);
+  do {
+    day.setUTCDate(day.getUTCDate() - 1);
+  } while (day.getUTCDay() === 0 || day.getUTCDay() === 6);
+  return day.toISOString().slice(0, 10);
+}

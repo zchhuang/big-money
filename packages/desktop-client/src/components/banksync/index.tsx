@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
 
 import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
@@ -24,6 +25,9 @@ import { BuiltInProviders } from './BuiltInProviders';
 import { useBuiltInBankSyncProviders } from './useBuiltInBankSyncProviders';
 
 export function BankSync() {
+  // Set when an alert opens Bank Sync on its connection.
+  const [searchParams] = useSearchParams();
+  const focusConnection = searchParams.get('connection');
   const { t } = useTranslation();
   const { data: accounts = [] } = useAccounts();
   const dispatch = useDispatch();
@@ -83,7 +87,7 @@ export function BankSync() {
 
   return (
     <View style={{ flexShrink: 0, gap: 24, paddingBottom: MOBILE_NAV_HEIGHT }}>
-      <BankConnections />
+      <BankConnections focusConnection={focusConnection} />
 
       <BuiltInProviders
         providers={providers}
