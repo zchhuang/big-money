@@ -3357,3 +3357,6 @@ and completed-task reports. Their checks are historical results, not new reruns.
     blessed the gaps; regenerated again for those files.
   - The stale sweep skips folders it cannot remove. CI runs 2 workers.
     `vrt-update-generate.yml` is left as on main (#76 deletes it).
+  - Checks after merging c43852802: typecheck and lint clean;
+    `yarn test --no-cache` lage success 10, failed 0; e2e 166 passed (4
+    workers, no retries); full VRT in docker 165 passed, 1 skipped.
