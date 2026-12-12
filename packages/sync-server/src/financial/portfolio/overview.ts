@@ -1,0 +1,181 @@
+import type {
+  AccountCollection,
+  PortfolioAccountSummary,
+  PortfolioStale,
+  PortfolioTotals,
+} from '@actual-app/core/types/models';
+
+import type { FinancialAccount } from '#financial/models';
+
+import type { HoldingSnapshot, Security } from './models';
+import { reconcileValue } from './reconciliation';
+import type { BrokerTotal } from './reconciliation';
+import { previousWeekday, valueSnapshot } from './valuation';
+import type { SnapshotValuation } from './valuation';
+
+// The portfolio read models (W5.1), built from what the store holds. Pure:
+// the caller reads the rows and passes the time.
+
+export type AccountInputs = {
+  account: FinancialAccount;
+  snapshot: HoldingSnapshot | null;
+  broker: BrokerTotal | undefined;
+  collections: readonly AccountCollection[];
+};
+
+function staleness(
+  snapshot: HoldingSnapshot,
+  priceAsOf: string | null,
+  collections: readonly AccountCollection[],
+  now: Date,
+): PortfolioStale | null {
+  const collection = collections.find(
+    c =>
+      c.provider === snapshot.source.provider &&
+      c.connectionId === snapshot.source.connectionId,
+  );
+  const lastSeenAt = collection?.seenAt ?? null;
+  if (collection?.missing) {
+    return { reason: 'not-in-last-refresh', lastSeenAt };
+  }
+  const lastClose = previousWeekday(now.toISOString().slice(0, 10));
+  const pricedOn = priceAsOf ?? snapshot.confirmedAt.slice(0, 10);
+  return pricedOn < lastClose ? { reason: 'price-old', lastSeenAt } : null;
+}
+
+/** One account's summary, and its valuation when it has holdings. */
+export function summarizeAccount(
+  { account, snapshot, broker, collections }: AccountInputs,
+  securities: ReadonlyMap<string, Security>,
+  now: Date,
+): { summary: PortfolioAccountSummary; valued: SnapshotValuation | null } {
+  const base = {
+    accountId: account.id,
+    name: account.name,
+    currency: account.currency,
+    actualAccountId: account.actualAccountId,
+  };
+  if (!snapshot) {
+    return {
+      valued: null,
+      summary: {
+        ...base,
+        state: 'no-holdings',
+        source: null,
+        observedAt: null,
+        asOf: null,
+        priceAsOf: null,
+        total: null,
+        cash: null,
+        unrealizedGain: null,
+        holdings: 0,
+        unknownValues: 0,
+        knownBasis: 0,
+        unknownBasis: 0,
+        stale: null,
+        reconciliation: { status: 'not-checked', reason: 'no-holdings' },
+      },
+    };
+  }
+  const valued = valueSnapshot(
+    snapshot.positions,
+    securities,
+    account.currency,
+  );
+  return {
+    valued,
+    summary: {
+      ...base,
+      state: 'valued',
+      source: snapshot.source,
+      observedAt: snapshot.observedAt,
+      asOf: snapshot.confirmedAt,
+      priceAsOf: valued.priceAsOf,
+      total: valued.total,
+      cash: valued.cash,
+      unrealizedGain: valued.unrealizedGain,
+      holdings: snapshot.positions.length,
+      unknownValues: valued.unknownValues,
+      knownBasis: valued.knownBasis,
+      unknownBasis: valued.unknownBasis,
+      stale: staleness(snapshot, valued.priceAsOf, collections, now),
+      reconciliation: reconcileValue(
+        {
+          total: valued.total,
+          holdings: snapshot.positions.length,
+          unknownValues: valued.unknownValues,
+          holdingBreaks: valued.holdingBreaks,
+        },
+        broker,
+      ),
+    },
+  };
+}
+
+/** The valued accounts added up, one entry per currency, by code. */
+export function portfolioTotals(
+  accounts: readonly PortfolioAccountSummary[],
+): PortfolioTotals[] {
+  const byCurrency = new Map<
+    string,
+    {
+      currency: PortfolioTotals['currency'];
+      total: bigint;
+      cash: bigint;
+      gain: bigint;
+      accounts: number;
+      unknownValues: number;
+      knownBasis: number;
+      unknownBasis: number;
+      unreconciled: number;
+      stale: number;
+    }
+  >();
+  for (const account of accounts) {
+    if (account.state !== 'valued') continue;
+    const key = `${account.currency.code}:${account.currency.scale}`;
+    const entry = byCurrency.get(key) ?? {
+      currency: account.currency,
+      total: 0n,
+      cash: 0n,
+      gain: 0n,
+      accounts: 0,
+      unknownValues: 0,
+      knownBasis: 0,
+      unknownBasis: 0,
+      unreconciled: 0,
+      stale: 0,
+    };
+    byCurrency.set(key, entry);
+    entry.total += BigInt(account.total?.minor ?? '0');
+    entry.cash += BigInt(account.cash?.minor ?? '0');
+    entry.gain += BigInt(account.unrealizedGain?.minor ?? '0');
+    entry.accounts++;
+    entry.unknownValues += account.unknownValues;
+    entry.knownBasis += account.knownBasis;
+    entry.unknownBasis += account.unknownBasis;
+    if (account.reconciliation.status === 'unreconciled') entry.unreconciled++;
+    if (account.stale) entry.stale++;
+  }
+  return [...byCurrency.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, entry]) => {
+      const at = (minor: bigint) => ({
+        ...entry.currency,
+        minor: minor.toString(),
+      });
+      return {
+        currency: entry.currency,
+        total: at(entry.total),
+        cash: at(entry.cash),
+        // As for an account: no known gain is unknown, not zero.
+        unrealizedGain: entry.knownBasis === 0 ? null : at(entry.gain),
+        accounts: entry.accounts,
+        unknownValues: entry.unknownValues,
+        knownBasis: entry.knownBasis,
+        unknownBasis: entry.unknownBasis,
+        unreconciled: entry.unreconciled,
+        stale: entry.stale,
+      };
+    });
+}

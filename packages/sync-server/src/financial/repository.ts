@@ -600,17 +600,19 @@ export function createFinancialRepository(
             account_id: string;
             provider: string;
             connection_id: string;
+            version: number;
             as_of: string;
             payload: string;
           }
         >(
-          `SELECT account_id,provider,connection_id,as_of,payload FROM financial_account_balances
+          `SELECT account_id,provider,connection_id,version,as_of,payload FROM financial_account_balances
            WHERE profile_id=? ORDER BY account_id,provider,connection_id`,
         )
         .all(profileId)
         .map(row => ({
           accountId: row.account_id,
           source: { provider: row.provider, connectionId: row.connection_id },
+          version: row.version,
           current: open<AccountBalance['current']>(
             row.payload,
             'balance',

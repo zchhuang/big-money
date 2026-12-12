@@ -6,6 +6,8 @@ import type {
   LedgerPlanTransferSide,
   MappingPreview,
   PlannedTransaction,
+  PortfolioAccountDetail,
+  PortfolioOverview,
   RefundDecision,
   TransferDecision,
 } from '@actual-app/core/types/models';
@@ -24,11 +26,16 @@ import type {
   StoredAccountBalance,
 } from './models';
 import { validateCurrency, validateMoney } from './money';
+import type { HoldingSnapshot, Security } from './portfolio/models';
+import { portfolioTotals, summarizeAccount } from './portfolio/overview';
+import type { AccountInputs } from './portfolio/overview';
+import type { BrokerTotal } from './portfolio/reconciliation';
 import type { PortfolioRepository } from './portfolio/repository';
 import {
   createPortfolioService,
   validatePortfolioBatch,
 } from './portfolio/service';
+import { valueHistory } from './portfolio/valuation';
 import { buildLedgerProjection } from './projection';
 import type { RefundRepository } from './refunds/repository';
 import { createRefundService, undoOfPick } from './refunds/service';
@@ -148,6 +155,33 @@ function latestBalances(balances: readonly StoredAccountBalance[]) {
   }
   return latest;
 }
+/**
+ * The broker total to check a holdings snapshot with. Only a total read in
+ * the same batch as the holdings, by their own connection, says what the
+ * account held at that read (`readWithHoldings`): its version is within
+ * the batches that read the snapshot. Otherwise the latest total of the
+ * snapshot's connection, else of any, is given but not checked.
+ */
+function brokerTotalFor(
+  balances: readonly StoredAccountBalance[],
+  snapshot: HoldingSnapshot | null,
+): BrokerTotal | undefined {
+  if (!snapshot || balances.length === 0) return undefined;
+  const own = balances.filter(
+    b =>
+      b.source.provider === snapshot.source.provider &&
+      b.source.connectionId === snapshot.source.connectionId,
+  );
+  const [latest] = [...(own.length > 0 ? own : balances)].sort(
+    (x, y) => Date.parse(y.asOf) - Date.parse(x.asOf),
+  );
+  const readWithHoldings =
+    own.includes(latest) &&
+    latest.version >= snapshot.version &&
+    latest.version <= snapshot.confirmedVersion;
+  return { current: latest.current, asOf: latest.asOf, readWithHoldings };
+}
+
 export function createFinancialService(
   repository: FinancialRepository,
   portfolioRepository: PortfolioRepository,
@@ -427,6 +461,28 @@ export function createFinancialService(
   const portfolio = createPortfolioService(portfolioRepository, id =>
     account(id),
   );
+  function securityMap(): ReadonlyMap<string, Security> {
+    return new Map(
+      portfolio.reads.securities().map(security => [security.id, security]),
+    );
+  }
+  // What valuing each investment account needs from the store.
+  function portfolioInputs(accounts: FinancialAccount[]): AccountInputs[] {
+    const balances = repository.balances();
+    const collections = repository.accountCollections();
+    return accounts.map(acct => {
+      const snapshot = portfolio.reads.latestHoldings(acct.id);
+      return {
+        account: acct,
+        snapshot,
+        broker: brokerTotalFor(
+          balances.filter(b => b.accountId === acct.id),
+          snapshot,
+        ),
+        collections: collections.get(acct.id) ?? [],
+      };
+    });
+  }
   function ingestBatch(batch: SourceBatch): SourceIngestionSummary {
     const { source, version, observedAt } = batch;
     return repository.atomic(() => {
@@ -758,6 +814,51 @@ export function createFinancialService(
               ? 'tracked'
               : 'missing',
       }));
+    },
+    /**
+     * Every investment account, valued from its latest holdings snapshot and
+     * checked against the broker's total, with totals by currency (W5.1).
+     * With a budget, each account carries that budget's mapping.
+     */
+    portfolioOverview({
+      fileId,
+      now = new Date(),
+    }: { fileId?: string; now?: Date } = {}): PortfolioOverview {
+      if (fileId !== undefined) activeBudget(fileId);
+      const securities = securityMap();
+      const inputs = portfolioInputs(
+        repository
+          .accounts(fileId ?? null)
+          .filter(acct => acct.type === 'investment'),
+      );
+      const accounts = inputs.map(
+        input => summarizeAccount(input, securities, now).summary,
+      );
+      return { accounts, totals: portfolioTotals(accounts) };
+    },
+    /** One investment account's holdings and value history (W5.1). */
+    portfolioAccount(
+      id: string,
+      { fileId, now = new Date() }: { fileId?: string; now?: Date } = {},
+    ): PortfolioAccountDetail {
+      if (fileId !== undefined) activeBudget(fileId);
+      identifier(id);
+      const acct = account(id, fileId ?? null);
+      if (acct.type !== 'investment') {
+        throw new Error('financial-portfolio-account-not-investment');
+      }
+      const securities = securityMap();
+      const [input] = portfolioInputs([acct]);
+      const { summary, valued } = summarizeAccount(input, securities, now);
+      return {
+        account: summary,
+        holdings: valued?.holdings ?? [],
+        history: valueHistory(
+          portfolioRepository.snapshots(acct.id),
+          securities,
+          acct.currency,
+        ),
+      };
     },
     // Maps a canonical account to one Actual account in one of the profile's
     // budgets. Each budget has its own mapping, so one account can fill an
