@@ -2860,3 +2860,26 @@ and completed-task reports. Their checks are historical results, not new reruns.
   turns its test red.
 - **Remaining:** milestone 3 writes and deletes the rows in the budget;
   milestone 4 lists the proposals for review.
+
+## 2026-12-12 — W2.2 slice 3, milestone 3: wallet rows in the budget (`claude/w2-2-wallets-m3`)
+
+- **Scope:** `plans/w2-2-wallets.md` milestone 3: the budget writes,
+  updates and deletes the rows a linked funding match owns, and links the
+  charge to the derived leg. Branched from main after #66.
+- **Changes:**
+  - `financial-sync/wallet-rows.ts`: `removeWalletRows` (before any bank
+    write, after the transfer and refund undo) and `writeWalletRows`
+    (after the bank rows, before linking). Rows are written directly, not
+    through the import path. Updates skip the transfer hooks. A row the
+    user deleted stays deleted.
+  - `coordinator.ts`: both steps in the one mutation; `walletRows` in
+    `LedgerSyncResult` (and the client fixture).
+  - FINANCIAL_DATA (Funding matches, in the budget); L022 status.
+- **Checks:** six of the seven tests in `wallet-rows.test.ts` failed
+  first (the seventh passed with nothing written, so it now first checks
+  the rows exist). Disabling the deleted-row guard, the bank-row restore
+  or the amount update each turns its test red. Moving the removal after
+  the bank writes stays green: bank writes skip the hooks for linked rows,
+  so the order is kept in code but no test can observe it.
+- **Remaining:** milestone 4 (the review queue, so a user can link a
+  funding match; its release note); milestone 5 (Sandbox acceptance).

@@ -1019,7 +1019,25 @@ transfer's in-side names; `big-money:fee:<match>` for a card's fee;
 `big-money:payment:<match>` for an unstated payment), and the transfer and
 unlink entries carry `funding`. The source's own unverified row is never
 written, and reading the sources again changes none of the derived rows.
-The budget deletes a derived row the list no longer names. A user's link
+In the budget (`financial-sync/wallet-rows.ts`), each sync runs these
+steps in one mutation:
+
+1. After the transfers and refunds that no longer stand are undone, and
+   before any bank row is written, delete every derived row the list no
+   longer names. A derived row still linked to a bank row (its match went
+   away with nothing to undo) first gives that row back its own payee and
+   category.
+2. After the bank rows are written, add each listed row the budget lacks.
+   The rows are written directly, as openings are, not through the import
+   path, so no rule or fuzzy match takes them. A row the user deleted stays
+   deleted.
+3. Bring each listed row it has to the plan's amount and date, without
+   Actual's transfer hooks. The charge follows its own bank.
+4. The transfer is then linked like any other.
+
+Derived rows count as bank rows to Actual's transfer hooks, so deleting
+either side of the link keeps the other. A sync that stops before its
+report finds the rows by import ID on the next run. A user's link
 stays while the pair still qualifies; a rejected pair is never proposed
 again. Funding matches join the review list with milestone 4.
 

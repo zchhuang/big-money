@@ -754,8 +754,10 @@ Rejected:
 
 **Status:** Server side implemented on `claude/w2-2-wallets-m2`
 (2026-12-12), milestone 2 of `plans/w2-2-wallets.md` (decisions 3 and 4,
-with the coordinator's conditions). The budget side (writing and deleting
-the rows, linking the transfer) is milestone 3.
+with the coordinator's conditions). The budget side is implemented on
+`claude/w2-2-wallets-m3` (milestone 3,
+`loot-core/src/server/financial-sync/wallet-rows.ts`). The review queue
+is milestone 4.
 
 A wallet payment whose funding the source could not settle (a card-funded
 payment's unverified `:funding` leg; a payment that did not say how it was
