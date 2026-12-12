@@ -1626,8 +1626,26 @@ read, the section says so with "Try again", telling an unreachable server
 (`network-failure`), an error the server answered with, and a failure in
 this budget apart; it is hidden
 when nothing is held and for a budget the server does not serve
-(`unauthorized`, `budget-not-synced`, `no-server`). The links from the
-sync warning and the balance check are milestone 3.
+(`unauthorized`, `budget-not-synced`, `no-server`).
+
+Two links lead to it (M3). The bank sync warning counts the rows the list
+would show, openings held for a listed reason included
+(`shared/held.ts`, shared with the server), and its "Review" button opens
+Review. Rows Actual's import left out (`not-imported`) get a warning of
+their own, since the list cannot show them; the user's own choices get
+none. An account's balance check, once it has a check, reads that
+account's list and, when any row is held, says how many with "See why",
+which opens Review. It reads again whenever the budget's rows change, so
+unlocking or splitting a held row clears it, and says nothing when the list
+cannot be read.
+
+One account's list (`{accountId}`) is what that account's mapping holds:
+each row counts against the budget account its bank account maps to, whose
+balance it affects, even when the user moved the row elsewhere; the row
+still names the account it is in. A removal takes `deletion.account`, or
+the row's account when an older server sent none. A removal from an older
+server with no row here belongs to no account: it is in the full list
+only.
 
 A transaction the source removes, brings back, and removes again is deleted
 again: the server clears its removal acknowledgement whenever a later
