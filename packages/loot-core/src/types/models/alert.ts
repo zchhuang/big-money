@@ -1,0 +1,48 @@
+// Alerts as the sync server's inbox reports them for the signed-in person's
+// financial profile (docs/big-money/ALERTS.md). An alert is raised once for
+// the profile; read and dismissed are this person's own.
+import type {
+  BankConnectionAction,
+  BankConnectionHealth,
+} from './bank-connection';
+
+export type AlertSeverity = 'info' | 'warning' | 'action';
+
+/**
+ * A bank connection needs the person. The same machine fields as the
+ * connection's health on Bank Sync, so the inbox words it the same way.
+ */
+export type ConnectionAttentionAlert = {
+  type: 'connection.attention';
+  payload: {
+    provider: string;
+    connectionId: string;
+    institutionName: string | null;
+    state: BankConnectionHealth['state'];
+    action: BankConnectionAction | null;
+    code: string | null;
+  };
+};
+
+export type AlertEntity = ConnectionAttentionAlert & {
+  id: string;
+  severity: AlertSeverity;
+  state: 'open' | 'resolved';
+  /** When this occurrence opened. */
+  openedAt: string;
+  lastSeenAt: string;
+  /** When it opened or what it says last changed. */
+  changedAt: string;
+  resolvedAt: string | null;
+  isRead: boolean;
+  isDismissed: boolean;
+};
+
+export type AlertInbox = {
+  /** False when the server has alerts off (Plaid is not configured). */
+  enabled: boolean;
+  /** Open alerts first, then those resolved in the last 30 days. */
+  alerts: AlertEntity[];
+  /** Open, not dismissed, and not read by this person. */
+  unread: number;
+};

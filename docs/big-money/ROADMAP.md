@@ -918,6 +918,41 @@ facts from forecasts. Unavailable data is shown as unknown rather than zero.
 
 **Dependencies:** W2/W4/W5; prioritize after the first personal-use workflow.
 
+### W10. Alerts and Notifications
+
+**Progress (2026-12-12):** planned in `plans/alerts.md` (approved by the
+coordinator). Milestone 1 is implemented on `claude/alerts-framework-35cda9`:
+the alert model and storage, evaluation as background jobs, the
+`connection.attention` source, the inbox routes and loot-core handlers (see
+[ALERTS.md](ALERTS.md)). The inbox screen, phone delivery, preferences and
+the other alert types remain.
+
+**Owns:** alert sources, the alert model and inbox, per-person preferences,
+delivery channels and their log. Other workstreams raise their alerts
+through it (W4's bills and renewals) rather than building their own.
+
+- **W10.1 — Framework and inbox:** the model, storage, evaluation jobs, the
+  in-app inbox, and the first server-side source (a connection needs the
+  person).
+- **W10.2 — Phone delivery:** Web Push to the Home Screen app (pending the
+  owner's choice), a lock-screen content policy, the delivery log with
+  retries, and quiet hours.
+- **W10.3 — Preferences and more sources:** large transactions, low
+  balances, a daily summary, per-type settings, and an optional generic
+  webhook channel.
+- **W10.4 — Budget-side sources:** overspent categories and held-back bank
+  changes, which only the app can compute from the budget, and W4.2's bills.
+
+**Done when:** an alert is raised once per condition and resolves when the
+condition ends; each member of a profile sees its alerts with their own read
+state; the phone receives only what the person allowed on the lock screen;
+deliveries retry and are logged without financial details; and turning alerts
+on never floods the inbox with history.
+
+**Dependencies:** W8.1 jobs, W6.1 profiles and W1.1 connection health (all
+implemented). W10.2 needs the server reachable from the phone over HTTPS with
+a certificate the phone trusts. W10.4 follows W4.2.
+
 ## Delivery Gates and Sequencing
 
 | Gate                           | Required outcome                                                                                                            | Workstreams                                   |
