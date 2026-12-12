@@ -239,7 +239,7 @@ DKIM therefore proves that PayPal sent an email, not that money moved.
 ### 4. Docs
 
 - **Change:** `docs/big-money/PAYPAL.md`, an architecture ledger entry, the
-  ROADMAP W1.4 status, the sync-server guide row, and AGENT_LEDGER.
+  ROADMAP W1.4 status, the sync-server guide row, and an agent-ledger entry.
 - **Acceptance:** the docs say which route is automatic (Plaid), which is a
   fallback (CSV), and what is unverified.
 
