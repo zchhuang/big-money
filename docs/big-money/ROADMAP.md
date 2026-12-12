@@ -572,6 +572,22 @@ invented budget rows; evidence in `docs/pr-evidence/w2-3-acceptance/`.
 - Every sync after an import changed nothing.
 - Not yet on a real budget or a real bank link.
 
+**Slice 2 on Plaid Sandbox (2026-12-12, M3):** a throwaway server, one
+Sandbox Item (`user_transactions_dynamic`) with its checking account mapped
+into an empty budget account; evidence in
+`docs/pr-evidence/w2-3-held-links/`.
+
+- A pending row reconciled in the budget, then posted by the bank
+  (`/transactions/refresh`), is listed as reconciled, the budget's version
+  pending beside the bank's posted one.
+- Bank Sync from the account warns "1 bank transaction was held back" with
+  "Review", which opens the list; the balance check says one transaction
+  in the account is held back, with "See why". At 1280 and 375, Normal and
+  Late.
+- Unreconciled and synced, the row posts, the list is empty, the section
+  and the balance-check line are gone, and the next sync changes nothing.
+- Not yet on a real budget or a real bank link.
+
 **Done when:** fixtures covering a bank, card, Venmo, and PayPal can be imported
 and replayed without duplicated spending; pending-to-posted updates and removals
 work; balances reconcile or explain their differences. Financial calculations

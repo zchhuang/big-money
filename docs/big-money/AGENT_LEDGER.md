@@ -3433,6 +3433,40 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** knip's configuration hints (stale ignores, loot-core entry
   globs) are not failures and are left for a separate cleanup.
 
+## 2026-12-12 — W2.3 slice 2, M3: links to the held list, and Sandbox acceptance
+
+- **Scope/branch:** `claude/w2-3-held-links`, from main c43852802 (#80).
+- **Changes:**
+  - `shared/held.ts`: the reasons the list shows, used by the server list and the client.
+  - The bank sync warning counts those reasons, openings included, in the singular when there is one. Its "Review" button opens Review (`openReview`, passed by the sync mutation).
+  - Rows Actual's import left out (`not-imported`) get their own warning. The user's own choices get none.
+  - `BankBalanceCheck`: once it has a check, it reads the account's list (`useHeldCount`). When anything is held it says how many, with "See why", which opens Review. It says nothing when the list cannot be read.
+  - Docs: FINANCIAL_DATA (the held list), the plan (M3 done, Surprises), ROADMAP (the Sandbox run).
+  - Release note `held-links.md`.
+- **Checks:**
+  - `syncNotifications.test.ts`: the count leaves out `deleted-by-user` and `own-history` and takes openings; the button calls `openReview`; singular; no warning for the user's own choices alone; the `not-imported` warning.
+  - `BankBalanceCheck.test.tsx`: the count, the request for this account only, "See why" reaching `/review`, the singular, and nothing shown for an empty list, an error answer, or a thrown one.
+  - All 9 new tests failed first. Eight breaks each turned one red.
+  - Sandbox, on a throwaway server with a `user_transactions_dynamic` Item:
+    - A reconciled pending row was posted by the bank and listed as `locked`.
+    - Bank Sync warned with "Review", and Review listed the row.
+    - The balance check named one held transaction.
+    - Unreconciled and synced, the row posted and the list emptied; the next sync changed nothing.
+    - The Item, the server's data and the seed script were removed afterwards.
+  - Screenshots in `docs/pr-evidence/w2-3-held-links/`. "Before" was taken with main's three client files on the same budget: no Review button, "1 bank transactions", and no balance-check line.
+- **Remaining:** slice 3 onward per the plan; not run on a real budget or bank link.
+- **Review fixes (coordinator, 2026-12-12):**
+  - The balance-check line reads the list again on every change to the budget's rows (`sync-event` for transactions, accounts or preferences). Unlocking, reconciling or splitting the held row cleared nothing before, since the balance stays put.
+  - One account's list counts each row against the account its bank account maps to: the upsert's or opening's account, or the deletion's, falling back to the row's when an older server sent none. A row the user moved no longer counts against the account it was moved to. A removal from an older server with no row here is in the full list only, as documented in FINANCIAL_DATA.
+  - The held line is its own `role="status"`.
+  - The plan's decision 1 now says `not-imported` gets its own warning.
+  - Tests:
+    - The line clears after an unlock that leaves the balance unchanged.
+    - The held line is announced.
+    - A moved row counts in checking and not in savings.
+    - The older-server removal is in no account's list. This pins existing behaviour, so it passes on the old code.
+  - Five breaks, each red.
+
 ## 2026-12-12 — Flaky job-error test (`claude/jobs-test-flake`)
 
 - **Scope:** `packages/sync-server/src/jobs/jobs.test.ts`, "stops at a permanent
