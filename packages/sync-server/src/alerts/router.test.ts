@@ -1,0 +1,156 @@
+import { randomBytes } from 'node:crypto';
+
+import express from 'express';
+import request from 'supertest';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { getAccountDb } from '#account-db';
+import { createVault } from '#plaid/vault';
+import { createProfileService } from '#profiles/service';
+
+import { createAlertsRouter } from './router';
+import type { OpenAlerts } from './router';
+import { connectionAttention } from './sources/connection-attention';
+
+import { createAlertStore } from './index';
+
+const vault = createVault(randomBytes(32));
+// valid-token signs in as genericAdmin, valid-token-user as genericUser; ME
+// and THEM are their personal profiles.
+const profiles = createProfileService(getAccountDb().db);
+const ME = profiles.ensurePersonalProfile('genericAdmin');
+const THEM = profiles.ensurePersonalProfile('genericUser');
+const T0 = Date.parse('2026-12-12T12:00:00Z');
+
+function store(profileId: string) {
+  return createAlertStore(getAccountDb().db, vault, profileId);
+}
+function app(open: OpenAlerts = store) {
+  return express()
+    .use(express.json())
+    .use(createAlertsRouter(open, () => T0 + 1000));
+}
+function raise(profileId: string, connectionId: string) {
+  const [id] = store(profileId).apply(
+    connectionAttention([
+      {
+        provider: 'plaid',
+        connectionId,
+        institution: { name: 'Fixture Savings Bank' },
+        health: {
+          state: 'action_needed',
+          action: 'reauthorize',
+          code: 'ITEM_LOGIN_REQUIRED',
+          message: null,
+          lastSuccessAt: null,
+          lastFailureAt: null,
+          nextRunAt: null,
+        },
+      },
+    ]),
+    T0,
+  ).surfaced;
+  return id;
+}
+
+afterEach(() => {
+  getAccountDb().mutate('DELETE FROM alerts WHERE profile_id IN (?, ?)', [
+    ME,
+    THEM,
+  ]);
+});
+
+describe('/alerts', () => {
+  it("lists the profile's alerts for the signed-in person", async () => {
+    const mine = raise(ME, 'mine');
+    raise(THEM, 'theirs');
+    const res = await request(app())
+      .get('/')
+      .set('x-actual-token', 'valid-token');
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body.data).toMatchObject({
+      enabled: true,
+      unread: 1,
+      alerts: [
+        {
+          id: mine,
+          type: 'connection.attention',
+          state: 'open',
+          payload: { connectionId: 'mine', action: 'reauthorize' },
+        },
+      ],
+    });
+    expect(res.body.data.alerts).toHaveLength(1);
+  });
+
+  it('marks read and dismissed for that person only', async () => {
+    const id = raise(ME, 'mine');
+    const read = await request(app())
+      .post('/read')
+      .set('x-actual-token', 'valid-token')
+      .send({ ids: [id] });
+    expect(read.body).toEqual({ status: 'ok', data: { updated: 1 } });
+    const dismissed = await request(app())
+      .post('/dismiss')
+      .set('x-actual-token', 'valid-token')
+      .send({ ids: [id] });
+    expect(dismissed.body.data).toEqual({ updated: 1 });
+
+    expect(
+      getAccountDb().all(
+        'SELECT user_id, read_at, dismissed_at FROM alert_user_state WHERE alert_id = ?',
+        [id],
+      ),
+    ).toEqual([
+      { user_id: 'genericAdmin', read_at: T0 + 1000, dismissed_at: T0 + 1000 },
+    ]);
+  });
+
+  it("does not mark another person's profile alerts", async () => {
+    const theirs = raise(THEM, 'theirs');
+    raise(ME, 'mine');
+    const res = await request(app())
+      .post('/read')
+      .set('x-actual-token', 'valid-token')
+      .send({ ids: [theirs] });
+    expect(res.body.data).toEqual({ updated: 0 });
+    expect(
+      getAccountDb().all('SELECT * FROM alert_user_state WHERE alert_id = ?', [
+        theirs,
+      ]),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['no ids', {}],
+    ['an empty list', { ids: [] }],
+    ['a number', { ids: [1] }],
+    ['too many', { ids: Array.from({ length: 201 }, (_, i) => `a${i}`) }],
+  ])('refuses %s', async (_name, body) => {
+    const res = await request(app())
+      .post('/read')
+      .set('x-actual-token', 'valid-token')
+      .send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.reason).toBe('invalid-alert-ids');
+  });
+
+  it('needs a session', async () => {
+    const res = await request(app()).get('/');
+    expect(res.status).toBe(401);
+  });
+
+  it('is an empty, disabled inbox when alerts are off', async () => {
+    raise(ME, 'mine');
+    const res = await request(app(() => null))
+      .get('/')
+      .set('x-actual-token', 'valid-token');
+    expect(res.body.data).toEqual({ enabled: false, alerts: [], unread: 0 });
+    const read = await request(app(() => null))
+      .post('/read')
+      .set('x-actual-token', 'valid-token')
+      .send({ ids: ['x'] });
+    expect(read.status).toBe(503);
+  });
+});

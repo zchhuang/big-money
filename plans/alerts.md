@@ -1,6 +1,6 @@
 ---
 slug: alerts
-status: draft
+status: approved
 created: 2026-12-12
 ---
 
@@ -352,6 +352,15 @@ AGENT_LEDGER entry, `docs/big-money/ALERTS.md` updated, and
   endpoint detail switch with an explicit warning.
 
 W10.4 (budget-side sources) gets its own plan after M4.
+
+## Approval (coordinator, 2026-12-12)
+
+Approved: the W10 shape and M1–M5. Q3–Q6 take the recommendations as
+defaults the owner can change. Q1, Q2 and Q7 go to the owner; M3 waits for
+their answers. M1 notes: `connection.attention` reuses `connectionHealth()`'s
+state names and the app's wording; raise once per profile with read and
+dismissed per person; the roadmap entry and an architecture decision ship
+with M1.
 
 ## Open questions for the owner
 

@@ -3292,3 +3292,22 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - The "checked at" time carries the date when the list was not read today.
   - The three other Review suites answer the held list with an empty one.
   - Tests: every sentence branch (21 kinds and reasons, plus an unknown reason), both error kinds, the date, and the hidden-reconciled note. Ten breaks, each red.
+
+## 2026-12-12 — W10 plan and milestone 1: alerts model, store, inbox routes (`claude/alerts-framework-35cda9`)
+
+- **Scope/branch:** `claude/alerts-framework-35cda9`, from main c43852802.
+- **Plan:** `plans/alerts.md`, approved by the coordinator (2026-12-12). New workstream W10 in ROADMAP. Q3–Q6 adopted as defaults; Q1, Q2 and Q7 (phone channel, lock-screen detail, HTTPS) wait on the owner and block M3 only.
+- **Changes:**
+  - `sync-server/src/alerts/`: models, schema and migration `1797400000000-alerts` (`alerts`, `alert_user_state`), payload parsing, a profile-scoped repository sealing payloads with the vault, the service (raise as an upsert, resolve from complete reports, reopen, variant changes, per-person read and dismiss, 30-day inbox), the pure `connection.attention` source, `alerts.evaluate` and `alerts.sweep` jobs, and `/alerts` routes.
+  - `connectors/refresh.ts`: `connectorRefreshJob` takes an `onAttemptEnd` callback; `background-jobs.ts` uses it to queue an evaluation 30 s after each attempt, registers the alert jobs when Plaid is configured, and schedules the hourly sweep.
+  - `plaid/router.ts`: a new webhook and a connection's removal queue an evaluation.
+  - loot-core: `alerts-get`, `alerts-mark-read`, `alerts-dismiss` (`server/financial/alerts.ts`), `ALERTS_SERVER`, `AlertEntity` and `AlertInbox` types.
+  - Docs: ALERTS.md (new), ROADMAP W10, ARCHITECTURE_LEDGER L023 and the system map, the sync-server guide's module table. Release note `alerts-connection-attention.md`.
+- **Decisions:** one alert per profile with read and dismissed per member (coordinator note 2); the alert carries the health's machine fields and never its message, so the inbox can word it with Bank Sync's own functions (note 1); `pending`, `refreshing` and `retrying` leave an open alert alone, so a retry never resolves it early; a changed `state:action` surfaces an open alert again.
+- **Checks:**
+  - `alerts/alerts.test.ts` (19) and `alerts/router.test.ts` (9) on real SQLite; loot-core `alerts.test.ts` (4).
+  - Breaks, each red: keeping `unknown` keys out of the resolve set; ignoring a variant change; storing the payload unsealed; dropping the per-person join; marking by id without the profile; not calling `onAttemptEnd`; treating `healthy` as unknown.
+  - Not shown red: the 30 s evaluation delay. The test runs with the delay, but setting it to 0 still passed, because the refresh's outcome is recorded within microseconds of `onAttemptEnd`. The delay stays as a margin, not as tested behavior.
+  - `yarn typecheck`, `yarn lint:fix` clean; `yarn test --no-cache` (see the PR).
+- **Not exercised:** a live server with Plaid Sandbox (the inbox has no screen until M2; the jobs were run end to end in tests with a fixture connector).
+- **Remaining:** M2 (inbox screen), M3 (Web Push, after the owner answers), M4 (more sources, preferences), M5 (webhook), W10.4.

@@ -112,6 +112,14 @@ export function toJobError(failure: ConnectorFailure) {
 
 export function connectorRefreshJob(
   resolve: ResolveConnector,
+  options: {
+    /**
+     * Called after every attempt, whether it succeeded or failed, with the
+     * profile it ran for: the connection's health may have changed. Must not
+     * throw; a failure here does not fail the refresh.
+     */
+    onAttemptEnd?: (profileId: string) => void;
+  } = {},
 ): JobDefinition<RefreshPayload> {
   return {
     type: REFRESH_JOB,
@@ -145,6 +153,12 @@ export function connectorRefreshJob(
         // where a developer can find it.
         debugSensitive('Collecting %s failed: %O', payload.provider, error);
         throw toJobError(connector.classify(error));
+      } finally {
+        try {
+          options.onAttemptEnd?.(owner.id);
+        } catch {
+          console.warn('A refresh follow-up could not be queued');
+        }
       }
     },
   };

@@ -14,6 +14,7 @@ until merged.
 | Financial module in the sync server | Connector-neutral accounts, transaction observations, durable ingestion, and pure ledger projection     | [Financial data contract](FINANCIAL_DATA.md)                           |
 | Job framework in the sync server    | Persisted scheduled and on-demand background jobs with leases, retries, owner scoping, and health       | [Background jobs](JOBS.md)                                             |
 | Profiles in the sync server         | Financial profiles and membership: the owner of bank connections, financial records and budget links    | [Profiles and ownership](PROFILES.md)                                  |
+| Alerts in the sync server           | Alert sources evaluated as jobs, the profile's alerts and each member's read state, the inbox routes    | [Alerts](ALERTS.md)                                                    |
 | Future product work                 | Additional connectors, categorization, subscriptions, portfolios, profiles, and redesign                | [Workstreams and acceptance criteria](ROADMAP.md)                      |
 
 The server's provider and canonical financial stores are separate from Actual's
@@ -797,6 +798,51 @@ Rejected:
   of imported rows are fragile, and linked rows must be unsplit.
 - A separate `financial/fundings/` module: review, decisions, Undo and the
   budget's acknowledgement would be copied from transfers.
+
+### L023 — Alerts are a server module; a profile owns its alerts
+
+**Status:** Milestone 1 implemented on `claude/alerts-framework-35cda9`
+(2026-12-12): `packages/sync-server/src/alerts/`, migration
+`1797400000000-alerts`. Plan: `plans/alerts.md` (W10); contract:
+[ALERTS.md](ALERTS.md).
+
+Alerts are evaluated on the server, as background jobs (L007), not in the
+app: the owner's server runs all the time, so an alert can reach them with
+no device open, and one evaluation serves every device. A **source** is a
+pure function from facts other modules already expose to a complete report
+for one alert type (what is open, what it cannot judge yet); the alerts
+service upserts and resolves from it. Sources read other modules through
+their own read functions (`plaidConnections()`, `connectionHealth()`),
+never their tables.
+
+Storage ownership:
+
+- `alerts` belongs to a financial profile (L010), like the data it
+  describes, with a foreign key and `ON DELETE CASCADE`. One row per
+  profile, type and dedupe key, reopened in place, so raising is idempotent
+  under overlapping jobs. The payload is sealed with the vault (Plaid's
+  key), bound to its profile and id.
+- `alert_user_state` belongs to the person: read and dismissed per member,
+  so a profile with several members raises once and each sees their own
+  state. It goes with the person (`users` cascade) or the alert.
+- Delivery endpoints and preferences (W10.2–W10.3) will belong to the
+  person, not the profile.
+
+Evaluation is queued by the refresh job's new `onAttemptEnd` hook, by a new
+Plaid webhook, by a connection's removal, and by an hourly system sweep.
+`connectors.refresh` stays provider- and alert-neutral: the hook is a
+callback `background-jobs.ts` supplies.
+
+Rejected:
+
+- Evaluating in the app (loot-core): nothing fires while no app is open,
+  and each device would raise its own copy. Budget-side alerts, which only
+  the app can compute, are planned as reports the app sends (W10.4).
+- One alert row per member: a profile's condition would be raised and
+  resolved once per person, and a later member would see none of the
+  history.
+- A notifier outside the server (a cron script posting to a push service):
+  no inbox, no dedupe, and amounts in plain text at a third party.
 
 ## Boundaries still to decide
 

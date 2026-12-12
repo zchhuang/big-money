@@ -1,0 +1,156 @@
+# Alerts
+
+W10's alerts tell the owner that something needs them without the app being
+open. The server evaluates alert sources in the background, keeps every
+alert in an inbox, and (from W10.2) delivers the ones the person chose to
+their phone. The plan, with the delivery comparison and the milestones, is
+[plans/alerts.md](../../plans/alerts.md); the decision is
+[architecture ledger L023](ARCHITECTURE_LEDGER.md).
+
+**Status (2026-12-12):** milestone 1 is implemented: the model, storage,
+evaluation jobs, the `connection.attention` source, the inbox routes, and
+the loot-core handlers. There is no inbox screen yet (M2), no phone
+delivery (M3), and no preferences (M4).
+
+## Where it lives
+
+`packages/sync-server/src/alerts/`:
+
+| File                              | Owns                                                                     |
+| --------------------------------- | ------------------------------------------------------------------------ |
+| `models.ts`                       | Alert types, severities, drafts, source reports, the inbox view          |
+| `schema.ts`, migration `…-alerts` | `alerts` and `alert_user_state`                                          |
+| `payloads.ts`                     | Reading a stored payload back into its type; refuses what does not match |
+| `repository.ts`                   | Profile-scoped SQL; payloads sealed with the vault                       |
+| `service.ts`                      | Raise, resolve, list, mark read, dismiss                                 |
+| `sources/connection-attention.ts` | Pure: connection health to alerts                                        |
+| `jobs.ts`                         | `alerts.evaluate`, `alerts.sweep`, `enqueueEvaluation`, `scheduleSweep`  |
+| `router.ts`                       | `/alerts` routes                                                         |
+| `index.ts`                        | `createAlertStore(db, vault, profileId)` and the public exports          |
+
+loot-core calls the routes from `server/financial/alerts.ts`
+(`alerts-get`, `alerts-mark-read`, `alerts-dismiss`); the types are
+`AlertEntity` and `AlertInbox` in `types/models/alert.ts`.
+
+Alerts are on exactly when Plaid is configured: the payloads are sealed with
+Plaid's encryption key, and Plaid is the only thing watched so far. Without
+it no alert job is registered, and `GET /alerts` answers an empty inbox with
+`enabled: false`.
+
+## The model
+
+- An alert belongs to a **financial profile** and is raised once for it.
+  Every member of the profile sees it (today a profile has one member).
+  Read and dismissed are each person's own (`alert_user_state`).
+- **Dedupe:** one row per profile, type and dedupe key. The key is made of
+  identifiers only (`plaid:<item id>`). Raising is an upsert inside one
+  write transaction, so a repeated or overlapping evaluation raises nothing
+  new.
+- **Conditions, not events (so far).** A condition alert is open while its
+  source reports it and resolves when the source no longer does. Raising it
+  again after that reopens the same row as a new occurrence (`openedAt`
+  moves, and it is unread and undismissed again for everyone).
+- **Variant.** A draft names what it says in a few machine words (for a
+  connection, `state:action`). When an open alert's variant changes, it
+  counts as changed: `changedAt` moves, and it is unread and shown again to
+  anyone who had read or dismissed it. A changed `lastSeenAt` alone does
+  neither.
+- **Severity:** `action` (something stopped until the person acts),
+  `warning` (it will stop unless they act), `info`.
+- **Payload:** typed per alert type, sealed with the vault and bound to its
+  profile and alert id. Identifiers and machine fields only; never tokens,
+  provider messages or account numbers. Type, key, severity, variant and
+  times are plain, so lists and dedupe need no decryption.
+- **Inbox:** open alerts, newest change first, then alerts resolved in the
+  last 30 days. `unread` counts open alerts the person has neither read nor
+  dismissed since they last changed.
+
+## Sources
+
+A source returns a **complete report** for one alert type and profile:
+
+- `raised`: what should be open now;
+- `unknown`: keys it cannot judge yet, whose open alerts stay as they are.
+
+Every other open alert of that type resolves, including the alert of a
+subject that is gone (a removed connection).
+
+### `connection.attention`
+
+Reads the same connection list and health Bank Sync shows
+(`plaidConnections()`, which calls `connectionHealth()`), so the alert is
+open exactly while the connection row asks for something:
+
+| Health                                              | Alert                             |
+| --------------------------------------------------- | --------------------------------- |
+| `action_needed` (any action)                        | open, `action`                    |
+| `reauthorize_soon` on a connection still collecting | open, `warning`                   |
+| `stale`                                             | open, `warning`                   |
+| `healthy`                                           | resolves                          |
+| `pending`, `refreshing`, `retrying`                 | unknown: an open alert stays open |
+
+The payload carries `provider`, `connectionId`, `institutionName`, and the
+health's `state`, `action` and `code`, never its message. The inbox (M2) words
+the alert with the same functions as the connection row
+(`connectionStatus`, `connectionHint`), so the inbox and Bank Sync cannot
+disagree. A `retrying` connection is not alerted on: the job is still
+trying, and the row itself says so.
+
+## When evaluation runs
+
+`alerts.evaluate` runs every source for one profile (owner `profile`, one
+live job per profile, `rerunIfRunning`). It is queued:
+
+- after every attempt of a connection's refresh, succeeded or failed, 30
+  seconds later. The refresh's outcome is recorded after its handler
+  returns, and an evaluation that ran first would see it still running;
+- when a Plaid webhook is new (it can change health without a refresh);
+- when a connection is removed, at once, so its alert resolves;
+- by `alerts.sweep`, an hourly `system` schedule that queues an evaluation
+  for every profile with a stored Plaid connection. It touches no one's
+  data itself; each evaluation runs under its profile's owner check. This
+  is what notices a connection going `stale`, which has no event.
+
+The jobs follow [JOBS.md](JOBS.md): retries, leases and owner checks come
+from the framework, and no alert code runs a timer.
+
+## Routes
+
+`/alerts`, behind `validateSessionMiddleware` and
+`requireProfileMiddleware`; no budget needed. `Cache-Control: no-store`.
+
+| Route           | Body                      | Answers                                     |
+| --------------- | ------------------------- | ------------------------------------------- |
+| `GET /`         |                           | `{enabled, alerts, unread}` for this person |
+| `POST /read`    | `{ids: string[]}` (1–200) | `{updated}`: how many were this profile's   |
+| `POST /dismiss` | `{ids: string[]}` (1–200) | `{updated}`                                 |
+
+An id of another profile is skipped, not an error, and nothing is written
+for it. With alerts off, `POST` answers 503 `alerts-disabled`.
+
+## Tests
+
+- `alerts/alerts.test.ts` (real SQLite): the source's mapping of every
+  health state; raising once on repeat and from a second database
+  connection; resolve, reopen, and a removed connection; staying open while
+  refreshing or retrying; a changed variant surfacing again; the 30-day
+  window; refused drafts; per-member read and dismissed; another profile's
+  alerts neither listed nor marked; sealed payloads (no name or code in the
+  table) bound to their profile; cascade with the profile; and the jobs end
+  to end: a refresh failing for a login raises the alert, a successful one
+  resolves it, and the sweep queues one evaluation per profile.
+- `alerts/router.test.ts`: the list for the signed-in person only, marks
+  stored for that person, another profile's id not marked, bad ids, no
+  session, and alerts off.
+- loot-core `server/financial/alerts.test.ts`: the handlers' URLs and
+  bodies, errors as results, and no request without a session.
+
+## Not yet
+
+- The inbox screen (M2).
+- Phone delivery, the delivery log, quiet hours and the lock-screen policy
+  (M3, waiting on the owner's answers in `plans/alerts.md`).
+- `transaction.large`, `balance.low`, `summary.daily`, and preferences (M4).
+- Budget-side alerts (overspent categories, held-back bank changes) and
+  W4's bill alerts (W10.4).
+- Pruning resolved alerts older than the inbox window.

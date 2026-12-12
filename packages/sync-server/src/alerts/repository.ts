@@ -1,0 +1,202 @@
+// Alerts storage for one financial profile: every query is scoped to it, and
+// payloads are sealed with the vault, bound to their profile and alert id.
+import type Database from 'better-sqlite3';
+
+import type { Vault } from '#financial/models';
+
+import type { AlertSeverity, AlertState, AlertType } from './models';
+
+export type AlertRow = {
+  id: string;
+  type: AlertType;
+  dedupeKey: string;
+  severity: AlertSeverity;
+  state: AlertState;
+  variant: string;
+  payload: unknown;
+  openedAt: number;
+  lastSeenAt: number;
+  changedAt: number;
+  resolvedAt: number | null;
+};
+
+export type AlertUserRow = AlertRow & {
+  readAt: number | null;
+  dismissedAt: number | null;
+};
+
+type StoredRow = {
+  id: string;
+  type: AlertType;
+  dedupe_key: string;
+  severity: AlertSeverity;
+  state: AlertState;
+  variant: string;
+  payload: string;
+  opened_at: number;
+  last_seen_at: number;
+  changed_at: number;
+  resolved_at: number | null;
+};
+
+type StoredUserRow = StoredRow & {
+  read_at: number | null;
+  dismissed_at: number | null;
+};
+
+const COLUMNS =
+  'id, type, dedupe_key, severity, state, variant, payload, opened_at, last_seen_at, changed_at, resolved_at';
+
+export function createAlertRepository(
+  db: Database.Database,
+  vault: Vault,
+  profileId: string,
+) {
+  function context(id: string) {
+    return `alert:${profileId}:${id}`;
+  }
+  function toRow(row: StoredRow): AlertRow {
+    return {
+      id: row.id,
+      type: row.type,
+      dedupeKey: row.dedupe_key,
+      severity: row.severity,
+      state: row.state,
+      variant: row.variant,
+      payload: vault.open(row.payload, context(row.id)),
+      openedAt: row.opened_at,
+      lastSeenAt: row.last_seen_at,
+      changedAt: row.changed_at,
+      resolvedAt: row.resolved_at,
+    };
+  }
+
+  return {
+    /** Runs `fn` in one write transaction, taking the lock before reading. */
+    transaction<T>(fn: () => T): T {
+      return db.transaction(fn).immediate();
+    },
+
+    find(type: AlertType, dedupeKey: string): AlertRow | null {
+      const row = db
+        .prepare<[string, string, string], StoredRow>(
+          `SELECT ${COLUMNS} FROM alerts WHERE profile_id = ? AND type = ? AND dedupe_key = ?`,
+        )
+        .get(profileId, type, dedupeKey);
+      return row ? toRow(row) : null;
+    },
+
+    insert(row: AlertRow) {
+      db.prepare(
+        `INSERT INTO alerts (profile_id, ${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        profileId,
+        row.id,
+        row.type,
+        row.dedupeKey,
+        row.severity,
+        row.state,
+        row.variant,
+        vault.seal(row.payload, context(row.id)),
+        row.openedAt,
+        row.lastSeenAt,
+        row.changedAt,
+        row.resolvedAt,
+      );
+    },
+
+    update(row: AlertRow) {
+      db.prepare(
+        `UPDATE alerts SET severity = ?, state = ?, variant = ?, payload = ?,
+           opened_at = ?, last_seen_at = ?, changed_at = ?, resolved_at = ?
+         WHERE profile_id = ? AND id = ?`,
+      ).run(
+        row.severity,
+        row.state,
+        row.variant,
+        vault.seal(row.payload, context(row.id)),
+        row.openedAt,
+        row.lastSeenAt,
+        row.changedAt,
+        row.resolvedAt,
+        profileId,
+        row.id,
+      );
+    },
+
+    /** Open alerts of a type: their ids and keys, without opening payloads. */
+    openKeys(type: AlertType): { id: string; dedupeKey: string }[] {
+      return db
+        .prepare<[string, string], { id: string; dedupe_key: string }>(
+          `SELECT id, dedupe_key FROM alerts WHERE profile_id = ? AND type = ? AND state = 'open'`,
+        )
+        .all(profileId, type)
+        .map(row => ({ id: row.id, dedupeKey: row.dedupe_key }));
+    },
+
+    resolve(id: string, now: number) {
+      db.prepare(
+        `UPDATE alerts SET state = 'resolved', resolved_at = ?
+         WHERE profile_id = ? AND id = ? AND state = 'open'`,
+      ).run(now, profileId, id);
+    },
+
+    /**
+     * Open alerts and those resolved since `resolvedSince`, with what this
+     * person did with each. Newest change first.
+     */
+    listFor(
+      userId: string,
+      resolvedSince: number | null,
+      limit: number,
+    ): AlertUserRow[] {
+      return db
+        .prepare<[string, string, number, number], StoredUserRow>(
+          `SELECT ${COLUMNS.split(', ')
+            .map(column => `a.${column}`)
+            .join(', ')}, s.read_at, s.dismissed_at
+           FROM alerts a
+           LEFT JOIN alert_user_state s
+             ON s.profile_id = a.profile_id AND s.alert_id = a.id AND s.user_id = ?
+           WHERE a.profile_id = ?
+             AND (a.state = 'open' OR a.resolved_at >= ?)
+           ORDER BY a.state = 'open' DESC, a.changed_at DESC, a.id
+           LIMIT ?`,
+        )
+        .all(userId, profileId, resolvedSince ?? Number.MAX_SAFE_INTEGER, limit)
+        .map(row => ({
+          ...toRow(row),
+          readAt: row.read_at,
+          dismissedAt: row.dismissed_at,
+        }));
+    },
+
+    /** Ids among `ids` that are this profile's alerts. */
+    existing(ids: string[]): string[] {
+      if (ids.length === 0) return [];
+      return db
+        .prepare<string[], { id: string }>(
+          `SELECT id FROM alerts WHERE profile_id = ? AND id IN (${ids
+            .map(() => '?')
+            .join(', ')})`,
+        )
+        .all(profileId, ...ids)
+        .map(row => row.id);
+    },
+
+    mark(
+      userId: string,
+      id: string,
+      field: 'read_at' | 'dismissed_at',
+      now: number,
+    ) {
+      db.prepare(
+        `INSERT INTO alert_user_state (profile_id, alert_id, user_id, ${field})
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(profile_id, alert_id, user_id) DO UPDATE SET ${field} = excluded.${field}`,
+      ).run(profileId, id, userId, now);
+    },
+  };
+}
+
+export type AlertRepository = ReturnType<typeof createAlertRepository>;
