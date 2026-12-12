@@ -10,6 +10,7 @@ import { COLLECTION_CONFLICT, INGESTION_FAILED } from '#connectors/models';
 import type { SourceIngestionResult } from '#financial/models';
 
 import type { PlaidConfig } from './config';
+import { itemProducts } from './item-products';
 import type { PlaidService } from './service';
 import { plaidErrorCode, plaidErrorType } from './service';
 
@@ -63,28 +64,6 @@ class IngestionFailed extends Error {
   }
 }
 
-/** The Item's products, or null when its metadata has none recorded. */
-function itemProducts(metadata: unknown): Set<string> | null {
-  if (typeof metadata !== 'object' || metadata === null) return null;
-  const found = new Set<string>();
-  let recorded = false;
-  // `products` and `billed_products` are what the Item was initialized
-  // with. A product that is only consented would be billed when first used.
-  const fields: unknown[] = [
-    'products' in metadata ? metadata.products : undefined,
-    'billed_products' in metadata ? metadata.billed_products : undefined,
-  ];
-  for (const value of fields) {
-    if (Array.isArray(value)) {
-      recorded = true;
-      for (const product of value) {
-        if (typeof product === 'string') found.add(product);
-      }
-    }
-  }
-  return recorded ? found : null;
-}
-
 export function createPlaidConnector({
   service,
   config,
@@ -98,6 +77,9 @@ export function createPlaidConnector({
   const configured = new Set<string>([
     ...config.products,
     ...config.optionalProducts,
+    // A brokerage Link initializes Investments though it is only consented
+    // by default; the Item's own products still decide what is collected.
+    ...config.consentedProducts,
   ]);
   // Ingestion runs after each stored step. A failed ingestion does not stop
   // collection: the provider data is stored, the run reports the failure,

@@ -208,10 +208,28 @@ describe('Plaid connector collect', () => {
     expect(paths).toEqual(['/accounts/get', '/investments/holdings/get']);
   });
 
+  it.each([
+    ['a brokerage Link (Investments required)', ['investments'], true],
+    ['a default Link (Investments only consented)', ['transactions'], false],
+  ])(
+    'with the default products, calls holdings for %s only when the Item has Investments',
+    async (_case, products, callsHoldings) => {
+      applyFinancialSchema(db);
+      seed(products);
+      // The server's defaults: nothing optional, Investments consented.
+      const { plaid } = connector(profileId, { PLAID_OPTIONAL_PRODUCTS: '' });
+      await plaid.collect(itemId, signal);
+      expect(paths.includes('/investments/holdings/get')).toBe(callsHoldings);
+    },
+  );
+
   it('skips a product the server does not have configured', async () => {
     applyFinancialSchema(db);
     seed(['transactions', 'liabilities']);
-    const { plaid } = connector(profileId, { PLAID_OPTIONAL_PRODUCTS: '' });
+    const { plaid } = connector(profileId, {
+      PLAID_OPTIONAL_PRODUCTS: '',
+      PLAID_CONSENTED_PRODUCTS: '',
+    });
     expect(await plaid.collect(itemId, signal)).toMatchObject({
       skipped: [{ product: 'liabilities', reason: 'not_configured' }],
     });
