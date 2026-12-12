@@ -988,7 +988,7 @@ inflow that pays back an earlier purchase. The server matches them
 (`financial/refunds/`); in the budget, the inflow takes the purchase's
 category, so the purchase nets out where it was spent
 (`plans/w2-2-refunds.md`, W2.2 slice 2). Milestones 2 and 3 are the server
-and the budget; the review list is milestone 4.
+and the budget; milestone 4 is the review queue.
 
 **Matching** runs at the end of every ingestion, after transfer matching, in
 a pure function (`refunds/detect.ts`). Only verified, posted, non-zero rows
@@ -1139,6 +1139,50 @@ Known limits:
   exact share.
 - Plaid names people only in free text, so a repayment through a bank
   transfer has no person and is not proposed; "Pays back…" covers it.
+
+**In the review queue.** The **Refunds and repayments** section of `/review`
+(`components/review/RefundReviewSection.tsx`, below Transfers) lists the
+budget's refund matches from `financial-refunds-review`. That handler reads
+each server entry's state from the budget's rows, as transfers do
+(`reviewRefunds`):
+
+| Row                                            | Shows                                                  | Actions                                  |
+| ---------------------------------------------- | ------------------------------------------------------ | ---------------------------------------- |
+| A proposal                                     | `? refund` or `? pays back` (Bullion)                  | Match, Not a refund (or Not a repayment) |
+| An automatic match held over a category        | `? has a category` (Bullion)                           | Match anyway, Not a refund               |
+| A match held for another reason                | the reason, dimmed                                     | Not a refund                             |
+| One another device applied, not here yet       | `waiting for another device`, dimmed                   | none                                     |
+| An automatic match applied in the last 30 days | `in <category>` (or `split like the purchase`), dimmed | Unmatch                                  |
+
+Each row shows who paid, and the purchase it pays back: whose, its date and
+amount, and for a repayment its share (`half of …`). A match the next sync
+applies, or one the user decided, is not listed; the 30 days count from
+`appliedAt`. Decisions go through `financial-refund-decide`, which sends
+`/refunds/decide` and then applies the plan with no bank refresh. Undo
+restores the status and decider the match had. The section is hidden when
+the financial server does not serve the budget.
+
+**Pays back…** is on money in in the category queue (not on a split's
+part). It opens inline under the row, as a split does, and lists the
+purchases from `financial-refund-candidates`: bank outflows of at least the
+inflow's amount, up to 90 days before it (the wider of the two windows),
+not in a transfer and not opening balances. The whole purchase comes
+first, then even shares (½ to ⅙, as the server counts them), then any
+other part, newest first within each; eight are shown. Picking one sends
+`financial-refund-pick`. It turns the two budget rows into the server's IDs
+(their import IDs; a row that did not come from the bank is refused with
+`financial-refund-not-bank-row`), records the pick with `/refunds/pick`, and
+applies the plan. The list does not know what is left of a purchase: one
+already paid back in full is listed, and the server refuses it (409
+`financial-refund-over-purchase`, shown as "already paid back in full").
+Undo of a pick restores the match as the list showed it when the pick
+confirmed a listed proposal, and otherwise rejects it. A match on another
+purchase that the pick rejected stays rejected.
+
+Decide and pick return why the budget held the match, if it did (from the
+sync's `refunds.held`). A user's match is not listed, so the message says it
+instead: "Its category stays as it is for now: the purchase has no
+category."
 
 ## Ledger Coordinator
 

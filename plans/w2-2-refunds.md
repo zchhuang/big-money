@@ -257,7 +257,7 @@ if they stay small.
 - [x] Milestone 1 (2026-12-12, PR #54)
 - [x] Milestone 2 (2026-12-12, server matching)
 - [x] Milestone 3 (2026-12-12, applying in the budget)
-- [ ] Milestone 4
+- [x] Milestone 4 (2026-12-12, the review queue)
 - [ ] Milestone 5
 
 ## Surprises
@@ -279,3 +279,9 @@ if they stay small.
   split purchase stays held as decided, so Distribute rounding only changes
   amounts once partial mirrors are allowed. `mirrorLines` is pinned to
   Distribute's results now, so that change needs no new rounding.
+- **What "Pays back…" lists** (milestone 4). The budget lists the
+  candidates from its own bank rows, so it cannot tell what is left of a
+  purchase: one already paid back in full is listed, and the server
+  refuses the pick with a clear message. A user's match the budget holds
+  (for example the purchase has no category) is not in the review list, so
+  the pick's message says why the category did not move.

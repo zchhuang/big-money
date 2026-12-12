@@ -346,7 +346,10 @@ As built: the keyboard cursor is a 1px inset Bullion ring on the row (it never
 shifts text); selected rows take the selection tint. A suggestion shows its
 category in Chalk with its source in Label Chalk Dim and Normal "Accept" and
 Bare "Dismiss" buttons, so Bullion stays on the rows still needing a choice.
-A split opens inline under its row, not in a modal. On desktop the key legend
+A split opens inline under its row, not in a modal, and so does "Pays
+back…", the purchase picker on money in. Transfers and Refunds and
+repayments sit above the queue as their own lists, in the same row
+grammar: the prompt in Bullion only when the row waits for the person. On desktop the key legend
 sits under the queue, keys in Mono on 1px Line chips. On phone each row is
 two lines plus its decision, checkboxes have 40px targets, and the selection
 bar floats above the tab bar (a transient surface: border plus shadow).

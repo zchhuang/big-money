@@ -2595,3 +2595,35 @@ and completed-task reports. Their checks are historical results, not new reruns.
     the rows as if unsplit, would write it; a closed account no longer
     churns the mirror every sync.
 - **Remaining:** milestones 4–5.
+
+## 2026-12-12 — W2.2 slice 2, milestone 4: the review queue (`claude/w2-2-refund-review`)
+
+- **Scope:** milestone 4 of `plans/w2-2-refunds.md`: refunds and
+  repayments in the review queue, and "Pays back…". Built on milestone 3
+  (#58).
+- **Changes:**
+  - loot-core: `reviewRefunds` and `refundCandidates` in
+    `financial-sync/refunds.ts`; the app handlers `financial-refunds-review`,
+    `financial-refund-decide`, `financial-refund-candidates` and
+    `financial-refund-pick`. Decide and pick sync the plan with no bank
+    refresh and return why the budget held the match, if it did.
+  - desktop-client: `RefundReviewSection`, `RefundReviewRow`,
+    `PaysBackPicker`, `useRefundReview`, `refundReviewModel`,
+    `refundMessages`; "Pays back…" on money in in `ReviewQueueRow` (beside
+    Split on phone). The page shares one refund review between the section
+    and the picker, so a pick's message and Undo sit in the section.
+  - Undo restores a decision's previous status and decider; Undo of a pick
+    restores a proposal it confirmed, otherwise rejects it.
+  - FINANCIAL_DATA.md (In the review queue), DESIGN.md (the Review Queue as
+    built), L020 status, the plan's Progress and Surprises, a release note.
+- **Checks:** results in the PR. The loot-core and UI tests failed first.
+  Mutations that each fail a test: no queue reload after Undo, no 30-day
+  window, Undo with the pre-decision revision, no focus move after a pick.
+  Exercised on a throwaway local server with fixture rows (Match, Undo,
+  a refused pick, a held pick, a pick that confirms a proposal and its
+  Undo), with before and after screenshots at 1280 and 375 in Normal and
+  Late.
+- **Notes:** the sync server's dev proxy points at port 3001; with another
+  worktree's web server there, the screenshots used a local proxy in front
+  of this worktree's servers.
+- **Remaining:** milestone 5 (Sandbox and Venmo fixture acceptance).

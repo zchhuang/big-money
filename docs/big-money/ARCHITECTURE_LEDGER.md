@@ -674,7 +674,13 @@ Rejected:
 Budget side implemented on `claude/w2-2-refund-apply` (2026-12-12),
 milestone 3: `loot-core/src/server/financial-sync/refunds.ts`, run by the
 coordinator after transfers, with a synced `refund-link-<match>` record per
-match like a transfer's link record. The review list is milestone 4.
+match like a transfer's link record. The review queue is implemented on
+`claude/w2-2-refund-review` (2026-12-12), milestone 4: the Refunds and
+repayments section and "Pays back…", through the app handlers
+`financial-refunds-review`, `financial-refund-decide`,
+`financial-refund-candidates` and `financial-refund-pick`. The candidates
+come from the budget's own bank rows; the pick turns them into server IDs
+by their import IDs.
 
 `financial/refunds/` owns its tables (`financial_refund_matches`,
 `financial_refund_applied`) and follows the transfer module's shape: a pure
