@@ -2671,3 +2671,18 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - the connector's recipient check;
   - the delivery-block check on real headers;
   - Venmo's `h=` and `l=` on real mail.
+
+## 2026-12-12 — W1: what the user must do next (`claude/w1-user-steps`)
+
+- **Scope:** a docs-only ROADMAP update requested by the coordinator after
+  #59, now that the rest of W1 waits on the user.
+- **Changes:**
+  - ROADMAP W1 lists numbered user steps for W1.2 (Plaid Production and a
+    Fidelity link), W1.3 (a Google Cloud project, OAuth in Testing,
+    read-only scope) and W1.4 (PayPal through Plaid, and a CSV header row),
+    each with what it unblocks. No secrets; answers as yes/no, counts,
+    dates and column names.
+  - Moved the Gmail decoding line in W1.3 from "Waiting on the user" to
+    "Done".
+- **Checks:** `yarn lint:fix` clean. No code changed.
+- **Remaining:** everything in W1.2–W1.4 waits on those steps.
