@@ -35,16 +35,20 @@ export function createProfileRepository(db: Database.Database) {
     },
     /**
      * The personal profile of the server's owner (the first person signed
-     * up). Should there ever be more than one owner, the oldest personal
-     * profile among them, so the choice is the same on every run.
+     * up). An owner with an account comes first; the unnamed user from
+     * shared-password days counts only when no such owner has a personal
+     * profile: then it is the owner still signing in with that password, not
+     * a leftover placeholder beside a real account. Among equals, the oldest
+     * personal profile, so the choice is the same on every run.
      */
     serverOwnerProfileId(): string | undefined {
       return db
         .prepare<[], { id: string }>(
           `SELECT profiles.id FROM profiles
              JOIN users ON users.id = profiles.personal_user_id
-           WHERE users.owner = 1 AND users.user_name <> ''
-           ORDER BY profiles.created_at, profiles.rowid LIMIT 1`,
+           WHERE users.owner = 1
+           ORDER BY users.user_name = '', profiles.created_at, profiles.rowid
+           LIMIT 1`,
         )
         .get()?.id;
     },

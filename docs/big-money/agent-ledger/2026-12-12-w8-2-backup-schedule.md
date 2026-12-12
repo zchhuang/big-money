@@ -53,6 +53,33 @@
     main) shows it as "Server backups" with the same fixed phrases and only
     Dismiss (`alertMessages.ts`, `AlertRow.tsx`). It also fixes "resolved
     now ago" for any alert resolved within a minute ("resolved just now").
+- **Review of #100 at 35de56aba (coordinator):**
+  - Must-fix: pruning deleted the backup made before an upgrade (same name
+    pattern, one per UTC day). Pre-upgrade backups are now named
+    `…-pre-upgrade-<from>-<to>` with schema levels (newest migration before
+    and after; the server records no last-run app version), and the newest
+    3 are kept outside the 7/4/12 periods. Test: an upgrade at 00:30 UTC,
+    then the 03:00 run and a second run; the pre-upgrade backup survives.
+  - Retention also keeps the backup just written, and gives a name dated
+    more than a day ahead no slot while never deleting it.
+  - The time zone in use is logged at scheduling and with each run;
+    `BACKUP_TIMEZONE` and the Docker UTC default are documented.
+  - iCloud placeholders (`.<name>.icloud`) count and prune as their
+    backups; our `.<name>.partial` files older than a day go at each run's
+    start.
+  - The owner query no longer requires a user name, so a server upgraded
+    from a shared password still alerts its owner. Owners with an account
+    rank first: a fresh dev server kept the unnamed placeholder (owner = 1,
+    with a personal profile) beside the real owner, and dropping the filter
+    outright sent the alert there (found in the manual check).
+  - The desktop app waits without limit while the server says it is backing
+    up before an upgrade (`server-backing-up` / `server-backed-up` over the
+    parent port, names kept equal by a test), then 30 s for startup.
+  - The inbox hint ends with "Check the server log or /health for
+    details."
+  - The restore prompt: the only yes is a line that is exactly `restore`
+    (typed, or piped with or without a newline); end of input before any
+    line is a no (`confirm.test.ts`).
 - **Docs:** BACKUP.md (scheduled backups, pruning, before migrations,
   `/health`, the alert, lock messages, the 60 s desktop wait), ALERTS.md (the
   new source), ARCHITECTURE_LEDGER L024, ROADMAP W8 progress, the

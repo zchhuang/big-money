@@ -36,7 +36,18 @@ export type BackupBeforeMigrationsOptions = {
   knownMigrations: readonly string[];
   appVersion: string;
   now?: Date;
+  /** Called once a backup is about to be made, and only then. */
+  onBackingUp?: () => void;
 };
+
+/** The newest migration's id (its numeric prefix), or 0 with none. */
+function schemaLevel(titles: readonly string[]): string {
+  const ids = titles
+    .map(title => /^(\d{1,16})-/.exec(title)?.[1])
+    .filter((id): id is string => id !== undefined)
+    .sort((a, b) => Number(a) - Number(b));
+  return ids.at(-1) ?? '0';
+}
 
 /**
  * Backs up the server before startup applies pending migrations, so every
@@ -51,19 +62,26 @@ export async function backupBeforeMigrations({
   knownMigrations,
   appVersion,
   now,
+  onBackingUp,
 }: BackupBeforeMigrationsOptions): Promise<BackupResult | null> {
   if (!config.beforeMigrations) return null;
   if (!config.directory || config.recipients.length === 0) return null;
   const accountPath = join(layout.serverFiles, 'account.sqlite');
   if (!existsSync(accountPath)) return null;
-  const applied = new Set(await appliedMigrations(layout.migrationState));
+  const appliedTitles = await appliedMigrations(layout.migrationState);
+  const applied = new Set(appliedTitles);
   if (knownMigrations.every(title => applied.has(title))) return null;
+  const upgrade = {
+    from: schemaLevel(appliedTitles),
+    to: schemaLevel(knownMigrations),
+  };
 
   // Read-only: nothing has touched the database yet, and nothing may.
   const accountDb = new Database(accountPath, {
     readonly: true,
     fileMustExist: true,
   });
+  onBackingUp?.();
   try {
     return await createBackup({
       accountDb,
@@ -72,6 +90,7 @@ export async function backupBeforeMigrations({
       target: createLocalTarget(config.directory),
       appVersion,
       now,
+      upgrade,
     });
   } catch (error) {
     const reason =

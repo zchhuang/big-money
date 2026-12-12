@@ -8,6 +8,11 @@ import {
   backupBeforeMigrations,
   removeStaleStagingAtStart,
 } from './src/backups/startup';
+import {
+  SERVER_BACKED_UP,
+  SERVER_BACKING_UP,
+  tellDesktopApp,
+} from './src/backups/startup-messages';
 import { config } from './src/load-config';
 import { migrationTitles, run as runMigrations } from './src/migrations';
 
@@ -22,14 +27,23 @@ try {
   mkdirSync(dataDir, { recursive: true });
   serverLock = await acquireServerLock(dataDir);
   await removeStaleStagingAtStart(dataDir);
-  // Every upgrade gets a way back: a backup before pending migrations.
+  // Every upgrade gets a way back: a backup before pending migrations. The
+  // desktop app waits as long as it takes, rather than give up on a server
+  // that is about to start.
   const backup = await backupBeforeMigrations({
     config: readBackupConfig(),
     layout: serverLayout(),
     knownMigrations: migrationTitles(),
     appVersion: APP_VERSION,
+    onBackingUp: () => {
+      console.log('Backing up before upgrade…');
+      tellDesktopApp(SERVER_BACKING_UP);
+    },
   });
-  if (backup) console.log(`Backed up before migrations: ${backup.name}`);
+  if (backup) {
+    console.log(`Backed up before migrations: ${backup.name}`);
+    tellDesktopApp(SERVER_BACKED_UP);
+  }
 } catch (err) {
   console.log('Error starting app:', err instanceof Error ? err.message : err);
   process.exit(1);

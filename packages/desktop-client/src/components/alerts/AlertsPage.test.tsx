@@ -208,7 +208,7 @@ describe('AlertsPage', () => {
         code: 'space',
       },
       status: '! backup failed',
-      hint: 'The backup folder is full. The last backup was 30h ago.',
+      hint: 'The backup folder is full. The last backup was 30h ago. Check the server log or /health for details.',
     },
     {
       name: 'backups overdue, never made',
@@ -219,7 +219,7 @@ describe('AlertsPage', () => {
         code: null,
       },
       status: '! backup overdue',
-      hint: 'No backup has been made yet.',
+      hint: 'No backup has been made yet. Check the server log or /health for details.',
     },
   ] satisfies Array<{
     name: string;

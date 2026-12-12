@@ -74,6 +74,10 @@ describe('the backup before migrations', () => {
     );
     const result = await backupBeforeMigrations(options());
     expect(result?.manifest.migrations).toEqual(KNOWN.slice(0, 2));
+    // Marked as the way back from schema level 2 to before level 3.
+    expect(result?.name).toMatch(
+      /^big-money-\d{8}T\d{9}Z-pre-upgrade-2-3\.tar\.gz\.age$/,
+    );
     expect(readdirSync(backupsDir)).toEqual([
       result?.name,
       `${result?.name}.sha256`,
@@ -99,8 +103,13 @@ describe('the backup before migrations', () => {
     ],
   ])('does nothing when %s', async (_case, setUp, env) => {
     setUp();
-    await expect(backupBeforeMigrations(options(env))).resolves.toBeNull();
+    // Nor tells the desktop app it is backing up.
+    const onBackingUp = vi.fn();
+    await expect(
+      backupBeforeMigrations({ ...options(env), onBackingUp }),
+    ).resolves.toBeNull();
     expect(existsSync(backupsDir)).toBe(false);
+    expect(onBackingUp).not.toHaveBeenCalled();
   });
 
   it('stops the upgrade when the backup fails, and says how to go on', async () => {

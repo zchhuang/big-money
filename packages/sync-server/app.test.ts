@@ -93,11 +93,27 @@ describe('server startup', () => {
     await olderServer(2);
     vi.stubEnv('BACKUP_DIR', backupsDir);
     vi.stubEnv('BACKUP_RECIPIENTS', recipient);
+    // Started by the desktop app, which waits while it hears this.
+    const postMessage = vi.fn();
+    Reflect.set(process, 'parentPort', { postMessage });
 
-    await startServer();
+    try {
+      await startServer();
+    } finally {
+      Reflect.deleteProperty(process, 'parentPort');
+    }
 
+    expect(postMessage.mock.calls).toEqual([
+      [{ type: 'server-backing-up' }],
+      [{ type: 'server-backed-up' }],
+    ]);
     const [backup] = readdirSync(backupsDir).filter(name =>
       name.endsWith('.age'),
+    );
+    // Marked, so retention keeps it apart from the scheduled backups.
+    const levels = migrationTitles().map(title => title.split('-')[0]);
+    expect(backup).toContain(
+      `-pre-upgrade-${levels.at(-3)}-${levels.at(-1)}.tar.gz.age`,
     );
     const unpacked = join(root, 'unpacked');
     mkdirSync(unpacked);

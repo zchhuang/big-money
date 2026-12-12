@@ -9,7 +9,7 @@ import { BackupError } from './models';
 import type { ServerLayout } from './models';
 import { backupProblem, backupProblemPhrase } from './problems';
 import { backupsToKeep } from './retention';
-import type { RetentionPolicy } from './retention';
+import type { KeepOptions, RetentionPolicy } from './retention';
 import { createBackup } from './service';
 
 // Scheduled backups (W8.2 M2): one system job that writes a backup and then
@@ -78,13 +78,21 @@ function toJobError(error: unknown): Error {
   });
 }
 
+/**
+ * The time zone the schedule runs in: `BACKUP_TIMEZONE`, or the server's own
+ * (UTC in the Docker image).
+ */
+export function scheduleTimeZone(config: BackupConfig): string {
+  return config.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
 /** Deletes the backups retention no longer keeps; never another file. */
 export async function pruneBackups(
   target: BackupTarget,
-  retention?: RetentionPolicy,
+  options: KeepOptions = {},
 ): Promise<{ removed: number; failed: number }> {
   const names = await target.list();
-  const keep = backupsToKeep(names, retention);
+  const keep = backupsToKeep(names, options);
   let removed = 0;
   let failed = 0;
   for (const name of names) {
@@ -120,6 +128,9 @@ export function backupJob(deps: BackupJobDeps): JobDefinition<EmptyPayload> {
       }
       const target = deps.target;
       let name: string;
+      log(
+        `Backup starting (schedule ${deps.config.schedule}, time zone ${scheduleTimeZone(deps.config)})`,
+      );
       try {
         if (!target) {
           throw new PermanentJobError({
@@ -127,6 +138,12 @@ export function backupJob(deps: BackupJobDeps): JobDefinition<EmptyPayload> {
             action: 'configuration',
             message: 'Set BACKUP_DIR to the folder backups go to.',
           });
+        }
+        // A run that stopped mid-write leaves a hidden partial file.
+        try {
+          await target.removeStalePartials(now());
+        } catch {
+          console.warn('Removing old partial backup files failed');
         }
         try {
           ({ name } = await createBackup({
@@ -161,7 +178,11 @@ export function backupJob(deps: BackupJobDeps): JobDefinition<EmptyPayload> {
       // A failed prune leaves extra backups, never fewer: the backup itself
       // succeeded, so the run does too, and the next run prunes again.
       try {
-        const { removed, failed } = await pruneBackups(target, deps.retention);
+        const { removed, failed } = await pruneBackups(target, {
+          ...(deps.retention ? { policy: deps.retention } : {}),
+          now: now(),
+          justWritten: name,
+        });
         if (removed) log(`Removed ${removed} old backups`);
         if (failed) console.warn(`Removing ${failed} old backups failed`);
       } catch {
@@ -175,7 +196,14 @@ export function backupJob(deps: BackupJobDeps): JobDefinition<EmptyPayload> {
  * Schedules backups, or updates the schedule. With no backup ever made, one
  * also runs now, so the owner sees the setup work without waiting a day.
  */
-export function scheduleBackups(jobs: Jobs, config: BackupConfig) {
+export function scheduleBackups(
+  jobs: Jobs,
+  config: BackupConfig,
+  log: (message: string) => void = message => console.log(message),
+) {
+  log(
+    `Backups scheduled: ${config.schedule} in time zone ${scheduleTimeZone(config)}`,
+  );
   jobs.schedule({
     id: BACKUP_SCHEDULE_ID,
     type: BACKUP_JOB,

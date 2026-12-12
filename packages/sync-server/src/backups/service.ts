@@ -17,7 +17,12 @@ import {
   BACKUP_HISTORY,
   MANIFEST_NAME,
 } from './models';
-import type { BackupManifest, BackupResult, ServerLayout } from './models';
+import type {
+  BackupManifest,
+  BackupResult,
+  ServerLayout,
+  UpgradeLevels,
+} from './models';
 import { appliedMigrations, describeFile, snapshotServer } from './snapshot';
 import {
   BACKUP_STAGING_DIR,
@@ -34,9 +39,10 @@ async function sha256File(path: string): Promise<string> {
   return hash.digest('hex');
 }
 
-export function backupName(now: Date): string {
+export function backupName(now: Date, upgrade?: UpgradeLevels): string {
   const stamp = now.toISOString().replace(/[-:]/g, '').replace('.', '');
-  return `big-money-${stamp}.tar.gz.age`;
+  const marker = upgrade ? `-pre-upgrade-${upgrade.from}-${upgrade.to}` : '';
+  return `big-money-${stamp}${marker}.tar.gz.age`;
 }
 
 /** Staging for plaintext, inside the data directory and private to the owner. */
@@ -55,6 +61,8 @@ export type CreateBackupOptions = {
   target: BackupTarget;
   appVersion: string;
   now?: Date;
+  /** Set for the backup before an upgrade's migrations: marks its name. */
+  upgrade?: UpgradeLevels;
 };
 
 /** Writes one encrypted backup of the whole server to `target`. */
@@ -65,6 +73,7 @@ export async function createBackup({
   target,
   appVersion,
   now = new Date(),
+  upgrade,
 }: CreateBackupOptions): Promise<BackupResult> {
   // Refuse a bad key before copying anything.
   await checkRecipients(recipients);
@@ -102,7 +111,7 @@ export async function createBackup({
     const sealed = join(staging, 'archive.tar.gz.age');
     await pipeline(ciphertext, createWriteStream(sealed, { mode: 0o600 }));
     const sha256 = await sha256File(sealed);
-    const name = backupName(now);
+    const name = backupName(now, upgrade);
     // Restore trusts a backup only when this history lists it.
     await recordBackup(join(layout.dataDir, BACKUP_HISTORY), {
       sha256,

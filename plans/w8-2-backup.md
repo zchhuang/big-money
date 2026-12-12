@@ -298,3 +298,6 @@ backup, and the vault key to open sealed bank data inside it.
     the desktop now waits 60 s, tied to the server's constant by a test.
   - The lock module keeps each held lock's connection referenced itself, so
     holding it no longer depends on `app.ts` keeping a variable.
+  - Review: one backup per UTC day would have pruned the pre-upgrade backup
+    on upgrade day. Pre-upgrade backups now carry a marker in their name
+    and their own retention (newest 3).

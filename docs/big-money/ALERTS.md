@@ -125,7 +125,11 @@ trying, and the row itself says so.
 Scheduled backups ([BACKUP.md](BACKUP.md)) belong to the server, not to a
 profile. **Routing (decided 2026-12-12):** the alert is raised only on the
 **server owner's personal profile**: the personal profile of the user with
-`owner = 1` (the person who signed up first). Should more than one owner ever
+`owner = 1` (the person who signed up first). An owner with an account comes
+first; the unnamed user from shared-password days counts only when no such
+owner has a personal profile, so a server still signing in with the shared
+password alerts its owner, and a leftover placeholder beside a real account
+does not take the alert. Should more than one owner ever
 have one, the oldest personal profile (`created_at`, then row order) is
 chosen, so every run picks the same one. With no such profile the alert is
 not raised, and each backup attempt logs one warning without data. Other
@@ -232,7 +236,8 @@ Alerts:
   backups", with `! backup failed` (error tone) or `! backup overdue`
   (attention tone). The hint is the problem's fixed phrase, the same as the
   server log's, then when the last backup was, or "No backup has been made
-  yet." They offer only "Dismiss": a backup is fixed in the server's
+  yet.", then "Check the server log or /health for details." They offer
+  only "Dismiss": a backup is fixed in the server's
   settings, not in the app. Resolved: "Backups are working again."
 - **Lists.** "Needs you" (open, not dismissed); "Show dismissed (n)"; and
   "Resolved in the last 30 days", without actions.

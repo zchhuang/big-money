@@ -39,7 +39,7 @@ import type { LegacyCopyResult } from './legacy-data-dir';
 import { getMenu } from './menu';
 import { retry as promiseRetry } from './retry';
 import type { AppInitFailurePayload } from './server';
-import { SYNC_SERVER_WAIT_TIMEOUT_MS } from './sync-server-timing';
+import { watchSyncServerStartup } from './sync-server-wait';
 import { isInternalUrl } from './trusted-url';
 import {
   get as getWindowState,
@@ -463,55 +463,25 @@ async function startSyncServer() {
       forkOptions = { ...forkOptions, execArgv: ['--inspect'] };
     }
 
-    let syncServerStarted = false;
+    const startup = watchSyncServerStartup({ log: logMessage });
 
-    const syncServerPromise = new Promise<void>(resolve => {
-      syncServerProcess = utilityProcess.fork(serverPath, [], forkOptions);
+    syncServerProcess = utilityProcess.fork(serverPath, [], forkOptions);
 
-      syncServerProcess.stdout?.on('data', (chunk: Buffer) => {
-        // Send the Server console.log messages to the main browser window
-        logMessage('info', `Sync-Server: ${chunk.toString('utf8')}`);
-      });
+    syncServerProcess.stdout?.on('data', (chunk: Buffer) => {
+      // Send the Server console.log messages to the main browser window
+      logMessage('info', `Sync-Server: ${chunk.toString('utf8')}`);
+    });
 
-      syncServerProcess.stderr?.on('data', (chunk: Buffer) => {
-        // Send the Server console.error messages out to the main browser window
-        logMessage('error', `Sync-Server: ${chunk.toString('utf8')}`);
-      });
-
-      syncServerProcess.on('message', msg => {
-        switch (msg.type) {
-          case 'server-started':
-            logMessage(
-              'info',
-              'Sync-Server: Know Thy Wealth Sync Server has started!',
-            );
-            syncServerStarted = true;
-            resolve();
-            break;
-          default:
-            logMessage(
-              'info',
-              'Sync-Server: Unknown server message: ' + msg.type,
-            );
-        }
-      });
+    syncServerProcess.stderr?.on('data', (chunk: Buffer) => {
+      // Send the Server console.error messages out to the main browser window
+      logMessage('error', `Sync-Server: ${chunk.toString('utf8')}`);
     });
 
     // The server may first wait for the previous one to let go of the data
-    // folder; see sync-server-timing.ts.
-    const SYNC_SERVER_WAIT_TIMEOUT = SYNC_SERVER_WAIT_TIMEOUT_MS;
+    // folder, then back up before an upgrade; see sync-server-wait.ts.
+    syncServerProcess.on('message', msg => startup.onMessage(msg.type));
 
-    const syncServerTimeout = new Promise<void>((_, reject) => {
-      setTimeout(() => {
-        if (!syncServerStarted) {
-          const errorMessage = `Sync-Server: Failed to start within ${SYNC_SERVER_WAIT_TIMEOUT / 1000} seconds. Something is wrong. Please raise a github issue.`;
-          logMessage('error', errorMessage);
-          reject(new Error(errorMessage));
-        }
-      }, SYNC_SERVER_WAIT_TIMEOUT);
-    });
-
-    return await Promise.race([syncServerPromise, syncServerTimeout]); // Either the server has started or the timeout is reached
+    return await startup.started;
   } catch (error) {
     logMessage(
       'error',

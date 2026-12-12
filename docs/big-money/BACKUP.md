@@ -83,8 +83,13 @@ Run from the repository root.
    Optional:
    - `BACKUP_SCHEDULE`: when backups run, as a cron expression. Default
      `0 3 * * *`, daily at 03:00.
-   - `BACKUP_TIMEZONE`: the schedule's time zone, such as
-     `America/New_York`. Default: the server's.
+   - `BACKUP_TIMEZONE`: the schedule's time zone, an IANA name such as
+     `America/New_York`. Default: the server's own, which is **UTC in the
+     Docker image**, so `0 3 * * *` there means 03:00 UTC. For 03:00 where
+     you live, set both, for example `BACKUP_SCHEDULE=0 3 * * *` and
+     `BACKUP_TIMEZONE=Europe/Berlin`. The server logs the zone it uses at
+     start (`Backups scheduled: 0 3 * * * in time zone Europe/Berlin`) and
+     with each run.
    - `BACKUP_BEFORE_MIGRATIONS=off`: upgrade without the backup before
      migrations (below). Leave it on.
 
@@ -108,18 +113,41 @@ what went wrong without a path or a key, such as
 **Pruning.** After each backup the server keeps the newest backup of each of
 the 7 most recent days, 4 most recent ISO weeks (Monday to Sunday) and 12
 most recent months that have one, and deletes the rest with their checksum
-files. Days count in UTC, like the names. Counting periods that have a
-backup, not calendar periods back from today, means a server that was off
-for a while still keeps its last backups. Only files named like our backups
-are ever deleted: anything else in the folder is yours and stays. A failed
-deletion is retried after the next backup. Deleted data stays in older
-backups until they are pruned, up to 12 months.
+files. Days, weeks and months count in UTC, like the names, whatever
+`BACKUP_TIMEZONE` says. Counting periods that have a backup, not calendar
+periods back from today, means a server that was off for a while still
+keeps its last backups. Only files named like our backups are ever deleted:
+anything else in the folder is yours and stays. A failed deletion is retried
+after the next backup. Deleted data stays in older backups until they are
+pruned, up to 12 months. Also always kept:
+
+- the 3 newest backups made before an upgrade (below), outside the periods;
+- the backup just written;
+- a backup whose name is dated more than a day in the future (a clock that
+  was wrong): it takes no day's place, and is never deleted automatically.
+  Delete it yourself once the clock is right.
+
+**iCloud Drive and partial files.** iCloud may move a backup off the disk and
+leave `.<name>.icloud` in its place. The server counts the placeholder as the
+backup it stands for, and pruning deletes the placeholder (and the checksum
+file's) like the backup. A run that stopped while writing leaves a hidden
+`.<name>.partial`; each run first deletes ours that are more than a day old.
 
 **Before migrations.** When an upgrade has migrations to apply, the server
 backs up first, before anything touches the data, so every upgrade has a way
-back. If that backup fails, the server does not start and says why; fix the
-backup settings, or set `BACKUP_BEFORE_MIGRATIONS=off` to upgrade without
-one. Its backup is pruned like any other.
+back. It logs `Backing up before upgrade…`, and the desktop app waits for as
+long as that takes, then up to 30 seconds more for the server to start. If
+that backup fails, the server does not start and says why; fix the backup
+settings, or set `BACKUP_BEFORE_MIGRATIONS=off` to upgrade without one.
+
+Its name is marked with the schema levels it goes between: the newest
+migration applied before, and the newest the new version has, for example
+`big-money-20261212T003000Z-pre-upgrade-1797330000000-1797400000000.tar.gz.age`.
+(The server does not record which app version last ran, so the levels stand
+in for versions; the backup's manifest lists every migration it holds.) The
+3 newest of these are kept apart from the daily, weekly and monthly ones,
+so the 03:00 run on upgrade day, or a `backup:now`, never replaces the last
+backup before an upgrade. Older ones are deleted.
 
 **`/health`** shows, with backups configured:
 

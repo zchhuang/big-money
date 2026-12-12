@@ -152,7 +152,12 @@ describe('background job registration at startup', () => {
     const root = mkdtempSync(join(tmpdir(), 'bm-jobs-backup-alert-'));
     const db = getAccountDb().db;
     const profiles = createProfileService(db);
-    // In the test database the admin signed up first: the server's owner.
+    // The admin is the server's only owner here. Other owners in the shared
+    // test database are marked 2 meanwhile, and put back after.
+    db.prepare(
+      "UPDATE users SET owner = 2 WHERE owner = 1 AND id <> 'genericAdmin'",
+    ).run();
+    db.prepare("UPDATE users SET owner = 1 WHERE id = 'genericAdmin'").run();
     const ownerProfile = profiles.ensurePersonalProfile('genericAdmin');
     const otherProfile = profiles.ensurePersonalProfile('genericUser');
     const plaid = plaidRuntime();
@@ -220,6 +225,7 @@ describe('background job registration at startup', () => {
         { timeout: 10_000, interval: 50 },
       );
     } finally {
+      db.prepare('UPDATE users SET owner = 1 WHERE owner = 2').run();
       rmSync(root, { recursive: true, force: true });
     }
   }, 30_000);

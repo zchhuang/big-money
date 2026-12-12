@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   readdirSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,6 +29,7 @@ import { generateBackupKey } from './keys';
 import { createLocalTarget } from './local-target';
 import { defaultLayout } from './models';
 import { backupName } from './service';
+import { backupBeforeMigrations } from './startup';
 
 // The scheduled backup job through the real job framework, on real SQLite,
 // with a clock the test moves.
@@ -143,6 +145,89 @@ describe('scheduled backups', () => {
 
     // Two days without a backup is stale.
     expect(backupHealth(started, clock + 49 * HOUR).stale).toBe(true);
+  });
+
+  it('keep the backup made before an upgrade at 00:30 after the 03:00 run the same day', async () => {
+    // The upgrade: one migration pending; startup backs up first.
+    writeFileSync(
+      join(dataDir, '.migrate'),
+      JSON.stringify({
+        lastRun: '1-first.js',
+        migrations: [{ title: '1-first.js', timestamp: 1 }],
+      }),
+    );
+    const upgrade = await backupBeforeMigrations({
+      config: env(),
+      layout: defaultLayout(dataDir),
+      knownMigrations: ['1-first.js', '2-second.js'],
+      appVersion: 'test',
+      now: new Date(Date.UTC(2026, 11, 12, 0, 30)),
+    });
+    expect(upgrade?.name).toContain('-pre-upgrade-1-2');
+
+    // The schedule's first run at 03:00, and a `backup:now`-like second.
+    clock = Date.UTC(2026, 11, 12, 3, 0, 1);
+    const started = startJobs();
+    await waitForRuns(started, 1);
+    clock += HOUR;
+    started.enqueue(BACKUP_JOB, {
+      owner: BACKUP_OWNER,
+      payload: {},
+      key: BACKUP_JOB_KEY,
+    });
+    await waitForRuns(started, 2);
+
+    // The day's slot went to the newest scheduled backup; the pre-upgrade
+    // one stays, with its checksum.
+    expect(backups()).toEqual(
+      [upgrade?.name, backupName(new Date(clock))].sort(),
+    );
+    expect(readdirSync(backupsDir)).toContain(`${upgrade?.name}.sha256`);
+  });
+
+  it('prune iCloud placeholders as the backups they stand for, and clear stale partial files', async () => {
+    mkdirSync(backupsDir);
+    // iCloud moved two backups off this disk, leaving placeholders. One is
+    // from earlier today (replaced by today's run), one from yesterday.
+    const earlierToday = backupName(new Date(clock - HOUR));
+    const yesterday = backupName(new Date(clock - 24 * HOUR));
+    const placeholders = [
+      `.${earlierToday}.icloud`,
+      `.${earlierToday}.sha256.icloud`,
+      `.${yesterday}.icloud`,
+      `.${yesterday}.sha256.icloud`,
+    ];
+    for (const file of placeholders) writeFileSync(join(backupsDir, file), '');
+    // A run that stopped mid-write two days ago, one writing now, and a
+    // hidden file of the owner's.
+    const stale = `.${backupName(new Date(clock - 48 * HOUR))}.partial`;
+    // (Named a minute earlier than this run's own, which it would collide with.)
+    const fresh = `.${backupName(new Date(clock - 60_000))}.sha256.partial`;
+    const foreign = '.notes.partial';
+    for (const file of [stale, fresh, foreign]) {
+      writeFileSync(join(backupsDir, file), 'partial');
+    }
+    const twoDaysAgo = new Date(clock - 48 * HOUR);
+    utimesSync(join(backupsDir, stale), twoDaysAgo, twoDaysAgo);
+    utimesSync(join(backupsDir, foreign), twoDaysAgo, twoDaysAgo);
+    // A partial file's age is its modified time against the run's clock.
+    utimesSync(join(backupsDir, fresh), new Date(clock), new Date(clock));
+
+    const log = vi.fn();
+    await waitForRuns(startJobs({ log }), 1);
+
+    const files = readdirSync(backupsDir);
+    expect(files).not.toContain(`.${earlierToday}.icloud`);
+    expect(files).not.toContain(`.${earlierToday}.sha256.icloud`);
+    expect(files).toContain(`.${yesterday}.icloud`);
+    expect(files).toContain(`.${yesterday}.sha256.icloud`);
+    expect(files).not.toContain(stale);
+    expect(files).toContain(fresh);
+    expect(files).toContain(foreign);
+    expect(log).toHaveBeenCalledWith('Removed 1 old backups');
+    expect(log).toHaveBeenCalledWith(
+      'Backup starting (schedule 0 3 * * *, time zone UTC)',
+    );
   });
 
   it('prune to the 7/4/12 set and never touch other files in the folder', async () => {

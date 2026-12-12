@@ -101,9 +101,7 @@ export function describeAlert(
       status: failed
         ? { label: `! ${t('backup failed')}`, tone: 'error' }
         : { label: `! ${t('backup overdue')}`, tone: 'attention' },
-      hint: failed
-        ? `${backupProblemPhrase(t, code ?? 'other')} ${lastBackup}`
-        : lastBackup,
+      hint: `${failed ? `${backupProblemPhrase(t, code ?? 'other')} ` : ''}${lastBackup} ${t('Check the server log or /health for details.')}`,
       when: since(t, alert, now),
     };
   }
