@@ -2606,7 +2606,7 @@ and completed-task reports. Their checks are historical results, not new reruns.
     `authentication.ts` (Gmail's own DKIM verdict).
   - Output matches the `VenmoEmail` shape.
   - Docs: GMAIL.md, VENMO.md, ROADMAP W1.3, the sync-server guide's module
-    table, and architecture ledger L020.
+    table, and architecture ledger L021.
 - **Decisions:**
   - `format=full` input, trusting Gmail to remove transfer encodings (to
     check on real mail).
@@ -2642,3 +2642,32 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:**
   - fetching, the connector and refresh job;
   - the three real-mail checks listed in GMAIL.md.
+
+## 2026-12-12 — W1.3: Gmail decoding review fixes (`claude/w1-3-gmail-decoding`)
+
+- **Scope:** the coordinator's second security review of #59.
+- **Changes:**
+  - Authentication-Results is parsed strictly (`method=result`, an
+    optional `reason`, property pairs; leftovers fail the header).
+    Gmail's single `dmarc=pass` for the From domain is now required.
+  - `To` added to the single headers. `recipient` exposes the one To
+    address.
+  - MIME nesting is capped at 32 (`nested-too-deep`).
+  - GMAIL.md: an `INBOX` check is no fix. The delivery-block layout check
+    is named, and the risk is accepted until real headers confirm it. Also
+    `h=` covering `To`, and `l=`.
+  - Architecture entry renumbered to L021 (#58 took L020).
+- **Checks:**
+  - 15 tests red first, including the coordinator's probe and a variant
+    that writes well-formed results with its own DMARC pass.
+  - Mutations, each turning a test red:
+    - accepting the first of several DMARC results;
+    - allowing leftover text;
+    - not checking the DMARC domain;
+    - not requiring DMARC;
+    - allowing a repeated `To`;
+    - removing the depth cap.
+- **Remaining:**
+  - the connector's recipient check;
+  - the delivery-block check on real headers;
+  - Venmo's `h=` and `l=` on real mail.

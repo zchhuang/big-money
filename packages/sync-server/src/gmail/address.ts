@@ -3,14 +3,14 @@ import { decodeEncodedWords } from './headers';
 const ADDRESS =
   /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 
-export type Sender = { address: string; name: string };
+export type Mailbox = { address: string; name: string };
 
 /**
- * The one mailbox in a `From` header, read in a single pass that skips
- * quoted strings and comments. Null for several senders, a group, an
- * address in an unusual form (quoted local part, IP literal), or none.
+ * The one mailbox in a `From` or `To` header, read in a single pass that
+ * skips quoted strings and comments. Null for several mailboxes, a group,
+ * an address in an unusual form (quoted local part, IP literal), or none.
  */
-export function parseSender(raw: string): Sender | null {
+export function parseMailbox(raw: string): Mailbox | null {
   let display = '';
   const angles: string[] = [];
   let angle: string | null = null;
@@ -61,7 +61,7 @@ export function parseSender(raw: string): Sender | null {
   return { address, name };
 }
 
-export function formatSender({ address, name }: Sender) {
+export function formatSender({ address, name }: Mailbox) {
   return name === '' ? address : `${name} <${address}>`;
 }
 

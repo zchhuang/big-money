@@ -696,7 +696,7 @@ Rejected:
 - Linking reimbursements without asking: a share of a dinner and a rent
   payment of the same amount look alike.
 
-### L020 — Gmail decoding is pure, and trusts only Gmail's own DKIM result
+### L021 — Gmail decoding is pure, and trusts only Gmail's own DKIM result
 
 **Status:** Implemented on `claude/w1-3-gmail-decoding` (2026-12-12); see
 [GMAIL.md](GMAIL.md). Fetching is not built.
@@ -713,13 +713,24 @@ mail sources read. It knows no sender. L017 keeps Venmo apart from it.
   - Senders can write headers lower down, but not above Gmail's.
   - The header is tokenized by RFC 8601, so quoted strings and comments,
     which can carry sender-written text, cannot forge a result.
-- A repeated `From`, `Date` or `Subject` is rejected, because DKIM checks
-  only one copy.
+  - Each result must be strictly `method=result` plus property pairs, or
+    the whole header fails.
+  - Gmail's own single `dmarc=pass` for the From domain is also required. A
+    quoted MAIL FROM local part can close Gmail's comment early and write
+    well-formed results, but Gmail's real DMARC result follows it, so a
+    forged one makes two.
+- A repeated `From`, `To`, `Date` or `Subject` is rejected, because DKIM
+  checks only one copy. The one `To` address is exposed as `recipient`, for
+  the connector's replay check.
+- MIME nesting is capped at 32 levels.
 - HTML is read in one linear pass, without hidden elements, and bodies over
   1 MiB are refused.
 - Rejections are a fixed set of reasons, without message content.
-- Open, for the connector: replayed receipts (check `To`), and mail that
-  carries no Gmail-added results (read `INBOX` only).
+- Open, for the connector:
+  - replayed receipts, closed by checking `recipient`;
+  - mail that carries no results Gmail wrote for it, closed by a
+    delivery-block layout check. The risk is accepted until that check is
+    confirmed on real headers.
 
 Rejected:
 

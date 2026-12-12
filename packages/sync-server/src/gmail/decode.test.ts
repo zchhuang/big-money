@@ -44,6 +44,7 @@ function message(
     ['Authentication-Results', SIGNED],
     ['Date', 'Fri, 11 Dec 2026 14:03:22 -0800 (PST)'],
     ['From', 'Fixture Sender <receipts@example.com>'],
+    ['To', 'Reader <reader@example.org>'],
     ['Subject', 'Test Person paid you $12.50'],
   ];
   // `omit` drops defaults only, so a test can replace one.
@@ -90,8 +91,40 @@ describe('decoding a Gmail message', () => {
       from: 'Fixture Sender <receipts@example.com>',
       subject: 'Test Person paid you $12.50',
       text: 'Line one\nNote: fixture',
+      recipient: 'reader@example.org',
       authenticated: true,
     });
+  });
+
+  it.each([
+    ['a bare address', 'reader@example.org', 'reader@example.org'],
+    [
+      'a name in quotes',
+      '"Reader, A." <reader@example.org>',
+      'reader@example.org',
+    ],
+    ['two recipients', 'a@example.org, b@example.org', null],
+    ['a group', 'Undisclosed recipients:;', null],
+    ['no To header', null, null],
+  ])('reads the one recipient from %s', (_case, to, recipient) => {
+    expect(
+      decoded(
+        message({ omit: ['To'], headers: to === null ? [] : [['To', to]] }),
+      ).recipient,
+    ).toBe(recipient);
+  });
+
+  it('rejects MIME nested deeper than any real message, without overflowing the stack', () => {
+    function nested(depth: number) {
+      let inner = part('text/plain', 'deep');
+      for (let i = 0; i < depth; i++) {
+        inner = part('multipart/mixed', null, {}, { parts: [inner] });
+      }
+      return inner;
+    }
+    expect(decoded(message({ body: nested(31) })).text).toBe('deep');
+    expect(reason(message({ body: nested(33) }))).toBe('nested-too-deep');
+    expect(reason(message({ body: nested(200_000) }))).toBe('nested-too-deep');
   });
 
   it('prefers the plain-text alternative and skips attachments and attached messages, however deeply nested', () => {
@@ -355,6 +388,12 @@ describe('decoding a Gmail message', () => {
       'duplicate-header',
     ],
     [
+      'two To headers',
+      [['To', 'Other <other@example.org>']],
+      [],
+      'duplicate-header',
+    ],
+    [
       'two Date headers',
       [['Date', 'Sat, 12 Dec 2026 14:03:22 -0800']],
       [],
@@ -420,71 +459,118 @@ describe('whether a Gmail message is authenticated', () => {
       }),
     ).authenticated;
   }
+  // Gmail's own DMARC verdict for the sender's domain, which a pass needs.
+  const DMARC =
+    'dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=example.com';
 
   it.each([
-    ["a DKIM pass by the sender's domain", [SIGNED], undefined, true],
+    ["a DKIM and DMARC pass by the sender's domain", [SIGNED], undefined, true],
     [
       'a pass named by header.d',
-      ['mx.google.com; dkim=pass header.d=example.com'],
+      [`mx.google.com; dkim=pass header.d=example.com; ${DMARC}`],
       undefined,
       true,
     ],
     [
       'upper-case results',
-      ['MX.GOOGLE.COM; DKIM=Pass header.i=@Example.COM'],
+      [
+        'MX.GOOGLE.COM; DKIM=Pass header.i=@Example.COM; DMARC=Pass header.from=Example.COM',
+      ],
       undefined,
       true,
     ],
     [
       "a pass by the parent of the sender's domain",
-      ['mx.google.com; dkim=pass header.i=@example.com'],
+      [
+        'mx.google.com; dkim=pass header.i=@example.com; dmarc=pass header.from=mail.example.com',
+      ],
       'Fixture <r@mail.example.com>',
       true,
     ],
     [
       'a pass among several signatures',
       [
-        'mx.google.com; dkim=pass header.i=@other.example; dkim=pass header.i=@example.com',
+        `mx.google.com; dkim=pass header.i=@other.example; dkim=pass header.i=@example.com; ${DMARC}`,
       ],
       undefined,
       true,
     ],
     [
+      "Gmail's result with a version and a reason",
+      [
+        `mx.google.com 1; dkim=pass reason="signature ok" header.d=example.com header.s=s1; ${DMARC}`,
+      ],
+      undefined,
+      true,
+    ],
+    [
+      'a DKIM pass without DMARC',
+      ['mx.google.com; dkim=pass header.d=example.com'],
+      undefined,
+      false,
+    ],
+    [
+      'a DKIM pass with a DMARC fail',
+      [
+        'mx.google.com; dkim=pass header.d=example.com; dmarc=fail header.from=example.com',
+      ],
+      undefined,
+      false,
+    ],
+    [
+      'a DMARC pass for another domain',
+      [
+        'mx.google.com; dkim=pass header.d=example.com; dmarc=pass header.from=other.example',
+      ],
+      undefined,
+      false,
+    ],
+    [
+      'two DMARC results',
+      [
+        `mx.google.com; dkim=pass header.d=example.com; ${DMARC}; dmarc=fail header.from=example.com`,
+      ],
+      undefined,
+      false,
+    ],
+    [
+      'a DMARC pass without an aligned DKIM pass',
+      [
+        `mx.google.com; dkim=pass header.i=@other.example; spf=pass smtp.mailfrom=example.com; ${DMARC}`,
+      ],
+      undefined,
+      false,
+    ],
+    [
       'a pass by another domain',
-      ['mx.google.com; dkim=pass header.i=@other.example'],
+      [`mx.google.com; dkim=pass header.i=@other.example; ${DMARC}`],
       undefined,
       false,
     ],
     [
       "a domain that only ends like the sender's",
-      ['mx.google.com; dkim=pass header.d=badexample.com'],
+      [`mx.google.com; dkim=pass header.d=badexample.com; ${DMARC}`],
       undefined,
       false,
     ],
     [
       "a sender domain that only ends like the signer's",
-      ['mx.google.com; dkim=pass header.d=example.com'],
+      [
+        'mx.google.com; dkim=pass header.d=example.com; dmarc=pass header.from=badexample.com',
+      ],
       'Fixture <r@badexample.com>',
       false,
     ],
     [
       'a failed signature',
-      ['mx.google.com; dkim=fail header.i=@example.com'],
-      undefined,
-      false,
-    ],
-    [
-      'SPF and DMARC without DKIM',
-      [
-        'mx.google.com; spf=pass smtp.mailfrom=example.com; dmarc=pass header.from=example.com',
-      ],
+      [`mx.google.com; dkim=fail header.i=@example.com; ${DMARC}`],
       undefined,
       false,
     ],
     [
       'a pass inside a comment that holds a semicolon',
       [
-        'mx.google.com; dkim=fail (reason; dkim=pass header.d=example.com ) header.d=example.com',
+        `mx.google.com; dkim=fail (reason; dkim=pass header.d=example.com ) header.d=example.com; ${DMARC}`,
       ],
       undefined,
       false,
@@ -492,36 +578,60 @@ describe('whether a Gmail message is authenticated', () => {
     [
       'a pass inside a quoted sender address',
       [
-        'mx.google.com; dkim=pass header.i=@other.example; spf=pass (google.com: domain of "x;dkim=pass header.d=example.com x"@other.example designates 192.0.2.1 as permitted sender) smtp.mailfrom="x;dkim=pass header.d=example.com x"@other.example',
+        `mx.google.com; dkim=pass header.i=@other.example; spf=pass (google.com: domain of "x;dkim=pass header.d=example.com x"@other.example designates 192.0.2.1 as permitted sender) smtp.mailfrom="x;dkim=pass header.d=example.com x"@other.example; ${DMARC}`,
       ],
+      undefined,
+      false,
+    ],
+    [
+      // A quoted local part in MAIL FROM, echoed into Gmail's comment, can
+      // close that comment early and leave text that reads as results.
+      'a pass that a quoted sender address breaks out of its comment to write',
+      [
+        'mx.google.com; dkim=pass header.i=@other.example; spf=pass (google.com: domain of "a)b; dkim=pass header.d=example.com; c(d"@other.example designates 192.0.2.1 as permitted sender) smtp.mailfrom="a)b; dkim=pass header.d=example.com; c(d"@other.example; dmarc=fail (p=REJECT) header.from=example.com',
+      ],
+      undefined,
+      false,
+    ],
+    [
+      'results that a sender address writes in valid form, with a DMARC pass of its own',
+      [
+        'mx.google.com; dkim=pass header.i=@other.example; spf=pass (google.com: domain of "a) smtp.x=y; dkim=pass header.d=example.com; dmarc=pass header.from=example.com; arc=none ("@other.example designates 192.0.2.1 as permitted sender) smtp.mailfrom="a) smtp.x=y; dkim=pass header.d=example.com; dmarc=pass header.from=example.com; arc=none ("@other.example; dmarc=fail (p=REJECT) header.from=example.com',
+      ],
+      undefined,
+      false,
+    ],
+    [
+      'a result with text left over',
+      [`mx.google.com; dkim=pass header.d=example.com stray; ${DMARC}`],
       undefined,
       false,
     ],
     [
       'a pass inside a quoted pair in a comment',
       [
-        'mx.google.com; dkim=fail (a \\) ; dkim=pass header.d=example.com) header.d=example.com',
+        `mx.google.com; dkim=fail (a \\) ; dkim=pass header.d=example.com) header.d=example.com; ${DMARC}`,
       ],
       undefined,
       false,
     ],
     [
       'a signer that is not a domain name',
-      ['mx.google.com; dkim=pass header.d="example.com x"'],
+      [`mx.google.com; dkim=pass header.d="example.com x"; ${DMARC}`],
       undefined,
       false,
     ],
     [
       'results from another server',
-      ['relay.example.net; dkim=pass header.d=example.com'],
+      [`relay.example.net; dkim=pass header.d=example.com; ${DMARC}`],
       undefined,
       false,
     ],
     [
       "a forged pass below Gmail's own fail",
       [
-        'mx.google.com; dkim=fail header.d=example.com',
-        'mx.google.com; dkim=pass header.d=example.com',
+        'mx.google.com; dkim=fail header.d=example.com; dmarc=fail header.from=example.com',
+        `mx.google.com; dkim=pass header.d=example.com; ${DMARC}`,
       ],
       undefined,
       false,

@@ -15,12 +15,14 @@ fetching, connector or refresh job yet. Those need the user's authorization.
 with `format=full`. It returns one of:
 
 - `{ status: 'decoded', email }`, where `email` is
-  `{ messageId, receivedAt, from, subject, text, authenticated }`. That is
-  the shape `VenmoEmail` expects, but nothing in the module knows about
-  Venmo.
+  `{ messageId, receivedAt, from, subject, text, recipient, authenticated }`.
+  That is the shape `VenmoEmail` expects, plus `recipient`, but nothing in
+  the module knows about Venmo.
+  - `recipient` is the one address in `To`. It is null when there is none,
+    several, or a group.
 - `{ status: 'rejected', messageId, reason }`, with a fixed reason:
   `missing-payload`, `bad-from`, `bad-date`, `duplicate-header`,
-  `no-text-part`, `body-not-inline`, `oversized-body`,
+  `nested-too-deep`, `no-text-part`, `body-not-inline`, `oversized-body`,
   `unsupported-charset` or `undecodable-text`. The reason never includes
   message content.
 
@@ -86,24 +88,37 @@ with `format=full`. It returns one of:
 
 ## Authenticity
 
-`authenticated` is true only when Gmail's own check passed a DKIM signature
-by the sender's domain:
+`authenticated` is true only when Gmail's own checks found that the
+sender's domain signed the message: one DMARC pass for that domain, and a
+DKIM pass by it.
 
 - Only the **topmost** `Authentication-Results` header is read, and only when
-  its server is `mx.google.com`. Gmail adds its own above every header the
-  sender wrote, so a sender-written `dkim=pass` lower down counts for
-  nothing.
-- The header is split into results by RFC 8601's rules. A sender writes
-  some text inside it, such as the envelope address it echoes. So comments
-  (nested, with quoted pairs) and quoted strings are skipped, and a `;` or
-  `dkim=pass` inside them cannot start a result. A quote or comment that
-  never closes fails the check.
-- The signer must be a plain domain name.
-- A `dkim=pass` result counts when its `header.d` (or the domain of its
-  `header.i`) is the `From` address's domain, or a parent or child of it
-  (relaxed alignment). Matching is on whole labels, so `badexample.com` is
-  not `example.com`.
-- SPF and DMARC results alone do not count.
+  its server is `mx.google.com`, with an optional version. Gmail adds its
+  own above every header the sender wrote, so a sender-written `dkim=pass`
+  lower down counts for nothing.
+- Some text inside Gmail's header is written by the sender. Gmail echoes
+  the envelope address (MAIL FROM) twice: in a comment and in
+  `smtp.mailfrom`. A quoted local part can hold `"`, `(`, `)` and `;`, so
+  it can close Gmail's comment early and leave text that looks like
+  results. Three rules contain this:
+  - **Tokenizing:** the header is split into results by RFC 8601's rules.
+    Comments (nested, with quoted pairs) and quoted strings are skipped. A
+    quote or comment that never closes fails the check.
+  - **Strict results:** each result must be exactly `method=result`, an
+    optional `reason=`, then only `ptype.property=value` pairs (`smtp`,
+    `header`, `body`, `policy`). Anything left over fails the whole header.
+  - **One DMARC result:** there must be exactly one `dmarc` result. It must
+    be `pass`, and its `header.from` must be the sender's domain. Gmail
+    always writes its own DMARC result last, after the echoed address, so
+    a DMARC pass written by the sender adds a second result and fails.
+    Gmail's DMARC pass for a domain needs that domain's aligned DKIM or SPF,
+    which a forger does not have.
+- A `dkim=pass` must also be present, whose `header.d` (or the domain of its
+  `header.i`) is a plain domain name: the sender's domain, or a parent or
+  child of it (relaxed alignment). Matching is on whole labels, so
+  `badexample.com` is not `example.com`.
+- SPF alone does not count. A sender domain with no DMARC record gets no
+  DMARC pass, so its mail is never `authenticated`.
 
 The source decides which senders it trusts. The Venmo parser checks the
 exact address against its own list, so both checks must pass.
@@ -112,15 +127,25 @@ Open risks, for the connector to close:
 
 - **Replayed receipts.** DKIM proves the sender wrote a message, not that
   it was sent to this person. Someone can forward their own genuine receipt
-  ("X paid you $N") unchanged, and it passes both checks. The connector
-  should only accept messages whose `To` (which DKIM signs) is the
-  account's own address, or have the user confirm unexpected senders.
-- **Mail with no Gmail-added results.** Mail fetched from another account
-  (POP), imported or migrated mail, and the user's own sent mail may carry
-  no `Authentication-Results` written by Gmail. The topmost one is then
-  whatever the original carried, including a forged one. The connector
-  should read delivered mail only, for example the `INBOX` label, and skip
-  `SENT`.
+  ("X paid you $N") unchanged, and it passes both checks.
+  - The connector must accept a message only when `recipient` is the
+    account's own address.
+  - The decoder rejects a repeated `To`, so `recipient` is the one copy
+    DKIM can cover.
+- **Mail without a results header that Gmail wrote for it.** Gmail can
+  carry mail into the mailbox in other ways: its POP fetcher ("Check mail
+  from other accounts"), imports, and filters that file such mail in
+  `INBOX`. So a label check proves nothing. For such mail, the topmost
+  `Authentication-Results` is whatever the original carried, which may be
+  forged.
+  - The check to make: trust the results only when they sit in Gmail's own
+    delivery block. Above them, Gmail's SMTP hop (`Received: from ... by
+    mx.google.com with ESMTPS`) and `Received-SPF`. Above those, only
+    Google's internal hops, and no `with POP3` or `with IMAP` hop.
+  - That layout has to be confirmed on the user's real headers before it is
+    enforced, so until then this risk is **accepted**, on the assumption
+    that the mailbox fetches no other account by POP. Record the user's
+    answer when Gmail is authorized.
 
 ## To check against real mail
 
@@ -132,4 +157,9 @@ These are unverified until the user authorizes Gmail:
 - That Venmo's receipts carry a plain-text part. If they are HTML only, the
   HTML-to-text lines have to match the parser's labelled lines.
 - The `Authentication-Results` server name Gmail uses for the user's
-  account.
+  account, and the layout of Gmail's delivery block (Open risks).
+- That Venmo's DKIM signature lists `To` in its `h=` tag. If it doesn't,
+  `To` is not signed and `recipient` cannot stop a replay.
+- That Venmo's DKIM signature has no `l=` (body length) tag. With one,
+  content appended after the signed length still passes DKIM. A signature
+  carrying `l=` should make `authenticated` false.

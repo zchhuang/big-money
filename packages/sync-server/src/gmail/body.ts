@@ -34,17 +34,23 @@ function isAttachment(part: GmailMessagePart) {
   );
 }
 
+/** Real messages nest a few levels; deeper is refused, not recursed. */
+export const MAX_DEPTH = 32;
+const TOO_DEEP = 'too-deep';
+
 // The first inline part of a type, depth first. Attached messages
 // (message/rfc822, a forward) are not this message's text.
 function find(
   part: GmailMessagePart,
   mimeType: string,
-): GmailMessagePart | null {
+  depth = 0,
+): GmailMessagePart | null | typeof TOO_DEEP {
+  if (depth > MAX_DEPTH) return TOO_DEEP;
   const type = contentType(part).mimeType;
   if (type.startsWith('message/') || isAttachment(part)) return null;
   if (part.parts?.length) {
     for (const child of part.parts) {
-      const found = find(child, mimeType);
+      const found = find(child, mimeType, depth + 1);
       if (found) return found;
     }
     return null;
@@ -313,8 +319,10 @@ export function messageText(
   payload: GmailMessagePart,
 ): { text: string } | { error: DecodeRejection } {
   const plain = find(payload, 'text/plain');
+  if (plain === TOO_DEEP) return { error: 'nested-too-deep' };
   if (plain) return partText(plain);
   const html = find(payload, 'text/html');
+  if (html === TOO_DEEP) return { error: 'nested-too-deep' };
   if (!html) return { error: 'no-text-part' };
   const read = partText(html);
   return 'error' in read ? read : { text: htmlToText(read.text) };

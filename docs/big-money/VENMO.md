@@ -172,6 +172,7 @@ Rejections are also in the batch's `rejected`, so ingestion reports them.
   the next day.
 - **Replayed receipts are not caught yet.** A genuine receipt someone
   forwards unchanged passes DKIM and the sender list. The connector must
-  check that `To` is the account's own address (GMAIL.md, Open risks).
+  check that the decoded `recipient` is the account's own address
+  (GMAIL.md, Open risks).
 - **No connector yet.** There is no Gmail transport, refresh job or Bank Sync
   row. They need the user's Gmail authorization.

@@ -36,6 +36,13 @@ export type DecodedEmail = {
   /** The plain-text body, or the HTML body turned into lines of text. */
   text: string;
   /**
+   * The one address in `To`; null when there is none, several, or a group.
+   * A source checks it against the account's own address, so a genuine
+   * message forwarded unchanged by someone else is not read as one sent to
+   * this person (GMAIL.md, Open risks).
+   */
+  recipient: string | null;
+  /**
    * Gmail's own check found a passing DKIM signature by the `From` domain
    * (or a parent of it). The `From` header alone can be forged.
    */
@@ -47,8 +54,10 @@ export type DecodeRejection =
   /** No single sender address: missing, several, a group, or malformed. */
   | 'bad-from'
   | 'bad-date'
-  /** More than one From, Date or Subject: DKIM checks only one of them. */
+  /** More than one From, To, Date or Subject: DKIM checks only one. */
   | 'duplicate-header'
+  /** MIME parts nested more than 32 deep. */
+  | 'nested-too-deep'
   | 'no-text-part'
   | 'body-not-inline'
   /** A text part over 1 MiB, refused before it is read. */
