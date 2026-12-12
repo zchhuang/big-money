@@ -682,7 +682,10 @@ repayments section and "Pays back…", through the app handlers
 come from the budget's own bank rows; the pick turns them into server IDs
 by their import IDs. The server's pick answer carries `undo`, the steps
 that take it back, since only the server knows what the pick changed;
-`financial-refund-undo` applies them in order.
+`financial-refund-undo` applies them in order. A refund with no
+counterparty is proposed, never linked, on its refund signal and a unique
+same-account purchase of its exact amount (coordinator, 2026-12-12, on
+`claude/w2-2-refund-no-party`).
 
 `financial/refunds/` owns its tables (`financial_refund_matches`,
 `financial_refund_applied`) and follows the transfer module's shape: a pure
