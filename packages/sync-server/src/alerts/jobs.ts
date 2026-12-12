@@ -14,12 +14,6 @@ export const SWEEP_JOB = 'alerts.sweep';
 const EVALUATE_KEY = 'all';
 const SWEEP_SCHEDULE = 'alerts.sweep';
 export const SWEEP_EVERY_MS = 60 * 60_000;
-/**
- * How long after an event (a refresh ending, a webhook) evaluation waits.
- * The refresh job's outcome is recorded after its handler returns, so an
- * evaluation queued from inside it must not run before that.
- */
-export const EVALUATE_DELAY_MS = 30_000;
 
 /** One profile's reports, one per alert type a source covers. */
 export type ReadReports = (
@@ -49,18 +43,12 @@ function parseEmpty(raw: unknown): EmptyPayload {
  * (pulling it earlier, never later). The caller must have authorized the
  * profile: it comes from a stored connection or the session.
  */
-export function enqueueEvaluation(
-  jobs: Jobs | null,
-  profileId: string,
-  delayMs = EVALUATE_DELAY_MS,
-  now = Date.now(),
-) {
+export function enqueueEvaluation(jobs: Jobs | null, profileId: string) {
   if (!jobs) return;
   jobs.enqueue(EVALUATE_JOB, {
     owner: { kind: 'profile', id: profileId },
     payload: {},
     key: EVALUATE_KEY,
-    runAt: now + delayMs,
     rerunIfRunning: true,
   });
 }
@@ -104,7 +92,7 @@ export function sweepJob(deps: AlertJobDeps): JobDefinition<EmptyPayload> {
       // runs under that profile's owner check.
       const jobs = deps.resolveJobs();
       for (const profileId of new Set(deps.watchedProfiles())) {
-        enqueueEvaluation(jobs, profileId, 0);
+        enqueueEvaluation(jobs, profileId);
       }
     },
   };

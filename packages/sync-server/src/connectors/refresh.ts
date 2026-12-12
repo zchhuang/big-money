@@ -114,11 +114,11 @@ export function connectorRefreshJob(
   resolve: ResolveConnector,
   options: {
     /**
-     * Called after every attempt, whether it succeeded or failed, with the
-     * profile it ran for: the connection's health may have changed. Must not
-     * throw; a failure here does not fail the refresh.
+     * Called once each attempt's result is recorded, whether it succeeded or
+     * failed: the connection's health may have changed. Health read from
+     * here already reflects the attempt.
      */
-    onAttemptEnd?: (profileId: string) => void;
+    afterOutcome?: JobDefinition<RefreshPayload>['afterOutcome'];
   } = {},
 ): JobDefinition<RefreshPayload> {
   return {
@@ -126,6 +126,7 @@ export function connectorRefreshJob(
     parsePayload: parseRefreshPayload,
     timeoutMs: 5 * 60_000,
     maxAttempts: 5,
+    afterOutcome: options.afterOutcome,
     async run({ payload, owner, signal }) {
       // Stores come from the owner only; the payload names a connection
       // inside that owner's scope.
@@ -153,12 +154,6 @@ export function connectorRefreshJob(
         // where a developer can find it.
         debugSensitive('Collecting %s failed: %O', payload.provider, error);
         throw toJobError(connector.classify(error));
-      } finally {
-        try {
-          options.onAttemptEnd?.(owner.id);
-        } catch {
-          console.warn('A refresh follow-up could not be queued');
-        }
       }
     },
   };

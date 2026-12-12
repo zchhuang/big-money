@@ -67,8 +67,11 @@ export function registerBackgroundJobs(
           : null,
       // A refresh changes the connection's health: check it for alerts.
       {
-        onAttemptEnd: profileId =>
-          enqueueEvaluation(getServerJobs(), profileId),
+        afterOutcome: ({ owner }) => {
+          if (owner.kind === 'profile') {
+            enqueueEvaluation(getServerJobs(), owner.id);
+          }
+        },
       },
     ),
   );

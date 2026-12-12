@@ -116,10 +116,10 @@ describe('connection.attention source', () => {
         draft.variant,
       ]),
     ).toEqual([
-      ['plaid:expired', 'action', 'action_needed:reauthorize'],
-      ['plaid:soon', 'warning', 'healthy:reauthorize_soon'],
-      ['plaid:soon-refreshing', 'warning', 'refreshing:reauthorize_soon'],
-      ['plaid:stale', 'warning', 'stale:none'],
+      ['plaid:expired', 'action', 'action:reauthorize'],
+      ['plaid:soon', 'warning', 'warning:reauthorize_soon'],
+      ['plaid:soon-refreshing', 'warning', 'warning:reauthorize_soon'],
+      ['plaid:stale', 'warning', 'warning:stale'],
     ]);
     expect(result.raised[0].payload).toEqual({
       provider: 'plaid',
@@ -130,6 +130,20 @@ describe('connection.attention source', () => {
       code: 'ITEM_LOGIN_REQUIRED',
     });
     expect(result.unknown).toEqual([]);
+  });
+
+  it('raises refreshing that gave up with nothing to do as a warning, not an action', () => {
+    const [draft] = report(
+      facts('down', {
+        state: 'action_needed',
+        action: 'wait',
+        code: 'INSTITUTION_DOWN',
+      }),
+    ).raised;
+    expect([draft.severity, draft.variant]).toEqual([
+      'warning',
+      'warning:wait',
+    ]);
   });
 
   it('does not judge a connection that is pending, refreshing or retrying', () => {
@@ -155,6 +169,24 @@ describe('connection.attention source', () => {
 });
 
 describe('raising and resolving', () => {
+  it('does not surface a "sign in soon" alert again while refreshes come and go', () => {
+    const alerts = store();
+    const soon = (state: ConnectionHealth['state']) =>
+      report(facts('a', { state, action: 'reauthorize_soon' }));
+    const [id] = alerts.apply(soon('healthy'), T0).surfaced;
+    alerts.markRead('ana', [id], T0 + 1);
+    alerts.dismiss('ben', [id], T0 + 1);
+    const states = ['refreshing', 'retrying', 'stale', 'healthy'] as const;
+    states.forEach((state, i) => {
+      expect(alerts.apply(soon(state), T0 + 10 + i).surfaced).toEqual([]);
+    });
+    expect(alerts.list('ana', T0 + 20).alerts[0]).toMatchObject({
+      isRead: true,
+      changedAt: new Date(T0).toISOString(),
+    });
+    expect(alerts.list('ben', T0 + 20).alerts[0].isDismissed).toBe(true);
+  });
+
   it('raises once however often the same report is applied', () => {
     const alerts = store();
     const first = alerts.apply(report(facts('a', loginExpired)), T0);
@@ -387,10 +419,23 @@ describe('alert jobs', () => {
 
   const owner = { kind: 'profile', id: 'shared' } as const;
   const payload = { provider: 'fixture', connectionId: 'conn-1' };
+  // The connection state each evaluation read, in order.
+  let seen: string[] = [];
+  beforeEach(() => {
+    seen = [];
+  });
 
   // The refresh job with a connector that fails as told, and evaluation
   // reading health exactly as Bank Sync does: from the refresh job's status.
-  function start(failure: ConnectorFailure | null, delayMs: number) {
+  function start(
+    failure: ConnectorFailure | null,
+    hooks: {
+      // Runs inside the refresh's after-outcome hook, before evaluation is queued.
+      onOutcome?: () => void;
+      // Runs after evaluation read health, before it applies the report.
+      beforeApply?: () => Promise<void>;
+    } = {},
+  ) {
     applyJobsSchema(db);
     const system: Jobs = createJobs({
       db,
@@ -411,28 +456,33 @@ describe('alert jobs', () => {
               failure ?? { code: 'X', action: 'wait', retryable: true },
           }),
           {
-            onAttemptEnd: profileId =>
-              enqueueEvaluation(system, profileId, delayMs),
+            afterOutcome: ({ owner: refreshOwner }) => {
+              hooks.onOutcome?.();
+              if (refreshOwner.kind === 'profile') {
+                enqueueEvaluation(system, refreshOwner.id);
+              }
+            },
           },
         ),
         evaluateJob({
           openAlerts: profileId => createAlertStore(db, vault, profileId),
-          readReports: profileId => [
-            connectionAttention([
-              {
-                ...payload,
-                institution: { name: INSTITUTION },
-                health: connectionHealth(
-                  system.status(
-                    { kind: 'profile', id: profileId },
-                    REFRESH_JOB,
-                    refreshKey(payload),
-                  ),
-                  null,
-                ),
-              },
-            ]),
-          ],
+          readReports: async profileId => {
+            const health = connectionHealth(
+              system.status(
+                { kind: 'profile', id: profileId },
+                REFRESH_JOB,
+                refreshKey(payload),
+              ),
+              null,
+            );
+            seen.push(health.state);
+            await hooks.beforeApply?.();
+            return [
+              connectionAttention([
+                { ...payload, institution: { name: INSTITUTION }, health },
+              ]),
+            ];
+          },
           watchedProfiles: () => ['shared', 'shared', 'other'],
           resolveJobs: () => system,
         }),
@@ -461,10 +511,11 @@ describe('alert jobs', () => {
   }
 
   it('raises an alert after a refresh fails for a login', async () => {
-    const system = start(
-      { code: 'ITEM_LOGIN_REQUIRED', action: 'reauthorize', retryable: false },
-      200,
-    );
+    const system = start({
+      code: 'ITEM_LOGIN_REQUIRED',
+      action: 'reauthorize',
+      retryable: false,
+    });
     await settle(system);
     expect(store().list('ana', Date.now()).alerts).toMatchObject([
       {
@@ -485,13 +536,56 @@ describe('alert jobs', () => {
       report({ ...facts('conn-1', loginExpired), provider: 'fixture' }),
       T0,
     );
-    const system = start(null, 200);
+    const system = start(null);
     await settle(system);
     expect(store().list('ana', Date.now()).alerts[0].state).toBe('resolved');
   });
 
+  it('evaluates after the refresh result is recorded, even with an evaluation already running', async () => {
+    let refreshStateAtOutcome: string | undefined;
+    let release = (): void => undefined;
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    let first = true;
+    const system = start(
+      { code: 'ITEM_LOGIN_REQUIRED', action: 'reauthorize', retryable: false },
+      {
+        onOutcome: () => {
+          refreshStateAtOutcome = system.status(
+            owner,
+            REFRESH_JOB,
+            refreshKey(payload),
+          )?.state;
+        },
+        // The first evaluation (a webhook's) read health mid-refresh and is
+        // still running when the refresh ends.
+        beforeApply: async () => {
+          if (first) {
+            first = false;
+            await held;
+          }
+        },
+      },
+    );
+    system.start();
+    const refresh = enqueueRefresh(system, owner.id, payload);
+    enqueueEvaluation(system, owner.id);
+    await system.waitFor(refresh.jobId, owner, { timeoutMs: 5_000 });
+    release();
+    const [evaluation] = system.listJobs(owner, { type: EVALUATE_JOB });
+    await system.waitFor(evaluation.id, owner, { timeoutMs: 5_000 });
+
+    expect(refreshStateAtOutcome).toBe('failed');
+    expect(seen[0]).toBe('refreshing');
+    expect(seen.at(-1)).toBe('action_needed');
+    expect(store().list('ana', Date.now()).alerts).toMatchObject([
+      { state: 'open', severity: 'action' },
+    ]);
+  });
+
   it('sweeps each watched profile once', async () => {
-    const system = start(null, 0);
+    const system = start(null);
     system.start();
     const { jobId } = system.enqueue(SWEEP_JOB, {
       owner: { kind: 'system' },
