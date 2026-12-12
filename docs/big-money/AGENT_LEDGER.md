@@ -2425,3 +2425,61 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - The new tests failed first.
   - Removing the validation fails its test.
 - **Remaining:** milestones 2–5.
+
+## 2026-12-12 — W1.1: per-account freshness, and the history stall reason (`claude/w1-1-account-freshness`)
+
+- **Scope:** W1.1's last not-done item ("PR 3a" per-account freshness), and
+  option 4 from the W1 list: the history stall guard's reason.
+- **Changes:**
+  - Migration `1797250000000-financial-account-seen` adds `seen_version`
+    and `seen_at` to `financial_account_sources`, plus a
+    `financial_source_versions` table for each connection's newest batch
+    (architecture ledger L019).
+  - Ingestion marks each account a batch carries, including one it
+    rejects, which keeps its date. An older batch changes nothing.
+  - Plaid dates an account by its stored record's time (the accounts read),
+    not the batch's.
+  - `accountList` gives `collections`, one `{ provider, connectionId,
+    seenAt, missing }` per connection (`AccountCollection` in loot-core).
+  - Bank Sync shows `updated 4m ago` per account, or
+    `! not in the last refresh · last seen 3d ago` in warning, and adds
+    `· N not in the last refresh` to the row's Accounts summary.
+  - The history stall guard throws with no action (it was
+    `configuration`, "The server is not set up to load it"), so the row
+    says only that loading stopped.
+  - Docs: FINANCIAL_DATA.md, PLAID.md and ROADMAP W1.1. Release note.
+- **Decisions:**
+  - Freshness is the batch that carried the account, not a balance date:
+    investment accounts report no cash balance, and a missing balance
+    deletes its row.
+  - Missing is judged per connection and shown under that connection. A
+    fresh-context review found that a combined state showed another
+    connection's time.
+  - Review fixes: a rejected account no longer reads as dropped; a batch
+    with no accounts flags all of them; the date comes from the accounts
+    read rather than any later read.
+  - Rows from before the migration stay undated rather than guessed.
+- **Checks:**
+  - Fail-first tests:
+    - ingestion: dated by the source's fetch time; left out marks missing;
+      an empty batch marks all; a rejected or refused account is not
+      missing; a late old batch keeps the newer date; each connection is
+      judged on its own; undated rows;
+    - Plaid path (`plaid/source.test.ts`): an accounts read that drops one
+      account flags only it; a transactions read keeps the accounts read's
+      date;
+    - schema up, down and up, including a half-applied run;
+    - the stall job gives no action;
+    - Bank Sync per-account lines and summary.
+  - Mutations, each undone afterwards: dropping the per-account time, the
+    rejected marking, or the connection version each turned a test red.
+    So did picking the first connection's entry in Bank Sync.
+  - Sandbox, on a local server: a refresh dated 14 accounts. One account was
+    simulated as dropped by lowering its version in the throwaway local
+    database, and was flagged. Before/after screenshots at 1280 and 390, in
+    Normal and Late.
+  - Surprise: a stale Vitest transform cache (`node_modules/.vitest-cache`)
+    hid the new migration from `import.meta.glob` in `src/migrations.ts`. The
+    router tests then failed with 500s until the cache was cleared.
+- **Remaining:** a real Plaid account dropping out has not been seen; it was
+  simulated in the local database.

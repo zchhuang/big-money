@@ -119,12 +119,10 @@ export function activityBackfillJob(plaid: {
           });
         }
         if (message === 'plaid-backfill-stalled') {
-          // Ours, not the provider's: the window stopped moving.
-          throw new PermanentJobError({
-            code: 'PLAID_BACKFILL_STALLED',
-            action: 'configuration',
-            message: actionMessages.configuration,
-          });
+          // Ours, not the provider's: the window stopped moving. Nothing the
+          // person could set would fix it, so no action: the row says only
+          // that loading stopped, and Load history can try again.
+          throw new PermanentJobError({ code: 'PLAID_BACKFILL_STALLED' });
         }
         const connector = createPlaidConnector({
           service: plaid.service,

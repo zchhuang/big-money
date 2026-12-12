@@ -194,6 +194,7 @@ describe('financial API accounts', () => {
         importStartDate: null,
         connections: [source],
         holdings: null,
+        collections: [{ ...source, seenAt: null, missing: false }],
       },
     ]);
     expect(listed.headers['cache-control']).toBe('no-store');

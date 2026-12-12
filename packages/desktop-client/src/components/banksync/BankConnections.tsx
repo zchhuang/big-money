@@ -13,7 +13,7 @@ import { accountQueries } from '#accounts';
 
 import { BankAccountMappings } from './BankAccountMappings';
 import { BankConnectionRow } from './BankConnectionRow';
-import { describeError } from './connectionStatus';
+import { collectionThrough, describeError } from './connectionStatus';
 import { reopenSignIn, useBankConnections } from './useBankConnections';
 import { useFinancialAccounts } from './useFinancialAccounts';
 
@@ -84,6 +84,14 @@ export function BankConnections() {
             budgetAccount => budgetAccount.id === account.actualAccountId,
           ),
         ).length,
+        missing: accounts.filter(
+          account =>
+            collectionThrough(
+              account,
+              connection.provider,
+              connection.connectionId,
+            )?.missing === true,
+        ).length,
       },
       accountsPanel: (
         <BankAccountMappings
@@ -94,6 +102,9 @@ export function BankConnections() {
           budgetAccounts={budgetAccounts}
           saving={financial.saving}
           errors={financial.errors}
+          provider={connection.provider}
+          connectionId={connection.connectionId}
+          now={now}
           onChoose={(account, choice, importStartDate) =>
             void financial.choose(account, choice, importStartDate)
           }

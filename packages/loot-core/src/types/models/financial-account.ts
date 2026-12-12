@@ -28,4 +28,19 @@ export type FinancialAccountEntity = {
  */
 export type FinancialAccountListEntity = FinancialAccountEntity & {
   holdings: 'tracked' | 'missing' | null;
+  /** One entry for each connection it comes from. */
+  collections: AccountCollection[];
+};
+
+/**
+ * When one connection last collected an account. `seenAt` is when the
+ * provider last returned it, null before that was recorded. `missing` is
+ * true when that connection's latest refresh left it out: the provider
+ * stopped returning it, so nothing new arrives through it.
+ */
+export type AccountCollection = {
+  provider: string;
+  connectionId: string;
+  seenAt: string | null;
+  missing: boolean;
 };

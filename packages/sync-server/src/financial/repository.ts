@@ -1,3 +1,4 @@
+import type { AccountCollection } from '@actual-app/core/types/models';
 import type Database from 'better-sqlite3';
 
 import { BUDGET_HOLDERS_SQL, profileHoldsBudget } from '#profiles/repository';
@@ -171,6 +172,101 @@ export function createFinancialRepository(
       db.prepare(
         'INSERT INTO financial_accounts(profile_id,id,payload) VALUES (?,?,?)',
       ).run(profileId, id, vault.seal(definition, context('account', id)));
+    },
+    // A batch at `version` carried this account, fetched at `seenAt` (null:
+    // carried but rejected, so its date stays). An older batch arriving late
+    // changes nothing.
+    markAccountSeen(
+      source: Source,
+      externalId: string,
+      version: number,
+      seenAt: string | null,
+    ) {
+      db.prepare(
+        `UPDATE financial_account_sources
+         SET seen_version=?, seen_at=COALESCE(?, seen_at)
+         WHERE profile_id=? AND provider=? AND connection_id=? AND external_id=?
+           AND (seen_version IS NULL OR seen_version <= ?)`,
+      ).run(
+        version,
+        seenAt,
+        profileId,
+        source.provider,
+        source.connectionId,
+        externalId,
+        version,
+      );
+    },
+    // The newest batch version ingested from a connection.
+    recordSourceVersion(source: Source, version: number) {
+      db.prepare(
+        `INSERT INTO financial_source_versions(profile_id,provider,connection_id,version)
+         VALUES (?,?,?,?)
+         ON CONFLICT(profile_id,provider,connection_id)
+         DO UPDATE SET version=MAX(version, excluded.version)`,
+      ).run(profileId, source.provider, source.connectionId, version);
+    },
+    // Each account's collection through each of its connections: when the
+    // provider last returned it, and whether that connection's newest batch
+    // left it out.
+    accountCollections(): Map<string, AccountCollection[]> {
+      const rows = db
+        .prepare<
+          [string],
+          {
+            account_id: string;
+            provider: string;
+            connection_id: string;
+            seen_version: number | null;
+            seen_at: string | null;
+            latest: number | null;
+          }
+        >(
+          `SELECT s.account_id, s.provider, s.connection_id, s.seen_version,
+             s.seen_at, v.version AS latest
+           FROM financial_account_sources s
+           LEFT JOIN financial_source_versions v
+             ON v.profile_id=s.profile_id AND v.provider=s.provider
+               AND v.connection_id=s.connection_id
+           WHERE s.profile_id=?
+           ORDER BY s.provider, s.connection_id`,
+        )
+        .all(profileId);
+      const result = new Map<string, AccountCollection[]>();
+      for (const row of rows) {
+        const list = result.get(row.account_id) ?? [];
+        let entry = list.find(
+          item =>
+            item.provider === row.provider &&
+            item.connectionId === row.connection_id,
+        );
+        if (!entry) {
+          entry = {
+            provider: row.provider,
+            connectionId: row.connection_id,
+            seenAt: null,
+            missing: true,
+          };
+          list.push(entry);
+        }
+        if (
+          row.seen_at !== null &&
+          (entry.seenAt === null ||
+            Date.parse(row.seen_at) > Date.parse(entry.seenAt))
+        ) {
+          entry.seenAt = row.seen_at;
+        }
+        // Undated rows (from before this was recorded) prove nothing missing.
+        if (
+          row.seen_version === null ||
+          row.latest === null ||
+          row.seen_version >= row.latest
+        ) {
+          entry.missing = false;
+        }
+        result.set(row.account_id, list);
+      }
+      return result;
     },
     insertAccountSource(source: Source, externalId: string, id: string) {
       db.prepare(

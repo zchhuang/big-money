@@ -112,10 +112,14 @@ export type SourceBatch = {
   // `balance`: what the source says the account holds. `null` when the source
   // reports none now (a balance kept from earlier is forgotten); left out by
   // a source that does not report balances (a kept one stays).
+  // `observedAt`: when the source itself last fetched the account, if it
+  // differs from the batch's (Plaid re-sends stored accounts with each
+  // batch); defaults to the batch's.
   accounts: {
     externalId: string;
     definition: AccountDefinition;
     balance?: AccountBalance | null;
+    observedAt?: string;
   }[];
   transactions: SourceTransaction[];
   // `full`: transactions plus rejected transactions are everything the

@@ -537,3 +537,189 @@ describe('acknowledged opening rows', () => {
     expect(openingRow()).toBeNull();
   });
 });
+
+describe('when each account was last collected', () => {
+  // Each account's collection through each connection, keyed by connection.
+  function collection() {
+    return Object.fromEntries(
+      store
+        .accountList()
+        .map(account => [
+          account.name,
+          Object.fromEntries(
+            account.collections.map(({ connectionId, seenAt, missing }) => [
+              connectionId,
+              { seenAt, missing },
+            ]),
+          ),
+        ]),
+    );
+  }
+  const here = source.connectionId;
+  const savings = {
+    externalId: 'savings-account',
+    definition: { name: 'Fixture savings', type: 'bank' as const, currency },
+  };
+  const wallet = batch().accounts[0];
+  function twoThenOne(second: Partial<SourceBatch>) {
+    store.ingestBatch(
+      batch({
+        version: 1,
+        observedAt: '2026-11-12T12:00:00Z',
+        accounts: [wallet, savings],
+        transactions: [],
+      }),
+    );
+    store.ingestBatch(
+      batch({
+        version: 2,
+        observedAt: '2026-11-13T08:00:00Z',
+        accounts: [wallet],
+        transactions: [],
+        ...second,
+      }),
+    );
+  }
+
+  it('dates each account by when the source last fetched it', () => {
+    store.ingestBatch(
+      batch({ version: 1, observedAt: '2026-11-12T12:00:00Z' }),
+    );
+    expect(collection()).toEqual({
+      'Fixture wallet': {
+        [here]: { seenAt: '2026-11-12T12:00:00Z', missing: false },
+      },
+    });
+    // A later batch that re-sends an account fetched earlier keeps that time.
+    store.ingestBatch(
+      batch({
+        version: 2,
+        observedAt: '2026-11-14T08:00:00Z',
+        accounts: [{ ...wallet, observedAt: '2026-11-13T07:00:00Z' }],
+      }),
+    );
+    expect(collection()['Fixture wallet'][here].seenAt).toBe(
+      '2026-11-13T07:00:00Z',
+    );
+  });
+
+  it('marks an account the latest batch from its connection left out', () => {
+    twoThenOne({});
+    expect(collection()).toEqual({
+      'Fixture wallet': {
+        [here]: { seenAt: '2026-11-13T08:00:00Z', missing: false },
+      },
+      'Fixture savings': {
+        [here]: { seenAt: '2026-11-12T12:00:00Z', missing: true },
+      },
+    });
+  });
+
+  it('marks every account when the latest batch from its connection has none', () => {
+    twoThenOne({ accounts: [] });
+    expect(collection()['Fixture wallet'][here].missing).toBe(true);
+    expect(collection()['Fixture savings'][here].missing).toBe(true);
+  });
+
+  it('does not call an account the source sent but could not read missing, and keeps its date', () => {
+    twoThenOne({
+      rejected: [
+        {
+          kind: 'account',
+          externalId: 'savings-account',
+          reason: 'malformed-record',
+        },
+      ],
+    });
+    expect(collection()['Fixture savings'][here]).toEqual({
+      seenAt: '2026-11-12T12:00:00Z',
+      missing: false,
+    });
+  });
+
+  it('does not call an account whose registration is refused missing, and keeps its date', () => {
+    twoThenOne({
+      accounts: [
+        wallet,
+        {
+          ...savings,
+          definition: { ...savings.definition, type: 'credit_card' as const },
+        },
+      ],
+    });
+    expect(collection()['Fixture savings'][here]).toEqual({
+      seenAt: '2026-11-12T12:00:00Z',
+      missing: false,
+    });
+  });
+
+  it('keeps the newer date when an older batch arrives late', () => {
+    store.ingestBatch(
+      batch({ version: 2, observedAt: '2026-11-13T08:00:00Z' }),
+    );
+    store.ingestBatch(
+      batch({ version: 1, observedAt: '2026-11-12T12:00:00Z' }),
+    );
+    expect(collection()['Fixture wallet'][here]).toEqual({
+      seenAt: '2026-11-13T08:00:00Z',
+      missing: false,
+    });
+  });
+
+  it("judges each of an account's connections on its own", () => {
+    const other = { provider: 'fixture-wallet', connectionId: 'wallet-2' };
+    store.ingestBatch(
+      batch({
+        version: 1,
+        observedAt: '2026-11-12T12:00:00Z',
+        accounts: [wallet, savings],
+        transactions: [],
+      }),
+    );
+    // The same account also comes through a second connection.
+    const id = store.resolveAccount(source, 'savings-account').id;
+    db.prepare(
+      'INSERT INTO financial_account_sources(profile_id,provider,connection_id,external_id,account_id) VALUES (?,?,?,?,?)',
+    ).run(
+      'profile-a',
+      other.provider,
+      other.connectionId,
+      'savings-elsewhere',
+      id,
+    );
+    store.ingestBatch(
+      batch({
+        source: other,
+        version: 1,
+        observedAt: '2026-11-13T09:00:00Z',
+        accounts: [{ ...savings, externalId: 'savings-elsewhere' }],
+        transactions: [],
+      }),
+    );
+    store.ingestBatch(
+      batch({
+        version: 2,
+        observedAt: '2026-11-14T08:00:00Z',
+        accounts: [wallet],
+        transactions: [],
+      }),
+    );
+    expect(collection()['Fixture savings']).toEqual({
+      [here]: { seenAt: '2026-11-12T12:00:00Z', missing: true },
+      'wallet-2': { seenAt: '2026-11-13T09:00:00Z', missing: false },
+    });
+  });
+
+  it('gives no date to an account no batch has carried since collection dates began', () => {
+    store.ingestBatch(
+      batch({ version: 1, observedAt: '2026-11-12T12:00:00Z' }),
+    );
+    db.prepare(
+      'UPDATE financial_account_sources SET seen_version=NULL, seen_at=NULL',
+    ).run();
+    expect(collection()['Fixture wallet'][here]).toEqual({
+      seenAt: null,
+      missing: false,
+    });
+  });
+});
