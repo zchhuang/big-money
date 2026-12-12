@@ -1,12 +1,78 @@
 # Categorization and Local AI (W3)
 
-The first W3 delivery is an Actual CLI review workflow. It uses the existing
-financial engine and category/rule system, leaving the W2 data models and W7 web
-redesign independent. The app's existing transaction table still provides bulk
-category editing and split editing. This delivery adds review, suggestions,
-feedback, guarded approval/undo, and recovery through `actual categorize`.
+Categorization review runs in two places on one engine: the app's **Review**
+screen (W3.1, below) and the `actual categorize` CLI. Both use the existing
+financial engine and category/rule system, and both work with no model. The
+engine (queue, correction suggestions, guarded approval and undo, recovery)
+lives in `packages/loot-core/src/shared/categorization/`; each front end has
+its own ledger adapter and feedback store.
 
-## Run the Workflow
+## Review Queue in the App
+
+**Review** in the top bar (on a phone, under More) lists every uncategorized
+transaction in open, on-budget accounts, newest first: split parts included;
+split parents, transfers, starting balances and zero amounts left out, as in
+the CLI. It works with the keyboard alone:
+
+| Key                  | Does                                                      |
+| -------------------- | --------------------------------------------------------- |
+| `↑` `↓` (or `j` `k`) | Move the cursor                                           |
+| `x` or Space         | Select or clear the row under the cursor                  |
+| Enter (or `c`)       | Choose a category for the row, or for the whole selection |
+| `a`                  | Accept the suggestion (row or selection)                  |
+| `d`                  | Dismiss the suggestion (row or selection)                 |
+| `s`                  | Split the row into categorized parts                      |
+| `z` or Cmd/Ctrl+Z    | Undo the queue's last change on this visit                |
+| Escape               | Clear the selection                                       |
+
+The keys act while the list has focus; once Tab moves focus to a row's
+button or into the split editor, keys belong to that control. The same
+actions are buttons on each row and in the selection bar, which sits above
+the tab bar on a phone. The header's one primary button accepts every
+current suggestion.
+
+- **Suggestions** are the CLI's correction suggestions: two consistent
+  approved corrections for the same payee, account and direction of money
+  suggest that category for the next one. The app has no local model; it
+  never asks one.
+- **Explicit choices win.** A category picked by hand applies to every
+  selected row, even one with a different suggestion, and is never credited
+  to a suggestion, even when it agrees; only Accept credits one. On this
+  device the queue never replaces a category already set; a row categorized
+  elsewhere in the meantime is left as it is and reported. Across devices
+  that holds only after sync: the budget's sync is last-writer-wins per
+  field, so a category chosen offline on one device can be overwritten by a
+  queue change made later on another.
+- **Bulk edits and splits are one change.** Each is a batch in the journal and
+  is undone together or not at all: if any transaction in it changed since,
+  the queue does not offer the undo and refuses it. A split is made through
+  Actual's own split code; its undo clears the parts' categories and joins
+  them back into one transaction, but only when the parts are still exactly
+  the ones the queue made. A part that cannot be categorized undoes the whole
+  split.
+- **Undo is the queue's own, and reaches only this visit.** Changes made here
+  are not on the app's global undo stack. Undo and Cmd/Ctrl+Z on this screen
+  undo the queue's last change made since the page opened, and only if its
+  transactions have not changed since; older changes stay in the journal but
+  are not offered. With nothing of this visit's to undo, Cmd/Ctrl+Z falls
+  through to the app's undo.
+- **Interrupted changes** are finished or marked as conflicts (as `recover`
+  does in the CLI) each time the queue loads.
+
+Feedback is kept per signed-in person (`local` in local mode) for each budget,
+in a file in the budget's folder on this device
+(`categorization/<scope hash>.json`, ARCHITECTURE_LEDGER L014). It is not part
+of the uploaded budget, so it does not sync and other devices do not see it,
+and it is separate from the CLI's sidecar: corrections made in the CLI do not
+suggest in the app, and the reverse. Ledger writes are plain category updates:
+the queue never creates rules on its own.
+
+Code: `packages/loot-core/src/server/categorization/` (ledger adapter,
+storage, service, handlers) and
+`packages/desktop-client/src/components/review/` (screen, row, split editor,
+key legend).
+
+## Run the CLI Workflow
 
 From the repository root, install dependencies and build the CLI and API:
 
@@ -102,7 +168,10 @@ Code lives in `packages/cli/src/categorization/`:
 - `types.ts`: transaction/category inputs, suggestion provenance, journal, and
   the small ledger/persistence/model interfaces.
 - `actual-ledger.ts`: adapter to existing Actual API reads/category updates.
-- `review.ts`: queue, learning, suggestions, approval/rejection/undo, and recovery.
+- `review.ts`: re-exports the shared engine from
+  `packages/loot-core/src/shared/categorization/review.ts` (queue, learning,
+  suggestions, approval/rejection/undo, batches, and recovery). State
+  validation is shared too (`state.ts`).
 - `storage.ts`: versioned atomic feedback sidecar, scoped to server URL, sync ID
   and the signed-in person's user ID (not their financial profile; PROFILES.md).
 - `model.ts`: loopback-only structured local inference.
@@ -129,10 +198,10 @@ avoid duplicates for matching imported IDs. Identity-changing imports and new
 provider projection paths need their own integration coverage before claiming the
 same guarantee. W6 must supply profile-scoped storage before multi-user deployment.
 
-W7 can expose these review operations in the redesigned interface. Browser UI
-must call an authenticated engine/server adapter; this Node CLI module should not
-be bundled directly into the browser. A future wrapper must preserve budget scope,
-locking, fingerprint checks, structured-output validation, and explicit approval.
+The app's review screen (above) runs the shared engine in the budget worker,
+not this Node module. It keeps budget scope, fingerprint checks, the journal
+and explicit approval; calls are serialized in the worker instead of the CLI's
+file lock.
 
 ## Validation and Remaining Work
 
@@ -157,6 +226,21 @@ local model**. Model-specific accuracy/abstention evaluation remains open until 
 model and representative labeled dataset are selected. Keep such data separate
 from personal budgets and report coverage as well as accuracy.
 
-Remaining integration work: W7 review UI, W8 periodic inference dispatch, W6
-profile-scoped persistence, shared/synchronized feedback, and evaluation against
-the user's selected local model. W3 is not marked fully complete by this CLI slice.
+App checks: `yarn workspace @actual-app/core exec vitest --run src/shared/categorization src/server/categorization`
+(engine and the worker service against a real budget database) and
+`yarn workspace @actual-app/web exec vitest --run src/components/review`.
+
+Known limits of the app queue: across devices, last-writer-wins sync can
+overwrite a category chosen offline elsewhere (see Explicit choices win). A
+split is written before its parts'
+decisions are journaled, so an interruption between the two leaves an
+ordinary split with uncategorized parts (shown in the queue) that the queue
+cannot join back. Renaming or merging a payee changes the fingerprint, so
+earlier corrections stop counting toward suggestions and their undo is
+refused. Feedback entries are never pruned.
+
+Remaining integration work: W8 periodic inference dispatch, local-model
+suggestions in the app, shared/synchronized feedback (including between the CLI
+and the app), and evaluation against the user's selected local model. W3.1
+(review without AI) is delivered by the app screen and the CLI; W3 as a whole
+is not complete.
