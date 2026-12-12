@@ -56,6 +56,7 @@ import { useSyncServerStatus } from '#hooks/useSyncServerStatus';
 import type { TableRef } from './Account';
 import { Balances } from './Balance';
 import { BalanceHistoryGraph } from './BalanceHistoryGraph';
+import { BankBalanceCheck } from './BankBalanceCheck';
 import { ReconcileMenu, ReconcilingMessage } from './Reconcile';
 
 type AccountHeaderProps = {
@@ -341,6 +342,14 @@ export function AccountHeader({
             }}
           />
         </View>
+        {account && reconcileAmount == null && (
+          <View style={{ marginTop: 10, maxWidth: 720 }}>
+            <BankBalanceCheck
+              accountId={account.id}
+              onAdjust={onCreateReconciliationTransaction}
+            />
+          </View>
+        )}
         <SpaceBetween gap={10} style={{ marginTop: 12 }}>
           {canSync && (
             <Button

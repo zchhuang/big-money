@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { SvgFilter } from '@actual-app/components/icons/v1';
@@ -89,6 +89,8 @@ type TransactionListWithBalancesProps = {
   isReconciling?: boolean;
   onToggleTransactionCleared?: (transaction: TransactionEntity) => void;
   filtered?: boolean;
+  /** Shown under the balances, above the search field. */
+  belowBalances?: ReactNode;
 };
 
 export function TransactionListWithBalances({
@@ -109,6 +111,7 @@ export function TransactionListWithBalances({
   isReconciling = false,
   onToggleTransactionCleared,
   filtered = false,
+  belowBalances,
 }: TransactionListWithBalancesProps) {
   const selectedInst = useSelected('transactions', [...transactions], []);
 
@@ -150,6 +153,7 @@ export function TransactionListWithBalances({
               </>
             )}
           </View>
+          {belowBalances}
           <TransactionSearchInput
             placeholder={searchPlaceholder}
             onSearch={onSearch}

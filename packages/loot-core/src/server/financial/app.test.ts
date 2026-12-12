@@ -2,6 +2,10 @@ import * as asyncStorage from '#platform/server/asyncStorage';
 import * as connection from '#platform/server/connection';
 import * as db from '#server/db';
 import { PostError } from '#server/errors';
+import {
+  readBankBalanceCheck,
+  saveBankBalances,
+} from '#server/financial-sync/bank-balance';
 import * as requests from '#server/post';
 import { loadPrefs, savePrefs } from '#server/prefs';
 import { getServer } from '#server/server-config';
@@ -110,6 +114,90 @@ describe('financial account mapping changes', () => {
     );
   });
 
+  describe('the kept bank balance', () => {
+    beforeEach(async () => {
+      await db.insertAccount({ id: 'acct-other', name: 'Savings' });
+      await saveBankBalances([
+        {
+          account: 'acct-open',
+          bankBalance: 50000,
+          asOf: '2026-11-12T10:00:00.000Z',
+          unavailable: [],
+        },
+        {
+          account: 'acct-other',
+          bankBalance: 7000,
+          asOf: '2026-11-12T10:00:00.000Z',
+          unavailable: [],
+        },
+      ]);
+    });
+    // The server: the bank account is mapped to Checking until a change.
+    function fakeServer() {
+      return vi
+        .spyOn(requests, 'post')
+        .mockImplementation(async (url, body) => {
+          const path = String(url).slice(
+            String(getServer()?.FINANCIAL_SERVER).length,
+          );
+          if (path === '/accounts') return [serverAccount];
+          if (path.endsWith('/unmap')) {
+            return { ...serverAccount, actualAccountId: null };
+          }
+          return {
+            ...serverAccount,
+            actualAccountId: (body as { actualAccountId: string })
+              .actualAccountId,
+          };
+        });
+    }
+    async function balanceCurrent(id: string) {
+      return (
+        await db.first<{ balance_current: number | null }>(
+          'SELECT balance_current FROM accounts WHERE id = ?',
+          [id],
+        )
+      )?.balance_current;
+    }
+
+    it('is forgotten for the account a bank account is unmapped from', async () => {
+      fakeServer();
+      await unmap({ id: 'canonical-checking' });
+
+      expect(await readBankBalanceCheck('acct-open')).toBeNull();
+      expect(await balanceCurrent('acct-open')).toBeNull();
+      // Another account's check is not touched.
+      expect(await readBankBalanceCheck('acct-other')).toMatchObject({
+        bankBalance: 7000,
+      });
+    });
+
+    it('is forgotten for both accounts when a bank account moves to another', async () => {
+      fakeServer();
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-other',
+        importStartDate: null,
+      });
+
+      expect(await readBankBalanceCheck('acct-open')).toBeNull();
+      expect(await readBankBalanceCheck('acct-other')).toBeNull();
+      expect(await balanceCurrent('acct-other')).toBeNull();
+    });
+
+    it('is kept when the server refuses the change', async () => {
+      vi.spyOn(requests, 'post').mockImplementation(async url => {
+        if (String(url).endsWith('/accounts')) return [serverAccount];
+        throw new PostError('financial-account-not-found');
+      });
+      await unmap({ id: 'canonical-checking' });
+
+      expect(await readBankBalanceCheck('acct-open')).toMatchObject({
+        bankBalance: 50000,
+      });
+    });
+  });
+
   it('creates a budget account with no starting balance once the server has mapped it', async () => {
     const request = vi
       .spyOn(requests, 'post')
@@ -196,7 +284,7 @@ describe('financial account mapping changes', () => {
     ).rejects.toThrow('disk full');
     expect(
       request.mock.calls.map(([url]) => String(url).split('/').pop()),
-    ).toEqual(['map', 'unmap']);
+    ).toEqual(['accounts', 'map', 'unmap']);
   });
 
   it('refuses a blank name without calling the server', async () => {

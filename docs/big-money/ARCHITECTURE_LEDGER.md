@@ -493,6 +493,15 @@ and
 computing it in the app from budget rows (the app cannot tell rows the bank
 sent from rows the user changed).
 
+The check on screen (PR 2, 2026-12-11) keeps the last bank balance in the
+budget, not on the server: a synced preference per account plus Actual's
+`balance_current`, written in the sync's mutation, and recomputed against the
+budget's rows on read. It works offline and follows edits at once. Rejected:
+fetching the plan to show the check (a request per account view), and
+keeping the last sync result only in memory (gone on reload, missing on other
+devices). "Add an adjustment" is Actual's reconciliation transaction, offered
+only where no opening follows.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

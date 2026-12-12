@@ -1885,3 +1885,36 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** PR 3 (trailing activity re-read with real windows, backfill
   job, refresh calls activity), PR 4 (unsupported accounts, "Add
   investments").
+
+## 2026-12-11 — W2.2 PR 2: the balance check on screen (`claude/w2-2-balance-check`)
+
+- **Scope:** PR 2 of `plans/w2-2-reconciliation.md`: show the balance check and
+  offer "Add an adjustment" (D2), with the D1 text about the Starting Balance.
+- **Changes:** each sync keeps every account's bank balance in the budget
+  (synced preference `bank-balance-<account>` and `balance_current`), clears
+  unmapped accounts, and leaves both alone for a server that sends no
+  balances (`financial-sync/bank-balance.ts`). Handler
+  `financial-balance-check` sets it against the budget as it is now and says
+  whether a Big Money Starting Balance still follows the bank. The desktop
+  account header and the phone account page (under the balance) show the
+  check; "Add an adjustment" is Actual's reconciliation transaction and is
+  offered only where no Starting Balance follows. Docs: FINANCIAL_DATA.md,
+  ARCHITECTURE_LEDGER L015, ROADMAP progress, release note.
+- **Review (fresh context):** nothing must-fix. Fixed: reload only on changes
+  to transactions, preferences or accounts; never show the previous account's
+  check after switching; no double adjustment from quick clicks (seen in the
+  browser before the fix: three clicks added three rows); hide the check while
+  reconciling on desktop, as on phone. Left: translated pieces joined into one
+  sentence; closed accounts are not filtered (the server sends none).
+- **Checks:** recorded in the PR; the loot-core tests failed before the save
+  was wired into the sync.
+- **Remaining:** transfer matching (PR 3) and its review list (PR 4).
+- **Coordinator review (2026-12-12):** an account whose Starting Balance is on
+  its way from another device (held `missing-row` or `duplicate-rows`) is kept
+  as waiting, shows "Waiting for another device" and offers no adjustment,
+  which would otherwise stay wrong for good. Map, map-new and unmap forget the
+  kept check and `balance_current` of the accounts involved. Failed
+  adjustments raise an error notice; the click guard is keyed on difference
+  and as-of. Every unavailable reason is listed; `role="status"` is on the
+  status line. New tests (waiting, mapping changes, one click, negative card
+  balance) failed before their change.
