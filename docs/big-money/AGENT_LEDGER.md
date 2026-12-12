@@ -1621,3 +1621,24 @@ and completed-task reports. Their checks are historical results, not new reruns.
   investment activity calls approved.
 - **Remaining:** W5.1's overview half follows W1.2's ingest; real-data reliance
   waits on W1.2's Production and Fidelity access steps.
+
+## 2026-12-11 — W1.2: consent-only Investments and Liabilities (`claude/w1-2-consented-products`)
+
+- **Scope:** the user's billing decision D3 for W1.2, relayed by the
+  coordinator.
+- **Changes:**
+  - `PLAID_OPTIONAL_PRODUCTS` defaults to empty, and the new
+    `PLAID_CONSENTED_PRODUCTS` defaults to `investments,liabilities`. A default
+    Link sends them as `additional_consented_products`, so the user consents at
+    Link and is billed only on first call.
+  - The connector counts consented products as configured, so a brokerage Link
+    still refreshes holdings. A default-Link Item still collects only what it
+    was initialized with.
+  - `.env.plaid.example` changed, and PLAID.md has a "Products and billing"
+    section: the decision, a migration note, and what "Add investments" needs.
+- **Checks:** Plaid tests written first and failing (5), then passing.
+  Dropping consented products from the connector fails the brokerage-Link
+  test.
+- **Remaining:** the user's own `.env.plaid` still lists both as optional (old
+  behavior) until edited. "Add investments" (W1.2 PR 4) is documented, not
+  built.

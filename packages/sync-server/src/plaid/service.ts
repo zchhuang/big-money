@@ -65,7 +65,11 @@ export function createPlaidService(
   }
   function requireProduct(product: string) {
     if (
-      ![...config.products, ...config.optionalProducts].some(p => p === product)
+      ![
+        ...config.products,
+        ...config.optionalProducts,
+        ...config.consentedProducts,
+      ].some(p => p === product)
     ) {
       throw new Error('plaid-product-not-configured');
     }
@@ -173,11 +177,16 @@ export function createPlaidService(
     async createLink(profileId: string, itemId?: string, product?: string) {
       if (product) requireProduct(product);
       const products = product
-        ? [...config.products, ...config.optionalProducts].filter(
-            p => p === product,
-          )
+        ? [
+            ...config.products,
+            ...config.optionalProducts,
+            ...config.consentedProducts,
+          ].filter(p => p === product)
         : config.products;
       const optionalProducts = config.optionalProducts.filter(
+        p => !products.includes(p),
+      );
+      const consentedProducts = config.consentedProducts.filter(
         p => !products.includes(p),
       );
       const request: LinkTokenCreateRequest = {
@@ -194,7 +203,12 @@ export function createPlaidService(
           ? { access_token: store.token(profileId, itemId) }
           : {
               products,
-              optional_products: optionalProducts,
+              ...(optionalProducts.length
+                ? { optional_products: optionalProducts }
+                : {}),
+              ...(consentedProducts.length
+                ? { additional_consented_products: consentedProducts }
+                : {}),
             }),
       };
       let data;

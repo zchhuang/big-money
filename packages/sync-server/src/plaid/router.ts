@@ -173,6 +173,7 @@ export function createPlaidRouter(
           environment: current?.config.environment ?? null,
           products: current?.config.products ?? [],
           optionalProducts: current?.config.optionalProducts ?? [],
+          consentedProducts: current?.config.consentedProducts ?? [],
         },
       });
     } catch {

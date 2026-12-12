@@ -7,6 +7,12 @@ export type PlaidConfig = {
   encryptionKey: Buffer;
   products: Products[];
   optionalProducts: Products[];
+  /**
+   * Asked for at Link but not initialized: the user consents once, and a
+   * product is billed only when first called (PLAID.md, "Products and
+   * billing").
+   */
+  consentedProducts: Products[];
   countryCodes: CountryCode[];
   redirectUri?: string;
   webhook?: string;
@@ -57,12 +63,25 @@ export function readPlaidConfig(env = process.env): PlaidConfig | null {
     ];
   }
   const required = products(env.PLAID_PRODUCTS ?? 'transactions');
-  const optional = products(
-    env.PLAID_OPTIONAL_PRODUCTS ?? 'investments,liabilities',
-  );
+  // Optional products are billed from Item creation, so none by default.
+  const optional = products(env.PLAID_OPTIONAL_PRODUCTS ?? '');
   if (!required.length || optional.some(p => required.includes(p))) {
     throw new Error(
       'Plaid requires non-overlapping required and optional products',
+    );
+  }
+  const explicitConsent = env.PLAID_CONSENTED_PRODUCTS;
+  const consented =
+    explicitConsent === undefined
+      ? // The default never repeats a product requested another way, so a
+        // server that still lists Investments as optional keeps working.
+        products('investments,liabilities').filter(
+          p => !required.includes(p) && !optional.includes(p),
+        )
+      : products(explicitConsent);
+  if (consented.some(p => required.includes(p) || optional.includes(p))) {
+    throw new Error(
+      'Plaid consented products must not also be required or optional',
     );
   }
   const countryCodes = (env.PLAID_COUNTRY_CODES ?? 'US')
@@ -84,6 +103,7 @@ export function readPlaidConfig(env = process.env): PlaidConfig | null {
     encryptionKey,
     products: required,
     optionalProducts: optional,
+    consentedProducts: consented,
     countryCodes,
     redirectUri: env.PLAID_REDIRECT_URI,
     webhook: env.PLAID_WEBHOOK_URL,

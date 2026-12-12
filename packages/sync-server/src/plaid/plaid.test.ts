@@ -157,11 +157,14 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe('Plaid configuration and encryption', () => {
-  it('is opt-in, sandbox-first, and keeps optional products separate', () => {
+  it('is opt-in, sandbox-first, and only asks consent for Investments and Liabilities by default', () => {
     expect(readPlaidConfig({})).toBeNull();
     expect(configuration().environment).toBe('sandbox');
     expect(configuration().products).toEqual([Products.Transactions]);
-    expect(configuration().optionalProducts).toEqual([
+    // Optional products are billed when the Item is created; consented
+    // ones only when first called (decision D3, 2026-12-11).
+    expect(configuration().optionalProducts).toEqual([]);
+    expect(configuration().consentedProducts).toEqual([
       Products.Investments,
       Products.Liabilities,
     ]);
@@ -177,6 +180,26 @@ describe('Plaid configuration and encryption', () => {
     expect(() =>
       readPlaidConfig({ ...env, PLAID_OPTIONAL_PRODUCTS: 'transactions' }),
     ).toThrow();
+    expect(() =>
+      readPlaidConfig({ ...env, PLAID_CONSENTED_PRODUCTS: 'transfer' }),
+    ).toThrow();
+    expect(() =>
+      readPlaidConfig({
+        ...env,
+        PLAID_OPTIONAL_PRODUCTS: 'liabilities',
+        PLAID_CONSENTED_PRODUCTS: 'liabilities',
+      }),
+    ).toThrow();
+  });
+  it('keeps a server that still sets PLAID_OPTIONAL_PRODUCTS working, asking consent only for the rest', () => {
+    const config = readPlaidConfig({
+      ...env,
+      PLAID_OPTIONAL_PRODUCTS: 'investments',
+    });
+    expect(config).toMatchObject({
+      optionalProducts: [Products.Investments],
+      consentedProducts: [Products.Liabilities],
+    });
   });
   it('rejects tampering, wrong keys, and ciphertext moved to another record', () => {
     const vault = createVault(key);
@@ -202,8 +225,10 @@ describe('Link lifecycle and persistence', () => {
     expect(link.url).toBe('https://secure.plaid.com/link/test');
     expect(calls[0].body).toMatchObject({
       products: ['transactions'],
-      optional_products: ['investments', 'liabilities'],
+      additional_consented_products: ['investments', 'liabilities'],
     });
+    // Nothing beyond Transactions is initialized, so nothing else is billed.
+    expect(calls[0].body).not.toHaveProperty('optional_products');
     expect(calls[0].body).not.toHaveProperty('account_filters');
     expect(await api.complete(profileId, link.sessionId)).toMatchObject({
       itemId,
@@ -225,7 +250,10 @@ describe('Link lifecycle and persistence', () => {
   it('can connect investment-only institutions without requiring Transactions', async () => {
     await service().createLink(profileId, undefined, 'investments');
     expect(calls[0].body.products).toEqual(['investments']);
-    expect(calls[0].body.optional_products).toEqual(['liabilities']);
+    expect(calls[0].body.additional_consented_products).toEqual([
+      'liabilities',
+    ]);
+    expect(calls[0].body).not.toHaveProperty('optional_products');
   });
   it('keeps a completed Link exchange encrypted across a SQLite reopen', async () => {
     seed();

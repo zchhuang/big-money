@@ -98,6 +98,9 @@ export function createPlaidConnector({
   const configured = new Set<string>([
     ...config.products,
     ...config.optionalProducts,
+    // A brokerage Link initializes Investments though it is only consented
+    // by default; the Item's own products still decide what is collected.
+    ...config.consentedProducts,
   ]);
   // Ingestion runs after each stored step. A failed ingestion does not stop
   // collection: the provider data is stored, the run reports the failure,
