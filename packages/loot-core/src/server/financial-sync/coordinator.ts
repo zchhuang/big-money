@@ -69,6 +69,7 @@ export async function readBudgetRows(plan: LedgerPlan): Promise<BudgetRow[]> {
   const ids = [
     ...plan.upserts.map(u => u.actualTransactionId),
     ...plan.deletions.map(d => d.actualTransactionId),
+    ...(plan.openings ?? []).map(o => o.actualTransactionId),
   ].filter((id): id is string => id !== null);
 
   const found = new Map<string, BudgetRow>();
@@ -283,13 +284,14 @@ export async function applyLedgerPlan(
       // Pass 1: add what the budget does not have. Whether an account has
       // rows of its own is read before any bank row is added.
       const before = await readBudgetRows(plan);
+      const ownHistory = await readOwnHistory([
+        ...new Set(openings.map(o => o.transaction.account)),
+      ]);
       const firstOpenings = decideOpenings(
         openings,
         before,
         openAccounts,
-        await readOwnHistory([
-          ...new Set(openings.map(o => o.transaction.account)),
-        ]),
+        ownHistory,
         plan.upserts,
       );
       const first = decideSync(plan, before, openAccounts);
@@ -301,11 +303,14 @@ export async function applyLedgerPlan(
       // acknowledgements, added rows included.
       const rows = await readBudgetRows(plan);
       const second = decideSync(plan, rows, openAccounts);
+      // With the same inputs as pass 1, an opening it added is found here
+      // and acknowledged; one it held is held again.
       const secondOpenings = decideOpenings(
         openings,
         rows,
         openAccounts,
-        new Set(),
+        ownHistory,
+        plan.upserts,
       );
       await writeChanges({
         ...second,
@@ -322,17 +327,7 @@ export async function applyLedgerPlan(
         second,
         ...countAdds(first.adds, rows, addedIds),
         openingsAdded: firstOpenings.adds.length,
-        // Held in pass 1 (an account of the user's own, or not synced with
-        // another device yet) or in pass 2.
-        secondOpenings: {
-          ...secondOpenings,
-          held: [
-            ...firstOpenings.held.filter(
-              h => h.reason === 'own-history' || h.reason === 'missing-row',
-            ),
-            ...secondOpenings.held,
-          ],
-        },
+        secondOpenings,
         balances,
       };
     });
@@ -344,6 +339,11 @@ export async function applyLedgerPlan(
     ...second.acknowledgements.map(({ canonicalId, id }) => ({
       kind: 'transaction' as const,
       canonicalId,
+      actualTransactionId: id,
+    })),
+    ...secondOpenings.acknowledgements.map(({ financialAccountId, id }) => ({
+      kind: 'opening' as const,
+      canonicalId: financialAccountId,
       actualTransactionId: id,
     })),
     ...second.acknowledgedDeletions.map(canonicalId => ({
@@ -361,6 +361,13 @@ export async function applyLedgerPlan(
       if (entry.kind === 'transaction') {
         acknowledgement.transactions.push({
           canonicalId: entry.canonicalId,
+          actualTransactionId: entry.actualTransactionId,
+        });
+      } else if (entry.kind === 'opening') {
+        // Only sent when there is one, so a server older than W2.2 sees the
+        // same request as before.
+        (acknowledgement.openings ??= []).push({
+          financialAccountId: entry.canonicalId,
           actualTransactionId: entry.actualTransactionId,
         });
       } else {

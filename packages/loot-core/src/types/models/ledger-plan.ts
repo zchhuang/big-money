@@ -45,6 +45,12 @@ export type LedgerPlanBalanceUnavailableReason =
  */
 export type LedgerPlanOpening = {
   financialAccountId: string;
+  /**
+   * The budget row the server was told holds this opening, if any. A device
+   * that lacks it has not synced with the one that wrote it, and must not
+   * write a second.
+   */
+  actualTransactionId: string | null;
   transaction: PlannedTransaction;
 };
 
@@ -98,4 +104,9 @@ export type LedgerAcknowledgement = {
   transactions: Array<{ canonicalId: string; actualTransactionId: string }>;
   /** Removals that are complete: the row is deleted or never existed. */
   removals: string[];
+  /**
+   * Budget rows written for (or found holding) each opening, by financial
+   * account. Missing from apps older than W2.2.
+   */
+  openings?: Array<{ financialAccountId: string; actualTransactionId: string }>;
 };

@@ -70,9 +70,12 @@ function server(initial: Array<[string, PlannedTransaction]>) {
     ]),
   );
   const sent: LedgerAcknowledgement[] = [];
+  // Opening rows the server was told about, by financial account.
+  const openingRows = new Map<string, string>();
   let failNext = false;
   return {
     sent,
+    openingRows,
     failNextAcknowledgement() {
       failNext = true;
     },
@@ -86,6 +89,7 @@ function server(initial: Array<[string, PlannedTransaction]>) {
     // What unmapping and mapping again to `account` do to the plan: the
     // budget's links are gone and every row now targets the new account.
     remap(account: string) {
+      openingRows.clear();
       for (const entry of state.values()) {
         entry.actualTransactionId = null;
         entry.removalAcknowledged = false;
@@ -132,6 +136,10 @@ function server(initial: Array<[string, PlannedTransaction]>) {
       }
       for (const canonicalId of ack.removals) {
         state.get(canonicalId)!.removalAcknowledged = true;
+      }
+      for (const { financialAccountId, actualTransactionId } of ack.openings ??
+        []) {
+        openingRows.set(financialAccountId, actualTransactionId);
       }
     },
   };
@@ -575,7 +583,18 @@ describe('opening rows and the balance check', () => {
     openings: LedgerPlanOpening[],
     balances: LedgerPlanBalance[] = [],
   ): LedgerPlan {
-    return { ...s.plan(), openings, balances };
+    // Each opening carries the row the server was told about.
+    return {
+      ...s.plan(),
+      openings: openings.map(o => ({
+        ...o,
+        actualTransactionId:
+          o.actualTransactionId ??
+          s.openingRows.get(o.financialAccountId) ??
+          null,
+      })),
+      balances,
+    };
   }
   function opening(
     amount: number,
@@ -583,6 +602,7 @@ describe('opening rows and the balance check', () => {
   ): LedgerPlanOpening {
     return {
       financialAccountId: 'bank-1',
+      actualTransactionId: null,
       transaction: {
         account: 'checking',
         date: '2026-11-01',
@@ -616,7 +636,7 @@ describe('opening rows and the balance check', () => {
     });
   });
 
-  it('writes the opening as a Starting Balance row, follows the bank, and never acknowledges it', async () => {
+  it('writes the opening as a Starting Balance row, acknowledges its row, and follows the bank', async () => {
     const s = server([['posted', planned('posted')]]);
 
     const first = await applyLedgerPlan(withOpening(s, [opening(51299)]), ack =>
@@ -636,6 +656,11 @@ describe('opening rows and the balance check', () => {
     expect(s.sent.flatMap(a => a.transactions.map(t => t.canonicalId))).toEqual(
       ['posted'],
     );
+    // The opening's row is acknowledged on its own list.
+    const written = await openingRow();
+    expect(s.sent.flatMap(a => a.openings ?? [])).toEqual([
+      { financialAccountId: 'bank-1', actualTransactionId: written!.id },
+    ]);
 
     // Older history arrives: the bank's balance is the same, so the opening
     // shrinks by what was imported.
@@ -723,6 +748,53 @@ describe('opening rows and the balance check', () => {
       held: [{ financialAccountId: 'bank-1', id: null, reason: 'missing-row' }],
     });
     expect(await openingRow()).toBeNull();
+  });
+
+  it('writes no second opening on a device that has not received the first, for an account with no bank rows', async () => {
+    // Another device wrote and acknowledged the opening of a loan with no
+    // transactions; this budget has not received it.
+    const s = server([]);
+    s.openingRows.set('bank-1', 'row-on-other-device');
+
+    const result = await applyLedgerPlan(
+      withOpening(s, [opening(-2500000)]),
+      ack => s.acknowledge(ack),
+    );
+
+    expect(result.openings.held).toEqual([
+      {
+        financialAccountId: 'bank-1',
+        id: 'row-on-other-device',
+        reason: 'missing-row',
+      },
+    ]);
+    expect(await openingRow()).toBeNull();
+    expect(s.sent).toEqual([]);
+  });
+
+  it('keeps the opening where it is after the bank account moves to another budget account, as bank rows do', async () => {
+    const s = server([['posted', planned('posted')]]);
+    await applyLedgerPlan(withOpening(s, [opening(51299)]), ack =>
+      s.acknowledge(ack),
+    );
+    const before = await openingRow();
+
+    // Unmapped from Checking and mapped to Savings: the server forgot the
+    // opening's row, and the plan now targets Savings.
+    s.remap('savings');
+    const result = await applyLedgerPlan(
+      withOpening(s, [opening(61299, { account: 'savings' })]),
+      ack => s.acknowledge(ack),
+    );
+
+    expect(result.openings).toEqual({ added: 0, updated: 1, held: [] });
+    expect(await openingRow()).toMatchObject({
+      id: before!.id,
+      account: 'checking',
+      amount: 61299,
+    });
+    expect((await liveRows()).filter(r => r.account === 'savings')).toEqual([]);
+    expect(s.openingRows.get('bank-1')).toBe(before!.id);
   });
 
   it('reports the bank balance next to the budget balance, pending rows apart', async () => {

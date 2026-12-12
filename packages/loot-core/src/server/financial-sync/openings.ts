@@ -18,10 +18,11 @@ import type { BalanceCheck, BudgetRow, OpeningDecision } from './models';
  * It is added only to an account that holds no rows of the user's own
  * (`ownHistory`, decision D2), and not at all when it would be zero.
  *
- * Openings are never acknowledged, so the bank rows of the plan (`upserts`)
- * tell whether another device has synced this account: a row the server
- * knows that this budget lacks means that device may have written the
- * opening too, so none is added until its changes arrive.
+ * Openings are acknowledged like bank rows. When the server knows the
+ * opening's row and this budget lacks it, another device wrote it and this
+ * budget has not received it yet: it is held `missing-row`, never written
+ * twice. Before any acknowledgement, a bank row of the plan that the server
+ * knows and this budget lacks (`upserts`) means the same for its account.
  */
 export function decideOpenings(
   openings: readonly LedgerPlanOpening[],
@@ -30,7 +31,12 @@ export function decideOpenings(
   ownHistory: ReadonlySet<string>,
   upserts: LedgerPlan['upserts'] = [],
 ): OpeningDecision {
-  const decision: OpeningDecision = { adds: [], updates: [], held: [] };
+  const decision: OpeningDecision = {
+    adds: [],
+    updates: [],
+    acknowledgements: [],
+    held: [],
+  };
   const ids = new Set(rows.map(r => r.id));
   const unsynced = new Set(
     upserts
@@ -38,7 +44,7 @@ export function decideOpenings(
       .map(u => u.transaction.account),
   );
   for (const opening of openings) {
-    const { financialAccountId, transaction } = opening;
+    const { financialAccountId, actualTransactionId, transaction } = opening;
     const existing = findByImportedId(rows, transaction.imported_id);
     if (existing === 'ambiguous') {
       decision.held.push({
@@ -47,7 +53,13 @@ export function decideOpenings(
         reason: 'duplicate-rows',
       });
     } else if (!existing) {
-      if (!openAccounts.has(transaction.account)) {
+      if (actualTransactionId) {
+        decision.held.push({
+          financialAccountId,
+          id: actualTransactionId,
+          reason: 'missing-row',
+        });
+      } else if (!openAccounts.has(transaction.account)) {
         decision.held.push({
           financialAccountId,
           id: null,
@@ -68,13 +80,26 @@ export function decideOpenings(
       } else if (transaction.amount !== 0) {
         decision.adds.push(opening);
       }
-    } else if (existing.tombstone) {
+    } else if (actualTransactionId && actualTransactionId !== existing.id) {
       decision.held.push({
         financialAccountId,
         id: existing.id,
-        reason: 'deleted-by-user',
+        reason: 'mapping-conflict',
       });
     } else {
+      // Acknowledged even when the user deleted it, so no other device
+      // writes another.
+      if (!actualTransactionId) {
+        decision.acknowledgements.push({ financialAccountId, id: existing.id });
+      }
+      if (existing.tombstone) {
+        decision.held.push({
+          financialAccountId,
+          id: existing.id,
+          reason: 'deleted-by-user',
+        });
+        continue;
+      }
       const change = decideBankChange(existing, transaction, openAccounts);
       if (change === null) continue;
       if ('reason' in change) {

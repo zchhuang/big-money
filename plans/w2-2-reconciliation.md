@@ -149,7 +149,10 @@ balance is right, but Actual cannot make a transfer within one account (D4).
    the balance check in the sync result; the mapping screen's copy stops
    saying a new account differs until reconciliation is added. Tests with
    fixtures only, failing first.
-2. **Balance check on screen** and "Add an adjustment" (D2).
+2. **Balance check on screen** and "Add an adjustment" (D2). The screen must
+   say that editing the Starting Balance by hand without reconciling is put
+   back at the next sync (D1), and that reconciling while a posted
+   transaction is still on its way freezes the opening with it.
 3. **Transfer matching** on the server (`financial/transfers/`), plan
    `transfers`/`unlinks`, coordinator linking and unlinking.
 4. **Review list** for proposed and linked transfers, with undo; D4.

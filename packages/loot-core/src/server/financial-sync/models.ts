@@ -72,6 +72,7 @@ export type OpeningHeldReason =
       | 'locked'
       | 'deleted-by-user'
       | 'missing-row'
+      | 'mapping-conflict'
       | 'duplicate-rows'
       | 'split'
       | 'account-unavailable'
@@ -81,10 +82,12 @@ export type OpeningHeldReason =
    * difference instead. */
   | 'own-history';
 
-/** What to do with the plan's opening rows. Never acknowledged. */
+/** What to do with the plan's opening rows. */
 export type OpeningDecision = {
   adds: LedgerPlanOpening[];
   updates: SyncDecision['updates'];
+  /** Rows found holding an opening the server has no row for yet. */
+  acknowledgements: Array<{ financialAccountId: string; id: string }>;
   held: Array<{
     financialAccountId: string;
     id: string | null;

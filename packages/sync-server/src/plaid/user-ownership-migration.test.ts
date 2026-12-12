@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   addAccountBalances,
   addImportStartDate,
+  addOpeningRows,
   addRemovalAcknowledged,
   createFinancialSchema,
 } from '#financial/schema';
@@ -182,7 +183,9 @@ describe('moving bank data from budgets to users', () => {
 
     moveBankDataToUsers(db, key);
     moveBankDataToProfiles(db, key);
-    addAccountBalances(db); // A later migration the store needs.
+    // A later migration the store needs.
+    addAccountBalances(db);
+    addOpeningRows(db);
     const profiles = createProfileService(db);
     const [adaProfile, bobProfile] = ['ada', 'bob'].map(user =>
       profiles.ensurePersonalProfile(user),

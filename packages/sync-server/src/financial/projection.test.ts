@@ -193,6 +193,7 @@ describe('opening balances and the bank balance', () => {
     expect(plan.openings).toEqual([
       {
         financialAccountId: 'bank',
+        actualTransactionId: null,
         transaction: {
           account: 'actual-bank',
           date: '2026-11-01',

@@ -42,6 +42,7 @@ function openingsAndBalances(
   imported: ReadonlyMap<string, Imported>,
   balances: ReadonlyMap<string, AccountBalance>,
   budgetCurrency: string,
+  openingRows: ReadonlyMap<string, string>,
 ) {
   const openings: LedgerPlanOpening[] = [];
   const byActual = new Map<string, LedgerPlanBalance>();
@@ -82,6 +83,7 @@ function openingsAndBalances(
     );
     openings.push({
       financialAccountId: acct.id,
+      actualTransactionId: openingRows.get(acct.id) ?? null,
       transaction: {
         account: actualAccountId,
         date:
@@ -108,12 +110,14 @@ function openingsAndBalances(
 }
 
 // Pure conversion: no database, provider calls, or ledger mutations.
-// `balances` holds the latest bank balance of each account that has one.
+// `balances` holds the latest bank balance of each account that has one, and
+// `openingRows` the budget row acknowledged for each account's opening.
 export function buildLedgerProjection(
   entries: readonly StoredFinancialTransaction[],
   accounts: ReadonlyMap<string, FinancialAccount>,
   budgetCurrency: string,
   balances: ReadonlyMap<string, AccountBalance> = new Map(),
+  openingRows: ReadonlyMap<string, string> = new Map(),
 ): LedgerPlan {
   const plan: LedgerPlan = {
     upserts: [],
@@ -220,6 +224,12 @@ export function buildLedgerProjection(
   }
   return {
     ...plan,
-    ...openingsAndBalances(accounts, imported, balances, budgetCurrency),
+    ...openingsAndBalances(
+      accounts,
+      imported,
+      balances,
+      budgetCurrency,
+      openingRows,
+    ),
   };
 }

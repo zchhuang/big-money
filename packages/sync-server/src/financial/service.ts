@@ -192,11 +192,35 @@ export function createFinancialService(repository: FinancialRepository) {
     if (
       (existing.actualTransactionId &&
         existing.actualTransactionId !== actualTransactionId) ||
-      (holder && holder !== id)
+      (holder && holder !== id) ||
+      repository.openingForActual(fileId, actualTransactionId)
     ) {
       throw new Error('financial-transaction-already-mapped');
     }
     repository.mapTransaction(fileId, id, actualTransactionId);
+  }
+  // The budget row holding an account's opening. One row per opening, and a
+  // row holds one opening or one transaction, never both.
+  function acknowledgeOpening(
+    fileId: string,
+    id: string,
+    actualTransactionId: string,
+  ) {
+    identifier(id);
+    identifier(actualTransactionId);
+    if (account(id, fileId).actualAccountId === null) {
+      throw new Error('financial-account-not-mapped');
+    }
+    const existing = repository.openingRows(fileId).get(id);
+    const holder = repository.openingForActual(fileId, actualTransactionId);
+    if (
+      (existing && existing !== actualTransactionId) ||
+      (holder && holder !== id) ||
+      repository.transactionForActual(fileId, actualTransactionId)
+    ) {
+      throw new Error('financial-transaction-already-mapped');
+    }
+    repository.acknowledgeOpening(fileId, id, actualTransactionId);
   }
   function writeAlias(source: Source, externalId: string, id: string) {
     const previous = repository.transactionSource(source, externalId);
@@ -622,7 +646,7 @@ export function createFinancialService(repository: FinancialRepository) {
     // cannot record rows for another.
     acknowledgeLedger(
       fileId: string,
-      { transactions, removals }: LedgerAcknowledgement,
+      { transactions, removals, openings = [] }: LedgerAcknowledgement,
     ) {
       activeBudget(fileId);
       repository.atomic(() => {
@@ -640,6 +664,9 @@ export function createFinancialService(repository: FinancialRepository) {
           }
           repository.acknowledgeRemoval(fileId, canonicalId);
         }
+        for (const { financialAccountId, actualTransactionId } of openings) {
+          acknowledgeOpening(fileId, financialAccountId, actualTransactionId);
+        }
       });
     },
     // The plan for one budget: the profile's accounts mapped in it, and the
@@ -654,6 +681,7 @@ export function createFinancialService(repository: FinancialRepository) {
         accounts,
         budgetCurrency,
         latestBalances(repository.balances()),
+        repository.openingRows(fileId),
       );
     },
   };

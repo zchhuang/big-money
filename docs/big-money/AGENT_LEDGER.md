@@ -1720,3 +1720,19 @@ and completed-task reports. Their checks are historical results, not new reruns.
   migration file was added; `vitest --clearCache` fixed it.
 - **Remaining:** no screenshots (the mapping screen needs a linked Plaid
   connection); showing the balance check (PR 2); transfer matching (PRs 3–4).
+
+## 2026-12-11 — W2.2 PR 1 coordinator review (`claude/w2-2-balances`)
+
+- **Scope:** the coordinator's must-fix and three doc notes on #36.
+- **Changes:** opening rows are acknowledged like bank rows. The
+  acknowledgement takes an optional `openings` list, stored in
+  `financial_account_links.opening_transaction_id` (unique per budget, same
+  migration as the balances), and the plan's opening carries it. A device
+  lacking the acknowledged row holds the opening `missing-row` instead of
+  writing a second, including for accounts with no bank rows. Pass 2 now
+  decides openings with pass 1's inputs, so a held opening is reported once.
+  Docs: the D1 window where a posted transaction is in Plaid's balance but not
+  yet delivered, hand edits put back at the next sync (noted for PR 2), and a
+  remapped account's opening staying in the old account (with a test).
+- **Checks:** recorded in the PR. The no-bank-rows coordinator test and the
+  store and route tests failed before the change.

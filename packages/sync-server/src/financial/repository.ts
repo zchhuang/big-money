@@ -410,6 +410,35 @@ export function createFinancialRepository(
       );
       for (const id of ids) exclude.run(fileId, profileId, id);
     },
+    // Each mapped account's opening row in this budget, by account.
+    openingRows(fileId: string) {
+      return new Map(
+        db
+          .prepare<unknown[], { account_id: string; row_id: string }>(
+            `SELECT account_id, opening_transaction_id AS row_id FROM financial_account_links
+             WHERE file_id=? AND profile_id=? AND opening_transaction_id IS NOT NULL`,
+          )
+          .all(fileId, profileId)
+          .map(row => [row.account_id, row.row_id] as const),
+      );
+    },
+    // The account whose opening this budget row holds, if any.
+    openingForActual(fileId: string, actualId: string) {
+      return db
+        .prepare<unknown[], { account_id: string }>(
+          'SELECT account_id FROM financial_account_links WHERE file_id=? AND opening_transaction_id=?',
+        )
+        .get(fileId, actualId)?.account_id;
+    },
+    acknowledgeOpening(fileId: string, id: string, actualId: string) {
+      onUniqueConflict('financial-transaction-already-mapped', () =>
+        db
+          .prepare(
+            'UPDATE financial_account_links SET opening_transaction_id=? WHERE file_id=? AND profile_id=? AND account_id=?',
+          )
+          .run(actualId, fileId, profileId, id),
+      );
+    },
     // The balance a source reported at `version`. A newer version already
     // stored wins; the same version (a retry) writes the same value again.
     saveBalance(

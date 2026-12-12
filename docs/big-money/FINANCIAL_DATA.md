@@ -422,17 +422,29 @@ is not brought back; a split one keeps its amount. An opening is added:
   without a `big-money:` import ID (decision D2). Such an account keeps its
   own starting balance and the balance check shows any difference. Once an
   opening exists it keeps following, whatever the user adds later;
+- not when the server already knows a row for the opening that this budget
+  lacks (held `missing-row`): another device wrote it, and this budget has not
+  received it yet. This holds for an account with no bank rows too (a loan, a
+  quiet savings account);
 - not while the plan lists a bank row for the same budget account that the
-  server has acknowledged and this budget lacks (held `missing-row`): another
-  device has synced the account and may have written the opening too;
+  server has acknowledged and this budget lacks (held `missing-row`), which
+  covers a device whose opening acknowledgement has not reached the server;
 - not at all when it would be 0;
 - directly with `db.insertTransaction`, as Actual writes a new account's
   starting balance: Actual's Starting Balance payee, on budget its income
   "Starting Balances" category, cleared, `starting_balance_flag` set. No rule
   or fuzzy match runs on it.
 
-Openings are found by import ID on every run and never acknowledged, so the
-server keeps no state for them. The sync result reports
+Openings are found by import ID and acknowledged like bank rows (since the
+coordinator's review, 2026-12-11): the acknowledgement's `openings` list
+records the row in `financial_account_links.opening_transaction_id`, one row
+per opening per budget, a row never holding both an opening and a
+transaction. The plan's opening carries it as `actualTransactionId`. A row
+found holding an opening the server has no row for is acknowledged, even when
+the user deleted it, so no device writes another. A different row carrying
+the opening's import ID is held `mapping-conflict`. Unmapping deletes the
+link and the row ID with it; after mapping again the row is found by import
+ID wherever it sits and acknowledged again. The sync result reports
 `openings: {added, updated, held}` apart from `held`: an opening held because
 the account has its own history (`own-history`) or because the user deleted
 it is the user's choice, not a conflict, and raises no warning.
@@ -453,8 +465,19 @@ Known limits:
   Plaid's own update time, `asOf` is when the record was last stored, which
   can be later than the balance, so a fresh opening can be off until Plaid's
   cache catches up (it then follows).
-- Two devices syncing an account that has a balance but no bank rows can
-  both write an opening; the next sync holds them as `duplicate-rows`.
+- Two devices that both write an opening before either acknowledgement
+  reaches the server end up with two rows; the next sync holds them as
+  `duplicate-rows`, as for bank rows written at the same moment.
+- Plaid's balance can already include a posted transaction that
+  `/transactions/sync` has not delivered. Until it arrives, the opening
+  absorbs it, and reconciling the account in that window freezes the opening
+  at that amount; the transaction then shows as a difference.
+- A Starting Balance the user edits by hand (amount or date) without
+  reconciling is put back to the bank's figure at the next sync (D1). The
+  balance check screen (PR 2) should say so.
+- After the bank account is mapped to another budget account, its opening
+  stays in the old account and keeps following, like its bank rows (L012),
+  and the new account gets none. `coordinator.test.ts` covers this.
 - A transfer the user makes from a bank row to another mapped account puts a
   counterpart row without a Big Money import ID there, which counts as the
   user's own history if that account has no opening yet.
@@ -505,11 +528,14 @@ and is driven by the `financial-sync` handler in
      since (a late sync from another device) is deleted without a second
      acknowledgement; a deleted or absent row needs nothing.
 4. Acknowledges what it wrote: `POST /financial/acknowledge` with
-   `{ transactions: [{ canonicalId, actualTransactionId }], removals: [id] }`,
+   `{ transactions: [{ canonicalId, actualTransactionId }], removals: [id],
+   openings: [{ financialAccountId, actualTransactionId }] }` (`openings` is
+   optional and sent only when there is one),
    in batches of 1,000 (the server accepts up to 10,000 per request).
    The server refuses the whole acknowledgement if any entry would map a
-   transaction or budget row twice, or acknowledges a removal of a transaction
-   that is not removed.
+   transaction, opening or budget row twice, acknowledges a removal of a
+   transaction that is not removed, or an opening of an account not mapped in
+   the budget.
 
 Writes come before the acknowledgement, so an interruption at any point leaves
 rows the next run finds by imported ID and only acknowledges: never a duplicate,

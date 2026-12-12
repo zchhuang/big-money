@@ -407,7 +407,10 @@ and `balances` (per Actual account, the sum of its mapped accounts' bank
 balances). Both are optional in the shared `LedgerPlan` so an app and server
 of different versions still sync. The app writes each opening as a Starting
 Balance row with import ID `big-money:opening:<financial account id>`, finds
-it by that ID, and never acknowledges it: the server holds no opening state.
+it by that ID, and acknowledges its row like a bank row's
+(`financial_account_links.opening_transaction_id`, same migration), so a
+device that has not received another device's opening holds it as
+`missing-row` instead of writing a second (coordinator review, 2026-12-11).
 
 User decisions (2026-12-11): the opening follows the bank until the account
 is reconciled (D1), like a bank row, and is not written into an account
@@ -419,7 +422,10 @@ those are later PRs of the plan.
 The cost: an opening that follows can hide a bank-side gap until the account
 is reconciled. Rejected: an opening written once (wrong while Plaid's
 history is still arriving, and after a start-date change), storing the
-opening on the server (a second source of truth beside the budget row), and
+opening's amount on the server (a second source of truth beside the budget
+row; only its row ID is stored), waiting for an acknowledged bank row before
+writing an opening (strands loans and quiet accounts with no transactions),
+and
 computing it in the app from budget rows (the app cannot tell rows the bank
 sent from rows the user changed).
 

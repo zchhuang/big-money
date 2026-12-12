@@ -214,6 +214,7 @@ export const PROFILE_FINANCIAL_TABLES = `
 export function applyFinancialSchema(db: Database.Database) {
   db.exec(PROFILE_FINANCIAL_TABLES);
   addAccountBalances(db);
+  addOpeningRows(db);
 }
 
 // A removal recorded before the account was mapped in this budget (while it
@@ -262,4 +263,33 @@ export function addAccountBalances(db: Database.Database) {
 }
 export function dropAccountBalances(db: Database.Database) {
   db.exec('DROP TABLE IF EXISTS financial_account_balances;');
+}
+// The budget row holding each mapped account's opening (Starting Balance),
+// acknowledged like a transaction's, so a device that has not received it
+// does not write a second. Unmapping deletes the link and with it this row ID.
+function hasOpeningRows(db: Database.Database) {
+  return db
+    .prepare<[], { name: string }>(
+      "SELECT name FROM pragma_table_info('financial_account_links')",
+    )
+    .all()
+    .some(column => column.name === 'opening_transaction_id');
+}
+export function addOpeningRows(db: Database.Database) {
+  if (!hasOpeningRows(db)) {
+    db.exec(
+      'ALTER TABLE financial_account_links ADD COLUMN opening_transaction_id TEXT;',
+    );
+  }
+  db.exec(
+    'CREATE UNIQUE INDEX IF NOT EXISTS financial_account_links_opening ON financial_account_links(file_id, opening_transaction_id);',
+  );
+}
+export function dropOpeningRows(db: Database.Database) {
+  db.exec('DROP INDEX IF EXISTS financial_account_links_opening;');
+  if (hasOpeningRows(db)) {
+    db.exec(
+      'ALTER TABLE financial_account_links DROP COLUMN opening_transaction_id;',
+    );
+  }
 }

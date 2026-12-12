@@ -8,9 +8,11 @@ const openAccounts = new Set(['checking', 'savings']);
 function opening(
   patch: Partial<LedgerPlanOpening['transaction']> = {},
   financialAccountId = 'bank-1',
+  actualTransactionId: string | null = null,
 ): LedgerPlanOpening {
   return {
     financialAccountId,
+    actualTransactionId,
     transaction: {
       account: 'checking',
       date: '2026-11-01',
@@ -57,6 +59,7 @@ describe('decideOpenings', () => {
     expect(decide([opening()], [])).toEqual({
       adds: [opening()],
       updates: [],
+      acknowledgements: [],
       held: [],
     });
   });
@@ -65,11 +68,13 @@ describe('decideOpenings', () => {
     expect(decide([opening()], [], ['checking'])).toEqual({
       adds: [],
       updates: [],
+      acknowledgements: [],
       held: [{ financialAccountId: 'bank-1', id: null, reason: 'own-history' }],
     });
     expect(decide([opening({ amount: 0 })], [])).toEqual({
       adds: [],
       updates: [],
+      acknowledgements: [],
       held: [],
     });
   });
@@ -83,6 +88,7 @@ describe('decideOpenings', () => {
     );
     expect(decision).toEqual({
       adds: [],
+      acknowledgements: [{ financialAccountId: 'bank-1', id: 'opening-row' }],
       updates: [
         {
           canonicalId: 'opening:bank-1',
@@ -96,6 +102,14 @@ describe('decideOpenings', () => {
     expect(decide([opening()], [row()])).toEqual({
       adds: [],
       updates: [],
+      acknowledgements: [{ financialAccountId: 'bank-1', id: 'opening-row' }],
+      held: [],
+    });
+    // Already acknowledged: nothing to do.
+    expect(decide([opening({}, 'bank-1', 'opening-row')], [row()])).toEqual({
+      adds: [],
+      updates: [],
+      acknowledgements: [],
       held: [],
     });
   });
@@ -111,6 +125,8 @@ describe('decideOpenings', () => {
     expect(decide(changed, [row({ tombstone: true })])).toEqual({
       adds: [],
       updates: [],
+      // Acknowledged even when deleted, so no other device writes another.
+      acknowledgements: [{ financialAccountId: 'bank-1', id: 'opening-row' }],
       held: [
         {
           financialAccountId: 'bank-1',
@@ -135,6 +151,7 @@ describe('decideOpenings', () => {
     expect(decide([opening()], [], [], [upsert('checking')])).toEqual({
       adds: [],
       updates: [],
+      acknowledgements: [],
       held: [{ financialAccountId: 'bank-1', id: null, reason: 'missing-row' }],
     });
     // Once its rows arrive, or for another account, the opening is added.
@@ -154,6 +171,33 @@ describe('decideOpenings', () => {
     ).toEqual([opening()]);
     expect(decide([opening()], [], [], [upsert('savings')]).adds).toEqual([
       opening(),
+    ]);
+  });
+
+  it('writes no opening another device already wrote, even for an account with no bank rows', () => {
+    // The server knows the opening's row; this budget has not received it.
+    expect(decide([opening({}, 'bank-1', 'row-on-other-device')], [])).toEqual({
+      adds: [],
+      updates: [],
+      acknowledgements: [],
+      held: [
+        {
+          financialAccountId: 'bank-1',
+          id: 'row-on-other-device',
+          reason: 'missing-row',
+        },
+      ],
+    });
+    // A different row carrying the opening's import ID is not the one the
+    // server knows.
+    expect(
+      decide([opening({}, 'bank-1', 'row-on-other-device')], [row()]).held,
+    ).toEqual([
+      {
+        financialAccountId: 'bank-1',
+        id: 'opening-row',
+        reason: 'mapping-conflict',
+      },
     ]);
   });
 

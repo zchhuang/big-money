@@ -392,3 +392,107 @@ describe('bank balances in a batch', () => {
     ]);
   });
 });
+
+describe('acknowledged opening rows', () => {
+  const current = { ...currency, minor: '50000' };
+  function mapped(budget = 'budget-a') {
+    db.prepare('INSERT OR IGNORE INTO files(id, owner) VALUES (?, ?)').run(
+      budget,
+      'user-a',
+    );
+    store.ingestBatch(
+      batch({
+        accounts: [
+          {
+            externalId: 'wallet-account',
+            definition: { name: 'Fixture wallet', type: 'wallet', currency },
+            balance: { current, asOf: '2026-11-12T08:00:00Z' },
+          },
+        ],
+      }),
+    );
+    const [acct] = store.accounts();
+    store.mapAccount(acct.id, budget, 'actual-wallet', null);
+    return acct.id;
+  }
+  function openingRow(budget = 'budget-a') {
+    return store.projection(budget, 'USD').openings?.[0]?.actualTransactionId;
+  }
+
+  it('plans the opening with the budget row the app wrote for it, per budget', () => {
+    const id = mapped();
+    mapped('budget-b');
+    expect(openingRow()).toBeNull();
+
+    const ack = { financialAccountId: id, actualTransactionId: 'row-open' };
+    store.acknowledgeLedger('budget-a', {
+      transactions: [],
+      removals: [],
+      openings: [ack],
+    });
+    // Repeating it is harmless.
+    store.acknowledgeLedger('budget-a', {
+      transactions: [],
+      removals: [],
+      openings: [ack],
+    });
+
+    expect(openingRow()).toBe('row-open');
+    expect(openingRow('budget-b')).toBeNull();
+  });
+
+  it('refuses a second row for an opening, a row already used, and an account not mapped here, recording nothing', () => {
+    const id = mapped();
+    const [tx] = store.transactions();
+    store.acknowledgeLedger('budget-a', {
+      transactions: [{ canonicalId: tx.id, actualTransactionId: 'row-tx' }],
+      removals: [],
+      openings: [{ financialAccountId: id, actualTransactionId: 'row-open' }],
+    });
+    for (const [openings, reason] of [
+      [
+        [{ financialAccountId: id, actualTransactionId: 'row-other' }],
+        'financial-transaction-already-mapped',
+      ],
+      [
+        [{ financialAccountId: id, actualTransactionId: 'row-tx' }],
+        'financial-transaction-already-mapped',
+      ],
+      [
+        [{ financialAccountId: 'unknown', actualTransactionId: 'row-x' }],
+        'financial-account-not-found',
+      ],
+    ] as const) {
+      expect(() =>
+        store.acknowledgeLedger('budget-a', {
+          transactions: [],
+          removals: [],
+          openings: [...openings],
+        }),
+      ).toThrow(reason);
+    }
+    store.unmapAccount(id, 'budget-a');
+    expect(() =>
+      store.acknowledgeLedger('budget-a', {
+        transactions: [],
+        removals: [],
+        openings: [{ financialAccountId: id, actualTransactionId: 'row-y' }],
+      }),
+    ).toThrow('financial-account-not-mapped');
+  });
+
+  it('forgets the opening row when the account is unmapped, so a new mapping finds it again', () => {
+    const id = mapped();
+    store.acknowledgeLedger('budget-a', {
+      transactions: [],
+      removals: [],
+      openings: [{ financialAccountId: id, actualTransactionId: 'row-open' }],
+    });
+    // Changing only the start date keeps it.
+    store.mapAccount(id, 'budget-a', 'actual-wallet', '2026-11-01');
+    expect(openingRow()).toBe('row-open');
+    store.unmapAccount(id, 'budget-a');
+    store.mapAccount(id, 'budget-a', 'actual-other', null);
+    expect(openingRow()).toBeNull();
+  });
+});
