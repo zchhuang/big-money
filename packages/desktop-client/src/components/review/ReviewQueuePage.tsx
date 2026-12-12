@@ -341,6 +341,8 @@ export function ReviewQueuePage() {
     <Page header={t('Review')}>
       <View
         style={{
+          // Grow with the rows; the page scrolls, the queue never squeezes.
+          flexShrink: 0,
           maxWidth: 1100,
           gap: 10,
           paddingBottom: isNarrowWidth ? 140 : 20,
