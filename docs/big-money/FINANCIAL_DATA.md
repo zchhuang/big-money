@@ -1,7 +1,7 @@
 # W2 Financial Data Contract
 
 W2.1 supplies the connector-neutral model and durable ingestion module in
-`packages/sync-server/src/financial/index.ts`. Clients reach it through the
+`packages/sync-server/src/financial/`. Clients reach it through the
 authenticated `/financial` API (see Financial API); nothing writes to Actual's
 ledger automatically yet.
 Sources reach it through one adapter interface (see Source Adapters), so a
@@ -24,8 +24,9 @@ detection and plan projection, and service. The module
 has no provider knowledge: each connector's normalization lives beside the
 connector (Plaid's in `plaid/normalize.ts`).
 
-`router.ts` is the HTTP transport. Connector and job callers use the public
-interface in `index.ts`.
+`router.ts` is the HTTP transport. Connector and job callers import the file
+that owns what they need through the `#financial/*` subpath (for example
+`#financial/store` or `#financial/models`); the module has no `index.ts` barrel.
 
 ## Financial API
 
