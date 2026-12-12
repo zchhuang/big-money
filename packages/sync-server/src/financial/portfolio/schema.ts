@@ -1,0 +1,78 @@
+import type Database from 'better-sqlite3';
+
+// Investment data of a financial profile (docs/big-money/FINANCIAL_DATA.md,
+// Portfolio). Payloads are sealed; IDs, versions and receipt times are not.
+// Every row hangs off the profile, directly or through its account, so it is
+// deleted with it. IF NOT EXISTS: fresh databases get these tables both from
+// applyFinancialSchema and from the migration.
+export const PORTFOLIO_TABLES = `
+    CREATE TABLE IF NOT EXISTS portfolio_securities (
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      id TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      PRIMARY KEY(profile_id, id)
+    );
+    CREATE TABLE IF NOT EXISTS portfolio_security_sources (
+      profile_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      connection_id TEXT NOT NULL,
+      external_id TEXT NOT NULL,
+      security_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      digest TEXT NOT NULL,
+      PRIMARY KEY(profile_id, provider, connection_id, external_id),
+      FOREIGN KEY(profile_id, security_id) REFERENCES portfolio_securities(profile_id, id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS portfolio_holding_snapshots (
+      profile_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      connection_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      -- The latest batch that read these same positions again.
+      confirmed_version INTEGER NOT NULL,
+      observed_at TEXT NOT NULL,
+      confirmed_at TEXT NOT NULL,
+      digest TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      PRIMARY KEY(profile_id, id),
+      FOREIGN KEY(profile_id, account_id) REFERENCES financial_accounts(profile_id, id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS portfolio_holding_snapshots_account
+      ON portfolio_holding_snapshots(profile_id, account_id, provider, connection_id, confirmed_version);
+    CREATE TABLE IF NOT EXISTS portfolio_activity (
+      profile_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      date TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      PRIMARY KEY(profile_id, id),
+      FOREIGN KEY(profile_id, account_id) REFERENCES financial_accounts(profile_id, id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS portfolio_activity_account
+      ON portfolio_activity(profile_id, account_id, date);
+    CREATE TABLE IF NOT EXISTS portfolio_activity_sources (
+      profile_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      connection_id TEXT NOT NULL,
+      external_id TEXT NOT NULL,
+      activity_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      digest TEXT NOT NULL,
+      PRIMARY KEY(profile_id, provider, connection_id, external_id),
+      FOREIGN KEY(profile_id, activity_id) REFERENCES portfolio_activity(profile_id, id) ON DELETE CASCADE
+    );
+`;
+export function addPortfolioTables(db: Database.Database) {
+  db.exec(PORTFOLIO_TABLES);
+}
+export function dropPortfolioTables(db: Database.Database) {
+  db.exec(`
+    DROP TABLE IF EXISTS portfolio_activity_sources;
+    DROP TABLE IF EXISTS portfolio_activity;
+    DROP TABLE IF EXISTS portfolio_holding_snapshots;
+    DROP TABLE IF EXISTS portfolio_security_sources;
+    DROP TABLE IF EXISTS portfolio_securities;
+  `);
+}

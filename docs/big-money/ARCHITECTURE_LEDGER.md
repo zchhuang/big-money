@@ -392,7 +392,37 @@ history), ignoring rows outside the new account on re-map (imports every
 transaction twice), and keeping transaction links after unmap (bank changes
 would keep reaching rows of an account the user stopped importing).
 
-## Boundaries still to decide
+### L013 — Investment data is a portfolio model beside the ledger
+
+**Status:** Implemented on `claude/w1-2-portfolio-ingest` (2026-12-11), the
+contract and storage only; see
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#portfolio). The Plaid adapter is the
+next PR.
+
+Decision (coordinator, W1.2 plan D1, 2026-12-11): W1.2 builds the ingest half
+of W5.1 in `financial/portfolio/`, following the approved W5 plan.
+
+- Sources send securities, full per-account holdings and windowed activity in
+  the same `SourceBatch` as accounts and transactions, so one connection
+  commits in one transaction.
+- Quantities and prices are exact integers with their own scales, 0–18.
+  The W5 plan's caps of 9 (quantity) and 10 (price) were raised to 18 by the
+  coordinator on 2026-12-11. Crypto assets carry up to 18 decimals, and one
+  finer position would otherwise reject its account's whole snapshot.
+- Holdings are a dated series of full snapshots; an identical re-read writes
+  nothing.
+- Records are owned by the financial profile and sealed like other financial
+  payloads.
+- Holdings and activity never become budget rows.
+- Valuation, reconciliation, tracking rows and screens are W5.1 proper.
+
+Rejected:
+
+- Holdings as ledger transactions: they are positions, not cash flows.
+- Storing only the latest snapshot: history and change detection need the
+  series.
+- A per-position partial snapshot: a missing position would read as sold.
+- Floats for quantities and prices.
 
 These are planned work, not implemented architecture:
 
@@ -404,7 +434,8 @@ These are planned work, not implemented architecture:
 - Integration of the CLI categorization review and optional local model with
   canonical financial ingestion; see [CATEGORIZATION.md](CATEGORIZATION.md) for
   the implemented CLI workflow.
-- Portfolio ownership, valuation/history, and investment transaction semantics.
+- Portfolio valuation, reconciliation, and how activity (cancels included)
+  turns into positions; ownership and ingestion are L013.
 - Reconciliation previews. Refresh scheduling runs on the job framework (L007);
   the refresh job is W1's (L009) and is registered when Plaid is
   configured.
