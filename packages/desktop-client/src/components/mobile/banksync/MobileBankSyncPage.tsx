@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
 
 import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
@@ -29,6 +30,9 @@ import { useDispatch } from '#redux';
 import { BankSyncAccountsList } from './BankSyncAccountsList';
 
 export function MobileBankSyncPage() {
+  // Set when an alert opens Bank Sync on its connection.
+  const [searchParams] = useSearchParams();
+  const focusConnection = searchParams.get('connection');
   const { t } = useTranslation();
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -111,7 +115,10 @@ export function MobileBankSyncPage() {
       }
       padding={0}
     >
-      <BankConnections style={{ padding: '15px 15px 0', flexShrink: 0 }} />
+      <BankConnections
+        style={{ padding: '15px 15px 0', flexShrink: 0 }}
+        focusConnection={focusConnection}
+      />
       <View style={{ padding: 15, flexShrink: 0 }}>
         <BuiltInProviders
           providers={providers}

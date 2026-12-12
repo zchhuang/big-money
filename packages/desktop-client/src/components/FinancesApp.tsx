@@ -25,6 +25,7 @@ import { useDispatch, useSelector } from '#redux';
 
 import { UserAccessPage } from './admin/UserAccess/UserAccessPage';
 import { UserDirectoryPage } from './admin/UserDirectory/UserDirectoryPage';
+import { AlertsPage } from './alerts/AlertsPage';
 import { AppNavigation } from './AppNavigation';
 import { BankSyncStatus } from './BankSyncStatus';
 import { CommandBar } from './CommandBar';
@@ -427,6 +428,8 @@ export function FinancesApp() {
                       path="/notifications"
                       element={<NotificationsPage />}
                     />
+                    {/* The server's alert routes are /alerts. */}
+                    <Route path="/inbox" element={<AlertsPage />} />
                     <Route path="/settings" element={<Settings />}>
                       <Route index element={<SettingsIndex />} />
                       <Route path="general" element={<GeneralSettings />} />

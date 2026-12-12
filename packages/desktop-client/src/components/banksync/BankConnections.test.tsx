@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
 import { accountQueries } from '#accounts';
+import { UnreadCount } from '#components/alerts/UnreadCount';
 import {
   createTestAppStore,
   createTestQueryClient,
@@ -575,6 +576,71 @@ describe('BankConnections', () => {
     const settled = reads();
     await act(() => vi.advanceTimersByTimeAsync(LIST_POLL_MS * 4));
     expect(reads()).toBe(settled);
+  });
+
+  it('brings the connection an alert named into view, and marks it', async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    serve({ 'bank-connections-get': () => ({ data: [healthy, expired] }) });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(accountQueries.lists(), budgetAccounts);
+    render(
+      <TestProviders queryClient={queryClient}>
+        <BankConnections focusConnection="conn-b" />
+      </TestProviders>,
+    );
+    await screen.findByText('Fixture Card Co');
+    const target = screen
+      .getAllByRole('listitem')
+      .find(item => within(item).queryByText('Fixture Card Co'));
+    const other = screen
+      .getAllByRole('listitem')
+      .find(item => within(item).queryByText('Fixture Credit Union'));
+    expect(target).toHaveAttribute('aria-current', 'true');
+    expect(other).not.toHaveAttribute('aria-current');
+    await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+    expect(scrolled.mock.contexts[0]).toBe(target);
+  });
+
+  it('updates the alerts count when a refresh ends, without waiting for its poll', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let state: 'refreshing' | 'action_needed' = 'refreshing';
+    serve({
+      'bank-connections-get': () => ({
+        data: [
+          connection(
+            'conn-a',
+            'Fixture Credit Union',
+            state === 'refreshing'
+              ? { state }
+              : { state, action: 'reauthorize', code: 'ITEM_LOGIN_REQUIRED' },
+          ),
+        ],
+      }),
+      // The server raised the alert once the refresh's result was recorded.
+      'alerts-get': () => ({
+        data: {
+          enabled: true,
+          alerts: [],
+          unread: state === 'refreshing' ? 0 : 1,
+        },
+      }),
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(accountQueries.lists(), budgetAccounts);
+    render(
+      <TestProviders queryClient={queryClient}>
+        <UnreadCount />
+        <BankConnections />
+      </TestProviders>,
+    );
+    await screen.findByText('Fixture Credit Union');
+    expect(screen.queryByText(/unread/)).not.toBeInTheDocument();
+
+    state = 'action_needed';
+    // One list poll sees the refresh end: far less than the inbox's minute.
+    await act(() => vi.advanceTimersByTimeAsync(LIST_POLL_MS + 100));
+    expect(await screen.findByText(/1 unread/)).toBeInTheDocument();
   });
 
   it('marks a connection that stopped refreshing as stale, not ok', async () => {

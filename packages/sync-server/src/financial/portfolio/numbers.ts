@@ -42,6 +42,8 @@ export function validatePrice(price: Price) {
   if (!isUnits(price.units) || !isScale(price.scale, MAX_PRICE_SCALE)) {
     throw new Error('invalid-financial-price');
   }
+  // A price is never negative: a short is a side, not a sign (W5.1).
+  if (price.units.startsWith('-')) throw new Error('invalid-financial-price');
 }
 
 // Parses a decimal string (what String() gives for a provider's double,

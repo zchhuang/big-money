@@ -23,6 +23,7 @@ export type OpenFinancialStore = (profileId: string) => FinancialService | null;
 
 const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-not-found': 404,
+  'financial-portfolio-account-not-investment': 404,
   'financial-budget-not-active': 404,
   'financial-account-already-mapped': 409,
   'financial-preview-changed': 409,
@@ -382,6 +383,14 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
   });
   route('/accounts/:id/unmap', (req, store, fileId) =>
     store.unmapAccount(String(req.params.id), fileId),
+  );
+  // The portfolio screens (W5.1): every investment account valued and
+  // checked against the broker, and one account's holdings and history.
+  route('/portfolio/overview', (_req, store, fileId) =>
+    store.portfolioOverview({ fileId }),
+  );
+  route('/portfolio/accounts/:id', (req, store, fileId) =>
+    store.portfolioAccount(String(req.params.id), { fileId }),
   );
   // The ledger plan and its acknowledgement are the coordinator's two calls:
   // read what the budget should contain, then report what was written.

@@ -651,6 +651,11 @@ describe('portfolio ingestion', () => {
       'invalid-financial-quantity',
     ],
     [
+      'a negative price',
+      [position({ price: { code: 'USD', units: '-10125', scale: 2 } })],
+      'invalid-financial-price',
+    ],
+    [
       'a quantity with nineteen decimals',
       [position({ quantity: { units: '1', scale: 19 } })],
       'invalid-financial-quantity',
