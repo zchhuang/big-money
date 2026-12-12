@@ -1,4 +1,5 @@
 import type { FinancialSyncResult } from '@actual-app/core/server/financial/app';
+import { vi } from 'vitest';
 
 import {
   financialSyncNotifications,
@@ -129,7 +130,7 @@ describe('financialSyncNotifications', () => {
               id: null,
               reason: 'on-budget',
             },
-            // Listed in Review, not warned about, as a held starting balance.
+            // Listed in Review, and counted with the other held rows.
             {
               financialAccountId: 'roth',
               month: '2026-12',
@@ -143,6 +144,13 @@ describe('financialSyncNotifications', () => {
     expect(hasLedgerChanges(outcome)).toBe(false);
     expect(financialSyncNotifications(outcome)).toEqual([
       { type: 'message', message: 'Bank activity is up to date.' },
+      // The held count is Review's list: the opening, three months and the
+      // reconciled one.
+      expect.objectContaining({
+        type: 'warning',
+        message:
+          '5 bank transactions were held back because they conflict with changes in your budget.',
+      }),
       {
         type: 'warning',
         sticky: true,
@@ -186,6 +194,98 @@ describe('financialSyncNotifications', () => {
         type: 'warning',
         pre: 'item-b: plaid-provider-error\nnetwork-failure',
       }),
+    ]);
+  });
+
+  it('counts only what the held list shows, with openings, and opens Review', () => {
+    const openReview = vi.fn();
+    const notifications = financialSyncNotifications(
+      result({
+        ledger: {
+          held: [
+            { canonicalId: 'a', id: 'row-a', reason: 'locked' },
+            { canonicalId: 'b', id: null, reason: 'missing-row' },
+            // The user's own choice: not in the list, not counted.
+            { canonicalId: 'c', id: 'row-c', reason: 'deleted-by-user' },
+          ],
+          openings: {
+            added: 0,
+            updated: 0,
+            held: [
+              { financialAccountId: 'f1', id: 'row-o', reason: 'locked' },
+              { financialAccountId: 'f2', id: null, reason: 'own-history' },
+            ],
+          },
+        },
+      }),
+      { openReview },
+    );
+    const warnings = notifications.filter(n => n.type === 'warning');
+    expect(warnings).toEqual([
+      expect.objectContaining({
+        sticky: true,
+        message:
+          '3 bank transactions were held back because they conflict with changes in your budget.',
+        button: { title: 'Review', action: openReview },
+      }),
+    ]);
+    void warnings[0].button?.action();
+    expect(openReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('names one held transaction in the singular', () => {
+    const [, warning] = financialSyncNotifications(
+      result({
+        ledger: { held: [{ canonicalId: 'a', id: 'row-a', reason: 'split' }] },
+      }),
+      { openReview: vi.fn() },
+    );
+    expect(warning.message).toBe(
+      '1 bank transaction was held back because it conflicts with changes in your budget.',
+    );
+  });
+
+  it("raises no held warning for the user's own choices alone", () => {
+    expect(
+      financialSyncNotifications(
+        result({
+          ledger: {
+            held: [
+              { canonicalId: 'c', id: 'row-c', reason: 'deleted-by-user' },
+            ],
+            openings: {
+              added: 0,
+              updated: 0,
+              held: [
+                { financialAccountId: 'f', id: null, reason: 'own-history' },
+              ],
+            },
+          },
+        }),
+        { openReview: vi.fn() },
+      ),
+    ).toEqual([{ type: 'message', message: 'Bank activity is up to date.' }]);
+  });
+
+  it("tells apart transactions Actual's import left out, which the list cannot show", () => {
+    const notifications = financialSyncNotifications(
+      result({
+        ledger: {
+          held: [
+            { canonicalId: 'n1', id: null, reason: 'not-imported' },
+            { canonicalId: 'n2', id: null, reason: 'not-imported' },
+          ],
+        },
+      }),
+      { openReview: vi.fn() },
+    );
+    expect(notifications.slice(1)).toEqual([
+      {
+        type: 'warning',
+        sticky: true,
+        message:
+          "2 bank transactions were not imported this time: Actual's import left them out, for example to match a transaction already in your budget. The next sync tries again.",
+      },
     ]);
   });
 

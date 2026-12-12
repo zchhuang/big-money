@@ -1,27 +1,19 @@
-# Agent Change Ledger
+# Agent Change Ledger (Archive)
 
-Project memory for completed agent work and consequential decisions. This records
-software/project changes; financial transactions belong in the application.
-Read the latest entries and entries relevant to an assigned workstream before
-implementation. [ROADMAP.md](ROADMAP.md) defines scope and milestones; this ledger
-records what actually changed and how it was checked.
+> From 2026-12-12, new entries go in [`agent-ledger/`](agent-ledger/), one file
+> per entry (see [`agent-ledger/README.md`](agent-ledger/README.md)). This file
+> is the archive of earlier entries; don't append here.
 
-## How to Maintain This Ledger
+Project memory for completed agent work and consequential decisions, up to
+2026-12-12. This records software/project changes; financial transactions belong
+in the application. [ROADMAP.md](ROADMAP.md) defines scope and milestones; this
+ledger records what actually changed and how it was checked.
 
-Append one dated entry for each completed task, including review-only tasks that
-produce findings or decisions. Record:
-
-- Workstream/task and branch; known implementation/review commit references.
-- Changes and the reason for consequential decisions.
-- Checks actually performed and their results, including skipped/blocked checks.
-- Remaining work, limitations, blockers, and useful handoff paths.
-
-Keep entries concise and factual. Distinguish plans from completed work. Preserve
-past entries; make corrections in a new entry. Include this update in the task's
-commit. The commit containing an entry is available through `git log --follow -- docs/big-money/AGENT_LEDGER.md`;
-there is no need to amend an entry to insert its own commit hash after publishing.
-Keep credentials, personal financial data, email contents, and private session
-information out of this file. Link implementation/docs rather than duplicating them.
+The entry format and the rules for new entries are in
+[`agent-ledger/README.md`](agent-ledger/README.md). The entries below are kept
+as written; corrections go in a new entry under `agent-ledger/`. The commit
+containing an entry is available through
+`git log --follow -- docs/big-money/AGENT_LEDGER.md`.
 
 ## History
 
@@ -3433,93 +3425,94 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** knip's configuration hints (stale ignores, loot-core entry
   globs) are not failures and are left for a separate cleanup.
 
-## 2026-12-12 — W5.1 M1: valuation, value check and read API (`claude/w5-1-m1-valuation`)
+## 2026-12-12 — W2.3 slice 2, M3: links to the held list, and Sandbox acceptance
 
-- **Scope:** W5.1 proper, milestone 1 of `plans/w5-1-overview.md` (approved
-  by the coordinator 2026-12-12, Q1–Q14 at their defaults).
+- **Scope/branch:** `claude/w2-3-held-links`, from main c43852802 (#80).
 - **Changes:**
-  - `financial/portfolio/valuation.ts`: exact holding value (quantity ×
-    price at the summed scale, rounded once to cents half away from zero,
-    negative for a short), the broker's own value when there is no price,
-    cash line, unrealized gain (`null` for unknown basis or a short), weight,
-    per-holding value breaks, daily value history, previous weekday.
-  - `financial/portfolio/reconciliation.ts`: the value check against the
-    broker's account total, one cent per holding, plus per-holding breaks;
-    `not-checked` with a reason otherwise.
-  - `financial/portfolio/overview.ts`: account summaries (stale when the
-    last refresh left the account out or prices predate the previous
-    weekday) and totals per currency.
-  - `FinancialService.portfolioOverview` and `portfolioAccount`; routes
-    `/financial/portfolio/overview` and `/financial/portfolio/accounts/:id`;
-    loot-core handlers `portfolio-overview-get` and `portfolio-account-get`
-    (`server/financial/portfolio.ts`); shared types
-    `types/models/portfolio.ts`.
-  - Invented fixture brokerage `financial/portfolio/testing.ts` (taxable and
-    IRA, sweep, cash, an option, no-basis and no-price positions, two
-    half-cent holdings where rounding order matters).
-- **Decisions:** nothing derived is stored; reconciled means the total and
-  every holding are within a cent; an unknown value skips the check rather
-  than reporting a false break; market holidays are not modelled (W8.1).
-- **Checks:** `portfolio/overview.test.ts` and `valuation.test.ts` 21 passed,
-  red before the modules existed; turning half-up rounding into half-down
-  failed 6 of 11 overview tests. `financial/router.test.ts` 53 passed;
-  loot-core `portfolio.test.ts` 2 passed. See the PR for typecheck, lint and
-  `yarn test --no-cache`.
-- **Remaining:** M2 (tracking-account rows through the held machinery, the
-  on-budget refusal), M3 (screens).
+  - `shared/held.ts`: the reasons the list shows, used by the server list and the client.
+  - The bank sync warning counts those reasons, openings included, in the singular when there is one. Its "Review" button opens Review (`openReview`, passed by the sync mutation).
+  - Rows Actual's import left out (`not-imported`) get their own warning. The user's own choices get none.
+  - `BankBalanceCheck`: once it has a check, it reads the account's list (`useHeldCount`). When anything is held it says how many, with "See why", which opens Review. It says nothing when the list cannot be read.
+  - Docs: FINANCIAL_DATA (the held list), the plan (M3 done, Surprises), ROADMAP (the Sandbox run).
+  - Release note `held-links.md`.
+- **Checks:**
+  - `syncNotifications.test.ts`: the count leaves out `deleted-by-user` and `own-history` and takes openings; the button calls `openReview`; singular; no warning for the user's own choices alone; the `not-imported` warning.
+  - `BankBalanceCheck.test.tsx`: the count, the request for this account only, "See why" reaching `/review`, the singular, and nothing shown for an empty list, an error answer, or a thrown one.
+  - All 9 new tests failed first. Eight breaks each turned one red.
+  - Sandbox, on a throwaway server with a `user_transactions_dynamic` Item:
+    - A reconciled pending row was posted by the bank and listed as `locked`.
+    - Bank Sync warned with "Review", and Review listed the row.
+    - The balance check named one held transaction.
+    - Unreconciled and synced, the row posted and the list emptied; the next sync changed nothing.
+    - The Item, the server's data and the seed script were removed afterwards.
+  - Screenshots in `docs/pr-evidence/w2-3-held-links/`. "Before" was taken with main's three client files on the same budget: no Review button, "1 bank transactions", and no balance-check line.
+- **Remaining:** slice 3 onward per the plan; not run on a real budget or bank link.
+- **Review fixes (coordinator, 2026-12-12):**
+  - The balance-check line reads the list again on every change to the budget's rows (`sync-event` for transactions, accounts or preferences). Unlocking, reconciling or splitting the held row cleared nothing before, since the balance stays put.
+  - One account's list counts each row against the account its bank account maps to: the upsert's or opening's account, or the deletion's, falling back to the row's when an older server sent none. A row the user moved no longer counts against the account it was moved to. A removal from an older server with no row here is in the full list only, as documented in FINANCIAL_DATA.
+  - The held line is its own `role="status"`.
+  - The plan's decision 1 now says `not-imported` gets its own warning.
+  - Tests:
+    - The line clears after an unlock that leaves the balance unchanged.
+    - The held line is announced.
+    - A moved row counts in checking and not in savings.
+    - The older-server removal is in no account's list. This pins existing behaviour, so it passes on the old code.
+  - Five breaks, each red.
 
-## 2026-12-12 — W5.1 M1 review fixes (`claude/w5-1-m1-valuation`)
+## 2026-12-12 — W2.3 acceptance record in ROADMAP
 
-- **Scope:** the coordinator's review of #86 at `2ae30f2b0`.
+- **Scope/branch:** `claude/w2-3-acceptance-record`, from main c815c5645 (#82). Docs only.
 - **Changes:**
-  - An account's or a currency total's unrealized gain is `null` when no
-    holding's basis is known, with a new `knownBasis` count (partial when
-    both counts are above 0).
-  - `portfolio/selection.ts`: one rule for the current snapshot, used by
-    `latestHoldings` and the value history, so the history ends on the
-    overview's total across connections.
-  - The broker total is the balance from the snapshot's own connection
-    closest to its `asOf`; more than a day apart is `not-checked`
-    (`broker-total-stale`, with `brokerAsOf`).
-  - Negative prices: refused at the portfolio contract; the Plaid adapter
-    leaves them out so the broker's value counts.
-  - FINANCIAL_DATA and the `PortfolioValuePoint` type say history days are
-    UTC dates.
-- **Checks:** each fix's test failed first (bond-only account gave $0; the
-  two-source history ended on B's value; a two-day-old broker total read as
-  reconciled, a later total from another connection as unreconciled; a
-  negative price was stored). Full results in the PR.
-- **Remaining:** M3 labels "as of" times in local time.
+  - ROADMAP W2.3: an acceptance record that checks each "Done when" criterion against its evidence (#71–#75, #79–#82). It lists slices 4 (source replacement) and 5 (reprocessing with balance history) as not started, and names the steps that need the owner's real budget and bank.
+  - W2.3's plan line now says slices 1–3 are done.
+  - W2.2 slice 1's note on W2's gate now says the gate runs on fixtures, and that running it on real sources waits on W1.3 and W1.4.
+- **Checks:**
+  - Every claim was checked against FINANCIAL_DATA (precision table, sub-cent and precision-loss rejection) and the merged PRs.
+  - `yarn lint:fix` and `python3 scripts/agent_files.py check` are clean.
+- **Remaining:** W2.3 slices 4 and 5; the owner's real-institution runs.
 
-## 2026-12-12 — W5.1 M2: tracking-account rows (`claude/w5-1-m2-tracking`)
+## 2026-12-12 — W2.3 slice 4 plan: replacing a source
 
-- **Scope:** milestone 2 of `plans/w5-1-overview.md`, stacked on M1 (#86),
-  with the coordinator's conditions 2, 3 and 5.
+- **Scope/branch:** `claude/w2-3-replace-plan`, from main d172e7da2 (#89). Plan only.
+- **Changes:** `plans/w2-3-replace.md`, status proposed.
+  - **The cases:** the owner's likely first real link (an account on Actual's own bank sync and/or file imports, with hand-entered and reconciled rows, moved onto Plaid) and a re-linked Plaid Item, in one replace flow that reuses slice 1's preview.
+  - **Five decisions** for the coordinator: one flow; reconciled and split pairs adopted in a replacement; the cutoff; how the old source is retired; undo until the first sync.
+- **Findings in code** (recorded in the plan):
+  - A re-linked Item is a new financial account. Its rows are added again, with a second Starting Balance, because overlaps skip Big Money IDs.
+  - Disconnecting an Item keeps its financial account and mapping.
+  - Actual's `account-unlink` deletes a GoCardless requisition, which can't be undone.
+- **Checks:** `yarn lint:fix` and `python3 scripts/agent_files.py check`.
+- **Remaining:** approval, then M1–M4.
+
+## 2026-12-12 — W10 plan and milestone 1: alerts model, store, inbox routes (`claude/alerts-framework-35cda9`)
+
+- **Scope/branch:** `claude/alerts-framework-35cda9`, from main c43852802.
+- **Plan:** `plans/alerts.md`, approved by the coordinator (2026-12-12). New workstream W10 in ROADMAP. Q3–Q6 adopted as defaults; Q1, Q2 and Q7 (phone channel, lock-screen detail, HTTPS) wait on the owner and block M3 only.
 - **Changes:**
-  - Server: `portfolio/tracking.ts` turns the value history into a
-    Starting Balance (first snapshot) and one row per month of change;
-    `projection.ts` gives an investment account its balance (latest
-    snapshot total), a `tracking` opening and `valuations`; migration
-    `portfolio_valuation_rows` and `acknowledgeValuation` (refuses a bad
-    month, another account type, and a row already holding something else).
-  - App: `financial-sync/valuations.ts` runs each month through
-    `decideOpenings`, so the held reasons are the openings'; the coordinator
-    writes them, waits the balance check on `missing-row`/`duplicate-rows`
-    (stored as import IDs, cleared once the row is here once), and holds
-    everything `on-budget` in an on-budget account, with its balance made
-    unavailable. `readHeld` lists `valuation` rows and `on-budget`; Review,
-    the sync notification and the balance check describe them.
-  - Mapping an investment account into an on-budget account (and its
-    preview) is refused with `investment-needs-off-budget`.
-- **Decisions:** new held reason `on-budget`; a month never waits for own
-  history; the Q8 caveat is the row's notes; the import start date does not
-  apply to tracking rows; investment accounts with no holdings now report
-  `balance-unknown` instead of `not-a-cash-account`.
-- **Gotcha:** vitest's filesystem module cache (`node_modules/.vitest-cache`)
-  keeps the old `import.meta.glob` of `src/migrations.ts`, so a new
-  migration file gives "no such table" until that folder is deleted.
-- **Checks:** sync-server financial tests and loot-core
-  `financial-sync/valuations.test.ts` (each guard mutation-checked red);
-  full results in the PR.
-- **Remaining:** the Plaid Sandbox run (loading the Sandbox keys was not
-  permitted in this session); M3 screens.
+  - `sync-server/src/alerts/`: models, schema and migration `1797400000000-alerts` (`alerts`, `alert_user_state`), payload parsing, a profile-scoped repository sealing payloads with the vault, the service (raise as an upsert, resolve from complete reports, reopen, variant changes, per-person read and dismiss, 30-day inbox), the pure `connection.attention` source, `alerts.evaluate` and `alerts.sweep` jobs, and `/alerts` routes.
+  - `connectors/refresh.ts`: `connectorRefreshJob` takes an `onAttemptEnd` callback; `background-jobs.ts` uses it to queue an evaluation 30 s after each attempt, registers the alert jobs when Plaid is configured, and schedules the hourly sweep.
+  - `plaid/router.ts`: a new webhook and a connection's removal queue an evaluation.
+  - loot-core: `alerts-get`, `alerts-mark-read`, `alerts-dismiss` (`server/financial/alerts.ts`), `ALERTS_SERVER`, `AlertEntity` and `AlertInbox` types.
+  - Docs: ALERTS.md (new), ROADMAP W10, ARCHITECTURE_LEDGER L023 and the system map, the sync-server guide's module table. Release note `alerts-connection-attention.md`.
+- **Decisions:** one alert per profile with read and dismissed per member (coordinator note 2); the alert carries the health's machine fields and never its message, so the inbox can word it with Bank Sync's own functions (note 1); `pending`, `refreshing` and `retrying` leave an open alert alone, so a retry never resolves it early; a changed `state:action` surfaces an open alert again.
+- **Checks:**
+  - `alerts/alerts.test.ts` (19) and `alerts/router.test.ts` (9) on real SQLite; loot-core `alerts.test.ts` (4).
+  - Breaks, each red: keeping `unknown` keys out of the resolve set; ignoring a variant change; storing the payload unsealed; dropping the per-person join; marking by id without the profile; not calling `onAttemptEnd`; treating `healthy` as unknown.
+  - Not shown red: the 30 s evaluation delay. The test runs with the delay, but setting it to 0 still passed, because the refresh's outcome is recorded within microseconds of `onAttemptEnd`. The delay stays as a margin, not as tested behavior.
+  - `yarn typecheck`, `yarn lint:fix` clean. The first `yarn test --no-cache` caught 4 sync-server files failing to load `#alerts/jobs` (lint had rewritten a relative import); `package.json` now maps `#alerts/*`. Rerun: `success: 10 … failed: 0`; sync-server alone 1737 of 1737.
+  - M3 plan amended for the owner's Tailscale-only server (coordinator, 2026-12-12): offline alert detail cached from the push, `channel.push_stopped` on 404/410, resubscribe on open, last delivery in Settings.
+- **Not exercised:** a live server with Plaid Sandbox (the inbox has no screen until M2; the jobs were run end to end in tests with a fixture connector).
+- **Remaining:** M2 (inbox screen), M3 (Web Push, after the owner answers), M4 (more sources, preferences), M5 (webhook), W10.4.
+- **Review fixes (coordinator review of #83 at 000527d8d):**
+  - Must-fix: the variant is the verdict (`severity:reason`), not the raw health state, so "sign in soon" no longer surfaces again each time a refresh starts and ends. `action_needed` with action `wait` is a `warning`.
+  - Jobs gain `afterOutcome`, called once an attempt's result is recorded. The refresh job queues evaluation from it with no delay; `onAttemptEnd` and the 30 s delay are gone. That delay could be skipped anyway, because a rerun is requeued at once and joining keeps the earlier run time.
+  - Sources report `subjects`; an alert whose subject is gone is deleted with its member state. The hourly sweep purges alerts resolved more than 30 days ago and also evaluates profiles that have open alerts.
+  - `alert_evaluations` (in the same unreleased migration) keeps the last evaluation time per profile and type. Evaluation takes its time before reading, and an older report changes nothing.
+  - `list` skips a row it cannot read back, logging only its id and type.
+  - `plaid/router.ts` imports `#alerts/index`. ALERTS.md notes that a member added later sees open and recent alerts as unread.
+  - Tests, each shown red first or by a break: the flapping variant and `wait` severity (red before the change); the hook moved ahead of `finish` (the jobs test and the alert race test both red); no purge, no removal, no skip of bad rows, no watermark, and watched profiles only (each red).
+- **Re-review follow-ups (coordinator, #83 at 26b57da78):**
+  - `afterOutcome` is skipped while the worker stops, including a run that ends in the grace period, and a rejected promise from an async hook is caught and logged. Each has a jobs test that was red first.
+  - A stored evaluation time later than the current clock is ignored, so a clock that jumped back cannot freeze evaluation. `apply` takes the time it is applied as a third argument. The test was red first.
+  - The purge test checks that another profile's recent alerts survive. Its evaluations report nothing, so the asserts cannot race them.
+  - JOBS.md and ALERTS.md: the hook is at most once (an alert can be up to about an hour late until the sweep), and switching Plaid between Sandbox and Production deletes the other environment's alerts.

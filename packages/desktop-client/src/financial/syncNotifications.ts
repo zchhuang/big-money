@@ -1,4 +1,5 @@
 import type { FinancialSyncResult } from '@actual-app/core/server/financial/app';
+import { isListedHeldReason } from '@actual-app/core/shared/held';
 import { t } from 'i18next';
 
 import type { Notification } from '#notifications/notificationsSlice';
@@ -25,9 +26,8 @@ function valuationChanges(ledger: FinancialSyncResult['ledger']) {
 
 /**
  * Investment accounts whose rows were left out because their budget account
- * is on budget (W5.1). Their value is not in the budget at all, so the user
- * is told at once; other held starting balances and market value changes
- * are listed in Review, as held starting balances always were.
+ * is on budget (W5.1). Their rows are in the held count like any listed
+ * hold; this says what to do about them.
  */
 function onBudgetInvestments(ledger: FinancialSyncResult['ledger']) {
   return new Set(
@@ -41,19 +41,28 @@ function rowChanges(ledger: FinancialSyncResult['ledger']) {
   return ledger.added + ledger.merged + ledger.updated + ledger.removed;
 }
 
+type SyncNotificationActions = {
+  /** Opens Review, where the held list is. */
+  openReview?: () => void;
+};
+
 /** What the user is told after a bank sync of mapped accounts. */
 export function financialSyncNotifications(
   outcome: SyncOutcome,
+  actions: SyncNotificationActions = {},
 ): Notification[] {
   // Problems stay until dismissed; the routine summary fades on its own.
-  return describe(outcome).map(notification =>
+  return describe(outcome, actions).map(notification =>
     notification.type === 'message'
       ? notification
       : { ...notification, sticky: true },
   );
 }
 
-function describe(outcome: SyncOutcome): Notification[] {
+function describe(
+  outcome: SyncOutcome,
+  { openReview }: SyncNotificationActions,
+): Notification[] {
   if ('error' in outcome) return [errorNotification(outcome.error)];
 
   const { refresh, ledger } = outcome.data;
@@ -77,12 +86,42 @@ function describe(outcome: SyncOutcome): Notification[] {
             },
           ),
   });
-  if (ledger.held.length > 0) {
+  // What the held list in Review shows, openings included, so the count is
+  // the list's; the user's own choices are not counted (shared/held.ts).
+  const listed = [
+    ...ledger.held,
+    ...ledger.openings.held,
+    ...ledger.valuations.held,
+  ].filter(h => isListedHeldReason(h.reason)).length;
+  if (listed > 0) {
     notifications.push({
       type: 'warning',
       message: t(
         '{{count}} bank transactions were held back because they conflict with changes in your budget.',
-        { count: ledger.held.length },
+        {
+          count: listed,
+          defaultValue_one:
+            '{{count}} bank transaction was held back because it conflicts with changes in your budget.',
+        },
+      ),
+      ...(openReview && { button: { title: t('Review'), action: openReview } }),
+    });
+  }
+  // Rows Actual's import did not write: only the import knows, so the list
+  // cannot show them, and the next sync adds them again.
+  const notImported = ledger.held.filter(
+    h => h.reason === 'not-imported',
+  ).length;
+  if (notImported > 0) {
+    notifications.push({
+      type: 'warning',
+      message: t(
+        "{{count}} bank transactions were not imported this time: Actual's import left them out, for example to match a transaction already in your budget. The next sync tries again.",
+        {
+          count: notImported,
+          defaultValue_one:
+            "{{count}} bank transaction was not imported this time: Actual's import left it out, for example to match a transaction already in your budget. The next sync tries again.",
+        },
       ),
     });
   }

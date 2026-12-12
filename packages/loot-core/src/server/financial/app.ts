@@ -49,6 +49,7 @@ import type {
   TransferReviewEntry,
 } from '#types/models';
 
+import { dismissAlerts, getAlerts, markAlertsRead } from './alerts';
 import { refreshBanks } from './bank-refresh';
 import type { BankRefresh } from './bank-refresh';
 import {
@@ -86,6 +87,9 @@ export type FinancialHandlers = {
   'financial-refund-pick': typeof pickRefund;
   'portfolio-overview-get': typeof getPortfolioOverview;
   'portfolio-account-get': typeof getPortfolioAccount;
+  'alerts-get': typeof getAlerts;
+  'alerts-mark-read': typeof markAlertsRead;
+  'alerts-dismiss': typeof dismissAlerts;
   'bank-connections-get': typeof getBankConnections;
   'bank-connection-link-scope': typeof getBankConnectionLinkScope;
   'bank-connection-link': typeof startBankConnectionLink;
@@ -888,6 +892,9 @@ app.method('financial-refund-candidates', getRefundCandidates);
 app.method('financial-refund-pick', pickRefund);
 app.method('portfolio-overview-get', getPortfolioOverview);
 app.method('portfolio-account-get', getPortfolioAccount);
+app.method('alerts-get', getAlerts);
+app.method('alerts-mark-read', markAlertsRead);
+app.method('alerts-dismiss', dismissAlerts);
 app.method('bank-connections-get', getBankConnections);
 app.method('bank-connection-link-scope', getBankConnectionLinkScope);
 app.method('bank-connection-link', startBankConnectionLink);

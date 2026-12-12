@@ -19,6 +19,7 @@ is to convert them.
 | `src/venmo/`      | Venmo from email: a pure parser of decoded Venmo emails and a `SourceAdapter` for one wallet; no Gmail access                                                                    | [VENMO.md](../../docs/big-money/VENMO.md)                               |
 | `src/gmail/`      | Gmail message decoding: a pure decoder of `format=full` message resources (headers, charsets, HTML to text) and Gmail's own DKIM verdict; no mailbox access, no sender knowledge | [GMAIL.md](../../docs/big-money/GMAIL.md)                               |
 | `src/profiles/`   | Financial profiles and membership: who owns bank data, which budgets a profile holds                                                                                             | [PROFILES.md](../../docs/big-money/PROFILES.md)                         |
+| `src/alerts/`     | Alerts (W10): sources evaluated as jobs, a profile's alerts and each member's read state, the `/alerts` inbox routes; reads other modules only through their own functions       | [ALERTS.md](../../docs/big-money/ALERTS.md)                             |
 | `migrations/`     | Schema for these modules, in Actual's server account database                                                                                                                    | [Architecture ledger](../../docs/big-money/ARCHITECTURE_LEDGER.md)      |
 
 Both modules follow the
