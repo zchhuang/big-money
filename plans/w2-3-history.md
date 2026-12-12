@@ -220,7 +220,13 @@ the user may revisit.
 - [x] Milestone 3 (2026-12-12): the preview panel in the mapping row (`MappingPreviewPanel`, `MappingPreviewOverlap`, `mappingPreviewModel`), required for a first mapping, a move, a new account and an earlier start date; the M2 second-review follow-ups (the mapping read before an adoption, a lost map answer checked, every held reason, `split` on overlap rows). From the review of M2 (coordinator, 2026-12-12), the screen had to:
   - tell the user to turn off Actual's bank sync for the account first, when its overlaps are held as `actual-bank-sync`;
   - explain `financial-adoption-changed` (a chosen row changed: nothing was adopted and the mapping was put back), `financial-adoption-failed`, and `financial-adoption-not-undone` (the account stays mapped with nothing adopted), and `financial-sync-in-progress`.
-- [ ] Milestone 4
+- [x] Milestone 4 (2026-12-12): Sandbox run on a throwaway server (one Item with
+      checking, savings, card and a fourth account; invented budget rows). It found two
+      preview errors, fixed here with tests: the Starting Balance shown when rows of the
+      user's own stay (the sync writes none then), and a move counting rows that stay
+      in the old account. Rerun on the fixed build: every preview's "after import"
+      balance equals the account after the import and sync, and every re-sync changes
+      nothing. Evidence in `docs/pr-evidence/w2-3-acceptance/` and the ROADMAP.
 
 ## Surprises
 
@@ -231,6 +237,21 @@ the user may revisit.
   adoptable, and `adoptRows` refuses them even if asked. A planned row that
   Actual's import would merge into a reconciled row is `held` too, because
   that import skips it and the bank's row does not reach the budget.
+- M4: the acceptance "the budget's totals equal the bank's" holds only when
+  nothing of the user's own stays in the account: then the opening is
+  written and the account equals the bank. With rows of their own left (an
+  unchosen candidate, a reconciled row, a transfer they entered), the
+  account keeps its own starting balance, and the preview now shows the
+  difference instead of promising an opening.
+- M4 review: the sync read own history before the import merged a
+  hand-entered row, so the opening came one sync later, and the balance
+  check in between offered an adjustment of its amount that would then
+  have kept it out. The sync now reads own history after pass 1, so the
+  opening lands in the same run (a test runs the sync once).
+- M4 review: the sync copies the bank's pending flag onto kept, merged and
+  linked rows, so the preview moves each to the side it ends on.
+- M4: a move leaves rows already in the budget in the old account (as
+  designed since 2026-12-09); the preview had counted them as imported.
 - M3: "Import anyway" is not a button of its own. Unticking a pair, or
   "None of these" on a choice, adds the bank's transaction beside the
   person's row, which is what it would have done.

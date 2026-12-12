@@ -315,9 +315,15 @@ export async function applyLedgerPlan(
     // (see wallet-rows.ts), with any link they still hold.
     const walletRowsRemoved = await removeWalletRows(plan);
 
-    // Pass 1: add what the budget does not have. Whether an account has
-    // rows of its own is read before any bank row is added.
+    // Pass 1: add what the budget does not have.
     const before = await readBudgetRows(plan);
+    const first = decideSync(plan, before, openAccounts);
+    const addedIds = await addRows(first.adds);
+    // Whether an account has rows of its own is read once the bank's rows
+    // are in: a hand-entered row Actual's import merged now carries the
+    // bank's import ID and is the bank's, so the opening is written in this
+    // run, not held until the next (when the balance check would offer an
+    // adjustment of the same amount in between).
     const ownHistory = await readOwnHistory([
       ...new Set(openings.map(o => o.transaction.account)),
     ]);
@@ -328,8 +334,6 @@ export async function applyLedgerPlan(
       ownHistory,
       plan.upserts,
     );
-    const first = decideSync(plan, before, openAccounts);
-    const addedIds = await addRows(first.adds);
     await addOpenings(firstOpenings.adds);
 
     // Pass 2: with every row in place (and merged rows now carrying their

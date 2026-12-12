@@ -99,6 +99,9 @@ export function BankConnections() {
           investments={connection.investments}
           accounts={accounts}
           allAccounts={financial.accounts}
+          institutions={Object.fromEntries(
+            connections.map(c => [c.connectionId, c.institution.name]),
+          )}
           budgetAccounts={budgetAccounts}
           saving={financial.saving}
           errors={financial.errors}
