@@ -24,6 +24,8 @@ import { applyRefunds, undoRefunds } from './refunds';
 import type { RefundResult } from './refunds';
 import { linkedToBankRows, linkTransfers, undoTransfers } from './transfers';
 import type { TransferResult } from './transfers';
+import { removeWalletRows, writeWalletRows } from './wallet-rows';
+import type { WalletRowsResult } from './wallet-rows';
 
 export type LedgerSyncResult = {
   /** New rows written to the budget. */
@@ -51,6 +53,8 @@ export type LedgerSyncResult = {
   transfers: TransferResult;
   /** Refunds and repayments given their purchase's category, and undone. */
   refunds: RefundResult;
+  /** Wallet rows of linked funding matches written, updated and deleted. */
+  walletRows: WalletRowsResult;
 };
 
 // SQLite limits bound parameters per statement.
@@ -295,6 +299,7 @@ export async function applyLedgerPlan(
     linked,
     refunds,
     refundsUndone,
+    walletRows,
   } = await runMutator(async () => {
     const openAccounts = await readOpenAccounts();
     // Transfers that no longer stand are undone before any bank row
@@ -306,6 +311,9 @@ export async function applyLedgerPlan(
       plan,
       amountsThatLand(plan, await readBudgetRows(plan), openAccounts),
     );
+    // And the wallet rows of funding matches that are no longer linked
+    // (see wallet-rows.ts), with any link they still hold.
+    const walletRowsRemoved = await removeWalletRows(plan);
 
     // Pass 1: add what the budget does not have. Whether an account has
     // rows of its own is read before any bank row is added.
@@ -342,8 +350,15 @@ export async function applyLedgerPlan(
       ...second,
       updates: [...second.updates, ...secondOpenings.updates],
     });
+    // A linked funding match's wallet rows, so its transfer has its leg.
+    const walletRowsWritten = await writeWalletRows(plan, openAccounts);
     // With every bank row in place, link the transfers between them.
-    const linked = await linkTransfers(plan, undone.settled);
+    const linked = await linkTransfers(
+      plan,
+      undone.settled,
+      walletRowsWritten.holds,
+      walletRowsWritten.resumed,
+    );
     // Then give refunds their purchase's category (see refunds.ts).
     const refunds = await applyRefunds(plan);
 
@@ -379,6 +394,12 @@ export async function applyLedgerPlan(
       linked,
       refunds,
       refundsUndone,
+      walletRows: {
+        added: walletRowsWritten.added,
+        updated: walletRowsWritten.updated,
+        removed: walletRowsRemoved.removed,
+        held: [...walletRowsRemoved.held, ...walletRowsWritten.held],
+      },
     };
   });
 
@@ -474,5 +495,6 @@ export async function applyLedgerPlan(
       unapplied: refundsUndone.result.unapplied + refunds.result.unapplied,
       held: [...refundsUndone.result.held, ...refunds.result.held],
     },
+    walletRows,
   };
 }

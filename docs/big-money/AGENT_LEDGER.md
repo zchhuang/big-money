@@ -2860,3 +2860,50 @@ and completed-task reports. Their checks are historical results, not new reruns.
   turns its test red.
 - **Remaining:** milestone 3 writes and deletes the rows in the budget;
   milestone 4 lists the proposals for review.
+
+## 2026-12-12 — W2.2 slice 3, milestone 3: wallet rows in the budget (`claude/w2-2-wallets-m3`)
+
+- **Scope:** `plans/w2-2-wallets.md` milestone 3: the budget writes,
+  updates and deletes the rows a linked funding match owns, and links the
+  charge to the derived leg. Branched from main after #66.
+- **Changes:**
+  - `financial-sync/wallet-rows.ts`: `removeWalletRows` (before any bank
+    write, after the transfer and refund undo) and `writeWalletRows`
+    (after the bank rows, before linking). Rows are written directly, not
+    through the import path. Updates skip the transfer hooks. A row the
+    user deleted stays deleted.
+  - `coordinator.ts`: both steps in the one mutation; `walletRows` in
+    `LedgerSyncResult` (and the client fixture).
+  - FINANCIAL_DATA (Funding matches, in the budget); L022 status.
+- **Checks:** six of the seven tests in `wallet-rows.test.ts` failed
+  first (the seventh passed with nothing written, so it now first checks
+  the rows exist). Disabling the deleted-row guard, the bank-row restore
+  or the amount update each turns its test red. Moving the removal after
+  the bank writes stays green: bank writes skip the hooks for linked rows,
+  so the order is kept in code but no test can observe it.
+- **Review (2026-12-12):** two must-fixes and three should-fixes, each
+  with a fail-first test (11 failed first):
+  - The sync's own deletions looked like the user's, so a match linked
+    again after Undo, or back after leaving the plan, never got its rows
+    (and the second was reported as undone by the user). Sync deletions
+    are now recorded in `wallet-rows-<match>`, and the vanish path clears
+    the link record.
+  - Two devices could write duplicate rows. Now nothing is written while
+    another device's link is on its way, and two live rows of one import
+    ID hold the match (`duplicate-rows`).
+  - Should-fixes: a closed wallet account holds the match; reconciled or
+    split derived rows are never changed or deleted, and are reported;
+    nothing is written while the link would be held.
+  - Disabling each of the nine guards turns its test red.
+- **Second review (2026-12-12):** derived rows now have row IDs taken
+  from the match (`wallet-<match>-<kind>`), as #58's refund lines do.
+  - Two devices that write them write the same row. `duplicate-rows` is
+    kept only for a live row under another row ID.
+  - A user's deletion holds only under the link it was made under: the
+    marker records the revision the sync last wrote the rows at. A new
+    link writes the row again.
+  - A standing link is never held.
+  - Seven tests failed first, and disabling each new guard turns its test
+    red.
+- **Remaining:** milestone 4 (the review queue, so a user can link a
+  funding match; its release note); milestone 5 (Sandbox acceptance).

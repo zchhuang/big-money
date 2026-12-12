@@ -44,7 +44,11 @@ export type TransferHeldReason =
   /** A row is a transfer with another row already. */
   | 'linked-elsewhere'
   /** A row has a category, so an automatic link waits for review (D3). */
-  | 'categorized';
+  | 'categorized'
+  /** Two live rows carry a wallet row's import ID (two devices wrote it). */
+  | 'duplicate-rows'
+  /** The wallet account is closed, deleted or not in this budget. */
+  | 'account-unavailable';
 
 export type TransferResult = {
   linked: number;
@@ -143,7 +147,7 @@ function areLinked({ out, in: inflow }: Pair) {
 // lost, or a backup from before the link was restored). Linking twice writes
 // the same values, so the late arrival changes nothing.
 export const LINK_WAIT_MS = 2 * 24 * 60 * 60 * 1000;
-function waiting(entry: LedgerPlanTransfer) {
+export function waiting(entry: LedgerPlanTransfer) {
   return (
     entry.linkedHere &&
     entry.linkedAt !== null &&
@@ -288,6 +292,11 @@ export async function undoTransfers(plan: LedgerPlan) {
 export async function linkTransfers(
   plan: LedgerPlan,
   settled: ReadonlySet<string>,
+  // Funding matches whose wallet rows were not written (wallet-rows.ts),
+  // with why; and those this budget took apart itself at this revision,
+  // which wait for no other device.
+  walletHolds: ReadonlyMap<string, TransferHeldReason> = new Map(),
+  resumed: ReadonlySet<string> = new Set(),
 ) {
   const reports: TransferReport[] = [];
   const held: TransferResult['held'] = [];
@@ -296,6 +305,11 @@ export async function linkTransfers(
 
   for (const transfer of plan.transfers ?? []) {
     if (settled.has(transfer.matchId)) continue;
+    const walletHold = walletHolds.get(transfer.matchId);
+    if (walletHold) {
+      held.push({ matchId: transfer.matchId, reason: walletHold });
+      continue;
+    }
     const pair = pairOf(transfer, rows);
     const report = {
       matchId: transfer.matchId,
@@ -334,7 +348,9 @@ export async function linkTransfers(
       continue;
     }
     const reason =
-      record?.revision !== transfer.revision && waiting(transfer)
+      record?.revision !== transfer.revision &&
+      waiting(transfer) &&
+      !resumed.has(transfer.matchId)
         ? 'link-on-its-way'
         : heldReason(transfer, pair);
     if (reason) {
