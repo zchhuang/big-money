@@ -2976,6 +2976,21 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** the user's own institutions and Gmail fetch (W1.3);
   PayPal, top-ups and Venmo statements are out of this slice.
 
+## 2026-12-12 — W2.3 slice 1 plan: a preview before history is written (`claude/w2-3-plan`)
+
+- **Scope:** `plans/w2-3-history.md`, after the coordinator approved the
+  W2.3 proposal. Docs only.
+- **Found in the code (not run):**
+  - mapping writes every row from the start date at the next sync;
+  - Actual's strict-ID import merges only rows with no import ID, so rows
+    from Actual's own bank sync or a file import are duplicated;
+  - `reconcileTransactions` already has `isPreview`;
+  - Load history is investment activity only, so it is out of this slice.
+- **Decisions:** four, approved by the coordinator as recommended (adopt
+  overlaps; a preview required on a first mapping; the held list in Review;
+  a proposed, editable cutoff). The user may revisit.
+- **Remaining:** milestones 1–4.
+
 ## 2026-12-12 — W2.3 slice 3: the W2 gate replay test (`claude/w2-3-gate`)
 
 - **Scope:** the W2 gate on fixtures, from the approved W2.3 proposal. A
