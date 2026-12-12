@@ -26,6 +26,8 @@ import {
 } from './portfolio/service';
 import { buildLedgerProjection } from './projection';
 import type { FinancialRepository } from './repository';
+import type { TransferRepository } from './transfers/repository';
+import { createTransferService } from './transfers/service';
 import {
   identifier,
   isCalendarDate,
@@ -63,6 +65,12 @@ function validateObservation(observation: Observation) {
     identifier(observation.replacesExternalId);
   }
   validateMoney(observation.amount);
+  if (
+    observation.transferHint !== undefined &&
+    typeof observation.transferHint !== 'boolean'
+  ) {
+    throw new Error('invalid-financial-transfer-hint');
+  }
 }
 
 // Errors the service raises about the data it was given, as opposed to
@@ -116,7 +124,9 @@ function latestBalances(balances: readonly StoredAccountBalance[]) {
 export function createFinancialService(
   repository: FinancialRepository,
   portfolioRepository: PortfolioRepository,
+  transferRepository: TransferRepository,
 ) {
+  const transfers = createTransferService(repository, transferRepository);
   // An active budget of this profile; the router checked it too.
   function activeBudget(fileId: string) {
     identifier(fileId);
@@ -468,6 +478,8 @@ export function createFinancialService(
       }
       // Investment data, after the accounts it belongs to are registered.
       const portfolioSummary = portfolio.ingest(batch, accounts, attempt);
+      // With every transaction of the batch in place.
+      transfers.detect();
       function count(...kinds: IngestionResult['outcome'][]) {
         return outcomes.filter(outcome => kinds.includes(outcome)).length;
       }
@@ -509,6 +521,9 @@ export function createFinancialService(
     // Securities, holding snapshots and investment activity
     // (financial/portfolio). Read-only here; batches write them.
     portfolio: portfolio.reads,
+    // The profile's transfer matches (financial/transfers). Read-only here;
+    // ingestion and budget reports change them.
+    transferMatches: () => transfers.matches(),
     resolveAccount(source: Source, externalId: string): FinancialAccount {
       validateSource(source);
       identifier(externalId);
@@ -609,9 +624,13 @@ export function createFinancialService(
     },
     ingest(source: Source, observations: Observation[]): IngestionResult[] {
       validateSource(source);
-      return repository.atomic(() =>
-        observations.map(observation => ingestObservation(source, observation)),
-      );
+      return repository.atomic(() => {
+        const results = observations.map(observation =>
+          ingestObservation(source, observation),
+        );
+        transfers.detect();
+        return results;
+      });
     },
     transactions(): FinancialTransaction[] {
       return repository.transactions().map(record => record.value);
@@ -631,7 +650,12 @@ export function createFinancialService(
     // cannot record rows for another.
     acknowledgeLedger(
       fileId: string,
-      { transactions, removals, openings = [] }: LedgerAcknowledgement,
+      {
+        transactions,
+        removals,
+        openings = [],
+        transfers: transferReports = [],
+      }: LedgerAcknowledgement,
     ) {
       activeBudget(fileId);
       repository.atomic(() => {
@@ -652,6 +676,9 @@ export function createFinancialService(
         for (const { financialAccountId, actualTransactionId } of openings) {
           acknowledgeOpening(fileId, financialAccountId, actualTransactionId);
         }
+        transfers.acknowledge(fileId, transferReports, id =>
+          requireInBudget(transaction(id).value, fileId),
+        );
       });
     },
     // The plan for one budget: the profile's accounts mapped in it, and the
@@ -661,13 +688,15 @@ export function createFinancialService(
       const accounts = new Map<string, FinancialAccount>(
         repository.accounts(fileId).map(acct => [acct.id, acct]),
       );
-      return buildLedgerProjection(
-        repository.transactions(fileId),
+      const entries = repository.transactions(fileId);
+      const plan = buildLedgerProjection(
+        entries,
         accounts,
         budgetCurrency,
         latestBalances(repository.balances()),
         repository.openingRows(fileId),
       );
+      return { ...plan, ...transfers.plan(fileId, plan, entries, accounts) };
     },
   };
 }

@@ -45,6 +45,9 @@ export type Observation = {
   description: string;
   status: 'pending' | 'posted' | 'removed';
   verification: 'verified' | 'unverified';
+  // The source categorized it as a transfer between accounts or a card
+  // payment. Left out when the source has no such category.
+  transferHint?: boolean;
   replacesExternalId?: string;
   raw: Json;
 };

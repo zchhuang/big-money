@@ -188,7 +188,10 @@ sources report account balances; each mapped budget account gets a Starting
 Balance row that follows the bank until reconciled, and each sync computes
 the difference between the budget and the bank. The account page shows
 that difference and offers an adjustment where the Starting Balance does not
-follow the bank (PR 2). Transfer matching and its review remain.
+follow the bank (PR 2). Transfers between the user's own accounts are
+matched on the server and linked in the budget, with undo and the user's own
+unlinks respected (PR 3, 2026-12-12). The review list for proposed transfers
+remains (PR 4).
 
 **Owns:** provider-to-application mapping, canonical transactions/accounts,
 provenance, reconciliation, and Actual ledger projection.

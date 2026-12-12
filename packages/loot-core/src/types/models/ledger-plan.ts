@@ -71,6 +71,55 @@ export type LedgerPlanBalance = {
   }>;
 };
 
+/** One side of a transfer, as a budget row. */
+export type LedgerPlanTransferSide = {
+  canonicalId: string;
+  /** The budget row the server was told holds it, if any. */
+  actualTransactionId: string | null;
+  /** `big-money:<canonical id>`, to find the row when no ID was told. */
+  importedId: string;
+  /** The Actual account. */
+  account: string;
+};
+
+/**
+ * Two bank rows in two different budget accounts to link as one transfer, the
+ * way "Make transfer" does. Listed while the server holds the match linked.
+ */
+export type LedgerPlanTransfer = {
+  matchId: string;
+  /** Changes with the match's status; sent back with the report. */
+  revision: number;
+  out: LedgerPlanTransferSide;
+  in: LedgerPlanTransferSide;
+  /** `automatic` links only rows the user has not categorized (D3). */
+  decidedBy: 'automatic' | 'user';
+  /**
+   * A device of this budget reported the link at this revision. A device
+   * whose copy lacks it has not synced with that one, and waits, though
+   * not past a time limit counted from `linkedAt`.
+   */
+  linkedHere: boolean;
+  /** When the budget's last link report reached the server (ISO 8601). */
+  linkedAt: string | null;
+};
+
+/**
+ * A match that is not linked (proposed, rejected, or no longer pairing),
+ * listed until this budget reports it unlinked at this revision. A budget
+ * undoes only a link it made itself; a transfer the user made by hand stays.
+ */
+export type LedgerPlanUnlink = {
+  matchId: string;
+  revision: number;
+  out: LedgerPlanTransferSide;
+  in: LedgerPlanTransferSide;
+  /** A device of this budget reported the match linked at some revision. */
+  linkedHere: boolean;
+  /** When that report reached the server (ISO 8601), else null. */
+  linkedAt: string | null;
+};
+
 export type LedgerPlan = {
   upserts: Array<{
     canonicalId: string;
@@ -96,7 +145,17 @@ export type LedgerPlan = {
   openings?: LedgerPlanOpening[];
   /** One per Actual account with a mapped bank account, sorted by account. */
   balances?: LedgerPlanBalance[];
+  /** Missing from servers older than transfer matching. */
+  transfers?: LedgerPlanTransfer[];
+  unlinks?: LedgerPlanUnlink[];
 };
+
+/**
+ * What a budget did with a transfer: `linked` (written now, or found linked),
+ * `unlinked` (an unlink done, or found done), `unlinked-by-user` (the user
+ * undid a link in the budget; the server rejects the match).
+ */
+export type LedgerTransferOutcome = 'linked' | 'unlinked' | 'unlinked-by-user';
 
 /** What the app reports after applying a plan. */
 export type LedgerAcknowledgement = {
@@ -109,4 +168,10 @@ export type LedgerAcknowledgement = {
    * account. Missing from apps older than W2.2.
    */
   openings?: Array<{ financialAccountId: string; actualTransactionId: string }>;
+  /** Missing from apps older than transfer matching. */
+  transfers?: Array<{
+    matchId: string;
+    revision: number;
+    outcome: LedgerTransferOutcome;
+  }>;
 };

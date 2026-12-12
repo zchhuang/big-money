@@ -4,6 +4,7 @@ import type { Vault } from './models';
 import { createPortfolioRepository } from './portfolio/repository';
 import { createFinancialRepository } from './repository';
 import { createFinancialService } from './service';
+import { createTransferRepository } from './transfers/repository';
 
 // Composition entry point for a financial profile's records. Build it only
 // for a profile the caller is a member of (requireProfileMiddleware) or that
@@ -26,5 +27,6 @@ export function createFinancialStore(
   return createFinancialService(
     createFinancialRepository(db, vault, profileId),
     createPortfolioRepository(db, vault, profileId),
+    createTransferRepository(db, vault, profileId),
   );
 }

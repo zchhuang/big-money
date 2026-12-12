@@ -2013,6 +2013,56 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - PR 4: unsupported investment accounts and "Add investments".
   - A failed load does not say why; the job's error is not passed through.
 
+## 2026-12-12 — W2.2 PR 3: transfer matching (`claude/w2-2-transfers`)
+
+- **Scope:** PR 3 of `plans/w2-2-reconciliation.md` on `claude/w2-2-transfers`:
+  match transfers on the server, list them in the plan, link and unlink them
+  in the budget. D5 is the recommended 5 days (the user was not asked).
+- **Changes:** `sync-server/src/financial/transfers/` (models, schema and
+  migration `1797240000000-financial-transfers`, repository, pure detection
+  and plan projection, service) runs after each ingestion; the plan carries
+  `transfers` and `unlinks`, and the acknowledgement `transfers` reports. The
+  Plaid adapter passes Plaid's transfer and card-payment categories as
+  `transferHint`. In loot-core, `financial-sync/transfers.ts` undoes links
+  that no longer stand, notices links the user undid, and links new ones as
+  "Make transfer" does; `link-record.ts` keeps each link's record; Actual's
+  transfer hooks keep bank rows. Docs: FINANCIAL_DATA.md (Transfers),
+  ARCHITECTURE_LEDGER L016, ROADMAP, release note.
+- **Decisions:** writes skip Actual's transfer hooks (they delete the other
+  row); each link the budget makes is recorded as a synced preference
+  (`transfer-link-<match>`, the revision), so a device that is behind waits
+  and a hand-made transfer is never undone.
+- **Review (fresh context):** five findings, all fixed with tests that failed
+  before: bank updates on a linked row copied onto the other bank row, and a
+  lost link report left a dissolved link in place (now updates skip Actual's
+  hooks and unlinks are listed until each budget reports them); the undo
+  cleared a transfer the user had made with another row; an unlink never
+  restored the bank row Actual deleted; and the first design read Actual's
+  change history, which a sync reset empties and which ignores revisions.
+- **Coordinator review:** six findings and four nits, all fixed except where
+  noted, with tests that failed before: a signal on one side linked a
+  repayment with a card charge (both sides or the other account's name now,
+  and `transferHint: false` vetoes); automatic links are checked again; a row
+  the user unlinked is only proposed; the wait for another device's link ends
+  after two days; Actual's hooks keep a bank row when one side is undone,
+  deleted or moved, and unlinking gives back the payee and category from
+  before. Nits: phantom unlink counts fixed; a report for a vanished match is
+  skipped; detection cost noted. Link records cannot be deleted (synced
+  preferences have no tombstone), so an undone one is set to null.
+- **Coordinator review 2:** an unlink no longer times out (a late link
+  would stay with its category cleared); a row linked to a bank row has its
+  category cleared as in any transfer, and a change to its amount undoes the
+  transfer; opening rows are not bank rows to the hooks; proposals are ranked
+  afresh. New tests failed before (3 app, 1 detection); a guard test checks
+  that ordinary transfers still mirror amount, notes and account.
+- **Mistake caught:** the first review commit (e4866c892) cut the doc from
+  the wrong "Known limits:", deleting the Transfers section and the opening
+  balance limits from FINANCIAL_DATA.md; both are restored.
+- **Checks:** recorded in the PR. Mutation checks: the scoping test fails
+  without the budget check.
+- **Remaining:** the review list for proposed transfers, rejecting and
+  linking by hand, and D4 (PR 4).
+
 ## 2026-12-12 — W1.2 PR 4: unsupported accounts and Add investments (`claude/w1-2-unsupported-investments`)
 
 - **Scope:** Bank Sync's connections and accounts panel (sync server,

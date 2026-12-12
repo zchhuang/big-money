@@ -97,7 +97,20 @@ export type PlaidTransactionInput = Pick<
   | 'unofficial_currency_code'
   | 'pending'
   | 'pending_transaction_id'
+  | 'personal_finance_category'
 >;
+// Plaid's own categories for money moving between accounts.
+const TRANSFER_PRIMARY = new Set(['TRANSFER_IN', 'TRANSFER_OUT']);
+const TRANSFER_DETAILED = new Set(['LOAN_PAYMENTS_CREDIT_CARD_PAYMENT']);
+function isTransferCategory(
+  category: PlaidTransactionInput['personal_finance_category'],
+) {
+  return (
+    !!category &&
+    (TRANSFER_PRIMARY.has(category.primary) ||
+      TRANSFER_DETAILED.has(category.detailed))
+  );
+}
 // Normalizes one Plaid transaction before its account and batch are known.
 export function plaidSourceTransaction(
   transaction: PlaidTransactionInput,
@@ -121,6 +134,13 @@ export function plaidSourceTransaction(
     description: transaction.merchant_name ?? transaction.name,
     status: transaction.pending ? 'pending' : 'posted',
     verification: 'verified',
+    ...(transaction.personal_finance_category
+      ? {
+          transferHint: isTransferCategory(
+            transaction.personal_finance_category,
+          ),
+        }
+      : {}),
     ...(transaction.pending_transaction_id
       ? { replacesExternalId: transaction.pending_transaction_id }
       : {}),

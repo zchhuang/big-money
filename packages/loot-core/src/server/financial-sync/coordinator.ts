@@ -20,6 +20,8 @@ import type {
   SyncDecision,
 } from './models';
 import { checkBalances, decideOpenings } from './openings';
+import { linkedToBankRows, linkTransfers, undoTransfers } from './transfers';
+import type { TransferResult } from './transfers';
 
 export type LedgerSyncResult = {
   /** New rows written to the budget. */
@@ -43,6 +45,8 @@ export type LedgerSyncResult = {
   };
   /** Each budget account with a mapped bank account, set against the bank. */
   balances: BalanceCheck[];
+  /** Transfers between the user's own accounts linked and unlinked. */
+  transfers: TransferResult;
 };
 
 // SQLite limits bound parameters per statement.
@@ -225,8 +229,16 @@ async function writeChanges(decision: SyncDecision) {
     }
   }
   const deleted = decision.deletes.map(({ id }) => ({ id }));
-  if (updated.length > 0 || deleted.length > 0) {
-    await batchUpdateTransactions({ updated, deleted });
+  const bankLinked = await linkedToBankRows(updated.map(({ id }) => id));
+  const own = updated.filter(({ id }) => !bankLinked.has(id));
+  if (own.length > 0 || deleted.length > 0) {
+    await batchUpdateTransactions({ updated: own, deleted });
+  }
+  if (bankLinked.size > 0) {
+    await batchUpdateTransactions({
+      updated: updated.filter(({ id }) => bankLinked.has(id)),
+      runTransfers: false,
+    });
   }
 }
 
@@ -250,76 +262,91 @@ export async function applyLedgerPlan(
   // they do not interleave with other changes. The acknowledgement is a
   // network call and stays outside it.
   const openings = plan.openings ?? [];
-  const { second, added, merged, openingsAdded, secondOpenings, balances } =
-    await runMutator(async () => {
-      const openAccounts = await readOpenAccounts();
+  const {
+    second,
+    added,
+    merged,
+    openingsAdded,
+    secondOpenings,
+    balances,
+    undone,
+    linked,
+  } = await runMutator(async () => {
+    const openAccounts = await readOpenAccounts();
+    // Transfers that no longer stand are undone before any bank row
+    // changes (see transfers.ts).
+    const undone = await undoTransfers(plan);
 
-      // Pass 1: add what the budget does not have. Whether an account has
-      // rows of its own is read before any bank row is added.
-      const before = await readBudgetRows(plan);
-      const ownHistory = await readOwnHistory([
-        ...new Set(openings.map(o => o.transaction.account)),
-      ]);
-      const firstOpenings = decideOpenings(
-        openings,
-        before,
-        openAccounts,
-        ownHistory,
-        plan.upserts,
-      );
-      const first = decideSync(plan, before, openAccounts);
-      const addedIds = await addRows(first.adds);
-      await addOpenings(firstOpenings.adds);
+    // Pass 1: add what the budget does not have. Whether an account has
+    // rows of its own is read before any bank row is added.
+    const before = await readBudgetRows(plan);
+    const ownHistory = await readOwnHistory([
+      ...new Set(openings.map(o => o.transaction.account)),
+    ]);
+    const firstOpenings = decideOpenings(
+      openings,
+      before,
+      openAccounts,
+      ownHistory,
+      plan.upserts,
+    );
+    const first = decideSync(plan, before, openAccounts);
+    const addedIds = await addRows(first.adds);
+    await addOpenings(firstOpenings.adds);
 
-      // Pass 2: with every row in place (and merged rows now carrying their
-      // import IDs), bring each to the bank's version and collect the
-      // acknowledgements, added rows included.
-      const rows = await readBudgetRows(plan);
-      const second = decideSync(plan, rows, openAccounts);
-      // With the same inputs as pass 1, an opening it added is found here
-      // and acknowledged; one it held is held again.
-      const secondOpenings = decideOpenings(
-        openings,
-        rows,
-        openAccounts,
-        ownHistory,
-        plan.upserts,
-      );
-      await writeChanges({
-        ...second,
-        updates: [...second.updates, ...secondOpenings.updates],
-      });
-
-      // The balance check reads the budget after every write.
-      const planBalances = plan.balances ?? [];
-      const balances = checkBalances(
-        planBalances,
-        await readTotals(planBalances.map(b => b.account)),
-      );
-      // An opening held because another device wrote it (or this copy holds
-      // a second one) is on its way: the check waits for it instead of
-      // offering an adjustment that would be counted twice.
-      const openingAccount = new Map(
-        openings.map(o => [o.financialAccountId, o.transaction.account]),
-      );
-      const waiting = new Set(
-        secondOpenings.held.flatMap(({ financialAccountId, reason }) => {
-          const account = openingAccount.get(financialAccountId);
-          return account &&
-            (reason === 'missing-row' || reason === 'duplicate-rows')
-            ? [account]
-            : [];
-        }),
-      );
-      await saveBankBalances(plan.balances, waiting);
-      return {
-        second,
-        ...countAdds(first.adds, rows, addedIds),
-        openingsAdded: firstOpenings.adds.length,
-        secondOpenings,
-        balances,
-      };
+    // Pass 2: with every row in place (and merged rows now carrying their
+    // import IDs), bring each to the bank's version and collect the
+    // acknowledgements, added rows included.
+    const rows = await readBudgetRows(plan);
+    const second = decideSync(plan, rows, openAccounts);
+    // With the same inputs as pass 1, an opening it added is found here
+    // and acknowledged; one it held is held again.
+    const secondOpenings = decideOpenings(
+      openings,
+      rows,
+      openAccounts,
+      ownHistory,
+      plan.upserts,
+    );
+    await writeChanges({
+      ...second,
+      updates: [...second.updates, ...secondOpenings.updates],
     });
+    // With every bank row in place, link the transfers between them.
+    const linked = await linkTransfers(plan, undone.settled);
+
+    // The balance check reads the budget after every write.
+    const planBalances = plan.balances ?? [];
+    const balances = checkBalances(
+      planBalances,
+      await readTotals(planBalances.map(b => b.account)),
+    );
+    // An opening held because another device wrote it (or this copy holds
+    // a second one) is on its way: the check waits for it instead of
+    // offering an adjustment that would be counted twice.
+    const openingAccount = new Map(
+      openings.map(o => [o.financialAccountId, o.transaction.account]),
+    );
+    const waiting = new Set(
+      secondOpenings.held.flatMap(({ financialAccountId, reason }) => {
+        const account = openingAccount.get(financialAccountId);
+        return account &&
+          (reason === 'missing-row' || reason === 'duplicate-rows')
+          ? [account]
+          : [];
+      }),
+    );
+    await saveBankBalances(plan.balances, waiting);
+    return {
+      second,
+      ...countAdds(first.adds, rows, addedIds),
+      openingsAdded: firstOpenings.adds.length,
+      secondOpenings,
+      balances,
+      undone,
+      linked,
+    };
+  });
 
   // In batches, so a first sync of a long history stays under the server's
   // limit. Each batch is recorded on its own; a failure part way leaves the
@@ -338,6 +365,10 @@ export async function applyLedgerPlan(
     ...second.acknowledgedDeletions.map(canonicalId => ({
       kind: 'removal' as const,
       canonicalId,
+    })),
+    ...[...undone.reports, ...linked.reports].map(report => ({
+      kind: 'transfer' as const,
+      report,
     })),
   ];
   const batch = Math.max(1, acknowledgementBatch);
@@ -359,6 +390,9 @@ export async function applyLedgerPlan(
           financialAccountId: entry.canonicalId,
           actualTransactionId: entry.actualTransactionId,
         });
+      } else if (entry.kind === 'transfer') {
+        // Only sent when there is one, like openings.
+        (acknowledgement.transfers ??= []).push(entry.report);
       } else {
         acknowledgement.removals.push(entry.canonicalId);
       }
@@ -388,5 +422,11 @@ export async function applyLedgerPlan(
       held: secondOpenings.held,
     },
     balances,
+    transfers: {
+      linked: linked.linked,
+      unlinked: undone.unlinked,
+      undoneByUser: undone.undoneByUser,
+      held: [...undone.held, ...linked.held],
+    },
   };
 }

@@ -28,6 +28,7 @@ function result(
         excluded: 0,
         openings: { added: 0, updated: 0, held: [] },
         balances: [],
+        transfers: { linked: 0, unlinked: 0, undoneByUser: 0, held: [] },
         ...overrides.ledger,
       },
     },

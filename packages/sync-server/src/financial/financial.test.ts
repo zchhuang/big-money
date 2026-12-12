@@ -10,6 +10,7 @@ import type { AccountDefinition, Observation, Source } from './models';
 import { actualAmount, decimalToMoney } from './money';
 import { applyFinancialSchema, dropFinancialSchema } from './schema';
 import { createFinancialStore } from './store';
+import { dropTransferTables } from './transfers/schema';
 
 const currency = { code: 'USD', scale: 2 };
 const source: Source = { provider: 'plaid', connectionId: 'sandbox-item-1' };
@@ -443,6 +444,7 @@ describe('atomic source ingestion', () => {
     db.prepare('DELETE FROM users WHERE id=?').run('user-a');
     for (const table of [
       'financial_account_balances',
+      'financial_transfer_matches',
       'financial_observations',
       'financial_transaction_links',
       'financial_account_links',
@@ -452,6 +454,7 @@ describe('atomic source ingestion', () => {
     expect(
       db.prepare('SELECT profile_id FROM financial_accounts').all(),
     ).toEqual([{ profile_id: 'profile-b' }]);
+    dropTransferTables(db);
     db.exec(
       'DROP TABLE financial_account_balances; DROP TABLE financial_transaction_links; DROP TABLE financial_account_links;',
     );
