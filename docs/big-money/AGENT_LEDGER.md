@@ -3193,6 +3193,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
     PRs), autofix.ci (needs its app), size comparison, and the `/update-vrt`
     pair (needs a token this repo lacks). The running-vrts skill and the VRT
     comment no longer point at `/update-vrt`.
+  - Removed what only those workflows used: the points and feature-request
+    scripts, the bundle-stats comment scripts, the `@octokit/rest`,
+    `minimatch` and `p-limit` devDependencies, the Depot E2E report job and
+    JUnit uploads, and actionlint's `depot-*` runner allowance.
   - Kept: agent files, check (lint, typecheck, tests), build, CodeQL, e2e,
     API browser test, Electron PR build, CRDT version, dependency review,
     do-not-merge, docs spelling, release notes, the `[AI]` label,
