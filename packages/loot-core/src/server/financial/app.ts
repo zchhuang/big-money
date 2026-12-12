@@ -11,6 +11,7 @@ import {
 } from '#server/financial-sync/bank-balance';
 import { applyLedgerPlan } from '#server/financial-sync/coordinator';
 import type { LedgerSyncResult } from '#server/financial-sync/coordinator';
+import { readHeld } from '#server/financial-sync/held';
 import {
   adoptRows,
   describeHistory,
@@ -37,6 +38,7 @@ import { batchUpdateTransactions } from '#server/transactions';
 import type {
   FinancialAccountEntity,
   FinancialAccountListEntity,
+  HeldReview,
   LedgerAcknowledgement,
   LedgerPlan,
   MappingPreview,
@@ -73,6 +75,7 @@ export type FinancialHandlers = {
   'financial-sync': typeof syncFinancialLedger;
   'financial-balance-check': typeof getBankBalanceCheck;
   'financial-transfers-review': typeof getTransferReview;
+  'financial-held-review': typeof getHeldReview;
   'financial-transfer-decide': typeof decideTransfer;
   'financial-transfer-combine': typeof combineTransfer;
   'financial-refunds-review': typeof getRefundReview;
@@ -698,6 +701,27 @@ async function pickRefund({
 }
 
 /**
+ * The held list (W2.3 slice 2): the bank transactions the sync would hold
+ * back if it ran now, from the server's latest plan and the budget as it
+ * is, for every account or one. Writes nothing; an unreadable plan is an
+ * error, never an empty list.
+ */
+async function getHeldReview({
+  accountId = null,
+}: {
+  accountId?: string | null;
+} = {}): Promise<FinancialResult<HeldReview>> {
+  const plan = await request<LedgerPlan>('/plan', { budgetCurrency: 'USD' });
+  if ('error' in plan) return plan;
+  return {
+    data: {
+      asOf: new Date().toISOString(),
+      rows: await readHeld(plan.data, accountId),
+    },
+  };
+}
+
+/**
  * The review queue's transfers (W2.2 PR 4): the server's proposals and
  * undecided links, as they stand in this budget.
  */
@@ -826,6 +850,7 @@ app.method('financial-account-unmap', unmapFinancialAccount);
 app.method('financial-sync', syncFinancialLedger);
 app.method('financial-balance-check', getBankBalanceCheck);
 app.method('financial-transfers-review', getTransferReview);
+app.method('financial-held-review', getHeldReview);
 app.method('financial-transfer-decide', decideTransfer);
 app.method('financial-transfer-combine', combineTransfer);
 app.method('financial-refunds-review', getRefundReview);

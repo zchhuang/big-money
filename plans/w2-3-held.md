@@ -1,6 +1,6 @@
 ---
 slug: w2-3-held
-status: draft
+status: approved
 created: 2026-12-12
 ---
 
@@ -68,7 +68,8 @@ Checked in the code on 2026-12-12:
 
 ## Decisions
 
-Proposed; each needs the coordinator's approval before building.
+Approved by the coordinator on 2026-12-12, as proposed; the user may
+revisit any of them.
 
 1. **Where the list comes from**
    Proposal: worked out when Review opens, the way slice 1's preview is: read
@@ -81,6 +82,9 @@ Proposed; each needs the coordinator's approval before building.
    runs, so the list cannot show it; the sync warning still counts it.
    Rejected: keeping the last sync's list in a synced preference, which is
    stale until the next sync and would show rows the user already fixed.
+   Coordinator's note: the section says plainly that it reflects the
+   bank's latest plan as of when Review opened, and when the plan request
+   fails or the server cannot be reached it says so, never an empty list.
 2. **Which reasons are listed**
    Proposal: the conflicts the user can act on: `locked`, `split`,
    `missing-row`, `duplicate-rows`, `mapping-conflict` and
@@ -90,6 +94,9 @@ Proposed; each needs the coordinator's approval before building.
    count leaves them out too, so the count matches the list.
    Trade-off: a deleted row the bank still reports is not listed. Rejected:
    listing it, which would ask the user every time about a choice they made.
+   Coordinator's note: the release note says the warning's count changed,
+   for example "The bank sync warning now counts only transactions it held
+   back for a reason you can fix, and links to them."
 3. **What the user can do from the list**
    Proposal: each row shows the budget's figure beside the bank's (amount,
    date, status), the reason in a sentence, what would end it, and "Show
@@ -173,11 +180,14 @@ Proposed; each needs the coordinator's approval before building.
 
 ## Progress
 
-- [ ] Decisions approved
-- [ ] M1 server list
+- [x] Decisions approved (coordinator, 2026-12-12)
+- [x] M1 server list (2026-12-12)
 - [ ] M2 Review section
 - [ ] M3 links and acceptance
 
 ## Surprises
 
-None yet.
+- M1: when the only copy of a row another device wrote is deleted here, the
+  sync holds it as `mapping-conflict`, not `missing-row` (`findByImportedId`
+  returns the deleted copy). The list keeps the sync's reason and shows no
+  row for it, since a deleted row cannot be opened.

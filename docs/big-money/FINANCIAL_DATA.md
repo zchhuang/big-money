@@ -1576,8 +1576,26 @@ row with a clock in the status column.
 account and covers them alongside Actual's own connectors: a single account, a
 group, or all accounts. The summary says how many rows were added, matched,
 updated, and removed; held rows, connections that could not be refreshed, and
-errors stay on screen until dismissed. The list of held rows with reasons, and
-totals with and without pending, are slice 5.
+errors stay on screen until dismissed. Totals with and without pending are
+slice 5.
+
+**The held list** (W2.3 slice 2, `plans/w2-3-held.md`; server side since
+2026-12-12, M1). `financial-held-review` (`{accountId?}`) reads the
+server's latest plan and the budget as it is, and returns
+`{asOf, rows: HeldRow[]}` (`financial-sync/held.ts`, `readHeld`). It runs
+the sync's own `decideSync` and `decideOpenings` and writes nothing, so it
+lists what the sync would hold if it ran now: a row the sync adds is never
+held at its second pass, and a test runs both on one budget and compares.
+Each `HeldRow` is a change or new row (`transaction`), a removal or an
+opening, with its reason, the budget account it is in (or would go to),
+the budget row and its figures, and the bank's figures. Listed: `locked`,
+`split`, `missing-row`, `duplicate-rows`, `mapping-conflict` and
+`account-unavailable`. Not listed: `deleted-by-user` and `own-history`,
+the user's own choices, and `not-imported`, known only once Actual's import
+runs. A deleted row is shown as no row; a transaction whose only copy here
+is deleted is held as `mapping-conflict`. An unreadable plan is an error,
+never an empty list. The section in Review and the links to it are
+milestones 2 and 3.
 
 A transaction the source removes, brings back, and removes again is deleted
 again: the server clears its removal acknowledgement whenever a later
@@ -1604,7 +1622,7 @@ Known limits:
   counterpart is reconciled.
 - A budget restored from a backup that predates rows the server has
   acknowledged holds those transactions as `missing-row` on every sync; the
-  held list in slice 5 is where the user sees them.
+  held list (W2.3 slice 2) is where the user sees them.
 - Duplicating a bank row copies its import ID, so the next sync holds that
   transaction as `duplicate-rows` until one copy is deleted. The copy is not
   pending.

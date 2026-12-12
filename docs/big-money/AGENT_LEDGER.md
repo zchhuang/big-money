@@ -3241,3 +3241,19 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Sixth review round (coordinator, 2026-12-12):**
   - A held opening also shows the Balances group, so the difference from the bank is visible before the sync's balance check flags it.
   - A test for a reconciled opening whose only change is its date; it fails without the date check.
+
+## 2026-12-12 — W2.3 slice 2, M1: the held list on the server side
+
+- **Scope/branch:** `claude/w2-3-held-list`, from main c07986d5c.
+- **Plan:** `plans/w2-3-held.md`, four decisions approved by the coordinator (the list is worked out when Review opens; the reasons listed; nothing written from it; links from the sync warning and the balance check).
+- **Changes:**
+  - `financial-sync/held.ts`: `describeHeld` runs `decideSync` and `decideOpenings` on the budget as it is, and `readHeld` reads the rows. Both write nothing.
+  - `financial-held-review` handler, returning `{asOf, rows}`; an unreadable plan is an error, never an empty list.
+  - `HeldRow`, `HeldReview` and `HeldListReason` model types.
+  - `readOpenAccounts` exported from the coordinator.
+  - A deleted row is shown as no row (see the plan's Surprises).
+- **Checks:**
+  - `held.test.ts`: every listed reason with both versions, nothing written, one account, and agreement with `applyLedgerPlan` on the same budget.
+  - `app.test.ts`: the plan request, `asOf`, and the error and signed-out cases.
+  - Breaks: listing deleted rows, showing a deleted row, ignoring the account, a removal as a change, the plan's account for a moved row, and an error as an empty list each turn a test red. Feeding own history in changes nothing (only `own-history`, which is not listed).
+- **Remaining:** M2 (the section in Review), M3 (links, release note, Sandbox run).

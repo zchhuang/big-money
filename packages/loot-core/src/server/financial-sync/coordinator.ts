@@ -135,7 +135,7 @@ function amountsThatLand(
   );
 }
 
-async function readOpenAccounts(): Promise<Set<string>> {
+export async function readOpenAccounts(): Promise<Set<string>> {
   const accounts = await db.all<{ id: string }>(
     'SELECT id FROM accounts WHERE closed = 0 AND tombstone = 0',
   );

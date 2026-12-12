@@ -20,6 +20,7 @@ import { app } from './app';
 const getAccounts = app.handlers['financial-accounts-get'];
 const mapAccount = app.handlers['financial-account-map'];
 const previewAccount = app.handlers['financial-account-preview'];
+const reviewHeld = app.handlers['financial-held-review'];
 const serverAccount = {
   id: 'canonical-checking',
   name: 'Fixture checking',
@@ -2179,5 +2180,83 @@ describe('refund review handlers', () => {
       '/refunds/decide',
       '/plan',
     ]);
+  });
+});
+
+describe('the held list', () => {
+  function planHolding(reconciled: string): LedgerPlan {
+    const transaction = (id: string, account: string, amount: number) => ({
+      account,
+      date: '2026-11-03',
+      amount,
+      imported_id: `big-money:${id}`,
+      imported_payee: `Bank ${id}`,
+      pending: false,
+    });
+    return {
+      upserts: [
+        {
+          canonicalId: 'l',
+          actualTransactionId: reconciled,
+          transaction: transaction('l', 'acct-open', -1000),
+        },
+        {
+          canonicalId: 'na',
+          actualTransactionId: null,
+          transaction: transaction('na', 'acct-closed', -50),
+        },
+      ],
+      deletions: [],
+      excluded: [],
+    };
+  }
+
+  it("lists what the sync would hold, from the server's latest plan, and writes nothing", async () => {
+    const reconciled = await db.insertTransaction({
+      account: 'acct-open',
+      date: '2026-11-03',
+      amount: -900,
+      imported_id: 'big-money:l',
+      reconciled: true,
+    });
+    const request = vi
+      .spyOn(requests, 'post')
+      .mockResolvedValue(planHolding(reconciled));
+    const before = new Date().toISOString();
+    const result = await reviewHeld({});
+    const after = new Date().toISOString();
+    if (!('data' in result)) throw new Error(result.error);
+    expect(request).toHaveBeenCalledWith(
+      expect.stringMatching(/\/plan$/),
+      { budgetCurrency: 'USD' },
+      expect.objectContaining({ 'X-Actual-File-Id': 'financial-budget' }),
+    );
+    // It says when the list was worked out.
+    expect(result.data.asOf >= before && result.data.asOf <= after).toBe(true);
+    expect(
+      result.data.rows.map(({ key, reason, account }) => ({
+        key,
+        reason,
+        account,
+      })),
+    ).toEqual([
+      { key: 'l', reason: 'locked', account: 'acct-open' },
+      { key: 'na', reason: 'account-unavailable', account: 'acct-closed' },
+    ]);
+    expect(await db.all('SELECT amount FROM v_transactions_internal')).toEqual([
+      { amount: -900 },
+    ]);
+
+    const one = await reviewHeld({ accountId: 'acct-closed' });
+    expect('data' in one && one.data.rows.map(r => r.key)).toEqual(['na']);
+  });
+
+  it('says the plan could not be read rather than listing nothing', async () => {
+    vi.spyOn(requests, 'post').mockRejectedValue(
+      new PostError('network-failure'),
+    );
+    expect(await reviewHeld({})).toEqual({ error: 'network-failure' });
+    vi.mocked(asyncStorage.getItem).mockResolvedValue(undefined);
+    expect(await reviewHeld({})).toEqual({ error: 'unauthorized' });
   });
 });
