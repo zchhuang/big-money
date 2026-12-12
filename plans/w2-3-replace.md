@@ -1,6 +1,6 @@
 ---
 slug: w2-3-replace
-status: proposed
+status: approved
 created: 2026-12-12
 ---
 
@@ -82,7 +82,8 @@ Checked in the code on 2026-12-12:
 
 ## Decisions
 
-Proposed; each recommendation first. The coordinator approves or changes them.
+Approved by the coordinator on 2026-12-12, D1–D5 and M1–M4 as proposed,
+with the conditions below each decision; the user may revisit any of them.
 
 1. **One replace flow for every old source.**
    Recommendation: when the target budget account is on Actual's own sync, or
@@ -102,6 +103,10 @@ Proposed; each recommendation first. The coordinator approves or changes them.
    for replacements only. Without it, every reconciled month of the old source
    gets a second copy. Rejected: holding them as in slice 1, which duplicates
    exactly the rows the owner checked most carefully.
+   Condition (coordinator): each such row is its own line in the preview,
+   "Will link to the bank's row, stays reconciled" (or "stays split"), with
+   any difference from the bank's row, and can be unticked to keep it out.
+   The relaxation is recorded here and in FINANCIAL_DATA.
 3. **The cutoff.**
    Recommendation: as slice 1 decided, the first day both sources report,
    editable. Rows dated before it stay exactly as they are and still count as
@@ -111,6 +116,11 @@ Proposed; each recommendation first. The coordinator approves or changes them.
    Trade-off: a kept row after the cutoff may be a pending row the old source
    never cleared. The user deletes it by hand, from the list. Rejected:
    deleting them, which writes without the user when it is uncertain.
+   Condition (coordinator): before anything is written, the preview shows
+   the cutoff, the old rows after it that the bank does not report, and the
+   single Starting Balance figure the account ends with. A test shows a
+   replacement never ends with two Starting Balances, the re-linked Item
+   included.
 4. **What happens to the old source.**
    - **Actual's sync:** the replacement clears the account's link fields
      itself, as `account-unlink` does. It never deletes the provider's
@@ -123,6 +133,10 @@ Proposed; each recommendation first. The coordinator approves or changes them.
    Trade-off: Actual's sync stays set up at the provider until the user
    removes it there. Rejected: calling `account-unlink`, which cannot be
    undone for GoCardless.
+   Condition (coordinator): the provider's delete is never called. The
+   screen and the docs say the old link (a GoCardless requisition, or a
+   SimpleFIN connection) stays active at the provider, and how the owner
+   revokes it there.
 
 5. **Undo.**
    Recommendation: the replacement keeps a record in the budget, a synced
@@ -137,6 +151,16 @@ Proposed; each recommendation first. The coordinator approves or changes them.
    Trade-off: no undo after rows have been added. Rejected: undo at any time,
    which would have to delete rows the new source added, and could lose edits
    made to them since.
+   Condition (coordinator): undo restores exactly the import IDs, the link
+   fields, the old mapping and the opening, tested byte for byte on the
+   budget rows. The screen says plainly when undo stops being available.
+
+6. **A guard until replacement exists** (coordinator's condition, M1).
+   Today a re-linked Item mapped plainly duplicates every row and adds a
+   second Starting Balance. From M1, mapping a bank account that looks like
+   one already mapped in this budget (same institution, mask and type, in
+   another connection) is refused as a plain mapping and points to
+   replacing it.
 
 ## Design
 
@@ -186,13 +210,16 @@ Proposed; each recommendation first. The coordinator approves or changes them.
 ### 1. Server: replacing a mapping
 
 - Change: `replaces` on `/preview` and `/map`, atomic, with the mismatch
-  refusal.
+  refusal; the re-link guard (decision 6).
 - Acceptance:
   - the old mapping's links are gone and the new ones exist, in one
     transaction;
   - another profile's account, another budget's mapping, or an old account
     not mapped there is refused, and nothing changes;
-  - the undo map restores the old mapping.
+  - the undo map restores the old mapping;
+  - a plain map of an account that looks like a mapped one (same
+    institution, mask and type, another connection) is refused, and with
+    `replaces` it goes through.
 - Verification: `yarn workspace @actual-app/sync-server exec vitest run
   src/financial`, fail-first.
 
@@ -264,7 +291,7 @@ Proposed; each recommendation first. The coordinator approves or changes them.
 
 ## Progress
 
-- [ ] Decisions approved
+- [x] Decisions approved (coordinator, 2026-12-12, with conditions)
 - [ ] M1 server replace
 - [ ] M2 budget preview, write and undo
 - [ ] M3 on screen
