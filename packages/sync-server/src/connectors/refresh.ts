@@ -94,7 +94,8 @@ const ownFailures: Record<string, string> = {
     'Another refresh of this connection saved its data first.',
 };
 
-function toJobError(failure: ConnectorFailure) {
+/** The job error for a classified connector failure. */
+export function toJobError(failure: ConnectorFailure) {
   const message = ownFailures[failure.code] ?? actionMessages[failure.action];
   return failure.retryable
     ? new RetryableJobError({

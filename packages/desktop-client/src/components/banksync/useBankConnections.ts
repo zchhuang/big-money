@@ -55,8 +55,10 @@ export type LinkState =
 export type LinkTarget = { connectionId?: string; replaces?: string };
 
 // Polled only while the data is about to change: a refresh running or
-// queued, a retry, or a first collection due within the minute.
+// queued, a retry, a first collection due within the minute, or a history
+// load.
 function isMoving(connection: BankConnectionEntity, now: number) {
+  if (connection.history?.state === 'loading') return true;
   const { state, nextRunAt } = connection.health;
   if (state === 'refreshing' || state === 'retrying') return true;
   return (
@@ -288,6 +290,17 @@ export function useBankConnections() {
     await load();
   }
 
+  /** Starts loading the connection's investment history on the server. */
+  async function loadHistory(connectionId: string) {
+    setActionError(null);
+    const result = await send('bank-connection-load-history', {
+      connectionId,
+    });
+    if ('error' in result) setActionError(result.error);
+    setPollRound(round => round + 1);
+    await load();
+  }
+
   async function remove(connectionId: string) {
     setActionError(null);
     const result = await send('bank-connection-remove', { connectionId });
@@ -307,6 +320,7 @@ export function useBankConnections() {
     connect,
     cancelLink,
     refresh,
+    loadHistory,
     remove,
   };
 }

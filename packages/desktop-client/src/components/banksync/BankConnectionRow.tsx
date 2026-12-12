@@ -13,6 +13,7 @@ import type { BankConnectionEntity } from '@actual-app/core/types/models';
 import {
   connectionHint,
   connectionStatus,
+  historyStatus,
   lastSuccess,
   needsSignIn,
   refreshSchedule,
@@ -39,6 +40,7 @@ type BankConnectionRowProps = {
   isLinking: boolean;
   onReconnect: () => void;
   onRefresh: () => void;
+  onLoadHistory: () => void;
   onDisconnect: () => void;
   /** How many of its bank accounts go to this budget; absent: none shown. */
   accountSummary?: { total: number; inBudget: number };
@@ -55,12 +57,13 @@ export function BankConnectionRow({
   isLinking,
   onReconnect,
   onRefresh,
+  onLoadHistory,
   onDisconnect,
   accountSummary,
   accountsPanel,
   showAccounts = false,
 }: BankConnectionRowProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [confirming, setConfirming] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(showAccounts);
   // A connection finished while the page was open opens its accounts.
@@ -70,7 +73,13 @@ export function BankConnectionRow({
   // Touch-primary on phone: DESIGN.md asks for 40px targets there.
   const { isNarrowWidth } = useResponsive();
   const size = isNarrowWidth ? 'extra-large' : undefined;
-  const { health, institution } = connection;
+  const { health, institution, history } = connection;
+  const historyLine = history && historyStatus(t, history, i18n.language);
+  // Loading needs the server's background jobs and a working sign-in.
+  const canLoadHistory =
+    (history?.state === 'incomplete' || history?.state === 'failed') &&
+    connection.refreshEveryMs !== null &&
+    !needsSignIn(health.action);
   const status = connectionStatus(t, health, now);
   const hint = connectionHint(t, health);
   const name = institution.name ?? t('Bank connection');
@@ -96,6 +105,11 @@ export function BankConnectionRow({
         <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
           {hint ?? refreshSchedule(t, connection.refreshEveryMs)}
         </Text>
+        {historyLine && (
+          <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+            {historyLine}
+          </Text>
+        )}
         {accountSummary && (
           <Button
             variant="bare"
@@ -179,6 +193,11 @@ export function BankConnectionRow({
                 onPress={onReconnect}
               >
                 <Trans>Reconnect</Trans>
+              </Button>
+            )}
+            {canLoadHistory && (
+              <Button size={size} variant="bare" onPress={onLoadHistory}>
+                <Trans>Load history</Trans>
               </Button>
             )}
             {canRefresh && (

@@ -5,7 +5,9 @@ import { connectionHealth } from '#connectors/health';
 import type { ConnectionHealth } from '#connectors/health';
 import type { ConnectorAction } from '#connectors/models';
 import { REFRESH_EVERY_MS, REFRESH_JOB, refreshKey } from '#connectors/refresh';
-import type { Jobs, JobStatus } from '#jobs/index';
+import type { Jobs, JobState, JobStatus } from '#jobs/index';
+
+import { backfillState } from './backfill';
 
 export type ConnectionView = {
   provider: 'plaid';
@@ -14,7 +16,40 @@ export type ConnectionView = {
   /** How often the server refreshes it; null without background jobs. */
   refreshEveryMs: number | null;
   health: ConnectionHealth;
+  /** Investment activity history; null when the Item has no investments. */
+  history: HistoryView | null;
 };
+
+export type HistoryView = {
+  /** The earliest date the stored activity covers; null before any read. */
+  from: string | null;
+  /** How far back history goes: the two years Plaid keeps. */
+  target: string;
+  state: 'incomplete' | 'loading' | 'complete' | 'failed';
+};
+
+/** How far back an Item's activity reaches; null without investments. */
+export type HistoryLookup = (
+  itemId: string,
+) => { from: string | null; target: string } | null;
+
+function historyView(
+  reach: { from: string | null; target: string } | null,
+  job: JobState | null,
+): HistoryView | null {
+  if (!reach) return null;
+  let state: HistoryView['state'];
+  if (job === 'queued' || job === 'running') {
+    state = 'loading';
+  } else if (reach.from !== null && reach.from <= reach.target) {
+    state = 'complete';
+  } else if (job === 'failed' || job === 'dead') {
+    state = 'failed';
+  } else {
+    state = 'incomplete';
+  }
+  return { ...reach, state };
+}
 
 type StoredItem = { id: string; status: string; metadata: unknown };
 
@@ -59,6 +94,7 @@ export function plaidConnections(
   items: StoredItem[],
   jobs: Jobs | null,
   profileId: string,
+  history: HistoryLookup = () => null,
   now = Date.now(),
 ): ConnectionView[] {
   return items.map(item => {
@@ -84,6 +120,10 @@ export function plaidConnections(
         now,
         staleAfterMs: STALE_AFTER_MS,
       }),
+      history: historyView(
+        history(item.id),
+        jobs ? backfillState(jobs, profileId, item.id) : null,
+      ),
     };
   });
 }

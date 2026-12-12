@@ -112,6 +112,16 @@ describe('bank connection handlers', () => {
       {},
       headers,
     );
+    expect(
+      await app.handlers['bank-connection-load-history']({
+        connectionId: 'a/b',
+      }),
+    ).toEqual({ data: { jobId: 'job-1', joined: false } });
+    expect(post).toHaveBeenCalledWith(
+      plaidUrl('/items/a%2Fb/history'),
+      {},
+      headers,
+    );
     await app.handlers['bank-connection-remove']({ connectionId: 'a/b' });
     expect(del).toHaveBeenCalledWith(plaidUrl('/items/a%2Fb'), {}, headers);
   });

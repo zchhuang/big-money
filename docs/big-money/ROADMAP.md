@@ -143,8 +143,14 @@ become budget rows.
     instead of deleting it.
   - On Sandbox: a refresh read 30 days (49 records), a 700-day read joined
     them into one window (1,121 records), and a re-read was all unchanged.
-- **Next:** the explicit history backfill job and "Load history" action
-  (part 3b), and unsupported-account behavior.
+- **History load, part 3b (`claude/w1-2-history-backfill`):**
+  - The `plaid.activity-backfill` job reads activity back two years, 180 days
+    at a time, and resumes from the covered window after a retry.
+  - Bank Sync shows how far back each brokerage connection's activity goes,
+    with a **Load history** button.
+  - On a local Sandbox server, the button loaded Nov 2026 back to Dec 2024 in
+    about 5 seconds, and the row showed loading, then complete.
+- **Next:** unsupported-account behavior (part 4).
 - **Billing (decided 2026-12-11):** Investments and Liabilities are requested
   through `additional_consented_products`, and investment activity calls are
   approved. The change is in its own PR (`claude/w1-2-consented-products`).
@@ -294,7 +300,7 @@ two, L three or more.
     `financial/portfolio/` storage owned by the profile; a Plaid holdings
     adapter; investment accounts as off-budget tracking accounts; an activity
     row missing from the source becomes a review item, never a delete; an
-    explicit backfill job.
+    explicit backfill job (`plaid.activity-backfill`, W1.2 part 3b).
   - _Overview (W5.1 proper, after the ingest half):_ dated snapshot history and
     valuation; position-level basis and unrealized gain where reported; monthly
     valuation rows in the tracking account; the value reconciliation check;

@@ -36,6 +36,7 @@ export function BankConnections() {
     connect,
     cancelLink,
     refresh,
+    loadHistory,
     remove,
   } = useBankConnections();
   // Reloaded when a connection completes or refreshes: accounts arrive
@@ -217,6 +218,7 @@ export function BankConnections() {
                 )
               }
               onRefresh={() => void refresh(connection.connectionId)}
+              onLoadHistory={() => void loadHistory(connection.connectionId)}
               onDisconnect={() => void remove(connection.connectionId)}
               showAccounts={connection.connectionId === justConnected}
               {...accountsOf(connection)}

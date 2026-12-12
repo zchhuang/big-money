@@ -37,6 +37,17 @@ export type BankConnectionEntity = {
   /** How often the server refreshes it; null without background jobs. */
   refreshEveryMs: number | null;
   health: BankConnectionHealth;
+  /** Investment activity history; null when it has no investments. */
+  history: BankConnectionHistory | null;
+};
+
+/** How far back a connection's investment activity reaches. */
+export type BankConnectionHistory = {
+  /** The earliest date the activity covers; null before any read. */
+  from: string | null;
+  /** How far back it can go: the two years Plaid keeps. */
+  target: string;
+  state: 'incomplete' | 'loading' | 'complete' | 'failed';
 };
 
 /**

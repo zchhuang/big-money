@@ -8,6 +8,9 @@ const DAY_MS = 86_400_000;
 // The refresh re-reads the last month, and Plaid keeps two years.
 const TRAILING_DAYS = 30;
 const HISTORY_DAYS = 730;
+// A history load reads this many days at a time, newest first, so each
+// chunk is committed and a retry resumes where the last one stopped.
+const BACKFILL_DAYS = 180;
 // A record Plaid re-dates by a day or two can fall just before a read's
 // start; absence that close to the start is not taken as removal.
 const REMOVAL_MARGIN_DAYS = 2;
@@ -92,4 +95,21 @@ export function removalRange(read: { from: string; to: string }, now: Date) {
   );
   const to = earlier(read.to, today);
   return from <= to ? { from, to } : null;
+}
+
+/** The earliest date of activity worth reading: Plaid keeps two years. */
+export function historyTarget(now: Date) {
+  return shift(calendarToday(now), -HISTORY_DAYS);
+}
+
+/**
+ * The next chunk a history load reads: the days just before the covered
+ * span (or up to today when nothing is covered), newest first, never before
+ * Plaid's two years. Null once the covered span reaches back that far.
+ */
+export function backfillRead(stored: ActivityWindow | null, now: Date) {
+  const target = historyTarget(now);
+  const to = stored ? shift(stored.from, -1) : calendarToday(now);
+  if (to < target) return null;
+  return { from: later(target, shift(to, -(BACKFILL_DAYS - 1))), to };
 }

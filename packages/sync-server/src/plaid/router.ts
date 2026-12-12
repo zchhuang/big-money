@@ -15,6 +15,7 @@ import {
   validateSessionMiddleware,
 } from '#util/middlewares';
 
+import { cancelBackfill, enqueueBackfill } from './backfill';
 import { createPlaidClient } from './client';
 import { readPlaidConfig } from './config';
 import { plaidConnections } from './connections';
@@ -215,7 +216,9 @@ export function createPlaidRouter(
   route('get', '/items', (_req, service, profileId) => service.list(profileId));
   // The Connections screen: each Item with its institution and health.
   route('get', '/connections', (_req, service, profileId) =>
-    plaidConnections(service.list(profileId), resolveJobs(), profileId),
+    plaidConnections(service.list(profileId), resolveJobs(), profileId, id =>
+      service.activityHistory(profileId, id),
+    ),
   );
   // "Refresh now": queues the same job the schedule runs, or joins it.
   route('post', '/items/:id/refresh', (req, service, profileId) => {
@@ -224,6 +227,18 @@ export function createPlaidRouter(
     const jobs = resolveJobs();
     if (!jobs) throw new Error('jobs-not-running');
     return enqueueRefresh(jobs, profileId, plaidPayload(itemId));
+  });
+  // "Load history": reads investment activity back two years, in the
+  // background. Joins a load already queued or running.
+  route('post', '/items/:id/history', (req, service, profileId) => {
+    const itemId = String(req.params.id);
+    service.item(profileId, itemId);
+    if (!service.activityHistory(profileId, itemId)) {
+      throw new Error('plaid-product-not-initialized');
+    }
+    const jobs = resolveJobs();
+    if (!jobs) throw new Error('jobs-not-running');
+    return enqueueBackfill(jobs, profileId, itemId);
   });
   route('post', '/link', (req, service, profileId) => {
     const itemId: unknown = req.body?.itemId;
@@ -328,7 +343,10 @@ export function createPlaidRouter(
     const payload = plaidPayload(itemId);
     // Cancel first: a running refresh holds the Item lock that removal waits
     // on. The schedule goes only once removal succeeded.
-    if (jobs) scheduleQuietly(() => cancelRefreshes(jobs, profileId, payload));
+    if (jobs) {
+      scheduleQuietly(() => cancelRefreshes(jobs, profileId, payload));
+      scheduleQuietly(() => cancelBackfill(jobs, profileId, itemId));
+    }
     await service.remove(profileId, itemId);
     if (jobs) scheduleQuietly(() => stopRefreshing(jobs, profileId, payload));
   });
