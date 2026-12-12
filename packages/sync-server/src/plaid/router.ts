@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import express from 'express';
 
 import { getAccountDb } from '#account-db';
+import { enqueueEvaluation } from '#alerts/index';
 import {
   cancelRefreshes,
   enqueueRefresh,
@@ -148,6 +149,13 @@ export function createPlaidWebhookRouter(
         // The event is stored; if queueing fails, the schedule catches up. A
         // non-200 would make Plaid redeliver an event already recorded.
         scheduleQuietly(() => queueWebhookRefresh(resolveJobs(), event));
+        // A webhook can change a connection's health without a refresh (a
+        // login about to expire): check it for alerts.
+        if (event?.isNew) {
+          scheduleQuietly(() =>
+            enqueueEvaluation(resolveJobs(), event.profileId),
+          );
+        }
         res.sendStatus(200);
       } catch {
         res.sendStatus(401);
@@ -369,7 +377,11 @@ export function createPlaidRouter(
       scheduleQuietly(() => cancelBackfill(jobs, profileId, itemId));
     }
     await service.remove(profileId, itemId);
-    if (jobs) scheduleQuietly(() => stopRefreshing(jobs, profileId, payload));
+    if (jobs) {
+      scheduleQuietly(() => stopRefreshing(jobs, profileId, payload));
+      // Its alert resolves: the connection is gone.
+      scheduleQuietly(() => enqueueEvaluation(jobs, profileId));
+    }
   });
   return router;
 }

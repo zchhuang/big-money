@@ -8,6 +8,7 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 
 import { bootstrap, getAccountDb } from './account-db';
+import { createAlertsRouter, createAlertStore } from './alerts/index';
 import * as accountApp from './app-account';
 import * as akahuApp from './app-akahu/app-akahu.js';
 import * as corsApp from './app-cors-proxy';
@@ -97,6 +98,22 @@ app.use(
     const plaid = readPlaidConfig();
     return plaid
       ? createFinancialStore(
+          getAccountDb().db,
+          createVault(plaid.encryptionKey),
+          profileId,
+        )
+      : null;
+  }),
+);
+
+// Alerts describe what Plaid collects and are sealed with its key, so the
+// inbox is on exactly when Plaid is configured; without it the list is empty.
+app.use(
+  '/alerts',
+  createAlertsRouter(profileId => {
+    const plaid = readPlaidConfig();
+    return plaid
+      ? createAlertStore(
           getAccountDb().db,
           createVault(plaid.encryptionKey),
           profileId,

@@ -382,7 +382,8 @@ Not verified, or not done, for W2.2:
     two sources' observations of one payment.
   - Balance history is not kept.
   - W2's own gate (bank, card, Venmo and PayPal fixtures replayed without
-    duplicated spending) waits on W1.3 and W2.3.
+    duplicated spending) runs on fixtures since W2.3 slice 3. Running it
+    on the user's real sources waits on W1.3 (Gmail) and W1.4 (PayPal).
 
 **W2.2 slice 2 status (2026-12-12): refunds and repayments net out in the
 purchase's category, on fixture evidence and a Plaid Sandbox run with
@@ -550,6 +551,8 @@ provenance, reconciliation, and Actual ledger projection.
   before history is written, which adopts rows the budget already has
   (`plans/w2-3-history.md`); then the W2 gate replay test, the held list in
   Review, source replacement, and reprocessing with balance history.
+  Slices 1–3 are done (#72–#75, #71, #79–#82); slices 4 and 5 are not
+  started. The acceptance record is below the gate.
 
 **Slice 1 on Plaid Sandbox (2026-12-12, M4):** a throwaway server, one
 Sandbox Item (checking, savings, card, and a fourth checking account), and
@@ -570,6 +573,22 @@ invented budget rows; evidence in `docs/pr-evidence/w2-3-acceptance/`.
   an account on Actual's own bank sync holds every overlap and is told to
   unlink first.
 - Every sync after an import changed nothing.
+- Not yet on a real budget or a real bank link.
+
+**Slice 2 on Plaid Sandbox (2026-12-12, M3):** a throwaway server, one
+Sandbox Item (`user_transactions_dynamic`) with its checking account mapped
+into an empty budget account; evidence in
+`docs/pr-evidence/w2-3-held-links/`.
+
+- A pending row reconciled in the budget, then posted by the bank
+  (`/transactions/refresh`), is listed as reconciled, the budget's version
+  pending beside the bank's posted one.
+- Bank Sync from the account warns "1 bank transaction was held back" with
+  "Review", which opens the list; the balance check says one transaction
+  in the account is held back, with "See why". At 1280 and 375, Normal and
+  Late.
+- Unreconciled and synced, the row posts, the list is empty, the section
+  and the balance-check line are gone, and the next sync changes nothing.
 - Not yet on a real budget or a real bank link.
 
 **Done when:** fixtures covering a bank, card, Venmo, and PayPal can be imported
@@ -595,6 +614,38 @@ cash-out.
 This is checked on the server's plan, which the budget applies; the budget's
 side has its own tests (coordinator, transfers, refunds, wallet rows). It is
 not yet run on the user's real sources.
+
+**W2.3 acceptance record (2026-12-12, after #82): slices 1–3 done on
+fixtures and Plaid Sandbox; slices 4 and 5 not started; nothing run on the
+user's own institutions.** Against "Done when":
+
+| Criterion                                                                 | Evidence                                                                                                                                                                  | Status                                                                  |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Bank, card, Venmo and PayPal fixtures replay without duplicated spending  | `financial/gate.test.ts` (#71); PayPal through the generic ingest                                                                                                         | Met on fixtures. No PayPal source (W1.4); Venmo mail not fetched (W1.3) |
+| Pending-to-posted updates and removals work                               | Gate test (a pending purchase posts, one is dropped); coordinator tests; slice 2 on Sandbox (a pending row posted by the bank)                                            | Met on fixtures and Sandbox                                             |
+| Balances reconcile or explain their differences                           | Balance check per account (W2.2 slice 1); held list in Review, linked from the sync warning and the balance check (slice 2); the preview's balance after import (slice 1) | Met for the current balance. No balance history (slice 5)               |
+| Explicit currency/precision rules; incomplete or unverified data excluded | FINANCIAL_DATA: the explicit precision table (USD only), sub-cent balances rejected, precision loss refused; pending kept out of the balance check                        | Met for USD; other currencies are rejected, not converted               |
+
+Imports and backfills are previewed before anything is written, and rows
+the budget already has are adopted, not duplicated (slice 1). Rows the
+sync will not change are listed with why and what ends the hold (slice 2).
+
+Not done in W2.3:
+
+- **Slice 4, source replacement:** moving an account from one source or
+  link to another (a re-linked Item, Actual's own bank sync, a file import)
+  without duplicates or lost edits. Today an account on Actual's own sync
+  holds every overlap and is told to unlink first.
+- **Slice 5, reprocessing with balance history:** replaying stored source
+  data after a rule change, and keeping each account's balance over time.
+- Replayable migrations beyond replay of the stored observations.
+
+Waiting on the owner (real institutions, real budget):
+
+- A first mapping and import over the owner's real budget, with its
+  existing file-imported and hand-entered rows.
+- The held list and balance check on a real bank link, including whether
+  `current` counts pending transactions (W2.2 slice 1's open question).
 
 **Dependencies:** W1 source samples. W3, W4, W5, and W9 consume these contracts.
 
@@ -880,6 +931,41 @@ counting wallet transfers or brokerage cash twice, and distinguish historical
 facts from forecasts. Unavailable data is shown as unknown rather than zero.
 
 **Dependencies:** W2/W4/W5; prioritize after the first personal-use workflow.
+
+### W10. Alerts and Notifications
+
+**Progress (2026-12-12):** planned in `plans/alerts.md` (approved by the
+coordinator). Milestone 1 is implemented on `claude/alerts-framework-35cda9`:
+the alert model and storage, evaluation as background jobs, the
+`connection.attention` source, the inbox routes and loot-core handlers (see
+[ALERTS.md](ALERTS.md)). The inbox screen, phone delivery, preferences and
+the other alert types remain.
+
+**Owns:** alert sources, the alert model and inbox, per-person preferences,
+delivery channels and their log. Other workstreams raise their alerts
+through it (W4's bills and renewals) rather than building their own.
+
+- **W10.1 — Framework and inbox:** the model, storage, evaluation jobs, the
+  in-app inbox, and the first server-side source (a connection needs the
+  person).
+- **W10.2 — Phone delivery:** Web Push to the Home Screen app (pending the
+  owner's choice), a lock-screen content policy, the delivery log with
+  retries, and quiet hours.
+- **W10.3 — Preferences and more sources:** large transactions, low
+  balances, a daily summary, per-type settings, and an optional generic
+  webhook channel.
+- **W10.4 — Budget-side sources:** overspent categories and held-back bank
+  changes, which only the app can compute from the budget, and W4.2's bills.
+
+**Done when:** an alert is raised once per condition and resolves when the
+condition ends; each member of a profile sees its alerts with their own read
+state; the phone receives only what the person allowed on the lock screen;
+deliveries retry and are logged without financial details; and turning alerts
+on never floods the inbox with history.
+
+**Dependencies:** W8.1 jobs, W6.1 profiles and W1.1 connection health (all
+implemented). W10.2 needs the server reachable from the phone over HTTPS with
+a certificate the phone trusts. W10.4 follows W4.2.
 
 ## Delivery Gates and Sequencing
 

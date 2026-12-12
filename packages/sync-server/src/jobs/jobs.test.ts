@@ -651,6 +651,45 @@ describe('jobs', () => {
     expect(stored).not.toContain('99.10');
   });
 
+  it('calls afterOutcome once the attempt is recorded, and not for a dropped result', async () => {
+    const seen: Array<[string, string, string | undefined]> = [];
+    const runner = jobs([
+      definition(
+        async ctx => {
+          if (ctx.payload.connectionId === 'bad') {
+            throw new PermanentJobError({ code: 'BAD' });
+          }
+        },
+        {
+          afterOutcome: ({ jobId, owner, outcome }) => {
+            // Recorded first: the job is no longer running when this fires.
+            seen.push([
+              outcome,
+              runner.getJob(jobId, owner)?.state ?? 'missing',
+              owner.kind === 'profile' ? owner.id : undefined,
+            ]);
+            throw new Error('a broken hook does not break the worker');
+          },
+        },
+      ),
+    ]);
+    runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'ok' },
+    });
+    runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'bad' },
+    });
+    runner.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(seen).toEqual([
+      ['succeeded', 'succeeded', 'profile-alice'],
+      ['error', 'failed', 'profile-alice'],
+    ]);
+  });
+
   it('aborts a run that passes its timeout and retries it', async () => {
     const attempts: number[] = [];
     const runner = jobs([
@@ -820,6 +859,62 @@ describe('jobs', () => {
     after.start();
     await settle();
     expect(attempts).toEqual([1]);
+  });
+
+  it('does not call afterOutcome for a run that ends while the worker stops', async () => {
+    const hooked: string[] = [];
+    const before = jobs([
+      definition(
+        ctx =>
+          new Promise<void>((_resolve, reject) => {
+            ctx.signal.addEventListener('abort', () =>
+              reject(ctx.signal.reason),
+            );
+          }),
+        { afterOutcome: ({ outcome }) => hooked.push(outcome) },
+      ),
+    ]);
+    const { jobId } = before.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'conn-1' },
+    });
+    before.start();
+    await settle();
+    // The run ends inside the grace period, and its result is recorded.
+    await before.stop({ graceMs: 1_000 });
+    expect(before.getJob(jobId, alice)).toMatchObject({ state: 'queued' });
+    expect(hooked).toEqual([]);
+  });
+
+  it('survives an async afterOutcome that rejects, and keeps the result', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const runner = jobs([
+        definition(async () => undefined, {
+          afterOutcome: async () => {
+            throw new Error('async hook failed');
+          },
+        }),
+      ]);
+      const { jobId } = runner.enqueue('test.refresh', {
+        owner: alice,
+        payload: { connectionId: 'conn-1' },
+      });
+      runner.start();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(runner.getJob(jobId, alice)).toMatchObject({ state: 'succeeded' });
+      expect(unhandled).toEqual([]);
+      expect(warn.mock.calls.flat().join(' ')).toContain(
+        'after-outcome hook failed',
+      );
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      warn.mockRestore();
+    }
   });
 
   it('runs schedules on their interval across a restart without piling up missed runs', async () => {
