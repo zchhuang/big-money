@@ -121,6 +121,19 @@ Not verified, or not done, for W1.1:
   - A real (non-Sandbox) connection the user authorizes.
 - **Not done:** per-account freshness and include/ignore (PR 3a). Freshness is shown per connection; "Don't import" covers excluding an account from a budget.
 
+**W1.2 Fidelity (started 2026-12-11).** The plan follows the approved W5 plan's
+model (section 3): W1.2 builds the ingest half of W5.1 (securities, holding
+snapshots and activity in `financial/portfolio`). Holdings and activity never
+become budget rows.
+
+- **PR 1 (Sandbox coverage check, `plaid:check-investments`):** exercised on
+  Sandbox.
+- **Next:** canonical ingestion, the activity refresh and explicit backfill,
+  and unsupported-account behavior.
+- **Waiting on the user:** the billing choice for which products a Link
+  initializes, and the Production and Fidelity access steps. Real Fidelity
+  coverage is unverified until then.
+
 ### W2. Financial Data and Reconciliation
 
 **Progress (2026-11-12):** W2.1's internal model/storage contract is implemented

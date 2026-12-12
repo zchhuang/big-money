@@ -1568,3 +1568,35 @@ and completed-task reports. Their checks are historical results, not new reruns.
   webhooks, a live sync after a re-map, and a real connection. Not done:
   per-account freshness and include/ignore (PR 3a).
 - **Checks:** lint (formatting) only; no code changed.
+
+## 2026-12-11 — W1.2 PR 1: investments coverage check (`claude/w1-2-fidelity`)
+
+- **Scope:** the first W1.2 Fidelity slice. The coordinator approved plan
+  decisions D1, D2, D4 and D5; D3 (billing) waits on the user.
+- **Changes:** `plaid/coverage.ts` reports what a Plaid Investments Item
+  returns, as counts, booleans and dates only. `plaid:check-investments` runs
+  it on a disposable Sandbox Item and refuses Production.
+  `PLAID_OPTIONAL_PRODUCTS` is unchanged.
+- **Checks:** 21 coverage tests pass. Each of these changes fails a test:
+  - removing the retry;
+  - removing the negative-quantity or short-tax-lot rule;
+  - removing either reset of the collected activity;
+  - removing the empty-page stop.
+
+  Live Sandbox run done (results in PLAID.md).
+
+- **Review:** a fresh-context review found nothing blocking. All four
+  should-fix findings and most nits were fixed:
+  - free-text keys now print as `other`;
+  - activity resets between tries are tested;
+  - the short tax-lot rule is tested;
+  - the empty-page stop is tested, and reads are capped at 100 pages;
+  - 29 February is handled, and history is never negative;
+  - `--user` must name a user.
+
+  Deferred to the Production report: a longer retry budget, and retrying
+  holdings.
+
+- **Remaining:** canonical portfolio ingestion (PR 2), activity refresh and
+  backfill (PR 3), unsupported accounts (PR 4), and the Production report on
+  the user's Fidelity Item.
