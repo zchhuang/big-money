@@ -61,7 +61,8 @@ category.
     `merchant_name`;
   - Venmo: the other person, or the merchant for a refund.
 - The source calls it a refund: Venmo's `refund` kind, or a description
-  saying "refund", "return" or "credit".
+  saying "refund" or "return" ("credit" dropped in review: interest and
+  cashback credits use it).
 - The amount is the full purchase amount or a part of it.
 
 **Holds**, as with transfers:
@@ -265,3 +266,7 @@ if they stay small.
   evidence is not available. Reimbursements are proposed on a person
   counterparty and an exact share (1/1 to 1/6), never linked without asking.
   Reading requests is left for a later Venmo change.
+- **Sticky links and capacity** (milestone 2 review). An applied automatic
+  refund stays linked when a later inflow or another purchase appears, and
+  user decisions can never take a purchase's linked total over its amount.
+  A purchase revised down takes back the user's newest links first.
