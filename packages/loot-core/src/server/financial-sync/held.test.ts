@@ -322,6 +322,50 @@ describe('readHeld', () => {
     expect(held.map(h => h.key).sort()).toEqual(['a', 'na', 'rm']);
   });
 
+  it('counts a row the user moved against the account its bank account maps to', async () => {
+    // The reconciled row `l` is in savings; its bank account maps to
+    // checking, the account whose balance differs from the bank's.
+    const { plan } = await heldBudget();
+    expect((await readHeld(plan, 'checking')).map(h => h.key).sort()).toEqual([
+      'c',
+      'd',
+      'l',
+      'm',
+      'mm',
+      'opening:fa',
+      'r',
+      's',
+    ]);
+    expect(await readHeld(plan, 'savings')).toEqual([]);
+    // The list itself still names the account the row is in.
+    expect((await readHeld(plan)).find(h => h.key === 'l')?.account).toBe(
+      'savings',
+    );
+  });
+
+  it('lists a removal from an older server with no row here, but in no account', async () => {
+    // Older servers send no account with a deletion; with no row here
+    // either, nothing says which account it belongs to.
+    const { plan } = await heldBudget();
+    const older: LedgerPlan = {
+      ...plan,
+      deletions: plan.deletions.map(deletion => ({
+        ...deletion,
+        account: undefined,
+      })),
+    };
+    expect((await readHeld(older)).find(h => h.key === 'rm')).toEqual(
+      expect.objectContaining({ kind: 'removal', account: null, rowId: null }),
+    );
+    for (const account of ['checking', 'old', 'savings']) {
+      expect((await readHeld(older, account)).map(h => h.key)).not.toContain(
+        'rm',
+      );
+    }
+    // A removal with a row here takes the row's account.
+    expect((await readHeld(older, 'checking')).map(h => h.key)).toContain('r');
+  });
+
   it('agrees with what the sync holds on the same budget', async () => {
     const { plan } = await heldBudget();
     const listed = (await readHeld(plan))

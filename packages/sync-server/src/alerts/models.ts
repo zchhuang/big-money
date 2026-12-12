@@ -1,0 +1,104 @@
+// Contracts for alerts (W10). See docs/big-money/ALERTS.md.
+//
+// An alert belongs to a financial profile and is raised once for it. Every
+// member of the profile sees it; read and dismissed are per person.
+import type { ConnectionHealthState } from '#connectors/health';
+import type { ConnectorAction } from '#connectors/models';
+
+/**
+ * - `info`: worth knowing.
+ * - `warning`: something will go wrong unless the person acts.
+ * - `action`: something stopped working until the person acts.
+ */
+export type AlertSeverity = 'info' | 'warning' | 'action';
+
+export type AlertState = 'open' | 'resolved';
+
+/**
+ * `connection.attention`: a bank connection needs the person, in the same
+ * terms Bank Sync shows (`connectionHealth()`). It carries identifiers and
+ * the health's machine fields only; the app words it with the same
+ * functions as the connection row, so the two never disagree.
+ */
+export type ConnectionAttentionPayload = {
+  provider: string;
+  connectionId: string;
+  institutionName: string | null;
+  state: ConnectionHealthState;
+  action: ConnectorAction | null;
+  code: string | null;
+};
+
+/** Every alert type and its payload. A new type is a new entry here. */
+export type AlertPayloads = {
+  'connection.attention': ConnectionAttentionPayload;
+};
+
+export type AlertType = keyof AlertPayloads;
+
+export const ALERT_TYPES: readonly AlertType[] = ['connection.attention'];
+
+/** What a source says should be open. */
+export type AlertDraft<T extends AlertType = AlertType> = {
+  type: T;
+  /** Identifiers only, never amounts or names: unique per profile and type. */
+  dedupeKey: string;
+  severity: AlertSeverity;
+  /**
+   * What the person is being told, in a few machine words (a state and an
+   * action). When it changes on an open alert, the alert counts as new
+   * again: unread, and back from dismissed.
+   */
+  variant: string;
+  payload: AlertPayloads[T];
+};
+
+/**
+ * One source's complete view of one alert type for a profile.
+ * - `subjects`: every key the source watches (each connection), whatever
+ *   its condition. An alert whose subject is gone is deleted.
+ * - `raised`: what should be open now.
+ * - `unknown`: keys the source cannot judge yet (a refresh is running or
+ *   retrying); their open alerts stay as they are.
+ * Every other open alert of the type is resolved: the condition ended.
+ */
+export type SourceReport<T extends AlertType = AlertType> = {
+  type: T;
+  subjects: string[];
+  raised: AlertDraft<T>[];
+  unknown: string[];
+};
+
+/** An alert as one member of its profile sees it. */
+export type AlertView = {
+  id: string;
+  type: AlertType;
+  severity: AlertSeverity;
+  state: AlertState;
+  payload: AlertPayloads[AlertType];
+  /** When this occurrence opened (a reopened alert starts again). */
+  openedAt: string;
+  /** When the source last reported it. */
+  lastSeenAt: string;
+  /** When it opened or what it says last changed. */
+  changedAt: string;
+  resolvedAt: string | null;
+  /** Read or dismissed since it last changed, by this person. */
+  isRead: boolean;
+  isDismissed: boolean;
+};
+
+export type AlertList = {
+  alerts: AlertView[];
+  /** Open, not dismissed, and not read by this person. */
+  unread: number;
+};
+
+/** What applying a report changed; delivery (W10.2) notifies these. */
+export type ApplyResult = {
+  /** Alerts deleted because their subject is gone. */
+  removed: string[];
+  /** Opened, reopened, or changed what they say. */
+  surfaced: string[];
+  resolved: string[];
+};

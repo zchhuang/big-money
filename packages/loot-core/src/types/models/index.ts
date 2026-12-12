@@ -3,6 +3,7 @@ export type * from './account-group';
 export type * from './akahu';
 export type * from './bank';
 export type * from './bank-sync';
+export type * from './alert';
 export type * from './bank-connection';
 export type * from './financial-account';
 export type * from './category';

@@ -10,17 +10,29 @@ import {
 } from '#connectors/refresh';
 import type { Jobs } from '#jobs/index';
 import {
+  getServerJobs,
   hasRegisteredJobs,
   registerJob,
   registerOwnerCheck,
   startServerJobs,
 } from '#jobs/runtime';
 import { activityBackfillJob } from '#plaid/backfill';
+import { plaidConnections } from '#plaid/connections';
 import { createPlaidConnector } from '#plaid/connector';
 import { getPlaidRuntime } from '#plaid/router';
 import type { PlaidRuntime } from '#plaid/router';
 import type { PlaidStore } from '#plaid/store';
+import { createVault } from '#plaid/vault';
 
+import {
+  connectionAttention,
+  createAlertHousekeeping,
+  createAlertStore,
+  enqueueEvaluation,
+  evaluateJob,
+  scheduleSweep,
+  sweepJob,
+} from './alerts/index';
 import { createProfileService } from './profiles/service';
 
 /** Plaid's runtime, or null when it is off or its configuration is invalid. */
@@ -45,16 +57,54 @@ export function registerBackgroundJobs(
   if (!plaid) return;
   registerJob(activityBackfillJob(plaid));
   registerJob(
-    connectorRefreshJob((profileId, provider) =>
-      provider === 'plaid'
-        ? createPlaidConnector({
-            service: plaid.service,
-            config: plaid.config,
-            scope: profileId,
-          })
-        : null,
+    connectorRefreshJob(
+      (profileId, provider) =>
+        provider === 'plaid'
+          ? createPlaidConnector({
+              service: plaid.service,
+              config: plaid.config,
+              scope: profileId,
+            })
+          : null,
+      // A refresh changes the connection's health: check it for alerts.
+      {
+        afterOutcome: ({ owner }) => {
+          if (owner.kind === 'profile') {
+            enqueueEvaluation(getServerJobs(), owner.id);
+          }
+        },
+      },
     ),
   );
+  registerAlertJobs(db, plaid);
+}
+
+/**
+ * Alerts (W10) watch what Plaid collects, so they run exactly when Plaid is
+ * configured. Their payloads are sealed with Plaid's key, like the financial
+ * records they describe.
+ */
+function registerAlertJobs(db: Database.Database, plaid: PlaidRuntime) {
+  const vault = createVault(plaid.config.encryptionKey);
+  const deps = {
+    openAlerts: (profileId: string) => createAlertStore(db, vault, profileId),
+    // The same connection list and health Bank Sync shows.
+    readReports: (profileId: string) => [
+      connectionAttention(
+        plaidConnections(
+          plaid.service.list(profileId),
+          getServerJobs(),
+          profileId,
+        ),
+      ),
+    ],
+    watchedProfiles: () =>
+      plaid.store.connections().current.map(c => c.profileId),
+    housekeeping: createAlertHousekeeping(db),
+    resolveJobs: getServerJobs,
+  };
+  registerJob(evaluateJob(deps));
+  registerJob(sweepJob(deps));
 }
 
 /**
@@ -113,6 +163,13 @@ export function startBackgroundJobs(
     scheduleConnectionRefreshes(jobs, plaid?.store ?? null);
   } catch {
     console.warn('Scheduling connection refreshes failed');
+  }
+  if (plaid) {
+    try {
+      scheduleSweep(jobs);
+    } catch {
+      console.warn('Scheduling the alerts sweep failed');
+    }
   }
   return jobs;
 }

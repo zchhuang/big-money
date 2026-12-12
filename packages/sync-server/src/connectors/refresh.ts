@@ -112,12 +112,21 @@ export function toJobError(failure: ConnectorFailure) {
 
 export function connectorRefreshJob(
   resolve: ResolveConnector,
+  options: {
+    /**
+     * Called once each attempt's result is recorded, whether it succeeded or
+     * failed: the connection's health may have changed. Health read from
+     * here already reflects the attempt.
+     */
+    afterOutcome?: JobDefinition<RefreshPayload>['afterOutcome'];
+  } = {},
 ): JobDefinition<RefreshPayload> {
   return {
     type: REFRESH_JOB,
     parsePayload: parseRefreshPayload,
     timeoutMs: 5 * 60_000,
     maxAttempts: 5,
+    afterOutcome: options.afterOutcome,
     async run({ payload, owner, signal }) {
       // Stores come from the owner only; the payload names a connection
       // inside that owner's scope.

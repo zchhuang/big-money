@@ -1,9 +1,5 @@
-import type {
-  HeldListReason,
-  HeldRow,
-  LedgerPlan,
-  PlannedTransaction,
-} from '#types/models';
+import { isListedHeldReason } from '#shared/held';
+import type { HeldRow, LedgerPlan, PlannedTransaction } from '#types/models';
 
 import {
   amountsThatLand,
@@ -18,18 +14,6 @@ import { decideRefundUndos } from './refunds';
 // The held list (W2.3 slice 2, plans/w2-3-held.md): the bank transactions
 // the sync would hold back if it ran now, from the same decisions it makes,
 // without writing anything.
-
-const LISTED: ReadonlySet<string> = new Set<HeldListReason>([
-  'locked',
-  'split',
-  'missing-row',
-  'duplicate-rows',
-  'mapping-conflict',
-  'account-unavailable',
-]);
-function isListed(reason: string): reason is HeldListReason {
-  return LISTED.has(reason);
-}
 
 function bankOf(transaction: PlannedTransaction): NonNullable<HeldRow['bank']> {
   return {
@@ -47,8 +31,13 @@ function bankOf(transaction: PlannedTransaction): NonNullable<HeldRow['bank']> {
  * the same list. Rows the user deleted, and an opening held because the
  * account has rows of its own, are the user's choice and not listed;
  * `not-imported` is only known once Actual's import runs.
+ *
+ * Each row comes with the budget account its bank account maps to, where
+ * the plan knows it: the account whose balance differs from the bank's
+ * because of it. A row the user moved is shown where it is, and counted
+ * against the mapped account.
  */
-export function describeHeld(
+function heldEntries(
   plan: LedgerPlan,
   budgetRows: readonly BudgetRow[],
   openAccounts: ReadonlySet<string>,
@@ -57,7 +46,7 @@ export function describeHeld(
    * refund whose amount the bank changes), so their change lands.
    */
   unsplit: ReadonlySet<string> = new Set(),
-): HeldRow[] {
+): Array<{ row: HeldRow; mapped: string | null }> {
   const rows = budgetRows.map(row =>
     unsplit.has(row.id) ? { ...row, is_parent: false } : row,
   );
@@ -75,21 +64,24 @@ export function describeHeld(
 
   const upserts = new Map(plan.upserts.map(u => [u.canonicalId, u]));
   const deletions = new Map(plan.deletions.map(d => [d.canonicalId, d]));
-  const held: HeldRow[] = [];
+  const held: Array<{ row: HeldRow; mapped: string | null }> = [];
   for (const { canonicalId, id, reason } of decideSync(plan, rows, openAccounts)
     .held) {
-    if (!isListed(reason)) continue;
+    if (!isListedHeldReason(reason)) continue;
     const upsert = upserts.get(canonicalId);
     if (upsert) {
       const row = rowOf(id, upsert.transaction.imported_id);
       held.push({
-        kind: 'transaction',
-        reason,
-        key: canonicalId,
-        account: row?.account ?? upsert.transaction.account,
-        rowId: row?.id ?? null,
-        bank: bankOf(upsert.transaction),
-        budget: figures(row),
+        row: {
+          kind: 'transaction',
+          reason,
+          key: canonicalId,
+          account: row?.account ?? upsert.transaction.account,
+          rowId: row?.id ?? null,
+          bank: bankOf(upsert.transaction),
+          budget: figures(row),
+        },
+        mapped: upsert.transaction.account,
       });
       continue;
     }
@@ -97,13 +89,17 @@ export function describeHeld(
     if (!deletion) continue;
     const row = rowOf(id, deletion.importedId);
     held.push({
-      kind: 'removal',
-      reason,
-      key: canonicalId,
-      account: row?.account ?? deletion.account ?? null,
-      rowId: row?.id ?? null,
-      bank: null,
-      budget: figures(row),
+      row: {
+        kind: 'removal',
+        reason,
+        key: canonicalId,
+        account: row?.account ?? deletion.account ?? null,
+        rowId: row?.id ?? null,
+        bank: null,
+        budget: figures(row),
+      },
+      // An older server sends no account; then the row's, if there is one.
+      mapped: deletion.account ?? row?.account ?? null,
     });
   }
 
@@ -119,22 +115,29 @@ export function describeHeld(
   );
   for (const { financialAccountId, id, reason } of openingsHeld) {
     const opening = byAccount.get(financialAccountId);
-    if (!opening || !isListed(reason)) continue;
+    if (!opening || !isListedHeldReason(reason)) continue;
     const row = rowOf(id, opening.transaction.imported_id);
     held.push({
-      kind: 'opening',
-      reason,
-      key: `opening:${financialAccountId}`,
-      account: row?.account ?? opening.transaction.account,
-      rowId: row?.id ?? null,
-      bank: bankOf(opening.transaction),
-      budget: figures(row),
+      row: {
+        kind: 'opening',
+        reason,
+        key: `opening:${financialAccountId}`,
+        account: row?.account ?? opening.transaction.account,
+        rowId: row?.id ?? null,
+        bank: bankOf(opening.transaction),
+        budget: figures(row),
+      },
+      mapped: opening.transaction.account,
     });
   }
   return held;
 }
 
-/** The held list as the budget is now, for every account or one. */
+/**
+ * The held list as the budget is now, for every account or one. One
+ * account's list is what its bank account's mapping holds, wherever the
+ * rows are now (FINANCIAL_DATA, the held list).
+ */
 export async function readHeld(
   plan: LedgerPlan,
   account: string | null = null,
@@ -151,6 +154,8 @@ export async function readHeld(
       step.kind === 'restore' && step.inflow.is_parent ? [step.inflow.id] : [],
     ),
   );
-  const held = describeHeld(plan, rows, openAccounts, unsplit);
-  return account === null ? held : held.filter(h => h.account === account);
+  const held = heldEntries(plan, rows, openAccounts, unsplit);
+  return held
+    .filter(({ mapped }) => account === null || mapped === account)
+    .map(({ row }) => row);
 }
