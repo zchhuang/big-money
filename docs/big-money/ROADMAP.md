@@ -219,16 +219,82 @@ mapped accounts: it adds, posts, updates and removes rows, marks pending ones,
 and keeps the user's category, payee and notes (see "Ledger Coordinator" in
 FINANCIAL_DATA.md). The mapping screen and pending-aware totals remain.
 
-**Progress (2026-12-11):** W2.2 slice 1 (plan: `plans/w2-2-reconciliation.md`):
-sources report account balances; each mapped budget account gets a Starting
-Balance row that follows the bank until reconciled, and each sync computes
-the difference between the budget and the bank. The account page shows
-that difference and offers an adjustment where the Starting Balance does not
-follow the bank (PR 2). Transfers between the user's own accounts are
-matched on the server and linked in the budget, with undo and the user's own
-unlinks respected (PR 3, 2026-12-12). The review queue lists proposed and
-held transfers and recent automatic links, with Link, Not a transfer, Unlink
-and Undo, and handles a pair inside one budget account (PR 4, 2026-12-12).
+**W2.2 slice 1 status (2026-12-12): balances and transfers between the
+user's own accounts are done on fixture evidence. A real Plaid sync is
+unverified, and the rest of W2.2 is not started.** Plan:
+`plans/w2-2-reconciliation.md` (D1–D4 chosen by the user on 2026-12-11, D5
+the recommended 5 days). Each mapped budget account gets a Starting Balance
+that follows the bank until reconciled. Each sync compares the budget with
+the bank, and the account page shows the difference. Transfers between two of
+the user's accounts are matched on the server, linked once in the budget, and
+can be reviewed and undone in the review queue.
+
+Delivered (all merged to `main`):
+
+| PR  | What it delivered                                                                                                                                           |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #36 | Bank balances in the source contract and storage; Starting Balance rows that follow the bank until reconciled; the balance check in each sync result (L015) |
+| #40 | The balance check on the account page (desktop and phone), and **Add an adjustment** where no Starting Balance follows the bank (D2)                        |
+| #42 | Transfer matching on the server; links made in the budget the way "Make transfer" does; the user's own unlinks become rejections (L016)                     |
+| #45 | Transfers in the review queue: proposals, held links with their reason, recent automatic links, pairs inside one budget account (D4), and Undo              |
+
+Acceptance evidence (fixtures and a local server; no Plaid calls were made):
+
+- **Balances reconcile or explain their difference.**
+  - The Plaid adapter reads `balances.current`, negates cards and loans, and
+    rejects sub-cent amounts (fixture tests, #36).
+  - Coordinator tests on a real test budget (#36):
+    - the Starting Balance follows the bank until reconciled;
+    - none is written where the account has history of its own;
+    - two devices never write two.
+  - The balance check and **Add an adjustment** were exercised in a dev
+    build on the demo budget, with bank balances set by hand (#40).
+- **A transfer is counted once, with its evidence recorded.**
+  - Detection tests (#42):
+    - only opposite amounts in two of the user's accounts, at most 5 days
+      apart, pair;
+    - equal charges never pair;
+    - an ambiguous pair is proposed rather than linked.
+  - Coordinator tests on a real test budget cover linking, unlinking that
+    gives back payee and category, and waiting for another device (#42).
+  - On a throwaway local server, fixture bank rows went through a real
+    ledger sync (#45):
+    - the sync made one proposal, two automatic links and one pair inside
+      one account;
+    - **Link** took both rows out of the category queue (8 → 6);
+    - **Undo** put them back.
+- **Undo and manual correction.**
+  - A decision made on an old list is refused (stale revision).
+  - Undo of "Link anyway" gives back the categories.
+  - A link the user undoes in the budget is never made again (#42, #45).
+- **Checks.** Typecheck, lint, and `yarn test --no-cache` 10/10 on each
+  merge.
+
+Not verified, or not done, for W2.2:
+
+- **Waiting on a real Plaid sync:**
+  - Balances written by a live sync: none of #36, #40, #42 or #45 ran one.
+    Whether `current` includes pending at the user's institutions, and how
+    old Plaid's cached balance is, are unchecked.
+  - Transfer detection on real descriptions and Plaid categories
+    (`transferHint`), and the 5-day window (D5) against real ACH timing.
+  - A Sandbox Item can be seeded by token exchange without the hosted
+    sign-in (as W1 did), so the Sandbox part needs no one. The user's own
+    institutions need their link.
+- **Unverified on screen:**
+  - **Categorize both** and **Delete both** (component tests only).
+  - The balance check's "Waiting for another device".
+  - Transfer rows held as reconciled or split.
+- **Not done in this slice:**
+  - A link the user makes by hand between two bank rows is not recorded on
+    the server, so the pair can still be listed as a proposal.
+  - The rest of W2.2 is not started: wallet funding and withdrawals,
+    refunds, split purchases, reimbursements, card settlements beyond a
+    payment between two linked accounts, and matching two sources'
+    observations of one payment.
+  - Balance history is not kept.
+  - W2's own gate (bank, card, Venmo and PayPal fixtures replayed without
+    duplicated spending) waits on W1.3 and W2.3.
 
 **Owns:** provider-to-application mapping, canonical transactions/accounts,
 provenance, reconciliation, and Actual ledger projection.
