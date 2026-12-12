@@ -218,24 +218,73 @@ is a separate feature requiring its own integration and authorization.
 
 ### W5. Portfolio Management
 
-**Planning (2026-12-08):** the user approved a research and milestone plan in a
-shared doc,
+**Planning (2026-12-11):** the milestones below follow the plan the user
+approved on 2026-12-08,
 [W5 Portfolio Management: research and milestone plan](https://claude.ai/artifact/Wi9898c1ZeKpGxBR9GUoDH).
-It splits the three milestones below into W5.1–W5.7 and lists open questions
-with proposed defaults. Nothing is built yet. Rewriting the milestones below to
-match the plan is a separate change.
+The doc holds the research, the calculations and precision rules, the screens,
+the risks with fallbacks, and the open questions (Q1–Q14) with proposed
+defaults. Nothing is built yet.
 
-**Owns:** investment accounts, securities, holdings, activity, valuation, allocation,
-and performance analysis.
+**Owns:** investment accounts, securities, holdings, activity, valuation, lots
+and basis, allocation, performance analysis, and read-only planning proposals.
 
-- **W5.1 — Portfolio overview:** show Fidelity/other holdings, cash, prices and
-  timestamps, security identity, account type, cost basis/tax lots where available,
-  and missing-data indicators. Reconcile holdings and handle activity corrections.
-- **W5.2 — Analysis:** aggregate exposure, target allocation, drift, dividends/fees,
-  realized/unrealized results where supported, benchmark comparisons, and separate
-  external cash flows from investment returns. Define return methodology.
-- **W5.3 — Planning:** portfolio groups, proposed rebalancing, scenarios, and
-  tax-aware estimates only where data supports them. Keep proposals read-only.
+Each milestone ends in something the user can see and check, using an invented
+fixture brokerage and Plaid Sandbox; none needs real data to be accepted. W5.1
+starts alone. After it, W5.2 and W5.5 can run at once; after W5.2, W5.3 and
+W5.4 can run at once. Sizes: S is about a week of agent work with review, M
+two, L three or more.
+
+- **W5.1 — Holdings snapshot and overview (L):** every investment account's
+  holdings, cash and value, with as-of and source, reconciled to the broker's
+  total. Exact quantity and price types; security, holding snapshot and cash
+  models; holdings in `SourceBatch`; a Plaid holdings adapter; dated snapshot
+  history; position-level basis and unrealized gain where reported; an
+  off-budget tracking account per brokerage account with monthly valuation
+  rows; Portfolio overview and Account holdings screens with empty, stale,
+  partial and unreconciled states. _Accepted when:_ the fixture reconciles
+  within $0.01 per holding, re-reading a snapshot writes nothing, the tracking
+  account's balance equals the snapshot total, and missing basis shows
+  "unknown", not $0. _Depends on:_ W2.1; W6.1 profiles own the records; W8.1
+  for the daily snapshot job (manual refresh until it is registered); W1.2
+  before relying on real Fidelity data.
+- **W5.2 — Activity, imports and roll-forward (L):** a de-duplicated activity
+  history from Plaid and broker CSV files, proven by quantity and cash
+  roll-forward. Windowed activity reads with cancels and removed-at-source
+  review; retry while Plaid history loads; CSV import with preview and
+  duplicate detection; external flows in the ledger as rows W2.2 can match to
+  bank transfers; the first portfolio Review Queue items. _Accepted when:_ an
+  overlapping CSV adds no duplicates, fixture snapshots roll forward exactly,
+  and a contribution appears as a transfer, never as income or a gain.
+  _Depends on:_ W5.1; W2.2 (until then unmatched flows go to review); W1.2 CSV
+  samples.
+- **W5.3 — Lots, basis and gains (M):** per-lot basis with its source (broker
+  lots, then derived FIFO, then the position total), realized and unrealized
+  gain by term, income and fees by year, corporate actions as review items,
+  user-entered basis. Wash sales are flagged only. _Accepted when:_ fixture
+  sales match hand-computed gains to the cent and a confirmed 2-for-1 split
+  keeps dates and total basis. _Depends on:_ W5.2.
+- **W5.4 — Performance and returns (M):** time-weighted and money-weighted
+  returns that separate money added from money earned, from stored snapshots
+  and statement month-ends; benchmarks only if a price source is chosen.
+  _Accepted when:_ the plan's worked example gives 2.86% Modified Dietz, a
+  contribution never raises the time-weighted return, and XIRR matches a
+  spreadsheet to 4 decimals. _Depends on:_ W5.2; W8.1's daily snapshot job,
+  since a missed market day is a gap in the value history.
+- **W5.5 — Allocation, groups and targets (M):** asset class defaults with
+  per-security overrides, portfolio groups, weights by class, account, group
+  and security, targets with bands, and drift. _Accepted when:_ weights sum to
+  100.00% and an override survives a re-sync. _Depends on:_ W5.1; W6.1 for
+  who owns a group; chart colours, which DESIGN.md leaves undecided.
+- **W5.6 — Options (S–M):** open contracts with side, strike, expiry and days
+  left; exercise, assignment and expiry effects on lots. _Accepted when:_ a
+  fixture assignment opens 100 shares at the strike with the premium in basis.
+  _Depends on:_ W5.1 for display, W5.3 for lot effects; only if the user holds
+  options.
+- **W5.7 — Planning proposals (M):** a read-only rebalance proposal within
+  bands, using new cash first, with its estimated realized gain by term, and
+  what-if contribution scenarios. Never places orders or moves money.
+  _Accepted when:_ on the fixture every class ends inside its band with the
+  fewest trades and nothing is sent anywhere. _Depends on:_ W5.3 and W5.5.
 
 **Done when:** a supplied brokerage snapshot reconciles to the application;
 contributions are not reported as gains; corporate actions and missing price/cost
@@ -243,7 +292,8 @@ basis histories are handled or explicitly flagged. Price history, tax lots, and
 security-reference data need validated coverage and licensing, beyond merely
 having a Plaid connection.
 
-**Dependencies:** W1 Fidelity coverage, W2; W6 for owner/household portfolio views.
+**Dependencies:** W1.2 Fidelity coverage, W2; W6.1 profile ownership; W8.1
+scheduled refresh.
 
 ### W6. Profiles, Ownership, and Sharing
 
@@ -361,8 +411,8 @@ facts from forecasts. Unavailable data is shown as unknown rather than zero.
 | Gate                           | Required outcome                                                                                                            | Workstreams                                   |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
 | G1 — Trustworthy personal core | One bank/card works end to end, correct ledger/reconciliation, manual review, recoverable local storage                     | W1.1, W2.1–2.2, W3.1, W8.1–8.2                |
-| G2 — Complete personal picture | Fidelity, Venmo/Gmail, and PayPal coverage validated; portfolio overview; recurring tracking; coherent redesigned workflows | W1.2–1.4, W2.3, W4, W5.1, W7                  |
-| G3 — Assisted insight          | Optional local AI with evaluated corrections, allocation/performance analysis, selected planning reports                    | W3.2–3.3, W5.2–5.3, prioritized W9            |
+| G2 — Complete personal picture | Fidelity, Venmo/Gmail, and PayPal coverage validated; portfolio overview; recurring tracking; coherent redesigned workflows | W1.2–1.4, W2.3, W4, W5.1–5.2, W7              |
+| G3 — Assisted insight          | Optional local AI with evaluated corrections, allocation/performance analysis, selected planning reports                    | W3.2–3.3, W5.3–5.7, prioritized W9            |
 | G4 — Safe sharing              | Additional-user onboarding and verified isolation/sharing across connectors, jobs, AI, exports, and views                   | W6.2 and a cross-workstream permissions audit |
 
 Make W6.1 ownership decisions during G1. W7 design discovery can run alongside
