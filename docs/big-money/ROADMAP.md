@@ -204,7 +204,10 @@ fixtures.** See [VENMO.md](VENMO.md) and `plans/w1-3-venmo-email.md`.
   - Gmail authorization and a Google Cloud project.
   - Checking the templates and sender list against the user's real mail.
   - Testing historical coverage.
-- **Not done:** the Gmail transport, the connector and refresh job, the
+  - Gmail message decoding (`src/gmail/`, [GMAIL.md](GMAIL.md), since
+    2026-12-12), on invented message resources: headers, charsets, HTML to
+    text, and Gmail's own DKIM verdict.
+- **Not done:** fetching from Gmail, the connector and refresh job, the
   Bank Sync row, and the scraper investigation.
 
 ### W2. Financial Data and Reconciliation

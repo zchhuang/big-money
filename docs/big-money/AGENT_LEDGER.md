@@ -2595,3 +2595,79 @@ and completed-task reports. Their checks are historical results, not new reruns.
     the rows as if unsplit, would write it; a closed account no longer
     churns the mirror every sync.
 - **Remaining:** milestones 4–5.
+
+## 2026-12-12 — W1.3: Gmail message decoding (`claude/w1-3-gmail-decoding`)
+
+- **Scope:** W1 option 2, a pure `src/gmail/` decoder on invented message
+  resources. There is no OAuth, Google project or real mail.
+- **Changes:**
+  - `decodeGmailMessage` (`decode.ts`), with `headers.ts` (lookup,
+    RFC 2047, dates), `body.ts` (part choice, charset, HTML to text) and
+    `authentication.ts` (Gmail's own DKIM verdict).
+  - Output matches the `VenmoEmail` shape.
+  - Docs: GMAIL.md, VENMO.md, ROADMAP W1.3, the sync-server guide's module
+    table, and architecture ledger L021.
+- **Decisions:**
+  - `format=full` input, trusting Gmail to remove transfer encodings (to
+    check on real mail).
+  - Only the topmost `Authentication-Results` from `mx.google.com` counts,
+    with DKIM aligned on whole labels.
+  - Strict charsets: bad bytes reject rather than replace.
+- **Review (fresh context):** four must-fix items, all fixed with
+  fail-first tests (21 red):
+  - a `dkim=pass` forged through a quoted `;` in the echoed envelope
+    sender: the header is now tokenized by RFC 8601;
+  - duplicate headers read unsigned: they are now rejected;
+  - replayed receipts: documented for the connector;
+  - quadratic HTML (30 s on 560 KB): now a linear tokenizer, plus a 1 MiB
+    cap.
+    Also fixed: From parsed once as a single mailbox; `>` in attributes,
+    HTML whitespace and hidden elements; offset and year bounds; attached
+    messages skipped; two tests that could not fail.
+- **Checks:**
+  - 60 tests in `src/gmail/decode.test.ts`. The first 39 were red on a
+    stub, except the missing-payload case.
+  - Four hostile HTML bodies take 24 ms together.
+  - Mutations, each turning a test red:
+    - trusting the last header;
+    - trusting any server;
+    - keeping comments, after a test bug was found: the first comment case
+      could not fail;
+    - not tokenizing quotes or quoted pairs;
+    - allowing duplicates or several senders;
+    - keeping the `hidden` attribute, quoted `>` or HTML whitespace;
+    - any zone offset;
+    - suffix matching without a dot;
+    - keeping head and script text.
+- **Remaining:**
+  - fetching, the connector and refresh job;
+  - the three real-mail checks listed in GMAIL.md.
+
+## 2026-12-12 — W1.3: Gmail decoding review fixes (`claude/w1-3-gmail-decoding`)
+
+- **Scope:** the coordinator's second security review of #59.
+- **Changes:**
+  - Authentication-Results is parsed strictly (`method=result`, an
+    optional `reason`, property pairs; leftovers fail the header).
+    Gmail's single `dmarc=pass` for the From domain is now required.
+  - `To` added to the single headers. `recipient` exposes the one To
+    address.
+  - MIME nesting is capped at 32 (`nested-too-deep`).
+  - GMAIL.md: an `INBOX` check is no fix. The delivery-block layout check
+    is named, and the risk is accepted until real headers confirm it. Also
+    `h=` covering `To`, and `l=`.
+  - Architecture entry renumbered to L021 (#58 took L020).
+- **Checks:**
+  - 15 tests red first, including the coordinator's probe and a variant
+    that writes well-formed results with its own DMARC pass.
+  - Mutations, each turning a test red:
+    - accepting the first of several DMARC results;
+    - allowing leftover text;
+    - not checking the DMARC domain;
+    - not requiring DMARC;
+    - allowing a repeated `To`;
+    - removing the depth cap.
+- **Remaining:**
+  - the connector's recipient check;
+  - the delivery-block check on real headers;
+  - Venmo's `h=` and `l=` on real mail.
