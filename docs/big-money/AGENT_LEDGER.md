@@ -2049,6 +2049,12 @@ and completed-task reports. Their checks are historical results, not new reruns.
   before. Nits: phantom unlink counts fixed; a report for a vanished match is
   skipped; detection cost noted. Link records cannot be deleted (synced
   preferences have no tombstone), so an undone one is set to null.
+- **Coordinator review 2:** an unlink no longer times out (a late link
+  would stay with its category cleared); a row linked to a bank row has its
+  category cleared as in any transfer, and a change to its amount undoes the
+  transfer; opening rows are not bank rows to the hooks; proposals are ranked
+  afresh. New tests failed before (3 app, 1 detection); a guard test checks
+  that ordinary transfers still mirror amount, notes and account.
 - **Mistake caught:** the first review commit (e4866c892) cut the doc from
   the wrong "Known limits:", deleting the Transfers section and the opening
   balance limits from FINANCIAL_DATA.md; both are restored.

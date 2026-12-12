@@ -535,8 +535,9 @@ A link the user undoes in the budget becomes a rejection on the server. The
 budget records each link it makes as a synced preference holding the match's
 revision and the rows' payee and category from before, written in the same
 change as the link. That tells a link the user undid from one another device
-wrote that this copy lacks; the second is waited for (at most two days from
-its report), never repeated or reported undone. The coordinator undoes only
+wrote that this copy lacks; the second is waited for (a link at most two
+days from its report, an unlink with no limit), never repeated or reported
+undone. The coordinator undoes only
 links it recorded, so the user's own transfers stay. Unlinks are listed until
 each budget reports them, because only the budget knows whether it linked
 (a report can be lost).

@@ -212,10 +212,11 @@ export function detectTransfers(
       count.set(inflow.id, (count.get(inflow.id) ?? 0) + 1);
     }
   }
-  // A pairing already on record goes first, so a later row that also fits
-  // turns it back into a proposal rather than taking its place.
+  // An automatic link goes first, so a later row that also fits turns it
+  // back into a proposal rather than taking its place. Proposals are ranked
+  // afresh: a nearer partner replaces a stale one.
   const known = (c: (typeof candidates)[number]) =>
-    reusable.has(pairKey(c.out.id, c.inflow.id)) ? 0 : 1;
+    reusable.get(pairKey(c.out.id, c.inflow.id))?.status === 'linked' ? 0 : 1;
   candidates.sort(
     (a, b) =>
       known(a) - known(b) ||

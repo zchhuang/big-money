@@ -65,8 +65,13 @@ async function savedRow(rowId: string): Promise<SavedRow | null> {
   return null;
 }
 
+// A bank transaction's row. An opening row (`big-money:opening:`) is not one:
+// it is a starting balance, never one side of a transfer.
 export function isBankRow(row: { imported_id?: string | null }) {
-  return row.imported_id?.startsWith('big-money:') ?? false;
+  return (
+    (row.imported_id?.startsWith('big-money:') ?? false) &&
+    !row.imported_id?.startsWith('big-money:opening:')
+  );
 }
 
 /**

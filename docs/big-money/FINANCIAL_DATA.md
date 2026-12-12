@@ -719,8 +719,8 @@ history; a window on the dates read is the remedy when that shows. A pair is
 two verified, posted transactions in two different financial accounts, same
 currency and scale, amounts exactly opposite, at most 5 calendar days apart
 (`TRANSFER_WINDOW_DAYS`, D5). Pending transactions wait until they post. Two
-equal charges never pair. Each outflow takes the nearest candidate (a pairing
-already on record first), and each transaction is in at most one live match.
+equal charges never pair. Each outflow takes the nearest candidate (an automatic
+link already on record first; proposals are ranked afresh), and each transaction is in at most one live match.
 
 A pair is **linked** without asking only when all of these hold:
 
@@ -801,13 +801,16 @@ mutation):
      - for an automatic match, a row with a category (`categorized`, D3).
 
 **Actual's transfer hooks** (`transactions/transfer.ts`) never delete or move
-a bank row (`imported_id` starting `big-money:`). When the user undoes a
+a bank row (`imported_id` starting `big-money:`, not an opening row). When the user undoes a
 transfer, or deletes one side, a bank row on the other side stays, unlinked,
 with its payee and category from before the link (else the bank description
 and no category). When the user makes one side a transfer to a third
 account, the bank row stays in its own account; it never takes the other
 row's amount or notes. Otherwise the bank check of its account would show a
-difference.
+difference. When the amount of a row linked to a bank row changes, the two
+no longer cancel out, so the transfer is undone: the bank row gets back its
+payee and category, and the edited row keeps its amount with no payee. The
+category is cleared as for any transfer.
 
 The coordinator's own writes go straight to the rows. The report
 (`transfers` in the acknowledgement: `linked`, `unlinked`,
@@ -819,10 +822,13 @@ for good) is skipped. Both sides must be in the reporting budget.
 **Several devices.** A transfer or unlink that a device of this budget
 reported linked, but that this copy has no record of at the current
 revision, is held as `link-on-its-way`: its link has not arrived here yet.
-The wait ends after `LINK_WAIT_MS` (2 days) from the report. That device may
-never sync its changes (it was lost, or a backup from before the link was
-restored). This device then links the transfer itself, which writes the same
-values a late arrival would, or reports the unlink with nothing to undo.
+For a transfer, the wait ends after `LINK_WAIT_MS` (2 days) from the report:
+that device may never sync its changes (it was lost, or a backup from before
+the link was restored), and this device links the transfer itself, which
+writes the same values a late arrival would. An unlink waits with no limit:
+reporting it with nothing undone would leave the link in place, with a
+category cleared, if it arrives later. The server lists it until a device
+that has the link undoes it.
 
 Known limits:
 

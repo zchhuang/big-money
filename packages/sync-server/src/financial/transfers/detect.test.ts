@@ -252,6 +252,24 @@ describe('detectTransfers', () => {
     });
   });
 
+  it('moves a proposal to a nearer partner that posts later', () => {
+    const out = tx('checking', '-1000', '2026-11-10');
+    const far = tx('savings', '1000', '2026-11-14');
+    const near = tx('card', '1000', '2026-11-10');
+    const stale = match(out, far, 'proposed');
+    const result = detectTransfers([out, far, near], names, [stale]);
+    expect(result.create).toEqual([
+      expect.objectContaining({
+        outTransactionId: out.id,
+        inTransactionId: near.id,
+        status: 'proposed',
+      }),
+    ]);
+    expect(result.change).toEqual([
+      expect.objectContaining({ id: stale.id, status: 'dissolved' }),
+    ]);
+  });
+
   it("only proposes a friend's repayment marked as a transfer and a card charge of the same amount", () => {
     // Plaid: TRANSFER_IN on the repayment, a dining category on the charge.
     const charge = tx('card', '-4500', '2026-11-12', {

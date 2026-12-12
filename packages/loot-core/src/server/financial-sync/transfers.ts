@@ -140,7 +140,7 @@ function areLinked({ out, in: inflow }: Pair) {
 // lost, or a backup from before the link was restored). Linking twice writes
 // the same values, so the late arrival changes nothing.
 export const LINK_WAIT_MS = 2 * 24 * 60 * 60 * 1000;
-function waiting(entry: LedgerPlanTransfer | LedgerPlanUnlink) {
+function waiting(entry: LedgerPlanTransfer) {
   return (
     entry.linkedHere &&
     entry.linkedAt !== null &&
@@ -244,9 +244,12 @@ export async function undoTransfers(plan: LedgerPlan) {
       if (await undo(pairOf(unlink, rows), record)) unlinked++;
       await writeLinkRecord(unlink.matchId, null);
       reports.push(report);
-    } else if (waiting(unlink)) {
+    } else if (unlink.linkedHere) {
       // A device of this budget linked it, and this copy has not received
-      // the link: undoing nothing now would leave it linked when it arrives.
+      // the link: reporting it undone now would leave it linked when it
+      // arrives. Held for as long as that takes (no time limit, unlike a
+      // link): the server lists it until a device that has the link undoes
+      // it.
       held.push({ matchId: unlink.matchId, reason: 'link-on-its-way' });
     } else {
       // Nothing of this budget's is linked: a link the user made by hand
@@ -358,7 +361,8 @@ export async function linkedToBankRows(ids: readonly string[]) {
          FROM v_transactions_internal t
          JOIN v_transactions_internal p ON p.id = t.transfer_id
         WHERE t.id IN (${chunk.map(() => '?').join(',')})
-          AND p.imported_id LIKE 'big-money:%'`,
+          AND p.imported_id LIKE 'big-money:%'
+          AND p.imported_id NOT LIKE 'big-money:opening:%'`,
       chunk,
     );
     for (const { id } of rows) found.add(id);

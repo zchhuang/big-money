@@ -126,12 +126,34 @@ export async function updateTransfer(transaction, transferredAccount) {
   const payee = await getPayee(transaction.account);
 
   // Big Money: a bank row on the other side follows its own bank. It is not
-  // moved to another account, nor given this row's amount or notes.
+  // moved to another account, nor given this row's amount or notes. When the
+  // two amounts no longer cancel out, the transfer is undone rather than
+  // left unbalanced: the bank row goes back to its own payee and category,
+  // and this row keeps its amount as an ordinary transaction.
   const other = await db.getTransaction(transaction.transfer_id);
   if (other && isBankRow(other)) {
+    if (transaction.amount !== -other.amount) {
+      await restoreBankRow(other);
+      if (isBankRow(transaction)) {
+        await restoreBankRow(transaction);
+      } else {
+        await db.updateTransaction({
+          id: transaction.id,
+          transfer_id: null,
+          payee: null,
+        });
+      }
+      return { id: transaction.id, transfer_id: null };
+    }
     if (other.account === transferredAccount) {
       await db.updateTransaction({ id: other.id, payee: payee.id });
-      return;
+      const categoryCleared = await clearCategory(
+        transaction,
+        transferredAccount,
+      );
+      return categoryCleared
+        ? { id: transaction.id, category: null }
+        : undefined;
     }
     await restoreBankRow(other);
     await db.updateTransaction({ id: transaction.id, transfer_id: null });

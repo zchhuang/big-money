@@ -7,6 +7,7 @@ import type {
 } from '#types/models';
 
 import { applyLedgerPlan } from './coordinator';
+import { writeLinkRecord } from './link-record';
 import { LINK_WAIT_MS } from './transfers';
 
 // Linking and unlinking transfers against a real test budget. Only the server
@@ -457,15 +458,38 @@ describe('transfers in applyLedgerPlan', () => {
     ]);
   });
 
-  it('reports an unlink another device linked but never synced, once the wait is over', async () => {
+  it('holds an unlink another device linked, however long ago, and undoes the link once it arrives', async () => {
     const s = server();
     await s.sync();
     const longAgo = new Date(Date.now() - LINK_WAIT_MS - 1000).toISOString();
     s.state.unlinks = [s.unlink(2, true, longAgo)];
 
-    const result = await s.sync();
+    const held = await s.sync();
 
-    expect(result.transfers.held).toEqual([]);
+    expect(held.transfers.held).toEqual([
+      { matchId: 'match-1', reason: 'link-on-its-way' },
+    ]);
+    expect(s.reports()).toEqual([]);
+
+    // The other device's link and its record arrive.
+    const { out, in: inflow } = await rows();
+    await db.updateTransaction({
+      id: out.id,
+      transfer_id: inflow.id,
+      payee: 'to-savings',
+    });
+    await db.updateTransaction({
+      id: inflow.id,
+      transfer_id: out.id,
+      payee: 'to-checking',
+    });
+    await writeLinkRecord('match-1', { revision: 1, rows: {} });
+
+    await s.sync();
+
+    const after = await rows();
+    expect(after.out.transfer_id).toBeNull();
+    expect(after.in.transfer_id).toBeNull();
     expect(s.reports()).toEqual([
       { matchId: 'match-1', revision: 2, outcome: 'unlinked' },
     ]);
@@ -540,5 +564,99 @@ describe('transfers in applyLedgerPlan', () => {
     );
     expect(after).toEqual({ notes: 'Mine', amount: 50000 });
     expect((await rows()).out.transfer_id).toBe(before.in.id);
+  });
+
+  describe("Actual's transfer hooks", () => {
+    // A transfer the user makes by hand from the checking bank row to a
+    // third account: Actual adds a row of its own there.
+    async function manualTransfer() {
+      const s = server();
+      await s.sync();
+      await db.insertAccount({ id: 'cash', name: 'Cash' });
+      await db.insertPayee({ id: 'to-cash', name: '', transfer_acct: 'cash' });
+      const { out } = await rows();
+      await batchUpdateTransactions({
+        updated: [{ id: out.id, payee: 'to-cash' }],
+      });
+      const manual = await db.first<{ id: string; transfer_id: string }>(
+        "SELECT id, transfer_id FROM v_transactions_internal WHERE account = 'cash' AND tombstone = 0",
+      );
+      if (!manual) throw new Error('no row in cash');
+      expect(manual.transfer_id).toBe(out.id);
+      return { bank: out.id, manual: manual.id };
+    }
+    async function row(id: string) {
+      return db.first<{
+        transfer_id: string | null;
+        category: string | null;
+        amount: number;
+        payee: string | null;
+        notes: string | null;
+        account: string;
+      }>(
+        'SELECT transfer_id, category, amount, payee, notes, account FROM v_transactions_internal WHERE id = ?',
+        [id],
+      );
+    }
+
+    it('clears a category set on a row linked to a bank row, as for any transfer', async () => {
+      const { manual } = await manualTransfer();
+
+      await batchUpdateTransactions({
+        updated: [{ id: manual, category: 'dining' }],
+      });
+
+      expect(await row(manual)).toMatchObject({ category: null });
+    });
+
+    it('undoes the transfer when a row linked to a bank row gets another amount', async () => {
+      const { bank, manual } = await manualTransfer();
+
+      await batchUpdateTransactions({
+        updated: [{ id: manual, amount: 40000 }],
+      });
+
+      expect(await row(manual)).toMatchObject({
+        transfer_id: null,
+        payee: null,
+        amount: 40000,
+      });
+      expect(await row(bank)).toMatchObject({
+        transfer_id: null,
+        amount: -50000,
+      });
+      expect((await rows()).out.payee_name).toBe('Fixture Transfer');
+    });
+
+    it('still mirrors amount, notes and account for a transfer between rows of the user', async () => {
+      await db.insertAccount({ id: 'cash', name: 'Cash' });
+      await db.insertPayee({ id: 'to-cash', name: '', transfer_acct: 'cash' });
+      await batchUpdateTransactions({
+        added: [
+          {
+            id: 'mine',
+            account: 'checking',
+            date: '2026-11-10',
+            amount: -1000,
+            payee: 'to-savings',
+          },
+        ],
+      });
+      const other = (await row('mine'))?.transfer_id ?? '';
+
+      await batchUpdateTransactions({
+        updated: [{ id: 'mine', amount: -2000, notes: 'Rent' }],
+      });
+      expect(await row(other)).toMatchObject({
+        amount: 2000,
+        notes: 'Rent',
+        account: 'savings',
+      });
+
+      await batchUpdateTransactions({
+        updated: [{ id: 'mine', payee: 'to-cash' }],
+      });
+      expect(await row(other)).toMatchObject({ account: 'cash' });
+    });
   });
 });
