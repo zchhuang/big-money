@@ -2254,3 +2254,13 @@ and completed-task reports. Their checks are historical results, not new reruns.
   returns `financial-transfer-restore-failed`, logged, when putting the
   match back fails. A pair reconciled since the link keeps it. Each has a
   test that failed first.
+
+## 2026-12-12 — W2.2 acceptance evidence (`claude/w2-2-acceptance`)
+
+- **Scope:** record what W2.2 slice 1 (#36, #40, #42, #45) verified, what
+  waits on a real Plaid sync, and what is not done, in ROADMAP.md (W2), as
+  W1.2 did in #46. Docs only.
+- **Sources:** the four PRs' Testing sections and this ledger's entries.
+  No new runs: the evidence is what those PRs recorded.
+- **Remaining:** a Sandbox sync for balances and transfers (seeded by token
+  exchange); the user's own institutions; the rest of W2.2.
