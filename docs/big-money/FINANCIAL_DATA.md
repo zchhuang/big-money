@@ -1081,9 +1081,12 @@ transfers are linked):
   split Distribute (each floored to the cent, the leftover cents one at a
   time to the lines in order); for a full refund they are the purchase's
   lines exactly. No bank row is added or deleted, and no amount changes.
-  A mirrored line's id comes from the match and the lines it mirrors, so
-  two devices applying the same split write the same rows and the sync
-  merges them, rather than doubling the split.
+  A mirrored line's id is the match and the line's place
+  (`refund-<match>-<n>`), so two devices applying the split write the same
+  rows, whichever version of the purchase each saw, and the sync merges
+  them rather than doubling the split. Lines are written over in place (a
+  live line keeps the user's notes; one brought back is reset), and lines
+  past the end of the mirror's record are removed.
 - **The refund record.** A synced preference per match,
   `refund-link-<match>`, written in the same change: the revision, the
   inflow's category before, and what was applied. It tells a hand edit
@@ -1096,7 +1099,10 @@ transfers are linked):
   inflow keeps what it has.
 - **A changed bank amount.** The sync holds a bank amount change on a split
   row, so before the bank rows are written a mirror whose inflow the bank
-  has changed is taken away (reported `unapplied`). The new amount lands,
+  has changed is taken away (reported `unapplied`). That happens only when
+  the sync would write the amount if the row were not split (its own
+  decision: an open account, not reconciled, the row tied to the bank's);
+  otherwise the mirror stays and the amount waits with it. The new amount lands,
   and the match is applied as a new one: mirrored again when it is a full
   refund, otherwise held `split-partial`.
 - **A user match that becomes automatic** at a new revision, over a

@@ -2586,4 +2586,12 @@ and completed-task reports. Their checks are historical results, not new reruns.
     automatic over the inflow's category is undone and held `categorized`.
   - The test budget's ids come from a counter, so the two-device test has
     the second budget draw other ids first.
+- **Second review (coordinator, 2026-12-12):**
+  - Line ids are `refund-<match>-<n>`, not a hash of the lines: devices
+    that saw different versions of the purchase still write the same rows.
+    Lines past the record's end are removed before following; written-over
+    lines keep notes, revived ones are reset.
+  - A mirror is taken away for a bank amount only when `decideSync`, run on
+    the rows as if unsplit, would write it; a closed account no longer
+    churns the mirror every sync.
 - **Remaining:** milestones 4–5.

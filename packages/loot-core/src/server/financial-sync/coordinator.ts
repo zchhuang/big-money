@@ -113,6 +113,24 @@ export async function readBudgetRows(plan: LedgerPlan): Promise<BudgetRow[]> {
   return [...found.values()];
 }
 
+/**
+ * The rows whose bank amount change this sync would write if they were not
+ * split, by canonical ID: the sync's own decision, so a mirror is only
+ * taken away for an amount that will land.
+ */
+function amountsThatLand(
+  plan: LedgerPlan,
+  rows: readonly BudgetRow[],
+  openAccounts: ReadonlySet<string>,
+) {
+  const unsplit = rows.map(r => ({ ...r, is_parent: false }));
+  return new Map(
+    decideSync(plan, unsplit, openAccounts)
+      .updates.filter(u => u.changes.amount !== undefined)
+      .map(u => [u.canonicalId, u.id]),
+  );
+}
+
 async function readOpenAccounts(): Promise<Set<string>> {
   const accounts = await db.all<{ id: string }>(
     'SELECT id FROM accounts WHERE closed = 0 AND tombstone = 0',
@@ -284,7 +302,10 @@ export async function applyLedgerPlan(
     const undone = await undoTransfers(plan);
     // So are refunds, and mirrors the bank's amount no longer fits (see
     // refunds.ts).
-    const refundsUndone = await undoRefunds(plan);
+    const refundsUndone = await undoRefunds(
+      plan,
+      amountsThatLand(plan, await readBudgetRows(plan), openAccounts),
+    );
 
     // Pass 1: add what the budget does not have. Whether an account has
     // rows of its own is read before any bank row is added.

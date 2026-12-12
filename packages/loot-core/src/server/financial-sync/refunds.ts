@@ -240,29 +240,16 @@ async function targetOf(
   return { lines: mirrorLines(lines, inflow.amount) };
 }
 
-// A short stable hash (cyrb53), so the same lines get the same ids.
-function hashOf(text: string) {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
-  h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
-  h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
-}
 /**
- * A mirrored line's id, from the match and the lines it mirrors: two
- * devices applying the same split write the same rows, which the sync
- * merges, instead of each adding its own (a doubled split).
+ * A mirrored line's id: the match and the line's place. Two devices
+ * applying a split write the same rows, whichever version of the purchase
+ * each saw, and the sync merges them field by field instead of adding a
+ * second split. Lines past the end of the current mirror are removed.
  */
-function lineId(matchId: string, lines: readonly Line[], index: number) {
-  return `refund-${matchId}-${hashOf(JSON.stringify(lines))}-${index}`;
+function lineId(matchId: string, index: number) {
+  return `refund-${matchId}-${index}`;
 }
+const LINE_ID = /^refund-(.+)-(\d+)$/;
 
 async function removeLines(inflow: BudgetRow) {
   const children = await db.all<{ id: string }>(
@@ -272,8 +259,8 @@ async function removeLines(inflow: BudgetRow) {
   for (const child of children) await db.deleteTransaction(child);
 }
 async function write(matchId: string, inflow: BudgetRow, target: Applied) {
-  if (inflow.is_parent) await removeLines(inflow);
   if ('category' in target) {
+    if (inflow.is_parent) await removeLines(inflow);
     await db.updateTransaction({
       id: inflow.id,
       is_parent: false,
@@ -281,15 +268,24 @@ async function write(matchId: string, inflow: BudgetRow, target: Applied) {
     });
     return;
   }
+  // Lines that are not this mirror's (or past its end) go; the mirror's
+  // own are written over in place.
+  const keep = new Set(target.lines.map((_, i) => lineId(matchId, i)));
+  const children = await db.all<{ id: string }>(
+    'SELECT id FROM v_transactions_internal WHERE parent_id = ? AND tombstone = 0',
+    [inflow.id],
+  );
+  for (const child of children) {
+    if (!keep.has(child.id)) await db.deleteTransaction(child);
+  }
   await db.updateTransaction({
     id: inflow.id,
     is_parent: true,
     category: null,
   });
   for (const [i, line] of target.lines.entries()) {
-    const id = lineId(matchId, target.lines, i);
     const fields = {
-      id,
+      id: lineId(matchId, i),
       account: inflow.account,
       date: fromDateRepr(inflow.date),
       amount: line.amount,
@@ -301,16 +297,45 @@ async function write(matchId: string, inflow: BudgetRow, target: Applied) {
       // The budget shows lines by sort order, highest first.
       sort_order: target.lines.length - i,
     };
-    // These lines were applied before and taken away since (a split that
-    // changed and changed back): the same rows come back.
-    const existing = await db.first<{ id: string }>(
-      'SELECT id FROM transactions WHERE id = ?',
-      [id],
+    // A line written before is the same row. A live one keeps the user's
+    // notes; one taken away since comes back as the mirror wrote it.
+    const existing = await db.first<{ tombstone: 0 | 1 }>(
+      'SELECT tombstone FROM transactions WHERE id = ?',
+      [fields.id],
     );
-    if (existing) {
-      await db.updateTransaction({ ...fields, tombstone: false });
+    if (existing?.tombstone === 1) {
+      await db.updateTransaction({
+        ...fields,
+        notes: null,
+        reconciled: false,
+        tombstone: false,
+      });
+    } else if (existing) {
+      await db.updateTransaction(fields);
     } else {
       await db.insertTransaction(fields);
+    }
+  }
+}
+/**
+ * Removes this match's lines past the end of what its record says it
+ * applied: left by another device that mirrored a longer version of the
+ * purchase, whose record lost to this one in the sync.
+ */
+async function pruneLines(
+  matchId: string,
+  inflow: BudgetRow,
+  applied: Applied,
+) {
+  const count = 'lines' in applied ? applied.lines.length : 0;
+  const children = await db.all<{ id: string }>(
+    'SELECT id FROM v_transactions_internal WHERE parent_id = ? AND tombstone = 0',
+    [inflow.id],
+  );
+  for (const child of children) {
+    const m = LINE_ID.exec(child.id);
+    if (m && m[1] === matchId && Number(m[2]) >= count) {
+      await db.deleteTransaction(child);
     }
   }
 }
@@ -352,7 +377,10 @@ function heldReason(
  * away first, the bank's amount lands, and `applyRefunds` treats the match
  * as new (mirrored again when it is a full refund, else held).
  */
-export async function undoRefunds(plan: LedgerPlan) {
+export async function undoRefunds(
+  plan: LedgerPlan,
+  amountLands: ReadonlyMap<string, string>,
+) {
   const refunds = plan.refunds ?? [];
   const undos = plan.refundUndos ?? [];
   const reports: RefundReport[] = [];
@@ -397,20 +425,17 @@ export async function undoRefunds(plan: LedgerPlan) {
     }
   }
 
-  const bankAmount = new Map(
-    plan.upserts.map(u => [u.canonicalId, u.transaction.amount]),
-  );
   for (const entry of refunds) {
     const record = await readRecord(entry.matchId);
     const inflow = rowOf(entry.inflow, before);
-    const amount = bankAmount.get(entry.inflow.canonicalId);
     if (
       !record ||
       !inflow ||
       !('lines' in record.applied) ||
-      amount === undefined ||
-      amount === inflow.amount ||
-      inflow.reconciled ||
+      // Only when the bank's amount will land on this row: an amount the
+      // sync holds anyway (a closed account, a reconciled row, a row it
+      // cannot tie to the bank's) would take the mirror away every sync.
+      amountLands.get(entry.inflow.canonicalId) !== inflow.id ||
       !(await holdsApplied(inflow, record.applied))
     ) {
       continue;
@@ -454,6 +479,9 @@ export async function applyRefunds(plan: LedgerPlan) {
       result.held.push({ matchId: entry.matchId, reason });
     const record = await readRecord(entry.matchId);
     if (record && purchase && inflow) {
+      if (inflow.is_parent) {
+        await pruneLines(entry.matchId, inflow, record.applied);
+      }
       if (!(await holdsApplied(inflow, record.applied))) {
         held('categorized-by-you');
         continue;

@@ -425,8 +425,19 @@ describe('refunds in applyLedgerPlan', () => {
     s.state.refunds = [s.refund()];
     await s.sync();
     s.state.refunds = [s.refund({ appliedHere: true })];
+    const notes = async () =>
+      (
+        await db.all<{ notes: string | null }>(
+          `SELECT notes FROM v_transactions_internal
+            WHERE parent_id = ? AND tombstone = 0 ORDER BY sort_order DESC`,
+          [(await row('back')).id],
+        )
+      ).map(l => l.notes);
+    await db.updateTransaction({ id: 'refund-match-1-0', notes: 'kept' });
     await db.updateTransaction({ id: 'bought-2', category: 'household' });
     await s.sync();
+    // The user's note on a line the mirror keeps stays.
+    expect(await notes()).toEqual(['kept', null, null]);
     const back = await row('back');
     expect((await lines(back.id)).map(l => l.category)).toEqual([
       'clothing',
@@ -440,6 +451,36 @@ describe('refunds in applyLedgerPlan', () => {
       { category: 'clothing', amount: 5000 },
       { category: 'gifts', amount: 2000 },
       { category: 'household', amount: 1000 },
+    ]);
+  });
+
+  it('brings back a mirrored line as the mirror wrote it', async () => {
+    const s = server();
+    await s.sync();
+    await splitPurchase();
+    s.state.refunds = [s.refund()];
+    await s.sync();
+    s.state.refunds = [s.refund({ appliedHere: true })];
+    await db.updateTransaction({ id: 'refund-match-1-2', notes: 'mine' });
+    // The purchase loses its last line, then gets it back.
+    await db.deleteTransaction({ id: 'bought-1' });
+    await db.updateTransaction({ id: 'bought-3', amount: -6000 });
+    await s.sync();
+    await db.updateTransaction({ id: 'bought-3', amount: -5000 });
+    await db.updateTransaction({ id: 'bought-1', tombstone: false });
+    await s.sync();
+
+    const back = await row('back');
+    expect(
+      await db.all(
+        `SELECT id, notes, amount FROM v_transactions_internal
+          WHERE parent_id = ? AND tombstone = 0 ORDER BY sort_order DESC`,
+        [back.id],
+      ),
+    ).toEqual([
+      { id: 'refund-match-1-0', notes: null, amount: 5000 },
+      { id: 'refund-match-1-1', notes: null, amount: 2000 },
+      { id: 'refund-match-1-2', notes: null, amount: 1000 },
     ]);
   });
 
@@ -599,6 +640,142 @@ describe('refunds in applyLedgerPlan', () => {
     expect(s.reports()).toEqual([
       { matchId: 'match-1', revision: 2, outcome: 'unapplied' },
     ]);
+  });
+
+  it('leaves the mirror in place while the bank cannot change the inflow, with no reports back and forth', async () => {
+    const s = server();
+    await s.sync();
+    await splitPurchase();
+    s.state.refunds = [s.refund()];
+    await s.sync();
+    s.state.refunds = [s.refund({ appliedHere: true })];
+    // The account is closed: the bank's revised amount is held.
+    await db.update('accounts', { id: 'card', closed: 1 });
+    s.state.inflow = 3000;
+    s.sent.length = 0;
+
+    await s.sync();
+    const result = await s.sync();
+
+    const back = await row('back');
+    expect(back).toMatchObject({ amount: 8000, is_parent: 1 });
+    expect((await lines(back.id)).map(l => l.amount)).toEqual([
+      5000, 2000, 1000,
+    ]);
+    expect(result.refunds).toMatchObject({ applied: 0, unapplied: 0 });
+    expect(s.reports()).toEqual([]);
+  });
+
+  it('ends with one split when two devices applied it from different versions of the purchase', async () => {
+    type Line = {
+      id: string;
+      amount: number;
+      category: string | null;
+      sort_order: number;
+    };
+    async function fresh() {
+      await global.emptyDatabase()();
+      await db.insertAccount({ id: 'card', name: 'Card' });
+      await db.insertCategoryGroup({ id: 'group', name: 'Group' });
+      for (const id of ['clothing', 'gifts', 'household', 'dining']) {
+        await db.insertCategory({ id, name: id, cat_group: 'group' });
+      }
+    }
+    // The purchase as the other device saw it: 40.00 of the clothing moved
+    // to a fourth line.
+    async function fourLines() {
+      await db.updateTransaction({ id: 'bought-3', amount: -4000 });
+      await db.insertTransaction({
+        id: 'bought-0',
+        account: 'card',
+        date: '2026-11-01',
+        amount: -1000,
+        category: 'dining',
+        is_child: true,
+        parent_id: (await row('bought')).id,
+        sort_order: 0,
+      });
+    }
+    async function written() {
+      const back = await row('back');
+      const rows = await db.all<Line>(
+        `SELECT id, amount, category, sort_order FROM v_transactions_internal
+          WHERE parent_id = ? AND tombstone = 0`,
+        [back.id],
+      );
+      const record = await db.first<{ value: string }>(
+        "SELECT value FROM preferences WHERE id = 'refund-link-match-1'",
+      );
+      return { rows, record: record?.value ?? null };
+    }
+
+    // Another device's rows and record arriving, each field taking the
+    // later write, as the sync merges them.
+    async function receive(sent: Awaited<ReturnType<typeof written>>) {
+      const back = await row('back');
+      for (const line of sent.rows) {
+        const fields = { ...line, parent_id: back.id, tombstone: false };
+        const known = await db.first<{ id: string }>(
+          'SELECT id FROM transactions WHERE id = ?',
+          [line.id],
+        );
+        if (known) {
+          await db.updateTransaction(fields);
+        } else {
+          await db.insertTransaction({
+            ...fields,
+            account: 'card',
+            date: '2026-11-05',
+            is_child: true,
+          });
+        }
+      }
+      await db.update('preferences', {
+        id: 'refund-link-match-1',
+        value: sent.record,
+      });
+    }
+    // One device mirrors the purchase as it saw it.
+    async function device(lines: 3 | 4) {
+      await fresh();
+      const s = server();
+      await s.sync();
+      await splitPurchase();
+      if (lines === 4) await fourLines();
+      s.state.refunds = [s.refund()];
+      await s.sync();
+      return s;
+    }
+    const fourMirrored = [
+      { category: 'clothing', amount: 4000 },
+      { category: 'gifts', amount: 2000 },
+      { category: 'household', amount: 1000 },
+      { category: 'dining', amount: 1000 },
+    ];
+
+    await device(4);
+    const four = await written();
+    await device(3);
+    const three = await written();
+
+    // The three-line device receives the later four-line write, its
+    // purchase now four lines too.
+    let s = await device(3);
+    await fourLines();
+    await receive(four);
+    s.state.refunds = [s.refund({ appliedHere: true })];
+    let result = await s.sync();
+    expect(await lines((await row('back')).id)).toEqual(fourMirrored);
+    expect(result.refunds.held).toEqual([]);
+
+    // The four-line device receives the later three-line write: the
+    // fourth line is left over, then the mirror follows the purchase.
+    s = await device(4);
+    await receive(three);
+    s.state.refunds = [s.refund({ appliedHere: true })];
+    result = await s.sync();
+    expect(await lines((await row('back')).id)).toEqual(fourMirrored);
+    expect(result.refunds.held).toEqual([]);
   });
 });
 
