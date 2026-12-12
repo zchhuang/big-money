@@ -2804,8 +2804,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
     a 7-day window, and a wallet's own transfer leg plus a description
     naming the wallet outranks Plaid's `transferHint: false`.
   - `venmo/source.ts`: a card-funded payment's funding leg is verified
-    (`PARSER_VERSION` 3); it had kept the card charge and the payment both
-    in the budget. The deviation from the plan is in its Surprises.
+    (`PARSER_VERSION` 3), so the wallet nets 0 and the money all told is
+    the card charge. Categories still see the charge and the payment until
+    milestone 2 links them; a strict expected-failure test holds that. The
+    deviation from the plan is in its Surprises.
   - `package.json`: a `#venmo/*` import mapping.
 - **Checks:** the Plaid-veto, 6-day and card cases failed first (no link,
   no link, −8120 instead of −4120) and pass now; the plain bank, cash-out

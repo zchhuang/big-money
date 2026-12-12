@@ -226,10 +226,14 @@ So the plain cases probably already work, and the gaps are these:
   The plan said nothing changes for these until the user confirms a funding
   match. But the card's `:funding` leg was `unverified`, so it never reached
   the budget while the wallet's −X payment did: the card charge and the
-  payment both counted (−81.20 for a 40.00 payment with a 1.20 fee). The leg
-  is what the wallet received, so it is now verified (`PARSER_VERSION` 3,
-  with the warning kept); the wallet nets 0 and the card's charge counts
-  once. Milestone 2's funding match for a card now only links the charge
-  to the leg and records the fee; it no longer has to bring the wallet side
-  in. Unstated funding is unchanged: the bank row counts once, the wallet
-  payment waits.
+  payment both counted, and the money all told was off by X (−81.20 for a
+  40.00 payment with a 1.20 fee). The leg is what the wallet received, so
+  it is now verified (`PARSER_VERSION` 3, with the warning kept): the
+  wallet nets 0 and the net is the card charge.
+  **Categories still count it twice until milestone 2:** the card charge
+  and the payment are both outflows, and the +X leg sits uncategorized. A
+  strict expected-failure test (`counts a card-funded Venmo payment once in
+  categories`) holds that, and milestone 2's funding match, linking the
+  charge to the leg with the fee, must turn it green. The match no longer
+  has to bring the wallet side in. Unstated funding is unchanged: the bank
+  row counts once, the wallet payment waits.

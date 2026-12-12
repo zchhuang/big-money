@@ -88,10 +88,12 @@ an update, not a version conflict.
   bank-funded one is: it is what the wallet received, so the wallet nets 0.
   A `card-funding-unverified` warning says the card's charge may be more
   than +X, since Venmo may add a card fee. Transfer matching needs exact
-  amounts, so a charge with a fee stays apart from the leg and counts as
-  spending once, on the card (W2.2 slice 3 matches the fee). Until
-  `PARSER_VERSION` 3 the leg was `unverified`; it never reached the budget,
-  so the card's charge and the wallet's payment were both counted.
+  amounts, so a charge with a fee stays apart from the leg: the money all
+  told is right, but the charge and the payment are both outflows in the
+  budget, and the leg is an uncategorized inflow, until W2.2 slice 3's
+  funding match links the charge to the leg. Until `PARSER_VERSION` 3 the
+  leg was `unverified`; it never reached the budget, so the money all told
+  was off by the payment.
 - **The note is never read for fields.** The other person writes the note,
   and a line break in it could pose as a field the receipt lacks: an
   existing payment's Transaction ID, or a bank funding. So everything from

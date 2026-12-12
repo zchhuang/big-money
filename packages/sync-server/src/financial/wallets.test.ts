@@ -126,17 +126,28 @@ function ingest(rows: BankRow[], emails: VenmoEmail[]) {
   }
   return store.projection(BUDGET, 'USD');
 }
-/**
- * What the budget counts as spending (negative) or income: every row it
- * writes, less the rows linked as transfers between the user's accounts.
- */
-function spending(plan: ReturnType<typeof ingest>) {
+// The rows the budget writes that are not linked as transfers between the
+// user's accounts: these are what categories and income see.
+function outsideTransfers(plan: ReturnType<typeof ingest>) {
   const transferRows = new Set(
     (plan.transfers ?? []).flatMap(t => [t.out.canonicalId, t.in.canonicalId]),
   );
   return plan.upserts
     .filter(u => !transferRows.has(u.canonicalId))
-    .reduce((sum, u) => sum + u.transaction.amount, 0);
+    .map(u => u.transaction.amount);
+}
+/** Net money in (positive) or out of the user's accounts, all told. */
+function netFlow(plan: ReturnType<typeof ingest>) {
+  return outsideTransfers(plan).reduce((sum, amount) => sum + amount, 0);
+}
+/**
+ * What categories count as spent: the outflows outside transfers. An
+ * uncategorized inflow (a funding leg left unlinked) does not offset it.
+ */
+function spent(plan: ReturnType<typeof ingest>) {
+  return outsideTransfers(plan)
+    .filter(amount => amount < 0)
+    .reduce((sum, amount) => sum + amount, 0);
 }
 function linkedTransfers(plan: ReturnType<typeof ingest>) {
   const names = new Map(store.accounts().map(a => [`actual-${a.id}`, a.name]));
@@ -165,7 +176,7 @@ describe('money between a bank and a Venmo wallet', () => {
     expect(linkedTransfers(plan)).toEqual([
       ['Fixture Checking', 'Venmo', 'automatic'],
     ]);
-    expect(spending(plan)).toBe(-123456);
+    expect(spent(plan)).toBe(-123456);
   });
 
   it("links a bank's Venmo debit even when Plaid files it as something else (decision 1)", () => {
@@ -185,7 +196,7 @@ describe('money between a bank and a Venmo wallet', () => {
     expect(linkedTransfers(plan)).toEqual([
       ['Fixture Checking', 'Venmo', 'automatic'],
     ]);
-    expect(spending(plan)).toBe(-123456);
+    expect(spent(plan)).toBe(-123456);
   });
 
   it('links a Venmo debit that posts a week after the payment (decision 2)', () => {
@@ -205,7 +216,7 @@ describe('money between a bank and a Venmo wallet', () => {
     expect(linkedTransfers(plan)).toEqual([
       ['Fixture Checking', 'Venmo', 'automatic'],
     ]);
-    expect(spending(plan)).toBe(-123456);
+    expect(spent(plan)).toBe(-123456);
   });
 
   it('keeps a Venmo debit 8 days away apart', () => {
@@ -259,7 +270,7 @@ describe('money between a bank and a Venmo wallet', () => {
     expect(linkedTransfers(plan)).toEqual([
       ['Venmo', 'Fixture Checking', 'automatic'],
     ]);
-    expect(spending(plan)).toBe(0);
+    expect(spent(plan)).toBe(0);
   });
 
   it("counts an instant cash-out's fee as the only spending", () => {
@@ -279,7 +290,7 @@ describe('money between a bank and a Venmo wallet', () => {
     expect(linkedTransfers(plan)).toEqual([
       ['Venmo', 'Fixture Checking', 'automatic'],
     ]);
-    expect(spending(plan)).toBe(-88);
+    expect(spent(plan)).toBe(-88);
   });
 
   it('counts a payment with no stated funding once, on the bank', () => {
@@ -296,10 +307,10 @@ describe('money between a bank and a Venmo wallet', () => {
       ],
       [receipts.paymentSentFundingUnstated],
     );
-    expect(spending(plan)).toBe(-500);
+    expect(spent(plan)).toBe(-500);
   });
 
-  it('counts a card-funded Venmo payment once: the card charge, fee included', () => {
+  it("keeps a card-funded Venmo payment's net to the card charge, fee included", () => {
     const plan = ingest(
       [
         {
@@ -313,6 +324,27 @@ describe('money between a bank and a Venmo wallet', () => {
       ],
       [receipts.paymentSentFromCard],
     );
-    expect(spending(plan)).toBe(-4120);
+    // The wallet nets 0, so all told the user is out the card charge.
+    expect(netFlow(plan)).toBe(-4120);
+  });
+
+  // Milestone 2's funding match links the charge to the funding leg. Until
+  // then the card charge and the payment are both outflows a category sees,
+  // and the funding leg sits uncategorized: this must fail until it does.
+  it.fails('counts a card-funded Venmo payment once in categories', () => {
+    const plan = ingest(
+      [
+        {
+          id: 'card-venmo-1',
+          account: 'card',
+          date: '2026-11-16',
+          amount: 41.2,
+          name: 'VENMO',
+          category: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
+        },
+      ],
+      [receipts.paymentSentFromCard],
+    );
+    expect(spent(plan)).toBe(-4120);
   });
 });
