@@ -72,7 +72,6 @@ export type OpeningHeldReason =
       | 'locked'
       | 'deleted-by-user'
       | 'missing-row'
-      | 'mapping-conflict'
       | 'duplicate-rows'
       | 'split'
       | 'account-unavailable'

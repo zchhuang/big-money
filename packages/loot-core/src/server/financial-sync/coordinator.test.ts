@@ -779,13 +779,14 @@ describe('opening rows and the balance check', () => {
     );
     const before = await openingRow();
 
-    // Unmapped from Checking and mapped to Savings: the server forgot the
-    // opening's row, and the plan now targets Savings.
+    // Unmapped from Checking and mapped to Savings. Like the real server,
+    // which deletes the link (and the opening's row ID) on unmap, the stand-in
+    // forgets the row, so the plan's opening has none and targets Savings.
     s.remap('savings');
-    const result = await applyLedgerPlan(
-      withOpening(s, [opening(61299, { account: 'savings' })]),
-      ack => s.acknowledge(ack),
-    );
+    const plan = withOpening(s, [opening(61299, { account: 'savings' })]);
+    expect(plan.openings?.[0].actualTransactionId).toBeNull();
+    const sentBefore = s.sent.length;
+    const result = await applyLedgerPlan(plan, ack => s.acknowledge(ack));
 
     expect(result.openings).toEqual({ added: 0, updated: 1, held: [] });
     expect(await openingRow()).toMatchObject({
@@ -794,7 +795,10 @@ describe('opening rows and the balance check', () => {
       amount: 61299,
     });
     expect((await liveRows()).filter(r => r.account === 'savings')).toEqual([]);
-    expect(s.openingRows.get('bank-1')).toBe(before!.id);
+    // Found by import ID and acknowledged again for the new mapping.
+    expect(s.sent.slice(sentBefore).flatMap(a => a.openings ?? [])).toEqual([
+      { financialAccountId: 'bank-1', actualTransactionId: before!.id },
+    ]);
   });
 
   it('reports the bank balance next to the budget balance, pending rows apart', async () => {

@@ -441,8 +441,11 @@ records the row in `financial_account_links.opening_transaction_id`, one row
 per opening per budget, a row never holding both an opening and a
 transaction. The plan's opening carries it as `actualTransactionId`. A row
 found holding an opening the server has no row for is acknowledged, even when
-the user deleted it, so no device writes another. A different row carrying
-the opening's import ID is held `mapping-conflict`. Unmapping deletes the
+the user deleted it, so no device writes another. When two devices each
+wrote an opening before either was acknowledged, the acknowledged row wins
+wherever it is found, and the other is left alone; a budget copy that has
+only the other row holds the opening as `duplicate-rows` until the
+acknowledged row syncs in. Unmapping deletes the
 link and the row ID with it; after mapping again the row is found by import
 ID wherever it sits and acknowledged again. The sync result reports
 `openings: {added, updated, held}` apart from `held`: an opening held because

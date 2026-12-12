@@ -1736,3 +1736,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
   remapped account's opening staying in the old account (with a test).
 - **Checks:** recorded in the PR. The no-bank-rows coordinator test and the
   store and route tests failed before the change.
+- **Second review:** an opening's acknowledged row is now preferred to any
+  other row with the opening's import ID (two devices that both wrote one
+  before acknowledgement); the `mapping-conflict` reason for openings is gone,
+  and a copy holding only the other row reports `duplicate-rows`. The remap
+  test now asserts that the plan after the move carries no row ID, as the real
+  server drops it on unmap, and that the row is acknowledged again. The new
+  opening tests failed before the change.

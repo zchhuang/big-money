@@ -24,6 +24,23 @@ import type { BalanceCheck, BudgetRow, OpeningDecision } from './models';
  * twice. Before any acknowledgement, a bank row of the plan that the server
  * knows and this budget lacks (`upserts`) means the same for its account.
  */
+// The row holding an opening. The row the server acknowledged is the
+// opening whenever this budget has it, deleted or not, whatever copies carry
+// its import ID. Without it, a live row with the import ID is a second copy
+// (the acknowledged one has not arrived), so the lookup is ambiguous.
+function findOpeningRow(
+  rows: readonly BudgetRow[],
+  actualTransactionId: string | null,
+  importedId: string,
+): BudgetRow | 'ambiguous' | undefined {
+  if (!actualTransactionId) return findByImportedId(rows, importedId);
+  const acknowledged = rows.find(r => r.id === actualTransactionId);
+  if (acknowledged) return acknowledged;
+  return rows.some(r => r.imported_id === importedId && !r.tombstone)
+    ? 'ambiguous'
+    : undefined;
+}
+
 export function decideOpenings(
   openings: readonly LedgerPlanOpening[],
   rows: readonly BudgetRow[],
@@ -45,7 +62,11 @@ export function decideOpenings(
   );
   for (const opening of openings) {
     const { financialAccountId, actualTransactionId, transaction } = opening;
-    const existing = findByImportedId(rows, transaction.imported_id);
+    const existing = findOpeningRow(
+      rows,
+      actualTransactionId,
+      transaction.imported_id,
+    );
     if (existing === 'ambiguous') {
       decision.held.push({
         financialAccountId,
@@ -80,12 +101,6 @@ export function decideOpenings(
       } else if (transaction.amount !== 0) {
         decision.adds.push(opening);
       }
-    } else if (actualTransactionId && actualTransactionId !== existing.id) {
-      decision.held.push({
-        financialAccountId,
-        id: existing.id,
-        reason: 'mapping-conflict',
-      });
     } else {
       // Acknowledged even when the user deleted it, so no other device
       // writes another.

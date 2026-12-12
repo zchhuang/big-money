@@ -188,17 +188,48 @@ describe('decideOpenings', () => {
         },
       ],
     });
-    // A different row carrying the opening's import ID is not the one the
-    // server knows.
+    // A row of this budget carrying the opening's import ID is a second
+    // copy: the one the server knows is still on its way.
     expect(
       decide([opening({}, 'bank-1', 'row-on-other-device')], [row()]).held,
     ).toEqual([
-      {
-        financialAccountId: 'bank-1',
-        id: 'opening-row',
-        reason: 'mapping-conflict',
-      },
+      { financialAccountId: 'bank-1', id: null, reason: 'duplicate-rows' },
     ]);
+  });
+
+  it('follows the acknowledged row when two devices both wrote one', () => {
+    const acknowledged = opening({ amount: 42000 }, 'bank-1', 'first');
+    const copy = row({ id: 'second' });
+    // Both live: the acknowledged one follows the bank; the copy is left.
+    expect(decide([acknowledged], [row({ id: 'first' }), copy])).toEqual({
+      adds: [],
+      updates: [
+        {
+          canonicalId: 'opening:bank-1',
+          id: 'first',
+          changes: { amount: 42000 },
+          isParent: false,
+        },
+      ],
+      acknowledgements: [],
+      held: [],
+    });
+    // The user deleted the acknowledged one: it stays deleted, and the copy
+    // is not taken for it.
+    expect(
+      decide([acknowledged], [row({ id: 'first', tombstone: true }), copy]),
+    ).toEqual({
+      adds: [],
+      updates: [],
+      acknowledgements: [],
+      held: [
+        {
+          financialAccountId: 'bank-1',
+          id: 'first',
+          reason: 'deleted-by-user',
+        },
+      ],
+    });
   });
 
   it('holds an opening for a closed account and one with two live rows', () => {
