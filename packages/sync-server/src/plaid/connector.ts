@@ -15,7 +15,7 @@ import type { PlaidService } from './service';
 import { plaidErrorCode, plaidErrorType } from './service';
 
 // Products a refresh collects, in order. Auth and Identity are read on
-// demand, and investment activity needs a date range: neither is refreshed.
+// demand. Investment activity follows holdings, once a day.
 const refreshed = ['transactions', 'investments', 'liabilities'] as const;
 type RefreshedProduct = (typeof refreshed)[number];
 
@@ -99,6 +99,30 @@ export function createPlaidConnector({
     ingested(result.ingestion);
     return result.updated;
   }
+  // Investment activity, once its holdings were read: a trailing window at
+  // most once a day. Not ready yet is skipped and tried on the next run.
+  async function collectActivity(
+    itemId: string,
+    outcome: CollectOutcome,
+    ingested: (result: SourceIngestionResult) => void,
+    signal: AbortSignal,
+  ) {
+    const product = 'investment_activity';
+    try {
+      const result = await service.refreshActivity(scope, itemId, signal);
+      if (!result) return;
+      ingested(result.ingestion);
+      outcome.collected.push({ product, updated: result.updated });
+    } catch (error) {
+      const code = plaidErrorCode(error);
+      if (code === 'PRODUCT_NOT_READY') {
+        outcome.skipped.push({ product, reason: 'not_ready' });
+        return;
+      }
+      if (!code || !productUnavailable.has(code)) throw error;
+      outcome.skipped.push({ product, reason: 'not_supported' });
+    }
+  }
   return {
     provider: 'plaid',
     async collect(itemId, signal) {
@@ -133,6 +157,9 @@ export function createPlaidConnector({
             product,
             updated: await collectProduct(itemId, product, ingested, signal),
           });
+          if (product === 'investments') {
+            await collectActivity(itemId, outcome, ingested, signal);
+          }
         } catch (error) {
           const code = plaidErrorCode(error);
           if (!code || !productUnavailable.has(code)) throw error;

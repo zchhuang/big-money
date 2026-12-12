@@ -20,6 +20,7 @@ import { isFinancialDataError } from '#financial/service';
 import { createFinancialStore } from '#financial/store';
 import { isCalendarDate } from '#financial/validation';
 
+import { isActivityWindow } from './activity-window';
 import {
   plaidAccount,
   plaidActivity,
@@ -303,8 +304,25 @@ function readItem(
     }
     holdings.push({ sourceAccountId: id, positions: byAccount.get(id) ?? [] });
   }
+  // Activity is sent as the window the reads covered, with the stored rows
+  // dated in it: within it, they are what Plaid last returned, so a record
+  // the financial module holds and the window leaves out is missing. Rows
+  // from before a window was recorded, or outside it, are not sent, and with
+  // no window recorded there is no activity part at all.
+  const [covered] = snapshot.activityWindow;
+  const window =
+    covered && isActivityWindow(covered.value)
+      ? { from: covered.value.from, to: covered.value.to }
+      : null;
+  const inWindow = window
+    ? snapshot.activity.filter(
+        ({ value }) =>
+          !isStoredActivity(value) ||
+          (value.date >= window.from && value.date <= window.to),
+      )
+    : [];
   const records: SourceActivity[] = [];
-  for (const { id, value: stored } of snapshot.activity) {
+  for (const { id, value: stored } of inWindow) {
     if (!isStoredActivity(stored)) {
       rejected.push({
         kind: 'activity',
@@ -323,10 +341,6 @@ function readItem(
       });
     }
   }
-  // The store keeps no record of the windows it read, so the window is the
-  // span of the stored rows (W1.2 PR 3 records the real one before anything
-  // relies on rows missing from a window).
-  const dates = records.map(record => record.date).sort();
   return {
     source: { provider: 'plaid', connectionId: itemId },
     version: snapshot.revision,
@@ -339,14 +353,7 @@ function readItem(
     rejected,
     ...(securities.length ? { securities } : {}),
     ...(snapshot.investmentAccounts.length ? { holdings } : {}),
-    ...(records.length
-      ? {
-          activity: {
-            window: { from: dates[0], to: dates[dates.length - 1] },
-            records,
-          },
-        }
-      : {}),
+    ...(window ? { activity: { window, records } } : {}),
   };
 }
 

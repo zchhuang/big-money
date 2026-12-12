@@ -1885,3 +1885,36 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** PR 3 (trailing activity re-read with real windows, backfill
   job, refresh calls activity), PR 4 (unsupported accounts, "Add
   investments").
+
+## 2026-12-11 — W1.2 PR 3a: investment activity refresh and windows (`claude/w1-2-activity-refresh`)
+
+- **Scope:**
+  - the server half of W1.2 PR 3;
+  - PR 3b holds the backfill job and the "Load history" action (route,
+    loot-core handler and UI ship together).
+- **Changes:**
+  - `plaid/activity-window.ts`: pure window arithmetic.
+  - A new record kind `activity_window` (the covered span).
+  - `investmentTransactions` takes an abort signal, replaces the stored
+    activity of its dates, and records the window.
+  - `refreshActivity` and the connector read a trailing month once a day
+    after holdings. `PRODUCT_NOT_READY` is skipped as `not_ready`.
+  - The source sends activity only within the recorded window.
+  - The portfolio flags missing activity (`missing_version` and
+    `missing_at`, added by a migration that checks first).
+- **Decisions:**
+  - Missing activity is flagged, never deleted, and only a later read
+    clears it.
+  - A rejected record is never missing.
+  - Items read before PR 3 send no activity until a window is recorded.
+- **Checks:**
+  - Tests were written first and failed (19).
+  - Mutations each fail a test: daily gate, overlap with the span, history
+    cap, window joins, mirror removal, SDK signal, window filter, rejected
+    held, version guard, late read, changed-record clear, `not_ready`.
+  - The migration has round-trip tests.
+  - Live Sandbox `ins_109508` (throwaway, counts only, Item removed): the
+    results are recorded in the roadmap.
+- **Remaining:**
+  - PR 3b: backfill job, "Load history", progress.
+  - PR 4: unsupported accounts, "Add investments".

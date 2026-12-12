@@ -157,7 +157,7 @@ export function createPortfolioRepository(
     writeActivity(
       source: Source,
       externalId: string,
-      activity: Activity,
+      activity: Omit<Activity, 'missing'>,
       digest: string,
     ) {
       db.prepare(
@@ -173,7 +173,7 @@ export function createPortfolioRepository(
       db.prepare(
         `INSERT INTO portfolio_activity_sources(profile_id,provider,connection_id,external_id,activity_id,version,digest)
          VALUES (?,?,?,?,?,?,?)
-         ON CONFLICT(profile_id,provider,connection_id,external_id) DO UPDATE SET version=excluded.version,digest=excluded.digest`,
+         ON CONFLICT(profile_id,provider,connection_id,external_id) DO UPDATE SET version=excluded.version,digest=excluded.digest,missing_version=NULL,missing_at=NULL`,
       ).run(
         profileId,
         source.provider,
@@ -186,8 +186,14 @@ export function createPortfolioRepository(
     },
     confirmActivity(source: Source, externalId: string, version: number) {
       db.prepare(
-        'UPDATE portfolio_activity_sources SET version=MAX(version,?) WHERE profile_id=? AND provider=? AND connection_id=? AND external_id=?',
+        // Only a later read than the one that left it out brings it back.
+        `UPDATE portfolio_activity_sources SET version=MAX(version,?),
+           missing_at=CASE WHEN missing_version < ? THEN NULL ELSE missing_at END,
+           missing_version=CASE WHEN missing_version < ? THEN NULL ELSE missing_version END
+         WHERE profile_id=? AND provider=? AND connection_id=? AND external_id=?`,
       ).run(
+        version,
+        version,
         version,
         profileId,
         source.provider,
@@ -195,20 +201,82 @@ export function createPortfolioRepository(
         externalId,
       );
     },
-    // By date, then in the order first received.
+    /**
+     * Marks the source's records dated within the window, read before this
+     * version and not seen in it, as missing since this read. Raising their
+     * version makes an older read of them stale. Returns how many.
+     */
+    markActivityMissing(
+      source: Source,
+      version: number,
+      observedAt: string,
+      window: { from: string; to: string },
+      seen: ReadonlySet<string>,
+    ) {
+      const candidates = db
+        .prepare<unknown[], { external_id: string }>(
+          `SELECT s.external_id FROM portfolio_activity_sources s
+           JOIN portfolio_activity a ON a.profile_id=s.profile_id AND a.id=s.activity_id
+           WHERE s.profile_id=? AND s.provider=? AND s.connection_id=?
+             AND a.date BETWEEN ? AND ? AND s.version < ? AND s.missing_version IS NULL`,
+        )
+        .all(
+          profileId,
+          source.provider,
+          source.connectionId,
+          window.from,
+          window.to,
+          version,
+        )
+        .filter(row => !seen.has(row.external_id));
+      const mark = db.prepare(
+        'UPDATE portfolio_activity_sources SET version=?,missing_version=?,missing_at=? WHERE profile_id=? AND provider=? AND connection_id=? AND external_id=?',
+      );
+      for (const { external_id } of candidates) {
+        mark.run(
+          version,
+          version,
+          observedAt,
+          profileId,
+          source.provider,
+          source.connectionId,
+          external_id,
+        );
+      }
+      return candidates.length;
+    },
+    // By date, then in the order first received. Version and missing come
+    // from the source that read the record latest.
     activity(accountId: string): Activity[] {
       return db
-        .prepare<unknown[], { id: string; payload: string; version: number }>(
-          `SELECT a.id,a.payload,
-             (SELECT MAX(s.version) FROM portfolio_activity_sources s
-              WHERE s.profile_id=a.profile_id AND s.activity_id=a.id) AS version
-           FROM portfolio_activity a WHERE a.profile_id=? AND a.account_id=?
+        .prepare<
+          unknown[],
+          {
+            id: string;
+            payload: string;
+            version: number;
+            missing_version: number | null;
+            missing_at: string | null;
+          }
+        >(
+          `SELECT a.id,a.payload,s.version,s.missing_version,s.missing_at
+           FROM portfolio_activity a
+           JOIN portfolio_activity_sources s
+             ON s.profile_id=a.profile_id AND s.activity_id=a.id
+           WHERE a.profile_id=? AND a.account_id=?
+             AND s.rowid=(SELECT t.rowid FROM portfolio_activity_sources t
+                          WHERE t.profile_id=a.profile_id AND t.activity_id=a.id
+                          ORDER BY t.version DESC LIMIT 1)
            ORDER BY a.date, a.rowid`,
         )
         .all(profileId, accountId)
         .map(row => ({
-          ...open<Activity>(row.payload, 'activity', row.id),
+          ...open<Omit<Activity, 'missing'>>(row.payload, 'activity', row.id),
           version: row.version,
+          missing:
+            row.missing_version === null || row.missing_at === null
+              ? null
+              : { version: row.missing_version, observedAt: row.missing_at },
         }));
     },
   };

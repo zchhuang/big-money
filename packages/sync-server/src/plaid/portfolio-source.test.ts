@@ -134,6 +134,14 @@ function activityRecord(value: PlaidActivityInput) {
     data: value,
   });
 }
+// The span of dates the activity reads covered.
+function read(from: string, to: string) {
+  return json({
+    kind: 'activity_window',
+    id: 'covered',
+    data: { from, to, readAt: '2026-12-11T12:00:00Z' },
+  });
+}
 function apply(records: FinancialRecord[]) {
   store.apply(
     profileId,
@@ -174,6 +182,7 @@ describe('Plaid portfolio adapter', () => {
   it('turns stored holdings, securities and activity into the portfolio, exactly', () => {
     apply([
       account('brokerage'),
+      read('2026-11-01', '2026-12-11'),
       covered('brokerage'),
       securityRecord(security()),
       holdingRecord(holding()),
@@ -223,6 +232,7 @@ describe('Plaid portfolio adapter', () => {
   it('writes nothing when the same stored state is read again', () => {
     apply([
       account('brokerage'),
+      read('2026-11-01', '2026-12-11'),
       covered('brokerage'),
       securityRecord(security()),
       holdingRecord(holding()),
@@ -383,6 +393,7 @@ describe('Plaid portfolio adapter', () => {
     (_, patch) => {
       apply([
         account('brokerage'),
+        read('2026-11-01', '2026-12-11'),
         securityRecord(security()),
         activityRecord(
           activity({ investment_transaction_id: 'act-noisy', ...patch }),
@@ -407,6 +418,7 @@ describe('Plaid portfolio adapter', () => {
   it('rejects activity with a malformed date, keeping the rest of the batch', () => {
     apply([
       account('brokerage'),
+      read('2026-11-01', '2026-12-11'),
       securityRecord(security()),
       activityRecord(
         activity({ investment_transaction_id: 'act-bad', date: '2026-13-45' }),
@@ -454,6 +466,7 @@ describe('Plaid portfolio adapter', () => {
   it('reports a stored record that fails its check under its account or ID', () => {
     apply([
       account('brokerage'),
+      read('2026-11-01', '2026-12-11'),
       covered('brokerage'),
       securityRecord(security()),
       json({
@@ -485,18 +498,34 @@ describe('Plaid portfolio adapter', () => {
     ]);
   });
 
-  it('reads activity as one window from its earliest to its latest date', () => {
+  it('sends activity as the window the reads covered, with the rows dated in it', () => {
     apply([
       account('brokerage'),
+      read('2026-11-01', '2026-12-11'),
       securityRecord(security()),
-      activityRecord(activity({ date: '2026-10-02' })),
+      activityRecord(activity({ date: '2026-11-01' })),
       activityRecord(
-        activity({ investment_transaction_id: 'act-late', date: '2026-12-09' }),
+        activity({ investment_transaction_id: 'act-late', date: '2026-12-11' }),
+      ),
+      // Read before the window was recorded: no longer covered, not sent.
+      activityRecord(
+        activity({ investment_transaction_id: 'act-old', date: '2026-10-31' }),
       ),
     ]);
     const summary = run();
     expect(summary.rejected).toEqual([]);
-    expect(summary.portfolio?.activity.created).toBe(2);
+    expect(summary.portfolio?.activity).toMatchObject({ created: 2 });
+  });
+
+  it('sends no activity until a read has recorded its window', () => {
+    apply([
+      account('brokerage'),
+      securityRecord(security()),
+      activityRecord(activity()),
+    ]);
+    const summary = run();
+    expect(summary.portfolio?.activity).toMatchObject({ created: 0 });
+    expect(financial().portfolio.activity(accountId('brokerage'))).toEqual([]);
   });
 
   it('leaves the portfolio out of a batch for an Item without investment data', () => {

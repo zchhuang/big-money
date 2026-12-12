@@ -31,6 +31,7 @@ const recordKinds: RecordKind[] = [
   'holding',
   'investment_transaction',
   'investment_account',
+  'activity_window',
   'liability',
   'auth',
   'identity',

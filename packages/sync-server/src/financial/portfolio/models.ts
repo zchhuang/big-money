@@ -106,6 +106,14 @@ export type Activity = Omit<
   securityId: string | null;
   version: number; // The latest batch that read this record.
   source: { provider: string; connectionId: string };
+  // Set when a later read of a window that covers its date left it out. The
+  // record is kept, never deleted; it is for review. Cleared when it is read
+  // again.
+  missing: ActivityMissing | null;
+};
+export type ActivityMissing = {
+  version: number; // The first batch that left it out.
+  observedAt: string;
 };
 export type PortfolioSummary = {
   securities: {
@@ -120,5 +128,6 @@ export type PortfolioSummary = {
     updated: number;
     unchanged: number;
     stale: number;
+    missing: number; // Newly left out of a read of their window.
   };
 };

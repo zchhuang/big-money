@@ -1009,6 +1009,127 @@ describe('portfolio ingestion after investment reads', () => {
     ).toEqual(['sec-fund', 'sec-sold']);
   });
 
+  function trade(id: string, date: string) {
+    return {
+      investment_transaction_id: id,
+      account_id: 'brokerage',
+      security_id: 'sec-fund',
+      date,
+      name: `Fixture trade ${id}`,
+      quantity: 1,
+      amount: 100,
+      price: 100,
+      fees: null,
+      type: 'buy',
+      subtype: 'buy',
+      iso_currency_code: 'USD',
+      unofficial_currency_code: null,
+    };
+  }
+  function answer(...trades: ReturnType<typeof trade>[]) {
+    respond = () => ({
+      investment_transactions: trades,
+      securities: [fund],
+      total_investment_transactions: trades.length,
+    });
+  }
+  function storedTrades() {
+    return store
+      .records(profileId, itemId, 'investment_transaction', 100, 0)
+      .map(
+        entry =>
+          (entry as { investment_transaction_id: string })
+            .investment_transaction_id,
+      )
+      .sort();
+  }
+  function covered() {
+    return store.records(profileId, itemId, 'activity_window', 10, 0);
+  }
+
+  it('keeps the activity of each read date as Plaid last returned it, and flags what left', async () => {
+    const api = service();
+    answer(trade('act-a', '2026-11-20'), trade('act-b', '2026-12-01'));
+    await api.investmentTransactions(
+      profileId,
+      itemId,
+      '2026-11-01',
+      '2026-12-11',
+    );
+    // A re-read of December only: act-b is gone, act-a was not re-read.
+    answer();
+    const result = await api.investmentTransactions(
+      profileId,
+      itemId,
+      '2026-12-01',
+      '2026-12-11',
+    );
+    expect(storedTrades()).toEqual(['act-a']);
+    expect(result.ingestion).toMatchObject({
+      status: 'ok',
+      portfolio: { activity: { missing: 1 } },
+    });
+    const { financial, id } = portfolio();
+    expect(
+      financial.portfolio
+        .activity(id)
+        .map(record => [record.description, record.missing !== null]),
+    ).toEqual([
+      ['Fixture trade act-a', false],
+      ['Fixture trade act-b', true],
+    ]);
+  });
+
+  it.each([
+    [
+      'overlapping reads join into one window',
+      ['2026-11-01', '2026-11-30'],
+      ['2026-11-20', '2026-12-11'],
+      { from: '2026-11-01', to: '2026-12-11' },
+    ],
+    [
+      'touching reads join into one window',
+      ['2026-11-01', '2026-11-30'],
+      ['2026-12-01', '2026-12-11'],
+      { from: '2026-11-01', to: '2026-12-11' },
+    ],
+    [
+      'a read apart from the window replaces it',
+      ['2026-01-01', '2026-01-31'],
+      ['2026-12-01', '2026-12-11'],
+      { from: '2026-12-01', to: '2026-12-11' },
+    ],
+  ])('records the covered dates: %s', async (_, first, second, window) => {
+    const api = service();
+    answer();
+    await api.investmentTransactions(profileId, itemId, first[0], first[1]);
+    await api.investmentTransactions(profileId, itemId, second[0], second[1]);
+    expect(covered()).toEqual([expect.objectContaining(window)]);
+  });
+
+  it('stores nothing from an activity read that is cancelled', async () => {
+    const controller = new AbortController();
+    respond = () => {
+      controller.abort();
+      return {
+        investment_transactions: [trade('act-a', '2026-12-01')],
+        securities: [fund],
+        total_investment_transactions: 1,
+      };
+    };
+    await expect(
+      service().investmentTransactions(
+        profileId,
+        itemId,
+        '2026-11-01',
+        '2026-12-11',
+        controller.signal,
+      ),
+    ).rejects.toThrow();
+    expect(storedTrades()).toEqual([]);
+    expect(covered()).toEqual([]);
+  });
+
   it('ingests investment activity after reading it', async () => {
     respond = () => ({
       investment_transactions: [

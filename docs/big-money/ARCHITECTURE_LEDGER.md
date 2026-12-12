@@ -395,8 +395,10 @@ would keep reaching rows of an account the user stopped importing).
 ### L013 — Investment data is a portfolio model beside the ledger
 
 **Status:** Implemented. The contract and storage are #38 (2026-12-11); the
-Plaid adapter is `claude/w1-2-plaid-portfolio`, exercised on Sandbox. See
-[FINANCIAL_DATA.md](FINANCIAL_DATA.md#portfolio).
+Plaid adapter is #39. Activity windows and missing-activity flags are
+`claude/w1-2-activity-refresh`: activity is sent only for the window the
+reads covered, and a record missing from a re-read window is flagged, never
+deleted. See [FINANCIAL_DATA.md](FINANCIAL_DATA.md#portfolio).
 
 Decision (coordinator, W1.2 plan D1, 2026-12-11): W1.2 builds the ingest half
 of W5.1 in `financial/portfolio/`, following the approved W5 plan.

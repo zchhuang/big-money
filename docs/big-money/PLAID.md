@@ -264,6 +264,10 @@ Record kinds are `account`, `transaction`, `security`, `holding`,
 `investment_account`, `investment_transaction`, `liability`, `auth`, and
 `identity`.
 
+- `activity_window` (one record, ID `covered`) holds the span of dates the
+  investment activity reads cover, `{from, to, readAt}`. A read joins the
+  span when they overlap or touch, and otherwise replaces it, because the
+  dates between them were never read.
 - `investment_account` holds every account a holdings read has covered (the
   response's `accounts`). It is added to and never replaced, so an account
   with no holding records is known to hold nothing, rather than not having
@@ -302,8 +306,11 @@ Snapshots replace holdings, liabilities, Auth, or Identity records.
   result. The refresh connector reports a failed ingestion after any of them
   as `INGESTION_FAILED`.
 
-Investment transaction history currently upserts the requested window; it does
-not detect historical deletions. No amounts are rounded or converted into Actual
+An investment activity read (`/investment-transactions`, or the refresh)
+makes the stored activity of its dates what Plaid returned. A stored record
+it left out is removed from this store, and the financial module keeps it,
+flagged as missing (FINANCIAL_DATA.md, Portfolio). The read takes an abort
+signal and commits nothing once cancelled. No amounts are rounded or converted into Actual
 ledger units here. Plaid's amount signs and investment quantities differ from
 Actual's cash ledger, so ledger projection/import is a separate next step.
 
@@ -355,7 +362,15 @@ L009) that the `connectors.refresh` background job runs.
   Investments holdings, and Liabilities that the Item was initialized with
   (`products` or `billed_products` in its stored metadata) and the server has
   configured. A product the Item has but the server does not is reported as
-  skipped. Auth, Identity, and investment activity are not refreshed.
+  skipped. Auth and Identity are not refreshed.
+- **Investment activity:** read after holdings are collected (not when they
+  are skipped), at most once a day (20 hours since the last read).
+  - The read runs to today from 30 days back, or from where the covered span
+    ends if that is earlier, so the span stays one window. It never starts
+    past Plaid's two years.
+  - `PRODUCT_NOT_READY` is reported as skipped `not_ready`, and the next run
+    reads it.
+  - Loading the full history is an explicit backfill (W1.2 PR 3b).
 - **Idempotency:** each step commits through the existing revision-checked
   store, and ingestion reads every stored record, so a rerun after a crash
   or a lost lease adds nothing twice. A failed ingestion does not stop the
@@ -513,7 +528,7 @@ They should add their own models and operations through the existing authenticat
 module rather than forcing their data into budget transactions.
 
 Still needed: a real (non-Sandbox) connection the user authorizes,
-per-account freshness (PR 3a), historical investment deletion handling,
+per-account freshness (PR 3a), the investment history backfill (W1.2 PR 3b),
 further product consent flows, and product-specific integrations.
 
 Validation commands:

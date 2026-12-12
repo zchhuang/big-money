@@ -2,6 +2,11 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import type { LinkTokenCreateRequest } from 'plaid/legacy';
 
+import {
+  coveredAfterRead,
+  isActivityWindow,
+  trailingRead,
+} from './activity-window';
 import type { PlaidClient } from './client';
 import type { PlaidConfig } from './config';
 import { itemProducts } from './item-products';
@@ -105,6 +110,95 @@ export function createPlaidService(
     if (!itemProducts(store.metadata(profileId, itemId))?.has(product)) {
       throw new Error('plaid-product-not-initialized');
     }
+  }
+  function coveredWindow(profileId: string, itemId: string) {
+    const [entry] = store.entries(profileId, itemId, 'activity_window');
+    return entry && isActivityWindow(entry.value) ? entry.value : null;
+  }
+  // Reads one range of investment activity. Within it, the stored activity
+  // becomes what Plaid returned: a stored record it left out is removed from
+  // this mirror (the financial module keeps it, flagged as missing). The
+  // range joins the covered window.
+  async function investmentTransactions(
+    profileId: string,
+    itemId: string,
+    startDate: string,
+    endDate: string,
+    signal?: AbortSignal,
+  ) {
+    requireProduct('investments');
+    requireInitialized(profileId, itemId, 'investments');
+    return exclusive(itemId, async () => {
+      signal?.throwIfAborted();
+      const row = store.item(profileId, itemId);
+      const access_token = store.token(profileId, itemId);
+      const records: FinancialRecord[] = [];
+      const returned = new Set<string>();
+      let offset = 0;
+      for (let page = 0; ; page++) {
+        if (page >= 1000) throw new Error('plaid-pagination-limit');
+        const { data } = await client.investmentsTransactionsGet(
+          {
+            access_token,
+            start_date: startDate,
+            end_date: endDate,
+            options: { offset, count: 500 },
+          },
+          { signal },
+        );
+        for (const tx of data.investment_transactions) {
+          returned.add(tx.investment_transaction_id);
+        }
+        records.push(
+          ...data.investment_transactions.map(tx => ({
+            kind: 'investment_transaction' as const,
+            id: tx.investment_transaction_id,
+            accountId: tx.account_id,
+            data: tx,
+          })),
+          ...data.securities.map(s => ({
+            kind: 'security' as const,
+            id: s.security_id,
+            data: s,
+          })),
+        );
+        offset += data.investment_transactions.length;
+        if (offset >= data.total_investment_transactions) break;
+        if (!data.investment_transactions.length) {
+          throw new Error('plaid-pagination-stalled');
+        }
+        signal?.throwIfAborted();
+      }
+      signal?.throwIfAborted();
+      const removed = store
+        .entries(profileId, itemId, 'investment_transaction')
+        .filter(({ id, value }) => {
+          const date = (value as { date?: unknown } | null)?.date;
+          return (
+            !returned.has(id) &&
+            typeof date === 'string' &&
+            date >= startDate &&
+            date <= endDate
+          );
+        })
+        .map(({ id }) => ({ kind: 'investment_transaction' as const, id }));
+      const covered = coveredAfterRead(
+        coveredWindow(profileId, itemId),
+        { from: startDate, to: endDate },
+        new Date().toISOString(),
+      );
+      store.apply(
+        profileId,
+        itemId,
+        row.revision,
+        [...records, { kind: 'activity_window', id: 'covered', data: covered }],
+        removed,
+      );
+      return {
+        updated: records.length,
+        ingestion: ingest(profileId, itemId),
+      };
+    });
   }
   // A signal stops a refresh before its next request and before it commits,
   // so a cancelled or timed-out job never writes.
@@ -484,52 +578,27 @@ export function createPlaidService(
         return { ingestion: ingest(profileId, itemId) };
       });
     },
-    async investmentTransactions(
+    investmentTransactions,
+    /**
+     * The refresh's daily read of recent investment activity, or null when
+     * the last read was within a day (see `trailingRead`).
+     */
+    async refreshActivity(
       profileId: string,
       itemId: string,
-      startDate: string,
-      endDate: string,
+      signal?: AbortSignal,
     ) {
       requireProduct('investments');
       requireInitialized(profileId, itemId, 'investments');
-      return exclusive(itemId, async () => {
-        const row = store.item(profileId, itemId);
-        const access_token = store.token(profileId, itemId);
-        const records: FinancialRecord[] = [];
-        let offset = 0;
-        for (let page = 0; ; page++) {
-          if (page >= 1000) throw new Error('plaid-pagination-limit');
-          const { data } = await client.investmentsTransactionsGet({
-            access_token,
-            start_date: startDate,
-            end_date: endDate,
-            options: { offset, count: 500 },
-          });
-          records.push(
-            ...data.investment_transactions.map(tx => ({
-              kind: 'investment_transaction' as const,
-              id: tx.investment_transaction_id,
-              accountId: tx.account_id,
-              data: tx,
-            })),
-            ...data.securities.map(s => ({
-              kind: 'security' as const,
-              id: s.security_id,
-              data: s,
-            })),
-          );
-          offset += data.investment_transactions.length;
-          if (offset >= data.total_investment_transactions) break;
-          if (!data.investment_transactions.length) {
-            throw new Error('plaid-pagination-stalled');
-          }
-        }
-        store.apply(profileId, itemId, row.revision, records);
-        return {
-          updated: records.length,
-          ingestion: ingest(profileId, itemId),
-        };
-      });
+      const read = trailingRead(coveredWindow(profileId, itemId), new Date());
+      if (!read) return null;
+      return investmentTransactions(
+        profileId,
+        itemId,
+        read.from,
+        read.to,
+        signal,
+      );
     },
     remove(profileId: string, itemId: string) {
       return exclusive(itemId, async () => {
