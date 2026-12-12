@@ -88,12 +88,15 @@ first one.
    setup. Local budget copies record the account that created, downloaded or first opened them
    (`accountUserId` in `metadata.json`); the budget list shows only the signed-in account's copies,
    and opening another account's copy fails as `budget-not-found`. Copies with no owner go to the
-   next account that signs in. Budgeting without a server, the demo and the server-choice screen
-   stay for the dev build and Playwright runs only (`isLocalModeAllowed`), which is how the existing
-   e2e suite keeps running; a production build that cannot reach its server shows an error.
-   Trade-off: hiding a local copy is not encryption; anyone with access to the device can read it.
-   Rejected: a separate `/dev/local` route, which would have meant changing every e2e test's entry
-   point.
+   next account that signs in. Budgeting without a server, the demo, importing and the
+   server-choice screen are developer tools (`isLocalModeAllowed`): Playwright runs get them on their
+   own, which is how the existing e2e suite keeps running, and a dev build gets them only after
+   opening `/dev/local` (`/dev/server` goes back). Any other build that cannot reach its server,
+   the dev build included, shows an error; in a dev build it names `yarn start:server-dev` and
+   `/dev/local`. A browser left in local mode from before is pointed back at the server, so it
+   gets Log in. Trade-off: hiding a local copy is not encryption; anyone with access to the device
+   can read it. Rejected: making every e2e test open `/dev/local`, which would change their entry
+   points for no gain.
 9. **Password reset.** Decision: `yarn workspace @actual-app/sync-server run reset-user-password
    <email>` prompts for a new password on the server machine and ends every session of that user.
 10. **Who can sign up.** Decision (user, 2026-12-08): the first sign-up claims the server (taking
@@ -117,6 +120,12 @@ first one.
     and see only their own budgets and bank data. Rejected: open sign-up (a stranger reaching the
     server could create an account and spend the server's Plaid usage) and an email allow-list
     (it needs the owner to know addresses in advance and still lets anyone claim a listed one).
+11. **After signing in** (2026-12-11). Decision: the account home opens the budget instead of a
+    welcome screen. With no budget it makes one named "My budget" (`FIRST_BUDGET_NAME`) and opens
+    it; with exactly one it opens or downloads it; with several, or offline, or a broken copy, it
+    shows the budget list. It opens a budget on its own once per sign-in: closing it ("Switch
+    file") shows the list. If opening fails, the list shows with the error. The list offers
+    "Create new file" but not importing or test files. Sign out returns to Log in.
 
 ## Milestones
 
@@ -146,8 +155,8 @@ first one.
 
 - Change: Log in and Sign up screens, a fixed server URL, per-user local budget lists, and local
   mode limited to development and Playwright.
-- Acceptance: a new visitor signs up, sees an empty budget list, creates a budget, logs out, and a
-  second user does not see it.
+- Acceptance: a new visitor signs up and has a budget (since milestone 6, made for them), logs
+  out, and a second user does not see it.
 - Verification: the e2e `accounts-auth.test.ts` in Docker per `running-vrts`.
 
 ### 5. Invite-only sign-up after the first account
@@ -162,6 +171,15 @@ first one.
   a stranger without an invite cannot get a session for `/plaid` or `/financial`.
 - Verification: `src/auth/auth.test.ts` (invites), `src/bank-sync-access.test.ts` (server-cost
   routes), `src/upgrade-from-actual.test.ts`, and the e2e `accounts-auth.test.ts`.
+
+### 6. Straight into the budget (2026-12-11)
+
+- Change: the account home (`AccountHome.tsx`, `accountHomeChoice.ts`), the dev-only
+  `/dev/local` and `/dev/server` routes, no welcome screen, demo or import on the account path.
+- Acceptance: a new account lands in "My budget" after Sign up; a closed budget shows the list;
+  two budgets show the list after Log in; no "Try the demo" anywhere on the account path.
+- Verification: `accountHomeChoice.test.ts`, `subscribe/accountServer.test.ts`, and the e2e
+  `accounts-auth.test.ts`.
 
 ## Limits
 

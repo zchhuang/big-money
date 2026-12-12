@@ -19,7 +19,8 @@ export type ServerHandlers = {
   'get-server-url': () => Promise<string | null>;
 
   'set-server-url': (arg: {
-    url: string;
+    // null: budget without a server (local mode) and forget the session.
+    url: string | null;
     validate?: boolean;
   }) => Promise<{ error?: string }>;
 

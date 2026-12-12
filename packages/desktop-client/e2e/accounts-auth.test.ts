@@ -31,6 +31,8 @@ test.describe('Accounts', () => {
   });
 
   test('the owner signs up, invites one person, and budgets stay per account', async () => {
+    const budgetName = page.getByTestId('budget-name');
+    const tryTheDemo = page.getByRole('button', { name: 'Try the demo' });
     const run = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const owner = `owner-${run}@example.test`;
     const friend = `friend-${run}@example.test`;
@@ -41,11 +43,23 @@ test.describe('Accounts', () => {
     await expect(auth.alert).toHaveText(
       'Use a password of at least 12 characters.',
     );
+    // Their first budget is made and opened for them.
     await auth.signUp(owner, PASSWORD);
-    await page.getByRole('button', { name: 'Start budgeting' }).click();
     await page.waitForURL('**/budget');
+    await expect(budgetName).toHaveText('My budget');
 
     const { code: invite, link } = await auth.createInvite();
+
+    // Inviting closed the auto-opened budget, so the list shows, with no demo
+    // or import; the owner makes a second budget there.
+    await expect(page.getByText('My budget')).toBeVisible();
+    await expect(tryTheDemo).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Import file' })).toHaveCount(
+      0,
+    );
+    await page.getByRole('button', { name: 'Create new file' }).click();
+    await page.waitForURL('**/budget');
+    await expect(budgetName).toHaveText('My Finances');
 
     await auth.logOut();
     await auth.logIn(owner, 'not-the-password');
@@ -68,11 +82,16 @@ test.describe('Accounts', () => {
     await expect(auth.invite).toHaveValue(invite);
     await expect(page).not.toHaveURL(/invite=/);
 
-    // The invited account starts empty on the same device.
+    // The invited account gets a budget of its own on the same device, and
+    // sees none of the owner's.
     await auth.signUp(friend, PASSWORD, invite);
-    await expect(
-      page.getByRole('button', { name: 'Start budgeting' }),
-    ).toBeVisible();
+    await page.waitForURL('**/budget');
+    await expect(budgetName).toHaveText('My budget');
+    // A budget closed after a reload stays closed.
+    await page.reload();
+    await expect(budgetName).toHaveText('My budget');
+    await auth.switchFile();
+    await expect(page.getByText('My budget')).toBeVisible();
     await expect(page.getByText('My Finances')).toHaveCount(0);
     // Only the owner can invite.
     await page
@@ -90,9 +109,12 @@ test.describe('Accounts', () => {
       'That invite code does not work. It may be used up or expired; ask for a new one.',
     );
 
+    // With two budgets, the owner chooses from the list.
     await page.getByRole('link', { name: 'Log in' }).click();
     await auth.logIn(owner, PASSWORD);
     await expect(page.getByText('My Finances')).toBeVisible();
     await expect(page.getByText('My Finances')).toHaveCount(1);
+    await expect(page.getByText('My budget')).toHaveCount(1);
+    await expect(tryTheDemo).toHaveCount(0);
   });
 });

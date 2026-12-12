@@ -42,6 +42,20 @@ export function Error() {
       >
         {getErrorMessage(error, t)}
       </Text>
+      {import.meta.env.DEV && (
+        <Text
+          style={{
+            marginTop: 10,
+            color: theme.pageTextSubdued,
+            lineHeight: 1.4,
+          }}
+        >
+          <Trans>
+            In development, run yarn start:server-dev and open localhost:5006,
+            or open /dev/local to budget without a server.
+          </Trans>
+        </Text>
+      )}
       <Button onPress={onTryAgain} style={{ marginTop: 20 }}>
         <Trans>Try again</Trans>
       </Button>

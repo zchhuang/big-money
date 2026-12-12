@@ -49,13 +49,15 @@ import {
   loadAllFiles,
   loadBudget,
 } from '#budgetfiles/budgetfilesSlice';
-import { useMultiuserEnabled } from '#components/ServerContext';
+import { useMultiuserEnabled, useServerURL } from '#components/ServerContext';
 import { useInitialMount } from '#hooks/useInitialMount';
 import { useMetadataPref } from '#hooks/useMetadataPref';
 import { useSyncServerStatus } from '#hooks/useSyncServerStatus';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch, useSelector } from '#redux';
 import { getUserData } from '#users/usersSlice';
+
+import { isLocalModeAllowed } from './subscribe/accountServer';
 
 function getFileDescription(file: File, t: (key: string) => string) {
   if (file.state === 'unknown') {
@@ -539,6 +541,7 @@ export function BudgetFileSelection({
   const dispatch = useDispatch();
   const allFiles = useSelector(state => state.budgetfiles.allFiles || []);
   const multiuserEnabled = useMultiuserEnabled();
+  const serverURL = useServerURL();
   const [id] = useMetadataPref('id');
   const [currentUserId, setCurrentUserId] = useState('');
   const userData = useSelector(state => state.user.data);
@@ -572,6 +575,9 @@ export function BudgetFileSelection({
     : allFiles;
 
   const [creating, setCreating] = useState(false);
+  // Importing and test files are developer tools for budgeting without a
+  // server, not part of an account's path.
+  const isLocalMode = isLocalModeAllowed() && !serverURL;
   const { isNarrowWidth } = useResponsive();
   const narrowButtonStyle = isNarrowWidth
     ? {
@@ -677,19 +683,21 @@ export function BudgetFileSelection({
             minHeight: 39,
           }}
         >
-          <Button
-            variant="bare"
-            style={{
-              ...narrowButtonStyle,
-              marginLeft: 10,
-              color: theme.pageTextLight,
-            }}
-            onPress={() => {
-              dispatch(pushModal({ modal: { name: 'import' } }));
-            }}
-          >
-            <Trans>Import file</Trans>
-          </Button>
+          {isLocalMode && (
+            <Button
+              variant="bare"
+              style={{
+                ...narrowButtonStyle,
+                marginLeft: 10,
+                color: theme.pageTextLight,
+              }}
+              onPress={() => {
+                dispatch(pushModal({ modal: { name: 'import' } }));
+              }}
+            >
+              <Trans>Import file</Trans>
+            </Button>
+          )}
 
           <Button
             variant="primary"
@@ -702,7 +710,7 @@ export function BudgetFileSelection({
             <Trans>Create new file</Trans>
           </Button>
 
-          {isNonProductionEnvironment() && (
+          {isLocalMode && isNonProductionEnvironment() && (
             <Button
               variant="primary"
               onPress={() => onCreate({ testMode: true })}

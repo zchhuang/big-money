@@ -21,11 +21,49 @@ export function getAccountServerURL(): string {
   return window.location.origin;
 }
 
+const LOCAL_MODE_KEY = 'big-money-dev-local-mode';
+
 /**
- * Budgeting without a server is a developer tool: the dev build and
- * Playwright runs fall back to it when no server answers, and keep the old
- * server-choice screen. Production builds never offer it.
+ * Whether a developer opened `/dev/local` in this browser to budget without
+ * a server (the welcome screen and its demo). Only a dev build honors it.
+ */
+export function isLocalModeRequested(): boolean {
+  return (
+    Boolean(import.meta.env.DEV) &&
+    globalThis.localStorage?.getItem(LOCAL_MODE_KEY) === '1'
+  );
+}
+
+export function setLocalModeRequested(requested: boolean) {
+  if (requested) {
+    globalThis.localStorage?.setItem(LOCAL_MODE_KEY, '1');
+  } else {
+    globalThis.localStorage?.removeItem(LOCAL_MODE_KEY);
+  }
+}
+
+/**
+ * Budgeting without a server is a developer and test tool, never the normal
+ * path: Playwright runs fall back to it when no server answers, and a dev
+ * build uses it only after `/dev/local`. It brings back the welcome screen
+ * (with "Try the demo") and the server-choice screen.
  */
 export function isLocalModeAllowed(): boolean {
-  return Boolean(import.meta.env.DEV) || Platform.isPlaywright;
+  return Platform.isPlaywright || isLocalModeRequested();
+}
+
+/**
+ * True when this browser once chose to budget without a server (Actual's old
+ * "Don't use a server", or `/dev/local`) but local mode is not allowed now.
+ * Such a browser counts as signed in locally, so the app must point it back
+ * at the account server to show Log in.
+ */
+export function shouldReturnToAccountServer({
+  storedURL,
+  didBootstrap,
+}: {
+  storedURL: string | null;
+  didBootstrap: boolean;
+}): boolean {
+  return !isLocalModeAllowed() && storedURL == null && didBootstrap;
 }

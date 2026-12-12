@@ -85,6 +85,7 @@ async function needsBootstrap({ url }: { url?: string } = {}) {
       hasAccounts?: boolean;
       needsClaim?: boolean;
       inviteRequired?: boolean;
+      needsOperator?: boolean;
     };
   };
 
@@ -103,6 +104,7 @@ async function needsBootstrap({ url }: { url?: string } = {}) {
     hasAccounts: res.data.hasAccounts ?? false,
     needsClaim: res.data.needsClaim ?? false,
     inviteRequired: res.data.inviteRequired ?? false,
+    needsOperator: res.data.needsOperator ?? false,
     hasServer: true,
   };
 }

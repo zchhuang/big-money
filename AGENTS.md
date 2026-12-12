@@ -91,14 +91,17 @@ rejected directions there are not options to revive without the user.
 yarn typecheck          # ALWAYS run before committing
 yarn lint:fix           # oxlint + oxfmt, with auto-fix
 yarn test               # all packages via lage; runs once and exits
-yarn start              # web app on port 3001
-yarn start:server-dev   # sync server (5006) + web app
+yarn start              # web app only, on port 3001 (no server: see below)
+yarn start:server-dev   # sync server + web app; open localhost:5006
 yarn start:desktop      # Electron app
 ```
 
 Requires Node.js >=22 and Yarn ^4.9.1. If `yarn` is not on PATH, use
-`node .yarn/releases/yarn-4.17.1.cjs <command>`. To look at the app, `yarn start`
-opens local mode (dev only); **"Try the demo"** gives a populated test budget.
+`node .yarn/releases/yarn-4.17.1.cjs <command>`. The app opens on Log in or Sign
+up, so to look at it run `yarn start:server-dev` and open localhost:5006. For
+demo data, open `/dev/local` in the dev build (either command): it budgets
+without a server, where **"Try the demo"** gives a populated test budget;
+`/dev/server` goes back. Playwright runs get local mode on their own.
 
 ## Definition of Done
 

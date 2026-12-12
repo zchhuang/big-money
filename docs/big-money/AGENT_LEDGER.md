@@ -1568,3 +1568,23 @@ and completed-task reports. Their checks are historical results, not new reruns.
   webhooks, a live sync after a re-map, and a real connection. Not done:
   per-account freshness and include/ignore (PR 3a).
 - **Checks:** lint (formatting) only; no code changed.
+
+## 2026-12-11 — Auth-first flow (`ai/auth-first-flow`)
+
+- **Scope:** the user's request, relayed by the coordinator: opening the app
+  shows Sign up or Log in, never the welcome, demo or server-choice screens,
+  and signing in goes straight into a budget.
+- **Changes:**
+  - The account home (`AccountHome.tsx`, pure choice in
+    `accountHomeChoice.ts`) makes "My budget" for an empty account, opens a
+    single budget, and lists several; once per sign-in, so "Switch file"
+    shows the list. `createBudget` takes a `budgetName`.
+  - Local mode (welcome screen, demo, import, server choice) is automatic in
+    Playwright and in a dev build only after `/dev/local`; `/dev/server`
+    clears it. A browser left in local mode is pointed back at the server.
+    The dev error screen names `yarn start:server-dev` and `/dev/local`.
+  - Log in no longer redirects to Sign up on a server that needs its operator.
+  - USER_ACCOUNTS.md decisions 8 and 11 and milestone 6, AGENTS.md, the
+    desktop-client guide and the PR rules say how agents reach demo data.
+- **Checks:** recorded in the PR. The new unit tests failed first; the
+  accounts e2e passed against a local server.

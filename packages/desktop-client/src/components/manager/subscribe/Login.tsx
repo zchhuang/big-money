@@ -9,6 +9,7 @@ import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
 
 import { Link } from '#components/common/Link';
+import { resetAutoOpened } from '#components/manager/accountHomeChoice';
 import { useNavigate } from '#hooks/useNavigate';
 import { useDispatch } from '#redux';
 import { loggedIn } from '#users/usersSlice';
@@ -26,7 +27,10 @@ export function Login() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const hasNoAccounts = server.checked && !server.hasAccounts;
+  // A server with no accounts is claimed by its first sign-up. One that
+  // needs its operator first stays on Log in.
+  const hasNoAccounts =
+    server.checked && !server.hasAccounts && !server.needsOperator;
   useEffect(() => {
     if (hasNoAccounts) {
       void navigate('/signup', { replace: true });
@@ -45,6 +49,7 @@ export function Login() {
       setError(result.error);
       return;
     }
+    resetAutoOpened();
     void dispatch(loggedIn());
   }
 
@@ -55,6 +60,19 @@ export function Login() {
   return (
     <View style={{ width: '100%', maxWidth: 420, color: theme.pageText }}>
       <Title text={t('Log in')} />
+
+      {server.needsOperator && (
+        <Text
+          role="status"
+          style={{
+            marginBottom: 15,
+            color: theme.pageTextSubdued,
+            lineHeight: 1.4,
+          }}
+        >
+          {getAccountErrorMessage('needs-operator', t)}
+        </Text>
+      )}
 
       <View style={{ gap: 10 }}>
         <BigInput
