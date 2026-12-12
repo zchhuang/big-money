@@ -3460,3 +3460,8 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - `list` skips a row it cannot read back, logging only its id and type.
   - `plaid/router.ts` imports `#alerts/index`. ALERTS.md notes that a member added later sees open and recent alerts as unread.
   - Tests, each shown red first or by a break: the flapping variant and `wait` severity (red before the change); the hook moved ahead of `finish` (the jobs test and the alert race test both red); no purge, no removal, no skip of bad rows, no watermark, and watched profiles only (each red).
+- **Re-review follow-ups (coordinator, #83 at 26b57da78):**
+  - `afterOutcome` is skipped while the worker stops, including a run that ends in the grace period, and a rejected promise from an async hook is caught and logged. Each has a jobs test that was red first.
+  - A stored evaluation time later than the current clock is ignored, so a clock that jumped back cannot freeze evaluation. `apply` takes the time it is applied as a third argument. The test was red first.
+  - The purge test checks that another profile's recent alerts survive. Its evaluations report nothing, so the asserts cannot race them.
+  - JOBS.md and ALERTS.md: the hook is at most once (an alert can be up to about an hour late until the sweep), and switching Plaid between Sandbox and Production deletes the other environment's alerts.

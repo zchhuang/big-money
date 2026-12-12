@@ -64,10 +64,11 @@ export type JobDefinition<P> = {
   maxAttempts?: number;
   backoff?: { baseMs: number; maxMs: number };
   /**
-   * Called once an attempt's result is recorded (the job has left `running`
-   * for this attempt), on this worker only. Not called when the result was
-   * dropped (the run lost its lease) or the worker is shutting down. Must be
-   * quick; a throw is logged and ignored.
+   * Called at most once, after an attempt's result is recorded, on this
+   * worker only. Skipped when the result was dropped or not recorded, while
+   * the worker is stopping, or if the process dies first; only follow-ups
+   * that a schedule also covers belong here (JOBS.md). Must be quick; a
+   * throw or a rejected promise is logged and ignored.
    */
   afterOutcome?: (event: AttemptOutcome) => void;
 };

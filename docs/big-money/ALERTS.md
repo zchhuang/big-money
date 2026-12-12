@@ -76,6 +76,8 @@ it no alert job is registered, and `GET /alerts` answers an empty inbox with
   source read it. `alert_evaluations` keeps the latest time applied per
   profile and type, and a report older than that changes nothing, so a slow
   run cannot resolve an alert a newer run raised, or reopen one it resolved.
+  A stored time later than the current clock (the clock jumped back) is
+  ignored, so it cannot freeze evaluation until the clock catches up.
 - **Retention.** The hourly sweep deletes alerts resolved more than 30 days
   ago, with every member's read and dismissed state for them.
 
@@ -89,7 +91,9 @@ A source returns a **complete report** for one alert type and profile:
 
 Every other open alert of that type resolves. An alert whose subject is gone
 (a removed connection), open or resolved, is deleted with its members'
-state: there is nothing left to fix or to look at.
+state: there is nothing left to fix or to look at. Switching Plaid between
+Sandbox and Production does the same to the other environment's alerts,
+since its connections are no longer listed.
 
 ### `connection.attention`
 
@@ -122,7 +126,9 @@ live job per profile, `rerunIfRunning`). It is queued:
   the job's `afterOutcome` hook ([JOBS.md](JOBS.md)), which fires once the
   attempt's result is recorded. The evaluation reads health that already
   includes it, with no delay to get wrong. If an evaluation is already
-  running, joining it asks for one more run after it;
+  running, joining it asks for one more run after it. The hook runs at most
+  once and can be skipped (a crash, a shutdown, a lost lease), so an alert
+  can be up to about an hour late, until the sweep;
 - when a Plaid webhook is new (it can change health without a refresh);
 - when a connection is removed, so its alerts go;
 - by `alerts.sweep`, an hourly `system` schedule. It purges alerts resolved
