@@ -1,3 +1,5 @@
+import { MemoryRouter } from 'react-router';
+
 import { send } from '@actual-app/core/platform/client/connection';
 import type {
   ReviewQueue,
@@ -70,6 +72,9 @@ function serve(
     calls.push({ name, args });
     if (overrides[name]) return overrides[name]();
     switch (name) {
+      // Nothing held, so the held list's section stays out of the way.
+      case 'financial-held-review':
+        return { data: { asOf: new Date().toISOString(), rows: [] } };
       case 'categorization-queue':
         return queue;
       case 'categorization-approve':
@@ -105,7 +110,9 @@ function renderPage() {
   ]);
   render(
     <TestProviders store={store} queryClient={queryClient}>
-      <ReviewQueuePage />
+      <MemoryRouter>
+        <ReviewQueuePage />
+      </MemoryRouter>
     </TestProviders>,
   );
   return store;

@@ -20,6 +20,7 @@ import { useFormat } from '#hooks/useFormat';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 
+import { HeldReviewSection } from './HeldReviewSection';
 import { PaysBackPicker } from './PaysBackPicker';
 import { isBankRow } from './refundReviewModel';
 import { RefundReviewSection } from './RefundReviewSection';
@@ -387,6 +388,12 @@ export function ReviewQueuePage() {
           isNarrow={isNarrowWidth}
           onChanged={() => void review.reload()}
           regionRef={refundRegionRef}
+        />
+        <HeldReviewSection
+          accountName={accountName}
+          formatDate={date => formatDate(date, dateFormat)}
+          format={money}
+          isNarrow={isNarrowWidth}
         />
         {header}
         {selectionBar}
