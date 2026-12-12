@@ -11,6 +11,7 @@ import type {
 } from '@actual-app/core/types/models';
 
 import { BankAccountMappingRow } from './BankAccountMappingRow';
+import { accountCollection, collectionThrough } from './connectionStatus';
 import type { MappingChoice } from './useFinancialAccounts';
 
 type BankAccountMappingsProps = {
@@ -25,6 +26,11 @@ type BankAccountMappingsProps = {
   /** Bank accounts with a change in flight. */
   saving: string[];
   errors: Record<string, string>;
+  /** The connection listed, whose collection of each account is shown. */
+  provider: string;
+  connectionId: string;
+  /** The time ages are measured from. */
+  now: number;
   onChoose: (
     account: FinancialAccountEntity,
     choice: MappingChoice,
@@ -44,6 +50,9 @@ export function BankAccountMappings({
   budgetAccounts,
   saving,
   errors,
+  provider,
+  connectionId,
+  now,
   onChoose,
 }: BankAccountMappingsProps) {
   const { t } = useTranslation();
@@ -85,6 +94,11 @@ export function BankAccountMappings({
               key={account.id}
               account={account}
               note={holdingsNote(account)}
+              collected={accountCollection(
+                t,
+                collectionThrough(account, provider, connectionId),
+                now,
+              )}
               budgetAccounts={budgetAccounts}
               sharedWith={allAccounts
                 .filter(
