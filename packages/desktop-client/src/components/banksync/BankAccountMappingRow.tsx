@@ -22,6 +22,8 @@ import type { MappingChoice } from './useFinancialAccounts';
 
 type BankAccountMappingRowProps = {
   account: FinancialAccountEntity;
+  /** A line under the account kind, such as why it has no holdings. */
+  note?: string | null;
   /** The budget's open accounts it can go to. */
   budgetAccounts: AccountEntity[];
   /** Other bank accounts of this budget that fill the same budget account. */
@@ -60,6 +62,7 @@ function parseChoice(value: string): MappingChoice {
  */
 export function BankAccountMappingRow({
   account,
+  note = null,
   budgetAccounts,
   sharedWith,
   isSaving,
@@ -143,6 +146,11 @@ export function BankAccountMappingRow({
         <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
           {kind}
         </Text>
+        {note && (
+          <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+            {note}
+          </Text>
+        )}
       </View>
       <View style={{ flex: '1 1 200px', gap: 4 }}>
         <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>

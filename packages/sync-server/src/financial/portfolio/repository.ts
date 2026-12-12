@@ -138,6 +138,16 @@ export function createPortfolioRepository(
       );
     },
     // Oldest first.
+    /** Whether the account has any holdings snapshot, without opening one. */
+    hasSnapshot(accountId: string): boolean {
+      return (
+        db
+          .prepare(
+            'SELECT 1 FROM portfolio_holding_snapshots WHERE profile_id=? AND account_id=? LIMIT 1',
+          )
+          .get(profileId, accountId) !== undefined
+      );
+    },
     snapshots(accountId: string): HoldingSnapshot[] {
       return db
         .prepare<unknown[], SnapshotRow>(

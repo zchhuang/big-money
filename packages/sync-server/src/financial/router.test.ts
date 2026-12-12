@@ -123,6 +123,27 @@ describe('financial API authorization', () => {
     expect(opened).toEqual([]);
   });
 
+  it('says whether each account brings its holdings', async () => {
+    store().registerAccount(source, 'account-1', definition);
+    store().registerAccount(source, 'account-2', {
+      ...definition,
+      name: 'Fixture IRA',
+      type: 'investment',
+    });
+    const listed = await send('/accounts').expect(200);
+    expect(
+      listed.body.data.map((account: { name: string; holdings: unknown }) => [
+        account.name,
+        account.holdings,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        ['Fixture checking', null],
+        ['Fixture IRA', 'missing'],
+      ]),
+    );
+  });
+
   it("cannot read or map another profile's account", async () => {
     const theirs = store(THEM).registerAccount(source, 'account-1', definition);
     const listed = await send('/accounts').expect(200);
@@ -172,6 +193,7 @@ describe('financial API accounts', () => {
         actualAccountId: null,
         importStartDate: null,
         connections: [source],
+        holdings: null,
       },
     ]);
     expect(listed.headers['cache-control']).toBe('no-store');

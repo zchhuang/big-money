@@ -56,11 +56,19 @@ export async function getBankConnections() {
  */
 export async function startBankConnectionLink({
   connectionId,
-}: { connectionId?: string } = {}): Promise<
+  product,
+}: { connectionId?: string; product?: 'investments' } = {}): Promise<
   FinancialResult<BankConnectionLink>
 > {
   const result = await plaid<BankConnectionLink>((url, headers) =>
-    post(url + '/link', connectionId ? { itemId: connectionId } : {}, headers),
+    post(
+      url + '/link',
+      {
+        ...(connectionId ? { itemId: connectionId } : {}),
+        ...(product ? { product } : {}),
+      },
+      headers,
+    ),
   );
   if ('error' in result) return result;
   // The link token stays on the server side of this call.
@@ -109,6 +117,22 @@ export async function loadBankConnectionHistory({
 }) {
   return plaid<{ jobId: string; joined: boolean }>((url, headers) =>
     post(`${url}${item(connectionId)}/history`, {}, headers),
+  );
+}
+
+/**
+ * "Add investments" to a connection linked without them.
+ * `plaid-consent-required`: the person must allow it first, through update
+ * mode with `product: 'investments'`; then call this again.
+ */
+export async function addBankConnectionInvestments({
+  connectionId,
+}: {
+  connectionId: string;
+}) {
+  return plaid<{ status: 'added'; holdings: 'stored' | 'pending' }>(
+    (url, headers) =>
+      post(`${url}${item(connectionId)}/investments`, {}, headers),
   );
 }
 

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import type {
+  FinancialAccountListEntity,
   LedgerAcknowledgement,
   TransferDecision,
 } from '@actual-app/core/types/models';
@@ -540,6 +541,19 @@ export function createFinancialService(
     accounts(fileId?: string): FinancialAccount[] {
       if (fileId !== undefined) activeBudget(fileId);
       return repository.accounts(fileId ?? null);
+    },
+    /** The accounts, each with whether its holdings come through. */
+    accountList(fileId?: string): FinancialAccountListEntity[] {
+      if (fileId !== undefined) activeBudget(fileId);
+      return repository.accounts(fileId ?? null).map(account => ({
+        ...account,
+        holdings:
+          account.type !== 'investment'
+            ? null
+            : portfolioRepository.hasSnapshot(account.id)
+              ? 'tracked'
+              : 'missing',
+      }));
     },
     // Maps a canonical account to one Actual account in one of the profile's
     // budgets. Each budget has its own mapping, so one account can fill an

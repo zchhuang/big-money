@@ -136,6 +136,19 @@ export function createPlaidStore(
         now,
       );
     },
+    /** Replaces the Item's metadata only; its status and token stay. */
+    saveMetadata(profileId: string, id: string, metadata: unknown) {
+      item(profileId, id);
+      db.prepare(
+        'UPDATE plaid_items SET metadata=?, updated_at=? WHERE id=? AND profile_id=? AND environment=?',
+      ).run(
+        vault.seal(metadata, sealContext(profileId, id, 'metadata')),
+        new Date().toISOString(),
+        id,
+        profileId,
+        environment,
+      );
+    },
     metadata(profileId: string, id: string): unknown {
       return vault.open(
         item(profileId, id).metadata,

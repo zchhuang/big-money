@@ -18,6 +18,7 @@ import { batchMessages } from '#server/sync';
 import { batchUpdateTransactions } from '#server/transactions';
 import type {
   FinancialAccountEntity,
+  FinancialAccountListEntity,
   LedgerAcknowledgement,
   LedgerPlan,
   TransferDecision,
@@ -27,6 +28,7 @@ import type {
 import { refreshBanks } from './bank-refresh';
 import type { BankRefresh } from './bank-refresh';
 import {
+  addBankConnectionInvestments,
   completeBankConnectionLink,
   getBankConnectionLinkScope,
   getBankConnections,
@@ -56,6 +58,7 @@ export type FinancialHandlers = {
   'bank-connection-link-complete': typeof completeBankConnectionLink;
   'bank-connection-refresh': typeof refreshBankConnection;
   'bank-connection-load-history': typeof loadBankConnectionHistory;
+  'bank-connection-add-investments': typeof addBankConnectionInvestments;
   'bank-connection-remove': typeof removeBankConnection;
 };
 
@@ -71,7 +74,7 @@ async function request<T>(
 }
 
 async function getFinancialAccounts() {
-  return request<FinancialAccountEntity[]>('/accounts', {});
+  return request<FinancialAccountListEntity[]>('/accounts', {});
 }
 
 /** The budget account a bank account is mapped to now, if the server says. */
@@ -380,4 +383,5 @@ app.method('bank-connection-link', startBankConnectionLink);
 app.method('bank-connection-link-complete', completeBankConnectionLink);
 app.method('bank-connection-refresh', refreshBankConnection);
 app.method('bank-connection-load-history', loadBankConnectionHistory);
+app.method('bank-connection-add-investments', addBankConnectionInvestments);
 app.method('bank-connection-remove', removeBankConnection);

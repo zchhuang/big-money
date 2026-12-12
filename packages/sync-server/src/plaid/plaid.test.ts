@@ -337,11 +337,22 @@ describe('Link lifecycle and persistence', () => {
       false,
     );
   });
-  it('refuses a product with update mode rather than ignoring it', async () => {
+  it('asks consent for one product in update mode, and nothing else', async () => {
+    seed(['transactions']);
+    await service().createLink(profileId, itemId, 'investments');
+    expect(calls[0].body).toHaveProperty('access_token', accessToken);
+    expect(calls[0].body.additional_consented_products).toEqual([
+      'investments',
+    ]);
+    for (const field of ['products', 'optional_products']) {
+      expect(calls[0].body).not.toHaveProperty(field);
+    }
+  });
+  it('refuses update mode for a product the server does not collect', async () => {
     seed();
     await expect(
-      service().createLink(profileId, itemId, 'investments'),
-    ).rejects.toThrow('invalid-product');
+      service().createLink(profileId, itemId, 'auth'),
+    ).rejects.toThrow('plaid-product-not-configured');
     expect(calls).toHaveLength(0);
   });
   it('prevents cross-profile access and cleans up only after provider revocation succeeds', async () => {
@@ -1816,6 +1827,7 @@ describe('connection health and refresh routes', () => {
           nextRunAt: null,
         },
         history: null,
+        investments: null,
       },
     ]);
 
@@ -2218,7 +2230,7 @@ describe('investment history load', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('stops between chunks once cancelled', async () => {
+  it('commits no chunk once the load is cancelled, and reads no further', async () => {
     const controller = new AbortController();
     answerReads(() => {
       controller.abort();
@@ -2246,7 +2258,7 @@ describe('investment history load', () => {
     const server = app(jobs, api);
     const target = historyTarget(new Date());
     expect(await history(server)).toEqual([
-      { from: null, target, state: 'incomplete' },
+      { from: null, to: null, target, state: 'incomplete' },
     ]);
 
     const queued = await request(server)
@@ -2254,7 +2266,7 @@ describe('investment history load', () => {
       .set('x-actual-token', 'valid-token')
       .expect(200);
     expect(await history(server)).toEqual([
-      { from: null, target, state: 'loading' },
+      { from: null, to: null, target, state: 'loading' },
     ]);
     jobs.start();
     try {
@@ -2284,7 +2296,7 @@ describe('investment history load', () => {
         .map(entry => entry.id),
     ).toHaveLength(ranges.length);
     expect(await history(server)).toEqual([
-      { from: target, target, state: 'complete' },
+      { from: target, to: '2026-12-11', target, state: 'complete' },
     ]);
     // A history load is not the daily read.
     expect(await api.refreshActivity(profileId, itemId)).not.toBeNull();
@@ -2341,6 +2353,7 @@ describe('investment history load', () => {
       expect(await history(server)).toEqual([
         {
           from: null,
+          to: null,
           target: historyTarget(new Date()),
           state: 'failed',
         },
@@ -2393,5 +2406,267 @@ describe('investment history load', () => {
       .set('x-actual-token', 'valid-token')
       .expect(200);
     expect(jobs.getJob(queued.body.data.jobId, owner)?.state).toBe('cancelled');
+  });
+});
+
+describe('adding investments to a connection', () => {
+  const owner = { kind: 'profile', id: profileId } as const;
+  const config = configuration();
+  function plaidError(code: string) {
+    return Object.assign(new Error(code), {
+      response: {
+        status: 400,
+        data: {
+          error_type: 'ITEM_ERROR',
+          error_code: code,
+          error_message: 'x',
+        },
+      },
+    });
+  }
+  const brokerage = { ...account, account_id: 'brokerage' };
+  // Plaid after the first holdings call: the Item now lists Investments.
+  let added = false;
+  function plaid(
+    failure?: string,
+    itemGetFails = false,
+    // Plaid adds the product, then the call still fails (a timeout after
+    // the answer, PRODUCT_NOT_READY on a just-added Item).
+    failsAfterAdding?: string,
+  ) {
+    respond = path => {
+      if (path === '/investments/holdings/get') {
+        if (failure) throw plaidError(failure);
+        added = true;
+        if (failsAfterAdding) throw plaidError(failsAfterAdding);
+        return { accounts: [brokerage], holdings: [], securities: [] };
+      }
+      if (path === '/item/get') {
+        if (itemGetFails) throw plaidError('INTERNAL_SERVER_ERROR');
+        return {
+          item: {
+            item_id: itemId,
+            institution_id: 'ins_109508',
+            institution_name: 'First Platypus Bank',
+            products: added
+              ? ['investments', 'transactions']
+              : ['transactions'],
+            consented_products: ['transactions', 'investments'],
+          },
+        };
+      }
+      return defaults(path);
+    };
+  }
+  function setup(products = ['transactions']) {
+    applyJobsSchema(db);
+    applyFinancialSchema(db);
+    seed(products);
+    // The Item's accounts include an investment account.
+    store.apply(profileId, itemId, store.item(profileId, itemId).revision, [
+      JSON.parse(
+        JSON.stringify({
+          kind: 'account',
+          id: 'brokerage',
+          accountId: 'brokerage',
+          data: brokerage,
+        }),
+      ),
+    ]);
+    const api = service(config);
+    const jobs = createJobs({
+      db,
+      definitions: [connectorRefreshJob(() => null)],
+    });
+    const server = express()
+      .use(express.json())
+      .use(
+        createPlaidRouter(
+          () => ({ config, client: client(), store, service: api }),
+          () => jobs,
+        ),
+      );
+    return { api, jobs, server };
+  }
+  async function investments(server: express.Express, token = 'valid-token') {
+    const result = await request(server)
+      .get('/connections')
+      .set('x-actual-token', token)
+      .expect(200);
+    return result.body.data.map(
+      (connection: { investments: unknown }) => connection.investments,
+    );
+  }
+  beforeEach(() => {
+    added = false;
+  });
+
+  it('adds investments with one holdings read, then collects them like any product', async () => {
+    plaid();
+    const { api, jobs, server } = setup();
+    expect(await investments(server)).toEqual(['can_add']);
+    const result = await request(server)
+      .post(`/items/${itemId}/investments`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(result.body.data).toEqual({ status: 'added', holdings: 'stored' });
+    expect(
+      calls.filter(call => call.path === '/investments/holdings/get'),
+    ).toHaveLength(1);
+    // The guards now accept the Item, and the holdings read was stored.
+    expect(api.activityHistory(profileId, itemId)).not.toBeNull();
+    expect(
+      store.records(profileId, itemId, 'investment_account', 100, 0),
+    ).toEqual([expect.objectContaining({ account_id: 'brokerage' })]);
+    expect(await investments(server)).toEqual(['collected']);
+    // A refresh is queued to read the rest.
+    expect(
+      jobs
+        .listJobs(owner, { type: 'connectors.refresh' })
+        .map(job => job.state),
+    ).toEqual(['queued']);
+  });
+
+  it('keeps the warning Plaid sent about the connection', async () => {
+    plaid();
+    const { server } = setup();
+    db.prepare("UPDATE plaid_items SET status='expiring'").run();
+    await request(server)
+      .post(`/items/${itemId}/investments`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(store.item(profileId, itemId).status).toBe('expiring');
+  });
+
+  it('collects investments after a successful holdings read, even when the Item cannot be read again', async () => {
+    plaid(undefined, true);
+    const { api, server } = setup();
+    await request(server)
+      .post(`/items/${itemId}/investments`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(api.activityHistory(profileId, itemId)).not.toBeNull();
+    expect(await investments(server)).toEqual(['collected']);
+  });
+
+  it('records investments Plaid added even when the holdings read then fails', async () => {
+    plaid(undefined, false, 'PRODUCT_NOT_READY');
+    const { api, jobs, server } = setup();
+    const result = await request(server)
+      .post(`/items/${itemId}/investments`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(result.body.data).toEqual({ status: 'added', holdings: 'pending' });
+    expect(api.activityHistory(profileId, itemId)).not.toBeNull();
+    expect(await investments(server)).toEqual(['collected']);
+    expect(
+      jobs
+        .listJobs(owner, { type: 'connectors.refresh' })
+        .map(job => job.state),
+    ).toEqual(['queued']);
+  });
+
+  it('fails, recording nothing, when the holdings read fails and Plaid did not add the product', async () => {
+    plaid('PRODUCT_NOT_READY');
+    const { api, jobs, server } = setup();
+    await request(server)
+      .post(`/items/${itemId}/investments`)
+      .set('x-actual-token', 'valid-token')
+      .expect(res => expect(res.status).toBeGreaterThanOrEqual(400));
+    expect(api.activityHistory(profileId, itemId)).toBeNull();
+    expect(await investments(server)).toEqual(['can_add']);
+    expect(jobs.listJobs(owner)).toEqual([]);
+  });
+
+  it('reads holdings once when two adds for the same connection overlap', async () => {
+    plaid();
+    const { api } = setup();
+    // Both start before either holds the Item's lock, as two tabs
+    // resuming the same consent would.
+    expect(
+      await Promise.all([
+        api.addInvestments(profileId, itemId),
+        api.addInvestments(profileId, itemId),
+      ]),
+    ).toEqual([
+      { status: 'added', holdings: 'stored' },
+      { status: 'added', holdings: 'stored' },
+    ]);
+    expect(
+      calls.filter(call => call.path === '/investments/holdings/get'),
+    ).toHaveLength(1);
+  });
+
+  it('reads nothing from Plaid when the connection already collects investments', async () => {
+    plaid();
+    const { server } = setup(['transactions', 'investments']);
+    await request(server)
+      .post(`/items/${itemId}/investments`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ['ADDITIONAL_CONSENT_REQUIRED', 'plaid-consent-required'],
+    ['NO_INVESTMENT_ACCOUNTS', 'plaid-product-not-supported'],
+    ['PRODUCTS_NOT_SUPPORTED', 'plaid-product-not-supported'],
+  ])('answers %s with %s and changes nothing', async (code, reason) => {
+    plaid(code);
+    const { api, jobs, server } = setup();
+    const refused = await request(server)
+      .post(`/items/${itemId}/investments`)
+      .set('x-actual-token', 'valid-token')
+      .expect(409);
+    expect(refused.body.reason).toBe(reason);
+    expect(api.activityHistory(profileId, itemId)).toBeNull();
+    expect(
+      store.records(profileId, itemId, 'investment_account', 100, 0),
+    ).toEqual([]);
+    expect(jobs.listJobs(owner)).toEqual([]);
+  });
+
+  it('offers nothing to add when the connection already collects investments or has no investment account', async () => {
+    plaid();
+    const { server } = setup(['transactions', 'investments']);
+    expect(await investments(server)).toEqual(['collected']);
+    store.apply(
+      profileId,
+      itemId,
+      store.item(profileId, itemId).revision,
+      [],
+      [{ kind: 'account', id: 'brokerage' }],
+    );
+    db.prepare('DELETE FROM plaid_items').run();
+    seed(['transactions']);
+    // Only a checking account: nothing to add.
+    store.apply(profileId, itemId, store.item(profileId, itemId).revision, [
+      JSON.parse(
+        JSON.stringify({
+          kind: 'account',
+          id: 'checking',
+          accountId: 'checking',
+          data: {
+            ...account,
+            account_id: 'checking',
+            type: 'depository',
+            subtype: 'checking',
+          },
+        }),
+      ),
+    ]);
+    expect(await investments(server)).toEqual([null]);
+  });
+
+  it("neither shows nor adds investments for another profile's connection", async () => {
+    plaid();
+    const { api, server } = setup();
+    expect(await investments(server, 'valid-token-user')).toEqual([]);
+    await request(server)
+      .post(`/items/${itemId}/investments`)
+      .set('x-actual-token', 'valid-token-user')
+      .expect(404);
+    expect(calls).toEqual([]);
+    expect(api.activityHistory(profileId, itemId)).toBeNull();
   });
 });

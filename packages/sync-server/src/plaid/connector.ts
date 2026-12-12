@@ -12,7 +12,7 @@ import type { SourceIngestionResult } from '#financial/models';
 import type { PlaidConfig } from './config';
 import { itemProducts } from './item-products';
 import type { PlaidService } from './service';
-import { plaidErrorCode, plaidErrorType } from './service';
+import { plaidErrorCode, plaidErrorType, PRODUCT_UNAVAILABLE } from './service';
 
 // Products a refresh collects, in order. Auth and Identity are read on
 // demand. Investment activity follows holdings, once a day.
@@ -47,12 +47,6 @@ const permanent: Record<string, ConnectorAction> = {
 
 // Plaid's answer when one product has nothing to collect for this Item. The
 // other products are still collected.
-const productUnavailable = new Set([
-  'PRODUCTS_NOT_SUPPORTED',
-  'NO_INVESTMENT_ACCOUNTS',
-  'NO_INVESTMENT_AUTH_ACCOUNTS',
-  'NO_LIABILITY_ACCOUNTS',
-]);
 
 // Plaid rejected the request itself; retrying sends the same request.
 const requestErrorTypes = new Set(['INVALID_REQUEST', 'INVALID_INPUT']);
@@ -122,7 +116,7 @@ export function createPlaidConnector({
         outcome.skipped.push({ product, reason: 'not_ready' });
         return;
       }
-      if (code && productUnavailable.has(code)) {
+      if (code && PRODUCT_UNAVAILABLE.has(code)) {
         outcome.skipped.push({ product, reason: 'not_supported' });
         return;
       }
@@ -172,7 +166,7 @@ export function createPlaidConnector({
           if (product === 'investments') holdingsRead = true;
         } catch (error) {
           const code = plaidErrorCode(error);
-          if (!code || !productUnavailable.has(code)) throw error;
+          if (!code || !PRODUCT_UNAVAILABLE.has(code)) throw error;
           // Holdings or loans kept from before would read as current.
           if (product !== 'transactions') {
             const cleared = await service.clearSnapshot(
