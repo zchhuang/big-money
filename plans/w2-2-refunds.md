@@ -59,7 +59,8 @@ category.
   on observations:
   - Plaid: `merchant_entity_id` when there is one, else the normalized
     `merchant_name`;
-  - Venmo: the other person, or the merchant for a refund.
+  - Venmo: the other party of a payment or refund, always a person (the
+    mail can't tell a business from a person; settled in the M1 review).
 - The source calls it a refund: Venmo's `refund` kind, or a description
   saying "refund" or "return" ("credit" dropped in review: interest and
   cashback credits use it).
