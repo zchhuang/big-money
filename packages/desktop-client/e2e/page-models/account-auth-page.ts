@@ -68,6 +68,16 @@ export class AccountAuthPage {
     return { code, link };
   }
 
+  /** From an open budget: closes it and shows the budget list. */
+  async switchFile() {
+    await this.page.getByTestId('budget-name').click({ button: 'right' });
+    await this.page
+      .getByRole('menu')
+      .getByRole('button', { name: 'Switch file' })
+      .click();
+    await this.page.getByText('Files', { exact: true }).waitFor();
+  }
+
   async logOut() {
     await this.page
       .getByRole('button', { name: /^Server (online|offline)$/ })

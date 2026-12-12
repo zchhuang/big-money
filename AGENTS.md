@@ -91,14 +91,14 @@ rejected directions there are not options to revive without the user.
 yarn typecheck          # ALWAYS run before committing
 yarn lint:fix           # oxlint + oxfmt, with auto-fix
 yarn test               # all packages via lage; runs once and exits
-yarn start              # web app on port 3001
-yarn start:server-dev   # sync server (5006) + web app
+yarn start              # web app only (3001); no server, so an error screen
+yarn start:server-dev   # sync server + web app; open localhost:5006
 yarn start:desktop      # Electron app
 ```
 
 Requires Node.js >=22 and Yarn ^4.9.1. If `yarn` is not on PATH, use
-`node .yarn/releases/yarn-4.17.1.cjs <command>`. To look at the app, `yarn start`
-opens local mode (dev only); **"Try the demo"** gives a populated test budget.
+`node .yarn/releases/yarn-4.17.1.cjs <command>`. For demo data open `/dev/local`
+(dev builds only), then **"Try the demo"**; see the desktop-client guide.
 
 ## Definition of Done
 
