@@ -57,10 +57,11 @@ per connection: "Venmo" (`venmo-balance`, USD).
 | Your instant transfer of $X is complete (with a fee)        | `transfer_out` with fee             | −(X − fee) with `transferHint`, and −fee `:fee` "Instant transfer fee": −X together, and the bank receives X − fee (unverified)     |
 | You received a refund of $X from NAME                       | `refund`                            | +X                                                                                                                                  |
 
-A payment names NAME as its counterparty (`person`). The mail does not say
-whether NAME is a business profile, so a payment to a shop is a `person`
-too. A refund names NAME as a `merchant`. Funding legs, transfers and fees
-have no counterparty.
+A payment or a refund names NAME as its counterparty, always as a `person`:
+the mail does not say whether NAME is a business profile, so a payment to a
+shop is a `person` too, and its refund matches it. Funding legs, transfers
+and fees have no counterparty. Counterparties came with `PARSER_VERSION` 2,
+so mail read before is read again as an update, not a version conflict.
 
 ## Rules
 

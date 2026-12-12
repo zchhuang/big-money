@@ -431,6 +431,47 @@ describe('Plaid counterparty', () => {
     });
   });
 
+  it("names no counterparty for money moving between the user's own accounts", () => {
+    expect(
+      normalized({
+        merchant_name: 'Fixture Bank',
+        personal_finance_category: {
+          primary: 'TRANSFER_OUT',
+          detailed: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
+        },
+      }).counterparty,
+    ).toBeUndefined();
+    expect(
+      normalized({
+        merchant_name: 'Fixture Card',
+        personal_finance_category: {
+          primary: 'LOAN_PAYMENTS',
+          detailed: 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT',
+        },
+      }).counterparty,
+    ).toBeUndefined();
+  });
+
+  it('collapses runs of spaces in the merchant name', () => {
+    expect(
+      normalized({ merchant_name: '  Fixture   Shop ' }).counterparty,
+    ).toEqual({ name: 'Fixture Shop', kind: 'merchant' });
+  });
+
+  it('refuses a stored row whose merchant entity is not a string', () => {
+    apply([
+      accountRecord('checking'),
+      transactionRecord('numbered', { merchant_entity_id: 7 }),
+    ]);
+    expect(run().rejected).toEqual([
+      {
+        kind: 'transaction',
+        externalId: 'numbered',
+        reason: 'malformed-record',
+      },
+    ]);
+  });
+
   it('names no counterparty when Plaid names no merchant', () => {
     expect(normalized({}).counterparty).toBeUndefined();
     expect(

@@ -612,9 +612,12 @@ the transaction. It is not part of the ledger projection, so budget rows do
 not change.
 
 - Plaid fills it from the recognized merchant, with `merchant_entity_id` as
-  `entityId`.
-- Venmo fills it with the other person of a payment, or the merchant of a
-  refund.
+  `entityId`, except on transfers and card payments.
+- Venmo fills it with the other party of a payment or refund, always a
+  `person`, and raises `PARSER_VERSION` to 2 so mail read before updates
+  instead of conflicting.
+- Both adapters name it through `counterpartyOf` (trimmed, spaces
+  collapsed, none when blank). Matching never compares `kind`.
 - Rows stored earlier get theirs when their stored source record is ingested
   again after a refresh. No data migration.
 

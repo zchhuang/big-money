@@ -2412,6 +2412,15 @@ and completed-task reports. Their checks are historical results, not new reruns.
     so the replay test goes through a refresh. Documented in
     FINANCIAL_DATA.md.
   - Venmo's mail does not tell a business profile from a person.
+- **Review fixes (coordinator, 2026-12-12):**
+  - Venmo `PARSER_VERSION` 2: without it, re-reading mail at the same
+    cursor would hold the rows as version conflicts for good, since no
+    refresh raises a Venmo version.
+  - No Plaid counterparty on transfers and card payments.
+  - One naming rule (`financial/counterparty.ts`): trimmed, spaces
+    collapsed, none when blank; Venmo is always `person`; matching ignores
+    `kind`.
+  - `merchant_entity_id` type-checked in the stored-record guard.
 - **Checks:** results in the PR.
   - The new tests failed first.
   - Removing the validation fails its test.
