@@ -20,6 +20,8 @@ import type {
   SyncDecision,
 } from './models';
 import { checkBalances, decideOpenings } from './openings';
+import { applyRefunds } from './refunds';
+import type { RefundResult } from './refunds';
 import { linkedToBankRows, linkTransfers, undoTransfers } from './transfers';
 import type { TransferResult } from './transfers';
 
@@ -47,6 +49,8 @@ export type LedgerSyncResult = {
   balances: BalanceCheck[];
   /** Transfers between the user's own accounts linked and unlinked. */
   transfers: TransferResult;
+  /** Refunds and repayments given their purchase's category, and undone. */
+  refunds: RefundResult;
 };
 
 // SQLite limits bound parameters per statement.
@@ -271,6 +275,7 @@ export async function applyLedgerPlan(
     balances,
     undone,
     linked,
+    refunds,
   } = await runMutator(async () => {
     const openAccounts = await readOpenAccounts();
     // Transfers that no longer stand are undone before any bank row
@@ -314,6 +319,8 @@ export async function applyLedgerPlan(
     });
     // With every bank row in place, link the transfers between them.
     const linked = await linkTransfers(plan, undone.settled);
+    // Then give refunds their purchase's category (see refunds.ts).
+    const refunds = await applyRefunds(plan);
 
     // The balance check reads the budget after every write.
     const planBalances = plan.balances ?? [];
@@ -345,6 +352,7 @@ export async function applyLedgerPlan(
       balances,
       undone,
       linked,
+      refunds,
     };
   });
 
@@ -370,6 +378,7 @@ export async function applyLedgerPlan(
       kind: 'transfer' as const,
       report,
     })),
+    ...refunds.reports.map(report => ({ kind: 'refund' as const, report })),
   ];
   const batch = Math.max(1, acknowledgementBatch);
   for (let start = 0; start < entries.length; start += batch) {
@@ -393,6 +402,9 @@ export async function applyLedgerPlan(
       } else if (entry.kind === 'transfer') {
         // Only sent when there is one, like openings.
         (acknowledgement.transfers ??= []).push(entry.report);
+      } else if (entry.kind === 'refund') {
+        // Only sent when there is one, like openings.
+        (acknowledgement.refunds ??= []).push(entry.report);
       } else {
         acknowledgement.removals.push(entry.canonicalId);
       }
@@ -428,5 +440,6 @@ export async function applyLedgerPlan(
       undoneByUser: undone.undoneByUser,
       held: [...undone.held, ...linked.held],
     },
+    refunds: refunds.result,
   };
 }

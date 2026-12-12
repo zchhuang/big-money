@@ -2523,3 +2523,25 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - `refundHint` no longer reads "credit".
 - **Checks:** results in the PR. The new tests failed first.
 - **Remaining:** milestones 3–5.
+
+## 2026-12-12 — W2.2 slice 2, milestone 3: refunds in the budget (`claude/w2-2-refund-apply`)
+
+- **Scope:** milestone 3 of `plans/w2-2-refunds.md`: the budget applies the
+  server's refund matches. Built on milestone 2 (#55).
+- **Changes:**
+  - `loot-core/src/server/financial-sync/refunds.ts`, run by the
+    coordinator after transfers. It applies the purchase's category to the
+    inflow, mirrors a split purchase onto a full refund (`mirrorLines`,
+    rounding like split Distribute), follows a recategorized purchase, and
+    holds what it should not touch.
+  - Undo gives the category back. Reports go in the acknowledgement's
+    `refunds`; the sync result gains `refunds`.
+  - A synced `refund-link-<match>` record per match.
+  - FINANCIAL_DATA.md (In the budget; the sticky link as a deliberate
+    difference from transfers, confirmed by the coordinator), L020 status,
+    the plan's Progress and Surprises, and a release note.
+- **Checks:** results in the PR.
+  - The coordinator tests failed first (9).
+  - Reversing the leftover cents' order fails 6 rounding tests; dropping
+    the hand-edit check fails its test.
+- **Remaining:** milestones 4–5.
