@@ -115,7 +115,12 @@ How it works:
     a reconciled row keeps its own), and the pending rows apart;
   - `openingWaits`: the sync holds the opening (`missing-row`) because
     another device wrote rows of this account, or the opening, that this
-    one has not synced;
+    one has not synced: a row the server was told about that is not here by
+    its id, even when a copy holds its import ID, as the sync tests it. Only
+    this mapping's plan is read; other bank accounts filling the same budget
+    account are named on screen instead;
+  - rows already linked here take the bank's status as well as its amount,
+    so `follows` and `pending` move each to the side the sync leaves it on;
   - whether the budget account is on Actual's own bank sync, which would go
     on adding copies;
   - the overlaps: each planned row the sync would add (not yet written
@@ -188,10 +193,12 @@ How it works:
     rows, and where the rows already in the budget stay. It states the
     Starting Balance only when nothing of the user's own would stay after
     their choices: the sync writes no opening into an account with rows of
-    its own (held `own-history`). The sync reads that before a hand-entered
-    row merges and takes the bank's ID, so with a merge the first sync
-    holds the opening and the next one writes it; the screen says so. When
-    the opening waits for another device, it says that instead. Otherwise it shows the bank's balance,
+    its own (held `own-history`); a hand-entered row Actual's import merges
+    is the bank's by then. When the opening waits for another device, it
+    says that instead, and when other bank accounts already fill the target
+    it names them and says the opening may wait for their transactions
+    from another device. It says what rows already linked here change when
+    they take the bank's amounts, with or without a Starting Balance. Otherwise it shows the bank's balance,
     the account's balance after the import and the difference, and says
     the starting balance stays theirs. Both follow the person's ticks.
   - On a move it lists the user's rows whose bank copy sits in the old
@@ -869,7 +876,12 @@ link and the row ID with it; after mapping again the row is found by import
 ID wherever it sits and acknowledged again. The sync result reports
 `openings: {added, updated, held}` apart from `held`: an opening held because
 the account has its own history (`own-history`) or because the user deleted
-it is the user's choice, not a conflict, and raises no warning.
+it is the user's choice, not a conflict, and raises no warning. Own history
+is read after the bank's rows are added (since 2026-12-12, M4 review): a
+hand-entered row Actual's import merged then carries the bank's import ID, so
+the opening is written in the same run. Read before, it was held until the
+next sync, and the balance check in between offered an adjustment of the
+opening's amount that, once taken, would have kept it out for good.
 
 **Balance check.** After the writes, the coordinator sets each entry of
 `balances` against the budget account: `budgetBalance` is the sum of its live

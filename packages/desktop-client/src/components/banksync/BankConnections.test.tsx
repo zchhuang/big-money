@@ -1294,7 +1294,10 @@ describe('bank account mapping', () => {
       .find(element => element.getAttribute('aria-label') === account);
     if (!item) throw new Error(`No account ${account}`);
     await userEvent.click(within(item).getAllByRole('button')[0]);
-    await userEvent.click(await screen.findByText(option));
+    // The open menu comes last: another account's picker may show the
+    // same name.
+    const options = await screen.findAllByText(option);
+    await userEvent.click(options[options.length - 1]);
   }
 
   it("shows how many of a connection's accounts go to this budget, and which share one", async () => {
@@ -1808,7 +1811,7 @@ describe('bank account mapping', () => {
       expect(figures).toHaveTextContent('Difference−4,498.75');
     });
 
-    it('says when the opening comes a sync later, or waits for another device, and keeps pending apart', async () => {
+    it('states the opening with a merge, says when it waits for another device, and keeps pending apart', async () => {
       const merging = {
         ...emptyPreview,
         revision: 'r5',
@@ -1832,12 +1835,9 @@ describe('bank account mapping', () => {
       await openAccounts();
       await choose('Fixture card', 'Savings');
       let shown = await panel();
+      // The sync writes it in the run that merges the hand-entered row.
       expect(within(shown).getByText('+1,005.56')).toBeVisible();
-      expect(
-        within(shown).getByText(
-          "Added at the second bank sync: the first gives your merged transactions the bank's IDs.",
-        ),
-      ).toBeVisible();
+      expect(within(shown).queryByText(/second bank sync/)).toBeNull();
       await userEvent.click(
         within(shown).getByRole('button', { name: 'Cancel' }),
       );
@@ -1853,6 +1853,61 @@ describe('bank account mapping', () => {
       ).toBeVisible();
       const figures = within(shown).getByRole('group', { name: 'Balances' });
       expect(figures).toHaveTextContent('Pending, in neither−12.00');
+    });
+
+    it('says the opening may wait when another bank account fills the same one', async () => {
+      const opening = {
+        ...emptyPreview,
+        revision: 'r8',
+        summary: { ...emptyPreview.summary, opening: 250000 },
+      };
+      serveMapping(
+        [
+          bankAccount('fa-3', 'Fixture card', null),
+          bankAccount('fa-4', 'Fixture savings', 'acct-savings'),
+        ],
+        {
+          'financial-account-preview': () => ({ data: opening }),
+          'financial-account-map': () => ({ data: {} }),
+        },
+      );
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(within(shown).getByText('+2,500.00')).toBeVisible();
+      expect(
+        within(shown).getByText(
+          'This account is also filled from Fixture savings. If another device imported those transactions, the Starting Balance waits until this device has them.',
+        ),
+      ).toBeVisible();
+    });
+
+    it("says rows already here take the bank's amounts, with or without a starting balance", async () => {
+      const following = {
+        ...emptyPreview,
+        revision: 'r9',
+        summary: { ...emptyPreview.summary, opening: 250000 },
+        balances: { ...emptyPreview.balances, follows: -150 },
+      };
+      serveOne(following);
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      let shown = await panel();
+      expect(within(shown).getByText('+2,500.00')).toBeVisible();
+      const line =
+        "Transactions already linked here take the bank's amounts when it syncs: −1.50 in all.";
+      expect(within(shown).getByText(line)).toBeVisible();
+      await userEvent.click(
+        within(shown).getByRole('button', { name: 'Cancel' }),
+      );
+
+      serveOne({ ...following, revision: 'r10', ownRowsOutside: 1 });
+      await choose('Fixture card', 'Savings');
+      shown = await panel();
+      expect(within(shown).queryByText(/Starting balance/)).toBeNull();
+      expect(within(shown).getByText(line)).toBeVisible();
     });
 
     it('says rows on another device are not in a new account', async () => {

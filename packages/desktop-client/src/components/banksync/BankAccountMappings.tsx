@@ -15,6 +15,19 @@ import { BankAccountMappingRow } from './BankAccountMappingRow';
 import { accountCollection, collectionThrough } from './connectionStatus';
 import type { ConfirmedPreview, MappingChoice } from './useFinancialAccounts';
 
+/** For each budget account, the names of the other bank accounts filling it. */
+function filledFrom(
+  accounts: readonly FinancialAccountEntity[],
+  except: string,
+): Record<string, string[]> {
+  const names: Record<string, string[]> = {};
+  for (const { id, name, actualAccountId } of accounts) {
+    if (id === except || actualAccountId === null) continue;
+    (names[actualAccountId] ??= []).push(name);
+  }
+  return names;
+}
+
 type BankAccountMappingsProps = {
   connectionName: string;
   /** Whether the connection brings investments, or could. */
@@ -116,6 +129,7 @@ export function BankAccountMappings({
                     other.actualAccountId === account.actualAccountId,
                 )
                 .map(other => other.name)}
+              filledFrom={filledFrom(allAccounts, account.id)}
               isSaving={saving.includes(account.id)}
               error={errors[account.id] ?? null}
               onPreview={(choice, importStartDate) =>

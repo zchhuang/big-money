@@ -29,6 +29,8 @@ type MappingPreviewPanelProps = {
   preview: HistoryPreview;
   /** The budget account previewed; null for a new one. */
   accountId: string | null;
+  /** Other bank accounts that already fill the target account. */
+  sharedWith: readonly string[];
   /** The start date previewed; null for all history. */
   importStartDate: string | null;
   isSaving: boolean;
@@ -46,6 +48,7 @@ type MappingPreviewPanelProps = {
 export function MappingPreviewPanel({
   preview,
   accountId,
+  sharedWith,
   importStartDate,
   isSaving,
   onImport,
@@ -153,11 +156,23 @@ export function MappingPreviewPanel({
             </Text>
           </Text>
         )}
-        {showsOpening && imported.merged && (
+        {showsOpening && sharedWith.length > 0 && (
           <Text style={label}>
             <Trans>
-              Added at the second bank sync: the first gives your merged
-              transactions the bank's IDs.
+              This account is also filled from{' '}
+              {{ names: sharedWith.join(', ') }}. If another device imported
+              those transactions, the Starting Balance waits until this device
+              has them.
+            </Trans>
+          </Text>
+        )}
+        {preview.balances.follows !== 0 && (
+          <Text style={label}>
+            <Trans>
+              Transactions already linked here take the bank's amounts when it
+              syncs:{' '}
+              {{ amount: signedAmount(preview.balances.follows, format) }} in
+              all.
             </Trans>
           </Text>
         )}

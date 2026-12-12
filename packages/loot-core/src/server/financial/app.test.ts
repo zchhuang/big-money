@@ -333,6 +333,7 @@ describe('financial account history preview and adoption', () => {
                 payee: null,
                 importedId: 'ofx-1',
                 split: false,
+                pending: false,
               },
             ],
           },

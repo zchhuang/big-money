@@ -3199,7 +3199,7 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** slice 2 (the held list in Review). A real budget and link
   are still unverified.
 - **Review fixes (coordinator, 2026-12-12):**
-  - A merged hand-entered row delays the opening by one sync (the sync reads own history before the merge). A test runs both syncs to show it. The preview says "Added at the second bank sync".
+  - The sync reads own history after pass 1, so an opening lands in the run that merges a hand-entered row. Before, it waited a sync, and the balance check offered an adjustment of its amount in between. A test runs `applyLedgerPlan` once; it fails on the old order. The two-sync test it replaces passed either way.
   - Posted rows only on every side, with pending apart.
   - `openingWaits` covers the opening the sync holds as `missing-row`.
   - Rows from another device are no longer called "already in this account" for a new account.
@@ -3207,3 +3207,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Rows already linked here, and their opening, fold their move to the bank's amounts into "after import" (`follows`).
   - Closed targets: the preview refuses them (`account-closed`), so none is promised.
   - Ten breaks, each red.
+- **Second review round (coordinator, 2026-12-12):**
+  - The sync rule above.
+  - Kept, merged and linked rows move to the side the bank's status leaves them on, in the model and in `follows`.
+  - `openingWaits` uses the sync's own unsynced test (by id, not by an import-ID copy).
+  - Bank accounts already filling the target are named, with the opening said to maybe wait.
+  - The bank-amount change shows whether or not a Starting Balance does.
+  - Six breaks, each red.

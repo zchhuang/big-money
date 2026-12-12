@@ -5,7 +5,7 @@ import { afterImport, initialDecisions } from './mappingPreviewModel';
 function overlap(
   kind: Overlap['kind'],
   amount: number,
-  rows: Array<[string, string | null]>,
+  rows: Array<[string, string | null, boolean?]>,
   reasons?: Overlap['reasons'],
   pending = false,
 ): Overlap {
@@ -20,13 +20,14 @@ function overlap(
       imported_payee: 'Bank',
       pending,
     },
-    rows: rows.map(([id, importedId]) => ({
+    rows: rows.map(([id, importedId, rowPending = false]) => ({
       id,
       date: '2026-11-05',
       amount,
       payee: null,
       importedId,
       split: false,
+      pending: rowPending,
     })),
   };
 }
@@ -49,15 +50,12 @@ describe('afterImport', () => {
       ),
     ).toEqual({
       ownRemains: false,
-      merged: false,
       account: -3000 - 3000 + 2000,
       pending: 0,
     });
   });
 
-  it('writes it one sync later when a hand-entered row merges', () => {
-    // The sync reads the account before the merge gives the row the bank's
-    // ID, so the first holds the opening and the next writes it.
+  it("counts a merged hand-entered row as the bank's, as the sync does", () => {
     const overlaps = [
       overlap('merges', -1000, [['hand', null]]),
       overlap('adopt', -2000, [['file', 'ofx-1']]),
@@ -70,14 +68,15 @@ describe('afterImport', () => {
       ),
     ).toEqual({
       ownRemains: false,
-      merged: true,
       account: -3000 - 3000 + 1000 + 2000,
       pending: 0,
     });
   });
 
-  it('keeps pending rows apart, and counts rows that follow the bank', () => {
-    const overlaps = [
+  it("moves a kept row to the bank's status, as the sync copies it", () => {
+    // A posted file row kept for a pending charge turns pending: it leaves
+    // posted, and the charge (in the pending adds) is the row from now on.
+    const pendingCharge = [
       overlap('adopt', -2000, [['file', 'ofx-1']], undefined, true),
     ];
     expect(
@@ -86,10 +85,19 @@ describe('afterImport', () => {
           ownRowsOutside: 0,
           balances: { ...balances, follows: -150, pending: -2500 },
         },
-        overlaps,
-        initialDecisions(overlaps),
+        pendingCharge,
+        initialDecisions(pendingCharge),
       ),
-    ).toMatchObject({ account: -3000 - 3000 - 150, pending: -2500 + 2000 });
+    ).toMatchObject({ account: -3000 - 3000 - 150 + 2000, pending: -2500 });
+    // A pending row of the user's taken by a posted charge leaves pending.
+    const posted = [overlap('merges', -2000, [['hand', null, true]])];
+    expect(
+      afterImport(
+        { ownRowsOutside: 0, balances: { ...balances, pending: -2000 } },
+        posted,
+        initialDecisions(posted),
+      ),
+    ).toMatchObject({ account: -3000 - 3000, pending: 0 });
   });
 
   it("keeps the starting balance the user's when a row of theirs meets no bank transaction", () => {

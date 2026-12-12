@@ -25,6 +25,8 @@ export type OverlapRow = {
   importedId: string | null;
   /** A split: Actual's import merges into a hand-entered one. */
   split: boolean;
+  /** Pending now; a row that takes a bank transaction takes its status. */
+  pending: boolean;
 };
 
 /**
@@ -179,10 +181,11 @@ type Holder = {
   id: string;
   account: string;
   amount: number;
+  pending: 0 | 1 | null;
   reconciled: 0 | 1 | null;
   tombstone: 0 | 1 | null;
 };
-const HOLDER = 'id, account, amount, reconciled, tombstone';
+const HOLDER = 'id, account, amount, pending, reconciled, tombstone';
 
 /** The budget row that holds a planned row, live or deleted, if any. */
 async function holderOf(
@@ -219,14 +222,25 @@ export async function describeHistory(
 ): Promise<Omit<HistoryPreview, keyof MappingPreview>> {
   const adds: PlannedTransaction[] = [];
   const sitting = new Map<string | null, PlannedTransaction[]>();
-  // A row the bank changes: posted, linked here and not reconciled.
-  const follow = (holder: Holder, planned: number, pending = false) =>
-    holder.account === account && !holder.reconciled && !pending
-      ? planned - holder.amount
-      : 0;
+  // A row linked here and not reconciled takes the bank's amount and
+  // status: it leaves the side it is on for the bank's.
   let follows = 0;
+  let pendingFollows = 0;
+  function follow(holder: Holder, planned: PlannedTransaction) {
+    if (holder.account !== account || holder.reconciled) return;
+    if (holder.pending) pendingFollows -= holder.amount;
+    else follows -= holder.amount;
+    if (planned.pending) pendingFollows += planned.amount;
+    else follows += planned.amount;
+  }
+  // The sync's own test (`unsynced`): a row the server was told about that
+  // is not here by its id, even when a copy holds its import ID.
+  let unsynced = false;
   for (const { actualTransactionId, transaction } of preview.upserts) {
     const holder = await holderOf(actualTransactionId, transaction.imported_id);
+    if (actualTransactionId !== null && holder?.id !== actualTransactionId) {
+      unsynced = true;
+    }
     if (!holder) {
       // Written by another device that this one has not synced with.
       if (actualTransactionId !== null) {
@@ -238,7 +252,7 @@ export async function describeHistory(
     }
     // A row the user deleted stays deleted.
     if (holder.tombstone) continue;
-    follows += follow(holder, transaction.amount, transaction.pending);
+    follow(holder, transaction);
     sitting.set(holder.account, [
       ...(sitting.get(holder.account) ?? []),
       transaction,
@@ -256,7 +270,7 @@ export async function describeHistory(
     for (const transaction of transactions) {
       const rows = await db.all<CandidateQuery>(
         `SELECT t.id, t.date, t.amount, t.imported_id, t.reconciled,
-                t.is_parent, t.transfer_id, p.name AS payee_name
+                t.is_parent, t.transfer_id, t.pending, p.name AS payee_name
            FROM v_transactions_internal t
            LEFT JOIN payees p ON p.id = t.payee
           WHERE t.account = ? AND t.amount = ? AND t.date >= ? AND t.date <= ?
@@ -304,11 +318,11 @@ export async function describeHistory(
     if (holder && (holder.tombstone || holder.account !== account)) {
       openingAmount = null;
     } else if (holder) {
-      follows += follow(holder, opening.transaction.amount);
+      follow(holder, opening.transaction);
     } else {
       // The sync holds it (`missing-row`) while another device's rows, or
       // the opening it wrote, have not reached this one.
-      openingWaits = opening.actualTransactionId !== null || sitting.has(null);
+      openingWaits = opening.actualTransactionId !== null || unsynced;
     }
   }
   const sum = (transactions: readonly PlannedTransaction[]) =>
@@ -334,7 +348,8 @@ export async function describeHistory(
       account: totals?.posted ?? 0,
       adds: sum(posted),
       follows,
-      pending: (totals?.pending ?? 0) + sum(adds) - sum(posted),
+      pending:
+        (totals?.pending ?? 0) + sum(adds) - sum(posted) + pendingFollows,
     },
     openingWaits,
   };
@@ -349,6 +364,7 @@ type CandidateQuery = {
   is_parent: 0 | 1 | null;
   transfer_id: string | null;
   payee_name: string | null;
+  pending: 0 | 1 | null;
 };
 
 /**
@@ -379,6 +395,7 @@ function toRow(row: CandidateQuery): OverlapRow {
     payee: row.payee_name ?? null,
     importedId: row.imported_id,
     split: !!row.is_parent,
+    pending: !!row.pending,
   };
 }
 
@@ -445,7 +462,7 @@ async function sortOverlaps(
     // Read back from the view, which the match's type does not describe.
     const found = await db.first<CandidateQuery>(
       `SELECT t.id, t.date, t.amount, t.imported_id, t.reconciled, t.is_parent,
-              t.transfer_id, p.name AS payee_name
+              t.transfer_id, t.pending, p.name AS payee_name
          FROM v_transactions_internal t
          LEFT JOIN payees p ON p.id = t.payee
         WHERE t.id = ?`,
@@ -475,7 +492,7 @@ async function sortOverlaps(
   const others = (
     await db.all<CandidateQuery>(
       `SELECT t.id, t.date, t.amount, t.imported_id, t.reconciled, t.is_parent,
-              t.transfer_id, p.name AS payee_name
+              t.transfer_id, t.pending, p.name AS payee_name
          FROM v_transactions_internal t
          LEFT JOIN payees p ON p.id = t.payee
         WHERE t.account = ? AND t.tombstone = 0 AND t.is_child = 0

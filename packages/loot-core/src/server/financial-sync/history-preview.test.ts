@@ -166,6 +166,7 @@ describe('findOverlaps', () => {
       payee: 'My payee',
       importedId: null,
       split: false,
+      pending: false,
     });
     // A split entered by hand merges too; the screen says so.
     expect(
@@ -179,6 +180,7 @@ describe('findOverlaps', () => {
       payee: 'My payee',
       importedId: 'ofx-1',
       split: false,
+      pending: false,
     });
     expect(await stored()).toEqual(before);
   });
@@ -507,6 +509,17 @@ describe('describeHistory', () => {
       previewOf([['b', '2026-11-05', -10, null]], [2000, 'opening-elsewhere']),
     );
     expect(unsyncedOpening.openingWaits).toBe(true);
+    // The row the server was told about is not here, though a copy holds
+    // its import ID: the sync still holds the opening (missing-row).
+    await row({ date: '2026-11-05', amount: -10, imported_id: 'big-money:b' });
+    const copyHere = await describeHistory(
+      'checking',
+      previewOf(
+        [['b', '2026-11-05', -10, 'row-on-another-device']],
+        [2000, null],
+      ),
+    );
+    expect(copyHere.openingWaits).toBe(true);
   });
 
   it('never states an opening of zero, which the sync does not write', async () => {
@@ -515,6 +528,44 @@ describe('describeHistory', () => {
       previewOf([['b', '2026-11-05', -2000, null]], [0, null]),
     );
     expect(described.summary.opening).toBeNull();
+  });
+
+  it("moves rows already linked here to the side the bank's status leaves them on", async () => {
+    // A pending charge that has cleared, and a posted row the bank now
+    // reports as pending again.
+    const cleared = await row({
+      date: '2026-11-05',
+      amount: -900,
+      imported_id: 'big-money:c',
+    });
+    await db.updateTransaction({ id: cleared, pending: true });
+    const reopened = await row({
+      date: '2026-11-06',
+      amount: -400,
+      imported_id: 'big-money:o',
+    });
+    const described = await describeHistory('checking', {
+      ...previewOf([], null),
+      upserts: [
+        {
+          canonicalId: 'c',
+          actualTransactionId: cleared,
+          transaction: planned('c', '2026-11-05', -1000),
+        },
+        {
+          canonicalId: 'o',
+          actualTransactionId: reopened,
+          transaction: planned('o', '2026-11-06', -400, { pending: true }),
+        },
+      ],
+    });
+    expect(described.balances).toMatchObject({
+      // Posted now: the reopened row. After: the cleared charge.
+      account: -400,
+      follows: -1000 + 400,
+      // Pending now: the uncleared charge. After: the reopened row.
+      pending: -900 + 900 - 400,
+    });
   });
 
   it("counts what rows already linked here, and the opening, change when they follow the bank's amounts", async () => {
@@ -554,7 +605,7 @@ describe('describeHistory', () => {
 });
 
 describe('the opening after a merge', () => {
-  it('is held at the sync that merges a hand-entered row, and written at the next one', async () => {
+  it('is written at the sync that merges a hand-entered row', async () => {
     await row({ date: '2026-11-05', amount: -4500 });
     const plan: LedgerPlan = {
       upserts: [
@@ -579,14 +630,14 @@ describe('the opening after a merge', () => {
         `SELECT amount FROM v_transactions_internal
           WHERE imported_id = 'big-money:opening:fa' AND tombstone = 0`,
       );
-    await applyLedgerPlan(plan, async () => undefined);
-    // The hand row was the user's when this sync read the account.
-    expect(await openingRows()).toEqual([]);
+    const result = await applyLedgerPlan(plan, async () => undefined);
+    // The import merged the hand row, which now carries the bank's import
+    // ID: nothing of the user's own is left, so the opening is written now.
     expect(
       (await stored()).filter(r => !r.tombstone).map(r => r.imported_id),
-    ).toEqual(['big-money:b']);
-    await applyLedgerPlan(plan, async () => undefined);
+    ).toEqual(expect.arrayContaining(['big-money:b']));
     expect(await openingRows()).toEqual([{ amount: 100000 }]);
+    expect(result.openings).toMatchObject({ added: 1, held: [] });
   });
 });
 
