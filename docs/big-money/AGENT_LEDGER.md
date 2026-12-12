@@ -3466,3 +3466,15 @@ and completed-task reports. Their checks are historical results, not new reruns.
     - A moved row counts in checking and not in savings.
     - The older-server removal is in no account's list. This pins existing behaviour, so it passes on the old code.
   - Five breaks, each red.
+
+## 2026-12-12 — W2.3 acceptance record in ROADMAP
+
+- **Scope/branch:** `claude/w2-3-acceptance-record`, from main c815c5645 (#82). Docs only.
+- **Changes:**
+  - ROADMAP W2.3: an acceptance record that checks each "Done when" criterion against its evidence (#71–#75, #79–#82). It lists slices 4 (source replacement) and 5 (reprocessing with balance history) as not started, and names the steps that need the owner's real budget and bank.
+  - W2.3's plan line now says slices 1–3 are done.
+  - W2.2 slice 1's note on W2's gate now says the gate runs on fixtures, and that running it on real sources waits on W1.3 and W1.4.
+- **Checks:**
+  - Every claim was checked against FINANCIAL_DATA (precision table, sub-cent and precision-loss rejection) and the merged PRs.
+  - `yarn lint:fix` and `python3 scripts/agent_files.py check` are clean.
+- **Remaining:** W2.3 slices 4 and 5; the owner's real-institution runs.
