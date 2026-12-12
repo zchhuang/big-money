@@ -568,10 +568,30 @@ it is the user's choice, not a conflict, and raises no warning.
 non-parent rows that are not pending (a split line follows its parent's
 pending flag), `pending` the sum of the pending ones, and `difference` is
 `budgetBalance − bankBalance` (null without a bank balance). The result
-carries them as `balances`; nothing shows them on screen yet (PR 2 of the
-plan). A difference comes from rows the user deleted, changed or entered,
+carries them as `balances`. A difference comes from rows the user deleted, changed or entered,
 held rows, an account with its own history, or an institution whose current
 balance includes pending.
+
+**On screen** (W2.2 PR 2, `financial-sync/bank-balance.ts`). Each sync keeps
+every `balances` entry in the budget, in the synced preference
+`bank-balance-<account id>` (bank balance, as-of time and unavailable
+reasons; JSON), and copies the amount to the account's `balance_current`,
+which Actual's reconcile offers as "Last Balance from Bank". An account the
+plan no longer compares loses both; a plan with no `balances` (an older
+server) changes neither. The `financial-balance-check` handler sets the kept
+bank balance against the budget as it is now, so the check follows the
+user's edits without a request, and reports `openingFollows` when a live,
+unreconciled Big Money opening row is in the account. The account page
+(desktop header and phone, under the balance) shows "Matches the bank", the
+difference with both figures and the as-of date, pending totals left out, or
+why the bank balance is unavailable. Where no opening follows (D2: an
+account with its own history, or a reconciled opening), it offers "Add an
+adjustment": Actual's reconciliation transaction for the difference, dated
+today, cleared, through the rules. Where one follows, no adjustment is
+offered (the next sync would count it twice) and the page says that the
+Starting Balance follows the bank until the account is reconciled, that a
+hand edit is put back at the next sync, and that reconciling while a posted
+transaction is still on its way keeps it in the Starting Balance.
 
 Known limits:
 
@@ -588,7 +608,7 @@ Known limits:
   at that amount; the transaction then shows as a difference.
 - A Starting Balance the user edits by hand (amount or date) without
   reconciling is put back to the bank's figure at the next sync (D1). The
-  balance check screen (PR 2) should say so.
+  account page says so.
 - After the bank account is mapped to another budget account, its opening
   stays in the old account and keeps following, like its bank rows (L012),
   and the new account gets none. `coordinator.test.ts` covers this.
@@ -717,8 +737,9 @@ precision failures, unique ledger mappings, and schema reversal/cascade.
 These are synthetic fixtures, isolated from real user data.
 
 W2.1's internal model/storage contract is implemented. W2.2's first slice
-(bank balances, opening rows, the balance check's figures) is in place;
-W2.2 remains responsible for showing the balance check, cross-source payment
+(bank balances, opening rows, the balance check's figures) is in place, and
+the account page shows the check and offers an adjustment (PR 2);
+W2.2 remains responsible for cross-source payment
 matching, linked transfers/card settlements, wallet
 funding, refunds/reimbursements, splits, evidence, and undo. W2.3 remains responsible
 for import/backfill previews, reconciliation balances, source replacement, and

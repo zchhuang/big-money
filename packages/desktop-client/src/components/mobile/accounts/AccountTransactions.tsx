@@ -317,14 +317,6 @@ function TransactionListWithPreviews({
           onCreateTransaction={onCreateReconciliationTransaction}
         />
       )}
-      {!isReconciling && (
-        <View style={{ padding: '8px 10px 0' }}>
-          <BankBalanceCheck
-            accountId={account.id}
-            onAdjust={onCreateReconciliationTransaction}
-          />
-        </View>
-      )}
       <TransactionListWithBalances
         isLoading={
           isSearching || isReconciling
@@ -347,6 +339,16 @@ function TransactionListWithPreviews({
         onRefresh={onRefresh}
         isReconciling={isReconciling}
         onToggleTransactionCleared={onToggleTransactionCleared}
+        belowBalances={
+          !isReconciling && (
+            <View style={{ padding: '10px 10px 0' }}>
+              <BankBalanceCheck
+                accountId={account.id}
+                onAdjust={onCreateReconciliationTransaction}
+              />
+            </View>
+          )
+        }
       />
     </>
   );

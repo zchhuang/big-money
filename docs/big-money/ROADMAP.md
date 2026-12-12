@@ -161,8 +161,9 @@ FINANCIAL_DATA.md). The mapping screen and pending-aware totals remain.
 **Progress (2026-12-11):** W2.2 slice 1 (plan: `plans/w2-2-reconciliation.md`):
 sources report account balances; each mapped budget account gets a Starting
 Balance row that follows the bank until reconciled, and each sync computes
-the difference between the budget and the bank. Showing that difference,
-transfer matching and its review remain.
+the difference between the budget and the bank. The account page shows
+that difference and offers an adjustment where the Starting Balance does not
+follow the bank (PR 2). Transfer matching and its review remain.
 
 **Owns:** provider-to-application mapping, canonical transactions/accounts,
 provenance, reconciliation, and Actual ledger projection.
