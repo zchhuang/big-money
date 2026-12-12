@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 
 import {
   acquireServerLock,
@@ -15,6 +16,36 @@ import type { ServerLock } from './server-lock';
 // interesting cases need a second process: these children run server-lock.ts
 // directly (Node strips its types).
 const LOCK_MODULE = join(import.meta.dirname, 'server-lock.ts');
+
+// A thread that, for each folder, waits for the other thread, tries the
+// lock, waits again so a winner still holds it while the other tries, then
+// lets go. Answers 1 for each round it won.
+const RACER = `
+  import { parentPort, workerData } from 'node:worker_threads';
+  const { tryAcquireServerLock } = await import(workerData.lockModule);
+  const sync = new Int32Array(workerData.sync);
+  function bothAt(slot, round) {
+    if (Atomics.add(sync, slot, 1) % 2 === 1) {
+      Atomics.store(sync, slot + 1, round);
+      Atomics.notify(sync, slot + 1);
+    } else {
+      while (Atomics.load(sync, slot + 1) < round) {
+        Atomics.wait(sync, slot + 1, round - 1, 10);
+      }
+    }
+  }
+  const won = [];
+  for (let round = 1; round <= workerData.dirs.length; round++) {
+    bothAt(0, round);
+    const lock = tryAcquireServerLock(workerData.dirs[round - 1], {
+      contentionWaitMs: 20,
+    });
+    won.push(lock ? 1 : 0);
+    bothAt(2, round);
+    lock?.release();
+  }
+  parentPort.postMessage(won);
+`;
 
 let dataDir: string;
 let held: ServerLock | null | undefined;
@@ -94,6 +125,33 @@ describe('the server lock', () => {
     const answers = await Promise.all([first.answer, second.answer]);
     expect(answers.sort()).toEqual(['busy', 'locked']);
   });
+
+  it('lets exactly one in, every time, when two try at the same instant', async () => {
+    // Two processes rarely reach the lock in the same microseconds, so this
+    // races two threads (SQLite's locks hold between connections of one
+    // process too) many times, released together by Atomics. With the
+    // exclusive lock taken in exclusive locking mode, about one round in a
+    // hundred deadlocked and nobody got the folder.
+    const rounds = 300;
+    const dirs = Array.from({ length: rounds }, (_, round) => {
+      const dir = join(dataDir, `round-${round}`);
+      mkdirSync(dir);
+      return dir;
+    });
+    const sync = new SharedArrayBuffer(16);
+    const race = () =>
+      new Promise<number[]>((resolve, reject) => {
+        const worker = new Worker(RACER, {
+          eval: true,
+          workerData: { lockModule: LOCK_MODULE, sync, dirs },
+        });
+        worker.once('message', resolve);
+        worker.once('error', reject);
+      });
+    const [a, b] = await Promise.all([race(), race()]);
+    const winners = a.map((won, round) => won + b[round]);
+    expect(winners.filter(count => count !== 1)).toEqual([]);
+  }, 60_000);
 
   it('waits for a server that is still stopping, then takes over', async () => {
     // The desktop app forks the new server as soon as it signals the old one,
