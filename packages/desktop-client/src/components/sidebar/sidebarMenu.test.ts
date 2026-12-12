@@ -11,6 +11,7 @@ describe('parseSidebarMenuItems', () => {
   it('returns the defaults when nothing is saved', () => {
     expect(parseSidebarMenuItems(undefined)).toEqual([
       { id: 'budget', hidden: false },
+      { id: 'review', hidden: false },
       { id: 'reports', hidden: false },
       { id: 'schedules', hidden: false },
       { id: 'payees', hidden: true },
@@ -31,6 +32,7 @@ describe('parseSidebarMenuItems', () => {
       { id: 'payees', hidden: false },
       { id: 'budget', hidden: false },
       { id: 'reports', hidden: false },
+      { id: 'review', hidden: false },
       { id: 'schedules', hidden: true },
       { id: 'tags', hidden: true },
       { id: 'rules', hidden: false },
@@ -53,7 +55,7 @@ describe('parseSidebarMenuItems', () => {
     expect(items.filter(item => item.id === 'reports')).toEqual([
       { id: 'reports', hidden: false },
     ]);
-    expect(items).toHaveLength(7);
+    expect(items).toHaveLength(8);
   });
 
   it('inserts missing pages at their default position', () => {
@@ -65,6 +67,7 @@ describe('parseSidebarMenuItems', () => {
     );
 
     expect(items.map(item => item.id)).toEqual([
+      'review',
       'reports',
       'schedules',
       'budget',
@@ -86,6 +89,7 @@ describe('parseSidebarMenuItems', () => {
 
     expect(items.filter(item => !item.hidden)).toEqual([
       { id: 'budget', hidden: false },
+      { id: 'review', hidden: false },
       { id: 'reports', hidden: false },
     ]);
   });
@@ -106,13 +110,16 @@ describe('parseSidebarStartPage', () => {
   });
 
   it('falls back to the first page', () => {
-    expect(parseSidebarStartPage(undefined, items)).toBe('reports');
-    expect(parseSidebarStartPage('unknown', items)).toBe('reports');
+    // Review was not saved, so it is inserted at its default place: first.
+    expect(parseSidebarStartPage(undefined, items)).toBe('review');
+    expect(parseSidebarStartPage('unknown', items)).toBe('review');
   });
 });
 
 describe('moveSidebarMenuItem', () => {
-  const items = getDefaultSidebarMenuItems().slice(0, 3);
+  const items = getDefaultSidebarMenuItems().filter(item =>
+    ['budget', 'reports', 'schedules'].includes(item.id),
+  );
 
   it('moves a page before the target', () => {
     expect(

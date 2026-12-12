@@ -10,7 +10,10 @@ through `@actual-app/api`; it does not open local budget files directly.
 
 `src/commands/categorize.ts` and `src/categorization/` implement
 `actual categorize` (queue, suggest, approve, reject, history, undo, recover).
-Read [CATEGORIZATION.md](../../docs/big-money/CATEGORIZATION.md) before
+The engine itself is shared with the app's review queue and lives in
+`packages/loot-core/src/shared/categorization/`; the CLI keeps its ledger
+adapter, sidecar storage and model client. Change the engine there, and run
+both the CLI and loot-core tests. Read [CATEGORIZATION.md](../../docs/big-money/CATEGORIZATION.md) before
 changing it.
 
 - **`suggest` never changes transactions.** Only `approve` and `undo` write,

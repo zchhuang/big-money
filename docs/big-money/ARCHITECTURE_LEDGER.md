@@ -392,6 +392,39 @@ history), ignoring rows outside the new account on re-map (imports every
 transaction twice), and keeping transaction links after unmap (bank changes
 would keep reaching rows of an account the user stopped importing).
 
+### L013 — One review engine in loot-core; the app keeps feedback per person in the budget folder
+
+**Status:** Implemented on `claude/kind-swirles-cbe3a3` (2026-12-11); see
+[CATEGORIZATION.md](CATEGORIZATION.md#review-queue-in-the-app).
+
+Decision: the categorization review engine (queue, correction suggestions,
+journaled approve/undo, recover) moved from `packages/cli/src/categorization/`
+to `packages/loot-core/src/shared/categorization/`, pure TypeScript with no
+Node or browser APIs. Its fingerprint uses a pure SHA-256 that matches
+`node:crypto` byte for byte, so feedback the CLI saved earlier stays valid.
+The CLI bundles the shared engine and keeps its own ledger adapter, sidecar
+and model client. The app runs the same engine in the budget worker
+(`server/categorization/`, handlers `categorization-*`) over the open budget.
+
+The app's feedback is a JSON file in the budget's folder,
+`categorization/<sha256(['app', budgetId, userId or 'local'])>.json`: one
+file per signed-in person, as in the CLI. It is not in the uploaded budget
+file (uploads carry only the database and metadata), so it is not synced and
+other devices do not see it. The CLI's sidecar and the app's file are separate
+stores. Corrupt or unsupported feedback fails closed. Decisions gain optional
+`batch` and `splitParent` fields so a bulk edit or a split is undone as one
+change; the state version stays 1 and older files read unchanged.
+
+The app's writes are a plain category field update (no rule learning) and are
+not on Actual's global undo stack: the review's own journaled undo checks
+that the transaction is unchanged first.
+
+Rejected: duplicating the engine in the client (two implementations of the
+same safety rules), storing feedback in the budget database (it would sync
+one person's corrections to everyone who opens the budget, against W6's
+per-person rule), and reusing the CLI's sidecar from the app (the browser
+cannot read the CLI's cache, and the two run against different copies).
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:
@@ -401,9 +434,10 @@ These are planned work, not implemented architecture:
   separate until then.
 - Gmail authorization and Venmo email ingestion, with any scraping job designed
   separately; PayPal and Fidelity connection paths still need validation.
-- Integration of the CLI categorization review and optional local model with
-  canonical financial ingestion; see [CATEGORIZATION.md](CATEGORIZATION.md) for
-  the implemented CLI workflow.
+- Integration of the categorization review and optional local model with
+  canonical financial ingestion, and shared or synced feedback; see
+  [CATEGORIZATION.md](CATEGORIZATION.md) for the implemented CLI and app
+  workflows (L013).
 - Portfolio ownership, valuation/history, and investment transaction semantics.
 - Reconciliation previews. Refresh scheduling runs on the job framework (L007);
   the refresh job is W1's (L009) and is registered when Plaid is

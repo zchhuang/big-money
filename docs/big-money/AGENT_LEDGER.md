@@ -1650,3 +1650,24 @@ and completed-task reports. Their checks are historical results, not new reruns.
   no-server fallback outside Playwright.
 - **Checks:** recorded in the PR. The new unit tests failed first; the
   accounts e2e passed against a local server.
+
+## 2026-12-11 — W3.1 Review Queue in the app (`claude/kind-swirles-cbe3a3`)
+
+- **Scope:** bring the CLI review queue into the app, useful without AI:
+  keyboard-first categorize, bulk edit, splits, correction suggestions, undo.
+- **Changes and decisions:**
+  - The review engine moved from the CLI to
+    `loot-core/src/shared/categorization/` (pure SHA-256 so CLI fingerprints
+    stay valid); the CLI re-exports it (L013).
+  - `loot-core/src/server/categorization/` adds an app ledger over on-budget
+    uncategorized transactions, per-person feedback stored in the budget folder
+    (not uploaded), and `categorization-*` handlers. Batches and splits undo as
+    one; the review queue has its own undo, not the app's undo stack.
+  - Explicit choices always win: approving with a category records no
+    suggestion, and a category set elsewhere is never replaced.
+  - `/review` screen in `desktop-client/src/components/review/`, in the top bar
+    and the phone More page; phone keeps the tab bar on `/review`.
+- **Checks:** recorded in the PR (typecheck, lint, `yarn test`, demo-budget run
+  at desktop and phone widths).
+- **Remaining:** local-model suggestions in the app, shared or synced
+  feedback, a Titlebar link to `/review`, real-model accuracy testing.

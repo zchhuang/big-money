@@ -1,0 +1,146 @@
+import type { ReviewQueueItem } from '@actual-app/core/server/categorization/app';
+import { describe, expect, it } from 'vitest';
+
+import {
+  actionTargets,
+  focusAfterRemoval,
+  moveFocus,
+  planSplit,
+  signedAmount,
+} from './reviewQueueModel';
+
+function item(id: string): ReviewQueueItem {
+  return {
+    id,
+    account: 'checking',
+    payee: null,
+    merchant: id,
+    amount: -100,
+    date: '2026-11-12',
+    category: null,
+    eligible: true,
+    notes: null,
+    parentId: null,
+    transactionId: id,
+    fingerprint: id,
+    state: 'pending',
+    attempts: 0,
+  };
+}
+const items = ['a', 'b', 'c', 'd'].map(item);
+const parse = (text: string) =>
+  /^\d+(\.\d\d)?$/.test(text) ? Math.round(Number(text) * 100) : null;
+
+describe('signedAmount', () => {
+  it('signs every amount with a real minus', () => {
+    const format = (value: number) => (value / 100).toFixed(2);
+    expect(signedAmount(-1250, format)).toBe('−12.50');
+    expect(signedAmount(1250, format)).toBe('+12.50');
+    expect(signedAmount(0, format)).toBe('0.00');
+  });
+});
+
+describe('actionTargets', () => {
+  it('acts on the selection when the focused row is in it', () => {
+    const targets = actionTargets(items, 'b', new Set(['b', 'd']));
+    expect(targets.map(t => t.id)).toEqual(['b', 'd']);
+  });
+
+  it('acts on the focused row alone when it is outside the selection', () => {
+    expect(actionTargets(items, 'a', new Set(['b'])).map(t => t.id)).toEqual([
+      'a',
+    ]);
+  });
+
+  it('acts on the selection with no focus, and on nothing with neither', () => {
+    expect(actionTargets(items, null, new Set(['c'])).map(t => t.id)).toEqual([
+      'c',
+    ]);
+    expect(actionTargets(items, null, new Set())).toEqual([]);
+  });
+});
+
+describe('focus movement', () => {
+  it('moves within the list and stops at its ends', () => {
+    expect(moveFocus(items, null, 1)).toBe('a');
+    expect(moveFocus(items, null, -1)).toBe('d');
+    expect(moveFocus(items, 'a', -1)).toBe('a');
+    expect(moveFocus(items, 'c', 1)).toBe('d');
+    expect(moveFocus([], 'a', 1)).toBeNull();
+  });
+
+  it('lands on the next remaining row after rows are categorized', () => {
+    expect(focusAfterRemoval(items, [items[0], items[3]], 'b')).toBe('d');
+    expect(focusAfterRemoval(items, [items[0]], 'd')).toBe('a');
+    expect(focusAfterRemoval(items, items, 'c')).toBe('c');
+    expect(focusAfterRemoval(items, [], 'c')).toBeNull();
+    // Nothing was focused: loading the queue does not pick a row.
+    expect(focusAfterRemoval([], items, null)).toBeNull();
+  });
+});
+
+describe('planSplit', () => {
+  it('fills the one blank line with the remainder, in the spending direction', () => {
+    const plan = planSplit(
+      -1250,
+      [
+        { amount: '10.00', category: 'food' },
+        { amount: '', category: 'travel' },
+      ],
+      parse,
+    );
+    expect(plan).toEqual({
+      amounts: [-1000, -250],
+      remaining: 0,
+      fillIndex: 1,
+      isValid: true,
+    });
+  });
+
+  it.each([
+    [
+      'parts that do not add up',
+      [
+        { amount: '10.00', category: 'food' },
+        { amount: '1.00', category: 'travel' },
+      ],
+    ],
+    [
+      'a part with no category',
+      [
+        { amount: '10.00', category: 'food' },
+        { amount: '', category: null },
+      ],
+    ],
+    [
+      'a part larger than the whole',
+      [
+        { amount: '13.00', category: 'food' },
+        { amount: '', category: 'travel' },
+      ],
+    ],
+    [
+      'an unreadable amount',
+      [
+        { amount: 'ten', category: 'food' },
+        { amount: '', category: 'travel' },
+      ],
+    ],
+    ['a single part', [{ amount: '', category: 'food' }]],
+  ])('refuses %s', (_case, lines) => {
+    expect(planSplit(-1250, lines, parse).isValid).toBe(false);
+  });
+
+  it('keeps income positive', () => {
+    const plan = planSplit(
+      500,
+      [
+        { amount: '3.00', category: 'salary' },
+        { amount: '2.00', category: 'gifts' },
+      ],
+      parse,
+    );
+    expect(plan.amounts).toEqual([300, 200]);
+    expect(plan.isValid).toBe(true);
+  });
+});

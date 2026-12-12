@@ -42,6 +42,7 @@ import { Notifications } from './Notifications';
 import { MobilePageHeaderProvider, MobilePageHeaderSlot } from './Page';
 import { Reports } from './reports';
 import { NarrowAlternate, WideComponent } from './responsive';
+import { ReviewQueuePage } from './review/ReviewQueuePage';
 import { useMultiuserEnabled } from './ServerContext';
 import {
   AdvancedSettings,
@@ -291,6 +292,18 @@ export function FinancesApp() {
                           resetKeys={[location.pathname]}
                         >
                           <NarrowAlternate name="Budget" />
+                        </ErrorBoundary>
+                      }
+                    />
+
+                    <Route
+                      path="/review"
+                      element={
+                        <ErrorBoundary
+                          FallbackComponent={FeatureErrorFallback}
+                          resetKeys={[location.pathname]}
+                        >
+                          <ReviewQueuePage />
                         </ErrorBoundary>
                       }
                     />
@@ -587,6 +600,7 @@ export function FinancesApp() {
                     element={<MobileDashboardNavTabs />}
                   />
                   <Route path="/schedules" element={<MobileNavTabs />} />
+                  <Route path="/review" element={<MobileNavTabs />} />
                   <Route path="*" element={null} />
                 </Routes>
               </MobilePageHeaderProvider>
