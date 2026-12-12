@@ -65,6 +65,58 @@ with the configured environment; an already-running server does not reload keys.
 Each worktree has its own ignored `.env.plaid` and local storage. Coordinate the
 server port when running more than one checkout.
 
+### Investments coverage check (W1.2)
+
+`plaid:check-investments` links a disposable Sandbox Item with Investments at
+First Platypus Bank (`ins_109508`), reads holdings and up to two years of
+investment activity, prints a coverage report and removes the Item. Like
+`plaid:check`, it refuses Production before any request and starts no billed
+product. Sandbox is free.
+
+```sh
+node --env-file=.env.plaid .yarn/releases/yarn-4.17.1.cjs workspace @actual-app/sync-server plaid:check-investments
+node --env-file=.env.plaid .yarn/releases/yarn-4.17.1.cjs workspace @actual-app/sync-server plaid:check-investments --user <Sandbox Studio username>
+```
+
+The report holds only counts, booleans and dates, so it is safe to paste.
+
+- **Per account** (sorted by type, never named): holdings, how many have a
+  cost basis, tax lots or a vested quantity, short positions, and activity
+  count with its first and last date.
+- **Securities by type:** with a close price, ticker or FIGI, plus cash
+  equivalents, options and fixed income.
+- **Activity:** total, window, months of history, counts by type and subtype,
+  whether history was still loading (`PRODUCT_NOT_READY` on all five tries,
+  with a growing wait), and Plaid's fallback-Item flag.
+
+It never prints an identifier, name, ticker, quantity or amount.
+
+- **Free text cannot get through.** A type or subtype outside Plaid's
+  documented values prints as `other`, and a missing one as `(none)`.
+- **Gaps are reported as gaps.** A history that never became ready reports no
+  partial rows, and a read stops after 100 pages.
+- **Dates can still say something.** Per-account first and last activity
+  dates hint at when an account opened and was last used. Check them before
+  pasting a real report.
+
+Sandbox result (2026-12-11, default user):
+
+- Investments returned a 401(k) and an IRA among 14 accounts. All 13
+  holdings had a cost basis, 3 had tax lots, 1 a vested quantity, and 1 a
+  short position.
+- 13 securities: none with a close price or FIGI, 11 with tickers.
+- 1,169 activity rows over 24 months, of types buy, sell, cash and fee
+  (subtypes include contribution, dividend, interest and account fee).
+- History was ready at once. Sandbox dates one row a day past the request's
+  end date.
+
+The same report on a real Fidelity Item is the W1.2 validation evidence. It
+needs the user's Production access and their billing decision first (W1.2
+plan, decision D3), so this command does not run against Production yet.
+Before it does, its retry budget (about 20 seconds) must grow: a newly linked
+real Item can take minutes to load history. Holdings are not retried
+either.
+
 Use `user_good` / `pass_good` when the Sandbox Link flow asks for test bank
 credentials. Sandbox does not require your real bank login. Sources:
 [Plaid Quickstart](https://plaid.com/docs/quickstart/) and
@@ -92,8 +144,8 @@ server process, not a replicated deployment.
    HTTP 409 means Link is still pending; retry after the session completes.
 4. `GET /items` lists connection metadata, consented/available products, and status.
 5. Reconnect with `POST /link` and `{"itemId":"..."}`, then complete that session.
-   Update mode keeps the existing access token. Adding new product permissions
-   to an existing Item is a separate future consent flow.
+   Update mode keeps the existing access token. Adding a product to an
+   existing Item is covered in "Products and billing" below.
 6. `DELETE /items/<itemId>` revokes the Item at Plaid before deleting its local
    credentials and records. Disconnect before deleting an entire budget; deleting
    local data alone does not cancel Plaid product billing.
@@ -103,11 +155,90 @@ Link URLs are short-lived credentials and must not be logged or shared.
 
 ### Connecting Different Financial Institutions
 
-The default Link flow requires Transactions and makes Investments/Liabilities
-optional. This avoids requiring every institution to support every product.
+The default Link flow requires Transactions and asks consent for Investments
+and Liabilities without initializing them. This avoids requiring every
+institution to support every product.
 For investment-only brokerages, use `POST /link` with `{"product":"investments"}`.
 For a debt-specific connection, use `{"product":"liabilities"}`. A selected
-product must be in the configured required or optional product lists.
+product must be in the configured required, optional or consented product
+lists.
+
+### Products and billing
+
+**Decision (user, 2026-12-11, W1.2 plan D3):** a default Link puts Investments
+and Liabilities in Plaid's `additional_consented_products`, not in
+`optional_products`.
+
+How Plaid bills each list:
+
+| Setting                                                        | Link field                      | Billed from                                         |
+| -------------------------------------------------------------- | ------------------------------- | --------------------------------------------------- |
+| `PLAID_PRODUCTS` (default `transactions`)                      | `products`                      | Item creation                                       |
+| `PLAID_OPTIONAL_PRODUCTS` (default empty)                      | `optional_products`             | Item creation, wherever the institution supports it |
+| `PLAID_CONSENTED_PRODUCTS` (default `investments,liabilities`) | `additional_consented_products` | The first call to that product's endpoint           |
+
+Investments is two monthly subscriptions per Item while its access token
+exists:
+
+- Holdings starts at initialization or the first holdings call.
+- Investments Transactions starts at the first activity call.
+
+The user approved calling investment activity. Only `/item/remove` ends
+billing.
+
+**What a refresh calls.** It collects only the products an Item was
+initialized with (its `products` or `billed_products`). A default-Link Item
+therefore never calls holdings or liabilities on its own, even with consent.
+A brokerage Link (`{"product":"investments"}`) initializes Investments, so its
+refresh reads holdings.
+
+The manual routes refuse the same calls. `POST /items/:id/snapshot/investments`
+or `/snapshot/liabilities`, and `/investment-transactions`, answer 409
+`plaid-product-not-initialized` when the Item was not initialized with that
+product, before any Plaid request. `/snapshot/auth` and `/snapshot/identity`
+are guarded the same way, so a server that only asks consent for Auth or
+Identity never starts their per-call fee from a read. Update mode (`POST /link` with an
+`itemId`) only re-authorizes: adding a `product` to it is refused with 400
+`invalid-product`.
+
+**Adding Investments to an existing Item.** The plan's "Add investments" action
+(PR 4) works like this:
+
+- **Consented at Link** (any default Link from this change on): Plaid adds
+  the product, and starts its billing, on the first call to its endpoint. No
+  update mode is needed. The existing routes cannot do this:
+  `snapshot('investments')` and `/investment-transactions` answer 409
+  `plaid-product-not-initialized` for such an Item, on purpose. PR 4 needs
+  its own explicit path that:
+  1. calls the product endpoint once, after the user asks;
+  2. re-reads the Item (`/item/get`) and stores its metadata, so `products`
+     or `billed_products` list the product and the guard and the refresh
+     accept it.
+- **Not consented** (linked before this change with Investments neither
+  optional nor consented, or a user who declined): the call fails. The user
+  grants consent in update mode, through a Link token for the Item that lists
+  the product in `additional_consented_products`.
+
+Both are Plaid's documented behavior, read 2026-12-11; neither has been run
+yet.
+
+**Migration for an existing `.env.plaid`.** A file made from the old example
+sets `PLAID_OPTIONAL_PRODUCTS=investments,liabilities` explicitly, which keeps
+the old behavior: both are billed from Item creation. To follow the new
+default:
+
+1. Set `PLAID_OPTIONAL_PRODUCTS=` (empty).
+2. Add `PLAID_CONSENTED_PRODUCTS=investments,liabilities`, or leave it unset
+   for the same default.
+3. Restart the server.
+
+A product listed as optional is left out of the default consent list. A product
+listed both as optional and in an explicit `PLAID_CONSENTED_PRODUCTS` is a
+configuration error. Items linked before the change keep what they were
+initialized with. Emptying both lists does not stop billing for an Item
+already initialized with Investments or Liabilities: the refresh stops reading
+the product, but Plaid bills it until the Item is removed. `GET /plaid/status`
+reports `consentedProducts` beside `optionalProducts`.
 There are no checking-only account filters: account types/subtypes, currencies,
 and nullable/unknown fields are preserved from Plaid.
 

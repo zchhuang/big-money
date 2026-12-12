@@ -45,6 +45,10 @@ export default defineConfig({
           __dirname,
           'src/scripts/check-plaid-sandbox.ts',
         ),
+        'scripts/check-plaid-investments': path.resolve(
+          __dirname,
+          'src/scripts/check-plaid-investments.ts',
+        ),
         'scripts/reset-user-password': path.resolve(
           __dirname,
           'src/scripts/reset-user-password.ts',

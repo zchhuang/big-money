@@ -25,6 +25,7 @@ import type { PlaidConfig } from './config';
 import { createPlaidRouter, createPlaidWebhookRouter } from './router';
 import { applyPlaidSchema, dropPlaidSchema } from './schema';
 import { createPlaidService } from './service';
+import type { PlaidService } from './service';
 import { createPlaidIngestion } from './source';
 import { createPlaidStore, sealContext } from './store';
 import { createVault } from './vault';
@@ -93,17 +94,18 @@ function client() {
     }),
   );
 }
-function service() {
+function service(config = configuration()) {
   return createPlaidService(
     client(),
     store,
-    configuration(),
+    config,
     createPlaidIngestion(db, key, store),
   );
 }
-function seed() {
+function seed(products = ['transactions', 'investments', 'liabilities']) {
   store.saveItem(profileId, itemId, accessToken, {
     item_id: itemId,
+    products,
     consented_products: ['transactions', 'investments', 'liabilities'],
   });
 }
@@ -157,11 +159,14 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe('Plaid configuration and encryption', () => {
-  it('is opt-in, sandbox-first, and keeps optional products separate', () => {
+  it('is opt-in, sandbox-first, and only asks consent for Investments and Liabilities by default', () => {
     expect(readPlaidConfig({})).toBeNull();
     expect(configuration().environment).toBe('sandbox');
     expect(configuration().products).toEqual([Products.Transactions]);
-    expect(configuration().optionalProducts).toEqual([
+    // Optional products are billed when the Item is created; consented
+    // ones only when first called (decision D3, 2026-12-11).
+    expect(configuration().optionalProducts).toEqual([]);
+    expect(configuration().consentedProducts).toEqual([
       Products.Investments,
       Products.Liabilities,
     ]);
@@ -177,6 +182,34 @@ describe('Plaid configuration and encryption', () => {
     expect(() =>
       readPlaidConfig({ ...env, PLAID_OPTIONAL_PRODUCTS: 'transactions' }),
     ).toThrow();
+    expect(() =>
+      readPlaidConfig({ ...env, PLAID_CONSENTED_PRODUCTS: 'transfer' }),
+    ).toThrow();
+    expect(() =>
+      readPlaidConfig({ ...env, PLAID_CONSENTED_PRODUCTS: 'transactions' }),
+    ).toThrow();
+    // Spaces around a list are tolerated.
+    expect(
+      readPlaidConfig({ ...env, PLAID_CONSENTED_PRODUCTS: ' investments, ' })
+        ?.consentedProducts,
+    ).toEqual([Products.Investments]);
+    expect(() =>
+      readPlaidConfig({
+        ...env,
+        PLAID_OPTIONAL_PRODUCTS: 'liabilities',
+        PLAID_CONSENTED_PRODUCTS: 'liabilities',
+      }),
+    ).toThrow();
+  });
+  it('keeps a server that still sets PLAID_OPTIONAL_PRODUCTS working, asking consent only for the rest', () => {
+    const config = readPlaidConfig({
+      ...env,
+      PLAID_OPTIONAL_PRODUCTS: 'investments',
+    });
+    expect(config).toMatchObject({
+      optionalProducts: [Products.Investments],
+      consentedProducts: [Products.Liabilities],
+    });
   });
   it('rejects tampering, wrong keys, and ciphertext moved to another record', () => {
     const vault = createVault(key);
@@ -202,8 +235,10 @@ describe('Link lifecycle and persistence', () => {
     expect(link.url).toBe('https://secure.plaid.com/link/test');
     expect(calls[0].body).toMatchObject({
       products: ['transactions'],
-      optional_products: ['investments', 'liabilities'],
+      additional_consented_products: ['investments', 'liabilities'],
     });
+    // Nothing beyond Transactions is initialized, so nothing else is billed.
+    expect(calls[0].body).not.toHaveProperty('optional_products');
     expect(calls[0].body).not.toHaveProperty('account_filters');
     expect(await api.complete(profileId, link.sessionId)).toMatchObject({
       itemId,
@@ -225,7 +260,10 @@ describe('Link lifecycle and persistence', () => {
   it('can connect investment-only institutions without requiring Transactions', async () => {
     await service().createLink(profileId, undefined, 'investments');
     expect(calls[0].body.products).toEqual(['investments']);
-    expect(calls[0].body.optional_products).toEqual(['liabilities']);
+    expect(calls[0].body.additional_consented_products).toEqual([
+      'liabilities',
+    ]);
+    expect(calls[0].body).not.toHaveProperty('optional_products');
   });
   it('keeps a completed Link exchange encrypted across a SQLite reopen', async () => {
     seed();
@@ -283,11 +321,25 @@ describe('Link lifecycle and persistence', () => {
     const api = service();
     const link = await api.createLink(profileId, itemId);
     expect(calls[0].body).toHaveProperty('access_token', accessToken);
-    expect(calls[0].body).not.toHaveProperty('products');
+    // Update mode re-authorizes; it asks for no product or consent.
+    for (const field of [
+      'products',
+      'optional_products',
+      'additional_consented_products',
+    ]) {
+      expect(calls[0].body).not.toHaveProperty(field);
+    }
     await api.complete(profileId, link.sessionId);
     expect(calls.some(c => c.path === '/item/public_token/exchange')).toBe(
       false,
     );
+  });
+  it('refuses a product with update mode rather than ignoring it', async () => {
+    seed();
+    await expect(
+      service().createLink(profileId, itemId, 'investments'),
+    ).rejects.toThrow('invalid-product');
+    expect(calls).toHaveLength(0);
   });
   it('prevents cross-profile access and cleans up only after provider revocation succeeds', async () => {
     seed();
@@ -449,6 +501,51 @@ describe('transaction and product data', () => {
       1,
     );
   });
+  it.each([
+    [
+      'holdings',
+      (api: PlaidService) => api.snapshot(profileId, itemId, 'investments'),
+    ],
+    [
+      'loans',
+      (api: PlaidService) => api.snapshot(profileId, itemId, 'liabilities'),
+    ],
+    [
+      'investment activity',
+      (api: PlaidService) =>
+        api.investmentTransactions(
+          profileId,
+          itemId,
+          '2026-01-01',
+          '2026-02-01',
+        ),
+    ],
+  ])(
+    'does not start billing for %s on an Item that only consented',
+    async (_case, read) => {
+      // A default Link: Transactions initialized, the rest only consented.
+      seed(['transactions']);
+      await expect(read(service())).rejects.toThrow(
+        'plaid-product-not-initialized',
+      );
+      expect(calls).toHaveLength(0);
+    },
+  );
+  it.each(['auth', 'identity'] as const)(
+    'does not start billing for %s when a server only asks consent for it',
+    async product => {
+      const config = readPlaidConfig({
+        ...env,
+        PLAID_CONSENTED_PRODUCTS: `investments,liabilities,${product}`,
+      });
+      if (!config) throw new Error('Test Plaid config required');
+      seed(['transactions']);
+      await expect(
+        service(config).snapshot(profileId, itemId, product),
+      ).rejects.toThrow('plaid-product-not-initialized');
+      expect(calls).toHaveLength(0);
+    },
+  );
   it('does not initialize products outside the configured allowlist', async () => {
     seed();
     await expect(service().snapshot(profileId, itemId, 'auth')).rejects.toThrow(
@@ -976,6 +1073,26 @@ describe('HTTP authorization', () => {
       release();
       await system.stop({ graceMs: 100 });
     }
+  });
+  it('reports which products are required, optional and consented', async () => {
+    const result = await request(app())
+      .get('/status')
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(result.body.data).toMatchObject({
+      products: ['transactions'],
+      optionalProducts: [],
+      consentedProducts: ['investments', 'liabilities'],
+    });
+  });
+  it('answers 409 for a product the Item was not linked with, and calls nothing', async () => {
+    seed(['transactions']);
+    const result = await request(app())
+      .post(`/items/${itemId}/snapshot/investments`)
+      .set('x-actual-token', 'valid-token')
+      .expect(409);
+    expect(result.body.reason).toBe('plaid-product-not-initialized');
+    expect(calls).toHaveLength(0);
   });
   it('requires a session, and needs no budget', async () => {
     await request(app()).get('/status').expect(401);

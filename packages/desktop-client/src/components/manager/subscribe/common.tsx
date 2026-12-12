@@ -14,7 +14,11 @@ import { useNavigate } from '#hooks/useNavigate';
 import { useDispatch } from '#redux';
 import { loggedIn } from '#users/usersSlice';
 
-import { getAccountServerURL, isLocalModeAllowed } from './accountServer';
+import {
+  getAccountServerURL,
+  isLocalModeAllowed,
+  isLocalModeRequested,
+} from './accountServer';
 
 type AccountServerState =
   | { checked: false }
@@ -22,14 +26,16 @@ type AccountServerState =
       checked: true;
       hasAccounts: boolean;
       needsClaim: boolean;
+      needsOperator: boolean;
       inviteRequired: boolean;
     };
 
 /**
  * Points the app at the account server and reports whether it has accounts
  * yet. The log-in and sign-up screens wait for `checked`. When no server
- * answers, a production build shows the error screen; the dev build and
- * Playwright fall back to budgeting without a server.
+ * answers, the error screen shows; only Playwright runs fall back to
+ * budgeting without a server. A dev build goes there only after a developer
+ * opened `/dev/local`.
  */
 export function useAccountServer(): AccountServerState {
   const [state, setState] = useState<AccountServerState>({ checked: false });
@@ -54,6 +60,10 @@ export function useAccountServer(): AccountServerState {
     }
 
     async function run() {
+      if (isLocalModeRequested()) {
+        await switchToLocalMode();
+        return;
+      }
       const storedURL = await send('get-server-url');
       if (isCancelled) {
         return;
@@ -103,6 +113,7 @@ export function useAccountServer(): AccountServerState {
         checked: true,
         hasAccounts: result.hasAccounts,
         needsClaim: result.needsClaim,
+        needsOperator: result.needsOperator,
         inviteRequired: result.inviteRequired,
       });
     }

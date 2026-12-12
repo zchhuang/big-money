@@ -43,7 +43,8 @@ on you and the reviewer.
 
 This repository is public, and a PR body, its screenshots, and the evidence
 files it links are published the moment they are posted. Everything in them
-uses demo or fixture data ("Try the demo" in the app). Never include:
+uses demo or fixture data ("Try the demo", after opening `/dev/local` in a dev
+build). Never include:
 
 - real accounts, balances, transactions, payees, or other personal details;
 - secrets: passwords, API keys, access tokens, Plaid secrets, `.env` values;
