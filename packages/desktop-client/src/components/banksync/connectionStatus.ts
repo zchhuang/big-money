@@ -257,6 +257,10 @@ export function describeError(t: TFunction, reason: string): string {
       return t(
         'The change failed, and the previous budget account could not be restored, so this account is not importing. Choose again.',
       );
+    case 'financial-mapping-changed':
+      return t(
+        "This account's budget account was changed somewhere else. Choose again.",
+      );
     case 'account-closed':
       return t('That budget account is closed. Choose another.');
     case 'account-not-found':

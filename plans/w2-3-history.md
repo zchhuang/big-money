@@ -208,9 +208,19 @@ the user may revisit.
 ## Progress
 
 - [x] Decisions approved (2026-12-12, all four as recommended, by the coordinator; the user may revisit)
-- [ ] Milestone 1
+- [x] Milestone 1 (2026-12-12): `/preview`, its rollback-based service call and revision, the map's revision check, and loot-core's thin `financial-account-preview` handler (the sync-server guide wants each route shipped with its caller)
 - [ ] Milestone 2
 - [ ] Milestone 3
 - [ ] Milestone 4
 
 ## Surprises
+
+- The projection needs the budget currency, so `/preview` takes
+  `budgetCurrency`, and a map that sends `previewRevision` sends it too.
+- Review of M1 (coordinator, 2026-12-12):
+  - A mapping brings more than rows and an opening: removals still to
+    apply, transfers, and wallet rows. The preview and its revision cover
+    all three.
+  - The app used to move a mapping as unmap, then map. A refused map then
+    left the account unmapped. A move is now one atomic `/map` with
+    `moveFrom`.

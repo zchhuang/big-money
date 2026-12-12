@@ -31,6 +31,7 @@ import type {
   FinancialAccountListEntity,
   LedgerAcknowledgement,
   LedgerPlan,
+  MappingPreview,
   RefundDecision,
   RefundReviewEntry,
   RefundUndoStep,
@@ -58,6 +59,7 @@ export type { BankRefresh };
 export type FinancialHandlers = {
   'financial-accounts-get': typeof getFinancialAccounts;
   'financial-account-map': typeof mapFinancialAccount;
+  'financial-account-preview': typeof previewFinancialAccount;
   'financial-account-map-new': typeof mapFinancialAccountToNew;
   'financial-account-unmap': typeof unmapFinancialAccount;
   'financial-sync': typeof syncFinancialLedger;
@@ -95,13 +97,23 @@ async function getFinancialAccounts() {
   return request<FinancialAccountListEntity[]>('/accounts', {});
 }
 
+/** The bank account's mapping in this budget now, if the server says. */
+async function currentMapping(
+  id: FinancialAccountEntity['id'],
+): Promise<Pick<
+  FinancialAccountEntity,
+  'actualAccountId' | 'importStartDate'
+> | null> {
+  const accounts = await getFinancialAccounts();
+  if (!('data' in accounts) || !Array.isArray(accounts.data)) return null;
+  return accounts.data.find(a => a.id === id) ?? null;
+}
+
 /** The budget account a bank account is mapped to now, if the server says. */
 async function mappedAccount(
   id: FinancialAccountEntity['id'],
 ): Promise<string | null> {
-  const accounts = await getFinancialAccounts();
-  if (!('data' in accounts) || !Array.isArray(accounts.data)) return null;
-  return accounts.data.find(a => a.id === id)?.actualAccountId ?? null;
+  return (await currentMapping(id))?.actualAccountId ?? null;
 }
 
 /**
@@ -115,14 +127,21 @@ async function forgetChecks(accounts: Array<string | null>) {
   await runMutator(() => batchMessages(() => forgetBankBalances(ids)));
 }
 
+/**
+ * Maps a bank account to a budget account. `moveFrom`, the budget account it
+ * fills now, makes it a move: the server unmaps and maps in one transaction,
+ * so a refused move leaves the old mapping in place.
+ */
 async function mapFinancialAccount({
   id,
   actualAccountId,
   importStartDate,
+  moveFrom,
 }: {
   id: FinancialAccountEntity['id'];
   actualAccountId: string;
   importStartDate: string | null;
+  moveFrom?: string;
 }): Promise<FinancialResult<FinancialAccountEntity>> {
   // The server cannot see the budget, so the local account is checked here.
   const account = await db.getAccount(actualAccountId);
@@ -131,10 +150,43 @@ async function mapFinancialAccount({
   const before = await mappedAccount(id);
   const mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
-    { actualAccountId, importStartDate },
+    moveFrom === undefined
+      ? { actualAccountId, importStartDate }
+      : { actualAccountId, importStartDate, moveFrom },
   );
   if ('data' in mapped) await forgetChecks([before, actualAccountId]);
   return mapped;
+}
+
+/**
+ * What mapping a bank account would plan for it, before anything is saved
+ * (W2.3, plans/w2-3-history.md): its rows, its opening, and a revision the
+ * mapping can send back. `actualAccountId` null previews a new budget
+ * account, under an ID no account here has; the revision does not depend on
+ * it. The overlap with rows already in the account is the next milestone.
+ */
+async function previewFinancialAccount({
+  id,
+  actualAccountId,
+  importStartDate,
+}: {
+  id: FinancialAccountEntity['id'];
+  actualAccountId: string | null;
+  importStartDate: string | null;
+}): Promise<FinancialResult<MappingPreview>> {
+  if (actualAccountId !== null) {
+    const account = await db.getAccount(actualAccountId);
+    if (!account || account.tombstone) return { error: 'account-not-found' };
+    if (account.closed) return { error: 'account-closed' };
+  }
+  return request<MappingPreview>(
+    `/accounts/${encodeURIComponent(id)}/preview`,
+    {
+      actualAccountId: actualAccountId ?? uuidv4(),
+      importStartDate,
+      budgetCurrency: 'USD',
+    },
+  );
 }
 
 /**
@@ -153,18 +205,23 @@ async function mapFinancialAccountToNew({
   id,
   name,
   importStartDate,
+  moveFrom,
 }: {
   id: FinancialAccountEntity['id'];
   name: string;
   importStartDate: string | null;
+  /** The budget account it fills now: a move, in one server call. */
+  moveFrom?: string;
 }): Promise<FinancialResult<FinancialAccountEntity>> {
   const trimmed = name.trim();
   if (!trimmed) return { error: 'invalid-account-name' };
   const actualAccountId = uuidv4();
-  const before = await mappedAccount(id);
+  const before = await currentMapping(id);
   const mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
-    { actualAccountId, importStartDate },
+    moveFrom === undefined
+      ? { actualAccountId, importStartDate }
+      : { actualAccountId, importStartDate, moveFrom },
   );
   if ('error' in mapped) return mapped;
   // Investments and loans are tracked off budget, as Actual suggests for
@@ -184,13 +241,25 @@ async function mapFinancialAccountToNew({
       }),
     );
   } catch (error) {
-    // Best effort: leave no mapping to an account that is not here. If the
-    // response to the map itself was lost, the screen shows the mapping to
-    // a missing account, and choosing again fixes it.
-    await requestUnmap(id);
+    // Best effort: leave no mapping to an account that is not here; a move
+    // goes back where it was. If the response to the map itself was lost,
+    // the screen shows the mapping to a missing account, and choosing again
+    // fixes it.
+    if (moveFrom === undefined) {
+      await requestUnmap(id);
+    } else {
+      await request<FinancialAccountEntity>(
+        `/accounts/${encodeURIComponent(id)}/map`,
+        {
+          actualAccountId: moveFrom,
+          importStartDate: before?.importStartDate ?? null,
+          moveFrom: actualAccountId,
+        },
+      );
+    }
     throw error;
   }
-  await forgetChecks([before]);
+  await forgetChecks([before?.actualAccountId ?? null]);
   return mapped;
 }
 
@@ -584,6 +653,7 @@ async function combineTransfer({
 export const app = createApp<FinancialHandlers>();
 app.method('financial-accounts-get', getFinancialAccounts);
 app.method('financial-account-map', mapFinancialAccount);
+app.method('financial-account-preview', previewFinancialAccount);
 // Not undoable: undo would remove the account here but not the server's
 // mapping to it. Unmapping is the way back. Not a mutator: it runs its own
 // for the local writes, after the server answered.

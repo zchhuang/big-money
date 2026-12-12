@@ -3,6 +3,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import type {
   FinancialAccountListEntity,
   LedgerAcknowledgement,
+  LedgerPlanTransferSide,
+  MappingPreview,
+  PlannedTransaction,
   RefundDecision,
   TransferDecision,
 } from '@actual-app/core/types/models';
@@ -40,6 +43,9 @@ import {
   validateTimestamp,
   validateVersion,
 } from './validation';
+
+// Thrown to roll back a preview's mapping; never leaves the service.
+const ROLLBACK = Symbol('preview-rollback');
 
 function validateObservation(observation: Observation) {
   identifier(observation.externalId);
@@ -553,6 +559,144 @@ export function createFinancialService(
       };
     });
   }
+  function projection(fileId: string, budgetCurrency: string) {
+    const accounts = new Map<string, FinancialAccount>(
+      repository.accounts(fileId).map(acct => [acct.id, acct]),
+    );
+    const entries = repository.transactions(fileId);
+    const plan = buildLedgerProjection(
+      entries,
+      accounts,
+      budgetCurrency,
+      latestBalances(repository.balances()),
+      repository.openingRows(fileId),
+    );
+    return {
+      ...plan,
+      ...transfers.plan(fileId, plan, entries, accounts),
+      ...refunds.plan(fileId, plan, entries, accounts),
+    };
+  }
+  function mapInTransaction(
+    id: string,
+    fileId: string,
+    actualId: string,
+    importStartDate: string | null,
+  ) {
+    const existing = account(id, fileId);
+    if (
+      existing.actualAccountId !== null &&
+      existing.actualAccountId !== actualId
+    ) {
+      throw new Error('financial-account-already-mapped');
+    }
+    repository.mapAccount(fileId, id, actualId, importStartDate);
+    // Newly mapped here (for the first time, or again after unmapping):
+    // removals recorded while it had no link here do not delete rows the
+    // user kept. Removals pending from before the unmap kept their link
+    // (see unmapAccount) and are left alone.
+    if (existing.actualAccountId === null) {
+      repository.excludeRemovals(
+        fileId,
+        repository
+          .accountTransactions(fileId, id)
+          .filter(entry => entry.value.status === 'removed')
+          .map(entry => entry.value.id),
+      );
+    }
+  }
+  function unmapInTransaction(id: string, fileId: string) {
+    if (account(id, fileId).actualAccountId === null) {
+      throw new Error('financial-account-not-mapped');
+    }
+    repository.unmapAccount(
+      fileId,
+      id,
+      repository
+        .accountTransactions(fileId, id)
+        .filter(
+          entry =>
+            entry.value.status === 'removed' && !entry.removalAcknowledged,
+        )
+        .map(entry => entry.value.id),
+    );
+  }
+  // This account's part of the budget's plan: its rows and its opening. The
+  // revision hashes them without the Actual account's ID, so a preview for an
+  // account the app has not created yet matches the map that creates it.
+  function preview(
+    id: string,
+    fileId: string,
+    actualId: string,
+    budgetCurrency: string,
+  ): MappingPreview {
+    const plan = projection(fileId, budgetCurrency);
+    const mine = new Set(
+      repository.accountTransactions(fileId, id).map(entry => entry.value.id),
+    );
+    const upserts = plan.upserts.filter(u => mine.has(u.canonicalId));
+    const openings = (plan.openings ?? []).filter(
+      o => o.financialAccountId === id,
+    );
+    // What else the mapping brings: removals still to apply to its rows,
+    // links between its rows and another mapped account's, and the wallet
+    // rows those links or the target account hold.
+    const deletions = plan.deletions.filter(d => mine.has(d.canonicalId));
+    const transfers = (plan.transfers ?? []).filter(
+      t => mine.has(t.out.canonicalId) || mine.has(t.in.canonicalId),
+    );
+    const linked = new Set(transfers.map(t => t.matchId));
+    const walletRows = (plan.walletRows ?? []).filter(
+      w => linked.has(w.matchId) || w.transaction.account === actualId,
+    );
+    // Hashed without the target's ID (a new account's is made up) and
+    // without what only the budget's own syncing changes (acknowledged
+    // rows, link reports), so only a source or a decision moves it. The
+    // bank balance is left out: the opening already carries it.
+    const target = (acct: string) => (acct === actualId ? null : acct);
+    const unlinked = (transaction: PlannedTransaction) => ({
+      ...transaction,
+      account: target(transaction.account),
+    });
+    const side = (s: LedgerPlanTransferSide) => ({
+      canonicalId: s.canonicalId,
+      importedId: s.importedId,
+      account: target(s.account),
+    });
+    const byId = (a: string, b: string) => a.localeCompare(b);
+    const revision = createHash('sha256')
+      .update(
+        stable({
+          upserts: upserts
+            .map(u => unlinked(u.transaction))
+            .sort((a, b) => byId(a.imported_id, b.imported_id)),
+          openings: openings.map(o => unlinked(o.transaction)),
+          deletions: deletions.map(d => d.importedId).sort(byId),
+          transfers: transfers
+            .map(t => ({
+              matchId: t.matchId,
+              revision: t.revision,
+              decidedBy: t.decidedBy,
+              out: side(t.out),
+              in: side(t.in),
+              funding: t.funding ?? null,
+            }))
+            .sort((a, b) => byId(a.matchId, b.matchId)),
+          walletRows: walletRows
+            .map(w => ({
+              matchId: w.matchId,
+              revision: w.revision,
+              kind: w.kind,
+              transaction: unlinked(w.transaction),
+            }))
+            .sort((a, b) =>
+              byId(a.transaction.imported_id, b.transaction.imported_id),
+            ),
+        }),
+      )
+      .digest('hex');
+    return { upserts, openings, deletions, transfers, walletRows, revision };
+  }
   return {
     registerAccount(
       source: Source,
@@ -625,36 +769,76 @@ export function createFinancialService(
       fileId: string,
       actualId: string,
       importStartDate: string | null,
+      {
+        preview: expected,
+        moveFrom,
+      }: {
+        // The preview the user confirmed: refused if what it showed changed.
+        preview?: { revision: string; budgetCurrency: string };
+        // A move: the Actual account it is mapped to now. Unmapped and
+        // mapped again in the same transaction, so a refused move keeps the
+        // old mapping; refused if the mapping is no longer this.
+        moveFrom?: string;
+      } = {},
     ) {
+      activeBudget(fileId);
+      identifier(actualId);
+      if (moveFrom !== undefined) identifier(moveFrom);
+      if (importStartDate !== null && !isCalendarDate(importStartDate)) {
+        throw new Error('invalid-financial-date');
+      }
+      return repository.atomic(() => {
+        if (moveFrom !== undefined) {
+          if (account(id, fileId).actualAccountId !== moveFrom) {
+            throw new Error('financial-mapping-changed');
+          }
+          if (moveFrom !== actualId) unmapInTransaction(id, fileId);
+        }
+        mapInTransaction(id, fileId, actualId, importStartDate);
+        // The user confirmed a preview: refuse if what it showed changed
+        // since (plans/w2-3-history.md).
+        if (
+          expected &&
+          preview(id, fileId, actualId, expected.budgetCurrency).revision !==
+            expected.revision
+        ) {
+          throw new Error('financial-preview-changed');
+        }
+        return account(id, fileId);
+      });
+    },
+    // What mapping this account to an Actual account would plan for it,
+    // without saving the mapping: it is made, read through the real
+    // projection, and rolled back in one transaction. A move to another
+    // Actual account is previewed as the unmap and map the app sends.
+    previewMapping(
+      id: string,
+      fileId: string,
+      actualId: string,
+      importStartDate: string | null,
+      budgetCurrency: string,
+    ): MappingPreview {
       activeBudget(fileId);
       identifier(actualId);
       if (importStartDate !== null && !isCalendarDate(importStartDate)) {
         throw new Error('invalid-financial-date');
       }
-      return repository.atomic(() => {
-        const existing = account(id, fileId);
-        if (
-          existing.actualAccountId !== null &&
-          existing.actualAccountId !== actualId
-        ) {
-          throw new Error('financial-account-already-mapped');
-        }
-        repository.mapAccount(fileId, id, actualId, importStartDate);
-        // Newly mapped here (for the first time, or again after unmapping):
-        // removals recorded while it had no link here do not delete rows the
-        // user kept. Removals pending from before the unmap kept their link
-        // (see unmapAccount) and are left alone.
-        if (existing.actualAccountId === null) {
-          repository.excludeRemovals(
-            fileId,
-            repository
-              .accountTransactions(fileId, id)
-              .filter(entry => entry.value.status === 'removed')
-              .map(entry => entry.value.id),
-          );
-        }
-        return account(id, fileId);
-      });
+      let result: MappingPreview | undefined;
+      try {
+        repository.atomic(() => {
+          const existing = account(id, fileId).actualAccountId;
+          if (existing !== null && existing !== actualId) {
+            unmapInTransaction(id, fileId);
+          }
+          mapInTransaction(id, fileId, actualId, importStartDate);
+          result = preview(id, fileId, actualId, budgetCurrency);
+          throw ROLLBACK;
+        });
+      } catch (error) {
+        if (error !== ROLLBACK) throw error;
+      }
+      if (!result) throw new Error('financial-preview-failed');
+      return result;
     },
     // Stops filling an Actual account from this account in one budget. The
     // rows it already wrote stay as ordinary rows that no longer follow the
@@ -666,20 +850,7 @@ export function createFinancialService(
     unmapAccount(id: string, fileId: string) {
       activeBudget(fileId);
       return repository.atomic(() => {
-        if (account(id, fileId).actualAccountId === null) {
-          throw new Error('financial-account-not-mapped');
-        }
-        repository.unmapAccount(
-          fileId,
-          id,
-          repository
-            .accountTransactions(fileId, id)
-            .filter(
-              entry =>
-                entry.value.status === 'removed' && !entry.removalAcknowledged,
-            )
-            .map(entry => entry.value.id),
-        );
+        unmapInTransaction(id, fileId);
         return account(id, fileId);
       });
     },
@@ -750,22 +921,7 @@ export function createFinancialService(
     // rest held as unmapped, including those mapped only in other budgets.
     projection(fileId: string, budgetCurrency: string) {
       activeBudget(fileId);
-      const accounts = new Map<string, FinancialAccount>(
-        repository.accounts(fileId).map(acct => [acct.id, acct]),
-      );
-      const entries = repository.transactions(fileId);
-      const plan = buildLedgerProjection(
-        entries,
-        accounts,
-        budgetCurrency,
-        latestBalances(repository.balances()),
-        repository.openingRows(fileId),
-      );
-      return {
-        ...plan,
-        ...transfers.plan(fileId, plan, entries, accounts),
-        ...refunds.plan(fileId, plan, entries, accounts),
-      };
+      return projection(fileId, budgetCurrency);
     },
     transferReview(fileId: string) {
       activeBudget(fileId);

@@ -3010,3 +3010,53 @@ and completed-task reports. Their checks are historical results, not new reruns.
     since this refund names a merchant; it was not a gap in the test.
 - **Not covered:** the budget's own application of the plan, which
   loot-core's tests cover; the user's real sources.
+
+## 2026-12-12 — W2.3 slice 1, milestone 1: server preview (`claude/w2-3-preview-m1`)
+
+- **Scope:** `plans/w2-3-history.md` milestone 1.
+- **Changes:**
+  - `POST /financial/accounts/:id/preview` and `previewMapping` in the
+    financial service. The service maps, projects and rolls back in one
+    transaction.
+  - A revision that hashes the account's rows and opening without the
+    Actual account's ID.
+  - `/map` takes an optional `previewRevision` with `budgetCurrency`, and
+    refuses a changed one with 409 `financial-preview-changed`.
+  - `mapAccount`/`unmapAccount` bodies moved into local functions so the
+    preview reuses them.
+  - loot-core: `MappingPreview` in `ledger-plan.ts`, and a thin
+    `financial-account-preview` handler. The route needs its caller in the
+    same change, per the sync-server guide.
+- **Checks:** fail-first. The router tests had 5 red and loot-core's 4 red
+  before the code. Mutation checks, each turning the test red, then reverted:
+  - no revision check: 1 red;
+  - no rollback: 3 red;
+  - Actual account ID in the hash: 1 red.
+- **Remaining:** milestones 2 to 4 (overlap classification and adoption,
+  the screen, Sandbox acceptance). No release note yet: nothing a user sees
+  changes until milestone 3.
+
+## 2026-12-12 — W2.3 slice 1, M1 review fixes (`claude/w2-3-preview-m1`)
+
+- **Scope:** the coordinator's two should-fixes and four nits on #72.
+- **Changes:**
+  - The preview returns and hashes `deletions`, `transfers` and
+    `walletRows` beside the rows and opening, and drops `balance`, which
+    the opening carries. The hash leaves out what only the budget's own
+    syncing changes.
+  - `/map` takes `moveFrom`: unmap and map in one transaction, or 409
+    `financial-mapping-changed`.
+  - loot-core's map and map-new handlers forward it. When the budget
+    account cannot be created, map-new moves back to the old account.
+  - `useFinancialAccounts` moves in one request and no longer restores by
+    hand. There is a new message for `financial-mapping-changed`.
+  - `/map` with `budgetCurrency` but no `previewRevision` gives 400.
+  - The revision is checked to be exactly 64 hex characters.
+- **Deleted budget:** the shared middleware refuses it with 403
+  `file-access-denied` before the store opens. The test now pins that
+  (with no store opened), not `financial-budget-not-active`, which only the
+  service raises.
+- **Checks:**
+  - Fail-first: router 8 red, loot-core 2 red, UI 4 red.
+  - Mutations, each red, then reverted: no deletions (1), links and wallet
+    rows unhashed (1), the move ignoring the current mapping (2).
