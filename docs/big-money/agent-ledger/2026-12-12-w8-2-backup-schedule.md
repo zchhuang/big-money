@@ -1,0 +1,68 @@
+# 2026-12-12 — W8.2 M2: scheduled backups, retention, health and the owner's alert (`claude/w8-2-m2-backup-schedule`)
+
+- **Scope/branch:** `claude/w8-2-m2-backup-schedule`, from main f91b55c4b
+  (after #87 and #85). Plan `plans/w8-2-backup.md` M2, plus the coordinator's
+  three follow-ups from the #87 re-review.
+- **Follow-ups from #87:**
+  - Desktop and server timeouts: the desktop app waited 20 s for its server,
+    which waits up to 30 s for the data-folder lock. The desktop now waits
+    60 s (`desktop-electron/sync-server-timing.ts`: the lock wait plus 30 s
+    for migrations and startup). Its mirror of the server's constant
+    (`SERVER_LOCK_WAIT_MS`, exported from `server-lock.ts`) is kept equal by a
+    test that loads the server's module.
+  - The lock logs `Waiting for another Big Money server, or a restore, to
+    stop using <folder>…` once while it waits. A lock file it cannot create
+    or lock fails with its path, the folder and SQLite's code (`Is the data
+    folder … writable, and on a local disk?`).
+  - The lock module now keeps each held lock's connection referenced, so the
+    lock lasts until `release()` or exit, whatever the caller keeps.
+    Deleting `serverLock =` in `app.ts` is therefore harmless by design;
+    deleting the acquire fails `app.test.ts`.
+  - `--allow-unknown`: the prompt is `backups/confirm.ts`, tested for end of
+    input, a closed terminal, other answers and a piped `restore`. The test
+    found that `printf restore |` (no newline) was read as a no; fixed.
+- **M2 changes** (`packages/sync-server/src/backups/`):
+  - `jobs.ts`: `backups.run`, a `system` job on `BACKUP_SCHEDULE` (default
+    `0 3 * * *`, `BACKUP_TIMEZONE`), run once at start until one succeeds;
+    3 attempts with 5–30 min backoff; errors are our own codes and text
+    (`backup.ENOSPC`, `backup.no-recipients` with action `configuration`),
+    never a path. After the backup it prunes; a failed prune is logged and
+    left for the next run.
+  - `retention.ts`: newest per day, ISO week and month for the 7, 4 and 12
+    most recent periods that have a backup (UTC); only our own names are
+    ever deleted, with their checksum files. `LocalTarget.remove`.
+  - `startup.ts` (from `app.ts`, after the lock): removes stale backup and
+    restore staging, then backs up read-only before pending migrations and
+    stops the upgrade if that fails (`BACKUP_BEFORE_MIGRATIONS=off` skips).
+  - `health.ts`: `/health` gains `backups` (`lastSuccessAt`, `lastFailureAt`,
+    `failing`, `stale` after 48 h); times and flags only.
+  - `runtime.ts`: the layout, version and job deps from the environment.
+    Backups register without Plaid; with backups off their schedule is
+    removed.
+  - Alert (W10): `backup.attention` (`alerts/sources/backup-attention.ts`),
+    raised only on the server owner's personal profile (new
+    `serverOwnerProfileId`), evaluated after every backup attempt and in the
+    sweep, only while alerts (Plaid) are on. loot-core's `AlertEntity` has
+    the new type. The owner-profile choice was proposed to the coordinator
+    and built while waiting for the answer.
+- **Docs:** BACKUP.md (scheduled backups, pruning, before migrations,
+  `/health`, the alert, lock messages, the 60 s desktop wait), ALERTS.md (the
+  new source), ARCHITECTURE_LEDGER L024, ROADMAP W8 progress, the
+  sync-server guide, the plan (M2 checked, Surprises), and release note
+  `w8-2-backup-schedule.md`.
+- **Checks:** see the PR's Testing section for the commands and counts. New
+  tests: `retention.test.ts`, `jobs.test.ts` (real job framework, fake
+  clock), `startup.test.ts`, `confirm.test.ts`, `app.test.ts`,
+  `backup-attention.test.ts`, two in `background-jobs.test.ts`, three in
+  `server-lock.test.ts`, and `desktop-electron/tests/sync-server-timing.test.ts`.
+  Mutations each turned tests red: `app.ts` taking no lock; no backup before
+  migrations; no last line in the prompt; prune ignoring retention;
+  configuration errors retried; no first run; non-ISO weeks; a backup with
+  nothing pending; no wait log; no alert evaluation after a backup; every
+  profile alerted. Manually, on a built server with a one-minute schedule
+  and scratch data: the first backup at start, the scheduled one a minute
+  later replacing it (same day), last month's backups and `notes.txt` kept,
+  `/health` showing the status, exit 143 on SIGTERM.
+- **Remaining:** M3 (S3-compatible target, optional); W8.3 (export, deletion,
+  vault key rotation); the inbox screen that shows `backup.attention`
+  (alerts M2). Not verified: opening a backup with the standard `age` CLI.

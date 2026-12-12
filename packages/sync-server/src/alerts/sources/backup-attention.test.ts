@@ -1,0 +1,114 @@
+import type { JobStatus } from '#jobs/models';
+
+import { backupAttention } from './backup-attention';
+
+const NOW = Date.parse('2026-12-12T12:00:00.000Z');
+const HOUR = 60 * 60 * 1000;
+
+function status(overrides: Partial<JobStatus>): JobStatus {
+  return {
+    state: 'succeeded',
+    lastSuccessAt: new Date(NOW - 9 * HOUR).toISOString(),
+    lastFailureAt: null,
+    lastError: null,
+    nextRunAt: null,
+    ...overrides,
+  };
+}
+
+describe('the backup.attention source', () => {
+  it('raises an action alert, with the job error code, when the last run failed for good', () => {
+    for (const state of ['failed', 'dead'] as const) {
+      const report = backupAttention(
+        status({
+          state,
+          lastFailureAt: new Date(NOW - HOUR).toISOString(),
+          lastError: {
+            code: 'backup.ENOSPC',
+            action: null,
+            message: 'The backup could not be written (ENOSPC).',
+          },
+        }),
+        NOW,
+      );
+      expect(report).toEqual({
+        type: 'backup.attention',
+        subjects: ['backup:server'],
+        unknown: [],
+        raised: [
+          {
+            type: 'backup.attention',
+            dedupeKey: 'backup:server',
+            severity: 'action',
+            variant: 'action:failed',
+            payload: {
+              reason: 'failed',
+              lastSuccessAt: new Date(NOW - 9 * HOUR).toISOString(),
+              lastFailureAt: new Date(NOW - HOUR).toISOString(),
+              code: 'backup.ENOSPC',
+            },
+          },
+        ],
+      });
+    }
+  });
+
+  it('warns when no backup succeeded in 48 hours, or ever', () => {
+    for (const lastSuccessAt of [
+      new Date(NOW - 49 * HOUR).toISOString(),
+      null,
+    ]) {
+      const report = backupAttention(status({ lastSuccessAt }), NOW);
+      expect(report.raised).toEqual([
+        expect.objectContaining({
+          severity: 'warning',
+          variant: 'warning:stale',
+          payload: {
+            reason: 'stale',
+            lastSuccessAt,
+            lastFailureAt: null,
+            code: null,
+          },
+        }),
+      ]);
+    }
+  });
+
+  it('raises nothing for a backup within 48 hours, so an open alert resolves', () => {
+    expect(
+      backupAttention(
+        status({ lastSuccessAt: new Date(NOW - 47 * HOUR).toISOString() }),
+        NOW,
+      ),
+    ).toEqual({
+      type: 'backup.attention',
+      subjects: ['backup:server'],
+      raised: [],
+      unknown: [],
+    });
+  });
+
+  it('does not judge while a run is queued or running, even a retry after a failure', () => {
+    for (const state of ['queued', 'running'] as const) {
+      const report = backupAttention(
+        status({
+          state,
+          lastSuccessAt: null,
+          lastFailureAt: new Date(NOW - HOUR).toISOString(),
+        }),
+        NOW,
+      );
+      expect(report.raised).toEqual([]);
+      expect(report.unknown).toEqual(['backup:server']);
+    }
+  });
+
+  it('watches nothing when backups are off, so an old alert is deleted', () => {
+    expect(backupAttention(null, NOW)).toEqual({
+      type: 'backup.attention',
+      subjects: [],
+      raised: [],
+      unknown: [],
+    });
+  });
+});

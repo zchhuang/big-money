@@ -5,9 +5,9 @@ server writes an encrypted copy of everything it holds to a folder you choose,
 and restores it onto an empty data folder with one command. Code:
 `packages/sync-server/src/backups/`.
 
-**Status (M1):** backups on demand (`backup:now`) and restore. Scheduled
-backups, pruning, a `/health` status and an alert for a failed or missing
-backup are M2. An off-site S3-compatible target is M3.
+**Status (M2):** scheduled backups, pruning, a backup before every upgrade's
+migrations and a `/health` status, on top of M1's backups on demand
+(`backup:now`) and restore. An off-site S3-compatible target is M3.
 
 ## What a backup holds
 
@@ -25,8 +25,8 @@ encryption, is plain, which is why the whole backup is encrypted.
 
 Plaintext staging (`<data folder>/.backup-tmp/`, and
 `.big-money-restore-*` inside a restore target) is private to you and removed
-when each run ends; a run also removes any its kind left over an hour ago by
-a crash.
+when each run ends. Each run, and each server start, also removes any left
+over an hour ago by a crash.
 
 A backup is made while the server runs: SQLite's online backup copies the
 databases, and budget files are replaced atomically, so a copy is never half
@@ -80,10 +80,71 @@ Run from the repository root.
    - `BACKUP_RECIPIENTS`: the public key from step 1. Several keys, separated
      by commas, are allowed; any one of them can then restore.
 
-5. Make a backup and check it (next sections), then run the
+   Optional:
+   - `BACKUP_SCHEDULE`: when backups run, as a cron expression. Default
+     `0 3 * * *`, daily at 03:00.
+   - `BACKUP_TIMEZONE`: the schedule's time zone, such as
+     `America/New_York`. Default: the server's.
+   - `BACKUP_BEFORE_MIGRATIONS=off`: upgrade without the backup before
+     migrations (below). Leave it on.
+
+5. Restart the server. It makes its first backup at once, then on the
+   schedule. Check it (next sections), then run the
    [drill](#the-restore-drill).
 
-## Make a backup
+With neither `BACKUP_DIR` nor `BACKUP_RECIPIENTS` set, the server makes no
+backups and runs as stock Actual. With only one of them set, every scheduled
+backup fails and says which one is missing.
+
+## Scheduled backups
+
+The server runs `backups.run`, a background job
+([JOBS.md](JOBS.md)), on `BACKUP_SCHEDULE`, and once at start if it has
+never made one. A failed run is retried twice, 5 and then up to 30 minutes
+later; a missing or wrong public key is not retried. The job's error says
+what went wrong without a path or a key, such as
+`The backup could not be written (ENOSPC).`
+
+**Pruning.** After each backup the server keeps the newest backup of each of
+the 7 most recent days, 4 most recent ISO weeks (Monday to Sunday) and 12
+most recent months that have one, and deletes the rest with their checksum
+files. Days count in UTC, like the names. Counting periods that have a
+backup, not calendar periods back from today, means a server that was off
+for a while still keeps its last backups. Only files named like our backups
+are ever deleted: anything else in the folder is yours and stays. A failed
+deletion is retried after the next backup. Deleted data stays in older
+backups until they are pruned, up to 12 months.
+
+**Before migrations.** When an upgrade has migrations to apply, the server
+backs up first, before anything touches the data, so every upgrade has a way
+back. If that backup fails, the server does not start and says why; fix the
+backup settings, or set `BACKUP_BEFORE_MIGRATIONS=off` to upgrade without
+one. Its backup is pruned like any other.
+
+**`/health`** shows, with backups configured:
+
+```json
+"backups": {
+  "lastSuccessAt": "2026-12-12T03:00:01.000Z",
+  "lastFailureAt": null,
+  "failing": false,
+  "stale": false
+}
+```
+
+`failing` is true when the latest attempt failed (a retry may still be
+due); `stale` when no backup succeeded in the last 48 hours. The route is
+unauthenticated, so it shows only times and flags, never a path or a
+reason; the reason is in the server log. It covers scheduled backups, not
+`backup:now` or the backup before migrations.
+
+**The alert.** With alerts on (Plaid configured), the server owner gets a
+`backup.attention` alert ([ALERTS.md](ALERTS.md)) when a scheduled backup
+fails for good (an action) or none has succeeded in 48 hours (a warning). It
+resolves after the next successful backup. Other people on the server do
+not see it. Without Plaid there is no alert; watch `/health` instead.
+
+## Make a backup now
 
 ```bash
 yarn workspace @actual-app/sync-server backup:now
@@ -180,9 +241,14 @@ system releases it however the server ends (stopped, killed or crashed), so
 there is never a stale lock to delete. Restore takes the same lock and holds
 it for its whole run: it refuses with "Stop the server first" while a server
 holds it, and a server cannot start while a restore runs. A dry run takes no
-lock. A server started on a held folder waits up to 30 seconds (the desktop
-app restarts its server at once while the old one finishes its jobs), then
-exits saying another server or a restore is using the folder.
+lock. A server started on a held folder logs `Waiting for another Big Money
+server, or a restore, to stop using <folder>…` and waits up to 30 seconds
+(the desktop app restarts its server at once while the old one finishes its
+jobs; the desktop app itself waits 60 seconds for its server to start), then
+exits saying another server or a restore is using the folder. A server that
+cannot create the lock file at all exits with `Can't create or lock
+<folder>/.server.lock.sqlite (…). Is the data folder <folder> writable, and
+on a local disk?`, so a container restarting in a loop says why.
 
 **Keep the data folder on a local disk.** SQLite's locks are unreliable on
 network or synced file systems (NFS, SMB, iCloud Drive), so two servers there
@@ -225,6 +291,7 @@ password hash and session when restored. So:
   To confirm from a script, pipe it in:
   `echo restore | yarn workspace @actual-app/sync-server backup:restore … --allow-unknown`.
   Anything else, or the end of input (a closed or empty pipe), is a no.
+  A last line without a newline counts (`printf restore | …`).
 - After losing the server, its history is gone, so every restore needs
   `--allow-unknown`. Before confirming, check that the time and machine match
   a backup you expect, and that the file came from your own disk. The

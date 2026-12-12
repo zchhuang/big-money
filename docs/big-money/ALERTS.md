@@ -24,6 +24,7 @@ delivery (M3), and no preferences (M4).
 | `repository.ts`                   | Profile-scoped SQL, payloads sealed; the sweep's cross-profile purge     |
 | `service.ts`                      | Raise, resolve, remove, list, mark read, dismiss                         |
 | `sources/connection-attention.ts` | Pure: connection health to alerts                                        |
+| `sources/backup-attention.ts`     | Pure: the backup job's status to the server owner's alert (W8.2)         |
 | `jobs.ts`                         | `alerts.evaluate`, `alerts.sweep`, `enqueueEvaluation`, `scheduleSweep`  |
 | `router.ts`                       | `/alerts` routes                                                         |
 | `index.ts`                        | `createAlertStore(db, vault, profileId)` and the public exports          |
@@ -33,7 +34,8 @@ loot-core calls the routes from `server/financial/alerts.ts`
 `AlertEntity` and `AlertInbox` in `types/models/alert.ts`.
 
 Alerts are on exactly when Plaid is configured: the payloads are sealed with
-Plaid's encryption key, and Plaid is the only thing watched so far. Without
+Plaid's encryption key. Without Plaid, scheduled backups still run and
+`/health` still reports them, but nothing is alerted. Without
 it no alert job is registered, and `GET /alerts` answers an empty inbox with
 `enabled: false`.
 
@@ -116,6 +118,27 @@ the alert with the same functions as the connection row
 (`connectionStatus`, `connectionHint`), so the inbox and Bank Sync cannot
 disagree. A `retrying` connection is not alerted on: the job is still
 trying, and the row itself says so.
+
+### `backup.attention`
+
+Scheduled backups ([BACKUP.md](BACKUP.md)) belong to the server, not to a
+profile, so this alert is raised only on the **server owner's personal
+profile** (the person who signed up first). It reads the `backups.run` job's
+status, the same one `/health` reports:
+
+| Backup job                                      | Alert                             |
+| ----------------------------------------------- | --------------------------------- |
+| latest run `failed` or `dead` (no retry left)   | open, `action`                    |
+| no success in 48 hours, or ever                 | open, `warning`                   |
+| a run queued or running (the first, or a retry) | unknown: an open alert stays open |
+| succeeded in the last 48 hours                  | resolves                          |
+| backups not configured                          | no subject: the alert is deleted  |
+
+The payload is `reason` (`failed` or `stale`), `lastSuccessAt`,
+`lastFailureAt` and the job's error `code` (for example `backup.ENOSPC`),
+never a path. Key `backup:server`. Evaluation runs after every backup
+attempt (the job's `afterOutcome`) and in the hourly sweep, which watches the
+owner's profile while backups are configured.
 
 ## When evaluation runs
 

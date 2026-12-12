@@ -39,6 +39,7 @@ import type { LegacyCopyResult } from './legacy-data-dir';
 import { getMenu } from './menu';
 import { retry as promiseRetry } from './retry';
 import type { AppInitFailurePayload } from './server';
+import { SYNC_SERVER_WAIT_TIMEOUT_MS } from './sync-server-timing';
 import { isInternalUrl } from './trusted-url';
 import {
   get as getWindowState,
@@ -496,7 +497,9 @@ async function startSyncServer() {
       });
     });
 
-    const SYNC_SERVER_WAIT_TIMEOUT = 20000; // wait 20 seconds for the server to start - if it doesn't, throw an error
+    // The server may first wait for the previous one to let go of the data
+    // folder; see sync-server-timing.ts.
+    const SYNC_SERVER_WAIT_TIMEOUT = SYNC_SERVER_WAIT_TIMEOUT_MS;
 
     const syncServerTimeout = new Promise<void>((_, reject) => {
       setTimeout(() => {

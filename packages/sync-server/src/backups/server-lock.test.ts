@@ -1,10 +1,14 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { acquireServerLock, tryAcquireServerLock } from './server-lock';
+import {
+  acquireServerLock,
+  SERVER_LOCK_FILE,
+  tryAcquireServerLock,
+} from './server-lock';
 import type { ServerLock } from './server-lock';
 
 // The lock is held by the operating system for an open connection, so the
@@ -96,17 +100,53 @@ describe('the server lock', () => {
     // which may take a moment to finish its jobs.
     const stopping = startHolder(1000);
     await expect(stopping.answer).resolves.toBe('locked');
-    held = await acquireServerLock(dataDir, { waitMs: 10_000, retryMs: 50 });
+    const log = vi.fn();
+    held = await acquireServerLock(dataDir, {
+      waitMs: 10_000,
+      retryMs: 50,
+      log,
+    });
     expect(held).not.toBeNull();
+    // Said once, so a log shows why startup paused.
+    expect(log.mock.calls).toEqual([
+      [
+        `Waiting for another Big Money server, or a restore, to stop using ${dataDir}…`,
+      ],
+    ]);
   });
 
   it('gives up with a clear message when the holder does not stop', async () => {
     const holder = startHolder();
     await expect(holder.answer).resolves.toBe('locked');
     await expect(
-      acquireServerLock(dataDir, { waitMs: 300, retryMs: 50 }),
+      acquireServerLock(dataDir, { waitMs: 300, retryMs: 50, log: vi.fn() }),
     ).rejects.toThrow(
       `Another Big Money server, or a restore, is using the data folder ${dataDir}. Stop it first.`,
     );
+  });
+
+  it.each<[string, () => string, string]>([
+    [
+      'a data folder it cannot write to',
+      () => {
+        chmodSync(dataDir, 0o500);
+        return dataDir;
+      },
+      'SQLITE_CANTOPEN',
+    ],
+    [
+      'a data folder that does not exist',
+      () => join(dataDir, 'missing'),
+      'Cannot open database because the directory does not exist',
+    ],
+  ])('names the lock file and the folder for %s', (_case, folder, detail) => {
+    const target = folder();
+    try {
+      expect(() => tryAcquireServerLock(target)).toThrow(
+        `Can't create or lock ${join(target, SERVER_LOCK_FILE)} (${detail}). Is the data folder ${target} writable, and on a local disk?`,
+      );
+    } finally {
+      chmodSync(dataDir, 0o700);
+    }
   });
 });

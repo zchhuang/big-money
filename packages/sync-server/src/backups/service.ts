@@ -19,7 +19,11 @@ import {
 } from './models';
 import type { BackupManifest, BackupResult, ServerLayout } from './models';
 import { appliedMigrations, describeFile, snapshotServer } from './snapshot';
-import { removeStaleStaging } from './staging';
+import {
+  BACKUP_STAGING_DIR,
+  BACKUP_STAGING_PREFIX,
+  removeStaleStaging,
+} from './staging';
 
 async function sha256File(path: string): Promise<string> {
   const hash = createHash('sha256');
@@ -37,10 +41,10 @@ export function backupName(now: Date): string {
 
 /** Staging for plaintext, inside the data directory and private to the owner. */
 export async function makeStaging(dataDir: string, now = Date.now()) {
-  const root = join(dataDir, '.backup-tmp');
+  const root = join(dataDir, BACKUP_STAGING_DIR);
   await mkdir(root, { recursive: true, mode: 0o700 });
-  await removeStaleStaging(root, 'run-', now);
-  return mkdtemp(join(root, 'run-'));
+  await removeStaleStaging(root, BACKUP_STAGING_PREFIX, now);
+  return mkdtemp(join(root, BACKUP_STAGING_PREFIX));
 }
 
 export type CreateBackupOptions = {

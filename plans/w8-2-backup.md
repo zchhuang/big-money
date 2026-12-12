@@ -250,7 +250,8 @@ backup, and the vault key to open sealed bank data inside it.
 ## Progress
 
 - [x] M1 — CLI backup and restore, drill test, BACKUP.md
-- [ ] M2 — schedule, retention, health
+- [x] M2 — schedule, retention, health, backup before migrations, the
+      owner's `backup.attention` alert (branch `claude/w8-2-m2-backup-schedule`)
 - [ ] M3 — off-site target (optional)
 
 ## Surprises
@@ -277,3 +278,18 @@ backup, and the vault key to open sealed bank data inside it.
   at the same instant can both be refused with no busy wait, so the lock
   waits 250 ms. Renaming the data folder fails on a mount point, so restore
   swaps its contents instead.
+- **M2 (2026-12-12):**
+  - Alerts belong to a profile; a backup is the server's. The alert goes to
+    the server owner's personal profile (proposed to the coordinator; built
+    while waiting for the answer), and only while Plaid (alerts) is on.
+  - The stale threshold is 48 hours (the coordinator's), not the 36 the plan
+    first said.
+  - Retention counts periods that have a backup (restic's rule), so a
+    server that was off keeps its last backups; the setup backup and the
+    first scheduled one on the same day leave one.
+  - `printf restore |` (no newline) was read as a no: readline gives a last
+    unterminated line only to its `line` event. Fixed with a test.
+  - The desktop app waited 20 s for its server, which waits 30 s for the lock:
+    the desktop now waits 60 s, tied to the server's constant by a test.
+  - The lock module keeps each held lock's connection referenced itself, so
+    holding it no longer depends on `app.ts` keeping a variable.

@@ -17,6 +17,8 @@ export type BackupTarget = {
   put(name: string, body: Readable): Promise<{ size: number; sha256: string }>;
   /** Backup names in the target, oldest first. Other files are ignored. */
   list(): Promise<string[]>;
+  /** Deletes a backup and its checksum file. Refuses any other name. */
+  remove(name: string): Promise<void>;
   path(name: string): string;
 };
 
@@ -80,6 +82,14 @@ export function createLocalTarget(dir: string): BackupTarget {
         throw error;
       }
       return names.filter(name => BACKUP_NAME_PATTERN.test(name)).sort();
+    },
+    async remove(name) {
+      // Only our own backups: the folder may hold the owner's other files.
+      if (!BACKUP_NAME_PATTERN.test(name)) {
+        throw new Error('invalid backup name');
+      }
+      await rm(join(dir, `${name}.sha256`), { force: true });
+      await rm(join(dir, name), { force: true });
     },
     path(name) {
       return join(dir, name);

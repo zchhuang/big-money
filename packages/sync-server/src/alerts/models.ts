@@ -29,14 +29,31 @@ export type ConnectionAttentionPayload = {
   code: string | null;
 };
 
+/**
+ * `backup.attention`: the server's scheduled backups need its owner (W8.2).
+ * Server-wide, so it is raised only on the server owner's personal profile.
+ * Times and a job error code only, never a path.
+ */
+export type BackupAttentionPayload = {
+  /** `failed`: the last run failed for good; `stale`: none in 48 hours. */
+  reason: 'failed' | 'stale';
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  code: string | null;
+};
+
 /** Every alert type and its payload. A new type is a new entry here. */
 export type AlertPayloads = {
   'connection.attention': ConnectionAttentionPayload;
+  'backup.attention': BackupAttentionPayload;
 };
 
 export type AlertType = keyof AlertPayloads;
 
-export const ALERT_TYPES: readonly AlertType[] = ['connection.attention'];
+export const ALERT_TYPES: readonly AlertType[] = [
+  'connection.attention',
+  'backup.attention',
+];
 
 /** What a source says should be open. */
 export type AlertDraft<T extends AlertType = AlertType> = {

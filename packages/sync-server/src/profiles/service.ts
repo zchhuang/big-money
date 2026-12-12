@@ -36,6 +36,11 @@ export function createProfileService(db: Database.Database) {
       return repository.personalProfileId(userId);
     },
 
+    /** Where server-wide alerts go: the owner's personal profile, if any. */
+    serverOwnerProfileId(): string | null {
+      return repository.serverOwnerProfileId() ?? null;
+    },
+
     // The profile a request acts for: the one it names, if the person is an
     // enabled member of it, otherwise their personal profile. Returns null
     // when the named profile is not theirs, so the caller can deny without

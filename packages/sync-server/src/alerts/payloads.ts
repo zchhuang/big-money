@@ -65,8 +65,28 @@ function connectionAttention(
   return { provider, connectionId, institutionName, state, action, code };
 }
 
+function backupAttention(raw: unknown): AlertPayloads['backup.attention'] {
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('alert-payload-invalid');
+  }
+  const reason = field(raw, 'reason');
+  const lastSuccessAt = stringOrNull(field(raw, 'lastSuccessAt'));
+  const lastFailureAt = stringOrNull(field(raw, 'lastFailureAt'));
+  const code = stringOrNull(field(raw, 'code'));
+  if (
+    (reason !== 'failed' && reason !== 'stale') ||
+    lastSuccessAt === undefined ||
+    lastFailureAt === undefined ||
+    code === undefined
+  ) {
+    throw new Error('alert-payload-invalid');
+  }
+  return { reason, lastSuccessAt, lastFailureAt, code };
+}
+
 const parsers: { [T in AlertType]: (raw: unknown) => AlertPayloads[T] } = {
   'connection.attention': connectionAttention,
+  'backup.attention': backupAttention,
 };
 
 export function isAlertType(value: unknown): value is AlertType {

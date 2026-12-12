@@ -24,7 +24,22 @@ export type ConnectionAttentionAlert = {
   };
 };
 
-export type AlertEntity = ConnectionAttentionAlert & {
+/**
+ * The server's scheduled backups need its owner: the last run failed for
+ * good, or none succeeded in 48 hours. Raised only for the server owner's
+ * personal profile. Times and the job's error code only.
+ */
+export type BackupAttentionAlert = {
+  type: 'backup.attention';
+  payload: {
+    reason: 'failed' | 'stale';
+    lastSuccessAt: string | null;
+    lastFailureAt: string | null;
+    code: string | null;
+  };
+};
+
+export type AlertEntity = (ConnectionAttentionAlert | BackupAttentionAlert) & {
   id: string;
   severity: AlertSeverity;
   state: 'open' | 'resolved';
