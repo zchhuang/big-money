@@ -1,9 +1,5 @@
-import type {
-  HeldListReason,
-  HeldRow,
-  LedgerPlan,
-  PlannedTransaction,
-} from '#types/models';
+import { isListedHeldReason } from '#shared/held';
+import type { HeldRow, LedgerPlan, PlannedTransaction } from '#types/models';
 
 import {
   amountsThatLand,
@@ -18,18 +14,6 @@ import { decideRefundUndos } from './refunds';
 // The held list (W2.3 slice 2, plans/w2-3-held.md): the bank transactions
 // the sync would hold back if it ran now, from the same decisions it makes,
 // without writing anything.
-
-const LISTED: ReadonlySet<string> = new Set<HeldListReason>([
-  'locked',
-  'split',
-  'missing-row',
-  'duplicate-rows',
-  'mapping-conflict',
-  'account-unavailable',
-]);
-function isListed(reason: string): reason is HeldListReason {
-  return LISTED.has(reason);
-}
 
 function bankOf(transaction: PlannedTransaction): NonNullable<HeldRow['bank']> {
   return {
@@ -78,7 +62,7 @@ export function describeHeld(
   const held: HeldRow[] = [];
   for (const { canonicalId, id, reason } of decideSync(plan, rows, openAccounts)
     .held) {
-    if (!isListed(reason)) continue;
+    if (!isListedHeldReason(reason)) continue;
     const upsert = upserts.get(canonicalId);
     if (upsert) {
       const row = rowOf(id, upsert.transaction.imported_id);
@@ -119,7 +103,7 @@ export function describeHeld(
   );
   for (const { financialAccountId, id, reason } of openingsHeld) {
     const opening = byAccount.get(financialAccountId);
-    if (!opening || !isListed(reason)) continue;
+    if (!opening || !isListedHeldReason(reason)) continue;
     const row = rowOf(id, opening.transaction.imported_id);
     held.push({
       kind: 'opening',

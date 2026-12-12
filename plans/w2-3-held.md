@@ -184,9 +184,24 @@ revisit any of them.
 - [x] Decisions approved (coordinator, 2026-12-12)
 - [x] M1 server list (2026-12-12)
 - [x] M2 Review section (2026-12-12)
-- [ ] M3 links and acceptance
+- [x] M3 links and acceptance (2026-12-12; Sandbox run in ROADMAP)
 
 ## Surprises
+
+- M3: the old warning counted every held row, `not-imported` included, and
+  said "1 bank transactions". It now counts what the list shows, openings
+  held for a listed reason included, with a singular form. Rows Actual's
+  import left out get their own warning, since the list cannot show them
+  and dropping them would hide them; the coordinator may prefer otherwise.
+  The list's reasons moved to `shared/held.ts` so the client counts the
+  same set the server lists.
+- M3: the balance check reads the account's list only once it has a check,
+  so an account with no mapped bank account never asks, and it reads again
+  whenever the check's figures change. When the list cannot be read it says
+  nothing; Review says why.
+- M3 on Sandbox: Plaid's custom user cannot change a transaction, so the
+  run used `user_transactions_dynamic`, whose `/transactions/refresh` posts
+  the pending ones: a reconciled pending row the bank posts is the change.
 
 - M1: when the only copy of a row another device wrote is deleted here, the
   sync holds it as `mapping-conflict`, not `missing-row` (`findByImportedId`
