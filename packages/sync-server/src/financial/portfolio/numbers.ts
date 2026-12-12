@@ -24,7 +24,7 @@ function isUnits(units: unknown): units is string {
   return (
     typeof units === 'string' &&
     /^(0|-?[1-9]\d*)$/.test(units) &&
-    units.length <= MAX_DIGITS
+    units.replace('-', '').length <= MAX_DIGITS
   );
 }
 export function validateQuantity(quantity: Quantity) {
@@ -69,6 +69,23 @@ function parseDecimal(decimal: string, maxScale: number) {
   if (scale > maxScale) throw new Error('financial-precision-loss');
   if (digits.length > MAX_DIGITS) throw new Error('invalid-financial-decimal');
   return { units: match[1] + digits, scale };
+}
+// The same number at its smallest scale, so 1.0 and 1 compare equal.
+function smallest<T extends { units: string; scale: number }>(value: T): T {
+  let { units, scale } = value;
+  while (scale > 0 && units.endsWith('0')) {
+    units = units.slice(0, -1);
+    scale--;
+  }
+  return { ...value, units, scale };
+}
+export function normalizeQuantity(quantity: Quantity): Quantity {
+  validateQuantity(quantity);
+  return smallest({ units: quantity.units, scale: quantity.scale });
+}
+export function normalizePrice(price: Price): Price {
+  validatePrice(price);
+  return smallest({ code: price.code, units: price.units, scale: price.scale });
 }
 export function decimalToQuantity(decimal: string): Quantity {
   return parseDecimal(decimal, MAX_QUANTITY_SCALE);

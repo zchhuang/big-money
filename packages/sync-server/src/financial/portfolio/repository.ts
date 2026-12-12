@@ -142,7 +142,7 @@ export function createPortfolioRepository(
       return db
         .prepare<unknown[], SnapshotRow>(
           `SELECT * FROM portfolio_holding_snapshots WHERE profile_id=? AND account_id=?
-           ORDER BY version, rowid`,
+           ORDER BY provider, connection_id, version, rowid`,
         )
         .all(profileId, accountId)
         .map(snapshotValue);
@@ -162,7 +162,7 @@ export function createPortfolioRepository(
     ) {
       db.prepare(
         `INSERT INTO portfolio_activity(profile_id,id,account_id,date,payload) VALUES (?,?,?,?,?)
-         ON CONFLICT(profile_id,id) DO UPDATE SET date=excluded.date,payload=excluded.payload`,
+         ON CONFLICT(profile_id,id) DO UPDATE SET account_id=excluded.account_id,date=excluded.date,payload=excluded.payload`,
       ).run(
         profileId,
         activity.id,

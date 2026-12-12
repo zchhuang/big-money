@@ -195,7 +195,8 @@ describe('portfolio ingestion', () => {
     expect(history.map(entry => entry.version)).toEqual([1, 2]);
     expect(
       store.portfolio.latestHoldings(brokerage())?.positions[0].price,
-    ).toEqual({ code: 'USD', units: '10250', scale: 2 });
+      // Stored at its smallest scale.
+    ).toEqual({ code: 'USD', units: '1025', scale: 1 });
   });
 
   it('ignores an older read that arrives after a newer one', () => {
@@ -375,6 +376,183 @@ describe('portfolio ingestion', () => {
     store.ingestBatch(batch());
     store.ingestBatch(batch({ version: 5 }));
     expect(store.portfolio.activity(brokerage())[0].version).toBe(5);
+  });
+
+  it('takes the latest snapshot across sources by when it was last read', () => {
+    // A second connection feeds the same account (a relink, say) and its
+    // version counter starts lower than the first one's.
+    const relink = { provider: 'fixture-broker', connectionId: 'broker-2' };
+    store.ingestBatch(batch({ version: 5 }));
+    store.registerAccount(
+      relink,
+      'brokerage-again',
+      { name: 'Fixture brokerage', type: 'investment', currency: usd },
+      brokerage(),
+    );
+    store.ingestBatch(
+      batch({
+        source: relink,
+        version: 1,
+        observedAt: '2026-12-12T12:00:00Z',
+        accounts: [
+          {
+            externalId: 'brokerage-again',
+            definition: {
+              name: 'Fixture brokerage',
+              type: 'investment',
+              currency: usd,
+            },
+          },
+        ],
+        holdings: [{ sourceAccountId: 'brokerage-again', positions: [] }],
+        activity: undefined,
+      }),
+    );
+    expect(store.portfolio.latestHoldings(brokerage())).toMatchObject({
+      source: relink,
+      positions: [],
+    });
+    // History keeps each source's series apart, each oldest first.
+    expect(
+      store.portfolio
+        .holdingHistory(brokerage())
+        .map(entry => [entry.source.connectionId, entry.version]),
+    ).toEqual([
+      ['broker-1', 5],
+      ['broker-2', 1],
+    ]);
+    // The first connection reading its old state again does not make it
+    // current: it was confirmed, but earlier than the relink's read.
+    store.ingestBatch(
+      batch({ version: 6, observedAt: '2026-12-11T13:00:00Z' }),
+    );
+    expect(store.portfolio.latestHoldings(brokerage())?.source).toEqual(relink);
+  });
+
+  it('moves activity the source reassigned to another account', () => {
+    const ira = {
+      externalId: 'ira',
+      definition: {
+        name: 'Fixture IRA',
+        type: 'investment' as const,
+        currency: usd,
+      },
+    };
+    const accounts = [...batch().accounts, ira];
+    store.ingestBatch(batch({ accounts }));
+    store.ingestBatch(
+      batch({
+        version: 2,
+        accounts,
+        activity: {
+          window: { from: '2026-11-01', to: '2026-12-11' },
+          records: [activity({ sourceAccountId: 'ira' })],
+        },
+      }),
+    );
+    const iraId = store.resolveAccount(source, 'ira').id;
+    expect(store.portfolio.activity(brokerage())).toEqual([]);
+    expect(store.portfolio.activity(iraId)).toEqual([
+      expect.objectContaining({ accountId: iraId }),
+    ]);
+  });
+
+  it('rejects malformed records instead of failing the batch', () => {
+    const malformed = JSON.parse('null');
+    const summary = store.ingestBatch(
+      batch({
+        securities: [security(), malformed],
+        holdings: [
+          { sourceAccountId: 'brokerage', positions: [position(), malformed] },
+          malformed,
+        ],
+        activity: {
+          window: { from: '2026-11-01', to: '2026-12-11' },
+          records: [activity(), malformed],
+        },
+      }),
+    );
+    expect(summary.rejected).toEqual([
+      {
+        kind: 'security',
+        externalId: '(malformed)',
+        reason: 'invalid-financial-security',
+      },
+      {
+        kind: 'holding',
+        externalId: 'brokerage',
+        reason: 'invalid-financial-position',
+      },
+      {
+        kind: 'holding',
+        externalId: '(malformed)',
+        reason: 'invalid-financial-holdings',
+      },
+      {
+        kind: 'activity',
+        externalId: '(malformed)',
+        reason: 'invalid-financial-activity',
+      },
+    ]);
+    expect(summary.portfolio?.activity.created).toBe(1);
+  });
+
+  it('rejects a position whose tax lot is malformed', () => {
+    const summary = store.ingestBatch(
+      batch({
+        holdings: [
+          {
+            sourceAccountId: 'brokerage',
+            positions: [position({ taxLots: [JSON.parse('null')] })],
+          },
+        ],
+      }),
+    );
+    expect(summary.rejected).toEqual([
+      {
+        kind: 'holding',
+        externalId: 'brokerage',
+        reason: 'invalid-financial-position',
+      },
+    ]);
+  });
+
+  it('fails the batch with a reason when the activity window is missing', () => {
+    expect(() =>
+      store.ingestBatch(batch({ activity: JSON.parse('{"records":[]}') })),
+    ).toThrow('invalid-financial-batch');
+  });
+
+  it('treats the same number at another scale as the same', () => {
+    store.ingestBatch(batch());
+    const summary = store.ingestBatch(
+      batch({
+        version: 2,
+        securities: [
+          security({ closePrice: { code: 'USD', units: '1012500', scale: 4 } }),
+        ],
+        holdings: [
+          {
+            sourceAccountId: 'brokerage',
+            positions: [
+              position({
+                quantity: { units: '12500', scale: 3 },
+                price: { code: 'USD', units: '101250', scale: 3 },
+              }),
+            ],
+          },
+        ],
+        activity: {
+          window: { from: '2026-11-01', to: '2026-12-11' },
+          records: [activity({ quantity: { units: '250', scale: 2 } })],
+        },
+      }),
+    );
+    expect(summary.portfolio).toMatchObject({
+      securities: { unchanged: 1 },
+      snapshots: { unchanged: 1 },
+      activity: { unchanged: 1 },
+    });
   });
 
   it('stores an empty snapshot when everything was sold', () => {

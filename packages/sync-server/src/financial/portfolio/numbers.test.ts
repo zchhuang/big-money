@@ -73,6 +73,15 @@ describe('exact quantities and prices', () => {
     );
   });
 
+  it('counts digits, not the sign, against the length limit', () => {
+    expect(() =>
+      validateQuantity({ units: `-${'9'.repeat(40)}`, scale: 0 }),
+    ).not.toThrow();
+    expect(() => validateQuantity({ units: '9'.repeat(41), scale: 0 })).toThrow(
+      'invalid-financial-quantity',
+    );
+  });
+
   it('refuses a stored price with too many decimals', () => {
     expect(() => validatePrice({ code: 'USD', units: '1', scale: 19 })).toThrow(
       'invalid-financial-price',

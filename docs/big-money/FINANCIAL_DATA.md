@@ -275,6 +275,8 @@ behaves as before, and its summary has no `portfolio`.
     the batch whole.
   - A `cancel` is stored as its own record; applying it is valuation's job
     (W5.1).
+  - A later version may move a record to another account of the same
+    connection; it moves.
   - A record missing from a re-read window is never deleted. Flagging it for
     review arrives with the trailing re-read (W1.2 PR 3).
 
@@ -292,7 +294,14 @@ its smallest scale, exponent notation included (`String(9.5e-7)` is
 `"9.5e-7"`). They refuse digits past 18 decimals that are not zeros, rather
 than round. A double's shortest printed form has at most 17 significant
 digits, so it always fits; the parser keeps exactly what was printed.
-Malformed numbers are rejections, never server errors.
+Quantities and prices are stored at their smallest scale, so `1.0` and `1`
+are the same content and never write a new snapshot.
+
+**Malformed input** is a rejection, never a server error. A record that is
+not even an object (a `null` in `securities`, `holdings`, `positions`,
+`taxLots` or `activity.records`) is reported under `(malformed)`, or under its
+account when it sits inside a position set. An `activity` without a window or
+records fails the batch whole (`invalid-financial-batch`).
 
 **Versions.** Every record and snapshot compares the batch version with the
 latest version the store has seen for it:
@@ -308,8 +317,11 @@ latest version the store has seen for it:
   price change writes exactly one new snapshot.
 - A snapshot keeps the batch that first read it (`version`, `observedAt`) and
   the latest batch that read it again (`confirmedVersion`, `confirmedAt`), so
-  a reader can tell how fresh it is. Snapshots are ordered by version, not by
-  receipt time. An activity record's `version` is the latest batch that read
+  a reader can tell how fresh it is. Within one source, snapshots are ordered
+  by version, not by receipt time. Version counters of different sources do
+  not compare: when several connections feed one account (a relink, say),
+  `latestHoldings` returns the latest snapshot of the source read most
+  recently (`confirmedAt`). An activity record's `version` is the latest batch that read
   it.
 - The order of positions, and of a position's tax lots, carries no meaning.
 - The summary counts securities, snapshots and activity as created or
@@ -324,7 +336,8 @@ latest version the store has seen for it:
 - The financial service exposes reads only:
   - `portfolio.securities()`;
   - `portfolio.latestHoldings(accountId)`;
-  - `portfolio.holdingHistory(accountId)`, oldest first;
+  - `portfolio.holdingHistory(accountId)`, each source's series together,
+    oldest first;
   - `portfolio.activity(accountId)`, by date.
 - Another profile's account reads as not found.
 - No HTTP route exists until a screen needs one (W5.1).

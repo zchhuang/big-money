@@ -1732,5 +1732,16 @@ and completed-task reports. Their checks are historical results, not new reruns.
     19 decimals. Option,
     vesting and price-time fields are left to the adapter PR. No test makes a
     record fail after a write, because no rejection path writes first.
-- **Remaining:** the Plaid adapter (PR 2b), activity refresh and backfill
-  (PR 3), unsupported accounts (PR 4).
+- **Coordinator review (2251420ce):**
+  - Snapshot reads mixed sources. History is now grouped per source, and
+    `latestHoldings` takes the source read most recently.
+  - The activity upsert now moves `account_id`.
+  - A `null` record and a missing activity window are now rejections or a
+    named batch failure, not TypeErrors.
+  - Quantities and prices are normalized to their smallest scale before
+    digest and storage, and the length cap ignores the sign.
+  - The tests failed first (7).
+  - Scale caps raised to 18 (0b32d91a1).
+- **Remaining:** the Plaid adapter (PR 2b; no float arithmetic before parsing,
+  per the coordinator), activity refresh and backfill (PR 3), unsupported
+  accounts (PR 4).

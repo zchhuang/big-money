@@ -23,7 +23,12 @@ import type {
   SourcePosition,
   SourceSecurity,
 } from './models';
-import { validatePrice, validateQuantity } from './numbers';
+import {
+  normalizePrice,
+  normalizeQuantity,
+  validatePrice,
+  validateQuantity,
+} from './numbers';
 import type { PortfolioRepository } from './repository';
 
 type Attempt = <T>(
@@ -46,7 +51,20 @@ function optionalDate(value: unknown) {
 function optionalMoney(value: Money | null) {
   if (value !== null) validateMoney(value);
 }
+function isObject(value: unknown): value is object {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+// The ID a record reports under; one that is not even an object reports as
+// malformed.
+function reportedId(value: unknown, key: string) {
+  if (isObject(value)) {
+    const id: unknown = (value as Record<string, unknown>)[key];
+    if (typeof id === 'string') return id;
+  }
+  return '(malformed)';
+}
 function validateSecurity(security: SourceSecurity) {
+  if (!isObject(security)) throw new Error('invalid-financial-security');
   identifier(security.externalId);
   if (
     !optionalText(security.name) ||
@@ -64,6 +82,7 @@ function validateSecurity(security: SourceSecurity) {
   optionalDate(security.closePriceAsOf);
 }
 function validatePosition(position: SourcePosition) {
+  if (!isObject(position)) throw new Error('invalid-financial-position');
   identifier(position.securityExternalId);
   if (position.side !== 'long' && position.side !== 'short') {
     throw new Error('invalid-financial-position');
@@ -81,6 +100,7 @@ function validatePosition(position: SourcePosition) {
     throw new Error('invalid-financial-position');
   }
   for (const lot of position.taxLots) {
+    if (!isObject(lot)) throw new Error('invalid-financial-position');
     validateQuantity(lot.quantity);
     if (lot.quantity.units.startsWith('-')) {
       throw new Error('invalid-financial-quantity');
@@ -93,6 +113,7 @@ function validateActivity(
   activity: SourceActivity,
   window: SourceActivityWindow['window'],
 ) {
+  if (!isObject(activity)) throw new Error('invalid-financial-activity');
   identifier(activity.externalId);
   identifier(activity.sourceAccountId);
   if (activity.securityExternalId !== null) {
@@ -121,7 +142,12 @@ export function validatePortfolioBatch(batch: SourceBatch) {
       throw new Error('invalid-financial-batch');
     }
   }
-  if (batch.activity && !Array.isArray(batch.activity.records)) {
+  if (
+    batch.activity !== undefined &&
+    (!isObject(batch.activity) ||
+      !isObject(batch.activity.window) ||
+      !Array.isArray(batch.activity.records))
+  ) {
     throw new Error('invalid-financial-batch');
   }
   if (batch.activity) {
@@ -184,7 +210,12 @@ export function createPortfolioService(
     security: SourceSecurity,
   ) {
     validateSecurity(security);
-    const { externalId, ...content } = security;
+    const { externalId, ...fields } = security;
+    // Stored at its smallest scale, so the same price compares equal.
+    const content = {
+      ...fields,
+      closePrice: fields.closePrice && normalizePrice(fields.closePrice),
+    };
     const digest = digestOf(content);
     const alias = repository.securityAlias(source, externalId);
     const outcome = compare(alias, version, digest);
@@ -204,6 +235,7 @@ export function createPortfolioService(
     holdings: SourceHoldings,
   ) {
     const { source, version, observedAt } = batch;
+    if (!isObject(holdings)) throw new Error('invalid-financial-holdings');
     identifier(holdings.sourceAccountId);
     const acct = investmentAccount(accounts, holdings.sourceAccountId);
     if (!Array.isArray(holdings.positions)) {
@@ -219,10 +251,18 @@ export function createPortfolioService(
       if (seen.has(key)) throw new Error('financial-duplicate-position');
       seen.add(key);
       // Nor does the order of tax lots.
-      const taxLots = [...rest.taxLots].sort((a, b) =>
-        stable(a) < stable(b) ? -1 : stable(a) > stable(b) ? 1 : 0,
-      );
-      return { securityId: id, ...rest, taxLots };
+      const taxLots = rest.taxLots
+        .map(lot => ({ ...lot, quantity: normalizeQuantity(lot.quantity) }))
+        .sort((a, b) =>
+          stable(a) < stable(b) ? -1 : stable(a) > stable(b) ? 1 : 0,
+        );
+      return {
+        securityId: id,
+        ...rest,
+        quantity: normalizeQuantity(rest.quantity),
+        price: rest.price && normalizePrice(rest.price),
+        taxLots,
+      };
     });
     // The order a source lists positions in carries no meaning.
     positions.sort((a, b) =>
@@ -271,6 +311,8 @@ export function createPortfolioService(
     } = record;
     const content = {
       ...rest,
+      quantity: normalizeQuantity(rest.quantity),
+      price: rest.price && normalizePrice(rest.price),
       accountId: acct.id,
       securityId: securityId(source, securityExternalId),
     };
@@ -308,20 +350,24 @@ export function createPortfolioService(
         activity: { created: 0, updated: 0, unchanged: 0, stale: 0 },
       };
       for (const security of batch.securities ?? []) {
-        const outcome = attempt('security', security.externalId, () =>
-          ingestSecurity(batch.source, batch.version, security),
+        const outcome = attempt(
+          'security',
+          reportedId(security, 'externalId'),
+          () => ingestSecurity(batch.source, batch.version, security),
         );
         if (outcome) summary.securities[outcome]++;
       }
       // Two position sets for one account cannot both be its full set, so
       // neither is stored.
       const listings = new Map<string, number>();
-      for (const { sourceAccountId } of batch.holdings ?? []) {
-        listings.set(sourceAccountId, (listings.get(sourceAccountId) ?? 0) + 1);
+      for (const holdings of batch.holdings ?? []) {
+        const id = reportedId(holdings, 'sourceAccountId');
+        listings.set(id, (listings.get(id) ?? 0) + 1);
       }
       for (const holdings of batch.holdings ?? []) {
-        const outcome = attempt('holding', holdings.sourceAccountId, () => {
-          if ((listings.get(holdings.sourceAccountId) ?? 0) > 1) {
+        const id = reportedId(holdings, 'sourceAccountId');
+        const outcome = attempt('holding', id, () => {
+          if (id !== '(malformed)' && (listings.get(id) ?? 0) > 1) {
             throw new Error('financial-duplicate-holdings');
           }
           return ingestHoldings(batch, accounts, holdings);
@@ -331,8 +377,10 @@ export function createPortfolioService(
       if (batch.activity) {
         const { window, records } = batch.activity;
         for (const record of records) {
-          const outcome = attempt('activity', record.externalId, () =>
-            ingestActivity(batch, accounts, window, record),
+          const outcome = attempt(
+            'activity',
+            reportedId(record, 'externalId'),
+            () => ingestActivity(batch, accounts, window, record),
           );
           if (outcome) summary.activity[outcome]++;
         }
@@ -342,14 +390,37 @@ export function createPortfolioService(
     // Reads, for the financial service to expose as they are.
     reads: {
       securities: (): Security[] => repository.securities(),
-      // Every snapshot of the account, oldest first.
+      // Every snapshot of the account: each source's series together,
+      // oldest first.
       holdingHistory: (accountId: string): HoldingSnapshot[] => {
         requireAccount(accountId);
         return repository.snapshots(accountId);
       },
+      // Each source's latest snapshot by its own version; across sources
+      // (an account several connections feed, a relink), the one read most
+      // recently. Version counters of different sources do not compare.
       latestHoldings: (accountId: string): HoldingSnapshot | null => {
         requireAccount(accountId);
-        return repository.snapshots(accountId).at(-1) ?? null;
+        const bySource = new Map<string, HoldingSnapshot>();
+        for (const snapshot of repository.snapshots(accountId)) {
+          bySource.set(
+            JSON.stringify([
+              snapshot.source.provider,
+              snapshot.source.connectionId,
+            ]),
+            snapshot,
+          );
+        }
+        let latest: HoldingSnapshot | null = null;
+        for (const snapshot of bySource.values()) {
+          if (
+            !latest ||
+            Date.parse(snapshot.confirmedAt) >= Date.parse(latest.confirmedAt)
+          ) {
+            latest = snapshot;
+          }
+        }
+        return latest;
       },
       // By date.
       activity: (accountId: string): Activity[] => {
