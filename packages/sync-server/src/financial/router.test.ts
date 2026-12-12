@@ -331,6 +331,7 @@ describe('financial API ledger plan', () => {
     expect(response.body.data.deletions).toEqual([
       {
         canonicalId: ids.removed,
+        account: `actual-${fileId}`,
         actualTransactionId: null,
         importedId: `big-money:${ids.removed}`,
         removalAcknowledged: false,

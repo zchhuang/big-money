@@ -127,18 +127,21 @@ describe('pure ledger projection', () => {
     expect(result.deletions).toEqual([
       {
         canonicalId: 'removed',
+        account: 'actual-bank',
         actualTransactionId: 'existing-removed',
         importedId: 'big-money:removed',
         removalAcknowledged: false,
       },
       {
         canonicalId: 'unacknowledged',
+        account: 'actual-bank',
         actualTransactionId: null,
         importedId: 'big-money:unacknowledged',
         removalAcknowledged: false,
       },
       {
         canonicalId: 'done',
+        account: 'actual-bank',
         actualTransactionId: 'existing-done',
         importedId: 'big-money:done',
         removalAcknowledged: true,
