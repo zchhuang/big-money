@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { Configuration, PlaidApi } from 'plaid/legacy';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { dropPortfolioTables } from '#financial/portfolio/schema';
 import { applyFinancialSchema } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
 import { addPerson, createOwnerTables } from '#profiles/testing';
@@ -258,6 +259,80 @@ describe('Plaid connector collect', () => {
     expect(transactions()).toMatchObject([{ externalId: 'tx-1' }]);
   });
 
+  it('treats a failed ingestion after the holdings read as a failure', async () => {
+    applyFinancialSchema(db);
+    seed(['investments']);
+    respond = path =>
+      path === '/investments/holdings/get'
+        ? {
+            accounts: [],
+            holdings: [],
+            securities: [
+              {
+                security_id: 'sec-fund',
+                name: 'Fixture fund',
+                ticker_symbol: null,
+                figi: null,
+                type: 'etf',
+                is_cash_equivalent: false,
+                close_price: null,
+                close_price_as_of: null,
+                iso_currency_code: 'USD',
+                unofficial_currency_code: null,
+              },
+            ],
+          }
+        : defaults(path);
+    // The accounts step ingests; the portfolio tables are gone by the time
+    // the holdings read ingests its security.
+    const { plaid } = connector(profileId, {}, key, method => {
+      if (method === 'investmentsHoldingsGet') dropPortfolioTables(db);
+    });
+    const error = await plaid.collect(itemId, signal).catch(e => e);
+    expect(plaid.classify(error)).toEqual({
+      code: 'INGESTION_FAILED',
+      action: 'wait',
+      retryable: true,
+    });
+    expect(paths).toContain('/investments/holdings/get');
+  });
+
+  it('treats a failed ingestion after clearing holdings as a failure', async () => {
+    applyFinancialSchema(db);
+    seed(['investments']);
+    respond = path => {
+      if (path === '/investments/holdings/get') {
+        throw plaidError('NO_INVESTMENT_ACCOUNTS');
+      }
+      if (path === '/accounts/get') {
+        return { accounts: [{ ...checking, type: 'investment' }] };
+      }
+      return defaults(path);
+    };
+    // An earlier holdings read covered the account, so the clear sends it
+    // as an empty snapshot.
+    const plaidStore = createPlaidStore(db, key, 'sandbox');
+    plaidStore.apply(
+      profileId,
+      itemId,
+      plaidStore.item(profileId, itemId).revision,
+      [
+        {
+          kind: 'investment_account',
+          id: 'account-1',
+          accountId: 'account-1',
+          data: JSON.parse(JSON.stringify({ ...checking, type: 'investment' })),
+        },
+      ],
+    );
+    // The accounts step ingests; the tables are gone when the clear ingests.
+    const { plaid } = connector(profileId, {}, key, method => {
+      if (method === 'investmentsHoldingsGet') dropPortfolioTables(db);
+    });
+    const error = await plaid.collect(itemId, signal).catch(e => e);
+    expect(plaid.classify(error)).toMatchObject({ code: 'INGESTION_FAILED' });
+  });
+
   it("does not find another user's Item and writes nothing for it", async () => {
     applyFinancialSchema(db);
     seed(['transactions'], otherProfileId, 'item-other');
@@ -473,7 +548,10 @@ describe('Plaid connector collect', () => {
       skipped: [{ product: 'investments', reason: 'not_supported' }],
     });
     expect(store.records(profileId, itemId, 'holding', 10, 0)).toEqual([]);
-    expect(store.records(profileId, itemId, 'security', 10, 0)).toEqual([]);
+    // Securities stay: stored activity can still name them.
+    expect(store.records(profileId, itemId, 'security', 10, 0)).toEqual([
+      { security_id: 'sec-1' },
+    ]);
   });
 
   it('restarts a transaction sync that Plaid reports as mutated mid-pagination', async () => {
