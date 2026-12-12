@@ -150,8 +150,8 @@
     "generate:i18n": "i18next",
     "test": "vitest --run",
     "validate:theme-catalog": "node --experimental-strip-types bin/validate-theme-catalog.mts",
-    "e2e": "npx playwright test --browser=chromium",
-    "vrt": "cross-env VRT=true npx playwright test --browser=chromium",
+    "e2e": "npx playwright test",
+    "vrt": "cross-env VRT=true npx playwright test",
     "playwright": "playwright",
     "typecheck": "tsgo -b && tsc-strict"
   },

@@ -34,6 +34,7 @@ import {
 import { readEncryptionKey } from './plaid/user-ownership-migration';
 import { createVault } from './plaid/vault';
 import { sealWaitingSecrets } from './profiles/secrets';
+import { isRateLimited } from './util/rate-limit';
 
 const debugSensitive = createDebug('actual-sensitive:server');
 
@@ -47,7 +48,7 @@ process.on('unhandledRejection', reason => {
 app.disable('x-powered-by');
 app.use(cors());
 app.set('trust proxy', config.get('trustedProxies'));
-if (process.env.NODE_ENV !== 'development') {
+if (isRateLimited(process.env)) {
   app.use(
     rateLimit({
       windowMs: 60 * 1000,

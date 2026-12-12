@@ -389,6 +389,152 @@ describe('SharedWorker coordinator', () => {
       expect(group.leaderPort).toBe(follower);
     });
 
+    it('holds requests from the closing tab until the new leader connects', () => {
+      const leader = setupBudgetGroup(coordinator, 'budget-1');
+
+      const follower = connectTab(coordinator);
+      sendInit(follower);
+      sendMsg(follower, {
+        id: 'lb-f',
+        name: 'load-budget',
+        args: { id: 'budget-1' },
+      });
+      sendMsg(leader, { id: 'cb-leader', name: 'close-budget' });
+      follower.postMessage.mockClear();
+      leader.postMessage.mockClear();
+
+      // Back on the budget list, the tab asks for its budgets while the
+      // promoted follower's backend is still starting
+      sendMsg(leader, { id: 'req-list', name: 'get-budgets' });
+      expect(follower.postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: '__to-worker' }),
+      );
+
+      // The new leader restores the budget and connects
+      simulateWorkerConnect(follower);
+      sendMsg(follower, {
+        type: '__track-restore',
+        requestId: 'restore-1',
+        budgetId: 'budget-1',
+      });
+      sendMsg(follower, {
+        type: '__from-worker',
+        msg: { type: 'reply', id: 'restore-1', result: {} },
+      });
+
+      expect(follower.postMessage).toHaveBeenCalledWith({
+        type: '__to-worker',
+        msg: { id: 'req-list', name: 'get-budgets' },
+      });
+
+      // and the answer goes back to the tab that asked
+      sendMsg(follower, {
+        type: '__from-worker',
+        msg: { type: 'reply', id: 'req-list', result: ['budget-1'] },
+      });
+      expect(leader.postMessage).toHaveBeenCalledWith({
+        type: 'reply',
+        id: 'req-list',
+        result: ['budget-1'],
+      });
+    });
+
+    describe('when the starting leader never connects', () => {
+      // The closing tab (leader) asks for its budgets while the promoted
+      // follower's backend is still starting, so the request is held.
+      function holdRequestFromClosingTab() {
+        const leader = setupBudgetGroup(coordinator, 'budget-1');
+        const follower = connectTab(coordinator);
+        sendInit(follower);
+        sendMsg(follower, {
+          id: 'lb-f',
+          name: 'load-budget',
+          args: { id: 'budget-1' },
+        });
+        sendMsg(leader, { id: 'cb-leader', name: 'close-budget' });
+        sendMsg(leader, { id: 'req-list', name: 'get-budgets' });
+        follower.postMessage.mockClear();
+        leader.postMessage.mockClear();
+        return { closingTab: leader, newLeader: follower };
+      }
+
+      it('sends held requests to the lobby the new leader falls back to', () => {
+        const { closingTab, newLeader } = holdRequestFromClosingTab();
+
+        // The new leader closes the budget before its backend connects,
+        // which leaves it leading a connected lobby
+        sendMsg(newLeader, { id: 'cb-new', name: 'close-budget' });
+        sendMsg(newLeader, {
+          type: '__from-worker',
+          msg: { type: 'reply', id: 'cb-new', result: {} },
+        });
+        expect(coordinator.getState().budgetGroups.has('__lobby')).toBe(true);
+
+        expect(newLeader.postMessage).toHaveBeenCalledWith({
+          type: '__to-worker',
+          msg: { id: 'req-list', name: 'get-budgets' },
+        });
+        sendMsg(newLeader, {
+          type: '__from-worker',
+          msg: { type: 'reply', id: 'req-list', result: [] },
+        });
+        expect(closingTab.postMessage).toHaveBeenCalledWith({
+          type: 'reply',
+          id: 'req-list',
+          result: [],
+        });
+      });
+
+      it('never makes a closed tab the lobby leader', () => {
+        const { closingTab, newLeader } = holdRequestFromClosingTab();
+        const otherTab = connectTab(coordinator);
+        sendInit(otherTab);
+        sendMsg(otherTab, { id: 'req-other', name: 'get-budgets' });
+
+        // The first tab waiting closes, then the starting group dies
+        sendMsg(closingTab, { type: 'tab-closing' });
+        closingTab.postMessage.mockClear();
+        otherTab.postMessage.mockClear();
+        sendMsg(newLeader, { type: 'tab-closing' });
+
+        expect(closingTab.postMessage).not.toHaveBeenCalled();
+        expect(otherTab.postMessage).toHaveBeenCalledWith({
+          type: '__role-change',
+          role: 'LEADER',
+          budgetId: '__lobby',
+        });
+        simulateWorkerConnect(otherTab);
+        expect(otherTab.postMessage).toHaveBeenCalledWith({
+          type: '__to-worker',
+          msg: { id: 'req-other', name: 'get-budgets' },
+        });
+      });
+
+      it('makes the waiting tab the lobby leader when the starting group dies', () => {
+        const { closingTab, newLeader } = holdRequestFromClosingTab();
+
+        sendMsg(newLeader, { type: 'tab-closing' });
+        expect(coordinator.getState().budgetGroups.has('budget-1')).toBe(false);
+
+        // Nothing else runs a backend, so the waiting tab starts one
+        expect(closingTab.postMessage).toHaveBeenCalledWith({
+          type: '__role-change',
+          role: 'LEADER',
+          budgetId: '__lobby',
+        });
+        expect(closingTab.postMessage).not.toHaveBeenCalledWith(
+          expect.objectContaining({ type: '__to-worker' }),
+        );
+
+        // and its request goes to that backend once it is up
+        simulateWorkerConnect(closingTab);
+        expect(closingTab.postMessage).toHaveBeenCalledWith({
+          type: '__to-worker',
+          msg: { id: 'req-list', name: 'get-budgets' },
+        });
+      });
+    });
+
     it('leader with no followers forwards close to Worker', () => {
       const leader = setupBudgetGroup(coordinator, 'budget-1');
       leader.postMessage.mockClear();
