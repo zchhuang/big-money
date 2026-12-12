@@ -1,4 +1,4 @@
-import type { LedgerPlanOpening } from '#types/models';
+import type { LedgerPlan, LedgerPlanOpening } from '#types/models';
 
 import type { BudgetRow } from './models';
 import { checkBalances, decideOpenings } from './openings';
@@ -41,8 +41,15 @@ function decide(
   openings: LedgerPlanOpening[],
   rows: BudgetRow[],
   ownHistory: string[] = [],
+  upserts: LedgerPlan['upserts'] = [],
 ) {
-  return decideOpenings(openings, rows, openAccounts, new Set(ownHistory));
+  return decideOpenings(
+    openings,
+    rows,
+    openAccounts,
+    new Set(ownHistory),
+    upserts,
+  );
 }
 
 describe('decideOpenings', () => {
@@ -112,6 +119,42 @@ describe('decideOpenings', () => {
         },
       ],
     });
+  });
+
+  it('adds none while another device holds rows this budget has not synced', () => {
+    const upsert = (account: string) => ({
+      canonicalId: 'tx-1',
+      actualTransactionId: 'row-from-other-device',
+      transaction: {
+        ...opening().transaction,
+        account,
+        imported_id: 'big-money:tx-1',
+      },
+    });
+    // That device may have written the opening too.
+    expect(decide([opening()], [], [], [upsert('checking')])).toEqual({
+      adds: [],
+      updates: [],
+      held: [{ financialAccountId: 'bank-1', id: null, reason: 'missing-row' }],
+    });
+    // Once its rows arrive, or for another account, the opening is added.
+    expect(
+      decide(
+        [opening()],
+        [
+          row({
+            id: 'row-from-other-device',
+            imported_id: 'big-money:tx-1',
+            amount: 1,
+          }),
+        ],
+        [],
+        [upsert('checking')],
+      ).adds,
+    ).toEqual([opening()]);
+    expect(decide([opening()], [], [], [upsert('savings')]).adds).toEqual([
+      opening(),
+    ]);
   });
 
   it('holds an opening for a closed account and one with two live rows', () => {

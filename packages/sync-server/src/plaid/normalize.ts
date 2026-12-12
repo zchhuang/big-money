@@ -45,14 +45,17 @@ export type PlaidBalanceInput = Pick<AccountBase, 'type'> & {
 // The account's current balance in the financial model's sign: Plaid reports
 // what a credit or loan account owes as positive, which is a debt here.
 // `storedAt` dates it when Plaid gives no update time. Null when Plaid
-// reports no balance. An investment account's value belongs to the portfolio
-// model, so none is read for it (undefined: not reported).
+// reports no balance. An investment account's value (Plaid's `investment`, or
+// its older `brokerage` type) belongs to the portfolio model, so none is read
+// for it (undefined: not reported).
 export function plaidBalance(
   account: PlaidBalanceInput,
   currency: Currency,
   storedAt: string,
 ): AccountBalance | null | undefined {
-  if (account.type === 'investment') return undefined;
+  if (account.type === 'investment' || account.type === 'brokerage') {
+    return undefined;
+  }
   const { current, last_updated_datetime } = account.balances;
   if (current === null || current === undefined) return null;
   const amount = decimalToMoney(String(current), currency);

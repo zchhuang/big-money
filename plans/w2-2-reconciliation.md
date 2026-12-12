@@ -142,7 +142,8 @@ balance is right, but Actual cannot make a transfer within one account (D4).
 
 ## 7. Pull requests
 
-1. **Bank balances and opening rows** (this session): balance in the source
+1. **Bank balances and opening rows** (this session, built 2026-12-11 on
+   `claude/w2-2-balances`): balance in the source
    contract, Plaid adapter and storage; `openings` and `balances` in the
    ledger plan; the coordinator writes and follows opening rows and returns
    the balance check in the sync result; the mapping screen's copy stops

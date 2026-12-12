@@ -1568,3 +1568,31 @@ and completed-task reports. Their checks are historical results, not new reruns.
   webhooks, a live sync after a re-map, and a real connection. Not done:
   per-account freshness and include/ignore (PR 3a).
 - **Checks:** lint (formatting) only; no code changed.
+
+## 2026-12-11 — W2.2 PR 1: bank balances and opening rows (`claude/w2-2-balances`)
+
+- **Scope:** the W2.2 plan (`plans/w2-2-reconciliation.md`, approved by the
+  user with D1–D4 as recommended) and its first PR.
+- **Changes:** source batches carry an optional account balance; the Plaid
+  adapter reads `balances.current` (negated for cards and loans, none for
+  investment and brokerage accounts). `financial_account_balances` keeps the
+  latest per account and source (migration `1797150000000`). The plan adds
+  `openings` and `balances`, optional in `LedgerPlan`. The coordinator writes
+  each opening as a Starting Balance row that follows the bank until
+  reconciled, skips accounts with rows of the user's own and accounts another
+  device has synced, never acknowledges it, and returns a balance check per
+  budget account. The sync notice counts an opening change. Mapping-screen
+  copy updated. L013 records the design.
+- **Checks:** typecheck and lint clean; `yarn test` results are in the PR.
+  New tests failed before the change. The two-device guard's coordinator test
+  fails with the guard removed, and the notification test fails on the old
+  `syncNotifications.ts`.
+- **Review:** a fresh-context review found the two-device duplicate opening
+  (fixed), brokerage accounts read as cash (fixed), an as-of time later than
+  the cached balance (documented), transfer counterparts counting as own
+  history and stale balances after a connection is removed (documented as
+  known limits), and the missing ledger entry (this one).
+- **Notes:** Vitest's module cache kept the old migration list after a new
+  migration file was added; `vitest --clearCache` fixed it.
+- **Remaining:** no screenshots (the mapping screen needs a linked Plaid
+  connection); showing the balance check (PR 2); transfer matching (PRs 3–4).

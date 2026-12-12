@@ -290,6 +290,7 @@ export async function applyLedgerPlan(
         await readOwnHistory([
           ...new Set(openings.map(o => o.transaction.account)),
         ]),
+        plan.upserts,
       );
       const first = decideSync(plan, before, openAccounts);
       const addedIds = await addRows(first.adds);
@@ -321,11 +322,14 @@ export async function applyLedgerPlan(
         second,
         ...countAdds(first.adds, rows, addedIds),
         openingsAdded: firstOpenings.adds.length,
-        // Held in pass 1 (an account of the user's own) or in pass 2.
+        // Held in pass 1 (an account of the user's own, or not synced with
+        // another device yet) or in pass 2.
         secondOpenings: {
           ...secondOpenings,
           held: [
-            ...firstOpenings.held.filter(h => h.reason === 'own-history'),
+            ...firstOpenings.held.filter(
+              h => h.reason === 'own-history' || h.reason === 'missing-row',
+            ),
             ...secondOpenings.held,
           ],
         },

@@ -1,6 +1,10 @@
 // Opening rows and the balance check: the budget side of the plan's
 // `openings` and `balances` (docs/big-money/FINANCIAL_DATA.md, Bank balances).
-import type { LedgerPlanBalance, LedgerPlanOpening } from '#types/models';
+import type {
+  LedgerPlan,
+  LedgerPlanBalance,
+  LedgerPlanOpening,
+} from '#types/models';
 
 import { decideBankChange, findByImportedId } from './decide';
 import type { BalanceCheck, BudgetRow, OpeningDecision } from './models';
@@ -13,14 +17,26 @@ import type { BalanceCheck, BudgetRow, OpeningDecision } from './models';
  * it; payee, category and notes are the user's; a deleted one stays deleted.
  * It is added only to an account that holds no rows of the user's own
  * (`ownHistory`, decision D2), and not at all when it would be zero.
+ *
+ * Openings are never acknowledged, so the bank rows of the plan (`upserts`)
+ * tell whether another device has synced this account: a row the server
+ * knows that this budget lacks means that device may have written the
+ * opening too, so none is added until its changes arrive.
  */
 export function decideOpenings(
   openings: readonly LedgerPlanOpening[],
   rows: readonly BudgetRow[],
   openAccounts: ReadonlySet<string>,
   ownHistory: ReadonlySet<string>,
+  upserts: LedgerPlan['upserts'] = [],
 ): OpeningDecision {
   const decision: OpeningDecision = { adds: [], updates: [], held: [] };
+  const ids = new Set(rows.map(r => r.id));
+  const unsynced = new Set(
+    upserts
+      .filter(u => u.actualTransactionId && !ids.has(u.actualTransactionId))
+      .map(u => u.transaction.account),
+  );
   for (const opening of openings) {
     const { financialAccountId, transaction } = opening;
     const existing = findByImportedId(rows, transaction.imported_id);
@@ -36,6 +52,12 @@ export function decideOpenings(
           financialAccountId,
           id: null,
           reason: 'account-unavailable',
+        });
+      } else if (unsynced.has(transaction.account)) {
+        decision.held.push({
+          financialAccountId,
+          id: null,
+          reason: 'missing-row',
         });
       } else if (ownHistory.has(transaction.account)) {
         decision.held.push({

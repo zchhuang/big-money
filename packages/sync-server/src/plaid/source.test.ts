@@ -396,6 +396,11 @@ describe('Plaid balances', () => {
           last_updated_datetime: '2026-11-20T09:00:00Z',
         }),
       }),
+      // Plaid's older brokerage type holds securities, valued elsewhere.
+      accountRecord('broker', {
+        type: 'brokerage',
+        balances: balances({ current: 99.99 }),
+      }),
       accountRecord('mortgage', {
         type: 'loan',
         balances: balances({

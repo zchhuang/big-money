@@ -71,6 +71,7 @@ export type OpeningHeldReason =
       HeldReason,
       | 'locked'
       | 'deleted-by-user'
+      | 'missing-row'
       | 'duplicate-rows'
       | 'split'
       | 'account-unavailable'

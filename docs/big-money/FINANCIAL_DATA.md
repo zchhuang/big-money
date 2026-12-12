@@ -233,8 +233,10 @@ holds only USD today; accounts in any other currency, and their transactions,
 are rejected with a reason and not stored in the financial module.
 The adapter reads `balances.current` as the account's balance (negated for
 credit and loan accounts, where Plaid reports what is owed), dated by
-`balances.last_updated_datetime` or, without one, by when the record was
-stored. Investment accounts send no balance: their value belongs to the
+`balances.last_updated_datetime` or, without one (most institutions), by when
+the record was last stored. Every account refresh stores the record again, so
+that date can be later than the balance, which Plaid caches for up to a day.
+Investment and brokerage accounts send no balance: their value belongs to the
 portfolio model. A balance with sub-cent precision is rejected as `balance`.
 `createPlaidIngestion` composes the adapter with the store for an authorized
 budget. The Plaid service runs it for the affected Item after every account
@@ -420,6 +422,9 @@ is not brought back; a split one keeps its amount. An opening is added:
   without a `big-money:` import ID (decision D2). Such an account keeps its
   own starting balance and the balance check shows any difference. Once an
   opening exists it keeps following, whatever the user adds later;
+- not while the plan lists a bank row for the same budget account that the
+  server has acknowledged and this budget lacks (held `missing-row`): another
+  device has synced the account and may have written the opening too;
 - not at all when it would be 0;
 - directly with `db.insertTransaction`, as Actual writes a new account's
   starting balance: Actual's Starting Balance payee, on budget its income
@@ -444,8 +449,18 @@ balance includes pending.
 
 Known limits:
 
-- Plaid balances are cached and can be older than the transactions; `asOf`
-  says how old.
+- Plaid balances are cached and can be older than the transactions. Without
+  Plaid's own update time, `asOf` is when the record was last stored, which
+  can be later than the balance, so a fresh opening can be off until Plaid's
+  cache catches up (it then follows).
+- Two devices syncing an account that has a balance but no bank rows can
+  both write an opening; the next sync holds them as `duplicate-rows`.
+- A transfer the user makes from a bank row to another mapped account puts a
+  counterpart row without a Big Money import ID there, which counts as the
+  user's own history if that account has no opening yet.
+- Removing a connection keeps its accounts' last balances. While such an
+  account stays mapped, its opening and bank balance use that balance, and
+  only its aging `asOf` shows it is stale.
 - A following opening absorbs a transaction the bank never reported until the
   account is reconciled; after that such a gap shows as a difference.
 - A hand-entered row in a new account before its first opening is written

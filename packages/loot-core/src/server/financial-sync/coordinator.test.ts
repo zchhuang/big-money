@@ -708,6 +708,23 @@ describe('opening rows and the balance check', () => {
     expect(await liveRows()).toEqual([]);
   });
 
+  it('writes no opening while another device has written rows this budget lacks', async () => {
+    const s = server([['posted', planned('posted')]]);
+    // The server knows a row another device wrote and this budget has not
+    // received; that device may have written the opening as well.
+    const plan = withOpening(s, [opening(51299)]);
+    plan.upserts[0].actualTransactionId = 'row-on-other-device';
+
+    const result = await applyLedgerPlan(plan, ack => s.acknowledge(ack));
+
+    expect(result.openings).toEqual({
+      added: 0,
+      updated: 0,
+      held: [{ financialAccountId: 'bank-1', id: null, reason: 'missing-row' }],
+    });
+    expect(await openingRow()).toBeNull();
+  });
+
   it('reports the bank balance next to the budget balance, pending rows apart', async () => {
     const s = server([
       ['posted', planned('posted')],
