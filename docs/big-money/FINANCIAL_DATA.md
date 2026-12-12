@@ -1470,6 +1470,17 @@ pending/posting/removal ordering, atomic rollback, stale versions, currency and
 precision failures, unique ledger mappings, and schema reversal/cascade.
 These are synthetic fixtures, isolated from real user data.
 
+`financial/gate.test.ts` is W2's gate on fixtures. It covers a bank and a
+card through the Plaid store and adapter, Venmo through its mail source, and
+PayPal-shaped observations through the generic ingest, over one month. On
+the plan it checks:
+
+- spending and income;
+- each bank account's opening against its true starting balance;
+- each wallet's rows against its true balance;
+- pending to posted, and a dropped pending purchase;
+- replay, and source order.
+
 W2.1's internal model/storage contract is implemented. W2.2's first slice
 (bank balances, opening rows, the balance check's figures) is in place, and
 the account page shows the check and offers an adjustment (PR 2);
