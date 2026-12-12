@@ -28,6 +28,7 @@ import {
   hasLedgerChanges,
 } from '#financial/syncNotifications';
 import { useAccounts } from '#hooks/useAccounts';
+import { useNavigate } from '#hooks/useNavigate';
 import { addNotification } from '#notifications/notificationsSlice';
 import { payeeQueries } from '#payees';
 import { useDispatch, useStore } from '#redux';
@@ -819,6 +820,7 @@ export function useSyncAndDownloadMutation() {
   const syncAccounts = useSyncAccountsMutation();
   const { data: accounts = [] } = useAccounts();
   const store = useStore();
+  const navigate = useNavigate();
 
   // Mapped accounts sync together: the server plans every mapped account of
   // the budget in one pass.
@@ -827,7 +829,9 @@ export function useSyncAndDownloadMutation() {
     dispatch(setAccountsSyncing({ ids }));
     try {
       const outcome = await send('financial-sync');
-      for (const notification of financialSyncNotifications(outcome)) {
+      for (const notification of financialSyncNotifications(outcome, {
+        openReview: () => void navigate('/review'),
+      })) {
         dispatch(addNotification({ notification }));
       }
       const changed = hasLedgerChanges(outcome);
