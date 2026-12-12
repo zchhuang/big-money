@@ -3453,8 +3453,13 @@ and completed-task reports. Their checks are historical results, not new reruns.
     (`subscribe-get-user`); the old `did-bootstrap` flag no longer counts as
     signed in, so a device left in local mode gets Log in.
     `get-did-bootstrap` and the null server URL are gone.
-  - `useAccountServer` points any device whose stored server differs at the
-    account server, and shows the error screen when it does not answer.
+  - The app points at its server on every start, before a session or budget
+    is restored: on the web the backend does it as it starts (the page origin
+    in the worker's init message), and the desktop app from `App`'s init.
+    Switching servers drops the session, keys and last budget of the old
+    one (`forgetSession`, shared with sign-out), so its token is never sent
+    to the new one. The log-in screens show the error screen when the server
+    does not answer.
   - Desktop e2e: `onboarding.test` and `settings.test` deleted, with the
     page-model methods and `bootstrap-page.ts`; `navigation-security` waits
     for Log in or the error screen instead of `/config-server`, its security
@@ -3468,5 +3473,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
   1 skipped, no screenshot changed; by hand in Playwright's Chromium, the
   removed routes land on Sign up signed out and on the budget signed in.
   Desktop e2e not run: it needs native modules rebuilt for Electron.
+  Review round: `e2e/account-server.test.ts` (a signed-in browser that
+  stored another server sends nothing there and gets Log in; red on the
+  previous build) and a `set-server-url` unit test (the old token survived
+  a switch; red before `forgetSession`).
 - **Remaining:** PR 1b (`'no-server'` status), PR 2 (upload offer), PR 3
-  (desktop app onto the server, desktop e2e run for real), PR 4.
+  (desktop app onto the server, desktop e2e run for real, and bring back
+  the Electron export-download test deleted with `settings.test.ts`), PR 4.

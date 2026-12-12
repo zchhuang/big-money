@@ -91,7 +91,9 @@ first one.
    its server shows an error, which in a dev build names `yarn start:server-dev`. A browser or
    desktop app left in local mode from before (Actual's "Don't use a server") is not signed in
    until it knows its server, so it gets Log in; its local budgets with no owner go to the next
-   account that signs in there.
+   account that signs in there. The app points at its server each time it starts, before it
+   restores a session or a budget (on the web the backend does this as it starts). A device
+   that stored another server drops that server's session unsent and its owner logs in again.
    Trade-off: hiding a local copy is not encryption; anyone with access to the device can read
    it.
    Decided (user, 2026-12-12): Big Money is self-hosted. The app always talks to the one server

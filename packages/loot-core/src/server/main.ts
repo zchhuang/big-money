@@ -13,7 +13,7 @@ import { app as accountsApp } from './accounts/app';
 import { app as adminApp } from './admin/app';
 import { installAPI } from './api';
 import { aqlQuery } from './aql';
-import { app as authApp } from './auth/app';
+import { app as authApp, forgetSession } from './auth/app';
 import { app as budgetApp } from './budget/app';
 import { app as budgetFilesApp } from './budgetfiles/app';
 import { app as categorizationApp } from './categorization/app';
@@ -110,8 +110,7 @@ handlers['set-server-url'] = async function ({ url, validate = true }) {
     }
   }
 
-  await asyncStorage.setItem('server-url', url);
-  setServer(url);
+  await pointAtServer(url);
   return {};
 };
 
@@ -210,7 +209,25 @@ async function ensureUsable(dir) {
   await fs.removeDir(probeDir);
 }
 
-export async function initApp(isDev, socketName) {
+/**
+ * @param accountServerURL The server this app works with, when the client
+ *   knows it at start (on the web, the page's origin).
+ */
+/**
+ * Makes `url` the server this device works with. A session belongs to the
+ * server that issued it, so switching servers drops it before the new server
+ * can see it, and the person logs in there.
+ */
+async function pointAtServer(url: string) {
+  url = url.replace(/\/+$/, '');
+  if ((await asyncStorage.getItem('server-url')) !== url) {
+    await forgetSession();
+  }
+  await asyncStorage.setItem('server-url', url);
+  setServer(url);
+}
+
+export async function initApp(isDev, socketName, accountServerURL?: string) {
   await sqlite.init();
   asyncStorage.init();
   await fs.init();
@@ -233,6 +250,9 @@ export async function initApp(isDev, socketName) {
     }
   }
 
+  if (accountServerURL) {
+    await pointAtServer(accountServerURL);
+  }
   const url = await asyncStorage.getItem('server-url');
 
   if (!url) {

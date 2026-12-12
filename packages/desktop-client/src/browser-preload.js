@@ -50,6 +50,8 @@ const worker = startBrowserBackend({
     isDev: IS_DEV,
     publicUrl: import.meta.env.BASE_URL.slice(0, -1),
     hash: import.meta.env.REACT_APP_BACKEND_WORKER_HASH,
+    // On the web the app's server is the one it is opened from.
+    accountServerURL: window.location.origin,
   },
   createSharedWorker: () =>
     new SharedBrowserServerWorker({ name: 'actual-backend' }),

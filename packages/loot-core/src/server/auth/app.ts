@@ -373,6 +373,15 @@ async function signOut() {
     }
   }
 
+  await forgetSession();
+  return 'ok';
+}
+
+/**
+ * Forgets who is signed in on this device, and what belonged to them here:
+ * their session, keys and last budget. Their budget copies stay.
+ */
+export async function forgetSession() {
   encryption.unloadAllKeys();
   await asyncStorage.multiRemove([
     'user-token',
@@ -381,7 +390,6 @@ async function signOut() {
     'lastBudget',
     'readOnly',
   ]);
-  return 'ok';
 }
 
 async function setToken({ token }: { token: string }) {
