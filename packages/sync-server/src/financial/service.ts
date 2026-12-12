@@ -459,7 +459,10 @@ export function createFinancialService(
           );
         }
       }
-      repository.recordSourceVersion(source, version);
+      // Only a batch that lists every account can show one is gone.
+      if (batch.accountsComplete !== false) {
+        repository.recordSourceVersion(source, version);
+      }
       const outcomes: IngestionResult['outcome'][] = [];
       for (const transaction of batch.transactions) {
         const acct = accounts.get(transaction.sourceAccountId);

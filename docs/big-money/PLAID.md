@@ -612,7 +612,9 @@ has Plaid configured and the budget is synced to it.
     so it shows while the list is closed.
   - An account that comes through two connections shows each connection's
     own state under that connection.
-  - An account no batch has carried since this was recorded shows no line.
+  - An account no batch has carried since this was recorded shows no line,
+    unless it is known to be left out: then `! not in the last refresh`
+    with no date (see the backfill in FINANCIAL_DATA.md).
   - The data is `collections` on `/financial/accounts`
     (FINANCIAL_DATA.md, "When each account was last collected").
 
