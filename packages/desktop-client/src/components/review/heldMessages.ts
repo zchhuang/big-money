@@ -8,7 +8,9 @@ export type HeldSentence = { why: string; ends: string };
  * The held list's sentences (W2.3 slice 2), by what the bank wants to do
  * (change or add, remove, set the starting balance) and why bank sync
  * leaves it. Present tense: the list is what bank sync would hold if it ran
- * now.
+ * now. Bank sync itself changes nothing here, so a hold that waits for
+ * another device's rows ends when this budget syncs, not when bank sync
+ * runs again.
  */
 export function describeHeld(t: TFunction, row: HeldRow): HeldSentence {
   if (row.kind === 'removal') return describeRemoval(t, row);
@@ -33,7 +35,7 @@ export function describeHeld(t: TFunction, row: HeldRow): HeldSentence {
         why: t(
           'Another device added this transaction, and it has not reached this budget yet.',
         ),
-        ends: t('It clears once this budget syncs.'),
+        ends: syncs(t),
       };
     case 'duplicate-rows':
       return {
@@ -43,18 +45,23 @@ export function describeHeld(t: TFunction, row: HeldRow): HeldSentence {
         ends: t('Delete the copy you do not want.'),
       };
     case 'mapping-conflict':
+      // With no row here, the sync found only a deleted copy, and that copy
+      // is not the row it wrote (decide.ts): the row it wrote is still to
+      // arrive from another device.
       return row.rowId
         ? {
             why: t(
               'Bank sync wrote this transaction to a different row, so it leaves this one alone.',
             ),
-            ends: t('If you made this copy, delete it. If not, sync again.'),
+            ends: t(
+              'If you made this copy, delete it. Otherwise it clears once this budget syncs.',
+            ),
           }
         : {
             why: t(
-              'You deleted the row bank sync wrote for this transaction, so it does not add it again.',
+              'A copy of this transaction was deleted here, and the row bank sync wrote has not reached this budget yet.',
             ),
-            ends: t('Nothing to do if you meant to delete it.'),
+            ends: syncs(t),
           };
     case 'account-unavailable':
       return row.rowId
@@ -63,8 +70,10 @@ export function describeHeld(t: TFunction, row: HeldRow): HeldSentence {
             ends: t('Reopen the account to let the change in.'),
           }
         : {
-            why: t('Its account is closed, so bank sync does not add it.'),
-            ends: t('Reopen the account to let it in.'),
+            why: t(
+              'Its account is closed or deleted, so bank sync does not add it.',
+            ),
+            ends: elsewhere(t),
           };
     default:
       return unknownReason(t, row.reason);
@@ -93,7 +102,7 @@ function describeRemoval(t: TFunction, row: HeldRow): HeldSentence {
         why: t(
           'The bank removed a transaction another device added, which has not reached this budget yet.',
         ),
-        ends: t('It clears once this budget syncs.'),
+        ends: syncs(t),
       };
     case 'duplicate-rows':
       return {
@@ -138,30 +147,53 @@ function describeOpening(t: TFunction, row: HeldRow): HeldSentence {
         ends: t('Remove the split to let the change in.'),
       };
     case 'duplicate-rows':
+      // Two copies, or one here while the copy bank sync recorded has not
+      // arrived: the held row cannot tell which (openings.ts).
       return {
         why: t(
-          'The starting balance is in this account more than once, so bank sync changes neither copy.',
+          'Bank sync cannot tell which copy of this starting balance is its own: there is more than one, or the one it wrote has not reached this budget yet.',
         ),
-        ends: t('Delete the copy you do not want.'),
+        ends: t(
+          'If you see two, delete the one you do not want. Otherwise it clears once this budget syncs.',
+        ),
       };
     case 'account-unavailable':
-      return {
-        why: t(
-          'The account is closed, so bank sync does not set its starting balance.',
-        ),
-        ends: t('Reopen the account to let it in.'),
-      };
+      return row.rowId
+        ? {
+            why: t(
+              'The account is closed, so bank sync does not change its starting balance.',
+            ),
+            ends: t('Reopen the account to let the change in.'),
+          }
+        : {
+            why: t(
+              'The account is closed or deleted, so bank sync does not set its starting balance.',
+            ),
+            ends: elsewhere(t),
+          };
     case 'missing-row':
     case 'mapping-conflict':
+      // The opening the server recorded has not arrived, or it was never
+      // written because other rows for the account have not (openings.ts).
       return {
         why: t(
-          'Another device wrote this starting balance, and this budget does not have that row yet.',
+          'Bank sync waits for rows for this account that another device wrote, which have not reached this budget yet.',
         ),
-        ends: t('It clears once this budget syncs.'),
+        ends: syncs(t),
       };
     default:
       return unknownReason(t, row.reason);
   }
+}
+
+function syncs(t: TFunction) {
+  return t('It clears once this budget syncs.');
+}
+
+function elsewhere(t: TFunction) {
+  return t(
+    'Reopen the account, or map the bank account to another account in Bank Sync.',
+  );
 }
 
 // A reason a newer server sends that this version does not know: the type
@@ -175,11 +207,36 @@ function unknownReason(t: TFunction, reason: never): HeldSentence {
   };
 }
 
-/** Why the list could not be read. */
+/** The error the list could not be read with: `local` is this budget's. */
 export function describeHeldProblem(t: TFunction, error: string) {
-  return error === 'network-failure' || error === 'unavailable'
-    ? t(
-        'Could not read what bank sync holds back: the server cannot be reached.',
-      )
-    : t('Could not read what bank sync holds back ({{error}}).', { error });
+  if (error === 'local') {
+    return t(
+      'Could not read what bank sync holds back from this budget. Try again, or reload the app.',
+    );
+  }
+  if (error === 'network-failure') {
+    return t(
+      'Could not read what bank sync holds back: the server cannot be reached.',
+    );
+  }
+  return t(
+    'Could not read what bank sync holds back: the server answered with an error ({{error}}).',
+    { error },
+  );
+}
+
+/** When the list was read: the time, with the date unless it is today. */
+export function describeCheckedAt(asOf: string, now = new Date()) {
+  const at = new Date(asOf);
+  const time = at.toLocaleTimeString(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  if (at.toDateString() === now.toDateString()) return time;
+  const date = at.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+  return `${date}, ${time}`;
 }

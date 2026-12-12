@@ -9,7 +9,7 @@ import type { HeldRow } from '@actual-app/core/types/models';
 
 import { useNavigate } from '#hooks/useNavigate';
 
-import { describeHeldProblem } from './heldMessages';
+import { describeCheckedAt, describeHeldProblem } from './heldMessages';
 import { HeldReviewRow } from './HeldReviewRow';
 import { useHeldReview } from './useHeldReview';
 
@@ -98,10 +98,7 @@ export function HeldReviewSection({
   }
 
   const { rows, asOf } = state.review;
-  const time = new Date(asOf).toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  const time = describeCheckedAt(asOf);
 
   return (
     <View style={{ gap: 8, marginBottom: 18 }}>

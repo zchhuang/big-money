@@ -135,6 +135,9 @@ function serve(
     calls.push({ name, args });
     if (overrides[name]) return overrides[name](args);
     switch (name) {
+      // Nothing held, so the held list's section stays out of the way.
+      case 'financial-held-review':
+        return { data: { asOf: new Date().toISOString(), rows: [] } };
       case 'categorization-queue':
         return { items: [], undo: null };
       case 'financial-transfers-review':

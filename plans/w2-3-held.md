@@ -126,8 +126,9 @@ revisit any of them.
   error the section shows.
 - **Section** `HeldReviewSection` in `components/review/`, mounted after
   Refunds, with `useHeldReview` and `heldMessages.ts` for the sentences.
-  It follows DESIGN.md (`theme.*` tokens, Plex Mono figures; Bullion only
-  on "Show transaction").
+  It follows DESIGN.md (`theme.*` tokens, Plex Mono figures). No Bullion:
+  nothing in the list asks the user to act at once, and "Show transaction"
+  is a normal button (changed in M2).
 - **Links:** `financialSyncNotifications` adds a button to the held warning;
   `BankBalanceCheck` adds a line with the count for its account.
 

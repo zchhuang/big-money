@@ -9,6 +9,7 @@ import { View } from '@actual-app/components/view';
 import type { HeldFigures, HeldRow } from '@actual-app/core/types/models';
 
 import { FinancialText } from '#components/FinancialText';
+import { useSyncedPref } from '#hooks/useSyncedPref';
 
 import { describeHeld } from './heldMessages';
 import { signedAmount } from './reviewQueueModel';
@@ -40,6 +41,16 @@ export function HeldReviewRow({
 }: HeldReviewRowProps) {
   const { t } = useTranslation();
   const { why, ends } = describeHeld(t, row);
+  const [hideReconciled] = useSyncedPref(
+    `hide-reconciled-${row.account ?? ''}`,
+  );
+  // On a wide screen "Show transaction" opens the account, which leaves
+  // reconciled rows out when it hides them; a phone opens the row itself.
+  const isHiddenThere =
+    !isNarrow &&
+    !!onShow &&
+    row.reason === 'locked' &&
+    String(hideReconciled) === 'true';
   const title =
     row.kind === 'opening'
       ? t('Starting balance')
@@ -111,6 +122,13 @@ export function HeldReviewRow({
       <Text style={{ fontSize: 12, color: theme.tableTextSubdued }}>
         {ends}
       </Text>
+      {isHiddenThere && (
+        <Text style={{ fontSize: 12, color: theme.tableTextSubdued }}>
+          {t(
+            'Reconciled transactions are hidden in this account: choose Show reconciled transactions in its menu to see it.',
+          )}
+        </Text>
+      )}
     </View>
   );
   const versions = (

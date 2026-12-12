@@ -7,6 +7,7 @@ import type { HeldReview } from '@actual-app/core/types/models';
 // section stays hidden rather than reporting a problem.
 const NOT_SERVED = new Set(['unauthorized', 'budget-not-synced', 'no-server']);
 
+// `local`: the budget's own engine failed or gave nothing, not the server.
 export type HeldState =
   | { kind: 'loading' }
   | { kind: 'hidden' }
@@ -29,7 +30,7 @@ export function useHeldReview() {
     try {
       const result = await send('financial-held-review');
       if (!result) {
-        next = { kind: 'problem', error: 'unavailable' };
+        next = { kind: 'problem', error: 'local' };
       } else if ('error' in result) {
         next = NOT_SERVED.has(result.error)
           ? { kind: 'hidden' }
@@ -38,7 +39,7 @@ export function useHeldReview() {
         next = { kind: 'ready', review: result.data };
       }
     } catch {
-      next = { kind: 'problem', error: 'unavailable' };
+      next = { kind: 'problem', error: 'local' };
     }
     if (current === generation.current) setState(next);
   }

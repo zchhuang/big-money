@@ -3280,3 +3280,15 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Eight breaks each turn a test red.
   - Exercised on the demo budget with a temporary, uncommitted stand-in for the handler, which built invented held rows from demo transactions. "Show transaction" opened the filtered account at 1280 and the transaction at 375. Screenshots in `docs/pr-evidence/w2-3-held-review/`.
 - **Remaining:** M3 (the sync warning's link and count, the balance check's line, Sandbox run, ROADMAP).
+- **Review fixes (coordinator, 2026-12-12):**
+  - Sentences:
+    - A transaction held as `mapping-conflict` with no row: a different copy was deleted here, and the row bank sync wrote has not arrived.
+    - An opening held as `missing-row` or `mapping-conflict`: it waits for rows for the account that another device wrote, which covers the `unsynced` path too.
+    - An opening held as `duplicate-rows`: either two copies, or one copy while the recorded one has not arrived.
+    - `account-unavailable` with no row: closed or deleted, with mapping elsewhere as the other way out.
+    - Holds that wait on another device end "once this budget syncs", never "sync again".
+  - A reconciled row says when its account hides reconciled transactions (wide screens only).
+  - Errors: `local` (the budget's own failure), `network-failure`, and an error the server answered with each get their own sentence.
+  - The "checked at" time carries the date when the list was not read today.
+  - The three other Review suites answer the held list with an empty one.
+  - Tests: every sentence branch (21 kinds and reasons, plus an unknown reason), both error kinds, the date, and the hidden-reconciled note. Ten breaks, each red.
