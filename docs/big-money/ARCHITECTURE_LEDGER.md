@@ -601,6 +601,33 @@ Rejected:
   would go backwards and be ignored as stale.
 - Converting other currencies.
 
+### L018 — Observations name their counterparty
+
+**Status:** Implemented on `claude/w2-2-counterparty` (2026-12-12), milestone
+1 of `plans/w2-2-refunds.md` (W2.2 slice 2, decision 6).
+
+`Observation` gains an optional `counterparty: { name, kind: 'merchant' |
+'person', entityId? }`. The financial service validates it and seals it with
+the transaction. It is not part of the ledger projection, so budget rows do
+not change.
+
+- Plaid fills it from the recognized merchant, with `merchant_entity_id` as
+  `entityId`, except on transfers and card payments.
+- Venmo fills it with the other party of a payment or refund, always a
+  `person`, and raises `PARSER_VERSION` to 2 so mail read before updates
+  instead of conflicting.
+- Both adapters name it through `counterpartyOf` (trimmed, spaces
+  collapsed, none when blank). Matching never compares `kind`.
+- Rows stored earlier get theirs when their stored source record is ingested
+  again after a refresh. No data migration.
+
+Rejected:
+
+- Comparing descriptions: card descriptors ("FIXTURE SHOP #12 RETURN")
+  differ between a purchase and its refund.
+- Reading Plaid's `counterparties` array: it adds payment apps and
+  institutions, and the merchant fields already cover purchases.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

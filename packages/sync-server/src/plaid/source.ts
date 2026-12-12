@@ -86,6 +86,7 @@ function isStoredTransaction(value: unknown): value is PlaidTransactionInput {
     isNullableString(value.unofficial_currency_code) &&
     isOptionalString(value.datetime) &&
     isOptionalString(value.merchant_name) &&
+    isOptionalString(value.merchant_entity_id) &&
     isOptionalString(value.pending_transaction_id)
   );
 }
