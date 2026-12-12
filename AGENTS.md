@@ -18,7 +18,7 @@ a skill, and new product or architecture detail in `docs/big-money/`.
 | ---------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Planning a feature or a Big Money workstream         | [docs/big-money/ROADMAP.md](docs/big-money/ROADMAP.md)                         |
 | Architecture, storage ownership, shared contracts    | [docs/big-money/ARCHITECTURE_LEDGER.md](docs/big-money/ARCHITECTURE_LEDGER.md) |
-| What previous agents changed and verified            | [docs/big-money/AGENT_LEDGER.md](docs/big-money/AGENT_LEDGER.md)               |
+| What previous agents changed and verified            | [docs/big-money/agent-ledger/](docs/big-money/agent-ledger/README.md)          |
 | Plaid setup, flows, and limitations                  | [docs/big-money/PLAID.md](docs/big-money/PLAID.md)                             |
 | Canonical financial model and ledger projection      | [docs/big-money/FINANCIAL_DATA.md](docs/big-money/FINANCIAL_DATA.md)           |
 | `actual categorize` and local-model suggestions      | [docs/big-money/CATEGORIZATION.md](docs/big-money/CATEGORIZATION.md)           |
@@ -47,12 +47,11 @@ and implementation evidence there in the same task.
 
 ## Agent Change Ledger
 
-Before starting a task, read the latest and relevant entries in
-[AGENT_LEDGER.md](docs/big-money/AGENT_LEDGER.md). After completing changes or a
-review, append an entry following its format: scope/branch, changes and
-decisions, checks and results, known commit references, and remaining work.
-Include the ledger update in the task commit; keep credentials and personal data
-out of it.
+Read the latest and relevant entries in
+[agent-ledger/](docs/big-money/agent-ledger/README.md) first. After changes or a
+review, add one new file there, `YYYY-MM-DD-<slug>.md`, in the README's format,
+in the task commit, with no credentials or personal data. Never edit another
+task's entry or append to the frozen `AGENT_LEDGER.md` archive.
 
 ## Big Money Design Direction
 
