@@ -34,7 +34,6 @@ test.describe('Accounts', () => {
 
   test('the owner signs up, invites one person, and budgets stay per account', async () => {
     const budgetName = page.getByTestId('budget-name');
-    const tryTheDemo = page.getByRole('button', { name: 'Try the demo' });
     const run = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const owner = `owner-${run}@example.test`;
     const friend = `friend-${run}@example.test`;
@@ -52,13 +51,9 @@ test.describe('Accounts', () => {
 
     const { code: invite, link } = await auth.createInvite();
 
-    // Inviting closed the auto-opened budget, so the list shows, with no demo
-    // or import; the owner makes a second budget there.
+    // Inviting closed the auto-opened budget, so the list shows; the owner
+    // makes a second budget there.
     await expect(page.getByText('My budget')).toBeVisible();
-    await expect(tryTheDemo).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Import file' })).toHaveCount(
-      0,
-    );
     await page.getByRole('button', { name: 'Create new file' }).click();
     await page.waitForURL('**/budget');
     await expect(budgetName).toHaveText('My Finances');
@@ -126,6 +121,5 @@ test.describe('Accounts', () => {
     await expect(page.getByText('My Finances')).toBeVisible();
     await expect(page.getByText('My Finances')).toHaveCount(1);
     await expect(page.getByText('My budget')).toHaveCount(1);
-    await expect(tryTheDemo).toHaveCount(0);
   });
 });

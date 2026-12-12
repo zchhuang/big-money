@@ -29,6 +29,7 @@ import { validateCurrency, validateMoney } from './money';
 import type { HoldingSnapshot, Security } from './portfolio/models';
 import { portfolioTotals, summarizeAccount } from './portfolio/overview';
 import type { AccountInputs } from './portfolio/overview';
+import type { BrokerTotal } from './portfolio/reconciliation';
 import type { PortfolioRepository } from './portfolio/repository';
 import {
   createPortfolioService,
@@ -157,27 +158,30 @@ function latestBalances(balances: readonly StoredAccountBalance[]) {
   return latest;
 }
 /**
- * The broker total to check a holdings snapshot with: a balance from the
- * snapshot's own connection when there is one, else from any; of those, the
- * one whose as-of time is closest to when the holdings were last read.
+ * The broker total to check a holdings snapshot with. Only a total read in
+ * the same batch as the holdings, by their own connection, says what the
+ * account held at that read (`readWithHoldings`): its version is within
+ * the batches that read the snapshot. Otherwise the latest total of the
+ * snapshot's connection, else of any, is given but not checked.
  */
 function brokerTotalFor(
   balances: readonly StoredAccountBalance[],
   snapshot: HoldingSnapshot | null,
-): AccountBalance | undefined {
+): BrokerTotal | undefined {
   if (!snapshot || balances.length === 0) return undefined;
   const own = balances.filter(
     b =>
       b.source.provider === snapshot.source.provider &&
       b.source.connectionId === snapshot.source.connectionId,
   );
-  const read = Date.parse(snapshot.confirmedAt);
-  const distance = (b: StoredAccountBalance) =>
-    Math.abs(Date.parse(b.asOf) - read);
-  const [closest] = [...(own.length > 0 ? own : balances)].sort(
-    (a, b) => distance(a) - distance(b),
+  const [latest] = [...(own.length > 0 ? own : balances)].sort(
+    (x, y) => Date.parse(y.asOf) - Date.parse(x.asOf),
   );
-  return { current: closest.current, asOf: closest.asOf };
+  const readWithHoldings =
+    own.includes(latest) &&
+    latest.version >= snapshot.version &&
+    latest.version <= snapshot.confirmedVersion;
+  return { current: latest.current, asOf: latest.asOf, readWithHoldings };
 }
 
 export function createFinancialService(

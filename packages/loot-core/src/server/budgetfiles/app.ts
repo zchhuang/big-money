@@ -773,8 +773,8 @@ async function makeBackup({ id }) {
   await _makeBackup(id);
 }
 
-// Outside local mode a budget opens only for a signed-in account, so the app
-// asks for the last budget with requireAccount and goes to Log in without one.
+// In the app a budget opens only for a signed-in account, so the app asks for
+// the last budget with requireAccount and goes to Log in without one.
 async function getLastOpenedBackup({
   requireAccount = false,
 }: { requireAccount?: boolean } = {}) {

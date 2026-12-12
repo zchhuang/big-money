@@ -9,6 +9,11 @@ export type StartBackendInit = {
   isDev: boolean;
   publicUrl?: string;
   hash?: string;
+  /**
+   * The server this app works with (on the web, the page's origin). The
+   * backend points at it before it answers anything.
+   */
+  accountServerURL?: string;
 };
 
 export type StartBackendOptions = {

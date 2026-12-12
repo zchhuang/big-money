@@ -10,7 +10,7 @@ import { addPerson, createOwnerTables } from '#profiles/testing';
 
 import {
   FIXTURE_IRA,
-  FIXTURE_IRA_TOTAL,
+  FIXTURE_OBSERVED_AT,
   FIXTURE_SOURCE,
   FIXTURE_TAXABLE,
   FIXTURE_TAXABLE_TOTAL,
@@ -49,38 +49,61 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe('portfolio overview', () => {
-  it('does not check the value against a broker total more than a day from the holdings', () => {
-    const batch = fixtureBrokerageBatch();
+  it('checks a broker total read with the holdings, however old its as-of time', () => {
+    // A Friday close read on Monday: the institution's time is three days
+    // before the read, and it is still the total for these holdings.
+    const batch = fixtureBrokerageBatch({ observedAt: '2026-12-14T12:00:00Z' });
     const [taxable, ira] = batch.accounts;
     store.ingestBatch({
       ...batch,
       accounts: [
         {
           ...taxable,
-          // The broker's total is two days older than the holdings.
           balance: {
             current: FIXTURE_TAXABLE_TOTAL,
-            asOf: '2026-12-09T12:00:00Z',
+            asOf: '2026-12-11T21:00:00Z',
           },
         },
-        // A day apart still checks.
+        ira,
+      ],
+    });
+    expect(summary('fx-taxable').reconciliation).toMatchObject({
+      status: 'reconciled',
+      brokerAsOf: '2026-12-11T21:00:00Z',
+    });
+  });
+
+  it('does not check the value against a broker total read apart from the holdings', () => {
+    store.ingestBatch(fixtureBrokerageBatch());
+    // A later read by the same connection sends a new total but leaves the
+    // account's holdings out: the holdings are still the first read's.
+    const later = fixtureBrokerageBatch({
+      version: 2,
+      observedAt: '2026-12-11T13:00:00Z',
+      holdings: [{ sourceAccountId: 'fx-ira', positions: FIXTURE_IRA }],
+    });
+    const [taxable, ira] = later.accounts;
+    store.ingestBatch({
+      ...later,
+      accounts: [
         {
-          ...ira,
-          balance: { current: FIXTURE_IRA_TOTAL, asOf: '2026-12-10T12:00:00Z' },
+          ...taxable,
+          balance: { current: dollars('1'), asOf: '2026-12-11T13:00:00Z' },
         },
+        ira,
       ],
     });
     expect(summary('fx-taxable')).toMatchObject({
-      asOf: '2026-12-11T12:00:00Z',
+      asOf: FIXTURE_OBSERVED_AT,
       reconciliation: {
         status: 'not-checked',
         reason: 'broker-total-stale',
-        brokerAsOf: '2026-12-09T12:00:00Z',
+        brokerAsOf: '2026-12-11T13:00:00Z',
       },
     });
+    // Read with its holdings, the IRA is still checked.
     expect(summary('fx-ira').reconciliation).toMatchObject({
       status: 'reconciled',
-      brokerAsOf: '2026-12-10T12:00:00Z',
     });
   });
 
@@ -164,6 +187,53 @@ describe('portfolio overview', () => {
       ['2026-12-05', '34012'],
       // A read again after B: A's holdings are current from then on.
       ['2026-12-10', '327577'],
+    ]);
+  });
+
+  it('counts a gift with a known $0 basis as gain, and a short as unknown gain', () => {
+    const [index, , growth, , , cash] = FIXTURE_TAXABLE;
+    store.ingestBatch(
+      fixtureBrokerageBatch({
+        holdings: [
+          {
+            sourceAccountId: 'fx-taxable',
+            positions: [
+              // A gift: the basis is known, and it is zero.
+              { ...growth, costBasis: dollars('0') },
+              // A short sale of 3 FXIDX at 101.25.
+              {
+                ...index,
+                side: 'short',
+                quantity: { units: '3', scale: 0 },
+                value: dollars('-30375'),
+                costBasis: dollars('30000'),
+              },
+              cash,
+            ],
+          },
+        ],
+      }),
+    );
+    const detail = store.portfolioAccount(accountId('fx-taxable'), {
+      now: friday,
+    });
+    expect(detail.account).toMatchObject({
+      // 20.01 − 303.75 + 340.12.
+      total: dollars('5638'),
+      unrealizedGain: dollars('2001'),
+      knownBasis: 1,
+      unknownBasis: 1,
+    });
+    expect(
+      detail.holdings.map(h => [
+        h.side,
+        h.value?.minor,
+        h.unrealizedGain?.minor ?? null,
+      ]),
+    ).toEqual([
+      ['long', '34012', null],
+      ['long', '2001', '2001'],
+      ['short', '-30375', null],
     ]);
   });
 

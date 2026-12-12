@@ -5,6 +5,7 @@ import * as fs from '#platform/server/fs';
 import { logger, setVerboseMode } from '#platform/server/log';
 import * as sqlite from '#platform/server/sqlite';
 import { q } from '#shared/query';
+import { desktopServerURL, normalizeServerURL } from '#shared/server-url';
 import { amountToInteger, integerToAmount } from '#shared/util';
 import type { Handlers } from '#types/handlers';
 
@@ -13,7 +14,7 @@ import { app as accountsApp } from './accounts/app';
 import { app as adminApp } from './admin/app';
 import { installAPI } from './api';
 import { aqlQuery } from './aql';
-import { app as authApp } from './auth/app';
+import { app as authApp, forgetSession } from './auth/app';
 import { app as budgetApp } from './budget/app';
 import { app as budgetFilesApp } from './budgetfiles/app';
 import { app as categorizationApp } from './categorization/app';
@@ -98,25 +99,19 @@ handlers['get-server-url'] = async function () {
 };
 
 handlers['set-server-url'] = async function ({ url, validate = true }) {
-  if (url == null) {
-    await asyncStorage.removeItem('user-token');
-  } else {
-    url = url.replace(/\/+$/, '');
+  url = url.replace(/\/+$/, '');
 
-    if (validate) {
-      // Validate the server is running
-      const result = await runHandler(handlers['subscribe-needs-bootstrap'], {
-        url,
-      });
-      if ('error' in result) {
-        return { error: result.error };
-      }
+  if (validate) {
+    // Validate the server is running
+    const result = await runHandler(handlers['subscribe-needs-bootstrap'], {
+      url,
+    });
+    if ('error' in result) {
+      return { error: result.error };
     }
   }
 
-  await asyncStorage.setItem('server-url', url);
-  await asyncStorage.setItem('did-bootstrap', true);
-  setServer(url);
+  await pointAtServer(url);
   return {};
 };
 
@@ -215,7 +210,35 @@ async function ensureUsable(dir) {
   await fs.removeDir(probeDir);
 }
 
-export async function initApp(isDev, socketName) {
+/**
+ * Makes `url` the server this device works with. A session belongs to the
+ * server that issued it, so switching servers drops it before the new server
+ * can see it, and the person logs in there.
+ */
+async function pointAtServer(url: string) {
+  url = normalizeServerURL(url);
+  const stored = await asyncStorage.getItem('server-url');
+  if (!stored || normalizeServerURL(stored) !== url) {
+    await forgetSession();
+  }
+  await asyncStorage.setItem('server-url', url);
+  setServer(url);
+}
+
+/**
+ * The server the desktop app's backend works with, set when it is built
+ * (`REACT_APP_BIG_MONEY_SERVER_URL`, as for the desktop app's window).
+ */
+export function getDesktopAccountServerURL(): string {
+  return desktopServerURL(process.env.REACT_APP_BIG_MONEY_SERVER_URL);
+}
+
+/**
+ * @param accountServerURL The server this app works with. The backend points
+ *   at it before any handler can run, so no request reaches another server:
+ *   on the web the page's origin, in the desktop app the build's server.
+ */
+export async function initApp(isDev, socketName, accountServerURL?: string) {
   await sqlite.init();
   asyncStorage.init();
   await fs.init();
@@ -238,6 +261,9 @@ export async function initApp(isDev, socketName) {
     }
   }
 
+  if (accountServerURL) {
+    await pointAtServer(accountServerURL);
+  }
   const url = await asyncStorage.getItem('server-url');
 
   if (!url) {

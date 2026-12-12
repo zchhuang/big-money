@@ -5,10 +5,11 @@ import type {
   PortfolioTotals,
 } from '@actual-app/core/types/models';
 
-import type { AccountBalance, FinancialAccount } from '#financial/models';
+import type { FinancialAccount } from '#financial/models';
 
 import type { HoldingSnapshot, Security } from './models';
 import { reconcileValue } from './reconciliation';
+import type { BrokerTotal } from './reconciliation';
 import { previousWeekday, valueSnapshot } from './valuation';
 import type { SnapshotValuation } from './valuation';
 
@@ -18,7 +19,7 @@ import type { SnapshotValuation } from './valuation';
 export type AccountInputs = {
   account: FinancialAccount;
   snapshot: HoldingSnapshot | null;
-  broker: AccountBalance | undefined;
+  broker: BrokerTotal | undefined;
   collections: readonly AccountCollection[];
 };
 
@@ -101,7 +102,6 @@ export function summarizeAccount(
       reconciliation: reconcileValue(
         {
           total: valued.total,
-          asOf: snapshot.confirmedAt,
           holdings: snapshot.positions.length,
           unknownValues: valued.unknownValues,
           holdingBreaks: valued.holdingBreaks,
