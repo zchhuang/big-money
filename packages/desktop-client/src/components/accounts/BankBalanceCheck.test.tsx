@@ -27,6 +27,7 @@ const differs: Check = {
   difference: -2000,
   openingFollows: false,
   openingWaiting: false,
+  valuationWaiting: false,
 };
 
 function renderCheck(onAdjust: (amount: number) => Promise<void>) {

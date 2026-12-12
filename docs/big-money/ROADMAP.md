@@ -716,7 +716,14 @@ two, L three or more.
     snapshot and adds no value-history point; a changed price adds one.
   - _Missing basis is unknown:_ the read model gives `costBasis: null` and
     `unrealizedGain: null`, counted in `unknownBasis`; shown on screen in M3.
-  - _Tracking account balance equals the snapshot total:_ not built (M2). _Depends on:_ W2.1; W6.1
+  - _Tracking account balance equals the snapshot total:_ M2 built
+    (`claude/w5-1-m2-tracking`): the plan's balance is the latest snapshot
+    total, and the opening plus monthly rows add up to it
+    (`portfolio/tracking.test.ts`); in a test budget the account's balance
+    matches it with no difference, a reconciled month is held and listed,
+    a deleted one stays deleted, and a re-read writes nothing
+    (`financial-sync/valuations.test.ts`). The Plaid Sandbox run is not
+    done yet. _Depends on:_ W2.1; W6.1
     profiles own the records; W8.1 for the daily snapshot job (manual refresh
     until it is registered); W1.2 before relying on real Fidelity data.
 

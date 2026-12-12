@@ -18,12 +18,20 @@ import type {
   HeldReason,
   OpeningDecision,
   SyncDecision,
+  ValuationDecision,
 } from './models';
 import { checkBalances, decideOpenings } from './openings';
 import { applyRefunds, undoRefunds } from './refunds';
 import type { RefundResult } from './refunds';
 import { linkedToBankRows, linkTransfers, undoTransfers } from './transfers';
 import type { TransferResult } from './transfers';
+import {
+  addValuations,
+  decideValuations,
+  guardTrackingBalances,
+  guardTrackingOpenings,
+  readOffBudgetAccounts,
+} from './valuations';
 import { removeWalletRows, writeWalletRows } from './wallet-rows';
 import type { WalletRowsResult } from './wallet-rows';
 
@@ -46,6 +54,15 @@ export type LedgerSyncResult = {
     added: number;
     updated: number;
     held: OpeningDecision['held'];
+  };
+  /**
+   * An investment account's monthly market value rows (W5.1), written or
+   * brought to the broker's figure, and those held back.
+   */
+  valuations: {
+    added: number;
+    updated: number;
+    held: ValuationDecision['held'];
   };
   /** Each budget account with a mapped bank account, set against the bank. */
   balances: BalanceCheck[];
@@ -78,11 +95,13 @@ export async function readBudgetRows(plan: LedgerPlan): Promise<BudgetRow[]> {
     ...plan.upserts.map(u => u.transaction.imported_id),
     ...plan.deletions.map(d => d.importedId),
     ...(plan.openings ?? []).map(o => o.transaction.imported_id),
+    ...(plan.valuations ?? []).map(v => v.transaction.imported_id),
   ];
   const ids = [
     ...plan.upserts.map(u => u.actualTransactionId),
     ...plan.deletions.map(d => d.actualTransactionId),
     ...(plan.openings ?? []).map(o => o.actualTransactionId),
+    ...(plan.valuations ?? []).map(v => v.actualTransactionId),
   ].filter((id): id is string => id !== null);
 
   const found = new Map<string, BudgetRow>();
@@ -287,13 +306,16 @@ export async function applyLedgerPlan(
   // The budget writes run as one mutation, like Actual's own bank sync, so
   // they do not interleave with other changes. The acknowledgement is a
   // network call and stays outside it.
-  const openings = plan.openings ?? [];
+  const valuations = plan.valuations ?? [];
   const {
     second,
     added,
     merged,
     openingsAdded,
     secondOpenings,
+    onBudgetOpenings,
+    valuationsAdded,
+    secondValuations,
     balances,
     undone,
     linked,
@@ -317,6 +339,15 @@ export async function applyLedgerPlan(
 
     // Pass 1: add what the budget does not have.
     const before = await readBudgetRows(plan);
+    // An investment account's rows go only to an off-budget account
+    // (W5.1): there a market move is neither income nor spending.
+    const offBudget = await readOffBudgetAccounts();
+    const { openings, held: onBudgetOpenings } = guardTrackingOpenings(
+      plan.openings ?? [],
+      before,
+      openAccounts,
+      offBudget,
+    );
     const first = decideSync(plan, before, openAccounts);
     const addedIds = await addRows(first.adds);
     // Whether an account has rows of its own is read once the bank's rows
@@ -335,6 +366,13 @@ export async function applyLedgerPlan(
       plan.upserts,
     );
     await addOpenings(firstOpenings.adds);
+    const firstValuations = decideValuations(
+      valuations,
+      before,
+      openAccounts,
+      offBudget,
+    );
+    await addValuations(firstValuations.adds);
 
     // Pass 2: with every row in place (and merged rows now carrying their
     // import IDs), bring each to the bank's version and collect the
@@ -350,9 +388,19 @@ export async function applyLedgerPlan(
       ownHistory,
       plan.upserts,
     );
+    const secondValuations = decideValuations(
+      valuations,
+      rows,
+      openAccounts,
+      offBudget,
+    );
     await writeChanges({
       ...second,
-      updates: [...second.updates, ...secondOpenings.updates],
+      updates: [
+        ...second.updates,
+        ...secondOpenings.updates,
+        ...secondValuations.updates,
+      ],
     });
     // A linked funding match's wallet rows, so its transfer has its leg.
     const walletRowsWritten = await writeWalletRows(plan, openAccounts);
@@ -367,7 +415,33 @@ export async function applyLedgerPlan(
     const refunds = await applyRefunds(plan);
 
     // The balance check reads the budget after every write.
-    const planBalances = plan.balances ?? [];
+    // An investment account held on budget has no balance to compare.
+    const onBudget = new Map<string, string[]>();
+    const holdOnBudget = (account: string, financialAccountId: string) => {
+      const held = onBudget.get(account) ?? [];
+      if (!held.includes(financialAccountId)) held.push(financialAccountId);
+      onBudget.set(account, held);
+    };
+    for (const { financialAccountId } of onBudgetOpenings) {
+      const opening = plan.openings?.find(
+        o => o.financialAccountId === financialAccountId,
+      );
+      if (opening) {
+        holdOnBudget(opening.transaction.account, financialAccountId);
+      }
+    }
+    for (const { financialAccountId, reason } of secondValuations.held) {
+      if (reason !== 'on-budget') continue;
+      const valuation = valuations.find(
+        v => v.financialAccountId === financialAccountId,
+      );
+      if (valuation) {
+        holdOnBudget(valuation.transaction.account, financialAccountId);
+      }
+    }
+    const guardedBalances =
+      plan.balances && guardTrackingBalances(plan.balances, onBudget);
+    const planBalances = guardedBalances ?? [];
     const balances = checkBalances(
       planBalances,
       await readTotals(planBalances.map(b => b.account)),
@@ -378,21 +452,39 @@ export async function applyLedgerPlan(
     const openingAccount = new Map(
       openings.map(o => [o.financialAccountId, o.transaction.account]),
     );
-    const waiting = new Set(
-      secondOpenings.held.flatMap(({ financialAccountId, reason }) => {
+    const valuationByMonth = new Map(
+      valuations.map(v => [`${v.financialAccountId}:${v.month}`, v]),
+    );
+    const waiting = new Set([
+      ...secondOpenings.held.flatMap(({ financialAccountId, reason }) => {
         const account = openingAccount.get(financialAccountId);
         return account &&
           (reason === 'missing-row' || reason === 'duplicate-rows')
           ? [account]
           : [];
       }),
-    );
-    await saveBankBalances(plan.balances, waiting);
+    ]);
+    // So is a valuation row (W5.1), until its row is here once.
+    const valuationsWaiting = new Map<string, string[]>();
+    for (const { financialAccountId, month, reason } of secondValuations.held) {
+      if (reason !== 'missing-row' && reason !== 'duplicate-rows') continue;
+      const valuation = valuationByMonth.get(`${financialAccountId}:${month}`);
+      if (!valuation) continue;
+      const { account, imported_id } = valuation.transaction;
+      valuationsWaiting.set(account, [
+        ...(valuationsWaiting.get(account) ?? []),
+        imported_id,
+      ]);
+    }
+    await saveBankBalances(guardedBalances, waiting, valuationsWaiting);
     return {
       second,
       ...countAdds(first.adds, rows, addedIds),
       openingsAdded: firstOpenings.adds.length,
       secondOpenings,
+      onBudgetOpenings,
+      valuationsAdded: firstValuations.adds.length,
+      secondValuations,
       balances,
       undone,
       linked,
@@ -421,6 +513,14 @@ export async function applyLedgerPlan(
       canonicalId: financialAccountId,
       actualTransactionId: id,
     })),
+    ...secondValuations.acknowledgements.map(
+      ({ financialAccountId, month, id }) => ({
+        kind: 'valuation' as const,
+        financialAccountId,
+        month,
+        actualTransactionId: id,
+      }),
+    ),
     ...second.acknowledgedDeletions.map(canonicalId => ({
       kind: 'removal' as const,
       canonicalId,
@@ -451,6 +551,13 @@ export async function applyLedgerPlan(
         // same request as before.
         (acknowledgement.openings ??= []).push({
           financialAccountId: entry.canonicalId,
+          actualTransactionId: entry.actualTransactionId,
+        });
+      } else if (entry.kind === 'valuation') {
+        // Only sent when there is one, like openings.
+        (acknowledgement.valuations ??= []).push({
+          financialAccountId: entry.financialAccountId,
+          month: entry.month,
           actualTransactionId: entry.actualTransactionId,
         });
       } else if (entry.kind === 'transfer') {
@@ -485,7 +592,12 @@ export async function applyLedgerPlan(
     openings: {
       added: openingsAdded,
       updated: secondOpenings.updates.length,
-      held: secondOpenings.held,
+      held: [...onBudgetOpenings, ...secondOpenings.held],
+    },
+    valuations: {
+      added: valuationsAdded,
+      updated: secondValuations.updates.length,
+      held: secondValuations.held,
     },
     balances,
     transfers: {

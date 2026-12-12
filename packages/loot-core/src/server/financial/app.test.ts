@@ -78,6 +78,74 @@ describe('financial account handlers', () => {
     },
   );
 
+  describe('an investment account and an on-budget account', () => {
+    // The server's list says what kind of account each bank account is.
+    function server(type: string) {
+      return vi
+        .spyOn(requests, 'post')
+        .mockImplementation(async url =>
+          String(url).endsWith('/accounts')
+            ? [{ ...serverAccount, type, actualAccountId: null }]
+            : { ...serverAccount, type },
+        );
+    }
+    const mapped = (request: ReturnType<typeof server>) =>
+      request.mock.calls.filter(([url]) => String(url).endsWith('/map'));
+
+    it.each([
+      ['map', () => mapAccount],
+      ['preview', () => previewAccount],
+    ] as const)(
+      'refuses to %s an investment account into an on-budget account',
+      async (_case, handler) => {
+        const request = server('investment');
+        expect(
+          await handler()({
+            id: 'canonical-checking',
+            actualAccountId: 'acct-open',
+            importStartDate: null,
+          }),
+        ).toEqual({ error: 'investment-needs-off-budget' });
+        // Nothing reached the server but the read of its list.
+        expect(request.mock.calls.map(([url]) => url)).toEqual([
+          getServer()?.FINANCIAL_SERVER + '/accounts',
+        ]);
+      },
+    );
+
+    it('maps an investment account into an off-budget account', async () => {
+      await db.insertAccount({
+        id: 'acct-tracking',
+        name: 'Brokerage',
+        offbudget: 1,
+      });
+      const request = server('investment');
+      expect(
+        await mapAccount({
+          id: 'canonical-checking',
+          actualAccountId: 'acct-tracking',
+          importStartDate: null,
+        }),
+      ).toEqual({ data: { ...serverAccount, type: 'investment' } });
+      expect(mapped(request)).toHaveLength(1);
+    });
+
+    it.each(['bank', 'credit_card'])(
+      'still maps a %s account into an on-budget account',
+      async type => {
+        const request = server(type);
+        expect(
+          await mapAccount({
+            id: 'canonical-checking',
+            actualAccountId: 'acct-open',
+            importStartDate: null,
+          }),
+        ).toEqual({ data: { ...serverAccount, type } });
+        expect(mapped(request)).toHaveLength(1);
+      },
+    );
+  });
+
   it('asks the server what mapping to a budget account would plan', async () => {
     const preview = {
       upserts: [],
@@ -1115,6 +1183,7 @@ describe('financial sync handler', () => {
           excluded: 1,
           // This server's plan carries no openings or balances.
           openings: { added: 0, updated: 0, held: [] },
+          valuations: { added: 0, updated: 0, held: [] },
           balances: [],
         },
       },

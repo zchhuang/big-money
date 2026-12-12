@@ -129,6 +129,22 @@ async function readMapping(
   return { data: accounts.data.find(a => a.id === id) ?? null };
 }
 
+/**
+ * An investment account's value goes only to an off-budget account (W5.1):
+ * on budget its market value and Starting Balance would count as income.
+ * The type comes from the server's list (`read`). When that list could not
+ * be read the mapping goes ahead as before, and the sync holds the
+ * account's rows `on-budget` instead, with a warning.
+ */
+function refusesOnBudgetInvestment(
+  account: { offbudget: number | boolean },
+  read: FinancialResult<FinancialAccountListEntity | null>,
+): boolean {
+  return (
+    !account.offbudget && 'data' in read && read.data?.type === 'investment'
+  );
+}
+
 /** The bank account's mapping in this budget now, if the server says. */
 async function currentMapping(
   id: FinancialAccountEntity['id'],
@@ -238,6 +254,9 @@ async function mapAndAdopt({
   // An adoption may have to put the mapping back, so it starts only from a
   // mapping it could read.
   const read = await readMapping(id);
+  if (refusesOnBudgetInvestment(account, read)) {
+    return { error: 'investment-needs-off-budget' };
+  }
   if (adopt.length > 0 && 'error' in read) return read;
   const before = 'data' in read ? read.data : null;
   let mapped = await request<FinancialAccountEntity>(
@@ -336,6 +355,12 @@ async function previewFinancialAccount({
     const account = await db.getAccount(actualAccountId);
     if (!account || account.tombstone) return { error: 'account-not-found' };
     if (account.closed) return { error: 'account-closed' };
+    if (
+      !account.offbudget &&
+      refusesOnBudgetInvestment(account, await readMapping(id))
+    ) {
+      return { error: 'investment-needs-off-budget' };
+    }
   }
   const preview = await request<MappingPreview>(
     `/accounts/${encodeURIComponent(id)}/preview`,

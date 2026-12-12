@@ -1,6 +1,10 @@
 import type Database from 'better-sqlite3';
 
-import { addActivityMissing, addPortfolioTables } from './portfolio/schema';
+import {
+  addActivityMissing,
+  addPortfolioTables,
+  addValuationRows,
+} from './portfolio/schema';
 import { addRefundTables } from './refunds/schema';
 import { addTransferTables } from './transfers/schema';
 
@@ -224,6 +228,7 @@ export function applyFinancialSchema(db: Database.Database) {
   addTransferTables(db);
   addAccountSeen(db);
   addRefundTables(db);
+  addValuationRows(db);
 }
 
 // A removal recorded before the account was mapped in this budget (while it

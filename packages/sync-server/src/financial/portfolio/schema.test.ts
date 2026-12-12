@@ -7,8 +7,10 @@ import { addPerson, createOwnerTables } from '#profiles/testing';
 import {
   addActivityMissing,
   addPortfolioTables,
+  addValuationRows,
   dropActivityMissing,
   dropPortfolioTables,
+  dropValuationRows,
 } from './schema';
 
 const PORTFOLIO_TABLES = [
@@ -106,5 +108,34 @@ describe('activity missing migration', () => {
     expect(columns()).toEqual([]);
     addActivityMissing(db);
     expect(columns()).toEqual(['missing_at', 'missing_version']);
+  });
+});
+
+describe('valuation rows migration', () => {
+  it('goes up, down and up again, and the rows go with their account', () => {
+    addValuationRows(db);
+    addValuationRows(db);
+    dropValuationRows(db);
+    expect(portfolioTables()).not.toContain('portfolio_valuation_rows');
+    addValuationRows(db);
+    expect(portfolioTables()).toContain('portfolio_valuation_rows');
+    db.exec(
+      "INSERT INTO files(id, owner, deleted) VALUES ('budget', 'user-a', 0)",
+    );
+    db.prepare(
+      "INSERT INTO portfolio_valuation_rows VALUES ('budget','profile-a','account','2026-12','row-1')",
+    ).run();
+    // One budget row holds one valuation row.
+    expect(() =>
+      db
+        .prepare(
+          "INSERT INTO portfolio_valuation_rows VALUES ('budget','profile-a','account','2026-11','row-1')",
+        )
+        .run(),
+    ).toThrow(/UNIQUE/);
+    db.exec("DELETE FROM financial_accounts WHERE id='account'");
+    expect(
+      db.prepare('SELECT COUNT(*) AS n FROM portfolio_valuation_rows').get(),
+    ).toEqual({ n: 0 });
   });
 });

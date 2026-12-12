@@ -412,6 +412,14 @@ pure functions in `financial/portfolio/` build the read models of
 `/financial/portfolio/overview` and `/financial/portfolio/accounts/:id`.
 Each holding is rounded once to cents before totals are summed; nothing
 derived is stored (see FINANCIAL_DATA.md, Valuation and reconciliation).
+Tracking rows are W5.1 M2 (`claude/w5-1-m2-tracking`): `LedgerPlan` gains
+optional `valuations` (one row per month of market value change) and
+`LedgerPlanOpening.tracking`; the acknowledgement gains `valuations`, kept
+in `portfolio_valuation_rows`. The app writes them only to off-budget
+accounts and holds them `on-budget` otherwise; the mapping refuses an
+investment account into an on-budget account. Still derived from the
+snapshots: the server stores only which budget row holds each month (see
+FINANCIAL_DATA.md, Tracking accounts).
 
 Decision (coordinator, W1.2 plan D1, 2026-12-11): W1.2 builds the ingest half
 of W5.1 in `financial/portfolio/`, following the approved W5 plan.

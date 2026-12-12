@@ -22,6 +22,11 @@ type StoredBankBalance = Omit<LedgerPlanBalance, 'account'> & {
    * written before it existed.
    */
   openingWaiting?: boolean;
+  /**
+   * The import IDs of an investment account's monthly rows the last sync
+   * held because another device wrote them, or two copies exist (W5.1).
+   */
+  valuationsWaiting?: string[];
 };
 
 /** What each account holds, pending rows apart. A split line counts as
@@ -61,6 +66,7 @@ export async function readTotals(accounts: string[]) {
 export async function saveBankBalances(
   balances: readonly LedgerPlanBalance[] | undefined,
   openingWaiting: ReadonlySet<string> = new Set(),
+  valuationsWaiting: ReadonlyMap<string, readonly string[]> = new Map(),
 ) {
   if (!balances) return;
   const accounts = new Set(
@@ -79,6 +85,7 @@ export async function saveBankBalances(
       value: JSON.stringify({
         ...stored,
         openingWaiting: openingWaiting.has(account),
+        valuationsWaiting: [...(valuationsWaiting.get(account) ?? [])],
       } satisfies StoredBankBalance),
     });
     await db.update('accounts', {
@@ -157,6 +164,22 @@ async function hasFollowingOpening(account: string) {
 }
 
 /**
+ * Whether any of these import IDs is missing here or held by more than one
+ * live row: a held monthly row still on its way, or a copy to delete.
+ */
+async function anyNotSingle(importedIds: readonly string[]) {
+  for (const importedId of importedIds) {
+    const row = await db.first<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM v_transactions_internal
+        WHERE imported_id = ? AND tombstone = 0 AND is_child = 0`,
+      [importedId],
+    );
+    if (row?.count !== 1) return true;
+  }
+  return false;
+}
+
+/**
  * The account set against the bank balance from the last sync, with the
  * budget as it is now. Null when no sync compared it with a bank.
  */
@@ -169,7 +192,7 @@ export async function readBankBalanceCheck(
   );
   const stored = pref?.value ? parseStored(pref.value) : null;
   if (!stored) return null;
-  const { openingWaiting = false, ...balance } = stored;
+  const { openingWaiting = false, valuationsWaiting = [], ...balance } = stored;
   const [check] = checkBalances(
     [{ account, ...balance }],
     await readTotals([account]),
@@ -180,5 +203,6 @@ export async function readBankBalanceCheck(
     openingFollows,
     // Once the other device's row is here, it follows.
     openingWaiting: openingWaiting && !openingFollows,
+    valuationWaiting: await anyNotSingle(valuationsWaiting),
   };
 }

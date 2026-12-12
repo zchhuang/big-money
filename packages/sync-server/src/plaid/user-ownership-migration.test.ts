@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { addValuationRows } from '#financial/portfolio/schema';
 import { addRefundTables } from '#financial/refunds/schema';
 import {
   addAccountBalances,
@@ -190,6 +191,7 @@ describe('moving bank data from budgets to users', () => {
     addOpeningRows(db);
     addTransferTables(db);
     addRefundTables(db);
+    addValuationRows(db);
     const profiles = createProfileService(db);
     const [adaProfile, bobProfile] = ['ada', 'bob'].map(user =>
       profiles.ensurePersonalProfile(user),

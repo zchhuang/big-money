@@ -34,8 +34,10 @@ import {
   createPortfolioService,
   validatePortfolioBatch,
 } from './portfolio/service';
+import { trackingRows } from './portfolio/tracking';
 import { valueHistory } from './portfolio/valuation';
-import { buildLedgerProjection } from './projection';
+import { buildLedgerProjection, valuationKey } from './projection';
+import type { Tracking } from './projection';
 import type { RefundRepository } from './refunds/repository';
 import { createRefundService, undoOfPick } from './refunds/service';
 import type { FinancialRepository } from './repository';
@@ -206,7 +208,8 @@ export function createFinancialService(
       (existing.actualTransactionId &&
         existing.actualTransactionId !== actualTransactionId) ||
       (holder && holder !== id) ||
-      repository.openingForActual(fileId, actualTransactionId)
+      repository.openingForActual(fileId, actualTransactionId) ||
+      portfolioRepository.valuationForActual(fileId, actualTransactionId)
     ) {
       throw new Error('financial-transaction-already-mapped');
     }
@@ -229,11 +232,74 @@ export function createFinancialService(
     if (
       (existing && existing !== actualTransactionId) ||
       (holder && holder !== id) ||
-      repository.transactionForActual(fileId, actualTransactionId)
+      repository.transactionForActual(fileId, actualTransactionId) ||
+      portfolioRepository.valuationForActual(fileId, actualTransactionId)
     ) {
       throw new Error('financial-transaction-already-mapped');
     }
     repository.acknowledgeOpening(fileId, id, actualTransactionId);
+  }
+  // The budget row holding one month's valuation row of an investment
+  // account mapped in this budget (W5.1). A row holds one valuation, and
+  // nothing else; repeating the same pair is harmless.
+  function acknowledgeValuation(
+    fileId: string,
+    id: string,
+    month: string,
+    actualTransactionId: string,
+  ) {
+    identifier(id);
+    identifier(actualTransactionId);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      throw new Error('invalid-acknowledgement');
+    }
+    const acct = account(id, fileId);
+    if (acct.actualAccountId === null) {
+      throw new Error('financial-account-not-mapped');
+    }
+    if (acct.type !== 'investment') {
+      throw new Error('financial-portfolio-account-not-investment');
+    }
+    const existing = portfolioRepository
+      .valuationRows(fileId)
+      .get(valuationKey(id, month));
+    if (existing === actualTransactionId) return;
+    if (
+      existing ||
+      portfolioRepository.valuationForActual(fileId, actualTransactionId) ||
+      repository.openingForActual(fileId, actualTransactionId) ||
+      repository.transactionForActual(fileId, actualTransactionId)
+    ) {
+      throw new Error('financial-transaction-already-mapped');
+    }
+    portfolioRepository.acknowledgeValuation(
+      fileId,
+      id,
+      month,
+      actualTransactionId,
+    );
+  }
+  // Each mapped investment account's tracking rows, from its value history.
+  function trackingOf(accounts: Iterable<FinancialAccount>) {
+    const result = new Map<string, Tracking>();
+    let securities: ReadonlyMap<string, Security> | null = null;
+    for (const acct of accounts) {
+      if (acct.type !== 'investment' || acct.actualAccountId === null) {
+        continue;
+      }
+      const latest = portfolio.reads.latestHoldings(acct.id);
+      if (!latest) continue;
+      securities ??= securityMap();
+      const rows = trackingRows(
+        valueHistory(
+          portfolioRepository.snapshots(acct.id),
+          securities,
+          acct.currency,
+        ),
+      );
+      if (rows) result.set(acct.id, { rows, asOf: latest.confirmedAt });
+    }
+    return result;
   }
   function writeAlias(source: Source, externalId: string, id: string) {
     const previous = repository.transactionSource(source, externalId);
@@ -592,6 +658,8 @@ export function createFinancialService(
       budgetCurrency,
       latestBalances(repository.balances()),
       repository.openingRows(fileId),
+      trackingOf(accounts.values()),
+      portfolioRepository.valuationRows(fileId),
     );
     return {
       ...plan,
@@ -631,6 +699,7 @@ export function createFinancialService(
     if (account(id, fileId).actualAccountId === null) {
       throw new Error('financial-account-not-mapped');
     }
+    portfolioRepository.forgetValuationRows(fileId, id);
     repository.unmapAccount(
       fileId,
       id,
@@ -953,6 +1022,7 @@ export function createFinancialService(
         transactions,
         removals,
         openings = [],
+        valuations = [],
         transfers: transferReports = [],
         refunds: refundReports = [],
       }: LedgerAcknowledgement,
@@ -975,6 +1045,18 @@ export function createFinancialService(
         }
         for (const { financialAccountId, actualTransactionId } of openings) {
           acknowledgeOpening(fileId, financialAccountId, actualTransactionId);
+        }
+        for (const {
+          financialAccountId,
+          month,
+          actualTransactionId,
+        } of valuations) {
+          acknowledgeValuation(
+            fileId,
+            financialAccountId,
+            month,
+            actualTransactionId,
+          );
         }
         transfers.acknowledge(fileId, transferReports, id =>
           requireInBudget(transaction(id).value, fileId),

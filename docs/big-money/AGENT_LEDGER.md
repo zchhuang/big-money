@@ -3467,3 +3467,36 @@ and completed-task reports. Their checks are historical results, not new reruns.
   `yarn test --no-cache`.
 - **Remaining:** M2 (tracking-account rows through the held machinery, the
   on-budget refusal), M3 (screens).
+
+## 2026-12-12 — W5.1 M2: tracking-account rows (`claude/w5-1-m2-tracking`)
+
+- **Scope:** milestone 2 of `plans/w5-1-overview.md`, stacked on M1 (#86),
+  with the coordinator's conditions 2, 3 and 5.
+- **Changes:**
+  - Server: `portfolio/tracking.ts` turns the value history into a
+    Starting Balance (first snapshot) and one row per month of change;
+    `projection.ts` gives an investment account its balance (latest
+    snapshot total), a `tracking` opening and `valuations`; migration
+    `portfolio_valuation_rows` and `acknowledgeValuation` (refuses a bad
+    month, another account type, and a row already holding something else).
+  - App: `financial-sync/valuations.ts` runs each month through
+    `decideOpenings`, so the held reasons are the openings'; the coordinator
+    writes them, waits the balance check on `missing-row`/`duplicate-rows`
+    (stored as import IDs, cleared once the row is here once), and holds
+    everything `on-budget` in an on-budget account, with its balance made
+    unavailable. `readHeld` lists `valuation` rows and `on-budget`; Review,
+    the sync notification and the balance check describe them.
+  - Mapping an investment account into an on-budget account (and its
+    preview) is refused with `investment-needs-off-budget`.
+- **Decisions:** new held reason `on-budget`; a month never waits for own
+  history; the Q8 caveat is the row's notes; the import start date does not
+  apply to tracking rows; investment accounts with no holdings now report
+  `balance-unknown` instead of `not-a-cash-account`.
+- **Gotcha:** vitest's filesystem module cache (`node_modules/.vitest-cache`)
+  keeps the old `import.meta.glob` of `src/migrations.ts`, so a new
+  migration file gives "no such table" until that folder is deleted.
+- **Checks:** sync-server financial tests and loot-core
+  `financial-sync/valuations.test.ts` (each guard mutation-checked red);
+  full results in the PR.
+- **Remaining:** the Plaid Sandbox run (loading the Sandbox keys was not
+  permitted in this session); M3 screens.

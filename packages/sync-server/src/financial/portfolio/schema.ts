@@ -117,3 +117,24 @@ export function dropActivityMissing(db: Database.Database) {
     );
   }
 }
+
+// The budget row holding each month's valuation row of an investment
+// account's tracking account, per budget (W5.1 M2; FINANCIAL_DATA.md,
+// Tracking accounts). Deleted with the account, and with the budget.
+export function addValuationRows(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS portfolio_valuation_rows (
+      file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+      profile_id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      month TEXT NOT NULL,
+      actual_transaction_id TEXT NOT NULL,
+      PRIMARY KEY(file_id, profile_id, account_id, month),
+      UNIQUE(file_id, actual_transaction_id),
+      FOREIGN KEY(profile_id, account_id) REFERENCES financial_accounts(profile_id, id) ON DELETE CASCADE
+    );
+  `);
+}
+export function dropValuationRows(db: Database.Database) {
+  db.exec('DROP TABLE IF EXISTS portfolio_valuation_rows');
+}

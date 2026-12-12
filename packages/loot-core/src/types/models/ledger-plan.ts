@@ -34,8 +34,13 @@ export type LedgerPlanBalanceUnavailableReason =
   | 'currency-mismatch'
   /** The balance has more precision than Actual's hundredths, or is too big. */
   | 'amount-not-representable'
-  /** Investment balances are valued by the portfolio model, not rows. */
-  | 'not-a-cash-account';
+  /** Sent for investment accounts by servers older than W5.1 M2. */
+  | 'not-a-cash-account'
+  /**
+   * Set by the app, never the server (W5.1 M2): an investment account's
+   * budget account is on budget, so its value is not written or compared.
+   */
+  | 'on-budget';
 
 /**
  * The starting balance of one bank account in its budget account: the bank's
@@ -46,10 +51,34 @@ export type LedgerPlanBalanceUnavailableReason =
 export type LedgerPlanOpening = {
   financialAccountId: string;
   /**
+   * The opening of an investment account's tracking account (W5.1): the
+   * value of its first holdings snapshot. Written only to an off-budget
+   * account. Missing from servers older than W5.1 M2.
+   */
+  tracking?: boolean;
+  /**
    * The budget row the server was told holds this opening, if any. A device
    * that lacks it has not synced with the one that wrote it, and must not
    * write a second.
    */
+  actualTransactionId: string | null;
+  transaction: PlannedTransaction;
+};
+
+/**
+ * One month's change in an investment account's market value (W5.1), as a
+ * row of its off-budget tracking account: the month's closing snapshot
+ * total less the previous month's (the first month: less the first
+ * snapshot, which the opening carries). Dated on the month's closing
+ * snapshot; import ID `big-money:valuation:<financial account>:<YYYY-MM>`.
+ * Followed like an opening until the user reconciles it. A month with no
+ * change has no row.
+ */
+export type LedgerPlanValuation = {
+  financialAccountId: string;
+  /** YYYY-MM. */
+  month: string;
+  /** The budget row the server was told holds it, if any. */
   actualTransactionId: string | null;
   transaction: PlannedTransaction;
 };
@@ -218,6 +247,8 @@ export type LedgerPlan = {
   openings?: LedgerPlanOpening[];
   /** One per Actual account with a mapped bank account, sorted by account. */
   balances?: LedgerPlanBalance[];
+  /** Missing from servers older than W5.1 M2. */
+  valuations?: LedgerPlanValuation[];
   /** Missing from servers older than transfer matching. */
   transfers?: LedgerPlanTransfer[];
   unlinks?: LedgerPlanUnlink[];
@@ -253,6 +284,12 @@ export type LedgerAcknowledgement = {
    * account. Missing from apps older than W2.2.
    */
   openings?: Array<{ financialAccountId: string; actualTransactionId: string }>;
+  /** Budget rows holding each valuation row. Missing before W5.1 M2. */
+  valuations?: Array<{
+    financialAccountId: string;
+    month: string;
+    actualTransactionId: string;
+  }>;
   /** Missing from apps older than transfer matching. */
   transfers?: Array<{
     matchId: string;

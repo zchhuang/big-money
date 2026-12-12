@@ -10,7 +10,9 @@ export type HeldListReason =
   | 'missing-row'
   | 'duplicate-rows'
   | 'mapping-conflict'
-  | 'account-unavailable';
+  | 'account-unavailable'
+  /** An investment account's value rows go only to an off-budget account. */
+  | 'on-budget';
 
 /** A transaction's figures, as the bank reports it or the budget holds it. */
 export type HeldFigures = {
@@ -25,11 +27,15 @@ export type HeldFigures = {
 export type HeldRow = {
   /**
    * What the bank wants: a change or a new row (`transaction`), to remove
-   * the row (`removal`), or the account's Starting Balance (`opening`).
+   * the row (`removal`), the account's Starting Balance (`opening`), or a
+   * month's change in an investment account's value (`valuation`, W5.1).
    */
-  kind: 'transaction' | 'removal' | 'opening';
+  kind: 'transaction' | 'removal' | 'opening' | 'valuation';
   reason: HeldListReason;
-  /** The canonical transaction, or `opening:<financial account>`. */
+  /**
+   * The canonical transaction, `opening:<financial account>`, or
+   * `valuation:<financial account>:<YYYY-MM>`.
+   */
   key: string;
   /** The budget account it is in, or would go to; null when unknown. */
   account: string | null;

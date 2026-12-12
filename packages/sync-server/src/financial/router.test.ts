@@ -306,7 +306,12 @@ describe('financial API ledger plan', () => {
     userStore.ingest(bank, [
       observation(account.id, 'removed', { version: 2, status: 'removed' }),
     ]);
-    return { posted: posted.id, pending: pending.id, removed: removed.id };
+    return {
+      account: account.id,
+      posted: posted.id,
+      pending: pending.id,
+      removed: removed.id,
+    };
   }
   function acknowledgedRows(budget: string, profileId = ME) {
     return store(profileId)
@@ -431,6 +436,43 @@ describe('financial API ledger plan', () => {
       () => ({ transactions: [{ canonicalId: 1 }], removals: [] }),
       400,
       'invalid-acknowledgement',
+    ],
+    // With a row that would be recorded, so the whole body is refused.
+    [
+      'a malformed market value row',
+      (ids: ReturnType<typeof seed>) => ({
+        transactions: [
+          { canonicalId: ids.posted, actualTransactionId: 'row-posted' },
+        ],
+        removals: [],
+        valuations: [
+          {
+            financialAccountId: ids.account,
+            month: 202612,
+            actualTransactionId: 'row-value',
+          },
+        ],
+      }),
+      400,
+      'invalid-acknowledgement',
+    ],
+    [
+      'a market value row for a bank account that is not an investment',
+      (ids: ReturnType<typeof seed>) => ({
+        transactions: [
+          { canonicalId: ids.posted, actualTransactionId: 'row-posted' },
+        ],
+        removals: [],
+        valuations: [
+          {
+            financialAccountId: ids.account,
+            month: '2026-12',
+            actualTransactionId: 'row-value',
+          },
+        ],
+      }),
+      404,
+      'financial-portfolio-account-not-investment',
     ],
   ])('refuses %s and records nothing', async (_case, body, code, reason) => {
     const ids = seed(fileId);

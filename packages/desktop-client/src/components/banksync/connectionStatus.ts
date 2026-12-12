@@ -281,6 +281,10 @@ export function describeError(t: TFunction, reason: string): string {
       return t('A bank sync is running. Try again when it finishes.');
     case 'account-closed':
       return t('That budget account is closed. Choose another.');
+    case 'investment-needs-off-budget':
+      return t(
+        'An investment account can only go to an off-budget account, where its market value is not counted as income or spending. Choose an off-budget account, or create a new account.',
+      );
     case 'account-not-found':
       return t('That budget account no longer exists. Choose another.');
     case 'financial-account-not-mapped':

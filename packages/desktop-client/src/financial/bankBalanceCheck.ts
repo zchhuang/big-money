@@ -34,6 +34,10 @@ function unavailableDetail(
       return t('The bank reported a balance with more than two decimals.');
     case 'not-a-cash-account':
       return t('Investment accounts are not compared with the bank yet.');
+    case 'on-budget':
+      return t(
+        'This is an investment account on budget, so its value is left out. Map it to an off-budget account in Bank Sync.',
+      );
     default:
       return t('The bank did not report a balance at the last sync.');
   }
@@ -98,6 +102,18 @@ export function describeBankBalanceCheck(
       status: t('Waiting for another device'),
       detail: t(
         'Another device set the Starting Balance of this account. The difference of {{difference}} goes away when its changes reach this device.',
+        { difference: format.amount(Math.abs(check.difference)) },
+      ),
+      adjustment: null,
+      openingNote,
+    };
+  }
+  if (check.valuationWaiting) {
+    return {
+      tone: 'quiet',
+      status: t('Waiting for another device'),
+      detail: t(
+        'A market value change for this account is on its way from another device, or is here twice. The difference of {{difference}} goes away when it arrives, or when you delete the extra copy.',
         { difference: format.amount(Math.abs(check.difference)) },
       ),
       adjustment: null,

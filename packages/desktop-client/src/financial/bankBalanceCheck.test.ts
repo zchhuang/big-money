@@ -19,6 +19,7 @@ function check(patch: Partial<BankBalanceCheck> = {}): BankBalanceCheck {
     difference: 0,
     openingFollows: false,
     openingWaiting: false,
+    valuationWaiting: false,
     ...patch,
   };
 }
@@ -83,6 +84,24 @@ describe('describeBankBalanceCheck', () => {
       status: 'Waiting for another device',
       detail:
         'Another device set the Starting Balance of this account. The difference of 512.99 goes away when its changes reach this device.',
+      adjustment: null,
+    });
+  });
+
+  it('waits for a market value change another device wrote, offering no adjustment', () => {
+    expect(
+      describeBankBalanceCheck(
+        t,
+        check({
+          budgetBalance: 1000,
+          difference: -937,
+          valuationWaiting: true,
+        }),
+        format,
+      ),
+    ).toMatchObject({
+      tone: 'quiet',
+      status: 'Waiting for another device',
       adjustment: null,
     });
   });

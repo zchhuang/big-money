@@ -132,6 +132,11 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
     typeof body === 'object' && body !== null && 'openings' in body
       ? body.openings
       : [];
+  // Optional: apps older than W5.1 M2 send none.
+  const valuations: unknown =
+    typeof body === 'object' && body !== null && 'valuations' in body
+      ? body.valuations
+      : [];
   // Optional: apps older than transfer matching send none.
   const transfers: unknown =
     typeof body === 'object' && body !== null && 'transfers' in body
@@ -146,11 +151,13 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
     !Array.isArray(transactions) ||
     !Array.isArray(removals) ||
     !Array.isArray(openings) ||
+    !Array.isArray(valuations) ||
     !Array.isArray(transfers) ||
     !Array.isArray(refunds) ||
     transactions.length +
       removals.length +
       openings.length +
+      valuations.length +
       transfers.length +
       refunds.length >
       MAX_ACKNOWLEDGEMENTS ||
@@ -189,6 +196,25 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
       }
       return {
         financialAccountId: entry.financialAccountId,
+        actualTransactionId: entry.actualTransactionId,
+      };
+    }),
+    valuations: valuations.map((entry: unknown) => {
+      if (
+        typeof entry !== 'object' ||
+        entry === null ||
+        !('financialAccountId' in entry) ||
+        !('month' in entry) ||
+        !('actualTransactionId' in entry) ||
+        !isString(entry.financialAccountId) ||
+        !isString(entry.month) ||
+        !isString(entry.actualTransactionId)
+      ) {
+        throw new Error('invalid-acknowledgement');
+      }
+      return {
+        financialAccountId: entry.financialAccountId,
+        month: entry.month,
         actualTransactionId: entry.actualTransactionId,
       };
     }),
