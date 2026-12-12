@@ -1,6 +1,6 @@
 ---
 slug: w2-2-refunds
-status: draft
+status: approved
 created: 2026-12-12
 ---
 
@@ -46,8 +46,11 @@ uniqueness. It has the same statuses and revision rules as a transfer match
 **In the budget**, a linked match changes only the inflow's category. The
 inflow takes the purchase's category. No rows are added, split or deleted,
 and balances do not change. For a split purchase, a full refund mirrors the
-split proportionally (rounded to the cent, any remainder on the largest
-line). A partial refund of a split purchase is held for the user to pick a
+split proportionally, with the same cent rounding as Actual's
+**Distribute** for splits (`onDistributeRemainder` in
+`TransactionsTable.tsx`): each line gets its share rounded down to the
+cent, and the leftover cents go one at a time to the lines in their split
+order. A partial refund of a split purchase is held for the user to pick a
 category.
 
 **Signals:**
@@ -70,6 +73,10 @@ category.
 - either row is reconciled.
 
 ## Decisions
+
+Approved as recommended by the user through the coordinator, 2026-12-12,
+with two additions: reimbursement shares are capped at ½ to ⅙ (decision 4),
+and the split mirror rounds like Actual's split Distribute (Milestone 3).
 
 1. **What a match changes in the budget.**
    Decision (recommended): only the inflow's category, set to the
@@ -107,7 +114,9 @@ category.
    - a Venmo payment that settles a request the user sent, quoting the
      request's note;
    - or an inflow from a person (not a merchant) equal to the purchase or
-     an even share of it (½, ⅓, ¼ …), within 60 days.
+     an even share of it, within 60 days. Shares are capped at ½ to ⅙
+     (coordinator, 2026-12-12): an exact 1/n of the purchase for n from 2
+     to 6, to the cent either way.
      Any inflow in the review queue also gets **"Pays back…"**. It opens the
      outflows in the window, ranked by amount fit and date, and the user picks
      one. That match is recorded as `user`.
@@ -178,7 +187,8 @@ category.
 - Change: `loot-core/src/server/financial-sync/refunds.ts`
   - set and follow the inflow's category;
   - the holds;
-  - mirror a split purchase;
+  - mirror a split purchase, rounding like split Distribute (see How it
+    works);
   - report `applied`/`held`/`unlinked`;
   - undo restores the inflow's previous category.
 - Acceptance, coordinator tests on a real test budget:
@@ -241,7 +251,7 @@ if they stay small.
 
 ## Progress
 
-- [ ] Decisions approved by the user
+- [x] Decisions approved (2026-12-12)
 - [ ] Milestone 1
 - [ ] Milestone 2
 - [ ] Milestone 3
