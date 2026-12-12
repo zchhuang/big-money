@@ -3401,6 +3401,38 @@ and completed-task reports. Their checks are historical results, not new reruns.
   changed files. Whether each kept workflow passes on GitHub-hosted runners
   is awaiting this PR's own CI run.
 
+## 2026-12-12 — Clear knip's unused-code findings (`claude/knip-clean`)
+
+- **Scope:** make CI's `knip` job pass on `main`.
+- **Findings and resolutions:**
+  - `bin/generate-brand-assets.mjs` (BRAND.md says to run it by hand) and
+    `bin/setup-plaid.mjs` (PLAID.md, README, and `setup-plaid-sandbox.sh` run
+    it): kept and declared as root entries in `knip.json`. That makes knip
+    see the root `sharp` devDependency the brand script imports. The script
+    shells out to macOS `iconutil`, now listed in the root `ignoreBinaries`.
+  - `packages/cli/scripts/verify-categorization.mjs` (the smoke test in
+    CATEGORIZATION.md and the CLI guide): kept and declared as a CLI entry,
+    alongside `src/index.ts` so the CLI's default entry still counts.
+  - Sidebar `Item.tsx`: deleted. Its only importer, `PrimaryButtons.tsx`,
+    went in the Night Shift restyle (#7).
+  - `hooks/useSendPlatformRequest.ts`: deleted. Its last caller was removed
+    in "Improve recurring discovery and schedule review".
+  - `sync-server/src/financial/index.ts` and `profiles/index.ts`: deleted
+    rather than wired in. Every caller imports the owning file through the
+    `#financial/*` and `#profiles/*` subpaths (schema, repository,
+    validation, test helpers), most of which the barrels never exported, and
+    there is no bare `#financial` alias. Routing callers through them would
+    be a broad rewrite, not a trivial wiring. FINANCIAL_DATA.md now
+    describes the subpath imports.
+  - `@fontsource-variable/inter` (desktop-client): removed; the Night Shift
+    restyle replaced Inter with IBM Plex.
+  - `packages/desktop-client/src/setupTests.ts` and
+    `@testing-library/jest-dom` from the brief were already gone on `main`.
+- **Checks:** `yarn knip` exit 0 (after `yarn build:plugins-service`, as CI);
+  `yarn typecheck` 10/10; `yarn lint:fix` clean; `yarn test` 10/10.
+- **Remaining:** knip's configuration hints (stale ignores, loot-core entry
+  globs) are not failures and are left for a separate cleanup.
+
 ## 2026-12-12 — Flaky job-error test (`claude/jobs-test-flake`)
 
 - **Scope:** `packages/sync-server/src/jobs/jobs.test.ts`, "stops at a permanent

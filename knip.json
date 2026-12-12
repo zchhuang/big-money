@@ -10,7 +10,12 @@
   "ignoreBinaries": ["electron-rebuild"],
   "workspaces": {
     ".": {
-      "entry": ["bin/*.mts"],
+      "entry": [
+        "bin/*.mts",
+        "bin/generate-brand-assets.mjs",
+        "bin/setup-plaid.mjs"
+      ],
+      "ignoreBinaries": ["iconutil"],
       "ignore": ["lage.config.js", ".claude/**", ".agents/**"]
     },
     "packages/api": {
@@ -22,6 +27,9 @@
         "uuid",
         "@jlongster/sql.js"
       ]
+    },
+    "packages/cli": {
+      "entry": ["src/index.ts", "scripts/verify-categorization.mjs"]
     },
     "packages/ci-actions": {
       "entry": ["bin/*.ts"],
