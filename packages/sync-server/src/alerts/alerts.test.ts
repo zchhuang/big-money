@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { rmSync } from 'node:fs';
 
 import Database from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { connectionHealth } from '#connectors/health';
 import type { ConnectionHealth } from '#connectors/health';
@@ -32,7 +32,7 @@ import { RESOLVED_KEPT_MS } from './service';
 import { connectionAttention } from './sources/connection-attention';
 import type { ConnectionFacts } from './sources/connection-attention';
 
-import { createAlertStore } from './index';
+import { createAlertHousekeeping, createAlertStore } from './index';
 
 const vault = createVault(randomBytes(32));
 const T0 = Date.parse('2026-12-12T12:00:00Z');
@@ -192,7 +192,7 @@ describe('raising and resolving', () => {
     const first = alerts.apply(report(facts('a', loginExpired)), T0);
     const second = alerts.apply(report(facts('a', loginExpired)), T0 + 1000);
     expect(first.surfaced).toHaveLength(1);
-    expect(second).toEqual({ surfaced: [], resolved: [] });
+    expect(second).toEqual({ removed: [], surfaced: [], resolved: [] });
     const { alerts: listed } = alerts.list('ana', T0 + 2000);
     expect(listed).toHaveLength(1);
     expect(listed[0]).toMatchObject({
@@ -243,7 +243,7 @@ describe('raising and resolving', () => {
 
     expect(
       alerts.apply(report(facts('a', { state: 'healthy' })), T0 + 10),
-    ).toEqual({ surfaced: [], resolved: [id] });
+    ).toEqual({ removed: [], surfaced: [], resolved: [id] });
     expect(alerts.list('ana', T0 + 11).alerts[0]).toMatchObject({
       state: 'resolved',
       resolvedAt: new Date(T0 + 10).toISOString(),
@@ -267,10 +267,98 @@ describe('raising and resolving', () => {
     });
   });
 
-  it('resolves the alert of a connection that is gone', () => {
+  it('removes the alerts of a connection that is gone, with what members did with them', () => {
     const alerts = store();
-    const [id] = alerts.apply(report(facts('a', loginExpired)), T0).surfaced;
-    expect(alerts.apply(report(), T0 + 10).resolved).toEqual([id]);
+    const [gone, kept] = alerts.apply(
+      report(facts('a', loginExpired), facts('b', loginExpired)),
+      T0,
+    ).surfaced;
+    alerts.markRead('ana', [gone, kept], T0 + 1);
+    // 'b' is fixed (resolved), then 'a' is deleted.
+    alerts.apply(report(facts('a', loginExpired), facts('b', {})), T0 + 5);
+    expect(alerts.apply(report(facts('b', {})), T0 + 10)).toEqual({
+      removed: [gone],
+      surfaced: [],
+      resolved: [],
+    });
+    expect(alerts.list('ana', T0 + 11).alerts.map(alert => alert.id)).toEqual([
+      kept,
+    ]);
+    expect(db.prepare('SELECT alert_id FROM alert_user_state').all()).toEqual([
+      { alert_id: kept },
+    ]);
+    // A resolved alert of a gone connection goes too.
+    expect(alerts.apply(report(), T0 + 20).removed).toEqual([kept]);
+  });
+
+  it('ignores an evaluation older than the last one applied', () => {
+    const alerts = store();
+    const [id] = alerts.apply(
+      report(facts('a', loginExpired)),
+      T0 + 10,
+    ).surfaced;
+    // A slow run that read health before the alert was raised.
+    expect(alerts.apply(report(facts('a', {})), T0 + 5)).toEqual({
+      removed: [],
+      surfaced: [],
+      resolved: [],
+    });
+    expect(alerts.list('ana', T0 + 11).alerts[0]).toMatchObject({
+      id,
+      state: 'open',
+    });
+    // And one that read it before it was fixed cannot reopen it.
+    alerts.apply(report(facts('a', {})), T0 + 20);
+    expect(
+      alerts.apply(report(facts('a', loginExpired)), T0 + 15).surfaced,
+    ).toEqual([]);
+    expect(alerts.list('ana', T0 + 21).alerts[0].state).toBe('resolved');
+    // The same time again is the same evaluation: still applied.
+    expect(
+      alerts.apply(report(facts('a', loginExpired)), T0 + 20).surfaced,
+    ).toEqual([id]);
+  });
+
+  it('skips a row it cannot read back, naming it without its payload', () => {
+    const alerts = store();
+    const [good] = alerts.apply(report(facts('a', loginExpired)), T0).surfaced;
+    const insert = db.prepare(
+      `INSERT INTO alerts (profile_id, id, type, dedupe_key, severity, state, variant, payload, opened_at, last_seen_at, changed_at)
+       VALUES ('shared', ?, ?, ?, 'action', 'open', 'v', ?, ?, ?, ?)`,
+    );
+    // A payload that does not open, and a type this server does not know.
+    insert.run(
+      'bad-seal',
+      'connection.attention',
+      'k1',
+      'not-sealed-secret',
+      T0,
+      T0,
+      T0,
+    );
+    insert.run(
+      'bad-type',
+      'invented.type',
+      'k2',
+      vault.seal({ secret: 'kept-out' }, 'alert:shared:bad-type'),
+      T0,
+      T0,
+      T0,
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(alerts.list('ana', T0 + 1)).toMatchObject({
+        unread: 1,
+        alerts: [{ id: good }],
+      });
+      const logged = warn.mock.calls.map(call => call.join(' ')).join('\n');
+      expect(logged).toContain('bad-seal');
+      expect(logged).toContain('invented.type');
+      expect(logged).not.toContain('secret');
+      expect(logged).not.toContain('kept-out');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('keeps an alert open while its connection is refreshing or retrying', () => {
@@ -278,6 +366,7 @@ describe('raising and resolving', () => {
     alerts.apply(report(facts('a', loginExpired)), T0);
     for (const state of ['refreshing', 'retrying', 'pending'] as const) {
       expect(alerts.apply(report(facts('a', { state })), T0 + 10)).toEqual({
+        removed: [],
         surfaced: [],
         resolved: [],
       });
@@ -316,7 +405,7 @@ describe('raising and resolving', () => {
   it('drops resolved alerts from the inbox after 30 days', () => {
     const alerts = store();
     alerts.apply(report(facts('a', loginExpired)), T0);
-    alerts.apply(report(), T0 + 10);
+    alerts.apply(report(facts('a', {})), T0 + 10);
     expect(alerts.list('ana', T0 + RESOLVED_KEPT_MS).alerts).toHaveLength(1);
     expect(alerts.list('ana', T0 + RESOLVED_KEPT_MS + 11).alerts).toEqual([]);
   });
@@ -327,6 +416,7 @@ describe('raising and resolving', () => {
     const bad: SourceReport[] = [
       {
         type: 'connection.attention',
+        subjects: ['has space'],
         raised: [{ ...draft, dedupeKey: 'has space' }],
         unknown: [],
       },
@@ -338,6 +428,7 @@ describe('raising and resolving', () => {
             payload: { ...draft.payload, state: 'invented' },
           } as unknown as AlertDraft,
         ],
+        subjects: [draft.dedupeKey],
         unknown: [],
       },
     ];
@@ -394,7 +485,13 @@ describe('storage', () => {
   it('cannot open an alert moved to another profile', () => {
     store('other').apply(report(facts('a', loginExpired)), T0);
     db.prepare("UPDATE alerts SET profile_id = 'shared'").run();
-    expect(() => store('shared').list('ana', T0)).toThrow();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(store('shared').list('ana', T0).alerts).toEqual([]);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('goes with its profile', () => {
@@ -484,12 +581,14 @@ describe('alert jobs', () => {
             ];
           },
           watchedProfiles: () => ['shared', 'shared', 'other'],
+          housekeeping: createAlertHousekeeping(db),
           resolveJobs: () => system,
         }),
         sweepJob({
           openAlerts: profileId => createAlertStore(db, vault, profileId),
           readReports: () => [],
           watchedProfiles: () => ['shared', 'shared', 'other'],
+          housekeeping: createAlertHousekeeping(db),
           resolveJobs: () => system,
         }),
       ],
@@ -596,5 +695,48 @@ describe('alert jobs', () => {
     expect(
       system.listJobs({ kind: 'profile', id: 'other' }, { type: EVALUATE_JOB }),
     ).toHaveLength(1);
+  });
+
+  it('sweeps a profile left with open alerts, and purges what the inbox no longer shows', async () => {
+    db.prepare(
+      "INSERT INTO profiles (id, created_at) VALUES ('third', '2026-12-01')",
+    ).run();
+    const now = Date.now();
+    const day = 86_400_000;
+    // 'third' has no connection left to watch, but an open alert.
+    createAlertStore(db, vault, 'third').apply(
+      report(facts('a', loginExpired)),
+      now,
+    );
+    // 'shared': one alert resolved past the window, one inside it.
+    const alerts = store();
+    const [old, recent] = alerts.apply(
+      report(facts('old', loginExpired), facts('recent', loginExpired)),
+      now - 40 * day,
+    ).surfaced;
+    alerts.markRead('ana', [old, recent], now - 39 * day);
+    alerts.apply(
+      report(facts('old', {}), facts('recent', loginExpired)),
+      now - 31 * day,
+    );
+    alerts.apply(report(facts('old', {}), facts('recent', {})), now - day);
+
+    const system = start(null);
+    system.start();
+    const { jobId } = system.enqueue(SWEEP_JOB, {
+      owner: { kind: 'system' },
+      payload: {},
+    });
+    await system.waitFor(jobId, { kind: 'system' }, { timeoutMs: 5_000 });
+
+    expect(
+      system.listJobs({ kind: 'profile', id: 'third' }, { type: EVALUATE_JOB }),
+    ).toHaveLength(1);
+    expect(
+      db.prepare("SELECT id FROM alerts WHERE profile_id = 'shared'").all(),
+    ).toEqual([{ id: recent }]);
+    expect(db.prepare('SELECT alert_id FROM alert_user_state').all()).toEqual([
+      { alert_id: recent },
+    ]);
   });
 });

@@ -55,14 +55,16 @@ export type AlertDraft<T extends AlertType = AlertType> = {
 
 /**
  * One source's complete view of one alert type for a profile.
+ * - `subjects`: every key the source watches (each connection), whatever
+ *   its condition. An alert whose subject is gone is deleted.
  * - `raised`: what should be open now.
  * - `unknown`: keys the source cannot judge yet (a refresh is running or
  *   retrying); their open alerts stay as they are.
- * Every other open alert of the type is resolved: the condition ended, or
- * its subject (a connection) is gone.
+ * Every other open alert of the type is resolved: the condition ended.
  */
 export type SourceReport<T extends AlertType = AlertType> = {
   type: T;
+  subjects: string[];
   raised: AlertDraft<T>[];
   unknown: string[];
 };
@@ -94,6 +96,8 @@ export type AlertList = {
 
 /** What applying a report changed; delivery (W10.2) notifies these. */
 export type ApplyResult = {
+  /** Alerts deleted because their subject is gone. */
+  removed: string[];
   /** Opened, reopened, or changed what they say. */
   surfaced: string[];
   resolved: string[];

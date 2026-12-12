@@ -88,6 +88,12 @@ registerJob({
 });
 ```
 
+A definition may add `afterOutcome({jobId, owner, outcome})`. It is called on
+the worker once an attempt's result is recorded, so whatever it queues sees
+that result. It is not called for a result that was dropped (the run lost its
+lease) or during shutdown. It must be quick; a throw is logged and ignored.
+`connectors.refresh` uses it to queue alert evaluation ([ALERTS.md](ALERTS.md)).
+
 Register at import time, before `app.ts` starts the server. A module that is
 off (Plaid without `PLAID_ENABLED`) registers nothing.
 
@@ -228,7 +234,8 @@ downtime catch-up, invalid cron, `retryAfterMs`, permanent errors, error
 redaction, timeouts, a handler ignoring its timeout, cancellation, an
 enqueue after a cancel, shutdown, schedules across a restart, a broken
 schedule beside a healthy one, invalid run times,
-owner scoping, `waitFor`, and the disabled state. `runtime.test.ts` covers the
+owner scoping, `waitFor`, `afterOutcome` firing only after the result is
+recorded, and the disabled state. `runtime.test.ts` covers the
 server registry.
 
 ## Not Yet

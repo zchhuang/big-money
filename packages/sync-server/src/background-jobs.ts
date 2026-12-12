@@ -26,6 +26,7 @@ import { createVault } from '#plaid/vault';
 
 import {
   connectionAttention,
+  createAlertHousekeeping,
   createAlertStore,
   enqueueEvaluation,
   evaluateJob,
@@ -99,6 +100,7 @@ function registerAlertJobs(db: Database.Database, plaid: PlaidRuntime) {
     ],
     watchedProfiles: () =>
       plaid.store.connections().current.map(c => c.profileId),
+    housekeeping: createAlertHousekeeping(db),
     resolveJobs: getServerJobs,
   };
   registerJob(evaluateJob(deps));

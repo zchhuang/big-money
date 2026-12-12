@@ -53,8 +53,10 @@ export function connectionAttention(
 ): SourceReport<'connection.attention'> {
   const raised: AlertDraft<'connection.attention'>[] = [];
   const unknown: string[] = [];
+  const subjects: string[] = [];
   for (const connection of connections) {
     const key = connectionKey(connection.provider, connection.connectionId);
+    subjects.push(key);
     const verdict = judge(connection.health);
     if (verdict === 'unknown') {
       unknown.push(key);
@@ -77,5 +79,5 @@ export function connectionAttention(
       },
     });
   }
-  return { type: 'connection.attention', raised, unknown };
+  return { type: 'connection.attention', subjects, raised, unknown };
 }

@@ -828,10 +828,17 @@ Storage ownership:
 - Delivery endpoints and preferences (W10.2–W10.3) will belong to the
   person, not the profile.
 
-Evaluation is queued by the refresh job's new `onAttemptEnd` hook, by a new
-Plaid webhook, by a connection's removal, and by an hourly system sweep.
-`connectors.refresh` stays provider- and alert-neutral: the hook is a
-callback `background-jobs.ts` supplies.
+- `alert_evaluations` keeps the latest evaluation time applied per profile
+  and type; an older report changes nothing.
+- Retention: the hourly sweep deletes alerts resolved more than 30 days ago;
+  an evaluation deletes the alerts of a subject the source no longer
+  watches (a removed connection). Member state goes with them.
+
+Evaluation is queued once a refresh attempt's result is recorded (the job
+framework's `afterOutcome` hook), by a new Plaid webhook, by a connection's
+removal, and by an hourly system sweep that also covers profiles with open
+alerts. `connectors.refresh` stays provider- and alert-neutral: the hook is
+a callback `background-jobs.ts` supplies.
 
 Rejected:
 

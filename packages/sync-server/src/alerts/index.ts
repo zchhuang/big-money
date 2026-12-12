@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 
 import type { Vault } from '#financial/models';
 
-import { createAlertRepository } from './repository';
+import { createAlertHousekeeping, createAlertRepository } from './repository';
 import { createAlertService } from './service';
 
 /**
@@ -25,6 +25,8 @@ export function createAlertStore(
   return createAlertService(createAlertRepository(db, vault, profileId));
 }
 
+export { createAlertHousekeeping };
+export type { AlertHousekeeping } from './repository';
 export type * from './models';
 export { createAlertsRouter } from './router';
 export type { OpenAlerts } from './router';

@@ -3387,3 +3387,11 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - M3 plan amended for the owner's Tailscale-only server (coordinator, 2026-12-12): offline alert detail cached from the push, `channel.push_stopped` on 404/410, resubscribe on open, last delivery in Settings.
 - **Not exercised:** a live server with Plaid Sandbox (the inbox has no screen until M2; the jobs were run end to end in tests with a fixture connector).
 - **Remaining:** M2 (inbox screen), M3 (Web Push, after the owner answers), M4 (more sources, preferences), M5 (webhook), W10.4.
+- **Review fixes (coordinator review of #83 at 000527d8d):**
+  - Must-fix: the variant is the verdict (`severity:reason`), not the raw health state, so "sign in soon" no longer surfaces again each time a refresh starts and ends. `action_needed` with action `wait` is a `warning`.
+  - Jobs gain `afterOutcome`, called once an attempt's result is recorded. The refresh job queues evaluation from it with no delay; `onAttemptEnd` and the 30 s delay are gone. That delay could be skipped anyway, because a rerun is requeued at once and joining keeps the earlier run time.
+  - Sources report `subjects`; an alert whose subject is gone is deleted with its member state. The hourly sweep purges alerts resolved more than 30 days ago and also evaluates profiles that have open alerts.
+  - `alert_evaluations` (in the same unreleased migration) keeps the last evaluation time per profile and type. Evaluation takes its time before reading, and an older report changes nothing.
+  - `list` skips a row it cannot read back, logging only its id and type.
+  - `plaid/router.ts` imports `#alerts/index`. ALERTS.md notes that a member added later sees open and recent alerts as unread.
+  - Tests, each shown red first or by a break: the flapping variant and `wait` severity (red before the change); the hook moved ahead of `finish` (the jobs test and the alert race test both red); no purge, no removal, no skip of bad rows, no watermark, and watched profiles only (each red).
