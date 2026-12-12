@@ -15,6 +15,7 @@ import {
   adoptRows,
   findOverlaps,
   isOnActualBankSync,
+  plannedAdds,
   summarize,
 } from '#server/financial-sync/history-preview';
 import type {
@@ -164,23 +165,49 @@ function mapBody(
  * preview (W2.3), the server refuses if what it showed changed since, and
  * the rows the user chose to keep are then adopted in one mutation: each
  * gets the bank transaction's import ID, so the next sync updates it instead
- * of adding a copy. If those writes fail, the mapping is put back as it was.
+ * of adding a copy.
+ *
+ * An adoption holds the sync lock from the map to the last write, so no sync
+ * adds the bank's rows in between. It is all or none: if any chosen row no
+ * longer fits (`financial-adoption-changed`) or the writes fail
+ * (`financial-adoption-failed`), the mapping is put back as it was, and
+ * `financial-adoption-not-undone` says that could not be done.
  */
-async function mapFinancialAccount({
-  id,
-  actualAccountId,
-  importStartDate,
-  previewRevision,
-  adopt = [],
-  moveFrom,
-}: {
+async function mapFinancialAccount(args: MapArgs): Promise<
+  FinancialResult<
+    FinancialAccountEntity & {
+      adoption?: { adopted: string[]; skipped: string[] };
+    }
+  >
+> {
+  if (!args.adopt?.length) return mapAndAdopt(args);
+  if (running) return { error: 'financial-sync-in-progress' };
+  const run = mapAndAdopt(args);
+  running = run;
+  try {
+    return await run;
+  } finally {
+    running = null;
+  }
+}
+
+type MapArgs = {
   id: FinancialAccountEntity['id'];
   actualAccountId: string;
   importStartDate: string | null;
   previewRevision?: string;
   adopt?: Adoption[];
   moveFrom?: string;
-}): Promise<
+};
+
+async function mapAndAdopt({
+  id,
+  actualAccountId,
+  importStartDate,
+  previewRevision,
+  adopt = [],
+  moveFrom,
+}: MapArgs): Promise<
   FinancialResult<
     FinancialAccountEntity & {
       adoption?: { adopted: string[]; skipped: string[] };
@@ -199,19 +226,12 @@ async function mapFinancialAccount({
   if ('error' in mapped) return mapped;
   await forgetChecks([before?.actualAccountId ?? null, actualAccountId]);
   if (adopt.length === 0) return mapped;
-  try {
-    let adoption = { adopted: [] as string[], skipped: [] as string[] };
-    await runMutator(() =>
-      batchMessages(async () => {
-        adoption = await adoptRows(actualAccountId, adopt);
-      }),
-    );
-    return { data: { ...mapped.data, adoption } };
-  } catch (error) {
-    logger.warn('Adopting rows failed; undoing the mapping', error);
-    // Best effort, as for a new account: back to the mapping before.
+
+  // Back to the mapping before, when the adoption does not go through.
+  async function undo(error: string): Promise<{ error: string }> {
+    let undone;
     if (moveFrom !== undefined) {
-      await request<FinancialAccountEntity>(
+      undone = await request<FinancialAccountEntity>(
         `/accounts/${encodeURIComponent(id)}/map`,
         {
           actualAccountId: moveFrom,
@@ -220,15 +240,38 @@ async function mapFinancialAccount({
         },
       );
     } else if (before?.actualAccountId === actualAccountId) {
-      await request<FinancialAccountEntity>(
+      undone = await request<FinancialAccountEntity>(
         `/accounts/${encodeURIComponent(id)}/map`,
         { actualAccountId, importStartDate: before.importStartDate },
       );
     } else {
-      await requestUnmap(id);
+      undone = await requestUnmap(id);
     }
-    return { error: 'financial-adoption-failed' };
+    if ('error' in undone) {
+      logger.warn('The mapping could not be undone', undone.error);
+      return { error: 'financial-adoption-not-undone' };
+    }
+    return { error };
   }
+
+  // The plan as the server makes it now that the account is mapped: the
+  // rows the adoption may give import IDs to.
+  const plan = await request<LedgerPlan>('/plan', { budgetCurrency: 'USD' });
+  if ('error' in plan) return undo('financial-adoption-failed');
+  const planned = plan.data.upserts.map(u => u.transaction);
+  let adoption = { adopted: [] as string[], skipped: [] as string[] };
+  try {
+    await runMutator(() =>
+      batchMessages(async () => {
+        adoption = await adoptRows(actualAccountId, adopt, planned);
+      }),
+    );
+  } catch (error) {
+    logger.warn('Adopting rows failed; undoing the mapping', error);
+    return undo('financial-adoption-failed');
+  }
+  if (adoption.skipped.length > 0) return undo('financial-adoption-changed');
+  return { data: { ...mapped.data, adoption } };
 }
 
 /**
@@ -269,7 +312,7 @@ async function previewFinancialAccount({
       summary: summarize(preview.data),
       overlaps: await findOverlaps(
         actualAccountId,
-        preview.data.upserts.map(u => u.transaction),
+        await plannedAdds(preview.data.upserts),
       ),
       bankSync: await isOnActualBankSync(actualAccountId),
     },

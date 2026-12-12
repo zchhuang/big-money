@@ -1,7 +1,11 @@
 import { matchTransactions } from '#server/accounts/sync';
 import * as db from '#server/db';
 import { addDays, monthFromDate, subDays } from '#shared/months';
-import type { MappingPreview, PlannedTransaction } from '#types/models';
+import type {
+  LedgerPlan,
+  MappingPreview,
+  PlannedTransaction,
+} from '#types/models';
 
 // What mapping a bank account to a budget account would do to that account,
 // before anything is written (W2.3 slice 1, plans/w2-3-history.md), and the
@@ -27,16 +31,26 @@ export type OverlapRow = {
  *   Adopted by default.
  * - `choose`: more than one row fits, or the row fits more than one planned
  *   row. Nothing is adopted until the user picks.
- * - `held`: the only rows that fit are reconciled or split. They are never
- *   adopted, and a reconciled row Actual would merge keeps the bank's row
- *   out of the budget.
+ * - `held`: the only rows that fit are reconciled, split or one side of a
+ *   transfer. They are never adopted, and a reconciled row Actual would
+ *   merge keeps the bank's row out of the budget. In an account on Actual's
+ *   own bank sync every overlap is held (`actual-bank-sync`): that sync
+ *   re-reads recent rows on each run and would add copies of adopted ones
+ *   or hand their import IDs to its own rows. Turn it off for the account
+ *   first.
  */
 export type OverlapKind = 'merges' | 'adopt' | 'choose' | 'held';
+
+export type HeldReason =
+  | 'reconciled'
+  | 'split'
+  | 'transfer'
+  | 'actual-bank-sync';
 
 export type Overlap = {
   kind: OverlapKind;
   /** For `held`: why the rows cannot take the bank's row. */
-  reason?: 'reconciled' | 'split';
+  reason?: HeldReason;
   transaction: PlannedTransaction;
   rows: OverlapRow[];
 };
@@ -94,8 +108,29 @@ type CandidateQuery = {
   imported_id: string | null;
   reconciled: 0 | 1 | null;
   is_parent: 0 | 1 | null;
+  transfer_id: string | null;
   payee_name: string | null;
 };
+
+/**
+ * The planned rows the sync would add to the budget: not yet written (by
+ * this device or another), and with no row, live or deleted, holding their
+ * import ID. Only these can meet rows already in the account.
+ */
+export async function plannedAdds(
+  upserts: LedgerPlan['upserts'],
+): Promise<PlannedTransaction[]> {
+  const adds: PlannedTransaction[] = [];
+  for (const { actualTransactionId, transaction } of upserts) {
+    if (actualTransactionId !== null) continue;
+    const held = await db.first<{ id: string }>(
+      'SELECT id FROM v_transactions_internal WHERE imported_id = ?',
+      [transaction.imported_id],
+    );
+    if (!held) adds.push(transaction);
+  }
+  return adds;
+}
 
 function toRow(row: {
   id: string;
@@ -126,6 +161,19 @@ export async function findOverlaps(
   planned: readonly PlannedTransaction[],
 ): Promise<Overlap[]> {
   if (account === null || planned.length === 0) return [];
+  const overlaps = await sortOverlaps(account, planned);
+  if (!(await isOnActualBankSync(account))) return overlaps;
+  return overlaps.map(overlap => ({
+    ...overlap,
+    kind: 'held',
+    reason: 'actual-bank-sync',
+  }));
+}
+
+async function sortOverlaps(
+  account: string,
+  planned: readonly PlannedTransaction[],
+): Promise<Overlap[]> {
   const overlaps: Overlap[] = [];
 
   // What Actual's import does with each row, the way the sync calls it.
@@ -154,7 +202,7 @@ export async function findOverlaps(
     // Read back from the view, which the match's type does not describe.
     const found = await db.first<CandidateQuery>(
       `SELECT t.id, t.date, t.amount, t.imported_id, t.reconciled, t.is_parent,
-              p.name AS payee_name
+              t.transfer_id, p.name AS payee_name
          FROM v_transactions_internal t
          LEFT JOIN payees p ON p.id = t.payee
         WHERE t.id = ?`,
@@ -179,7 +227,7 @@ export async function findOverlaps(
   const others = (
     await db.all<CandidateQuery>(
       `SELECT t.id, t.date, t.amount, t.imported_id, t.reconciled, t.is_parent,
-              p.name AS payee_name
+              t.transfer_id, p.name AS payee_name
          FROM v_transactions_internal t
          LEFT JOIN payees p ON p.id = t.payee
         WHERE t.account = ? AND t.tombstone = 0 AND t.is_child = 0
@@ -201,7 +249,13 @@ export async function findOverlaps(
       date <= addDays(transaction.date, MATCH_WINDOW_DAYS)
     );
   }
-  const eligible = (row: CandidateQuery) => !row.reconciled && !row.is_parent;
+  const eligible = (row: CandidateQuery) =>
+    !row.reconciled && !row.is_parent && !row.transfer_id;
+  function heldFor(row: CandidateQuery): HeldReason {
+    if (row.reconciled) return 'reconciled';
+    if (row.transfer_id) return 'transfer';
+    return 'split';
+  }
   const fitting = new Map(
     unmatched.map(t => [t, others.filter(row => fits(row, t))] as const),
   );
@@ -218,7 +272,7 @@ export async function findOverlaps(
       if (rows.length === 0) continue;
       overlaps.push({
         kind: 'held',
-        reason: rows[0].reconciled ? 'reconciled' : 'split',
+        reason: heldFor(rows[0]),
         transaction,
         rows: rows.map(toRow),
       });
@@ -239,39 +293,54 @@ export async function isOnActualBankSync(account: string | null) {
 }
 
 /** A row the user chose to keep for a bank transaction. */
-export type Adoption = { importedId: string; rowId: string; amount: number };
+export type Adoption = { importedId: string; rowId: string };
 
 type AdoptQuery = {
   id: string;
   account: string;
+  date: number;
   amount: number;
   imported_id: string | null;
   tombstone: 0 | 1 | null;
   is_child: 0 | 1 | null;
   is_parent: 0 | 1 | null;
   reconciled: 0 | 1 | null;
+  transfer_id: string | null;
 };
 
 /**
  * Gives each chosen row the bank transaction's import ID, so the next sync
  * finds it and changes only what the bank owns (amount, date and status,
  * until it is reconciled). Payee, category, notes and the cleared flag stay
- * the user's. A row that changed since the preview (deleted, moved, another
- * amount, split, reconciled, or already Big Money's) is skipped; so is an
- * import ID some live row already holds. Call inside one mutation.
+ * the user's.
+ *
+ * All or none: when any pair no longer holds, nothing is written and those
+ * pairs come back as `skipped`. A pair holds when the import ID is one of
+ * `planned` (this account's planned rows, as the server plans them after
+ * the mapping) and no live row has it yet, and the row is live in this
+ * account, not split, reconciled, a transfer or already Big Money's, with
+ * the planned amount and a date within the match window. An account on
+ * Actual's own bank sync adopts nothing. Call inside one mutation.
  */
 export async function adoptRows(
   account: string,
   adoptions: readonly Adoption[],
+  planned: readonly PlannedTransaction[],
 ): Promise<{ adopted: string[]; skipped: string[] }> {
-  const adopted: string[] = [];
+  const bankSync = await isOnActualBankSync(account);
+  const byImportedId = new Map(
+    planned
+      .filter(t => t.account === account)
+      .map(t => [t.imported_id, t] as const),
+  );
   const skipped: string[] = [];
   const seenRows = new Set<string>();
   const seenIds = new Set<string>();
-  for (const { importedId, rowId, amount } of adoptions) {
+  for (const { importedId, rowId } of adoptions) {
+    const transaction = byImportedId.get(importedId);
     const row = await db.first<AdoptQuery>(
-      `SELECT id, account, amount, imported_id, tombstone, is_child, is_parent,
-              reconciled
+      `SELECT id, account, date, amount, imported_id, tombstone, is_child,
+              is_parent, reconciled, transfer_id
          FROM v_transactions_internal WHERE id = ?`,
       [rowId],
     );
@@ -279,27 +348,33 @@ export async function adoptRows(
       'SELECT id FROM v_transactions_internal WHERE imported_id = ? AND tombstone = 0',
       [importedId],
     );
+    const date = row ? db.fromDateRepr(row.date) : null;
     const usable =
+      !bankSync &&
+      transaction !== undefined &&
       isBigMoney(importedId) &&
       !seenRows.has(rowId) &&
       !seenIds.has(importedId) &&
       !holder &&
       row !== null &&
+      date !== null &&
       !row.tombstone &&
       !row.is_child &&
       !row.is_parent &&
       !row.reconciled &&
+      !row.transfer_id &&
       row.account === account &&
-      row.amount === amount &&
+      row.amount === transaction.amount &&
+      date >= subDays(transaction.date, MATCH_WINDOW_DAYS) &&
+      date <= addDays(transaction.date, MATCH_WINDOW_DAYS) &&
       !isBigMoney(row.imported_id);
     seenRows.add(rowId);
     seenIds.add(importedId);
-    if (!usable) {
-      skipped.push(importedId);
-      continue;
-    }
-    await db.updateTransaction({ id: rowId, imported_id: importedId });
-    adopted.push(importedId);
+    if (!usable) skipped.push(importedId);
   }
-  return { adopted, skipped };
+  if (skipped.length > 0) return { adopted: [], skipped };
+  for (const { importedId, rowId } of adoptions) {
+    await db.updateTransaction({ id: rowId, imported_id: importedId });
+  }
+  return { adopted: adoptions.map(a => a.importedId), skipped: [] };
 }

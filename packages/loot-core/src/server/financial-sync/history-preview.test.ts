@@ -6,7 +6,12 @@ import type {
 } from '#types/models';
 
 import { applyLedgerPlan } from './coordinator';
-import { adoptRows, findOverlaps, summarize } from './history-preview';
+import {
+  adoptRows,
+  findOverlaps,
+  plannedAdds,
+  summarize,
+} from './history-preview';
 
 // Against a real test budget. W2.3 slice 1, milestone 2
 // (plans/w2-3-history.md): what a mapping finds already in the account, and
@@ -186,6 +191,49 @@ describe('findOverlaps', () => {
     ]);
   });
 
+  it("holds every overlap in an account on Actual's own bank sync, which would add copies", async () => {
+    db.runQuery(
+      "UPDATE accounts SET account_sync_source = 'simpleFin' WHERE id = ?",
+      ['checking'],
+    );
+    const fromBank = await row({
+      date: '2026-11-05',
+      amount: -4500,
+      imported_id: 'simplefin-1',
+    });
+    const handEntered = await row({ date: '2026-11-10', amount: -1299 });
+    const overlaps = await findOverlaps('checking', [
+      planned('b', '2026-11-06', -4500),
+      planned('a', '2026-11-11', -1299),
+    ]);
+    expect(overlaps.map(o => [o.kind, o.reason, o.rows[0].id])).toEqual([
+      ['held', 'actual-bank-sync', handEntered],
+      ['held', 'actual-bank-sync', fromBank],
+    ]);
+  });
+
+  it('holds a row that is one side of a transfer', async () => {
+    await db.insertAccount({ id: 'savings', name: 'Savings' });
+    const out = await row({
+      date: '2026-11-05',
+      amount: -4500,
+      imported_id: 'ofx-1',
+    });
+    const into = await db.insertTransaction({
+      account: 'savings',
+      date: '2026-11-05',
+      amount: 4500,
+      transfer_id: out,
+    });
+    await db.updateTransaction({ id: out, transfer_id: into });
+    const overlaps = await findOverlaps('checking', [
+      planned('b', '2026-11-06', -4500),
+    ]);
+    expect(overlaps.map(o => [o.kind, o.reason, o.rows[0].id])).toEqual([
+      ['held', 'transfer', out],
+    ]);
+  });
+
   it('lists nothing for a new account or a row already in the budget under its own ID', async () => {
     await row({
       date: '2026-11-10',
@@ -240,6 +288,40 @@ describe('summarize', () => {
   });
 });
 
+describe('plannedAdds', () => {
+  it('keeps only the rows the sync would add: none the budget already has, has deleted, or another device wrote', async () => {
+    await db.insertAccount({ id: 'savings', name: 'Savings' });
+    // Moved by the user to another account: the sync updates it there.
+    const moved = await row({
+      date: '2026-11-05',
+      amount: -100,
+      imported_id: 'big-money:moved',
+    });
+    await db.updateTransaction({ id: moved, account: 'savings' });
+    const deleted = await row({
+      date: '2026-11-05',
+      amount: -200,
+      imported_id: 'big-money:deleted',
+    });
+    await db.deleteTransaction({ id: deleted });
+    const upsert = (id: string, actualTransactionId: string | null = null) => ({
+      canonicalId: id,
+      actualTransactionId,
+      transaction: planned(id, '2026-11-05', -300),
+    });
+    expect(
+      (
+        await plannedAdds([
+          upsert('new'),
+          upsert('moved'),
+          upsert('deleted'),
+          upsert('elsewhere', 'row-on-another-device'),
+        ])
+      ).map(t => t.imported_id),
+    ).toEqual(['big-money:new']);
+  });
+});
+
 describe('adoptRows', () => {
   // A plan holding one bank row, as the server returns it after mapping.
   function planWith(transaction: PlannedTransaction): LedgerPlan {
@@ -255,18 +337,16 @@ describe('adoptRows', () => {
       acknowledged.push(ack);
     });
   }
+  const plannedB = planned('b', '2026-11-06', -4500);
+  const base = { date: '2026-11-05', amount: -4500, imported_id: 'ofx-1' };
 
   it("keeps the user's payee, category, notes and cleared flag, and the sync follows only the bank's amount and date until reconciled", async () => {
-    const id = await row({
-      date: '2026-11-05',
-      amount: -4500,
-      imported_id: 'ofx-1',
-      cleared: false,
-      notes: 'my note',
-    });
-    const result = await adoptRows('checking', [
-      { importedId: 'big-money:b', rowId: id, amount: -4500 },
-    ]);
+    const id = await row({ ...base, cleared: false, notes: 'my note' });
+    const result = await adoptRows(
+      'checking',
+      [{ importedId: 'big-money:b', rowId: id }],
+      [plannedB],
+    );
     expect(result).toEqual({ adopted: ['big-money:b'], skipped: [] });
 
     const mine = {
@@ -304,56 +384,113 @@ describe('adoptRows', () => {
     ]);
   });
 
-  it('skips a row that changed since the preview, a split or reconciled row, and an ID already in the budget', async () => {
-    const edited = await row({
-      date: '2026-11-05',
-      amount: -4700,
-      imported_id: 'ofx-1',
-    });
-    const reconciled = await row({
-      date: '2026-11-05',
-      amount: -2000,
-      reconciled: true,
-    });
-    const splitRow = await split({ date: '2026-11-05', amount: -3000 });
-    const deleted = await row({ date: '2026-11-05', amount: -100 });
-    await db.deleteTransaction({ id: deleted });
-    const elsewhere = await row({ date: '2026-11-05', amount: -200 });
-    await db.insertAccount({ id: 'savings', name: 'Savings' });
-    await db.updateTransaction({ id: elsewhere, account: 'savings' });
-    const bigMoney = await row({
-      date: '2026-11-05',
-      amount: -300,
-      imported_id: 'big-money:other',
-    });
-    await row({ date: '2026-11-05', amount: -400, imported_id: 'big-money:z' });
-    const free = await row({ date: '2026-11-05', amount: -400 });
+  // Each alone, on a row that would be adopted but for the one difference.
+  const refused: Array<
+    [string, () => Promise<{ rowId: string; importedId?: string }>]
+  > = [
+    [
+      "an amount that is not the bank row's",
+      async () => ({ rowId: await row({ ...base, amount: -4700 }) }),
+    ],
+    [
+      'a date outside the match window',
+      async () => ({ rowId: await row({ ...base, date: '2026-10-20' }) }),
+    ],
+    [
+      'a reconciled row',
+      async () => ({ rowId: await row({ ...base, reconciled: true }) }),
+    ],
+    ['a split row', async () => ({ rowId: await split(base) })],
+    [
+      'a deleted row',
+      async () => {
+        const id = await row(base);
+        await db.deleteTransaction({ id });
+        return { rowId: id };
+      },
+    ],
+    [
+      'a row in another account',
+      async () => {
+        const id = await row(base);
+        await db.insertAccount({ id: 'savings', name: 'Savings' });
+        await db.updateTransaction({ id, account: 'savings' });
+        return { rowId: id };
+      },
+    ],
+    [
+      'a row Big Money already wrote',
+      async () => ({
+        rowId: await row({ ...base, imported_id: 'big-money:other' }),
+      }),
+    ],
+    [
+      'one side of a transfer',
+      async () => {
+        const id = await row(base);
+        await db.insertAccount({ id: 'savings', name: 'Savings' });
+        const into = await db.insertTransaction({
+          account: 'savings',
+          date: base.date,
+          amount: 4500,
+          transfer_id: id,
+        });
+        await db.updateTransaction({ id, transfer_id: into });
+        return { rowId: id };
+      },
+    ],
+    [
+      'an import ID a live row already holds',
+      async () => {
+        await row({
+          date: '2026-11-01',
+          amount: -1,
+          imported_id: 'big-money:b',
+        });
+        return { rowId: await row(base) };
+      },
+    ],
+    [
+      'an import ID the plan does not hold for this account',
+      async () => ({
+        rowId: await row(base),
+        importedId: 'big-money:not-planned',
+      }),
+    ],
+    [
+      "an account on Actual's own bank sync",
+      async () => {
+        db.runQuery(
+          "UPDATE accounts SET account_sync_source = 'simpleFin' WHERE id = ?",
+          ['checking'],
+        );
+        return { rowId: await row(base) };
+      },
+    ],
+  ];
+  it.each(refused)('adopts nothing for %s', async (_case, setup) => {
+    const { rowId, importedId = 'big-money:b' } = await setup();
     const before = await stored();
+    expect(
+      await adoptRows('checking', [{ importedId, rowId }], [plannedB]),
+    ).toEqual({ adopted: [], skipped: [importedId] });
+    expect(await stored()).toEqual(before);
+  });
 
-    const result = await adoptRows('checking', [
-      { importedId: 'big-money:a', rowId: edited, amount: -4500 },
-      { importedId: 'big-money:b', rowId: reconciled, amount: -2000 },
-      { importedId: 'big-money:c', rowId: splitRow, amount: -3000 },
-      { importedId: 'big-money:d', rowId: deleted, amount: -100 },
-      { importedId: 'big-money:e', rowId: elsewhere, amount: -200 },
-      { importedId: 'big-money:f', rowId: bigMoney, amount: -300 },
-      { importedId: 'big-money:z', rowId: free, amount: -400 },
-      { importedId: 'ofx-9', rowId: free, amount: -400 },
-    ]);
-
-    expect(result).toEqual({
-      adopted: [],
-      skipped: [
-        'big-money:a',
-        'big-money:b',
-        'big-money:c',
-        'big-money:d',
-        'big-money:e',
-        'big-money:f',
-        'big-money:z',
-        'ofx-9',
-      ],
-    });
+  it('adopts all of the chosen rows or none', async () => {
+    const good = await row(base);
+    const changed = await row({ ...base, amount: -4700 });
+    const before = await stored();
+    expect(
+      await adoptRows(
+        'checking',
+        [
+          { importedId: 'big-money:b', rowId: good },
+          { importedId: 'big-money:c', rowId: changed },
+        ],
+        [plannedB, planned('c', '2026-11-06', -4800)],
+      ),
+    ).toEqual({ adopted: [], skipped: ['big-money:c'] });
     expect(await stored()).toEqual(before);
   });
 });

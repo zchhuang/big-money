@@ -97,22 +97,42 @@ How it works:
   - a summary: rows, pending rows, and in and out by month, and the opening;
   - whether the budget account is on Actual's own bank sync, which would go
     on adding copies;
-  - the overlaps: each planned row that meets live rows already in the
-    account, of the same amount within Actual's ±7-day match window. The
-    kinds are:
+  - the overlaps: each planned row the sync would add (not yet written
+    anywhere, and with no row, live or deleted, holding its import ID) that
+    meets live rows already in the account, of the same amount within
+    Actual's ±7-day match window. The kinds are:
     - `merges`: Actual's import merges it into a row with no import ID;
     - `adopt`: exactly one row of another source fits, and it fits no
       other planned row;
     - `choose`: several rows fit, or a row fits several planned rows;
-    - `held`: the only rows that fit are reconciled or split, or Actual
-      would merge into a reconciled row, which its import skips.
+    - `held`, with a `reason`: the only rows that fit are reconciled or
+      split, or one side of a transfer (`transfer`), or Actual would merge
+      into a reconciled row, which its import skips.
+  - In an account on Actual's own bank sync, every overlap is `held` with
+    reason `actual-bank-sync`. That sync re-reads about 90 days on each run.
+    With strict ID checks an adopted row no longer matches it, so it adds a
+    copy. Without them it fuzzy-matches the row and writes its own import ID
+    back, and Big Money then adds a copy. The user turns Actual's bank sync
+    off for the account first.
 - **Adoption** (`financial-account-map` with `previewRevision` and `adopt`):
-  - The server maps first. Then, in one mutation, each chosen row gets the
-    bank transaction's import ID, after a check that it is still live, in
-    that account, of the previewed amount, not split, not reconciled, not
-    Big Money's, and that no live row holds that ID.
-  - A row that fails the check is skipped and reported. If the writes fail,
-    the mapping is put back as it was.
+  - It holds the financial sync's lock from the map to the last write, so
+    no sync can add the bank's rows in between; a sync already running
+    refuses it with `financial-sync-in-progress`, before anything is mapped.
+  - The server maps first, and the app reads the new plan. Then, in one
+    mutation, each chosen row gets the bank transaction's import ID, after
+    a check that:
+    - the ID is one of this account's planned rows, and no live row has it;
+    - the row is live, in that account, with the planned amount and a date
+      within the match window;
+    - the row is not split, reconciled, a transfer, or Big Money's;
+    - the account is not on Actual's own bank sync.
+  - All or none: if any pair fails the check, nothing is written and the
+    mapping is put back as it was (`financial-adoption-changed`). If the
+    writes fail, the same (`financial-adoption-failed`). If putting the
+    mapping back fails too, the error is `financial-adoption-not-undone`:
+    the bank account stays mapped with nothing adopted.
+  - A row imported from a file keeps no trace of its file ID once adopted,
+    so importing the same file again adds a copy of it.
   - The next sync finds the row by import ID and changes only what the bank
     owns (D1): amount, date and status until the row is reconciled. Payee,
     category, notes and the cleared flag stay the user's.

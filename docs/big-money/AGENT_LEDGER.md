@@ -3084,3 +3084,28 @@ and completed-task reports. Their checks are historical results, not new reruns.
     it as "Will merge into your split".
 - **Checks:** a new test for the move-back after a failed adoption; the
   mutation that drops it turns it red.
+
+## 2026-12-12 — W2.3 slice 1, M2 review fixes (`claude/w2-3-preview-m2`)
+
+- **Scope:** the coordinator's must-fix, three should-fixes and three nits
+  on #73.
+- **Changes:**
+  - Overlaps in an account on Actual's own bank sync are all `held`
+    (`actual-bank-sync`), and `adoptRows` refuses such an account.
+  - The adoption holds the sync lock from the map to the last write, and is
+    all or none: any pair that no longer fits undoes the map
+    (`financial-adoption-changed`).
+  - A failed undo returns `financial-adoption-not-undone`.
+  - Transfer rows are `held` (`transfer`) and never adopted.
+  - `adoptRows` checks each ID against this account's plan, read after the
+    map, and the ±7-day window; `Adoption` no longer carries an amount.
+  - Overlaps use only `plannedAdds`, the rows the sync would add.
+  - FINANCIAL_DATA says re-importing an adopted file row adds a copy; the
+    plan lists what M3 must explain.
+- **Checks:**
+  - Fail-first: history-preview 5 red, handler 7 red.
+  - Twelve mutations, each red, then reverted: bank sync not held, adoption
+    ignoring bank sync, transfer rows eligible, transfers adopted, no window,
+    no plan check, not all or none, written rows kept in the adds, no lock
+    check, no lock held, skipped not a failure, undo failure ignored. Plus
+    overlaps from all upserts (1 red).
