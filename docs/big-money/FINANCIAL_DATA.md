@@ -38,11 +38,12 @@ a session (`X-ACTUAL-TOKEN`), a financial profile the person is a member of
 they can access that belongs to that profile; the store is opened only after
 these checks pass (see [PROFILES.md](PROFILES.md)). Responses are `no-store`.
 
-| Route                                | Body                                 | Returns                     |
-| ------------------------------------ | ------------------------------------ | --------------------------- |
-| `POST /financial/accounts`           | `{}`                                 | The profile's accounts      |
-| `POST /financial/accounts/:id/map`   | `{actualAccountId, importStartDate}` | The account after mapping   |
-| `POST /financial/accounts/:id/unmap` | `{}`                                 | The account after unmapping |
+| Route                                  | Body                                                                                     | Returns                                |
+| -------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------- |
+| `POST /financial/accounts`             | `{}`                                                                                     | The profile's accounts                 |
+| `POST /financial/accounts/:id/preview` | `{actualAccountId, importStartDate, budgetCurrency}`                                     | What the mapping would plan; no change |
+| `POST /financial/accounts/:id/map`     | `{actualAccountId, importStartDate}`, and optionally `{previewRevision, budgetCurrency}` | The account after mapping              |
+| `POST /financial/accounts/:id/unmap`   | `{}`                                                                                     | The account after unmapping            |
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
@@ -58,6 +59,25 @@ account can be mapped in several budgets; each budget keeps its own Actual
 account, start date and rows (since 2026-12-08). Another profile's account
 answers 404, a budget of another profile 403 `budget-not-in-profile`, and a
 malformed body 400.
+
+**Preview** (since 2026-12-12, W2.3 slice 1). The preview shows what mapping
+an account would plan before anything is saved: the rows and opening this
+account would add to the budget's plan (`MappingPreview` in loot-core), the
+budget account's bank balance, and a `revision`.
+
+- The server makes the mapping, reads the real projection and rolls it back
+  in one transaction, so the preview cannot drift from the plan.
+- A different Actual account is previewed as the move the app makes (unmap,
+  then map).
+- The revision hashes the rows and the opening without the Actual account's
+  ID, so a preview for an account the app has not created yet matches the
+  mapping that creates it.
+- A mapping that sends `previewRevision` is refused with 409
+  `financial-preview-changed`, and nothing is saved, when a source changed
+  those rows since.
+- loot-core's `financial-account-preview` makes the call (`actualAccountId`
+  null for a new account). The overlap with rows already in the budget
+  account, and the screen, are the next milestones (`plans/w2-3-history.md`).
 
 Each account lists `connections`, the `{provider, connectionId}` pairs it was
 collected from (a Plaid Item's connection ID, say), so a client can show the

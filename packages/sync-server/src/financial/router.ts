@@ -25,6 +25,7 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-not-found': 404,
   'financial-budget-not-active': 404,
   'financial-account-already-mapped': 409,
+  'financial-preview-changed': 409,
   'financial-account-not-mapped': 404,
   'financial-transaction-not-found': 404,
   'financial-transaction-already-mapped': 409,
@@ -68,6 +69,9 @@ function isOptionalDate(value: unknown): value is string | null {
 }
 function isString(value: unknown): value is string {
   return typeof value === 'string';
+}
+function isBudgetCurrency(value: unknown): value is string {
+  return isString(value) && /^[A-Z]{3}$/.test(value);
 }
 const DECIDERS = ['automatic', 'user', 'source-changed'];
 function parseDecision(
@@ -287,11 +291,51 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     if (!isOptionalDate(importStartDate)) {
       throw new Error('invalid-financial-date');
     }
+    // A preview the user confirmed: its revision, and the currency it was
+    // planned in. Both or neither.
+    const previewRevision: unknown = req.body?.previewRevision;
+    const budgetCurrency: unknown = req.body?.budgetCurrency;
+    if (previewRevision !== undefined) {
+      if (
+        !isString(previewRevision) ||
+        !/^[0-9a-f]{64}$/.test(previewRevision)
+      ) {
+        throw new Error('invalid-preview-revision');
+      }
+      if (!isBudgetCurrency(budgetCurrency)) {
+        throw new Error('invalid-budget-currency');
+      }
+    }
     return store.mapAccount(
       String(req.params.id),
       fileId,
       actualAccountId,
       importStartDate,
+      isString(previewRevision) && isBudgetCurrency(budgetCurrency)
+        ? { revision: previewRevision, budgetCurrency }
+        : undefined,
+    );
+  });
+  // What the mapping would plan, before it is made; stores nothing.
+  route('/accounts/:id/preview', (req, store, fileId) => {
+    const actualAccountId: unknown = req.body?.actualAccountId;
+    const importStartDate: unknown = req.body?.importStartDate;
+    const budgetCurrency: unknown = req.body?.budgetCurrency;
+    if (typeof actualAccountId !== 'string') {
+      throw new Error('invalid-actual-account-id');
+    }
+    if (!isOptionalDate(importStartDate)) {
+      throw new Error('invalid-financial-date');
+    }
+    if (!isBudgetCurrency(budgetCurrency)) {
+      throw new Error('invalid-budget-currency');
+    }
+    return store.previewMapping(
+      String(req.params.id),
+      fileId,
+      actualAccountId,
+      importStartDate,
+      budgetCurrency,
     );
   });
   route('/accounts/:id/unmap', (req, store, fileId) =>
@@ -301,7 +345,7 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
   // read what the budget should contain, then report what was written.
   route('/plan', (req, store, fileId) => {
     const budgetCurrency: unknown = req.body?.budgetCurrency;
-    if (!isString(budgetCurrency) || !/^[A-Z]{3}$/.test(budgetCurrency)) {
+    if (!isBudgetCurrency(budgetCurrency)) {
       throw new Error('invalid-budget-currency');
     }
     return store.projection(fileId, budgetCurrency);

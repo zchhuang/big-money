@@ -208,9 +208,12 @@ the user may revisit.
 ## Progress
 
 - [x] Decisions approved (2026-12-12, all four as recommended, by the coordinator; the user may revisit)
-- [ ] Milestone 1
+- [x] Milestone 1 (2026-12-12): `/preview`, its rollback-based service call and revision, the map's revision check, and loot-core's thin `financial-account-preview` handler (the sync-server guide wants each route shipped with its caller)
 - [ ] Milestone 2
 - [ ] Milestone 3
 - [ ] Milestone 4
 
 ## Surprises
+
+- The projection needs the budget currency, so `/preview` takes
+  `budgetCurrency`, and a map that sends `previewRevision` sends it too.

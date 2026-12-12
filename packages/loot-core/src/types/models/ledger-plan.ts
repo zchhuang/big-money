@@ -347,3 +347,21 @@ export type RefundUndoStep = {
   revision: number;
   decision: RefundDecision;
 };
+
+/**
+ * What mapping one financial account to an Actual account would plan for it,
+ * before the mapping is saved (W2.3, plans/w2-3-history.md). Rows and opening
+ * are the plan's own, limited to this account.
+ */
+export type MappingPreview = {
+  upserts: LedgerPlan['upserts'];
+  openings: LedgerPlanOpening[];
+  /** What the bank says the Actual account should hold, if anything. */
+  balance: LedgerPlanBalance | null;
+  /**
+   * A hash of the rows and opening, without the Actual account's ID. Sent
+   * back with the mapping, which is refused (`financial-preview-changed`)
+   * when they changed since.
+   */
+  revision: string;
+};

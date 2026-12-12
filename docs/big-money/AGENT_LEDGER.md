@@ -2990,3 +2990,28 @@ and completed-task reports. Their checks are historical results, not new reruns.
   overlaps; a preview required on a first mapping; the held list in Review;
   a proposed, editable cutoff). The user may revisit.
 - **Remaining:** milestones 1–4.
+
+## 2026-12-12 — W2.3 slice 1, milestone 1: server preview (`claude/w2-3-preview-m1`)
+
+- **Scope:** `plans/w2-3-history.md` milestone 1.
+- **Changes:**
+  - `POST /financial/accounts/:id/preview` and `previewMapping` in the
+    financial service. The service maps, projects and rolls back in one
+    transaction.
+  - A revision that hashes the account's rows and opening without the
+    Actual account's ID.
+  - `/map` takes an optional `previewRevision` with `budgetCurrency`, and
+    refuses a changed one with 409 `financial-preview-changed`.
+  - `mapAccount`/`unmapAccount` bodies moved into local functions so the
+    preview reuses them.
+  - loot-core: `MappingPreview` in `ledger-plan.ts`, and a thin
+    `financial-account-preview` handler. The route needs its caller in the
+    same change, per the sync-server guide.
+- **Checks:** fail-first. The router tests had 5 red and loot-core's 4 red
+  before the code. Mutation checks, each turning the test red, then reverted:
+  - no revision check: 1 red;
+  - no rollback: 3 red;
+  - Actual account ID in the hash: 1 red.
+- **Remaining:** milestones 2 to 4 (overlap classification and adoption,
+  the screen, Sandbox acceptance). No release note yet: nothing a user sees
+  changes until milestone 3.

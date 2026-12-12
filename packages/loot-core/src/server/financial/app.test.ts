@@ -19,6 +19,7 @@ import { app } from './app';
 
 const getAccounts = app.handlers['financial-accounts-get'];
 const mapAccount = app.handlers['financial-account-map'];
+const previewAccount = app.handlers['financial-account-preview'];
 const serverAccount = {
   id: 'canonical-checking',
   name: 'Fixture checking',
@@ -67,6 +68,66 @@ describe('financial account handlers', () => {
       const request = vi.spyOn(requests, 'post');
       expect(
         await mapAccount({
+          id: 'canonical-checking',
+          actualAccountId,
+          importStartDate: null,
+        }),
+      ).toEqual({ error });
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+
+  it('asks the server what mapping to a budget account would plan', async () => {
+    const preview = {
+      upserts: [],
+      openings: [],
+      balance: null,
+      revision: 'ab',
+    };
+    const request = vi.spyOn(requests, 'post').mockResolvedValue(preview);
+    expect(
+      await previewAccount({
+        id: 'canonical/checking',
+        actualAccountId: 'acct-open',
+        importStartDate: '2026-11-01',
+      }),
+    ).toEqual({ data: preview });
+    expect(request).toHaveBeenCalledWith(
+      getServer()?.FINANCIAL_SERVER + '/accounts/canonical%2Fchecking/preview',
+      {
+        actualAccountId: 'acct-open',
+        importStartDate: '2026-11-01',
+        budgetCurrency: 'USD',
+      },
+      {
+        'X-ACTUAL-TOKEN': 'test-token',
+        'X-Actual-File-Id': 'financial-budget',
+      },
+    );
+  });
+
+  it('previews a new budget account under an ID no account here has', async () => {
+    const request = vi.spyOn(requests, 'post').mockResolvedValue({});
+    await previewAccount({
+      id: 'canonical-checking',
+      actualAccountId: null,
+      importStartDate: null,
+    });
+    const [, body] = request.mock.calls[0];
+    const { actualAccountId } = body as { actualAccountId: string };
+    expect(typeof actualAccountId).toBe('string');
+    expect(await db.getAccount(actualAccountId)).toBeFalsy();
+  });
+
+  it.each([
+    ['an account that does not exist', 'acct-missing', 'account-not-found'],
+    ['a closed account', 'acct-closed', 'account-closed'],
+  ])(
+    'refuses to preview %s without calling the server',
+    async (_case, actualAccountId, error) => {
+      const request = vi.spyOn(requests, 'post');
+      expect(
+        await previewAccount({
           id: 'canonical-checking',
           actualAccountId,
           importStartDate: null,

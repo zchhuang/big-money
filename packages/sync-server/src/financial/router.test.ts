@@ -880,3 +880,191 @@ describe('financial API mapping again after unmapping', () => {
     expect(deletions()).toEqual([july.id]);
   });
 });
+
+// W2.3 slice 1 (plans/w2-3-history.md), milestone 1: what a mapping would
+// write, before it is made.
+describe('financial API mapping preview', () => {
+  const bank = { provider: 'fixture', connectionId: 'connection-preview' };
+  function observation(
+    accountId: string,
+    externalId: string,
+    date: string,
+    minor: string,
+    patch: Partial<Observation> = {},
+  ): Observation {
+    return {
+      externalId,
+      accountId,
+      sourceAccountId: 'account-1',
+      version: 1,
+      observedAt: '2026-11-30T12:00:00Z',
+      date,
+      amount: { code: 'USD', scale: 2, minor },
+      description: `Fixture ${externalId}`,
+      status: 'posted',
+      verification: 'verified',
+      raw: { fixture: true },
+      ...patch,
+    };
+  }
+  // An account with a row before the start date, two after it (one pending),
+  // and a balance, so the plan has an opening.
+  function seed() {
+    const account = store().registerAccount(bank, 'account-1', definition);
+    store().ingest(bank, [
+      observation(account.id, 'old', '2026-10-20', '-500'),
+      observation(account.id, 'rent', '2026-11-03', '-120000'),
+      observation(account.id, 'coffee', '2026-11-20', '-450', {
+        status: 'pending',
+      }),
+    ]);
+    store().ingestBatch({
+      source: bank,
+      version: 2,
+      observedAt: '2026-11-30T12:00:00Z',
+      accounts: [
+        {
+          externalId: 'account-1',
+          definition,
+          balance: {
+            current: { code: 'USD', scale: 2, minor: '250000' },
+            asOf: '2026-11-30T12:00:00Z',
+          },
+        },
+      ],
+      transactions: [],
+      coverage: { kind: 'partial', removed: [] },
+      rejected: [],
+    });
+    return account;
+  }
+  type Row = {
+    canonicalId: string;
+    transaction: {
+      imported_id: string;
+      date: string;
+      amount: number;
+      pending: boolean;
+    };
+  };
+  function rowsOf(upserts: Row[]) {
+    return upserts
+      .map(u => [
+        u.canonicalId,
+        u.transaction.imported_id,
+        u.transaction.date,
+        u.transaction.amount,
+        u.transaction.pending,
+      ])
+      .sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+  }
+  const body = {
+    actualAccountId: 'actual-checking',
+    importStartDate: '2026-11-01',
+    budgetCurrency: 'USD',
+  };
+
+  it('returns the rows and opening the mapping would plan, and stores nothing', async () => {
+    const account = seed();
+    const preview = await send(`/accounts/${account.id}/preview`, body).expect(
+      200,
+    );
+    expect(store().account(account.id, fileId).actualAccountId).toBeNull();
+    expect(store().projection(fileId, 'USD').upserts).toEqual([]);
+
+    await send(`/accounts/${account.id}/map`, body).expect(200);
+    const plan = (await send('/plan', { budgetCurrency: 'USD' }).expect(200))
+      .body.data;
+    expect(rowsOf(preview.body.data.upserts)).toEqual(rowsOf(plan.upserts));
+    expect(rowsOf(preview.body.data.upserts)).toHaveLength(2);
+    expect(preview.body.data.openings).toEqual(plan.openings);
+    expect(preview.body.data.openings).toHaveLength(1);
+    expect(preview.body.data.revision).toMatch(/^[0-9a-f]{16,}$/);
+  });
+
+  it('previews a move to another budget account without moving it', async () => {
+    const account = seed();
+    store().mapAccount(account.id, fileId, 'actual-old', '2026-11-01');
+    const preview = await send(`/accounts/${account.id}/preview`, {
+      actualAccountId: 'actual-checking',
+      importStartDate: null,
+      budgetCurrency: 'USD',
+    }).expect(200);
+    expect(
+      new Set(
+        preview.body.data.upserts.map(
+          (u: { transaction: { account: string } }) => u.transaction.account,
+        ),
+      ),
+    ).toEqual(new Set(['actual-checking']));
+    // All history: the October row too.
+    expect(preview.body.data.upserts).toHaveLength(3);
+    expect(store().account(account.id, fileId)).toMatchObject({
+      actualAccountId: 'actual-old',
+      importStartDate: '2026-11-01',
+    });
+  });
+
+  it("refuses another profile's account", async () => {
+    const theirs = store(THEM).registerAccount(bank, 'account-1', definition);
+    const response = await send(`/accounts/${theirs.id}/preview`, body).expect(
+      404,
+    );
+    expect(response.body.reason).toBe('financial-account-not-found');
+  });
+
+  it('refuses a deleted budget and opens no store', async () => {
+    const account = seed();
+    opened = [];
+    getAccountDb().mutate('UPDATE files SET deleted = 1 WHERE id = ?', [
+      fileId,
+    ]);
+    const response = await send(`/accounts/${account.id}/preview`, body);
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(opened).toEqual([]);
+  });
+
+  it('refuses a mapping whose rows changed since the preview, and maps with a current one', async () => {
+    const account = seed();
+    const preview = await send(`/accounts/${account.id}/preview`, body).expect(
+      200,
+    );
+    // The bank amends the rent before the user confirms.
+    store().ingest(bank, [
+      observation(account.id, 'rent', '2026-11-03', '-125000', { version: 3 }),
+    ]);
+    const stale = await send(`/accounts/${account.id}/map`, {
+      ...body,
+      previewRevision: preview.body.data.revision,
+    }).expect(409);
+    expect(stale.body.reason).toBe('financial-preview-changed');
+    expect(store().account(account.id, fileId).actualAccountId).toBeNull();
+
+    const again = await send(`/accounts/${account.id}/preview`, body).expect(
+      200,
+    );
+    expect(again.body.data.revision).not.toBe(preview.body.data.revision);
+    await send(`/accounts/${account.id}/map`, {
+      ...body,
+      previewRevision: again.body.data.revision,
+    }).expect(200);
+    expect(store().account(account.id, fileId).actualAccountId).toBe(
+      'actual-checking',
+    );
+  });
+
+  it('gives the same revision for a new budget account whatever its ID', async () => {
+    const account = seed();
+    const first = await send(`/accounts/${account.id}/preview`, {
+      actualAccountId: 'new-account-a',
+      importStartDate: '2026-11-01',
+      budgetCurrency: 'USD',
+    }).expect(200);
+    const second = await send(`/accounts/${account.id}/preview`, {
+      actualAccountId: 'new-account-b',
+      importStartDate: '2026-11-01',
+      budgetCurrency: 'USD',
+    }).expect(200);
+    expect(first.body.data.revision).toBe(second.body.data.revision);
+  });
+});

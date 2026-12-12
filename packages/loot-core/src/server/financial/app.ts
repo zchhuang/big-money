@@ -31,6 +31,7 @@ import type {
   FinancialAccountListEntity,
   LedgerAcknowledgement,
   LedgerPlan,
+  MappingPreview,
   RefundDecision,
   RefundReviewEntry,
   RefundUndoStep,
@@ -58,6 +59,7 @@ export type { BankRefresh };
 export type FinancialHandlers = {
   'financial-accounts-get': typeof getFinancialAccounts;
   'financial-account-map': typeof mapFinancialAccount;
+  'financial-account-preview': typeof previewFinancialAccount;
   'financial-account-map-new': typeof mapFinancialAccountToNew;
   'financial-account-unmap': typeof unmapFinancialAccount;
   'financial-sync': typeof syncFinancialLedger;
@@ -135,6 +137,37 @@ async function mapFinancialAccount({
   );
   if ('data' in mapped) await forgetChecks([before, actualAccountId]);
   return mapped;
+}
+
+/**
+ * What mapping a bank account would plan for it, before anything is saved
+ * (W2.3, plans/w2-3-history.md): its rows, its opening, and a revision the
+ * mapping can send back. `actualAccountId` null previews a new budget
+ * account, under an ID no account here has; the revision does not depend on
+ * it. The overlap with rows already in the account is the next milestone.
+ */
+async function previewFinancialAccount({
+  id,
+  actualAccountId,
+  importStartDate,
+}: {
+  id: FinancialAccountEntity['id'];
+  actualAccountId: string | null;
+  importStartDate: string | null;
+}): Promise<FinancialResult<MappingPreview>> {
+  if (actualAccountId !== null) {
+    const account = await db.getAccount(actualAccountId);
+    if (!account || account.tombstone) return { error: 'account-not-found' };
+    if (account.closed) return { error: 'account-closed' };
+  }
+  return request<MappingPreview>(
+    `/accounts/${encodeURIComponent(id)}/preview`,
+    {
+      actualAccountId: actualAccountId ?? uuidv4(),
+      importStartDate,
+      budgetCurrency: 'USD',
+    },
+  );
 }
 
 /**
@@ -584,6 +617,7 @@ async function combineTransfer({
 export const app = createApp<FinancialHandlers>();
 app.method('financial-accounts-get', getFinancialAccounts);
 app.method('financial-account-map', mapFinancialAccount);
+app.method('financial-account-preview', previewFinancialAccount);
 // Not undoable: undo would remove the account here but not the server's
 // mapping to it. Unmapping is the way back. Not a mutator: it runs its own
 // for the local writes, after the server answered.
