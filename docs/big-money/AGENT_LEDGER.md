@@ -3197,8 +3197,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
     scripts, the bundle-stats comment scripts, the `@octokit/rest`,
     `minimatch` and `p-limit` devDependencies, the Depot E2E report job and
     JUnit uploads, and actionlint's `depot-*` runner allowance.
+  - Removed dependency review: it needs the repository's dependency graph,
+    which is off. Turn that on in the repo settings before bringing it back.
   - Kept: agent files, check (lint, typecheck, tests), build, CodeQL, e2e,
-    API browser test, Electron PR build, CRDT version, dependency review,
+    API browser test, Electron PR build, CRDT version,
     do-not-merge, docs spelling, release notes, the `[AI]` label,
     and the VRT and migration comments.
 - **Checks:** `python3 scripts/agent_files.py check` ok; oxfmt clean on the
