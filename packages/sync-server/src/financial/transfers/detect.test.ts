@@ -403,4 +403,76 @@ describe('detectTransfers', () => {
       expect.objectContaining({ id: dissolved.id, status: 'linked' }),
     ]);
   });
+
+  describe('6 and 7 days apart, for a wallet', () => {
+    const wallets = new Set(['venmo']);
+    const walletNames = new Map([...names, ['venmo', 'Venmo']]);
+    // A bank's Venmo debit, and the funding leg of a bank-funded payment.
+    const debit = (date: string) =>
+      tx('checking', '-4000', date, { description: 'VENMO PAYMENT' });
+    const leg = (date: string) =>
+      Object.assign(tx('venmo', '4000', date), { transferHint: true });
+    const detect = (
+      rows: FinancialTransaction[],
+      matches: TransferMatch[] = [],
+    ) => detectTransfers(rows, walletNames, matches, 5, new Set(), wallets);
+
+    it('leaves a wide pair alone when a side has another wide pair, even one with a nearer candidate', () => {
+      // d-p1 (7 days) is the only wide pair with no nearer candidate, but d
+      // also pairs with p2 (6 days), and p1 with d2 (6 days).
+      const p1 = leg('2026-11-02');
+      const p2 = leg('2026-11-03');
+      const d2 = debit('2026-11-08');
+      const d = debit('2026-11-09');
+      const { create } = detect([p1, p2, d2, d]);
+      expect(
+        create.map(c => [c.outTransactionId, c.inTransactionId, c.status]),
+      ).toEqual([[d2.id, p2.id, 'linked']]);
+    });
+
+    it('turns a 6 or 7 day automatic link into a proposal when a nearer row arrives, and keeps the pair in review', () => {
+      const p = leg('2026-11-02');
+      const d = debit('2026-11-09');
+      const first = detect([p, d]);
+      expect(
+        first.create.map(c => [
+          c.outTransactionId,
+          c.inTransactionId,
+          c.status,
+        ]),
+      ).toEqual([[d.id, p.id, 'linked']]);
+      const linked: TransferMatch = {
+        id: 'match-wide',
+        ...first.create[0],
+        decidedBy: 'automatic',
+        revision: 1,
+      };
+      // A nearer debit of the same amount arrives with the next sync.
+      const nearer = debit('2026-11-04');
+      const second = detect([p, d, nearer], [linked]);
+      expect(second.create).toEqual([]);
+      expect(second.change).toEqual([
+        {
+          id: linked.id,
+          status: 'proposed',
+          decidedBy: 'automatic',
+          evidence: expect.objectContaining({ dateGapDays: 7, unique: false }),
+        },
+      ]);
+      // The sync after that moves the proposal to the nearer debit, still
+      // for the user to decide: nothing links on its own.
+      const proposed = { ...linked, status: 'proposed' as const };
+      const third = detect([p, d, nearer], [proposed]);
+      expect(
+        third.create.map(c => [
+          c.outTransactionId,
+          c.inTransactionId,
+          c.status,
+        ]),
+      ).toEqual([[nearer.id, p.id, 'proposed']]);
+      expect(third.change).toEqual([
+        expect.objectContaining({ id: linked.id, status: 'dissolved' }),
+      ]);
+    });
+  });
 });

@@ -6,6 +6,8 @@ import type { Money } from '#financial/models';
 
 /** How far apart, in calendar days, the two sides of a transfer may be (D5). */
 export const TRANSFER_WINDOW_DAYS = 5;
+/** A bank's side of a wallet movement can post a week later (decision 2). */
+export const WALLET_TRANSFER_WINDOW_DAYS = 7;
 
 /** What says a pair is a transfer, besides the amounts and dates. */
 export type TransferSignal =

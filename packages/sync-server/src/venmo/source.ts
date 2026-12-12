@@ -41,7 +41,11 @@ export type VenmoWarning = {
   reason:
     | 'missing-transaction-id'
     | 'funding-unstated'
-    /** Venmo may charge a card fee, so the funding amount is unsure. */
+    /**
+     * Venmo may add a card fee, so the card's charge can be more than the
+     * funding leg: the leg stays unverified until a funding match pairs it
+     * with the charge (plans/w2-2-wallets.md).
+     */
     | 'card-funding-unverified';
 };
 

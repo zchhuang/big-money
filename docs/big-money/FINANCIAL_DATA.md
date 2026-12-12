@@ -802,7 +802,16 @@ transactions and matches each time, so its cost grows with the profile's
 history; a window on the dates read is the remedy when that shows. A pair is
 two verified, posted transactions in two different financial accounts, same
 currency and scale, amounts exactly opposite, at most 5 calendar days apart
-(`TRANSFER_WINDOW_DAYS`, D5). Pending transactions wait until they post. Two
+(`TRANSFER_WINDOW_DAYS`, D5). When exactly one side is in a wallet account
+(`type: 'wallet'`, such as Venmo), whose bank side can post a week later,
+a pair 6 or 7 days apart (`WALLET_TRANSFER_WINDOW_DAYS`, W2.2 slice 3
+decision 2) also counts, but only when neither row has a candidate within 5
+days and the wide pair is the only 6 or 7 day pair for both rows (counting
+every such pair, whatever its rows' nearer candidates), so a weekly series
+of equal payments still pairs each with its own week. A wide pair already
+matched (linked or proposed) stays a candidate: a nearer row that arrives
+later turns its link back into a proposal and leaves it in review, rather
+than linking the new row in its place. Pending transactions wait until they post. Two
 equal charges never pair. Each outflow takes the nearest candidate (an automatic
 link already on record first; proposals are ranked afresh), and each transaction is in at most one live match.
 
@@ -816,7 +825,11 @@ A pair is **linked** without asking only when all of these hold:
   not enough: a friend's repayment marked as a transfer and a card charge of
   the same amount days later would pair, and the charge would leave the
   spending;
-- no source says a side is not a transfer (`transferHint: false`);
+- no source says a side is not a transfer (`transferHint: false`), unless
+  the pair is a wallet's own transfer leg (`transferHint: true`) and a side
+  whose description names the wallet account: the wallet's receipt says
+  where the money went, whatever category a bank gives its debit (W2.2
+  slice 3 decision 1). Such a pair is linked on that alone, if unique;
 - neither row was in a link the user undid.
 
 Anything else is **proposed** for review (D3) in the review queue (see

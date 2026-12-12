@@ -214,10 +214,37 @@ So the plain cases probably already work, and the gaps are these:
 ## Progress
 
 - [x] Decisions approved (2026-12-12, all six as recommended, by the coordinator for the user)
-- [ ] Milestone 1
+- [x] Milestone 1 (2026-12-12, fixture flow tests; decisions 1 and 2)
 - [ ] Milestone 2
 - [ ] Milestone 3
 - [ ] Milestone 4
 - [ ] Milestone 5
 
 ## Surprises
+
+- **A card-funded payment counts twice until milestone 2** (milestone 1).
+  The card's charge (41.20) and the wallet's payment (40.00) are both
+  outflows, and the funding leg is `unverified`, so it stays out. Making the
+  leg verified was tried and reverted in review: it put an unlinked +40.00
+  in the wallet, which To Budget would count as income, and only the net
+  looked right. The leg stays unverified until milestone 2's funding match
+  pairs it with the charge. A strict expected-failure test (`counts a
+  card-funded Venmo payment once in categories`) holds the double count,
+  and milestone 2 must turn it green.
+- **A flat 7-day window breaks weekly series** (milestone 1, review). With
+  equal Venmo payments a week apart, each debit had two candidates, so
+  nothing was unique and automatic links fell back to proposals. Days 6–7
+  now count only for a pair whose rows have no candidate within 5 days, and
+  only when that wide pair is the only one for both rows.
+- **How the budget writes the wallet side of a funding match** (milestone 2,
+  coordinator, 2026-12-12). Actual links a transfer only between unsplit
+  rows of equal amounts, so a card charge with a fee cannot link to the +X
+  leg. A linked funding match makes **derived wallet rows**, owned by the
+  match, never the source's rows: a funding leg `big-money:funding:<match>`
+  (X + fee for a card, X for unstated funding) that the card or bank row
+  links to, a fee row `big-money:fee:<match>` for −fee, and for unstated
+  funding the −X payment. They live exactly as long as the link (unlink,
+  rejection, Undo or a source row's removal deletes them), are acknowledged
+  by imported ID as openings are, and re-ingesting the source never changes
+  them. The source's unverified `:funding` leg is never written. Funding
+  matches are a kind of transfer match, with the fee in their evidence.

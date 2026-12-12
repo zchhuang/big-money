@@ -2792,3 +2792,38 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Decisions proposed:** six, each with a recommendation, from the
   Plaid veto to top-ups.
 - **Remaining:** the user's decisions, then milestones 1–5.
+
+## 2026-12-12 — W2.2 slice 3, milestone 1: wallets in fixtures (`claude/w2-2-wallets-m1`)
+
+- **Scope:** `plans/w2-2-wallets.md` milestone 1, decisions 1 and 2.
+- **Changes:**
+  - `financial/wallets.test.ts`: a Plaid-shaped bank and card
+    (`plaidSourceTransaction`) and invented Venmo receipts through
+    `runSourceIngestion`. Each test checks the linked accounts and, apart,
+    the outflows a category sees and the inflows To Budget would count.
+  - `transfers/detect.ts`: a wallet's own transfer leg plus a description
+    naming the wallet outranks Plaid's `transferHint: false`; wallet pairs
+    6–7 days apart count only when neither row has a candidate within 5
+    days and the wide pair is unique.
+  - `package.json`: a `#venmo/*` import mapping.
+- **Reverted in review:** making a card-funded payment's funding leg
+  verified. It left an unlinked +X in the wallet (income), so only the net
+  looked right. The leg stays unverified; the card case still counts twice
+  in categories until milestone 2, held by a strict expected-failure test.
+  A flat 7-day window was replaced by the tiered one after review showed
+  it broke weekly series.
+- **Checks:** fail-first: the Plaid-veto and 6-day cases (no link), and
+  the weekly series and near-versus-far cases under the flat window (no
+  link). Guards, passing before and after: a debit 8 days away; a debit
+  not naming Venmo with Plaid's non-transfer category; a card-funded
+  payment never linked to a Venmo-named debit of its amount; its funding
+  leg kept out of the budget. Removing the wide-uniqueness check turns the
+  two-wide-candidates test red.
+- **Second review (2026-12-12):** the wide tier counted only the pairs that
+  passed the "no nearer candidate" filter, so a 7-day pair could look
+  unique and link while one side also had a 6-day pair; it now counts
+  every wide pair. A 6–7 day automatic link was dissolved, and a nearer row
+  linked in its place unseen, when that row arrived; a matched wide pair
+  now stays a candidate, so the link becomes a proposal. Each has a pure
+  fail-first test in `transfers/detect.test.ts` (the second across three
+  runs), and reverting either half turns its test red.
