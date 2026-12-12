@@ -129,16 +129,19 @@ judged.
 A transaction raises when all of these hold:
 
 - it arrived (`first_seen_at`, see FINANCIAL_DATA's "When a transaction
-  first arrived") after its connection's mark. A connection is marked at
-  the first evaluation that sees it collected once (`lastSuccessAt`), so a
-  new link's initial import, and a re-link's (a new Item, the old rows
+  first arrived") after its connection's cutoff. **Cutoffs are per
+  connection**, not per profile: each starts at the first evaluation that
+  sees the connection's first finished refresh (`lastSuccessAt`). A new
+  link's initial import, and a re-link's (a new Item, the old rows
   imported again), never alert;
 - its own date is within 3 days of its arrival, so history loaded later
   never alerts;
 - it is in a `bank`, `credit_card` or `wallet` account, it is not
   `removed`, and it is not a transfer between the person's own accounts
-  (in a proposed or linked transfer match, or one the bank itself calls a
-  transfer or card payment).
+  (in a proposed or linked transfer match). **A transaction the bank
+  itself labels a transfer or card payment (`transferHint`) is skipped
+  too, even with no match**: paying a card that is not linked is still
+  money between the person's own accounts.
 
 The key is `txn:<canonical id>`, so pending then posted is one alert. It
 **ends** when the charge is removed (a reversed authorization) or turns out

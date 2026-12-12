@@ -547,8 +547,8 @@ quiet hours and the lock-screen switch arrive with M3, which reads these
 same settings.
 
 **Progress (2026-12-12):** M4.1 is implemented on
-`claude/alerts-m4-1-large-transactions`. It refines two points of this
-plan:
+`claude/alerts-m4-1-large-transactions` (#98). It refines two points of
+this plan, both approved and recorded in decisions 2 and 4:
 
 - **Marks per connection.** Decision 2's watermark is kept per connection
   (`alert_subject_marks`), set at the first evaluation that sees the
@@ -612,6 +612,14 @@ ledger L025.
      activity arrived, not what it was.
    - A per-profile watermark in `alert_evaluations` holds the last time
      judged.
+   - **Cutoffs per connection (approved by the coordinator, 2026-12-12,
+     on #98).** Each connection has its own cutoff
+     (`alert_subject_marks`), started by the first evaluation that sees
+     its first finished refresh (`lastSuccessAt`). Only transactions
+     first seen after their connection's cutoff are judged. So a bank
+     linked later, or a re-link (a new Item, old rows imported again),
+     never alerts on its initial import, which one per-profile watermark
+     would.
 3. **History is never "new".** Loading older history, or linking a bank
    that brings 90 days, creates transactions that are first seen now.
    `transaction.large` only considers a transaction whose own `date` is
@@ -620,7 +628,10 @@ ledger L025.
    proposed or linked match. If it is matched later, the alert resolves.
    The inbox then shows it as resolved, but a push already sent (M3)
    stays sent. Waiting up to 7 days for a possible match would defeat the
-   alert.
+   alert. **Also skipped (approved by the coordinator, 2026-12-12, on
+   #98):** a transaction the bank itself labels a transfer or card payment
+   (`transferHint`), even with no match. Paying a card that is not linked
+   is still money between the person's own accounts.
 5. **Pending alerts.** A pending charge alerts. If it is removed (a
    declined or reversed authorization), the alert resolves.
 6. **Who owns a setting.** What gets raised belongs to the **profile**:
