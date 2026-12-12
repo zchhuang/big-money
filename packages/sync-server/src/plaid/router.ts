@@ -83,6 +83,7 @@ function failure(error: unknown, res: Response) {
   // Never serialize SDK errors: their request config includes Plaid secrets.
   if (
     message === 'plaid-item-needs-new-link' ||
+    message === 'plaid-product-not-initialized' ||
     message === 'plaid-token-unreadable'
   ) {
     res.status(409).send({ status: 'error', reason: message });
@@ -173,6 +174,7 @@ export function createPlaidRouter(
           environment: current?.config.environment ?? null,
           products: current?.config.products ?? [],
           optionalProducts: current?.config.optionalProducts ?? [],
+          consentedProducts: current?.config.consentedProducts ?? [],
         },
       });
     } catch {

@@ -1651,6 +1651,48 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Checks:** recorded in the PR. The new unit tests failed first; the
   accounts e2e passed against a local server.
 
+## 2026-12-11 — W1.2: consent-only Investments and Liabilities (`claude/w1-2-consented-products`)
+
+- **Scope:** the user's billing decision D3 for W1.2, relayed by the
+  coordinator.
+- **Changes:**
+  - `PLAID_OPTIONAL_PRODUCTS` defaults to empty, and the new
+    `PLAID_CONSENTED_PRODUCTS` defaults to `investments,liabilities`. A default
+    Link sends them as `additional_consented_products`, so the user consents at
+    Link and is billed only on first call.
+  - The connector counts consented products as configured, so a brokerage Link
+    still refreshes holdings. A default-Link Item still collects only what it
+    was initialized with.
+  - `.env.plaid.example` changed, and PLAID.md has a "Products and billing"
+    section: the decision, a migration note, and what "Add investments" needs.
+- **Checks:** Plaid tests written first and failing (5), then passing.
+  Dropping consented products from the connector fails the brokerage-Link
+  test.
+- **Review:** a fresh-context review found nothing blocking.
+  - Should-fix 1: the manual snapshot and investment-activity routes accepted
+    a consented product, so a call would start billing that the refresh never
+    used. Fixed: they refuse with 409 `plaid-product-not-initialized` when
+    the Item's metadata lacks the product (`plaid/item-products.ts`, shared
+    with the connector).
+  - Should-fix 2: update mode with a `product` is refused (400), and the
+    update-mode test asserts no product fields.
+  - Nits fixed: config entries are trimmed, and the explicit-overlap and
+    `/status` tests were added. Disabling the guard fails four tests.
+- **Coordinator review (eced72366):**
+  - Auth and Identity snapshots were not guarded, so
+    `PLAID_CONSENTED_PRODUCTS=auth` followed by `/snapshot/auth` would bill
+    Auth. Every snapshot product is now guarded; new tests failed first.
+  - Added a release note.
+  - PLAID.md now says PR 4 needs its own add-product path that re-reads the
+    Item.
+  - The connector's "default Link" case passed before this change: it is a
+    guard, not proof.
+- **Commits:** e6b535876 (rebased to 592b7b2a3), eced72366, plus the
+  coordinator-review fixes.
+- **Remaining:** the user's own `.env.plaid` still lists both as optional (old
+  behavior) until edited. "Add investments" (W1.2 PR 4) is documented, not
+  built.
+
 ## 2026-12-11 — W3.1 Review Queue in the app (`claude/kind-swirles-cbe3a3`)
 
 - **Scope:** bring the CLI review queue into the app, useful without AI:

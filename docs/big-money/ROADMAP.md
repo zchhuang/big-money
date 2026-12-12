@@ -126,13 +126,15 @@ model (section 3): W1.2 builds the ingest half of W5.1 (securities, holding
 snapshots and activity in `financial/portfolio`). Holdings and activity never
 become budget rows.
 
-- **PR 1 (Sandbox coverage check, `plaid:check-investments`):** exercised on
-  Sandbox.
+- **PR 1 (Sandbox coverage check, `plaid:check-investments`):** merged
+  (#32), exercised on Sandbox.
 - **Next:** canonical ingestion, the activity refresh and explicit backfill,
   and unsupported-account behavior.
 - **Billing (decided 2026-12-11):** Investments and Liabilities are requested
   through `additional_consented_products`, and investment activity calls are
-  approved.
+  approved. The change is in its own PR (`claude/w1-2-consented-products`).
+  It also keeps the manual routes from calling a product the Item was not
+  initialized with.
 - **Waiting on the user:** the Production and Fidelity access steps. Real
   Fidelity coverage is unverified until then.
 
