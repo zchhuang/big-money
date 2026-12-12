@@ -3478,3 +3478,16 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Every claim was checked against FINANCIAL_DATA (precision table, sub-cent and precision-loss rejection) and the merged PRs.
   - `yarn lint:fix` and `python3 scripts/agent_files.py check` are clean.
 - **Remaining:** W2.3 slices 4 and 5; the owner's real-institution runs.
+
+## 2026-12-12 — W2.3 slice 4 plan: replacing a source
+
+- **Scope/branch:** `claude/w2-3-replace-plan`, from main d172e7da2 (#89). Plan only.
+- **Changes:** `plans/w2-3-replace.md`, status proposed.
+  - **The cases:** the owner's likely first real link (an account on Actual's own bank sync and/or file imports, with hand-entered and reconciled rows, moved onto Plaid) and a re-linked Plaid Item, in one replace flow that reuses slice 1's preview.
+  - **Five decisions** for the coordinator: one flow; reconciled and split pairs adopted in a replacement; the cutoff; how the old source is retired; undo until the first sync.
+- **Findings in code** (recorded in the plan):
+  - A re-linked Item is a new financial account. Its rows are added again, with a second Starting Balance, because overlaps skip Big Money IDs.
+  - Disconnecting an Item keeps its financial account and mapping.
+  - Actual's `account-unlink` deletes a GoCardless requisition, which can't be undone.
+- **Checks:** `yarn lint:fix` and `python3 scripts/agent_files.py check`.
+- **Remaining:** approval, then M1–M4.
