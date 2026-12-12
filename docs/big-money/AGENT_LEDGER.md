@@ -2171,3 +2171,50 @@ and completed-task reports. Their checks are historical results, not new reruns.
     unknown templates rejected.
 - **Checks:** `yarn lint:fix` clean.
 - **Remaining:** approval of the decisions, then milestones 1–3.
+
+## 2026-12-12 — W1.3 Venmo: email parser and source adapter (`claude/w1-3-venmo-parser`)
+
+- **Scope:** milestones 1–3 of `plans/w1-3-venmo-email.md`. Invented fixtures
+  only: no Gmail, no Google Cloud, no real mail.
+- **Changes:**
+  - `src/venmo/`: `models.ts`, `parse.ts`, `source.ts`, `fixtures.ts`
+    (example.com addresses, "Test Person" names).
+  - VENMO.md, ARCHITECTURE_LEDGER L017, a ROADMAP W1.3 status block, and a
+    row in the sync-server guide.
+- **Decisions:**
+  - The nine plan decisions, as approved.
+  - The coordinator's additions: the report lists the trusted senders and
+    the subject of each unknown template.
+  - A payment with no stated funding is recorded `unverified`, with a
+    warning.
+  - Mail that only claims to be Venmo (a "venmo" display name or look-alike
+    address) is rejected. Other mail is skipped.
+- **Review fixes:** a fresh-context review found 3 must-fixes, all fixed with
+  tests.
+  - The version came from `Date` headers. Spoofed or older mail could hold it
+    up or send it backwards, so later updates were ignored as stale. It now
+    comes from a mailbox cursor; this changes plan decision 8.
+  - A read whose only mail had a bad date threw.
+  - A parser bump would have conflicted with the earlier reading.
+  - Should-fixes, also fixed:
+    - DKIM `authenticated` is required.
+    - Ambiguous subjects and duplicate labelled lines are refused.
+    - The field pattern is linear, with size caps.
+    - A deterministic tie-break between emails.
+    - Merging leg by leg.
+    - A family in the external ID.
+  - Nits fixed: zero, signed and leading-zero amounts.
+  - Recorded as unverified: dating in the sender's offset.
+- **Checks:** `src/venmo` has 50 tests passing. 21 deliberate mutations each
+  failed a test. The first 12:
+  - any sender; spoof skipped; UTC date; loose amount;
+  - no funding leg; unstated funding verified; no-ID verified;
+  - first email wins; requests as transactions;
+  - no subject kept; time-based version; body kept.
+  - after the review: DKIM ignored, first template wins, duplicate field
+    allowed, zero allowed, no size cap, no family, order tie-break,
+    per-group merge, version from date.
+- **Remaining:**
+  - With the user: Gmail authorization and checking against real mail.
+  - Then the Gmail transport, the connector and refresh job, and the Bank
+    Sync row.
