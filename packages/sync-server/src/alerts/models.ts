@@ -1,3 +1,4 @@
+import type { BackupProblem } from '#backups/problems';
 // Contracts for alerts (W10). See docs/big-money/ALERTS.md.
 //
 // An alert belongs to a financial profile and is raised once for it. Every
@@ -39,7 +40,8 @@ export type BackupAttentionPayload = {
   reason: 'failed' | 'stale';
   lastSuccessAt: string | null;
   lastFailureAt: string | null;
-  code: string | null;
+  /** For `failed`: what went wrong, from a closed set with fixed phrases. */
+  code: BackupProblem | null;
 };
 
 /** Every alert type and its payload. A new type is a new entry here. */

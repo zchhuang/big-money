@@ -7,6 +7,7 @@ import type { BackupConfig } from './config';
 import type { BackupTarget } from './local-target';
 import { BackupError } from './models';
 import type { ServerLayout } from './models';
+import { backupProblem, backupProblemPhrase } from './problems';
 import { backupsToKeep } from './retention';
 import type { RetentionPolicy } from './retention';
 import { createBackup } from './service';
@@ -117,34 +118,50 @@ export function backupJob(deps: BackupJobDeps): JobDefinition<EmptyPayload> {
           action: 'configuration',
         });
       }
-      if (!deps.target) {
-        throw new PermanentJobError({
-          code: 'backup.no-directory',
-          action: 'configuration',
-          message: 'Set BACKUP_DIR to the folder backups go to.',
-        });
-      }
+      const target = deps.target;
       let name: string;
       try {
-        ({ name } = await createBackup({
-          accountDb: deps.accountDb(),
-          layout: deps.layout,
-          recipients: deps.config.recipients,
-          target: deps.target,
-          appVersion: deps.appVersion,
-          now: now(),
-        }));
+        if (!target) {
+          throw new PermanentJobError({
+            code: 'backup.no-directory',
+            action: 'configuration',
+            message: 'Set BACKUP_DIR to the folder backups go to.',
+          });
+        }
+        try {
+          ({ name } = await createBackup({
+            accountDb: deps.accountDb(),
+            layout: deps.layout,
+            recipients: deps.config.recipients,
+            target,
+            appVersion: deps.appVersion,
+            now: now(),
+          }));
+        } catch (error) {
+          throw toJobError(error);
+        }
       } catch (error) {
-        throw toJobError(error);
+        // Every failed run says so here, alerts or not: without Plaid there
+        // is no alert, and this line and `/health` are what the owner has.
+        const code =
+          error instanceof PermanentJobError ||
+          error instanceof RetryableJobError
+            ? error.code
+            : null;
+        const next =
+          error instanceof PermanentJobError
+            ? 'Fix the setting and restart the server.'
+            : 'It will be tried again.';
+        log(
+          `Backup failed (${code ?? 'backup.failed'}): ${backupProblemPhrase(backupProblem(code))} ${next}`,
+        );
+        throw error;
       }
       log(`Backup written: ${name}`);
       // A failed prune leaves extra backups, never fewer: the backup itself
       // succeeded, so the run does too, and the next run prunes again.
       try {
-        const { removed, failed } = await pruneBackups(
-          deps.target,
-          deps.retention,
-        );
+        const { removed, failed } = await pruneBackups(target, deps.retention);
         if (removed) log(`Removed ${removed} old backups`);
         if (failed) console.warn(`Removing ${failed} old backups failed`);
       } catch {

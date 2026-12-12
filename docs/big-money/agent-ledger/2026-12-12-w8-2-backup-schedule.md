@@ -39,12 +39,17 @@
   - `runtime.ts`: the layout, version and job deps from the environment.
     Backups register without Plaid; with backups off their schedule is
     removed.
-  - Alert (W10): `backup.attention` (`alerts/sources/backup-attention.ts`),
-    raised only on the server owner's personal profile (new
-    `serverOwnerProfileId`), evaluated after every backup attempt and in the
-    sweep, only while alerts (Plaid) are on. loot-core's `AlertEntity` has
-    the new type. The owner-profile choice was proposed to the coordinator
-    and built while waiting for the answer.
+  - Alert (W10), as the coordinator approved: `backup.attention`
+    (`alerts/sources/backup-attention.ts`), key `backup:server`, raised only
+    on the server owner's personal profile (new `serverOwnerProfileId`: the
+    oldest personal profile of an owner user; none means no alert and one
+    warning per run, without data). Evaluated after every backup attempt and
+    in the sweep, only while alerts (Plaid) are on; no change to the alert
+    model. The payload's `code` is a closed set (`backups/problems.ts`:
+    `key`, `folder`, `space`, `access`, `other`), each with one fixed phrase.
+    Every failed run logs `Backup failed (<job code>): <phrase> <next step>`,
+    which with alerts off is what the owner has besides `/health`. loot-core's
+    `AlertEntity` has the new type.
 - **Docs:** BACKUP.md (scheduled backups, pruning, before migrations,
   `/health`, the alert, lock messages, the 60 s desktop wait), ALERTS.md (the
   new source), ARCHITECTURE_LEDGER L024, ROADMAP W8 progress, the
@@ -53,13 +58,17 @@
 - **Checks:** see the PR's Testing section for the commands and counts. New
   tests: `retention.test.ts`, `jobs.test.ts` (real job framework, fake
   clock), `startup.test.ts`, `confirm.test.ts`, `app.test.ts`,
-  `backup-attention.test.ts`, two in `background-jobs.test.ts`, three in
+  `backup-attention.test.ts` (verdicts, closed codes), `profiles/repository.test.ts`
+  (owner profile: another person's older profile, two owners, none), three
+  in `background-jobs.test.ts` (backups without Plaid; owner-only alert from
+  raise to resolve; no owner profile warns and raises nothing), three in
   `server-lock.test.ts`, and `desktop-electron/tests/sync-server-timing.test.ts`.
   Mutations each turned tests red: `app.ts` taking no lock; no backup before
   migrations; no last line in the prompt; prune ignoring retention;
   configuration errors retried; no first run; non-ISO weeks; a backup with
   nothing pending; no wait log; no alert evaluation after a backup; every
-  profile alerted. Manually, on a built server with a one-minute schedule
+  profile alerted; an alert that never resolves; no warning without an owner
+  profile; owner chosen by user order; no failure log; errnos not mapped. Manually, on a built server with a one-minute schedule
   and scratch data: the first backup at start, the scheduled one a minute
   later replacing it (same day), last month's backups and `notes.txt` kept,
   `/health` showing the status, exit 143 on SIGTERM.

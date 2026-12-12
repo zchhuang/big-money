@@ -75,7 +75,13 @@ export function registerBackgroundJobs(
         afterOutcome: plaid
           ? () => {
               const owner = profiles.serverOwnerProfileId();
-              if (owner) enqueueEvaluation(getServerJobs(), owner);
+              if (owner) {
+                enqueueEvaluation(getServerJobs(), owner);
+              } else {
+                console.warn(
+                  'Backup alerts: the server owner has no personal profile yet, so no backup alert was raised.',
+                );
+              }
             }
           : undefined,
       }),

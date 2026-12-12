@@ -1,5 +1,6 @@
 // Reading stored alert payloads back into their types. A payload that does
 // not match its type (written by another version) is refused, never guessed.
+import { isBackupProblem } from '#backups/problems';
 import type { ConnectionHealthState } from '#connectors/health';
 import type { ConnectorAction } from '#connectors/models';
 import { actionMessages } from '#connectors/refresh';
@@ -72,7 +73,9 @@ function backupAttention(raw: unknown): AlertPayloads['backup.attention'] {
   const reason = field(raw, 'reason');
   const lastSuccessAt = stringOrNull(field(raw, 'lastSuccessAt'));
   const lastFailureAt = stringOrNull(field(raw, 'lastFailureAt'));
-  const code = stringOrNull(field(raw, 'code'));
+  const rawCode = field(raw, 'code');
+  const code =
+    rawCode === null ? null : isBackupProblem(rawCode) ? rawCode : undefined;
   if (
     (reason !== 'failed' && reason !== 'stale') ||
     lastSuccessAt === undefined ||

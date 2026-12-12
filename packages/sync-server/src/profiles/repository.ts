@@ -33,14 +33,18 @@ export function createProfileRepository(db: Database.Database) {
     userExists(userId: string): boolean {
       return !!db.prepare('SELECT 1 FROM users WHERE id = ?').get(userId);
     },
-    /** The personal profile of the server's owner (the first person signed up). */
+    /**
+     * The personal profile of the server's owner (the first person signed
+     * up). Should there ever be more than one owner, the oldest personal
+     * profile among them, so the choice is the same on every run.
+     */
     serverOwnerProfileId(): string | undefined {
       return db
         .prepare<[], { id: string }>(
           `SELECT profiles.id FROM profiles
              JOIN users ON users.id = profiles.personal_user_id
            WHERE users.owner = 1 AND users.user_name <> ''
-           ORDER BY users.rowid LIMIT 1`,
+           ORDER BY profiles.created_at, profiles.rowid LIMIT 1`,
         )
         .get()?.id;
     },

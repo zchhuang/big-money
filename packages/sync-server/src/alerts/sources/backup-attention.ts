@@ -2,6 +2,7 @@ import type { AlertDraft, SourceReport } from '#alerts/models';
 // `backup.attention`: the server's scheduled backups need its owner. Pure:
 // it reads the backup job's status, the same one `/health` reports.
 import { BACKUP_STALE_AFTER_MS } from '#backups/health';
+import { backupProblem } from '#backups/problems';
 import type { JobStatus } from '#jobs/models';
 
 /** One server, one subject. */
@@ -46,7 +47,7 @@ export function backupAttention(
       reason: failed ? 'failed' : 'stale',
       lastSuccessAt: status.lastSuccessAt,
       lastFailureAt: status.lastFailureAt,
-      code: failed ? (status.lastError?.code ?? null) : null,
+      code: failed ? backupProblem(status.lastError?.code ?? null) : null,
     },
   };
   report.raised.push(draft);

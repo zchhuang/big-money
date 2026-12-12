@@ -148,7 +148,7 @@ describe('background job registration at startup', () => {
     }
   });
 
-  it('alerts the server owner, and no one else, when a backup fails for good', async () => {
+  it('alerts the server owner, and no one else, when a backup fails for good, and resolves it after the next backup', async () => {
     const root = mkdtempSync(join(tmpdir(), 'bm-jobs-backup-alert-'));
     const db = getAccountDb().db;
     const profiles = createProfileService(db);
@@ -177,7 +177,7 @@ describe('background job registration at startup', () => {
                 reason: 'failed',
                 lastSuccessAt: null,
                 lastFailureAt: expect.any(String),
-                code: 'backup.no-recipients',
+                code: 'key',
               },
             }),
           ]);
@@ -200,7 +200,64 @@ describe('background job registration at startup', () => {
           .list('genericUser', Date.now())
           .alerts.filter(alert => alert.type === 'backup.attention'),
       ).toEqual([]);
+
+      // The owner sets the key and restarts: the next backup resolves it.
+      await stopServerJobs(1_000);
+      resetServerJobsForTests();
+      startBackgroundJobs(
+        db,
+        plaid,
+        backupDeps(root, (await generateBackupKey()).recipient),
+      );
+      await vi.waitFor(
+        () => {
+          expect(
+            createAlertStore(db, vault, ownerProfile)
+              .list('genericAdmin', Date.now())
+              .alerts.map(({ type, state }) => ({ type, state })),
+          ).toEqual([{ type: 'backup.attention', state: 'resolved' }]);
+        },
+        { timeout: 10_000, interval: 50 },
+      );
     } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('raises no backup alert, and warns on each run, when the owner has no personal profile', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bm-jobs-backup-noowner-'));
+    const db = getAccountDb().db;
+    const plaid = plaidRuntime();
+    if (!plaid) throw new Error('Plaid expected on');
+    // An owner without a personal profile: here, by having no owner at all.
+    // The owners are marked 2 meanwhile, and put back after.
+    db.prepare('UPDATE users SET owner = 2 WHERE owner = 1').run();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const deps = backupDeps(root, '');
+      startBackgroundJobs(db, plaid, deps);
+      await vi.waitFor(
+        () => {
+          expect(warn).toHaveBeenCalledWith(
+            'Backup alerts: the server owner has no personal profile yet, so no backup alert was raised.',
+          );
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+      // The run itself still says what failed.
+      expect(deps.log).toHaveBeenCalledWith(
+        'Backup failed (backup.no-recipients): The backup key is missing or not valid. Fix the setting and restart the server.',
+      );
+      expect(
+        db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM alerts WHERE type = 'backup.attention'",
+          )
+          .get(),
+      ).toEqual({ n: 0 });
+    } finally {
+      warn.mockRestore();
+      db.prepare('UPDATE users SET owner = 1 WHERE owner = 2').run();
       rmSync(root, { recursive: true, force: true });
     }
   });

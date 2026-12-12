@@ -35,7 +35,8 @@ export type BackupAttentionAlert = {
     reason: 'failed' | 'stale';
     lastSuccessAt: string | null;
     lastFailureAt: string | null;
-    code: string | null;
+    /** For `failed`: what went wrong; each maps to one fixed phrase. */
+    code: 'key' | 'folder' | 'space' | 'access' | 'other' | null;
   };
 };
 

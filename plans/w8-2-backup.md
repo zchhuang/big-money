@@ -279,9 +279,14 @@ backup, and the vault key to open sealed bank data inside it.
   waits 250 ms. Renaming the data folder fails on a mount point, so restore
   swaps its contents instead.
 - **M2 (2026-12-12):**
-  - Alerts belong to a profile; a backup is the server's. The alert goes to
-    the server owner's personal profile (proposed to the coordinator; built
-    while waiting for the answer), and only while Plaid (alerts) is on.
+  - **Decision (coordinator, 2026-12-12): the backup alert is a
+    `backup.attention` source on the server owner's personal profile, key
+    `backup:server`,** with no change to the alert model. A warning after 48
+    hours without a success, an action when the last run failed for good;
+    the payload is times and a code from a closed set with fixed phrases.
+    With several owner profiles the oldest is chosen; with none, nothing is
+    raised and each run logs a warning. Alerts stay on only with Plaid;
+    without them, every failed run logs a line and `/health` shows it.
   - The stale threshold is 48 hours (the coordinator's), not the 36 the plan
     first said.
   - Retention counts periods that have a backup (restic's rule), so a

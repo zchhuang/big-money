@@ -138,11 +138,21 @@ unauthenticated, so it shows only times and flags, never a path or a
 reason; the reason is in the server log. It covers scheduled backups, not
 `backup:now` or the backup before migrations.
 
-**The alert.** With alerts on (Plaid configured), the server owner gets a
-`backup.attention` alert ([ALERTS.md](ALERTS.md)) when a scheduled backup
-fails for good (an action) or none has succeeded in 48 hours (a warning). It
-resolves after the next successful backup. Other people on the server do
-not see it. Without Plaid there is no alert; watch `/health` instead.
+**The alert.** Backup alerts need alerts enabled, and alerts are on only
+when Plaid is configured. Then the server owner gets a `backup.attention`
+alert ([ALERTS.md](ALERTS.md)) when a scheduled backup fails for good (an
+action) or none has succeeded in 48 hours (a warning). It says what went
+wrong in a fixed phrase, never a path, and resolves after the next
+successful backup. Other people on the server do not see it. If the owner
+has no personal profile yet, no alert is raised and the server log says so.
+
+**Without alerts**, watch the server log and `/health`. Every failed run
+logs one line, for example:
+
+```text
+Backup failed (backup.ENOSPC): The backup folder is full. It will be tried again.
+Backup failed (backup.no-recipients): The backup key is missing or not valid. Fix the setting and restart the server.
+```
 
 ## Make a backup now
 

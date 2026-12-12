@@ -183,8 +183,10 @@ describe('scheduled backups', () => {
   it('fail retryably, saying why without a path, when the folder cannot be written', async () => {
     // BACKUP_DIR names a path under a regular file.
     writeFileSync(join(root, 'a-file'), '');
+    const log = vi.fn();
     const started = startJobs({
       config: env({ BACKUP_DIR: join(root, 'a-file', 'backups') }),
+      log,
     });
     await vi.waitFor(
       () => {
@@ -204,6 +206,10 @@ describe('scheduled backups', () => {
       failing: true,
       stale: true,
     });
+    // With alerts off, the log is what the owner has.
+    expect(log).toHaveBeenCalledWith(
+      "Backup failed (backup.ENOTDIR): The server can't write to the backup folder. It will be tried again.",
+    );
   });
 
   it('stop at once on a missing public key, and tell the owner what to set', async () => {

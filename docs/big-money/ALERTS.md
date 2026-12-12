@@ -122,9 +122,16 @@ trying, and the row itself says so.
 ### `backup.attention`
 
 Scheduled backups ([BACKUP.md](BACKUP.md)) belong to the server, not to a
-profile, so this alert is raised only on the **server owner's personal
-profile** (the person who signed up first). It reads the `backups.run` job's
-status, the same one `/health` reports:
+profile. **Routing (decided 2026-12-12):** the alert is raised only on the
+**server owner's personal profile**: the personal profile of the user with
+`owner = 1` (the person who signed up first). Should more than one owner ever
+have one, the oldest personal profile (`created_at`, then row order) is
+chosen, so every run picks the same one. With no such profile the alert is
+not raised, and each backup attempt logs one warning without data. Other
+members never see it. This is a source like any other, not a change to the
+alert model.
+
+It reads the `backups.run` job's status, the same one `/health` reports:
 
 | Backup job                                      | Alert                             |
 | ----------------------------------------------- | --------------------------------- |
@@ -135,10 +142,28 @@ status, the same one `/health` reports:
 | backups not configured                          | no subject: the alert is deleted  |
 
 The payload is `reason` (`failed` or `stale`), `lastSuccessAt`,
-`lastFailureAt` and the job's error `code` (for example `backup.ENOSPC`),
-never a path. Key `backup:server`. Evaluation runs after every backup
-attempt (the job's `afterOutcome`) and in the hourly sweep, which watches the
-owner's profile while backups are configured.
+`lastFailureAt` and, for `failed`, a `code` from a closed set
+(`backups/problems.ts`), each with one fixed phrase. Never a path, a host
+name or a library's text, since a notification may reach a lock screen:
+
+| `code`   | From the job's error                            | Phrase                                       |
+| -------- | ----------------------------------------------- | -------------------------------------------- |
+| `key`    | `backup.no-recipients`, `invalid-recipient`     | The backup key is missing or not valid.      |
+| `folder` | `backup.no-directory`                           | No backup folder is set.                     |
+| `space`  | `backup.ENOSPC`, `EDQUOT`                       | The backup folder is full.                   |
+| `access` | `EACCES`, `EPERM`, `EROFS`, `ENOTDIR`, `ENOENT` | The server can't write to the backup folder. |
+| `other`  | anything else                                   | The backup could not be made.                |
+
+A notification's generic title, when delivery exists (W10.2), is "Backups
+need attention"; the phrase is the detail. Key `backup:server`. Evaluation
+runs after every backup attempt (the job's `afterOutcome`) and in the hourly
+sweep, which watches the owner's profile while backups are configured.
+
+Alerts are on only with Plaid (their payloads are sealed with its key), so
+without Plaid there is no backup alert. The job then logs every failed run
+(`Backup failed (backup.ENOSPC): The backup folder is full. It will be tried
+again.`) and `/health` reports it. Backups do not make alerts depend on Plaid
+in any new way.
 
 ## When evaluation runs
 

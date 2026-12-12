@@ -1,3 +1,4 @@
+import { parseAlertPayload } from '#alerts/payloads';
 import type { JobStatus } from '#jobs/models';
 
 import { backupAttention } from './backup-attention';
@@ -45,7 +46,7 @@ describe('the backup.attention source', () => {
               reason: 'failed',
               lastSuccessAt: new Date(NOW - 9 * HOUR).toISOString(),
               lastFailureAt: new Date(NOW - HOUR).toISOString(),
-              code: 'backup.ENOSPC',
+              code: 'space',
             },
           },
         ],
@@ -110,5 +111,21 @@ describe('the backup.attention source', () => {
       raised: [],
       unknown: [],
     });
+  });
+
+  it('stores only a code from the closed set, never a raw job error', () => {
+    const payload = {
+      reason: 'failed',
+      lastSuccessAt: null,
+      lastFailureAt: new Date(NOW).toISOString(),
+    };
+    expect(
+      parseAlertPayload('backup.attention', { ...payload, code: 'space' }),
+    ).toEqual({ ...payload, code: 'space' });
+    for (const code of ['backup.ENOSPC', '/srv/backups', 42]) {
+      expect(() =>
+        parseAlertPayload('backup.attention', { ...payload, code }),
+      ).toThrow('alert-payload-invalid');
+    }
   });
 });
