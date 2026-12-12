@@ -465,6 +465,74 @@ Not verified, or not done, for slice 2:
   - "Pays back…" can list a purchase already paid back in full; the server
     refuses the pick.
 
+**W2.2 slice 3 status (2026-12-12): money between a bank or card and a
+Venmo wallet is counted once, on fixture evidence and a Plaid Sandbox run
+with invented Venmo mail. The user's own institutions are unverified.**
+Plan: `plans/w2-2-wallets.md` (decisions 1–6 approved by the coordinator for
+the user). A bank's Venmo debit links to the payment it funded, and a
+cash-out links to its deposit. A card-funded payment, or one that did not
+say how it was paid, is proposed as a funding match. Once linked, the
+budget writes the wallet rows it owns (L022): the funding leg, the card's
+fee, and an unstated payment.
+
+Delivered (all merged to `main`):
+
+| PR  | What it delivered                                                                                                               |
+| --- | ------------------------------------------------------------------------------------------------------------------------------- |
+| #64 | The plan and its six decisions                                                                                                  |
+| #65 | Bank-funded payments and cash-outs linked once: Plaid's "not a transfer" no longer vetoes a Venmo-named debit; a 7-day window   |
+| #66 | Funding matches on the server (card with a fee within 3% + 1¢, and unstated), always proposed, and the wallet rows a link owns  |
+| #67 | The wallet rows written, updated and removed in the budget, with holds for reconciled, split, closed and user-deleted rows      |
+| #68 | Funding matches in the review queue (Link, Not a match, Undo), the fee taken from the budget's charge, and two wallet-row fixes |
+
+Acceptance evidence (fixtures, a local server, and one Plaid Sandbox run):
+
+- **Fixture flows** (`financial/wallets.test.ts`, `financial-sync/wallet-rows.test.ts`):
+  each kind below, plus late posting, weekly series, Plaid's category,
+  amendments, Undo, and the holds.
+- **Checks.** Typecheck, lint, and `yarn test --no-cache` 10/10 on each
+  merge.
+- **Plaid Sandbox run with invented Venmo mail (2026-12-12).**
+  - Setup: a local server with the Sandbox keys, a throwaway account, and
+    one Sandbox Item seeded by token exchange, as in #62, with Plaid's
+    custom Sandbox user: a checking account and a card. The bank side had
+    VENMO PAYMENT debits of 27.30 and 18.75, VENMO CASHOUT deposits of
+    100.00 and 49.12, and a card charge VENMO of 41.20. Seven invented
+    Venmo emails went through the Venmo source: 150.00 received, a payment
+    from a bank account (27.30), one with no stated funding (18.75), one
+    from a card (40.00), a standard cash-out (100.00, initiated and
+    complete), and an instant cash-out (50.00, fee 0.88). Each amount was
+    used once, so no case could take another's row.
+  - The three accounts were mapped and synced. The bank-funded payment and
+    both cash-outs were linked automatically; the card and unstated
+    matches were proposed. Before the review, everything else was
+    categorized (books and lamp General, groceries Food, the instant fee
+    Bills, money received Income). The card's 41.20 and the bank's 18.75
+    were left uncategorized: General −67.30, Food −63.20, Bills −0.88,
+    Uncategorized −59.95, Venmo −40.00. The lamp counted twice.
+  - **Link** on each proposal in the review queue wrote the wallet rows:
+    the card's leg (+41.20) and fee (−1.20), and the unstated leg (+18.75)
+    and payment (−18.75). Venmo went to 0.00, and General stayed at −67.30:
+    the lamp counted once. The fee went to Bills and the lunch to Food.
+  - Final: General −67.30, Food −81.95, Bills −2.08 (the instant
+    cash-out's 0.88 and the card's 1.20), nothing uncategorized, and the
+    Venmo account at 0.00: +150.00 received, the payments, their legs,
+    both cash-outs and both fees.
+  - Another sync changed nothing. Disconnect removed the Item. No bug was
+    found.
+  - Screenshots are in `docs/pr-evidence/w2-2-wallets-sandbox/`.
+
+Not verified, or not done, for slice 3:
+
+- **Waiting on the user's own institutions:**
+  - How real banks and cards name and categorize Venmo debits, and how
+    long they take to post. Sandbox renamed every VENMO row "Venmo" on
+    read; the rules only need the word.
+  - Whether real card fees stay within 3% + 1¢.
+  - Venmo mail from the user's own Gmail (W1.3 has no fetching yet).
+- **Not done in this slice:** PayPal, Venmo top-ups, Venmo CSV
+  statements, and two sources' reports of one wallet payment.
+
 **Owns:** provider-to-application mapping, canonical transactions/accounts,
 provenance, reconciliation, and Actual ledger projection.
 

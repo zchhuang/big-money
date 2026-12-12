@@ -758,7 +758,9 @@ with the coordinator's conditions). The budget side is implemented on
 `claude/w2-2-wallets-m3` (milestone 3,
 `loot-core/src/server/financial-sync/wallet-rows.ts`). The review queue
 lists proposed funding matches on `claude/w2-2-wallets-m4` (milestone 4:
-`TransferReviewEntry.funding`, `TransferReviewItem.funding`).
+`TransferReviewEntry.funding`, `TransferReviewItem.funding`). Accepted
+on a Plaid Sandbox run with invented Venmo mail (milestone 5, ROADMAP
+W2.2 slice 3).
 
 A wallet payment whose funding the source could not settle (a card-funded
 payment's unverified `:funding` leg; a payment that did not say how it was

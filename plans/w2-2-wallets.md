@@ -1,6 +1,6 @@
 ---
 slug: w2-2-wallets
-status: approved
+status: done
 created: 2026-12-12
 ---
 
@@ -224,7 +224,7 @@ So the plain cases probably already work, and the gaps are these:
 - [x] Milestone 2 (2026-12-12, server: funding matches and `walletRows`; L022)
 - [x] Milestone 3 (2026-12-12, budget: `financial-sync/wallet-rows.ts`; loot-core tests on a test budget)
 - [x] Milestone 4 (2026-12-12, the review queue lists proposed funding matches; two wallet-row fixes)
-- [ ] Milestone 5
+- [x] Milestone 5 (2026-12-12, Plaid Sandbox and invented Venmo mail; ROADMAP evidence)
 
 ## Surprises
 

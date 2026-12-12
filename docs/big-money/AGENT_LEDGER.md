@@ -2949,3 +2949,29 @@ and completed-task reports. Their checks are historical results, not new reruns.
   of the new test failed on the old code. The undo/redo `syncDeleted`
   corner is noted with the accepted trade-offs. Not done: the fee in the
   mono face (it sits inside the one-line description text).
+
+## 2026-12-12 — W2.2 slice 3, milestone 5: acceptance (`claude/w2-2-wallets-m5`)
+
+- **Scope:** milestone 5 of `plans/w2-2-wallets.md`: a Plaid Sandbox run of
+  wallet funding and cash-outs with invented Venmo mail, recorded in
+  ROADMAP.md. Docs and screenshots only: the run found no bug.
+- **How:** as #62. A throwaway local server with the Sandbox keys from the
+  server's env file, loaded without printing them; a throwaway account and
+  data directory in the session scratchpad, deleted afterwards; one Item
+  seeded by token exchange with Plaid's custom Sandbox user; seven
+  invented Venmo emails through `venmoEmailSource`, by a temporary
+  uncommitted test file; the app driven in Playwright's Chromium.
+- **Results:** bank-funded, standard and instant cash-outs linked
+  automatically; card-funded (with a 1.20 fee) and unstated proposed and
+  linked with **Link** in the review queue. Categories: General −67.30,
+  Food −81.95, Bills −2.08, nothing uncategorized; the Venmo account
+  0.00. Another sync changed nothing; Disconnect removed the Item.
+  Numbers and the before state are in ROADMAP.
+- **Notes:** the first seed gave the cash-out emails the body's first
+  line as their subject, and the parser rejected them as unknown
+  templates. They were sent again with the templates' subjects. The
+  unstated case used an amount of its own (18.75), so it could not
+  collide with another row, as it did with an old refund fixture in #68's
+  screenshots.
+- **Remaining:** the user's own institutions and Gmail fetch (W1.3);
+  PayPal, top-ups and Venmo statements are out of this slice.
