@@ -2351,3 +2351,25 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Pending rows and cached-balance age, and transfer timing beyond 1 day,
     need the user's own institutions.
   - The on-screen gaps listed in ROADMAP are unchanged.
+
+## 2026-12-12 — W2.2 slice 2, milestone 1: counterparty (`claude/w2-2-counterparty`)
+
+- **Scope:** milestone 1 of `plans/w2-2-refunds.md` (approved 2026-12-12).
+  Observations name who the money went to or came from.
+- **Changes:**
+  - `Counterparty` in `financial/models.ts`, validated in
+    `financial/service.ts`.
+  - Plaid: merchant name and `merchant_entity_id`.
+  - Venmo: a payment's person, a refund's merchant.
+  - FINANCIAL_DATA.md, VENMO.md, ARCHITECTURE_LEDGER L018.
+- **Found:**
+  - The Plaid batch version is the Item's revision, so an ingestion with no
+    refresh before it would report older rows as version conflicts (held,
+    not removed) until the next refresh. Every refresh path applies first,
+    so the replay test goes through a refresh. Documented in
+    FINANCIAL_DATA.md.
+  - Venmo's mail does not tell a business profile from a person.
+- **Checks:** results in the PR.
+  - The new tests failed first.
+  - Removing the validation fails its test.
+- **Remaining:** milestones 2–5.

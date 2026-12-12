@@ -149,6 +149,7 @@ function transactions(
         externalId,
         amount: money(event.cents, -1),
         description: withNote(event.counterparty, event.note),
+        counterparty: { name: event.counterparty, kind: 'person' },
         status: 'posted',
         // Without its funding source, a payment may have come from a bank
         // and be counted twice: it needs a look.
@@ -189,6 +190,7 @@ function transactions(
             externalId,
             amount: money(event.cents, 1),
             description: withNote(event.counterparty, event.note),
+            counterparty: { name: event.counterparty, kind: 'person' },
             status: 'posted',
             raw: provenance(event, email),
           },
@@ -203,6 +205,7 @@ function transactions(
             externalId,
             amount: money(event.cents, 1),
             description: `Refund from ${event.counterparty}`,
+            counterparty: { name: event.counterparty, kind: 'merchant' },
             status: 'posted',
             raw: provenance(event, email),
           },

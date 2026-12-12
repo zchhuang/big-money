@@ -333,6 +333,36 @@ describe('venmoEmailSource', () => {
     });
   });
 
+  it('names the other person of a payment, and the merchant of a refund', () => {
+    ingest([
+      fixtures.paymentSentFromBank,
+      fixtures.paymentReceived,
+      fixtures.refund,
+      fixtures.transferCompleted,
+    ]);
+    const counterparties = Object.fromEntries(
+      store.transactions().map(t => [t.externalId, t.counterparty ?? null]),
+    );
+    expect(counterparties).toEqual({
+      // Venmo's mail does not tell a business profile from a person.
+      'venmo:payment:4100000000000000002': {
+        name: 'Test Shop',
+        kind: 'person',
+      },
+      'venmo:payment:4100000000000000004': {
+        name: 'Test Person',
+        kind: 'person',
+      },
+      'venmo:refund:4100000000000000012': {
+        name: 'Test Shop',
+        kind: 'merchant',
+      },
+      // Money moving between the user's own accounts has none.
+      'venmo:payment:4100000000000000002:funding': null,
+      'venmo:transfer:4100000000000000009': null,
+    });
+  });
+
   it.each([-1, 1.5, Number.MAX_SAFE_INTEGER])('refuses the cursor %s', at => {
     expect(() =>
       venmoEmailSource({

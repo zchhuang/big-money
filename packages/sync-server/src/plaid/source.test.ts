@@ -393,6 +393,83 @@ describe('Plaid normalization', () => {
   );
 });
 
+describe('Plaid counterparty', () => {
+  function normalized(patch: Record<string, unknown>) {
+    return plaidSourceTransaction(
+      {
+        transaction_id: 'posted',
+        account_id: 'source-account',
+        date: '2026-11-11',
+        datetime: null,
+        amount: 12.99,
+        name: 'FIXTURE SHOP #12 RETURN',
+        merchant_name: null,
+        iso_currency_code: 'USD',
+        unofficial_currency_code: null,
+        pending: false,
+        pending_transaction_id: null,
+        ...patch,
+      },
+      { code: 'USD', scale: 2 },
+    );
+  }
+
+  it("names the merchant, with Plaid's entity ID when it has one", () => {
+    expect(
+      normalized({
+        merchant_name: 'Fixture Shop',
+        merchant_entity_id: 'entity-fixture-shop',
+      }).counterparty,
+    ).toEqual({
+      name: 'Fixture Shop',
+      kind: 'merchant',
+      entityId: 'entity-fixture-shop',
+    });
+    expect(normalized({ merchant_name: 'Fixture Shop' }).counterparty).toEqual({
+      name: 'Fixture Shop',
+      kind: 'merchant',
+    });
+  });
+
+  it('names no counterparty when Plaid names no merchant', () => {
+    expect(normalized({}).counterparty).toBeUndefined();
+    expect(
+      normalized({ merchant_name: null, merchant_entity_id: null })
+        .counterparty,
+    ).toBeUndefined();
+  });
+
+  it('gives a row stored before counterparties its merchant at the next refresh', () => {
+    apply([
+      accountRecord('checking'),
+      transactionRecord('return', {
+        amount: -40,
+        merchant_name: 'Fixture Shop',
+        merchant_entity_id: 'entity-fixture-shop',
+      }),
+    ]);
+    // What an older server stored: the same observation without one.
+    const [batch] = createPlaidSource(store, profileId, [itemId]).read();
+    createFinancialStore(db, createVault(key), profileId).ingestBatch({
+      ...batch,
+      transactions: batch.transactions.map(
+        ({ counterparty: _counterparty, ...rest }) => rest,
+      ),
+    });
+    expect(canonical()[0].counterparty).toBeUndefined();
+
+    // A refresh stores what Plaid sent again and raises the Item's revision.
+    apply([]);
+    const summary = run();
+    expect(summary).toMatchObject({ rejected: [] });
+    expect(canonical()[0].counterparty).toEqual({
+      name: 'Fixture Shop',
+      kind: 'merchant',
+      entityId: 'entity-fixture-shop',
+    });
+  });
+});
+
 describe('Plaid balances', () => {
   function balances(patch: Record<string, unknown>) {
     return {
