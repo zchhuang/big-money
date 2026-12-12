@@ -65,6 +65,18 @@ export default defineConfig({
           __dirname,
           'src/scripts/health-check.ts',
         ),
+        'scripts/backup-keygen': path.resolve(
+          __dirname,
+          'src/scripts/backup-keygen.ts',
+        ),
+        'scripts/backup-now': path.resolve(
+          __dirname,
+          'src/scripts/backup-now.ts',
+        ),
+        'scripts/backup-restore': path.resolve(
+          __dirname,
+          'src/scripts/backup-restore.ts',
+        ),
       },
       output: {
         format: 'esm',

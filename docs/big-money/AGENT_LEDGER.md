@@ -3432,3 +3432,51 @@ and completed-task reports. Their checks are historical results, not new reruns.
   `yarn typecheck` 10/10; `yarn lint:fix` clean; `yarn test` 10/10.
 - **Remaining:** knip's configuration hints (stale ignores, loot-core entry
   globs) are not failures and are left for a separate cleanup.
+
+## 2026-12-12 — W8.2 M1: backup and restore from the command line (`claude/w8-2-backup-restore-0acf11`)
+
+- **Scope/branch:** `claude/w8-2-backup-restore-0acf11`, from main c04312d11.
+  Plan `plans/w8-2-backup.md`, approved by the coordinator with five
+  conditions (what is not in a backup and how restore reports a missing or
+  wrong vault key; the private key never on the server; a real drill with
+  negative cases; M2's alert and `/health`; `--replace` folders never pruned).
+- **Changes:**
+  - `sync-server/src/backups/`: `models.ts` (manifest, errors with owner
+    messages), `snapshot.ts` (online SQLite backup of `account.sqlite` and
+    group databases, blob copies listed from the snapshot), `archive.ts` (tar
+    then age to public keys; extract only known paths), `local-target.ts`
+    (atomic writes, `.sha256` beside each backup, 0600 files, 0700 folders it
+    creates), `service.ts` (`createBackup`), `restore.ts` (`restoreBackup`:
+    outer checksum, manifest, integrity, known migrations, vault key, empty
+    target or `--replace` move-aside), `keys.ts`, `config.ts`.
+  - Scripts `backup:keygen`, `backup:now`, `backup:restore`.
+  - `migrations.ts` exports `migrationTitles` and `migrationStatePath`;
+    `util/prompt.ts` exports `askForPassword` for the hidden key prompt.
+  - Dependencies pinned: `age-encryption` 0.3.1 (BSD-3-Clause; `@noble` and
+    `@scure` deps MIT) and `tar` 7.5.22 (BlueOak-1.0.0, already in the
+    lockfile).
+  - Docs: BACKUP.md (setup, two keys, runbook, drill), ARCHITECTURE_LEDGER
+    L023, ROADMAP W8 progress, the sync-server guide, a release note.
+- **Decisions:** restore does not run migrations itself; the server runs them
+  on its next start, with the vault key in its environment, as after any
+  upgrade (the plan said restore would). The restored folder does not keep
+  `manifest.json`.
+- **Checks:** `backups.test.ts` (15 tests): the drill (seed with sealed Plaid
+  placeholder token and financial rows, back up, wipe, restore, migrate,
+  sign in, budget blob and sync messages byte-equal, token and transactions
+  open with the vault key), permissions, restore from an older migration
+  state, dry run, and refusals (wrong backup key, public key as private key,
+  wrong and missing vault key, truncated archive with and without its
+  checksum file, tampered manifest checksum, non-empty target and
+  `--replace`, unknown migration, not an age file, no or private-key
+  recipients, key file written once at 0600). Turning off the vault check or
+  the manifest check each turns its test red. Manual drill on built scripts
+  with demo data: keygen, a real server, sign-up and a budget upload,
+  `backup:now` while it ran, `shasum -c`, the archive opened with
+  `age-encryption` and listed by system `tar`, dry run, refusal of a
+  non-empty target, restore, a second server on the restored folder: sign-in,
+  the old session, and the downloaded budget byte-identical.
+- **Remaining:** M2 (schedule, 7/4/12 retention, backup before migrations,
+  `/health`, W10 alert for a failed or 48-hour-missing backup, cleanup of
+  stale `.backup-tmp`), M3 (S3-compatible target), W8.3 (export, deletion,
+  vault key rotation).

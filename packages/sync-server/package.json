@@ -50,7 +50,8 @@
     "#jobs/*": "./src/jobs/*.ts",
     "#auth/*": "./src/auth/*.ts",
     "#connectors/*": "./src/connectors/*.ts",
-    "#profiles/*": "./src/profiles/*.ts"
+    "#profiles/*": "./src/profiles/*.ts",
+    "#backups/*": "./src/backups/*.ts"
   },
   "publishConfig": {
     "imports": {
@@ -86,7 +87,8 @@
       "#jobs/*": "./build/src/jobs/*.js",
       "#auth/*": "./build/src/auth/*.js",
       "#connectors/*": "./build/src/connectors/*.js",
-      "#profiles/*": "./build/src/profiles/*.js"
+      "#profiles/*": "./build/src/profiles/*.js",
+      "#backups/*": "./build/src/backups/*.js"
     }
   },
   "scripts": {
@@ -104,11 +106,15 @@
     "reset-user-password": "yarn build && node build/scripts/reset-user-password.js",
     "create-invite": "yarn build && node build/scripts/create-invite.js",
     "revoke-invites": "yarn build && node build/scripts/revoke-invites.js",
-    "health-check": "yarn build && node build/scripts/health-check.js"
+    "health-check": "yarn build && node build/scripts/health-check.js",
+    "backup:keygen": "yarn build && node build/scripts/backup-keygen.js",
+    "backup:now": "yarn build && node build/scripts/backup-now.js",
+    "backup:restore": "yarn build && node build/scripts/backup-restore.js"
   },
   "dependencies": {
     "@actual-app/crdt": "workspace:*",
     "@actual-app/web": "workspace:*",
+    "age-encryption": "0.3.1",
     "akahu": "^2.5.1",
     "argon2": "^0.45.1",
     "bcrypt": "^6.0.0",
@@ -127,6 +133,7 @@
     "openid-client": "^5.7.1",
     "plaid": "^51.0.0",
     "pluggy-sdk": "^0.92.0",
+    "tar": "7.5.22",
     "undici": "^7.25.0",
     "uuid": "^14.0.3",
     "winston": "^3.19.0"
