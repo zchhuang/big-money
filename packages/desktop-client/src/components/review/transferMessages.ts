@@ -48,6 +48,10 @@ export function describeTransferNotice(
         );
       case 'financial-transfer-combine-failed':
         return t('The transactions could not be changed. Nothing changed.');
+      case 'financial-transfer-restore-failed':
+        return t(
+          'The transactions could not be changed, and this transfer could not be put back in the list. Both transactions are unchanged in their account.',
+        );
       default:
         return t('The transfer could not be changed. Try again.');
     }

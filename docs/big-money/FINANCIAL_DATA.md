@@ -881,14 +881,18 @@ still in one account and neither is reconciled or split. It decides the
 match `link` on the server (which takes it out of the plan's unlinks and the
 list), then gives both rows one category or deletes both, asking first. If
 that budget change fails, it restores the match as it was, so the pair stays
-listed. Undo reaches the decisions of this visit, newest first; a combine has
+listed; if the restore fails too, it logs it and says so
+(`financial-transfer-restore-failed`). Undo reaches the decisions of this visit, newest first; a combine has
 no Undo and clears it.
 
 **Undoing "Link anyway".** Undo puts back the automatic link at a new
 revision. The rows are still linked, with the record of the user's link,
 whose saved rows have a category. An automatic link over a category waits
 for review, so `linkTransfers` undoes it: the rows get back their payee and
-category, the record is cleared, and the link is held as `categorized`.
+category, the record is cleared, the link is held as `categorized`, and the
+budget reports `unlinked` at that revision. The server records an `unlinked`
+report for a linked match too, so a later "Not a transfer" is not held as a
+link on its way. A pair reconciled since the link keeps it.
 
 Known limits:
 

@@ -104,7 +104,10 @@ export function createTransferService(
             revision,
             reportedAt,
           });
-        } else if (outcome === 'unlinked' && !isLinked) {
+        } else if (outcome === 'unlinked') {
+          // Also for a linked match: the budget undid a link the user took
+          // back ("Link anyway", then Undo) and holds it for review, so no
+          // device of it holds the link at this revision.
           transfers.setApplied(fileId, {
             matchId,
             state: 'unlinked',

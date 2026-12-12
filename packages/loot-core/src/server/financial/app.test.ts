@@ -866,7 +866,7 @@ describe('transfer review handlers', () => {
       revision,
     });
     let answer = planOf(rows, { transfers: [listed(2, 'user')] });
-    server({
+    const calls = server({
       '/transfers/decide': () => ({ id: 'match', revision: 2 }),
       '/plan': () => answer,
       '/acknowledge': () => null,
@@ -888,6 +888,15 @@ describe('transfer review handlers', () => {
       category: 'dining',
     });
     expect(await stateOf(out)).toMatchObject({ transfer_id: null });
+    // Reported, so the server knows the budget holds no link at revision 3.
+    const reports = calls
+      .filter(c => c.path.endsWith('/acknowledge'))
+      .flatMap(c => (c.body as { transfers?: unknown[] }).transfers ?? []);
+    expect(reports).toContainEqual({
+      matchId: 'match',
+      revision: 3,
+      outcome: 'unlinked',
+    });
     server({
       '/transfers': () => [
         entry('match', ['out', 'acct-open'], ['in', 'acct-savings'], {
@@ -901,6 +910,39 @@ describe('transfer review handlers', () => {
     expect(result.data.map(item => item.state)).toEqual([
       { kind: 'held', reason: 'categorized' },
     ]);
+  });
+
+  it('keeps "Link anyway" through Undo when a side was reconciled since', async () => {
+    const out = await bankRow('out', 'acct-open', -100);
+    const inflow = await bankRow('in', 'acct-savings', 100);
+    await db.updateTransaction({ id: inflow, category: 'dining' });
+    const rows: Array<[string, string, string, number]> = [
+      ['out', out, 'acct-open', -100],
+      ['in', inflow, 'acct-savings', 100],
+    ];
+    const listed = (revision: number, decidedBy: string) => ({
+      ...entry('match', ['out', 'acct-open'], ['in', 'acct-savings']),
+      status: 'linked',
+      decidedBy,
+      revision,
+    });
+    let answer = planOf(rows, { transfers: [listed(2, 'user')] });
+    server({
+      '/transfers/decide': () => ({ id: 'match', revision: 2 }),
+      '/plan': () => answer,
+      '/acknowledge': () => null,
+    });
+    await decide({ matchId: 'match', revision: 1, decision: { kind: 'link' } });
+    await db.updateTransaction({ id: inflow, reconciled: true });
+
+    answer = planOf(rows, { transfers: [listed(3, 'automatic')] });
+    await decide({
+      matchId: 'match',
+      revision: 2,
+      decision: { kind: 'restore', status: 'linked', decidedBy: 'automatic' },
+    });
+
+    expect(await stateOf(inflow)).toEqual({ transfer_id: out, category: null });
   });
 
   it.each([
@@ -936,6 +978,33 @@ describe('transfer review handlers', () => {
       ).toHaveLength(2);
     },
   );
+
+  it('says so when the match cannot be put back after the budget change fails', async () => {
+    await bankRow('out', 'acct-open', -100);
+    await bankRow('in', 'acct-open', 100);
+    server({
+      '/transfers': () => [
+        entry('match', ['out', 'acct-open'], ['in', 'acct-open']),
+      ],
+      '/transfers/decide': body => {
+        if (
+          (body as { decision: { kind: string } }).decision.kind === 'restore'
+        ) {
+          throw new PostError('network-failure');
+        }
+        return { id: 'match', revision: 2 };
+      },
+    });
+    vi.spyOn(db, 'deleteTransaction').mockRejectedValue(new Error('disk full'));
+
+    expect(
+      await combine({
+        matchId: 'match',
+        revision: 1,
+        action: { kind: 'delete' },
+      }),
+    ).toEqual({ error: 'financial-transfer-restore-failed' });
+  });
 
   it('puts the match back as it was when the budget change fails', async () => {
     await bankRow('out', 'acct-open', -100);

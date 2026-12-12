@@ -308,14 +308,19 @@ export async function linkTransfers(
       record &&
       record.revision !== transfer.revision &&
       transfer.decidedBy === 'automatic' &&
-      Object.values(record.rows).some(row => row.category)
+      Object.values(record.rows).some(row => row.category) &&
+      // Reconciled since the link: the user settled the rows as they are.
+      !pair.out?.reconciled &&
+      !pair.in?.reconciled
     ) {
       // The user linked it over a category ("Link anyway") and then took
       // that back: an automatic link with a category waits for review, so
-      // the rows get back what they had.
+      // the rows get back what they had. Reported, so the server knows no
+      // device of this budget holds the link at this revision.
       await undo(pair, record);
       await writeLinkRecord(transfer.matchId, null);
       held.push({ matchId: transfer.matchId, reason: 'categorized' });
+      reports.push({ ...report, outcome: 'unlinked' });
       continue;
     }
     if (areLinked(pair)) {

@@ -2195,3 +2195,9 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Nits: the 30 days count from the link report (`linkedAt`); each button
     is named with its transfer; focus moves to the next row; one live region
     stays mounted; i18next plurals.
+- **Coordinator review 2 of #45:** the undo of "Link anyway" now reports
+  `unlinked`, and the server records it for a linked match. Without it, a
+  later "Not a transfer" was held as link-on-its-way forever. Combine
+  returns `financial-transfer-restore-failed`, logged, when putting the
+  match back fails. A pair reconciled since the link keeps it. Each has a
+  test that failed first.

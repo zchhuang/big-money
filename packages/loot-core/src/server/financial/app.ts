@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 
 import * as connection from '#platform/server/connection';
+import { logger } from '#platform/server/log';
 import { createApp } from '#server/app';
 import * as db from '#server/db';
 import { PostError } from '#server/errors';
@@ -378,7 +379,7 @@ async function combineTransfer({
   } catch {
     // The rows are as they were: put the match back too, so the pair stays
     // in the review queue to try again.
-    await request('/transfers/decide', {
+    const restored = await request('/transfers/decide', {
       matchId,
       revision: decided.data.revision,
       decision: {
@@ -387,6 +388,16 @@ async function combineTransfer({
         decidedBy: entry.decidedBy,
       },
     });
+    if ('error' in restored) {
+      // The match stays decided while the rows are unchanged: it is out of
+      // the review queue until the user puts it back (Undo is not offered
+      // for a combine), so they are told.
+      logger.error('Transfer combine: could not restore the match', {
+        matchId,
+        error: restored.error,
+      });
+      return { error: 'financial-transfer-restore-failed' };
+    }
     return { error: 'financial-transfer-combine-failed' };
   }
   return { data: null };

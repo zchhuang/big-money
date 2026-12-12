@@ -525,6 +525,30 @@ describe('the transfer review', () => {
     );
   });
 
+  it('records that the budget undid the link after Undo of "Link anyway", so a later "Not a transfer" is not held', async () => {
+    seed();
+    const [match] = store().transferMatches();
+    // "Link anyway", which the budget links and reports.
+    await decide(match.id, 1, { kind: 'link' }).expect(200);
+    await report(match.id, 2, 'linked').expect(200);
+    // Undo: back to the automatic link; the budget unlinks its rows.
+    await decide(match.id, 2, {
+      kind: 'restore',
+      status: 'linked',
+      decidedBy: 'automatic',
+    }).expect(200);
+    await report(match.id, 3, 'unlinked').expect(200);
+    expect((await plan()).transfers).toEqual([
+      expect.objectContaining({ matchId: match.id, linkedHere: false }),
+    ]);
+
+    // "Not a transfer" on the held row: nothing of the budget's is linked.
+    await decide(match.id, 3, { kind: 'reject' }).expect(200);
+    expect((await plan()).unlinks).toEqual([
+      expect.objectContaining({ matchId: match.id, linkedHere: false }),
+    ]);
+  });
+
   it('rejects a link for good, and Undo puts it back as it was', async () => {
     seed();
     const [match] = store().transferMatches();
