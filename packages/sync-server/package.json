@@ -51,6 +51,7 @@
     "#auth/*": "./src/auth/*.ts",
     "#connectors/*": "./src/connectors/*.ts",
     "#profiles/*": "./src/profiles/*.ts",
+    "#alerts/*": "./src/alerts/*.ts",
     "#backups/*": "./src/backups/*.ts"
   },
   "publishConfig": {
@@ -88,6 +89,7 @@
       "#auth/*": "./build/src/auth/*.js",
       "#connectors/*": "./build/src/connectors/*.js",
       "#profiles/*": "./build/src/profiles/*.js",
+      "#alerts/*": "./build/src/alerts/*.js",
       "#backups/*": "./build/src/backups/*.js"
     }
   },

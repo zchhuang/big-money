@@ -15,8 +15,10 @@ import { PrivacyFilter } from '#components/PrivacyFilter';
 import { describeBankBalanceCheck } from '#financial/bankBalanceCheck';
 import type { BankBalanceTone } from '#financial/bankBalanceCheck';
 import { useBankBalanceCheck } from '#financial/useBankBalanceCheck';
+import { useHeldCount } from '#financial/useHeldCount';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useFormat } from '#hooks/useFormat';
+import { useNavigate } from '#hooks/useNavigate';
 import { addNotification } from '#notifications/notificationsSlice';
 import { useDispatch } from '#redux';
 
@@ -48,7 +50,14 @@ export function BankBalanceCheck({
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
   const { isNarrowWidth } = useResponsive();
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const check = useBankBalanceCheck(accountId);
+  // Read again whenever the check is: held rows are why the account and the
+  // bank can differ.
+  const held = useHeldCount(
+    accountId,
+    check && `${check.budgetBalance}|${check.bankBalance}|${check.asOf}`,
+  );
   // The difference an adjustment was added for. The button stays off until
   // the check shows another difference or a newer bank balance, so a second
   // click, or a reload of the same figures, cannot add it twice.
@@ -122,6 +131,37 @@ export function BankBalanceCheck({
           <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
             {described.openingNote}
           </Text>
+        )}
+        {held !== null && held > 0 && (
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              alignItems: 'baseline',
+              gap: 6,
+            }}
+          >
+            <Text
+              role="status"
+              style={{ fontSize: 12, color: theme.pageTextSubdued }}
+            >
+              {t(
+                '{{count}} bank transactions in this account are held back, so it may differ from the bank.',
+                {
+                  count: held,
+                  defaultValue_one:
+                    '{{count}} bank transaction in this account is held back, so it may differ from the bank.',
+                },
+              )}
+            </Text>
+            <Button
+              variant="bare"
+              size={isNarrowWidth ? 'large' : 'small'}
+              onPress={() => void navigate('/review')}
+            >
+              <Trans>See why</Trans>
+            </Button>
+          </View>
         )}
       </View>
       {adjustment !== null && (

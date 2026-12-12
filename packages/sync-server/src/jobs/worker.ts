@@ -225,11 +225,34 @@ export function createJobWorker(deps: {
       active.delete(runId);
       overrunning.delete(runId);
       if (closed || completion === null) return;
+      let recorded = false;
       try {
-        repository.finish(row.id, runId, now(), completion);
+        recorded = repository.finish(row.id, runId, now(), completion);
       } catch (error) {
         // The lease will expire and another tick will recover the job.
         debugSensitive('Recording job %s failed: %O', row.id, error);
+      }
+      // Not while stopping: the process is going away, and what the hook
+      // would queue is a follow-up a later schedule covers (JOBS.md).
+      if (recorded && running && definition.afterOutcome) {
+        const hookFailed = (error: unknown) => {
+          console.warn(
+            `Job ${row.type} ${row.id}: its after-outcome hook failed`,
+          );
+          debugSensitive('After-outcome hook for %s threw: %O', row.id, error);
+        };
+        try {
+          // Typed as returning void, but an async function fits that type:
+          // catch its rejection too, or it would go unhandled.
+          const returned: unknown = definition.afterOutcome({
+            jobId: row.id,
+            owner: ownerOf(row),
+            outcome: completion.outcome,
+          });
+          if (returned instanceof Promise) returned.catch(hookFailed);
+        } catch (error) {
+          hookFailed(error);
+        }
       }
       if (completion.outcome !== 'succeeded') {
         console.warn(
