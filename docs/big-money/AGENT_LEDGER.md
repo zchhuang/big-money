@@ -2138,6 +2138,23 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - The client works out the server's today from the 730-day target; a
     server-sent flag would be sturdier if the window changes.
 
+## 2026-12-12 — W1.2 acceptance evidence (`claude/w1-2-acceptance`)
+
+- **Scope:** ROADMAP.md only.
+- **Changes:**
+  - W1.2's progress list is now a status block like W1.1's: the PRs
+    delivered (#32, #35, #38, #39, #41, #43, #44), the Sandbox acceptance
+    evidence, and what is not verified or not done.
+  - W5.1's ingest note says the ingest half was built under W1.2, except the
+    off-budget tracking accounts.
+- **Decisions:** W1.2 is recorded as engineering done on Sandbox evidence, not
+  as complete. Its first clause, validating the user's own Fidelity accounts,
+  waits on Production access and a link the user makes.
+- **Checks:** `yarn lint:fix` clean. The evidence figures come from the
+  merged PRs' recorded checks.
+- **Remaining:** real Fidelity validation (needs the user); a failed history
+  load still does not say why.
+
 ## 2026-12-12 — W2.2 PR 4: transfers in the review queue (`claude/w2-2-transfer-review`)
 
 - **Scope:** PR 4 of `plans/w2-2-reconciliation.md` (design in its §9): a
