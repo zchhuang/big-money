@@ -3257,3 +3257,8 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - `app.test.ts`: the plan request, `asOf`, and the error and signed-out cases.
   - Breaks: listing deleted rows, showing a deleted row, ignoring the account, a removal as a change, the plan's account for a moved row, and an error as an empty list each turn a test red. Feeding own history in changes nothing (only `own-history`, which is not listed).
 - **Remaining:** M2 (the section in Review), M3 (links, release note, Sandbox run).
+- **Review fixes (coordinator, 2026-12-12):**
+  - `undoRefunds` is split into `decideRefundUndos` (reads, decides) and the writes. The held list uses it, so a mirrored refund split the sync takes back first is not listed as `split`. A refund-mirror agreement case in `refunds.test.ts` fails without it.
+  - Plan deletions carry `account` (server `projection.ts`), so a removal held as `missing-row` with no row here is listed under its account.
+  - The release note says only what is true after M1; M2 and M3 amend it.
+  - Three breaks, each red.

@@ -5,10 +5,15 @@ import type {
   PlannedTransaction,
 } from '#types/models';
 
-import { readBudgetRows, readOpenAccounts } from './coordinator';
+import {
+  amountsThatLand,
+  readBudgetRows,
+  readOpenAccounts,
+} from './coordinator';
 import { decideSync } from './decide';
 import type { BudgetRow } from './models';
 import { decideOpenings } from './openings';
+import { decideRefundUndos } from './refunds';
 
 // The held list (W2.3 slice 2, plans/w2-3-held.md): the bank transactions
 // the sync would hold back if it ran now, from the same decisions it makes,
@@ -45,9 +50,17 @@ function bankOf(transaction: PlannedTransaction): NonNullable<HeldRow['bank']> {
  */
 export function describeHeld(
   plan: LedgerPlan,
-  rows: readonly BudgetRow[],
+  budgetRows: readonly BudgetRow[],
   openAccounts: ReadonlySet<string>,
+  /**
+   * Split rows the sync takes back to one row before it writes (a mirrored
+   * refund whose amount the bank changes), so their change lands.
+   */
+  unsplit: ReadonlySet<string> = new Set(),
 ): HeldRow[] {
+  const rows = budgetRows.map(row =>
+    unsplit.has(row.id) ? { ...row, is_parent: false } : row,
+  );
   const byId = new Map(rows.map(row => [row.id, row]));
   // A held entry without a row ID is a copy, or two: the first live one.
   const liveCopy = (importedId: string) =>
@@ -87,7 +100,7 @@ export function describeHeld(
       kind: 'removal',
       reason,
       key: canonicalId,
-      account: row?.account ?? null,
+      account: row?.account ?? deletion.account ?? null,
       rowId: row?.id ?? null,
       bank: null,
       budget: figures(row),
@@ -126,10 +139,18 @@ export async function readHeld(
   plan: LedgerPlan,
   account: string | null = null,
 ): Promise<HeldRow[]> {
-  const held = describeHeld(
+  const rows = await readBudgetRows(plan);
+  const openAccounts = await readOpenAccounts();
+  // As the sync does before it writes: the mirrored splits it takes away.
+  const steps = await decideRefundUndos(
     plan,
-    await readBudgetRows(plan),
-    await readOpenAccounts(),
+    amountsThatLand(plan, rows, openAccounts),
   );
+  const unsplit = new Set(
+    steps.flatMap(step =>
+      step.kind === 'restore' && step.inflow.is_parent ? [step.inflow.id] : [],
+    ),
+  );
+  const held = describeHeld(plan, rows, openAccounts, unsplit);
   return account === null ? held : held.filter(h => h.account === account);
 }

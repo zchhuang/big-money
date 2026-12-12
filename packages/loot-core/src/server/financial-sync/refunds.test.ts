@@ -9,6 +9,7 @@ import type {
 } from '#types/models';
 
 import { applyLedgerPlan } from './coordinator';
+import { readHeld } from './held';
 import { APPLY_WAIT_MS, mirrorLines } from './refunds';
 
 // Refunds and repayments against a real test budget
@@ -596,6 +597,24 @@ describe('refunds in applyLedgerPlan', () => {
     expect((await lines(back.id)).map(l => l.amount)).toEqual([
       5000, 2000, 1000,
     ]);
+  });
+
+  it('leaves a mirrored split the sync takes away first off the held list, as the sync does', async () => {
+    const s = server();
+    await s.sync();
+    await splitPurchase();
+    s.state.refunds = [s.refund()];
+    await s.sync();
+    expect((await row('back')).is_parent).toBe(1);
+    // The bank changes the inflow: the sync takes the mirror away before it
+    // writes, so the new amount lands and nothing is held as \`split\`.
+    s.state.refunds = [s.refund({ appliedHere: true })];
+    s.state.inflow = 3000;
+
+    expect(await readHeld(s.plan())).toEqual([]);
+    const result = await s.sync();
+    expect(result.held).toEqual([]);
+    expect(await row('back')).toMatchObject({ amount: 3000, is_parent: 0 });
   });
 
   it('holds an undo while the inflow is reconciled', async () => {

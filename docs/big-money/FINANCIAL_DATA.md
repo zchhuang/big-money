@@ -1593,8 +1593,13 @@ the budget row and its figures, and the bank's figures. Listed: `locked`,
 `account-unavailable`. Not listed: `deleted-by-user` and `own-history`,
 the user's own choices, and `not-imported`, known only once Actual's import
 runs. A deleted row is shown as no row; a transaction whose only copy here
-is deleted is held as `mapping-conflict`. An unreadable plan is an error,
-never an empty list. The section in Review and the links to it are
+is deleted is held as `mapping-conflict`. Before deciding, it takes the
+steps the sync takes first: a mirrored refund split whose inflow the bank
+changes is taken back (`decideRefundUndos`, shared with `undoRefunds`), so
+its change lands and it is not listed as `split`. A removal with no row
+here takes its account from the plan: each deletion carries `account`, the
+budget account its bank account is mapped to (since 2026-12-12; missing
+from older servers). An unreadable plan is an error, never an empty list. The section in Review and the links to it are
 milestones 2 and 3.
 
 A transaction the source removes, brings back, and removes again is deleted

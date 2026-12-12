@@ -156,8 +156,18 @@ async function heldBudget() {
     deletions: [
       {
         canonicalId: 'r',
+        account: 'checking',
         actualTransactionId: removed,
         importedId: 'big-money:r',
+        removalAcknowledged: false,
+      },
+      // A removal of a row another device wrote, not here yet: the list
+      // takes its account from the plan.
+      {
+        canonicalId: 'rm',
+        account: 'old',
+        actualTransactionId: 'removed-elsewhere',
+        importedId: 'big-money:rm',
         removalAcknowledged: false,
       },
     ],
@@ -285,6 +295,15 @@ describe('readHeld', () => {
         budget: figures('2026-11-08', -600),
       },
       {
+        kind: 'removal',
+        reason: 'missing-row',
+        key: 'rm',
+        account: 'old',
+        rowId: null,
+        bank: null,
+        budget: null,
+      },
+      {
         kind: 'transaction',
         reason: 'split',
         key: 's',
@@ -300,7 +319,7 @@ describe('readHeld', () => {
   it('lists only one account when asked', async () => {
     const { plan } = await heldBudget();
     const held = await readHeld(plan, 'old');
-    expect(held.map(h => h.key).sort()).toEqual(['a', 'na']);
+    expect(held.map(h => h.key).sort()).toEqual(['a', 'na', 'rm']);
   });
 
   it('agrees with what the sync holds on the same budget', async () => {

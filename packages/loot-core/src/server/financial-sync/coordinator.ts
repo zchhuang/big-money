@@ -122,7 +122,7 @@ export async function readBudgetRows(plan: LedgerPlan): Promise<BudgetRow[]> {
  * split, by canonical ID: the sync's own decision, so a mirror is only
  * taken away for an amount that will land.
  */
-function amountsThatLand(
+export function amountsThatLand(
   plan: LedgerPlan,
   rows: readonly BudgetRow[],
   openAccounts: ReadonlySet<string>,
