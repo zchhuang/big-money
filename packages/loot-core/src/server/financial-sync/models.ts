@@ -103,3 +103,12 @@ export type BalanceCheck = LedgerPlanBalance & {
   /** `budgetBalance - bankBalance`; null when the bank balance is unknown. */
   difference: number | null;
 };
+
+/** The check shown on an account, read from the budget as it is now. */
+export type BankBalanceCheck = BalanceCheck & {
+  /**
+   * Whether a Starting Balance row Big Money wrote is live and not
+   * reconciled, so the next sync moves it to the bank's balance.
+   */
+  openingFollows: boolean;
+};

@@ -10,6 +10,7 @@ import type {
   TransactionEntity,
 } from '#types/models';
 
+import { readTotals, saveBankBalances } from './bank-balance';
 import { decideSync } from './decide';
 import type {
   BalanceCheck,
@@ -128,34 +129,6 @@ async function readOwnHistory(accounts: string[]): Promise<Set<string>> {
     for (const row of rows) found.add(row.account);
   }
   return found;
-}
-
-// What each account holds, pending rows apart. A split line counts as
-// pending when its parent is.
-async function readTotals(accounts: string[]) {
-  const totals = new Map<string, { posted: number; pending: number }>();
-  for (let i = 0; i < accounts.length; i += CHUNK) {
-    const chunk = accounts.slice(i, i + CHUNK);
-    const rows = await db.all<{
-      account: string;
-      amount: number;
-      pending: 0 | 1 | null;
-    }>(
-      `SELECT t.account, t.amount, COALESCE(p.pending, t.pending) AS pending
-         FROM v_transactions_internal t
-         LEFT JOIN v_transactions_internal p ON p.id = t.parent_id
-        WHERE t.tombstone = 0 AND t.is_parent = 0
-          AND t.account IN (${chunk.map(() => '?').join(',')})`,
-      chunk,
-    );
-    for (const row of rows) {
-      const total = totals.get(row.account) ?? { posted: 0, pending: 0 };
-      if (row.pending === 1) total.pending += row.amount;
-      else total.posted += row.amount;
-      totals.set(row.account, total);
-    }
-  }
-  return totals;
 }
 
 // Written like the Starting Balance row of a new account: Actual's starting
@@ -323,6 +296,7 @@ export async function applyLedgerPlan(
         planBalances,
         await readTotals(planBalances.map(b => b.account)),
       );
+      await saveBankBalances(plan.balances);
       return {
         second,
         ...countAdds(first.adds, rows, addedIds),

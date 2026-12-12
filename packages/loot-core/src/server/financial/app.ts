@@ -4,6 +4,7 @@ import * as connection from '#platform/server/connection';
 import { createApp } from '#server/app';
 import * as db from '#server/db';
 import { PostError } from '#server/errors';
+import { readBankBalanceCheck } from '#server/financial-sync/bank-balance';
 import { applyLedgerPlan } from '#server/financial-sync/coordinator';
 import type { LedgerSyncResult } from '#server/financial-sync/coordinator';
 import { runMutator } from '#server/mutators';
@@ -36,6 +37,7 @@ export type FinancialHandlers = {
   'financial-account-map-new': typeof mapFinancialAccountToNew;
   'financial-account-unmap': typeof unmapFinancialAccount;
   'financial-sync': typeof syncFinancialLedger;
+  'financial-balance-check': typeof getBankBalanceCheck;
   'bank-connections-get': typeof getBankConnections;
   'bank-connection-link-scope': typeof getBankConnectionLinkScope;
   'bank-connection-link': typeof startBankConnectionLink;
@@ -204,6 +206,14 @@ async function runSync(): Promise<FinancialResult<FinancialSyncResult>> {
   }
 }
 
+/**
+ * The account set against the bank balance from its last sync. Read from
+ * the budget alone, so it follows the user's edits without a request.
+ */
+async function getBankBalanceCheck({ accountId }: { accountId: string }) {
+  return readBankBalanceCheck(accountId);
+}
+
 let running: Promise<unknown> | null = null;
 
 // One sync at a time on this device: two overlapping runs would both see a
@@ -230,6 +240,7 @@ app.method('financial-account-map', mapFinancialAccount);
 app.method('financial-account-map-new', mapFinancialAccountToNew);
 app.method('financial-account-unmap', unmapFinancialAccount);
 app.method('financial-sync', syncFinancialLedger);
+app.method('financial-balance-check', getBankBalanceCheck);
 app.method('bank-connections-get', getBankConnections);
 app.method('bank-connection-link-scope', getBankConnectionLinkScope);
 app.method('bank-connection-link', startBankConnectionLink);
