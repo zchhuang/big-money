@@ -166,13 +166,29 @@ export function MappingPreviewPanel({
             </Trans>
           </Text>
         )}
-        {preview.balances.follows !== 0 && (
+        {imported.ownRemains &&
+          sharedWith.length > 0 &&
+          summary.opening !== null &&
+          !preview.openingHere &&
+          !preview.openingWaits && (
+            <Text style={label}>
+              <Trans>
+                This account is also filled from{' '}
+                {{ names: sharedWith.join(', ') }}. If their bank transactions
+                take the place of every transaction of yours here, the sync adds
+                a Starting Balance too.
+              </Trans>
+            </Text>
+          )}
+        {preview.balances.amountChanges !== 0 && (
           <Text style={label}>
             <Trans>
               Transactions already linked here take the bank's amounts when it
               syncs:{' '}
-              {{ amount: signedAmount(preview.balances.follows, format) }} in
-              all.
+              {{
+                amount: signedAmount(preview.balances.amountChanges, format),
+              }}{' '}
+              in all.
             </Trans>
           </Text>
         )}
@@ -196,7 +212,11 @@ export function MappingPreviewPanel({
             {[
               { name: t("The bank's balance"), value: bank },
               { name: t('This account after import'), value: imported.account },
-              { name: t('Difference'), value: imported.account - bank },
+              // With other bank accounts filling it, the account holds their
+              // rows too: no difference against this bank's balance alone.
+              ...(sharedWith.length === 0
+                ? [{ name: t('Difference'), value: imported.account - bank }]
+                : []),
               ...(imported.pending !== 0
                 ? [{ name: t('Pending, in neither'), value: imported.pending }]
                 : []),
@@ -217,14 +237,23 @@ export function MappingPreviewPanel({
               </View>
             ))}
           </View>
-          {imported.ownRemains && (
-            <Text style={label}>
-              <Trans>
-                Transactions of your own stay in this account, so its starting
-                balance stays yours.
-              </Trans>
-            </Text>
-          )}
+          {imported.ownRemains &&
+            (preview.openingHere ? (
+              <Text style={label}>
+                <Trans>
+                  Transactions of your own stay in this account. The bank's
+                  Starting Balance already here stays too, and the sync keeps it
+                  at the bank's figure.
+                </Trans>
+              </Text>
+            ) : (
+              <Text style={label}>
+                <Trans>
+                  Transactions of your own stay in this account, so its starting
+                  balance stays yours.
+                </Trans>
+              </Text>
+            ))}
         </View>
       )}
 

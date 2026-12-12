@@ -396,6 +396,7 @@ describe('describeHistory', () => {
       account: 20000 - 4500,
       adds: -4500 - 1000,
       follows: 0,
+      amountChanges: 0,
       pending: -300 - 700,
     });
     expect(described.openingWaits).toBe(false);
@@ -448,6 +449,7 @@ describe('describeHistory', () => {
       account: 50000,
       adds: 125,
       follows: 0,
+      amountChanges: 0,
       pending: 0,
     });
   });
@@ -489,9 +491,17 @@ describe('describeHistory', () => {
       ownRowsOutside: 0,
       already: [],
       alsoHere: [],
-      balances: { bank: 1990, account: 0, adds: -10, follows: 0, pending: 0 },
+      balances: {
+        bank: 1990,
+        account: 0,
+        adds: -10,
+        follows: 0,
+        amountChanges: 0,
+        pending: 0,
+      },
       summary: { rows: 1, opening: 2000 },
       openingWaits: false,
+      openingHere: false,
     });
   });
 
@@ -598,9 +608,58 @@ describe('describeHistory', () => {
     );
     // A reconciled row keeps its amount.
     expect(described.balances.follows).toBe(-1000 + 900 + (3000 - 1000));
+    // The line on screen counts linked transactions only, not the opening.
+    expect(described.balances.amountChanges).toBe(-1000 + 900);
+    expect(described.openingHere).toBe(true);
     expect(described.already).toEqual([
       { account: 'checking', name: 'Checking', rows: 2 },
     ]);
+  });
+
+  it('leaves a split parent at its amount, as the sync holds it (`split`)', async () => {
+    const parent = await split({
+      date: '2026-11-05',
+      amount: -900,
+      imported_id: 'big-money:s',
+    });
+    const described = await describeHistory(
+      'checking',
+      previewOf([['s', '2026-11-05', -1000, parent]], null),
+    );
+    expect(described.balances).toMatchObject({ follows: 0, amountChanges: 0 });
+  });
+
+  it('counts a status change as a move between sides, not a change of amount', async () => {
+    const charge = await row({
+      date: '2026-11-05',
+      amount: -1200,
+      imported_id: 'big-money:p',
+    });
+    await db.updateTransaction({ id: charge, pending: true });
+    const described = await describeHistory(
+      'checking',
+      previewOf([['p', '2026-11-05', -1200, charge]], null),
+    );
+    expect(described.balances).toMatchObject({
+      follows: -1200,
+      pending: 0,
+      amountChanges: 0,
+    });
+  });
+
+  it('says the opening waits when its acknowledged row is not here but a copy is (`duplicate-rows`)', async () => {
+    await row({
+      date: '2026-10-01',
+      amount: 1000,
+      imported_id: 'big-money:opening:fa',
+    });
+    const described = await describeHistory(
+      'checking',
+      previewOf([], [3000, 'opening-elsewhere']),
+    );
+    expect(described.openingWaits).toBe(true);
+    expect(described.openingHere).toBe(false);
+    expect(described.balances.follows).toBe(0);
   });
 });
 
@@ -638,6 +697,45 @@ describe('the opening after a merge', () => {
     ).toEqual(expect.arrayContaining(['big-money:b']));
     expect(await openingRows()).toEqual([{ amount: 100000 }]);
     expect(result.openings).toMatchObject({ added: 1, held: [] });
+  });
+});
+
+describe("the opening with a merge and a row of the user's own", () => {
+  it('is held while a hand-entered row stays, though another merged in the same run', async () => {
+    await row({ date: '2026-11-05', amount: -4500 });
+    // Nothing of the bank's matches it: it stays the user's.
+    await row({ date: '2026-11-20', amount: -777 });
+    const result = await applyLedgerPlan(
+      {
+        upserts: [
+          {
+            canonicalId: 'b',
+            actualTransactionId: null,
+            transaction: planned('b', '2026-11-05', -4500),
+          },
+        ],
+        deletions: [],
+        excluded: [],
+        openings: [
+          {
+            financialAccountId: 'fa',
+            actualTransactionId: null,
+            transaction: planned('opening:fa', '2026-10-01', 100000),
+          },
+        ],
+      },
+      async () => undefined,
+    );
+    expect(
+      (await stored())
+        .filter(r => !r.tombstone)
+        .map(r => r.imported_id)
+        .sort(),
+    ).toEqual(['big-money:b', null]);
+    expect(result.openings).toMatchObject({
+      added: 0,
+      held: [{ financialAccountId: 'fa', reason: 'own-history' }],
+    });
   });
 });
 

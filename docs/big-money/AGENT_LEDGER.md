@@ -3214,3 +3214,11 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Bank accounts already filling the target are named, with the opening said to maybe wait.
   - The bank-amount change shows whether or not a Starting Balance does.
   - Six breaks, each red.
+- **Third review round (coordinator, 2026-12-12):**
+  - Split parents whose amount changes stay out of `follows`, as the sync holds them.
+  - `amountChanges` (linked rows only, no status moves, no opening) drives the "take the bank's amounts" line.
+  - An opening whose acknowledged row is missing while a copy holds its import ID waits (`duplicate-rows`).
+  - `openingHere` changes the "stays yours" sentence.
+  - Sibling bank accounts: named with their bank (no mask reaches the client), a note when own rows stay, and no Difference.
+  - A mixed coordinator test: one hand row merged, another kept, opening held `own-history`.
+  - Nine breaks, each red.

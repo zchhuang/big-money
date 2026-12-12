@@ -102,8 +102,16 @@ describe('financial account handlers', () => {
         already: [],
         alsoHere: [],
         ownRowsOutside: 0,
-        balances: { bank: null, account: 0, adds: 0, follows: 0, pending: 0 },
+        balances: {
+          bank: null,
+          account: 0,
+          adds: 0,
+          follows: 0,
+          amountChanges: 0,
+          pending: 0,
+        },
         openingWaits: false,
+        openingHere: false,
       },
     });
     expect(request).toHaveBeenCalledWith(
@@ -349,9 +357,11 @@ describe('financial account history preview and adoption', () => {
           account: -4500,
           adds: -4500,
           follows: 0,
+          amountChanges: 0,
           pending: 0,
         },
         openingWaits: false,
+        openingHere: false,
       },
     });
     expect(await importedIdOf(id)).toBe('ofx-1');

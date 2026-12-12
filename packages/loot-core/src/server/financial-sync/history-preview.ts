@@ -129,6 +129,11 @@ export type HistoryBalances = {
   follows: number;
   /** Pending rows, in the account and among those the sync would add. */
   pending: number;
+  /**
+   * How much the amounts of the transactions already linked here change,
+   * leaving out status moves and the opening.
+   */
+  amountChanges: number;
 };
 
 export type HistoryPreview = MappingPreview & {
@@ -147,6 +152,8 @@ export type HistoryPreview = MappingPreview & {
    * rows, or the opening, another device wrote.
    */
   openingWaits: boolean;
+  /** The bank's opening is already a row of this account. */
+  openingHere: boolean;
 };
 
 export function summarize(
@@ -183,9 +190,10 @@ type Holder = {
   amount: number;
   pending: 0 | 1 | null;
   reconciled: 0 | 1 | null;
+  is_parent: 0 | 1 | null;
   tombstone: 0 | 1 | null;
 };
-const HOLDER = 'id, account, amount, pending, reconciled, tombstone';
+const HOLDER = 'id, account, amount, pending, reconciled, is_parent, tombstone';
 
 /** The budget row that holds a planned row, live or deleted, if any. */
 async function holderOf(
@@ -222,12 +230,20 @@ export async function describeHistory(
 ): Promise<Omit<HistoryPreview, keyof MappingPreview>> {
   const adds: PlannedTransaction[] = [];
   const sitting = new Map<string | null, PlannedTransaction[]>();
-  // A row linked here and not reconciled takes the bank's amount and
-  // status: it leaves the side it is on for the bank's.
+  // A row linked here takes the bank's amount and status: it leaves the
+  // side it is on for the bank's. The sync holds a reconciled row
+  // (`locked`), and a split whose amount changes (`split`), as they are.
   let follows = 0;
   let pendingFollows = 0;
-  function follow(holder: Holder, planned: PlannedTransaction) {
+  let amountChanges = 0;
+  function follow(
+    holder: Holder,
+    planned: PlannedTransaction,
+    isOpening = false,
+  ) {
     if (holder.account !== account || holder.reconciled) return;
+    if (holder.is_parent && holder.amount !== planned.amount) return;
+    if (!isOpening) amountChanges += planned.amount - holder.amount;
     if (holder.pending) pendingFollows -= holder.amount;
     else follows -= holder.amount;
     if (planned.pending) pendingFollows += planned.amount;
@@ -310,15 +326,27 @@ export async function describeHistory(
   // The sync writes no opening of zero.
   let openingAmount: number | null = opening?.transaction.amount || null;
   let openingWaits = false;
+  let openingHere = false;
   if (opening) {
     const holder = await holderOf(
       opening.actualTransactionId,
       opening.transaction.imported_id,
     );
-    if (holder && (holder.tombstone || holder.account !== account)) {
+    if (
+      holder &&
+      opening.actualTransactionId !== null &&
+      holder.id !== opening.actualTransactionId &&
+      !holder.tombstone
+    ) {
+      // The acknowledged row has not reached this device, but a copy
+      // holds its import ID: the sync holds the opening (`duplicate-rows`)
+      // until it arrives.
+      openingWaits = true;
+    } else if (holder && (holder.tombstone || holder.account !== account)) {
       openingAmount = null;
     } else if (holder) {
-      follow(holder, opening.transaction);
+      openingHere = true;
+      follow(holder, opening.transaction, true);
     } else {
       // The sync holds it (`missing-row`) while another device's rows, or
       // the opening it wrote, have not reached this one.
@@ -348,10 +376,12 @@ export async function describeHistory(
       account: totals?.posted ?? 0,
       adds: sum(posted),
       follows,
+      amountChanges,
       pending:
         (totals?.pending ?? 0) + sum(adds) - sum(posted) + pendingFollows,
     },
     openingWaits,
+    openingHere,
   };
 }
 

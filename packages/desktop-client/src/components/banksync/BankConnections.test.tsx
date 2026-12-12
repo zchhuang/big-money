@@ -1265,8 +1265,16 @@ describe('bank account mapping', () => {
     already: [],
     alsoHere: [],
     ownRowsOutside: 0,
-    balances: { bank: null, account: 0, adds: 0, follows: 0, pending: 0 },
+    balances: {
+      bank: null,
+      account: 0,
+      adds: 0,
+      follows: 0,
+      amountChanges: 0,
+      pending: 0,
+    },
     openingWaits: false,
+    openingHere: false,
   };
   // Confirms the preview the last choice opened.
   async function importPreviewed() {
@@ -1671,6 +1679,7 @@ describe('bank account mapping', () => {
         account: -6656,
         adds: -5856,
         follows: 0,
+        amountChanges: 0,
         pending: 0,
       },
     };
@@ -1732,6 +1741,7 @@ describe('bank account mapping', () => {
           account: -4500,
           adds: -4500,
           follows: 0,
+          amountChanges: 0,
           pending: 0,
         },
       });
@@ -1784,6 +1794,7 @@ describe('bank account mapping', () => {
             account: 50000,
             adds: 125,
             follows: 0,
+            amountChanges: 0,
             pending: 0,
           },
         },
@@ -1827,6 +1838,7 @@ describe('bank account mapping', () => {
           account: -556,
           adds: -556,
           follows: 0,
+          amountChanges: 0,
           pending: -1200,
         },
       };
@@ -1878,9 +1890,98 @@ describe('bank account mapping', () => {
       expect(within(shown).getByText('+2,500.00')).toBeVisible();
       expect(
         within(shown).getByText(
-          'This account is also filled from Fixture savings. If another device imported those transactions, the Starting Balance waits until this device has them.',
+          'This account is also filled from Fixture savings (Fixture Credit Union). If another device imported those transactions, the Starting Balance waits until this device has them.',
         ),
       ).toBeVisible();
+    });
+
+    it('with another bank account filling it, says a Starting Balance may come and shows no difference', async () => {
+      serveMapping(
+        [
+          bankAccount('fa-3', 'Fixture card', null),
+          bankAccount('fa-4', 'Fixture savings', 'acct-savings'),
+        ],
+        {
+          'financial-account-preview': () => ({
+            data: {
+              ...emptyPreview,
+              revision: 'r11',
+              summary: { ...emptyPreview.summary, opening: 250000 },
+              ownRowsOutside: 1,
+              balances: { ...emptyPreview.balances, bank: 250000 },
+            },
+          }),
+        },
+      );
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(within(shown).queryByText(/Starting balance/)).toBeNull();
+      expect(
+        within(shown).getByText(
+          'This account is also filled from Fixture savings (Fixture Credit Union). If their bank transactions take the place of every transaction of yours here, the sync adds a Starting Balance too.',
+        ),
+      ).toBeVisible();
+      // The account holds the other bank account's rows too: no difference
+      // against this bank's balance alone.
+      const figures = within(shown).getByRole('group', { name: 'Balances' });
+      expect(within(figures).queryByText('Difference')).toBeNull();
+    });
+
+    it('tells apart bank accounts of the same name by their bank', async () => {
+      serve({
+        'bank-connections-get': () => ({ data: [healthy, expired] }),
+        'financial-accounts-get': () => ({
+          data: [
+            bankAccount('fa-3', 'Fixture card', null),
+            bankAccount('fa-4', 'Checking', 'acct-savings'),
+            bankAccount('fa-5', 'Checking', 'acct-savings', 'conn-b'),
+          ],
+        }),
+        'financial-account-preview': () => ({
+          data: {
+            ...emptyPreview,
+            revision: 'r12',
+            summary: { ...emptyPreview.summary, opening: 250000 },
+          },
+        }),
+      });
+      budgetAccounts = budget;
+      renderSection();
+      await userEvent.click(
+        (await screen.findAllByRole('button', { name: /Accounts · / }))[0],
+      );
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(
+        within(shown).getByText(
+          /also filled from Checking \(Fixture Credit Union\), Checking \(Fixture Card Co\)\./,
+        ),
+      ).toBeVisible();
+    });
+
+    it("keeps the bank's Starting Balance up to date when it is already here, though rows of the user's stay", async () => {
+      serveOne({
+        ...emptyPreview,
+        revision: 'r13',
+        summary: { ...emptyPreview.summary, opening: 250000 },
+        ownRowsOutside: 1,
+        openingHere: true,
+        balances: { ...emptyPreview.balances, bank: 250000 },
+      });
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(
+        within(shown).getByText(
+          "Transactions of your own stay in this account. The bank's Starting Balance already here stays too, and the sync keeps it at the bank's figure.",
+        ),
+      ).toBeVisible();
+      expect(
+        within(shown).queryByText(/starting balance stays yours/),
+      ).toBeNull();
     });
 
     it("says rows already here take the bank's amounts, with or without a starting balance", async () => {
@@ -1888,7 +1989,11 @@ describe('bank account mapping', () => {
         ...emptyPreview,
         revision: 'r9',
         summary: { ...emptyPreview.summary, opening: 250000 },
-        balances: { ...emptyPreview.balances, follows: -150 },
+        balances: {
+          ...emptyPreview.balances,
+          follows: -150,
+          amountChanges: -150,
+        },
       };
       serveOne(following);
       renderSection();
@@ -1908,6 +2013,23 @@ describe('bank account mapping', () => {
       shown = await panel();
       expect(within(shown).queryByText(/Starting balance/)).toBeNull();
       expect(within(shown).getByText(line)).toBeVisible();
+      await userEvent.click(
+        within(shown).getByRole('button', { name: 'Cancel' }),
+      );
+
+      // A pending row that posts unchanged moves sides; its amount stays.
+      serveOne({
+        ...following,
+        revision: 'r14',
+        balances: {
+          ...emptyPreview.balances,
+          follows: -1200,
+          amountChanges: 0,
+        },
+      });
+      await choose('Fixture card', 'Savings');
+      shown = await panel();
+      expect(within(shown).queryByText(/take the bank's amounts/)).toBeNull();
     });
 
     it('says rows on another device are not in a new account', async () => {

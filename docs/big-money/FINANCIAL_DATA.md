@@ -121,6 +121,12 @@ How it works:
     account are named on screen instead;
   - rows already linked here take the bank's status as well as its amount,
     so `follows` and `pending` move each to the side the sync leaves it on;
+    a reconciled row, and a split whose amount changes, stay as they are,
+    as the sync holds them (`locked`, `split`). `amountChanges` is the part
+    that changes amounts, without status moves or the opening;
+  - `openingHere`: the bank's opening is already a row of this account. An
+    opening whose acknowledged row is not on this device while a copy
+    holds its import ID waits (`duplicate-rows`);
   - whether the budget account is on Actual's own bank sync, which would go
     on adding copies;
   - the overlaps: each planned row the sync would add (not yet written
@@ -196,9 +202,13 @@ How it works:
     its own (held `own-history`); a hand-entered row Actual's import merges
     is the bank's by then. When the opening waits for another device, it
     says that instead, and when other bank accounts already fill the target
-    it names them and says the opening may wait for their transactions
-    from another device. It says what rows already linked here change when
-    they take the bank's amounts, with or without a Starting Balance. Otherwise it shows the bank's balance,
+    it names them, each with its bank, says the opening may wait for their
+    transactions from another device, or that one may be added when their
+    rows take the place of the user's, and leaves out the Difference, since
+    the account holds their rows too. It says what rows already linked here
+    change when they take the bank's amounts, with or without a Starting
+    Balance. When the bank's opening is already here and rows of the user's
+    stay, it says the sync keeps that opening at the bank's figure. Otherwise it shows the bank's balance,
     the account's balance after the import and the difference, and says
     the starting balance stays theirs. Both follow the person's ticks.
   - On a move it lists the user's rows whose bank copy sits in the old

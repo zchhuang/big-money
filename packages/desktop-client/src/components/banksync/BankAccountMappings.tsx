@@ -15,15 +15,22 @@ import { BankAccountMappingRow } from './BankAccountMappingRow';
 import { accountCollection, collectionThrough } from './connectionStatus';
 import type { ConfirmedPreview, MappingChoice } from './useFinancialAccounts';
 
-/** For each budget account, the names of the other bank accounts filling it. */
+/**
+ * For each budget account, the other bank accounts filling it, each named
+ * with its bank so two of the same name read apart.
+ */
 function filledFrom(
   accounts: readonly FinancialAccountEntity[],
   except: string,
+  institutions: Readonly<Record<string, string | null>>,
 ): Record<string, string[]> {
   const names: Record<string, string[]> = {};
-  for (const { id, name, actualAccountId } of accounts) {
+  for (const { id, name, actualAccountId, connections } of accounts) {
     if (id === except || actualAccountId === null) continue;
-    (names[actualAccountId] ??= []).push(name);
+    const bank = connections
+      .map(c => institutions[c.connectionId])
+      .find(institution => institution);
+    (names[actualAccountId] ??= []).push(bank ? `${name} (${bank})` : name);
   }
   return names;
 }
@@ -36,6 +43,8 @@ type BankAccountMappingsProps = {
   accounts: FinancialAccountListEntity[];
   /** Every bank account of the profile, to tell which share a budget account. */
   allAccounts: FinancialAccountEntity[];
+  /** Each connection's bank, by connection ID. */
+  institutions: Readonly<Record<string, string | null>>;
   budgetAccounts: AccountEntity[];
   /** Bank accounts with a change in flight. */
   saving: string[];
@@ -67,6 +76,7 @@ export function BankAccountMappings({
   investments,
   accounts,
   allAccounts,
+  institutions,
   budgetAccounts,
   saving,
   errors,
@@ -129,7 +139,7 @@ export function BankAccountMappings({
                     other.actualAccountId === account.actualAccountId,
                 )
                 .map(other => other.name)}
-              filledFrom={filledFrom(allAccounts, account.id)}
+              filledFrom={filledFrom(allAccounts, account.id, institutions)}
               isSaving={saving.includes(account.id)}
               error={errors[account.id] ?? null}
               onPreview={(choice, importStartDate) =>
