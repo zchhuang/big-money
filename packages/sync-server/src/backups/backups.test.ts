@@ -10,12 +10,15 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { gzipSync } from 'node:zlib';
 
+import { Encrypter } from 'age-encryption';
 import Database from 'better-sqlite3';
 import { load } from 'migrate';
+import * as tar from 'tar';
 
 import type { AccountDefinition, Observation, Source } from '#financial/models';
 import { createFinancialStore } from '#financial/store';
@@ -23,12 +26,19 @@ import { loadMigrationModules, migrationTitles } from '#migrations';
 import { createPlaidStore } from '#plaid/store';
 import { createVault } from '#plaid/vault';
 
-import { packArchive, parseIdentities, unpackArchive } from './archive';
+import { decryptArchive, packArchive, parseIdentities } from './archive';
 import { generateBackupKey, writeBackupKey } from './keys';
 import { createLocalTarget } from './local-target';
-import { BACKUP_NAME_PATTERN, BackupError, defaultLayout } from './models';
+import {
+  BACKUP_HISTORY,
+  BACKUP_NAME_PATTERN,
+  BackupError,
+  defaultLayout,
+  SERVER_LOCK,
+} from './models';
 import type { BackupErrorCode, BackupResult } from './models';
 import { restoreBackup } from './restore';
+import type { RestoreFileOps } from './restore';
 import { createBackup } from './service';
 
 // The W8.2 restore drill: a seeded server with sealed Plaid tokens and
@@ -174,7 +184,19 @@ function restoreOptions(archive: string) {
     target: dataDir,
     vaultKey,
     knownMigrations: ALL_MIGRATIONS,
+    // A wiped server has no backup history, so the owner confirms. The
+    // provenance tests below take this away.
+    confirmUnknown: async () => true,
   };
+}
+
+// Decrypts and extracts every entry of a backup, as an attacker holding the
+// public key and an old backup could not, but a test can.
+async function unpackAll(archive: string, dir: string) {
+  mkdirSync(dir, { recursive: true });
+  const tarFile = join(dir, '..', `${Date.now()}-plain.tar.gz`);
+  await decryptArchive(archive, [identity], tarFile);
+  await tar.x({ file: tarFile, cwd: dir });
 }
 
 async function expectCode(promise: Promise<unknown>, code: BackupErrorCode) {
@@ -228,6 +250,7 @@ describe('restore drill', () => {
       vault: 'opened',
       pendingMigrations: [],
       movedAside: null,
+      provenance: 'unknown',
       counts: {
         accounts: 1,
         budgets: 1,
@@ -405,8 +428,7 @@ describe('restore refuses', () => {
     // key, as someone holding the public key could.
     const work = join(root, 'tamper');
     const content = join(work, 'content');
-    mkdirSync(content, { recursive: true });
-    await unpackArchive(archive, [identity], join(work, 'in.tar.gz'), content);
+    await unpackAll(archive, content);
     const manifestPath = join(content, 'manifest.json');
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     manifest.files[0].sha256 = '0'.repeat(64);
@@ -499,5 +521,388 @@ describe('backup keys', () => {
     expect(privateKey).toMatch(/^AGE-SECRET-KEY-1/);
     expect(printed).not.toContain(privateKey);
     await expect(writeBackupKey(path)).rejects.toThrow();
+  });
+});
+
+describe('restore trusts only backups this server recorded', () => {
+  let backup: BackupResult;
+  let archive: string;
+
+  beforeEach(async () => {
+    await seedServer(dataDir, { bank: false });
+    backup = await backUp();
+    archive = join(backupsDir, backup.name);
+    (await accountDb()).close();
+  });
+
+  it('refuses an unrecorded backup unless the owner confirms, showing when and where it was made', async () => {
+    rmSync(dataDir, { recursive: true });
+    const refused = restoreBackup({
+      ...restoreOptions(archive),
+      confirmUnknown: undefined,
+    });
+    await expectCode(refused, 'unknown-backup');
+    await expect(refused).rejects.toThrow(
+      `made ${backup.manifest.createdAt} on "${hostname()}"`,
+    );
+    expect(existsSync(dataDir)).toBe(false);
+
+    const asked: unknown[] = [];
+    await expectCode(
+      restoreBackup({
+        ...restoreOptions(archive),
+        confirmUnknown: async shown => {
+          asked.push(shown);
+          return false;
+        },
+      }),
+      'restore-declined',
+    );
+    expect(asked).toEqual([
+      {
+        createdAt: backup.manifest.createdAt,
+        host: hostname(),
+        appVersion: 'test',
+      },
+    ]);
+    expect(existsSync(dataDir)).toBe(false);
+
+    const dryRun = await restoreBackup({
+      ...restoreOptions(archive),
+      confirmUnknown: undefined,
+      dryRun: true,
+    });
+    expect(dryRun.provenance).toBe('unknown');
+
+    const confirmed = await restoreBackup(restoreOptions(archive));
+    expect(confirmed.provenance).toBe('unknown');
+  });
+
+  it('restores a backup the server recorded without asking, and keeps the history', async () => {
+    const history = readFileSync(join(dataDir, BACKUP_HISTORY), 'utf8');
+    expect(history).toContain(`${backup.sha256}  ${backup.name}`);
+    const report = await restoreBackup({
+      ...restoreOptions(archive),
+      confirmUnknown: undefined,
+      replace: true,
+    });
+    expect(report.provenance).toBe('recorded');
+    expect(readFileSync(join(dataDir, BACKUP_HISTORY), 'utf8')).toBe(history);
+  });
+
+  it('refuses a backup planted in the backup folder by someone holding the public key', async () => {
+    // A valid archive and checksum file, re-encrypted to the public key.
+    const content = join(root, 'forged');
+    await unpackAll(archive, content);
+    const manifest = JSON.parse(
+      readFileSync(join(content, 'manifest.json'), 'utf8'),
+    );
+    const forgedName = 'big-money-20261213T000000000Z.tar.gz.age';
+    await createLocalTarget(backupsDir).put(
+      forgedName,
+      await packArchive(
+        content,
+        [
+          'manifest.json',
+          ...manifest.files.map((f: { path: string }) => f.path),
+        ],
+        join(root, 'forged.tar.gz'),
+        [recipient],
+      ),
+    );
+    const before = readFileSync(
+      join(dataDir, 'server-files', 'account.sqlite'),
+    );
+    await expectCode(
+      restoreBackup({
+        ...restoreOptions(join(backupsDir, forgedName)),
+        confirmUnknown: undefined,
+        replace: true,
+      }),
+      'unknown-backup',
+    );
+    expect(
+      readFileSync(join(dataDir, 'server-files', 'account.sqlite')),
+    ).toEqual(before);
+  });
+});
+
+describe('a failed --replace leaves the old data in place', () => {
+  let archive: string;
+  let before: Buffer;
+
+  beforeEach(async () => {
+    await seedServer(dataDir, { bank: false });
+    archive = join(backupsDir, (await backUp()).name);
+    (await accountDb()).close();
+    // Changed after the backup, so the old data is told apart from it.
+    writeFileSync(join(dataDir, 'newer-than-backup'), 'old data');
+    before = readFileSync(join(dataDir, 'server-files', 'account.sqlite'));
+  });
+
+  function injected(): Promise<never> {
+    return Promise.reject(
+      Object.assign(new Error('injected'), { code: 'EIO' }),
+    );
+  }
+
+  function failRename(...calls: number[]): RestoreFileOps['rename'] {
+    let call = 0;
+    return async (from, to) => {
+      call += 1;
+      if (calls.includes(call)) return injected();
+      const { rename } = await import('node:fs/promises');
+      return rename(from, to);
+    };
+  }
+
+  function leftovers() {
+    return readdirSync(root).filter(
+      name =>
+        name.startsWith('data.before-restore-') ||
+        name.startsWith('.big-money-restore-'),
+    );
+  }
+
+  it.each<[string, () => Partial<RestoreFileOps>]>([
+    ['removing the manifest', () => ({ rm: injected })],
+    ['making the files private', () => ({ chmod: injected })],
+    ['copying the backup history', () => ({ copyFile: injected })],
+    ['moving the old data aside', () => ({ rename: failRename(1) })],
+    ['moving the restore into place', () => ({ rename: failRename(2) })],
+  ])('when %s fails', async (_step, fileOps) => {
+    await expectCode(
+      restoreBackup({
+        ...restoreOptions(archive),
+        replace: true,
+        fileOps: fileOps(),
+      }),
+      'restore-failed',
+    );
+    expect(readFileSync(join(dataDir, 'newer-than-backup'), 'utf8')).toBe(
+      'old data',
+    );
+    expect(
+      readFileSync(join(dataDir, 'server-files', 'account.sqlite')),
+    ).toEqual(before);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it('says where the old data is when it cannot be put back', async () => {
+    const failed = restoreBackup({
+      ...restoreOptions(archive),
+      replace: true,
+      fileOps: { rename: failRename(2, 3) },
+    });
+    await expectCode(failed, 'restore-rollback-failed');
+    const [aside] = leftovers().filter(name =>
+      name.startsWith('data.before-restore-'),
+    );
+    expect(aside).toBeDefined();
+    await expect(failed).rejects.toThrow(`old data is in ${join(root, aside)}`);
+    expect(readFileSync(join(root, aside, 'newer-than-backup'), 'utf8')).toBe(
+      'old data',
+    );
+  });
+});
+
+describe('restore refuses a running server', () => {
+  let archive: string;
+
+  beforeEach(async () => {
+    await seedServer(dataDir, { bank: false });
+    archive = join(backupsDir, (await backUp()).name);
+    (await accountDb()).close();
+  });
+
+  function lock(pid: number, host = hostname()) {
+    writeFileSync(
+      join(dataDir, SERVER_LOCK),
+      JSON.stringify({ pid, host, startedAt: '2026-12-12T00:00:00Z' }),
+    );
+  }
+
+  it.each<[string, () => void]>([
+    ['a live process on this machine', () => lock(process.ppid)],
+    [
+      'another machine, which it cannot check',
+      () => lock(process.pid, 'other-host'),
+    ],
+  ])('holding the lock: %s', async (_holder, holdLock) => {
+    holdLock();
+    const before = readFileSync(
+      join(dataDir, 'server-files', 'account.sqlite'),
+    );
+    const refused = restoreBackup({
+      ...restoreOptions(archive),
+      replace: true,
+    });
+    await expectCode(refused, 'server-running');
+    await expect(refused).rejects.toThrow(join(dataDir, SERVER_LOCK));
+    expect(
+      readFileSync(join(dataDir, 'server-files', 'account.sqlite')),
+    ).toEqual(before);
+    // A dry run does not touch the target, so it may run.
+    await expect(
+      restoreBackup({ ...restoreOptions(archive), dryRun: true }),
+    ).resolves.toMatchObject({ dryRun: true });
+  });
+
+  it('restores over a lock left by a stopped server', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const deadPid = spawnSync(process.execPath, ['-e', '']).pid;
+    lock(deadPid);
+    const report = await restoreBackup({
+      ...restoreOptions(archive),
+      replace: true,
+    });
+    expect(report.movedAside).not.toBeNull();
+  });
+});
+
+describe('restore refuses hostile archives', () => {
+  let archive: string;
+
+  beforeEach(async () => {
+    await seedServer(dataDir, { bank: false });
+    archive = join(backupsDir, (await backUp()).name);
+    await wipe();
+  });
+
+  function entry(
+    path: string,
+    body: Buffer,
+    type: 'File' | 'SymbolicLink' | 'Link' = 'File',
+    linkpath?: string,
+  ): Buffer {
+    const header = new tar.Header({
+      path,
+      mode: 0o600,
+      uid: 0,
+      gid: 0,
+      size: type === 'File' ? body.length : 0,
+      mtime: new Date(0),
+      type,
+      linkpath,
+    });
+    const block = Buffer.alloc(512);
+    header.encode(block, 0);
+    if (type !== 'File') return block;
+    const padding = Buffer.alloc((512 - (body.length % 512)) % 512);
+    return Buffer.concat([block, body, padding]);
+  }
+
+  // The real backup's entries plus `extra`, as raw tar blocks, encrypted to
+  // the owner's public key: what someone holding that key could make.
+  async function forge(
+    extra: Buffer[],
+    replace: Record<string, Buffer> = {},
+  ): Promise<string> {
+    const content = join(root, `real-${Math.random()}`);
+    await unpackAll(archive, content);
+    const manifest = JSON.parse(
+      readFileSync(join(content, 'manifest.json'), 'utf8'),
+    );
+    const paths: string[] = [
+      'manifest.json',
+      ...manifest.files.map((f: { path: string }) => f.path),
+    ];
+    const blocks = paths.map(path =>
+      entry(path, replace[path] ?? readFileSync(join(content, path))),
+    );
+    const tarball = gzipSync(
+      Buffer.concat([...blocks, ...extra, Buffer.alloc(1024)]),
+    );
+    const encrypter = new Encrypter();
+    encrypter.addRecipient(recipient);
+    const forged = join(root, `forged-${Math.random()}.tar.gz.age`);
+    writeFileSync(forged, await encrypter.encrypt(tarball));
+    return forged;
+  }
+
+  it('restores a forged copy with nothing added (the forgery itself works)', async () => {
+    await expect(
+      restoreBackup(restoreOptions(await forge([]))),
+    ).resolves.toMatchObject({ provenance: 'unknown' });
+  });
+
+  const evil = Buffer.from('not yours');
+  it.each<[string, () => Buffer[]]>([
+    ['a path that climbs out with ..', () => [entry('../escaped', evil)]],
+    ['an absolute path', () => [entry('/tmp/big-money-absolute', evil)]],
+    [
+      'a symbolic link on a backup path',
+      () => [
+        entry('user-files/file-evil.blob', evil, 'SymbolicLink', '/etc/passwd'),
+      ],
+    ],
+    [
+      'a hard link on a backup path',
+      () => [
+        entry(
+          'user-files/file-evil.blob',
+          evil,
+          'Link',
+          'server-files/account.sqlite',
+        ),
+      ],
+    ],
+    ['a repeated entry', () => [entry('server-files/account.sqlite', evil)]],
+  ])('%s', async (_case, extra) => {
+    await expectCode(
+      restoreBackup(restoreOptions(await forge(extra()))),
+      'unsafe-archive',
+    );
+    expect(existsSync(dataDir)).toBe(false);
+    expect(existsSync(join(root, 'escaped'))).toBe(false);
+  });
+
+  it('an entry the manifest does not list', async () => {
+    await expectCode(
+      restoreBackup(
+        restoreOptions(
+          await forge([entry('user-files/file-extra.blob', evil)]),
+        ),
+      ),
+      'checksum-mismatch',
+    );
+    expect(existsSync(dataDir)).toBe(false);
+  });
+
+  it('an entry larger than the manifest says, before writing it', async () => {
+    const huge = Buffer.alloc(4 * 1024 * 1024, 1);
+    await expectCode(
+      restoreBackup(
+        restoreOptions(
+          await forge([], { 'user-files/file-demo-budget.blob': huge }),
+        ),
+      ),
+      'size-mismatch',
+    );
+    expect(existsSync(dataDir)).toBe(false);
+  });
+});
+
+describe('plaintext staging', () => {
+  it('removes staging a crash left behind, but not a recent one', async () => {
+    const { utimesSync } = await import('node:fs');
+    await seedServer(dataDir, { bank: false });
+    const staging = join(dataDir, '.backup-tmp');
+    const old = join(staging, 'run-crashed');
+    const recent = join(staging, 'run-still-going');
+    const restoreLeftover = join(root, '.big-money-restore-crashed');
+    for (const dir of [old, recent, restoreLeftover]) {
+      mkdirSync(dir, { recursive: true });
+    }
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    utimesSync(old, twoHoursAgo, twoHoursAgo);
+    utimesSync(restoreLeftover, twoHoursAgo, twoHoursAgo);
+
+    const backup = await backUp();
+    expect(readdirSync(staging)).toEqual(['run-still-going']);
+
+    await wipe();
+    await restoreBackup(restoreOptions(join(backupsDir, backup.name)));
+    expect(existsSync(restoreLeftover)).toBe(false);
   });
 });

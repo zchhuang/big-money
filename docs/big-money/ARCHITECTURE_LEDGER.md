@@ -818,6 +818,18 @@ aside with `--replace`), after checking the outer checksum, every file against
 the manifest, integrity, known migrations and the vault key; pending
 migrations run on the next server start.
 
+Because the public key is not secret, anyone who can write to the backup
+folder can plant a valid backup. The server records each backup's checksum in
+`backup-history.log` in its data folder, and restore refuses a backup no
+history lists unless the owner passes `--allow-unknown` and confirms the
+manifest's time and machine. Restore lists every archive entry before writing
+any (regular files on known paths, each once, exactly the manifest's files at
+its sizes), does every fallible step on a staged copy, and only then swaps it
+in, putting the old folder back if the swap fails. A running server holds
+`.server.lock` in its data folder (taken in `app.ts` before migrations);
+restore refuses a target whose lock is live or from another machine, and a
+second server refuses a held folder.
+
 Rejected: a symmetric backup key (the server would hold it, so its disk
 would open every backup) and restic or borg (an external binary, still
 needing our snapshot). Consequence: losing the backup key loses the backups;

@@ -85,15 +85,11 @@ export async function packArchive(
   return nodeStream(await encrypter.encrypt(webStream(tarFile)));
 }
 
-/**
- * Decrypts `archive` with the owner's private keys into `tarFile`, then
- * extracts it into `contentDir`, regular files on known paths only.
- */
-export async function unpackArchive(
+/** Decrypts `archive` with the owner's private keys into `tarFile`. */
+export async function decryptArchive(
   archive: string,
   identities: string[],
   tarFile: string,
-  contentDir: string,
 ): Promise<void> {
   const decrypter = new Decrypter();
   for (const identity of identities) {
@@ -120,13 +116,66 @@ export async function unpackArchive(
       nodeStream(plain),
       createWriteStream(tarFile, { mode: 0o600 }),
     );
+  } catch {
+    throw new BackupError('damaged-archive');
+  }
+}
+
+export type ArchiveEntry = { path: string; size: number };
+
+/**
+ * Every entry of a decrypted archive, read from the headers without writing
+ * anything. Refuses the whole archive for any entry a backup never has: a
+ * link or other non-file, a path outside the known ones (absolute, `..`),
+ * or a path that repeats.
+ */
+export async function listArchive(tarFile: string): Promise<ArchiveEntry[]> {
+  const entries: ArchiveEntry[] = [];
+  const seen = new Set<string>();
+  let unsafe = false;
+  try {
+    await tar.t({
+      file: tarFile,
+      strict: true,
+      onReadEntry: entry => {
+        if (
+          entry.type !== 'File' ||
+          !isArchivePath(entry.path) ||
+          seen.has(entry.path)
+        ) {
+          unsafe = true;
+        }
+        seen.add(entry.path);
+        entries.push({ path: entry.path, size: entry.size });
+        entry.resume();
+      },
+    });
+  } catch {
+    throw new BackupError('damaged-archive');
+  }
+  if (unsafe) throw new BackupError('unsafe-archive');
+  return entries;
+}
+
+/**
+ * Extracts the listed `paths`, and only those, as regular files. Call after
+ * `listArchive` accepted the archive and its sizes matched the manifest, so
+ * no more is written than the manifest declares.
+ */
+export async function extractArchive(
+  tarFile: string,
+  contentDir: string,
+  paths: string[],
+): Promise<void> {
+  const wanted = new Set(paths);
+  try {
     await tar.x({
       file: tarFile,
       cwd: contentDir,
       strict: true,
       noChmod: true,
       filter: (path, entry) =>
-        'type' in entry && entry.type === 'File' && isArchivePath(path),
+        'type' in entry && entry.type === 'File' && wanted.has(path),
     });
   } catch {
     throw new BackupError('damaged-archive');

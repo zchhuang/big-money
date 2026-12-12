@@ -3480,3 +3480,37 @@ and completed-task reports. Their checks are historical results, not new reruns.
   `/health`, W10 alert for a failed or 48-hour-missing backup, cleanup of
   stale `.backup-tmp`), M3 (S3-compatible target), W8.3 (export, deletion,
   vault key rotation).
+- **Review fixes (coordinator, 2026-12-12, on 6d4def1f9):**
+  - A failed `--replace` kept neither copy. Restore now removes the manifest,
+    copies the old history and sets permissions on the staged copy before
+    the target is touched; the swap puts the old folder back on failure
+    (`restore-failed`), or names it (`restore-rollback-failed`). File
+    operations are injectable (`fileOps`); a failure injected at each of the
+    five steps leaves the old data byte-equal with no leftovers.
+  - Restoring under a running server: `server-lock.ts`. The server takes
+    `.server.lock` (pid, host) in `app.ts` before migrations, waiting up to
+    5 s for a restarting holder; a second server refuses. Restore refuses a
+    live or other-host lock (`server-running`), before staging and again
+    right before the swap. Verified on a built server: the second server and
+    a `--replace` restore were both refused, and the restore succeeded once
+    the server was stopped.
+  - Forged backups: `history.ts` records each backup's checksum in
+    `backup-history.log` in the data folder; restore refuses unrecorded ones
+    (`unknown-backup`, with the manifest's time and new `host`) unless the
+    owner passes `--allow-unknown` and types `restore` (`restore-declined`
+    otherwise). `--replace` carries the old history over. BACKUP.md
+    describes the threat.
+  - Hostile archives: `listArchive` reads every header first and refuses
+    links, non-files, unknown, absolute or `..` paths and repeats
+    (`unsafe-archive`); entries must equal the manifest's files and sizes
+    before extraction (`checksum-mismatch`, `size-mismatch`), which caps what
+    is written. Tests forge raw tar blocks for each case.
+  - Nits: group databases open read-only; stale `.backup-tmp/run-*` and
+    `.big-money-restore-*` (an hour old) are removed by each run; BACKUP.md
+    states that restore writes the default layout (the script notes it when
+    the env sets another) and gives the `age` command for the drill.
+  - Checks: `backups.test.ts` 36 and `server-lock.test.ts` 5 pass. Mutations
+    each turned their tests red: no rollback; the staged steps after the
+    swap (the old order); no running-server check; provenance ignored;
+    `listArchive` without its type, path or duplicate check; no
+    header-manifest check; the lock never refusing or never waiting.

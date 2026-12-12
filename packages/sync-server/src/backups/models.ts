@@ -41,6 +41,8 @@ export type BackupManifest = {
   version: number;
   createdAt: string;
   appVersion: string;
+  /** The machine that made it, shown when a backup's origin is unknown. */
+  host: string;
   /** Migrations applied to the backed-up server, oldest first. */
   migrations: string[];
   files: ManifestFile[];
@@ -76,7 +78,17 @@ export type RestoreReport = {
   vault: VaultCheck;
   /** Where `--replace` moved the old data directory. Never pruned. */
   movedAside: string | null;
+  /**
+   * `recorded`: this server's backup history lists the archive. `unknown`:
+   * it does not, or there is no history (a lost server); the owner confirmed.
+   */
+  provenance: 'recorded' | 'unknown';
 };
+
+/** The history file a server keeps of the backups it made. */
+export const BACKUP_HISTORY = 'backup-history.log';
+/** The lock file a running server holds in its data directory. */
+export const SERVER_LOCK = '.server.lock';
 
 export const BACKUP_ERRORS = {
   'no-recipients':
@@ -104,6 +116,20 @@ export const BACKUP_ERRORS = {
     'PLAID_ENCRYPTION_KEY does not open the sealed bank data in this backup. Use the vault key the server had when this backup was made.',
   'vault-key-invalid':
     'PLAID_ENCRYPTION_KEY must be a base64-encoded 32-byte key.',
+  'size-mismatch':
+    'A file in the backup is not the size its manifest lists, so it was not written. The backup was changed; try an older one.',
+  'unsafe-archive':
+    'The backup holds entries a Big Money backup never has (links, paths outside the data folder, or repeated files). This server did not make it; do not use it.',
+  'unknown-backup':
+    'This server has no record of making this backup. Anyone with the public key can make one, so check that it is yours. To restore it anyway, pass --allow-unknown and confirm.',
+  'restore-declined':
+    'Not restored: you did not confirm the backup. Nothing was changed.',
+  'server-running':
+    'A server is running on the target folder. Stop the server first. If it is stopped and this persists, delete the lock file.',
+  'restore-failed':
+    'The restore could not be finished. Nothing was changed in the target folder.',
+  'restore-rollback-failed':
+    'The restore could not be finished, and the old data could not be moved back.',
 } as const;
 
 export type BackupErrorCode = keyof typeof BACKUP_ERRORS;
@@ -111,8 +137,9 @@ export type BackupErrorCode = keyof typeof BACKUP_ERRORS;
 /** An expected failure with a message for the owner; never holds secrets. */
 export class BackupError extends Error {
   readonly code: BackupErrorCode;
-  constructor(code: BackupErrorCode) {
-    super(BACKUP_ERRORS[code]);
+  /** Details for the owner: a path, a time. */
+  constructor(code: BackupErrorCode, detail?: string) {
+    super(detail ? `${BACKUP_ERRORS[code]} ${detail}` : BACKUP_ERRORS[code]);
     this.name = 'BackupError';
     this.code = code;
   }

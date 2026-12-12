@@ -16,11 +16,17 @@ backup are M2. An off-site S3-compatible target is M3.
 | `server-files/account.sqlite`: accounts, sessions, budgets list, profiles, Plaid connections, financial records, connector secrets, jobs, alerts | The **vault key** (`PLAID_ENCRYPTION_KEY`) |
 | `user-files/`: every budget file and its sync messages                                                                                           | `config.json` and `.env` files             |
 | `.migrate`: which migrations ran                                                                                                                 | The **backup private key**                 |
+|                                                                                                                                                  | `backup-history.log` and `.server.lock`    |
 
 Sealed values (Plaid tokens, connector secrets, financial payloads) stay
 sealed with the vault key inside the backup. Everything else in
 `account.sqlite`, and every budget unless you turned on Actual's own
 encryption, is plain, which is why the whole backup is encrypted.
+
+Plaintext staging (`<data folder>/.backup-tmp/`, and
+`.big-money-restore-*` beside a restore target) is private to you and removed
+when each run ends; a run also removes any its kind left over an hour ago by
+a crash.
 
 A backup is made while the server runs: SQLite's online backup copies the
 databases, and budget files are replaced atomically, so a copy is never half
@@ -124,10 +130,23 @@ PLAID_ENCRYPTION_KEY=… yarn workspace @actual-app/sync-server backup:restore \
 ```
 
 It asks for the backup key (paste it; nothing is shown), then decrypts into a
-private temporary folder, checks the checksum file, every file against the
-manifest, the database integrity, that this server version knows every
-migration in it, and that the vault key opens the sealed data. It prints what
-the backup holds and removes the temporary folder. Set the vault key in the
+private temporary folder and checks, in order:
+
+- the checksum file beside the backup;
+- every entry in the archive: regular files on the paths a backup uses, each
+  once. A link, an absolute path, a `..` path or a repeated entry refuses the
+  whole backup;
+- that the entries are exactly the manifest's files at the manifest's sizes,
+  before any of them is written, so a backup cannot fill the disk past what
+  its manifest declares;
+- every file's checksum, and the databases' integrity;
+- that this server version knows every migration in it;
+- that the vault key opens the sealed data;
+- whether this server's [backup history](#backups-you-did-not-make) records
+  it.
+
+It prints what the backup holds, when and on which machine it was made, and
+removes the temporary folder. Set the vault key in the
 environment as the server would have it; a backup with sealed data and no key
 is refused.
 
@@ -142,19 +161,58 @@ PLAID_ENCRYPTION_KEY=… yarn workspace @actual-app/sync-server backup:restore \
 ```
 
 The same checks, then the data is written into `--to`, which must be empty or
-missing. Restored folders are 0700 and files 0600. The layout is the server's
-default (`server-files/`, `user-files/`, `.migrate`), so point
-`ACTUAL_DATA_DIR` at the folder and leave `ACTUAL_SERVER_FILES` and
-`ACTUAL_USER_FILES` unset.
+missing. Restored folders are 0700 and files 0600.
+
+**Layout.** Restore always writes the server's default layout inside `--to`
+(`server-files/`, `user-files/`, `.migrate`), whatever `ACTUAL_SERVER_FILES`
+and `ACTUAL_USER_FILES` say; it prints a note when they are set. Start the
+restored server with `ACTUAL_DATA_DIR` pointing at the folder and those two
+unset. (Backups do read a custom layout.)
+
+**Stop the server first.** A running server holds `<data folder>/.server.lock`
+with its process and machine. Restore refuses a target whose lock is held by
+a live process on this machine, or by another machine, which it cannot check
+(another Docker container, say). If the server is stopped and the refusal
+persists, the lock is left from that other machine: delete
+`.server.lock` and run the restore again. A dry run reads no lock. A second
+server started on a folder another live server holds also refuses to start
+(after waiting up to five seconds for a restarting one to stop).
 
 - `--replace`: restore over a folder that has data. The old folder is
   **moved** to `<folder>.before-restore-<time>`, never deleted, and **never
   pruned automatically**: remove it yourself once the restored server works.
 - `--without-vault-key`: restore a backup with sealed data when the vault key
   is lost. Sealed bank data stays unreadable; you link banks again.
+- `--allow-unknown`: restore a backup this server's history does not record,
+  after you confirm it (next section). Needed after losing the server, whose
+  history went with it.
 
-Each refusal prints what to do; nothing is written to `--to` when a check
-fails.
+Each refusal prints what to do. Every step that can fail runs on a private
+copy beside `--to` first; the target is touched only by the final swap. If
+that swap fails, the old folder is moved back and the message says nothing
+changed. If moving it back fails too, the message says where your old data
+is (`<folder>.before-restore-<time>`) so you can move it back yourself.
+
+### Backups you did not make
+
+Anyone with the **public** key can make a valid backup and its checksum file:
+the public key is not secret, and the backup folder may be writable by more
+than this server (an iCloud or Dropbox folder, a shared disk, or anyone who
+gets into that account). A planted backup would replace every account,
+password hash and session when restored. So:
+
+- Each backup the server makes is recorded in `backup-history.log` in its
+  data folder (checksum, name, time), never in the backup folder.
+- Restore reads the history of the target folder and of the server it is
+  configured for. A backup they do not list is refused, with the creation
+  time and machine name its manifest claims, unless you pass
+  `--allow-unknown`; then you are shown those again and must type `restore`.
+- After losing the server, its history is gone, so every restore needs
+  `--allow-unknown`. Before confirming, check that the time and machine match
+  a backup you expect, and that the file came from your own disk. The
+  manifest's claims are written by whoever made the file: they help you spot
+  a stranger's backup, not prove one is yours.
+- `--replace` keeps the old folder's history in the restored one.
 
 ### 4. Start the server
 
@@ -180,9 +238,22 @@ the keys you stored open your backups.
 
 1. `backup:now`.
 2. `backup:restore <newest backup> --dry-run`, with the backup key from your
-   password manager and the vault key from its entry.
+   password manager and the vault key from its entry. It should not warn that
+   the backup is unrecorded.
 3. Check the counts it prints (accounts, budgets, bank connections) against
    what you expect.
+4. Once, after setup: open the newest backup with the standard `age` tool,
+   to prove you could restore without this code (install `age` from
+   <https://age-encryption.org>, for example `brew install age`). Paste the
+   private key into a file only for this, and delete it afterwards:
+
+   ```bash
+   age -d -i key.txt "$BACKUP_DIR"/big-money-….tar.gz.age | tar tzv
+   rm key.txt
+   ```
+
+   It lists `manifest.json`, `server-files/account.sqlite`, your budget files
+   and `.migrate`.
 
 For a full drill, restore with `--to` into a new empty folder, start a second
 server on it with another port (`ACTUAL_DATA_DIR=<folder> ACTUAL_PORT=5007`),
@@ -193,8 +264,11 @@ with an account, a budget and its sync messages, a Plaid connection with a
 sealed placeholder token and sealed financial rows, then backs up, wipes,
 restores and uses it, including after a simulated upgrade. It also checks each
 refusal: a wrong backup key, a wrong or missing vault key, a cut-short
-archive, a manifest whose checksum does not match, a non-empty target, and a
-backup from a newer version.
+archive, a manifest whose checksum does not match, a non-empty target, a
+backup from a newer version, a running server, an unrecorded or planted
+backup, and archives with `..` or absolute paths, links, repeated entries,
+entries the manifest does not list, or entries larger than it says. A
+failure injected at each step of `--replace` leaves the old data in place.
 
 ## Without Big Money's code
 

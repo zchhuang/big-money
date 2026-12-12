@@ -1,15 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  rmdir,
-} from 'node:fs/promises';
+import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 
@@ -19,14 +10,23 @@ import { financialContext } from '#financial/repository';
 import { createVault } from '#plaid/vault';
 import { keyOpensSealedData } from '#profiles/secrets';
 
-import { isArchivePath, unpackArchive } from './archive';
+import {
+  decryptArchive,
+  extractArchive,
+  isArchivePath,
+  listArchive,
+} from './archive';
+import type { ArchiveEntry } from './archive';
+import { readBackupHistory } from './history';
 import { isMissing } from './local-target';
 import {
   ARCHIVE_ACCOUNT_DB,
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
+  BACKUP_HISTORY,
   BackupError,
   MANIFEST_NAME,
+  SERVER_LOCK,
 } from './models';
 import type {
   BackupCounts,
@@ -34,7 +34,33 @@ import type {
   RestoreReport,
   VaultCheck,
 } from './models';
+import { serverMayBeRunning } from './server-lock';
 import { describeFile } from './snapshot';
+import { removeStaleStaging } from './staging';
+
+const STAGING_PREFIX = '.big-money-restore-';
+const MAX_MANIFEST_BYTES = 1024 * 1024;
+
+/** The file operations a restore makes; tests replace them to inject failures. */
+export type RestoreFileOps = {
+  rename(from: string, to: string): Promise<void>;
+  rm(path: string): Promise<void>;
+  chmod(path: string, mode: number): Promise<void>;
+  copyFile(from: string, to: string): Promise<void>;
+};
+
+const FILE_OPS: RestoreFileOps = {
+  rename: (from, to) => fs.rename(from, to),
+  rm: path => fs.rm(path),
+  chmod: (path, mode) => fs.chmod(path, mode),
+  copyFile: (from, to) => fs.copyFile(from, to),
+};
+
+export type UnknownBackup = {
+  createdAt: string;
+  host: string;
+  appVersion: string;
+};
 
 export type RestoreOptions = {
   /** The `.tar.gz.age` file. A `.sha256` beside it is checked first. */
@@ -52,41 +78,70 @@ export type RestoreOptions = {
   dryRun?: boolean;
   /** Every migration this server version has. */
   knownMigrations: string[];
+  /**
+   * Backup history files to check the archive against, besides the target's
+   * own. None existing means the history is unavailable.
+   */
+  historyPaths?: string[];
+  /**
+   * Asked before restoring a backup no history records. Without it, such a
+   * backup is refused (a dry run only reports it).
+   */
+  confirmUnknown?: (backup: UnknownBackup) => Promise<boolean>;
   now?: Date;
+  fileOps?: Partial<RestoreFileOps>;
 };
 
 /**
- * Restores a backup into an empty data directory, after checking every file,
- * the schema version and the vault key. Pending migrations run when the server
- * next starts, as after any upgrade.
+ * Restores a backup into an empty data directory, after checking every entry,
+ * file, the schema version, the vault key and where the backup came from.
+ * Everything that can fail is done on a staged copy first; only then is the
+ * target swapped, and a failed swap is put back. Pending migrations run when
+ * the server next starts, as after any upgrade.
  */
 export async function restoreBackup(
   options: RestoreOptions,
 ): Promise<RestoreReport> {
   const { archive, dryRun = false, now = new Date() } = options;
+  const ops: RestoreFileOps = { ...FILE_OPS, ...options.fileOps };
   const target = options.target ? resolve(options.target) : null;
   if (!dryRun && !target) throw new Error('restore needs a target folder');
   const targetHasData = target ? await hasEntries(target) : false;
+  if (!dryRun && target && serverMayBeRunning(target)) {
+    throw new BackupError('server-running', join(target, SERVER_LOCK));
+  }
   if (!dryRun && targetHasData && !options.replace) {
     throw new BackupError('target-not-empty');
   }
-  await checkSidecar(archive);
+  const archiveHash = await sha256Of(archive);
+  await checkSidecar(archive, archiveHash);
 
   // Plaintext is staged beside the target, so it can be renamed into place,
   // and private to the owner (mkdtemp makes it 0700).
   const stagingParent = target && !dryRun ? dirname(target) : tmpdir();
-  await mkdir(stagingParent, { recursive: true });
-  const staging = await mkdtemp(join(stagingParent, '.big-money-restore-'));
+  await fs.mkdir(stagingParent, { recursive: true });
+  await removeStaleStaging(stagingParent, STAGING_PREFIX, now.getTime());
+  const staging = await fs.mkdtemp(join(stagingParent, STAGING_PREFIX));
   try {
     const contentDir = join(staging, 'content');
-    await mkdir(contentDir, { mode: 0o700 });
-    await unpackArchive(
-      archive,
-      options.identities,
-      join(staging, 'archive.tar.gz'),
-      contentDir,
-    );
+    await fs.mkdir(contentDir, { mode: 0o700 });
+    const tarFile = join(staging, 'archive.tar.gz');
+    await decryptArchive(archive, options.identities, tarFile);
+    const entries = await listArchive(tarFile);
+    const manifestEntry = entries.find(entry => entry.path === MANIFEST_NAME);
+    if (!manifestEntry || manifestEntry.size > MAX_MANIFEST_BYTES) {
+      throw new BackupError('not-a-backup');
+    }
+    await extractArchive(tarFile, contentDir, [MANIFEST_NAME]);
     const manifest = await readManifest(contentDir);
+    // The headers must declare exactly the manifest's files and sizes, so
+    // extraction writes no more than the manifest says.
+    checkEntries(entries, manifest);
+    await extractArchive(
+      tarFile,
+      contentDir,
+      manifest.files.map(file => file.path),
+    );
     await checkFiles(contentDir, manifest);
 
     const known = new Set(options.knownMigrations);
@@ -120,40 +175,130 @@ export async function restoreBackup(
       accountDb.close();
     }
 
-    const report = {
+    const targetHistory = target ? join(target, BACKUP_HISTORY) : null;
+    const history = await readBackupHistory([
+      ...(targetHistory ? [targetHistory] : []),
+      ...(options.historyPaths ?? []),
+    ]);
+    const provenance: RestoreReport['provenance'] = history?.has(archiveHash)
+      ? 'recorded'
+      : 'unknown';
+    const report: RestoreReport = {
       dryRun,
       manifest,
       counts,
       pendingMigrations,
       vault,
       movedAside: null,
+      provenance,
     };
     if (dryRun || !target) return report;
 
-    let movedAside: string | null = null;
-    if (targetHasData) {
-      // Never deleted, and never pruned: the owner removes it when sure.
-      const stamp = now.toISOString().replace(/[-:.]/g, '');
-      movedAside = `${target}.before-restore-${stamp}`;
-      await rename(target, movedAside);
-    } else {
-      await rmdir(target).catch((error: unknown) => {
-        if (!isMissing(error)) throw error;
-      });
+    if (provenance === 'unknown') {
+      const backup = {
+        createdAt: manifest.createdAt,
+        host: manifest.host,
+        appVersion: manifest.appVersion,
+      };
+      if (!options.confirmUnknown) {
+        throw new BackupError(
+          'unknown-backup',
+          `It says it was made ${backup.createdAt} on "${backup.host}".`,
+        );
+      }
+      if (!(await options.confirmUnknown(backup))) {
+        throw new BackupError('restore-declined');
+      }
     }
-    // The manifest has been checked; the server does not read it.
-    await rm(join(contentDir, MANIFEST_NAME));
-    await makePrivate(contentDir);
-    await rename(contentDir, target);
+
+    // Every fallible step on the staged copy, before the target is touched.
+    try {
+      // The manifest has been checked; the server does not read it.
+      await ops.rm(join(contentDir, MANIFEST_NAME));
+      if (targetHasData && targetHistory) {
+        await copyIfPresent(
+          ops,
+          targetHistory,
+          join(contentDir, BACKUP_HISTORY),
+        );
+      }
+      await makePrivate(ops, contentDir);
+    } catch {
+      throw new BackupError('restore-failed');
+    }
+    // A server may have started while the backup was checked.
+    if (serverMayBeRunning(target)) {
+      throw new BackupError('server-running', join(target, SERVER_LOCK));
+    }
+    const movedAside = await swapInto(ops, contentDir, target, {
+      targetHasData,
+      now,
+    });
     return { ...report, movedAside };
   } finally {
-    await rm(staging, { recursive: true, force: true });
+    await fs.rm(staging, { recursive: true, force: true });
+  }
+}
+
+// Puts the staged data in place of the target. Returns where the old data
+// went. On failure the target is as it was, or, if putting it back failed
+// too, the error says where the old data is.
+async function swapInto(
+  ops: RestoreFileOps,
+  contentDir: string,
+  target: string,
+  { targetHasData, now }: { targetHasData: boolean; now: Date },
+): Promise<string | null> {
+  if (!targetHasData) {
+    // Missing or an empty folder: nothing to keep.
+    try {
+      await fs.rmdir(target);
+    } catch (error) {
+      if (!isMissing(error)) throw new BackupError('restore-failed');
+    }
+    try {
+      await ops.rename(contentDir, target);
+    } catch {
+      await fs.mkdir(target, { recursive: true }).catch(() => undefined);
+      throw new BackupError('restore-failed');
+    }
+    return null;
+  }
+  // Never deleted, and never pruned: the owner removes it when sure.
+  const stamp = now.toISOString().replace(/[-:.]/g, '');
+  const movedAside = `${target}.before-restore-${stamp}`;
+  try {
+    await ops.rename(target, movedAside);
+  } catch {
+    throw new BackupError('restore-failed');
+  }
+  try {
+    await ops.rename(contentDir, target);
+  } catch {
+    try {
+      await ops.rename(movedAside, target);
+    } catch {
+      throw new BackupError(
+        'restore-rollback-failed',
+        `Your old data is in ${movedAside}; move it back to ${target}.`,
+      );
+    }
+    throw new BackupError('restore-failed');
+  }
+  return movedAside;
+}
+
+async function copyIfPresent(ops: RestoreFileOps, from: string, to: string) {
+  try {
+    await ops.copyFile(from, to);
+  } catch (error) {
+    if (!isMissing(error)) throw error;
   }
 }
 
 async function hasEntries(dir: string): Promise<boolean> {
   try {
-    return (await readdir(dir)).length > 0;
+    return (await fs.readdir(dir)).length > 0;
   } catch (error) {
     if (isMissing(error)) return false;
     throw error;
@@ -169,16 +314,15 @@ async function sha256Of(path: string): Promise<string> {
   return hash.digest('hex');
 }
 
-async function checkSidecar(archive: string) {
+async function checkSidecar(archive: string, hash: string) {
   let sidecar: string;
   try {
-    sidecar = await readFile(`${archive}.sha256`, 'utf8');
+    sidecar = await fs.readFile(`${archive}.sha256`, 'utf8');
   } catch (error) {
     if (isMissing(error)) return;
     throw error;
   }
-  const expected = sidecar.trim().split(/\s+/)[0];
-  if (expected !== (await sha256Of(archive))) {
+  if (sidecar.trim().split(/\s+/)[0] !== hash) {
     throw new BackupError('checksum-mismatch');
   }
 }
@@ -187,7 +331,7 @@ async function readManifest(contentDir: string): Promise<BackupManifest> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(
-      await readFile(join(contentDir, MANIFEST_NAME), 'utf8'),
+      await fs.readFile(join(contentDir, MANIFEST_NAME), 'utf8'),
     );
   } catch {
     throw new BackupError('not-a-backup');
@@ -243,14 +387,33 @@ async function readManifest(contentDir: string): Promise<BackupManifest> {
     version: parsed.version,
     createdAt: parsed.createdAt,
     appVersion: parsed.appVersion,
+    host:
+      'host' in parsed && typeof parsed.host === 'string'
+        ? parsed.host
+        : 'unknown',
     migrations: parsed.migrations,
     files,
   };
 }
 
+// The archive's entries are exactly the manifest's files, at their sizes.
+function checkEntries(entries: ArchiveEntry[], manifest: BackupManifest) {
+  const files = new Map(manifest.files.map(file => [file.path, file.size]));
+  const others = entries.filter(entry => entry.path !== MANIFEST_NAME);
+  if (
+    others.length !== files.size ||
+    others.some(entry => !files.has(entry.path))
+  ) {
+    throw new BackupError('checksum-mismatch');
+  }
+  if (others.some(entry => files.get(entry.path) !== entry.size)) {
+    throw new BackupError('size-mismatch');
+  }
+}
+
 async function listFiles(root: string, dir = root): Promise<string[]> {
   const files: string[] = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
+  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) files.push(...(await listFiles(root, path)));
     else files.push(relative(root, path).split('\\').join('/'));
@@ -376,11 +539,11 @@ function countRecords(db: Database.Database): BackupCounts {
 }
 
 // Restored data is the owner's alone: folders 0700, files 0600.
-async function makePrivate(dir: string) {
-  await chmod(dir, 0o700);
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
+async function makePrivate(ops: RestoreFileOps, dir: string) {
+  await ops.chmod(dir, 0o700);
+  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) await makePrivate(path);
-    else await chmod(path, 0o600);
+    if (entry.isDirectory()) await makePrivate(ops, path);
+    else await ops.chmod(path, 0o600);
   }
 }

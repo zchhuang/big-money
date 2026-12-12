@@ -70,7 +70,10 @@ export async function snapshotServer(
       const name = `${ARCHIVE_USER_FILES}/group-${budget.group_id}.sqlite`;
       const source = join(layout.userFiles, `group-${budget.group_id}.sqlite`);
       if (await exists(source)) {
-        const group = new Database(source, { fileMustExist: true });
+        const group = new Database(source, {
+          readonly: true,
+          fileMustExist: true,
+        });
         try {
           await group.backup(join(contentDir, name));
         } finally {

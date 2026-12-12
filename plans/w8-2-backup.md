@@ -265,3 +265,9 @@ backup, and the vault key to open sealed bank data inside it.
   move-aside folders are never pruned.
 - **Stock Actual's anonymous user** gets a personal profile too, so a fresh
   server has two profiles.
+- **Review (2026-12-12):** a failed `--replace` could lose both copies;
+  restoring under a running server lost its writes; anyone with the public
+  key could plant a backup. Fixed by staging every fallible step before the
+  swap with rollback, a server lock file, and a backup history the restore
+  checks (`--allow-unknown` and a typed confirmation otherwise). Archives are
+  listed and checked against the manifest before anything is extracted.

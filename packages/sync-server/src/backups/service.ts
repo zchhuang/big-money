@@ -1,18 +1,22 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 
 import type Database from 'better-sqlite3';
 
 import { checkRecipients, packArchive } from './archive';
+import { recordBackup } from './history';
 import type { BackupTarget } from './local-target';
 import {
   ARCHIVE_MIGRATION_STATE,
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
+  BACKUP_HISTORY,
   MANIFEST_NAME,
 } from './models';
 import type { BackupManifest, BackupResult, ServerLayout } from './models';
 import { appliedMigrations, describeFile, snapshotServer } from './snapshot';
+import { removeStaleStaging } from './staging';
 
 export function backupName(now: Date): string {
   const stamp = now.toISOString().replace(/[-:]/g, '').replace('.', '');
@@ -20,9 +24,10 @@ export function backupName(now: Date): string {
 }
 
 /** Staging for plaintext, inside the data directory and private to the owner. */
-export async function makeStaging(dataDir: string): Promise<string> {
+export async function makeStaging(dataDir: string, now = Date.now()) {
   const root = join(dataDir, '.backup-tmp');
   await mkdir(root, { recursive: true, mode: 0o700 });
+  await removeStaleStaging(root, 'run-', now);
   return mkdtemp(join(root, 'run-'));
 }
 
@@ -47,7 +52,7 @@ export async function createBackup({
 }: CreateBackupOptions): Promise<BackupResult> {
   // Refuse a bad key before copying anything.
   await checkRecipients(recipients);
-  const staging = await makeStaging(layout.dataDir);
+  const staging = await makeStaging(layout.dataDir, now.getTime());
   try {
     const contentDir = join(staging, 'content');
     const paths = await snapshotServer(accountDb, layout, contentDir);
@@ -56,6 +61,7 @@ export async function createBackup({
       version: BACKUP_FORMAT_VERSION,
       createdAt: now.toISOString(),
       appVersion,
+      host: hostname(),
       migrations: paths.includes(ARCHIVE_MIGRATION_STATE)
         ? await appliedMigrations(join(contentDir, ARCHIVE_MIGRATION_STATE))
         : [],
@@ -76,6 +82,12 @@ export async function createBackup({
     );
     const name = backupName(now);
     const { size, sha256 } = await target.put(name, ciphertext);
+    // Restore trusts a backup only when this history lists it.
+    await recordBackup(join(layout.dataDir, BACKUP_HISTORY), {
+      sha256,
+      name,
+      createdAt: manifest.createdAt,
+    });
     return { name, size, sha256, manifest };
   } finally {
     await rm(staging, { recursive: true, force: true });
