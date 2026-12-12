@@ -217,6 +217,23 @@ describe('detectRefunds', () => {
     },
   );
 
+  it('keeps a refund with no counterparty within the purchase and away from transfers', () => {
+    const bought = purchase('8450', '2026-11-01', { counterparty: undefined });
+    const back = refund('8450', '2026-11-06', { counterparty: undefined });
+    // A purchase in a live transfer match is not a candidate.
+    expect(
+      found(detectRefunds([bought, back], [], new Set([bought.id]))),
+    ).toEqual([]);
+    // Nor is one the user's own match has already paid back in full.
+    const earlier = refund('8450', '2026-11-03', { counterparty: undefined });
+    const result = detectRefunds(
+      [bought, earlier, back],
+      [match(bought, earlier, 'linked', { decidedBy: 'user' })],
+    );
+    expect(found(result)).toEqual([]);
+    expect(result.change).toEqual([]);
+  });
+
   it('never proposes again a refund with no counterparty the user said was not one', () => {
     const bought = purchase('8450', '2026-11-01', { counterparty: undefined });
     const back = refund('8450', '2026-11-06', { counterparty: undefined });
