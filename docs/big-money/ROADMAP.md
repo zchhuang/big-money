@@ -184,6 +184,24 @@ Not verified, or not done, for W1.2:
   - Investment accounts as off-budget tracking accounts, and everything
     after ingest, belong to W5.1 proper.
 
+**W1.3 Venmo status (2026-12-12): parser and source adapter built on invented
+fixtures.** See [VENMO.md](VENMO.md) and `plans/w1-3-venmo-email.md`.
+
+- **Done:**
+  - `parseVenmoEmail` covers payments, requests, transfers, instant-transfer
+    fees and refunds, with an exact sender check.
+  - `venmoEmailSource` maps them onto one wallet, with transfer hints and a
+    funding leg for bank-funded payments.
+  - Message provenance without bodies.
+  - A rejection report listing the trusted senders and the subjects of
+    unknown templates.
+- **Waiting on the user:**
+  - Gmail authorization and a Google Cloud project.
+  - Checking the templates and sender list against the user's real mail.
+  - Testing historical coverage.
+- **Not done:** the Gmail transport, the connector and refresh job, the
+  Bank Sync row, and the scraper investigation.
+
 ### W2. Financial Data and Reconciliation
 
 **Progress (2026-11-12):** W2.1's internal model/storage contract is implemented

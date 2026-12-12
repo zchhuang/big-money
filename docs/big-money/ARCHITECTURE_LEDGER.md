@@ -563,6 +563,44 @@ history (`messages_crdt`) as the record of a link (fresh-context review,
 2026-12-12: emptied by a sync reset, absent from backups, and blind to the
 revision).
 
+### L017 — Venmo email is parsed apart from the mailbox that fetched it
+
+**Status:** Implemented on `claude/w1-3-venmo-parser` (2026-12-12), milestones
+1–3 of `plans/w1-3-venmo-email.md`; see [VENMO.md](VENMO.md).
+
+`src/venmo/` reads already-decoded messages and knows nothing about Gmail.
+Fetching, decoding and authenticity checks (DKIM) belong to a later
+`src/gmail/` transport, which knows nothing about Venmo.
+
+- The parser is pure. It trusts a message only when the address part of
+  `From` is in `VENMO_SENDERS`.
+- The adapter is a `SourceAdapter` for one wallet account
+  (`provider: 'venmo'`), with `partial` coverage.
+- A bank- or card-funded payment adds an offsetting `:funding` leg marked as
+  a transfer, so the wallet nets to zero and W2.2 can match the bank debit.
+- A payment whose funding is not stated is recorded `unverified` rather than
+  guessed.
+- Records keep provenance (message ID, received time, From, Subject, parser
+  version) but never the body.
+- The parser trusts a message only when the transport says it passed DKIM
+  (`authenticated`).
+- Fields are read only from the lines above the Note, which the other
+  person writes.
+- Instant transfers are read as fee-inclusive. Card-funded funding legs are
+  `unverified`, so they go to review rather than linking on their own.
+- The batch version comes from a non-decreasing mailbox cursor that the
+  transport passes, times 100, plus the parser version. It never comes from
+  `Date` headers.
+
+Rejected:
+
+- A parser that takes raw MIME: it would tie Venmo to one mailbox format.
+- Matching the sender on the display name: it is spoofable.
+- Versions from the newest `Date` header (the approved plan's decision 8;
+  review, 2026-12-12): a sender can set the header, and a read of older mail
+  would go backwards and be ignored as stale.
+- Converting other currencies.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

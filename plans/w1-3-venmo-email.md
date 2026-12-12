@@ -1,6 +1,6 @@
 ---
 slug: w1-3-venmo-email
-status: draft
+status: milestones 1–3 done on fixtures; connector waits on the user
 created: 2026-12-12
 ---
 
@@ -67,6 +67,7 @@ Each decision gives a recommendation and the alternative it rejects. The coordin
 8. **Coverage and versions.**
    - Coverage: each batch is `partial` with no removals. Email never reports a deletion, and a refund is a new record.
    - Version: the latest `receivedAt` in the batch, as milliseconds, so it stays the same when the same messages are read again and grows with new mail.
+   - **Changed in review (2026-12-12):** the version is instead `cursor × 100 + PARSER_VERSION`, where the cursor is the mailbox's own non-decreasing position. A `Date` header is set by the sender, and a read of older mail would have sent the version backwards. See VENMO.md.
 
 9. **Templates that change.**
    Decision: an email from Venmo that matches no known template is `rejected` with reason `unknown-template`, and its subject is kept for the report. Nothing is guessed. Each fixture is named after the template it stands for, so a new real template means a new fixture and parser case.
