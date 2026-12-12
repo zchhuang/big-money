@@ -373,6 +373,8 @@ describe('bank balances in a batch', () => {
       source,
       current,
       asOf: '2026-11-12T08:00:00Z',
+      // The batch that read it, not the older one sent after.
+      version: 2,
     });
     expect(
       db.prepare('SELECT payload FROM financial_account_balances').get(),

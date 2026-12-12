@@ -9,6 +9,11 @@ import { createVault } from '#plaid/vault';
 import { createProfileService } from '#profiles/service';
 
 import type { Observation } from './models';
+import {
+  FIXTURE_SOURCE,
+  FIXTURE_TAXABLE_TOTAL,
+  fixtureBrokerageBatch,
+} from './portfolio/testing';
 import { createFinancialRouter } from './router';
 import type { OpenFinancialStore } from './router';
 import { createFinancialStore } from './store';
@@ -1204,5 +1209,55 @@ describe('financial API mapping preview', () => {
         );
       },
     );
+  });
+});
+
+describe('financial API portfolio', () => {
+  function taxable(profileId = ME) {
+    return store(profileId).resolveAccount(FIXTURE_SOURCE, 'fx-taxable').id;
+  }
+
+  it("values this profile's investment accounts, with this budget's mapping", async () => {
+    store().ingestBatch(fixtureBrokerageBatch());
+    // The other profile has a brokerage of its own.
+    store(THEM).ingestBatch(fixtureBrokerageBatch());
+    await send(`/accounts/${taxable()}/map`, {
+      actualAccountId: 'actual-brokerage',
+      importStartDate: null,
+    }).expect(200);
+
+    const overview = await send('/portfolio/overview').expect(200);
+    expect(overview.headers['cache-control']).toBe('no-store');
+    const accounts: Array<{
+      accountId: string;
+      actualAccountId: string | null;
+      total: unknown;
+    }> = overview.body.data.accounts;
+    expect(accounts).toHaveLength(2);
+    expect(accounts.find(a => a.accountId === taxable())).toMatchObject({
+      actualAccountId: 'actual-brokerage',
+      total: FIXTURE_TAXABLE_TOTAL,
+      reconciliation: { status: 'reconciled' },
+    });
+    expect(accounts.map(a => a.accountId)).not.toContain(taxable(THEM));
+
+    const detail = await send(`/portfolio/accounts/${taxable()}`).expect(200);
+    expect(detail.body.data.account.total).toEqual(FIXTURE_TAXABLE_TOTAL);
+    expect(detail.body.data.holdings).toHaveLength(6);
+    expect(detail.body.data.history).toEqual([
+      expect.objectContaining({ value: FIXTURE_TAXABLE_TOTAL }),
+    ]);
+  });
+
+  it("answers 404 for another profile's investment account, and for a bank account", async () => {
+    store().ingestBatch(fixtureBrokerageBatch());
+    store(THEM).ingestBatch(fixtureBrokerageBatch());
+    const theirs = await send(`/portfolio/accounts/${taxable(THEM)}`).expect(
+      404,
+    );
+    expect(theirs.body.reason).toBe('financial-account-not-found');
+    const checking = store().registerAccount(source, 'account-1', definition);
+    const bank = await send(`/portfolio/accounts/${checking.id}`).expect(404);
+    expect(bank.body.reason).toBe('financial-portfolio-account-not-investment');
   });
 });

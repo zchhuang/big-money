@@ -19,6 +19,7 @@ export type * from './nearby-payee';
 export type * from './note';
 export type * from './openid';
 export type * from './payee';
+export type * from './portfolio';
 export type * from './payee-location';
 export type * from './pluggyai';
 export type * from './reports';
