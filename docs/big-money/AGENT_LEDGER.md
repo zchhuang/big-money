@@ -2395,6 +2395,37 @@ and completed-task reports. Their checks are historical results, not new reruns.
     header row.
   - Then milestones 2–4.
 
+## 2026-12-12 — W2.2 slice 2, milestone 1: counterparty (`claude/w2-2-counterparty`)
+
+- **Scope:** milestone 1 of `plans/w2-2-refunds.md` (approved 2026-12-12).
+  Observations name who the money went to or came from.
+- **Changes:**
+  - `Counterparty` in `financial/models.ts`, validated in
+    `financial/service.ts`.
+  - Plaid: merchant name and `merchant_entity_id`.
+  - Venmo: a payment's person, a refund's merchant.
+  - FINANCIAL_DATA.md, VENMO.md, ARCHITECTURE_LEDGER L018.
+- **Found:**
+  - The Plaid batch version is the Item's revision, so an ingestion with no
+    refresh before it would report older rows as version conflicts (held,
+    not removed) until the next refresh. Every refresh path applies first,
+    so the replay test goes through a refresh. Documented in
+    FINANCIAL_DATA.md.
+  - Venmo's mail does not tell a business profile from a person.
+- **Review fixes (coordinator, 2026-12-12):**
+  - Venmo `PARSER_VERSION` 2: without it, re-reading mail at the same
+    cursor would hold the rows as version conflicts for good, since no
+    refresh raises a Venmo version.
+  - No Plaid counterparty on transfers and card payments.
+  - One naming rule (`financial/counterparty.ts`): trimmed, spaces
+    collapsed, none when blank; Venmo is always `person`; matching ignores
+    `kind`.
+  - `merchant_entity_id` type-checked in the stored-record guard.
+- **Checks:** results in the PR.
+  - The new tests failed first.
+  - Removing the validation fails its test.
+- **Remaining:** milestones 2–5.
+
 ## 2026-12-12 — W1.1: per-account freshness, and the history stall reason (`claude/w1-1-account-freshness`)
 
 - **Scope:** W1.1's last not-done item ("PR 3a" per-account freshness), and
@@ -2403,7 +2434,7 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Migration `1797250000000-financial-account-seen` adds `seen_version`
     and `seen_at` to `financial_account_sources`, plus a
     `financial_source_versions` table for each connection's newest batch
-    (architecture ledger L018).
+    (architecture ledger L019).
   - Ingestion marks each account a batch carries, including one it
     rejects, which keeps its date. An older batch changes nothing.
   - Plaid dates an account by its stored record's time (the accounts read),

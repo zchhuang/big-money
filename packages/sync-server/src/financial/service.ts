@@ -72,6 +72,17 @@ function validateObservation(observation: Observation) {
   ) {
     throw new Error('invalid-financial-transfer-hint');
   }
+  if (observation.counterparty !== undefined) {
+    const { name, kind, entityId } = observation.counterparty;
+    if (
+      typeof name !== 'string' ||
+      name.trim() === '' ||
+      (kind !== 'merchant' && kind !== 'person') ||
+      (entityId !== undefined && (typeof entityId !== 'string' || !entityId))
+    ) {
+      throw new Error('invalid-financial-counterparty');
+    }
+  }
 }
 
 // Errors the service raises about the data it was given, as opposed to

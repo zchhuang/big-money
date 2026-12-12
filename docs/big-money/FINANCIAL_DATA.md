@@ -461,7 +461,37 @@ caller using the store directly must do itself.
 
 An observation carries stable external and account identities, version, receipt
 time, financial date, optional source datetime, money, description, status,
-verification, optional pending predecessor, and original JSON source data.
+verification, optional pending predecessor, optional transfer hint, optional
+counterparty, and original JSON source data.
+
+The **counterparty** (`{ name, kind, entityId? }`) is who the money went to or
+came from, as the source names them. `kind` is `merchant` or `person`.
+`entityId` is the source's stable ID for them, when it has one. It is left
+out when the source names nobody, and for money moving between the user's
+own accounts. W2.2 uses it to match a refund or repayment to the purchase it
+pays back (`plans/w2-2-refunds.md`). It never reaches budget rows.
+
+Every adapter names a counterparty the same way (`financial/counterparty.ts`):
+the name is trimmed with its runs of spaces collapsed, and a blank name
+means no counterparty, not a rejected row. Matching compares the entity ID
+when both rows have one, else the name ignoring case and runs of
+spaces. It never compares `kind`, which says only what the source
+knows.
+
+- **Plaid:** the recognized merchant (`merchant_name`, with
+  `merchant_entity_id` as `entityId`). Plaid names people only in free
+  text, so a row without a merchant has none, and a transfer or card
+  payment (`transferHint: true`) has none either.
+- **Venmo:** the other party of a payment or a refund, always a `person`:
+  the mail does not tell a business profile from a person, so a refund has
+  the same kind as the payment it pays back.
+
+Rows stored before counterparties get theirs from the stored Plaid record at
+the next ingestion after a refresh, as an ordinary update. A refresh raises
+the Item's revision, which is the batch version. An ingestion run without a
+refresh reads the same version with new content, so it reports those rows
+as `financial-source-version-conflict` rejections. They are held, not
+removed, until the next refresh.
 Adapters remain responsible for preserving pagination, source deletion events,
 and authoritative source versions. Removed observations retain the original
 account/date/money context and use status `removed`; an unknown deletion requires
@@ -573,7 +603,7 @@ account is mapped there again.
 
 ## When each account was last collected
 
-Since 2026-12-12 (architecture ledger L018), ingestion records when each
+Since 2026-12-12 (architecture ledger L019), ingestion records when each
 connection last carried each account.
 
 - Each `financial_account_sources` row holds `seen_version` and `seen_at`,

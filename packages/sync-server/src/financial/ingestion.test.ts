@@ -247,6 +247,47 @@ describe('source batch ingestion', () => {
     ]);
   });
 
+  it('keeps a counterparty, and rejects one that names nobody', () => {
+    const named = { name: 'Fixture Shop', kind: 'merchant', entityId: 'e-1' };
+    const summary = store.ingestBatch(
+      batch({
+        transactions: [
+          transaction({
+            counterparty: { name: 'Test Person', kind: 'person' },
+          }),
+          transaction({ externalId: 'refund-1', counterparty: named as never }),
+          transaction({
+            externalId: 'blank',
+            counterparty: { name: ' ', kind: 'person' },
+          }),
+          transaction({
+            externalId: 'unknown-kind',
+            counterparty: { name: 'Fixture', kind: 'bank' as never },
+          }),
+          transaction({
+            externalId: 'empty-entity',
+            counterparty: { name: 'Fixture', kind: 'merchant', entityId: '' },
+          }),
+        ],
+      }),
+    );
+    expect(summary.rejected).toEqual(
+      ['blank', 'unknown-kind', 'empty-entity'].map(externalId => ({
+        kind: 'transaction',
+        externalId,
+        reason: 'invalid-financial-counterparty',
+      })),
+    );
+    expect(
+      Object.fromEntries(
+        store.transactions().map(t => [t.externalId, t.counterparty]),
+      ),
+    ).toEqual({
+      'payment-1': { name: 'Test Person', kind: 'person' },
+      'refund-1': named,
+    });
+  });
+
   it('runs every batch of any adapter and reports a failed one beside the rest', () => {
     const adapter: SourceAdapter = {
       read: () => [
