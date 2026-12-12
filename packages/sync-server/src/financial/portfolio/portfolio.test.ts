@@ -1092,3 +1092,59 @@ describe('activity missing from a re-read window', () => {
     expect(missing()[sell.description]).toBeNull();
   });
 });
+
+describe('whether an account brings its holdings', () => {
+  const ira = {
+    externalId: 'ira',
+    definition: {
+      name: 'Fixture IRA',
+      type: 'investment' as const,
+      currency: usd,
+    },
+  };
+  function holdingsOf() {
+    return Object.fromEntries(
+      store.accountList().map(account => [account.name, account.holdings]),
+    );
+  }
+
+  it('says which investment accounts have holdings, and leaves other accounts out', () => {
+    store.ingestBatch(batch({ accounts: [...batch().accounts, ira] }));
+    expect(holdingsOf()).toEqual({
+      'Fixture brokerage': 'tracked',
+      'Fixture IRA': 'missing',
+      'Fixture checking': null,
+    });
+  });
+
+  it('counts an account that holds nothing now as tracked', () => {
+    store.ingestBatch(
+      batch({ holdings: [{ sourceAccountId: 'brokerage', positions: [] }] }),
+    );
+    expect(holdingsOf()['Fixture brokerage']).toBe('tracked');
+  });
+
+  it("does not count another profile's holdings, even for the same account id", () => {
+    store.ingestBatch(batch({ accounts: [...batch().accounts, ira] }));
+    createFinancialStore(db, vault, 'profile-b').ingestBatch(batch());
+    const iraId = store
+      .accountList()
+      .find(account => account.name === 'Fixture IRA')?.id;
+    // Profile B's snapshot claims profile A's account id, which the schema
+    // would refuse: only the query's own scoping is left to exclude it.
+    db.pragma('foreign_keys = OFF');
+    db.prepare(
+      "UPDATE portfolio_holding_snapshots SET account_id=? WHERE profile_id='profile-b'",
+    ).run(iraId);
+    db.pragma('foreign_keys = ON');
+    expect(holdingsOf()['Fixture IRA']).toBe('missing');
+  });
+
+  it('answers without opening a sealed snapshot', () => {
+    store.ingestBatch(batch());
+    db.prepare(
+      "UPDATE portfolio_holding_snapshots SET payload='unreadable'",
+    ).run();
+    expect(holdingsOf()['Fixture brokerage']).toBe('tracked');
+  });
+});

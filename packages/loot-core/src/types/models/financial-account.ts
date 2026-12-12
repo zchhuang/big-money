@@ -19,3 +19,13 @@ export type FinancialAccountEntity = {
   // provider's own account ID is never sent.
   connections: { provider: string; connectionId: string }[];
 };
+
+/**
+ * An account as the Connections screen lists it. `holdings` says whether an
+ * investment account's holdings come through: `tracked` once any source
+ * reported them (holding nothing counts), `missing` when none has. Null for
+ * any other kind of account.
+ */
+export type FinancialAccountListEntity = FinancialAccountEntity & {
+  holdings: 'tracked' | 'missing' | null;
+};

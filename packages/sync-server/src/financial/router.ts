@@ -155,7 +155,7 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     });
   }
 
-  route('/accounts', (_req, store, fileId) => store.accounts(fileId));
+  route('/accounts', (_req, store, fileId) => store.accountList(fileId));
   route('/accounts/:id/map', (req, store, fileId) => {
     const actualAccountId: unknown = req.body?.actualAccountId;
     const importStartDate: unknown = req.body?.importStartDate;

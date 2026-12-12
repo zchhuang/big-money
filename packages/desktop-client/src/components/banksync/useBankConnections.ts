@@ -33,6 +33,9 @@ export const LIST_POLL_MS = 5_000;
 // A list that keeps "moving" this long is stuck; stop asking until the
 // person does something.
 export const LIST_POLL_LIMIT_MS = 10 * 60_000;
+// A history load can wait out retries for half an hour or more: past the
+// limit the list is still read, but only this often, while one loads.
+export const HISTORY_POLL_MS = 60_000;
 export const LINK_POLL_MS = 3_000;
 const LINK_POLL_MAX_MS = 60_000;
 export const LINK_MAX_FAILURES = 5;
@@ -52,7 +55,12 @@ export type LinkState =
   | { status: 'error'; error: string };
 
 /** What a sign-in is for: repair a connection, or replace a dead one. */
-export type LinkTarget = { connectionId?: string; replaces?: string };
+export type LinkTarget = {
+  connectionId?: string;
+  replaces?: string;
+  /** Update mode for consent to this product, then add it. */
+  product?: 'investments';
+};
 
 // Polled only while the data is about to change: a refresh running or
 // queued, a retry, a first collection due within the minute, or a history
@@ -102,6 +110,10 @@ export function useBankConnections() {
   // A failed Refresh now or Disconnect; a later list read keeps it.
   const [actionError, setActionError] = useState<string | null>(null);
   const [link, setLink] = useState<LinkState>({ status: 'idle' });
+  // The connection whose investments need the person's consent first.
+  const [consentFor, setConsentFor] = useState<string | null>(null);
+  // The connection an Add investments request is in flight for.
+  const [adding, setAdding] = useState<string | null>(null);
   // The connection a sign-in on this page just added or repaired.
   const [justConnected, setJustConnected] = useState<string | null>(null);
   // When the list was last read; "due soon" is judged against it.
@@ -161,6 +173,11 @@ export function useBankConnections() {
         remember(null);
         setLink({ status: 'idle' });
         setJustConnected(done.data.connectionId);
+        if (pending.product === 'investments' && pending.connectionId) {
+          // Consent given: adding them works now.
+          await addInvestments(pending.connectionId);
+          return;
+        }
         if (pending.replaces) {
           // The new connection works, so the dead one it replaces can go.
           const removed = await send('bank-connection-remove', {
@@ -216,15 +233,29 @@ export function useBankConnections() {
   }, []);
 
   const moving = connections.some(connection => isMoving(connection, loadedAt));
+  const historyLoading = connections.some(
+    connection => connection.history?.state === 'loading',
+  );
   useEffect(() => {
     if (!moving) return;
     const until = Date.now() + LIST_POLL_LIMIT_MS;
+    let slow: ReturnType<typeof setInterval> | undefined;
     const timer = setInterval(() => {
-      if (Date.now() > until) clearInterval(timer);
-      else void load();
+      if (Date.now() <= until) {
+        void load();
+        return;
+      }
+      clearInterval(timer);
+      // A history load still running past the limit is checked slowly.
+      if (historyLoading) {
+        slow = setInterval(() => void load(), HISTORY_POLL_MS);
+      }
     }, LIST_POLL_MS);
-    return () => clearInterval(timer);
-  }, [moving, pollRound]);
+    return () => {
+      clearInterval(timer);
+      clearInterval(slow);
+    };
+  }, [moving, historyLoading, pollRound]);
 
   async function start(target: LinkTarget, tab: Window | null) {
     const run = ++linkRun.current;
@@ -233,6 +264,7 @@ export function useBankConnections() {
     let current = target;
     let started = await send('bank-connection-link', {
       connectionId: current.connectionId,
+      ...(current.product ? { product: current.product } : {}),
     });
     // Plaid no longer has the Item, so signing in again cannot repair it:
     // add a new connection and drop the old one once that works.
@@ -301,6 +333,34 @@ export function useBankConnections() {
     await load();
   }
 
+  /**
+   * "Add investments". When Plaid needs the person's consent first, the row
+   * asks for it; `allowInvestments` then opens update mode from the click.
+   */
+  async function addInvestments(connectionId: string) {
+    setActionError(null);
+    setConsentFor(null);
+    setAdding(connectionId);
+    const result = await send('bank-connection-add-investments', {
+      connectionId,
+    });
+    setAdding(null);
+    if ('error' in result) {
+      if (result.error === 'plaid-consent-required') {
+        setConsentFor(connectionId);
+      } else {
+        setActionError(result.error);
+      }
+    }
+    setPollRound(round => round + 1);
+    await load();
+  }
+
+  function allowInvestments(connectionId: string) {
+    setConsentFor(null);
+    connect({ connectionId, product: 'investments' });
+  }
+
   async function remove(connectionId: string) {
     setActionError(null);
     const result = await send('bank-connection-remove', { connectionId });
@@ -321,6 +381,10 @@ export function useBankConnections() {
     cancelLink,
     refresh,
     loadHistory,
+    addInvestments,
+    allowInvestments,
+    consentFor,
+    adding,
     remove,
   };
 }

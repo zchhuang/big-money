@@ -51,6 +51,13 @@ export function plaidErrorType(error: unknown): string | undefined {
 
 // Codes meaning Plaid no longer has a usable Item behind the stored token.
 const deadToken = new Set(['ITEM_NOT_FOUND', 'INVALID_ACCESS_TOKEN']);
+/** Plaid's codes for an institution or Item without the product. */
+export const PRODUCT_UNAVAILABLE = new Set([
+  'PRODUCTS_NOT_SUPPORTED',
+  'NO_INVESTMENT_ACCOUNTS',
+  'NO_INVESTMENT_AUTH_ACCOUNTS',
+  'NO_LIABILITY_ACCOUNTS',
+]);
 
 // A long and a short position in one security are two holdings. A position
 // Plaid repeats gets its own ID too, so that both are stored and the
@@ -118,6 +125,94 @@ export function createPlaidService(
   function coveredWindow(profileId: string, itemId: string) {
     const [entry] = store.entries(profileId, itemId, 'activity_window');
     return entry && isActivityWindow(entry.value) ? entry.value : null;
+  }
+  // One product read, committed and ingested. Callers check the guards.
+  async function takeSnapshot(
+    profileId: string,
+    itemId: string,
+    product: 'investments' | 'liabilities' | 'auth' | 'identity',
+    signal?: AbortSignal,
+  ) {
+    return exclusive(itemId, async () => {
+      signal?.throwIfAborted();
+      const row = store.item(profileId, itemId);
+      const access_token = store.token(profileId, itemId);
+      const records: FinancialRecord[] = [];
+      const replace: RecordKind[] = [];
+      if (product === 'investments') {
+        const { data } = await client.investmentsHoldingsGet(
+          { access_token },
+          { signal },
+        );
+        // Only holdings are replaced. Securities are kept because stored
+        // activity can still name one the holdings no longer list. Covered
+        // accounts are kept because an account a read leaves out now holds
+        // nothing that Plaid reports: its next snapshot is empty, never
+        // its old positions read as current.
+        replace.push('holding');
+        const ids = new Map<string, number>();
+        records.push(
+          ...data.accounts.map(account => ({
+            kind: 'investment_account' as const,
+            id: account.account_id,
+            accountId: account.account_id,
+            data: account,
+          })),
+          ...data.holdings.map(h => ({
+            kind: 'holding' as const,
+            // A long and a short position in one security are two holdings.
+            id: holdingId(h, ids),
+            accountId: h.account_id,
+            data: h,
+          })),
+          ...data.securities.map(s => ({
+            kind: 'security' as const,
+            id: s.security_id,
+            data: s,
+          })),
+        );
+      } else if (product === 'liabilities') {
+        const { data } = await client.liabilitiesGet(
+          { access_token },
+          { signal },
+        );
+        replace.push('liability');
+        for (const entries of Object.values(data.liabilities)) {
+          if (Array.isArray(entries)) {
+            records.push(
+              ...entries.map(entry => ({
+                kind: 'liability' as const,
+                id: entry.account_id,
+                accountId: entry.account_id,
+                data: entry,
+              })),
+            );
+          }
+        }
+      } else if (product === 'auth') {
+        const { data } = await client.authGet({ access_token }, { signal });
+        replace.push('auth');
+        records.push({ kind: 'auth', id: 'auth', data });
+      } else {
+        const { data } = await client.identityGet({ access_token }, { signal });
+        replace.push('identity');
+        records.push({ kind: 'identity', id: 'identity', data });
+      }
+      signal?.throwIfAborted();
+      store.apply(
+        profileId,
+        itemId,
+        row.revision,
+        records,
+        [],
+        undefined,
+        replace,
+      );
+      return {
+        updated: records.length,
+        ingestion: ingest(profileId, itemId),
+      };
+    });
   }
   // Reads one range of investment activity. Within it, the stored activity
   // becomes what Plaid returned: a stored record it left out is removed from
@@ -337,9 +432,9 @@ export function createPlaidService(
   }
   return {
     async createLink(profileId: string, itemId?: string, product?: string) {
-      // Update mode re-authorizes an Item. Asking it for a product needs
-      // consent handling of its own (W1.2 "Add investments").
-      if (itemId && product) throw new Error('invalid-product');
+      // Update mode re-authorizes an Item. With a product it asks only the
+      // person's consent for that product ("Add investments"); the product
+      // is added by its first read afterwards.
       if (product) requireProduct(product);
       const products = product
         ? [
@@ -365,7 +460,10 @@ export function createPlaidService(
         ...(config.redirectUri ? { redirect_uri: config.redirectUri } : {}),
         ...(config.webhook ? { webhook: config.webhook } : {}),
         ...(itemId
-          ? { access_token: store.token(profileId, itemId) }
+          ? {
+              access_token: store.token(profileId, itemId),
+              ...(product ? { additional_consented_products: products } : {}),
+            }
           : {
               products,
               ...(optionalProducts.length
@@ -502,89 +600,7 @@ export function createPlaidService(
     ) {
       requireProduct(product);
       requireInitialized(profileId, itemId, product);
-      return exclusive(itemId, async () => {
-        signal?.throwIfAborted();
-        const row = store.item(profileId, itemId);
-        const access_token = store.token(profileId, itemId);
-        const records: FinancialRecord[] = [];
-        const replace: RecordKind[] = [];
-        if (product === 'investments') {
-          const { data } = await client.investmentsHoldingsGet(
-            { access_token },
-            { signal },
-          );
-          // Only holdings are replaced. Securities are kept because stored
-          // activity can still name one the holdings no longer list. Covered
-          // accounts are kept because an account a read leaves out now holds
-          // nothing that Plaid reports: its next snapshot is empty, never
-          // its old positions read as current.
-          replace.push('holding');
-          const ids = new Map<string, number>();
-          records.push(
-            ...data.accounts.map(account => ({
-              kind: 'investment_account' as const,
-              id: account.account_id,
-              accountId: account.account_id,
-              data: account,
-            })),
-            ...data.holdings.map(h => ({
-              kind: 'holding' as const,
-              // A long and a short position in one security are two holdings.
-              id: holdingId(h, ids),
-              accountId: h.account_id,
-              data: h,
-            })),
-            ...data.securities.map(s => ({
-              kind: 'security' as const,
-              id: s.security_id,
-              data: s,
-            })),
-          );
-        } else if (product === 'liabilities') {
-          const { data } = await client.liabilitiesGet(
-            { access_token },
-            { signal },
-          );
-          replace.push('liability');
-          for (const entries of Object.values(data.liabilities)) {
-            if (Array.isArray(entries)) {
-              records.push(
-                ...entries.map(entry => ({
-                  kind: 'liability' as const,
-                  id: entry.account_id,
-                  accountId: entry.account_id,
-                  data: entry,
-                })),
-              );
-            }
-          }
-        } else if (product === 'auth') {
-          const { data } = await client.authGet({ access_token }, { signal });
-          replace.push('auth');
-          records.push({ kind: 'auth', id: 'auth', data });
-        } else {
-          const { data } = await client.identityGet(
-            { access_token },
-            { signal },
-          );
-          replace.push('identity');
-          records.push({ kind: 'identity', id: 'identity', data });
-        }
-        signal?.throwIfAborted();
-        store.apply(
-          profileId,
-          itemId,
-          row.revision,
-          records,
-          [],
-          undefined,
-          replace,
-        );
-        return {
-          updated: records.length,
-          ingestion: ingest(profileId, itemId),
-        };
-      });
+      return takeSnapshot(profileId, itemId, product, signal);
     },
     /**
      * Removes a snapshot product's stored records, for an Item that Plaid
@@ -655,6 +671,79 @@ export function createPlaidService(
       });
     },
     /**
+     * "Add investments" for an Item linked without them: one holdings read,
+     * which makes Plaid add (and start billing) the product, then the Item
+     * is read again so every guard accepts it. Plaid refuses when the person
+     * has not consented (`plaid-consent-required`: update mode with the
+     * product asks them) or when nothing there has investments.
+     */
+    async addInvestments(profileId: string, itemId: string) {
+      requireProduct('investments');
+      store.item(profileId, itemId);
+      if (itemProducts(store.metadata(profileId, itemId))?.has('investments')) {
+        return { status: 'added' as const };
+      }
+      try {
+        await takeSnapshot(profileId, itemId, 'investments');
+      } catch (error) {
+        const code = plaidErrorCode(error) ?? '';
+        if (code === 'ADDITIONAL_CONSENT_REQUIRED') {
+          throw new Error('plaid-consent-required');
+        }
+        if (PRODUCT_UNAVAILABLE.has(code)) {
+          throw new Error('plaid-product-not-supported');
+        }
+        throw error;
+      }
+      // The holdings read added the product, and its billing. Record that
+      // even if the Item cannot be read again, or nothing would collect it.
+      await exclusive(itemId, async () => {
+        const token = store.token(profileId, itemId);
+        try {
+          const { data } = await client.itemGet({ access_token: token });
+          if (itemProducts(data.item)?.has('investments')) {
+            store.saveMetadata(profileId, itemId, data.item);
+            return;
+          }
+        } catch {
+          // Fall through to recording it from what is stored.
+        }
+        const stored = store.metadata(profileId, itemId);
+        const metadata =
+          typeof stored === 'object' && stored !== null ? stored : {};
+        store.saveMetadata(profileId, itemId, {
+          ...metadata,
+          products: [...(itemProducts(metadata) ?? []), 'investments'],
+        });
+      });
+      return { status: 'added' as const };
+    },
+    /**
+     * Whether investments can be added to this Item: the server collects
+     * them, the Item does not yet, and it has an investment account. Null
+     * when it cannot; `collected` when it already does.
+     */
+    investmentsState(profileId: string, itemId: string) {
+      try {
+        requireProduct('investments');
+      } catch {
+        return null;
+      }
+      if (itemProducts(store.metadata(profileId, itemId))?.has('investments')) {
+        return 'collected' as const;
+      }
+      const hasInvestmentAccount = store
+        .entries(profileId, itemId, 'account')
+        .some(
+          ({ value }) =>
+            typeof value === 'object' &&
+            value !== null &&
+            'type' in value &&
+            value.type === 'investment',
+        );
+      return hasInvestmentAccount ? ('can_add' as const) : null;
+    },
+    /**
      * How far back the stored activity reaches, against Plaid's two years;
      * null when the Item has no investments to load.
      */
@@ -665,8 +754,10 @@ export function createPlaidService(
       } catch {
         return null;
       }
+      const covered = coveredWindow(profileId, itemId);
       return {
-        from: coveredWindow(profileId, itemId)?.from ?? null,
+        from: covered?.from ?? null,
+        to: covered?.to ?? null,
         target: historyTarget(new Date()),
       };
     },

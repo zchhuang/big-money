@@ -5,7 +5,9 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type {
   AccountEntity,
+  BankConnectionEntity,
   FinancialAccountEntity,
+  FinancialAccountListEntity,
 } from '@actual-app/core/types/models';
 
 import { BankAccountMappingRow } from './BankAccountMappingRow';
@@ -13,8 +15,10 @@ import type { MappingChoice } from './useFinancialAccounts';
 
 type BankAccountMappingsProps = {
   connectionName: string;
+  /** Whether the connection brings investments, or could. */
+  investments: BankConnectionEntity['investments'];
   /** This connection's bank accounts. */
-  accounts: FinancialAccountEntity[];
+  accounts: FinancialAccountListEntity[];
   /** Every bank account of the profile, to tell which share a budget account. */
   allAccounts: FinancialAccountEntity[];
   budgetAccounts: AccountEntity[];
@@ -34,6 +38,7 @@ type BankAccountMappingsProps = {
  */
 export function BankAccountMappings({
   connectionName,
+  investments,
   accounts,
   allAccounts,
   budgetAccounts,
@@ -42,6 +47,19 @@ export function BankAccountMappings({
   onChoose,
 }: BankAccountMappingsProps) {
   const { t } = useTranslation();
+  // Why an investment account has no holdings, rather than a silent zero.
+  function holdingsNote(account: FinancialAccountListEntity) {
+    if (account.holdings !== 'missing') return null;
+    if (investments === 'collected') {
+      return t("Holdings don't come through this connection");
+    }
+    if (investments === 'can_add') {
+      return t(
+        'Holdings are not collected yet. Add investments to bring them in.',
+      );
+    }
+    return t('Holdings are not collected for this connection');
+  }
 
   return (
     <View style={{ flexBasis: '100%', gap: 6, paddingTop: 4 }}>
@@ -66,6 +84,7 @@ export function BankAccountMappings({
             <BankAccountMappingRow
               key={account.id}
               account={account}
+              note={holdingsNote(account)}
               budgetAccounts={budgetAccounts}
               sharedWith={allAccounts
                 .filter(

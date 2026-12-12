@@ -18,11 +18,18 @@ export type ConnectionView = {
   health: ConnectionHealth;
   /** Investment activity history; null when the Item has no investments. */
   history: HistoryView | null;
+  /**
+   * `collected` when the Item brings investments; `can_add` when it has an
+   * investment account they could be added for; null otherwise.
+   */
+  investments: 'collected' | 'can_add' | null;
 };
 
 export type HistoryView = {
   /** The earliest date the stored activity covers; null before any read. */
   from: string | null;
+  /** The latest date it covers; null before any read. */
+  to: string | null;
   /** How far back history goes: the two years Plaid keeps. */
   target: string;
   state: 'incomplete' | 'loading' | 'complete' | 'failed';
@@ -31,10 +38,10 @@ export type HistoryView = {
 /** How far back an Item's activity reaches; null without investments. */
 export type HistoryLookup = (
   itemId: string,
-) => { from: string | null; target: string } | null;
+) => { from: string | null; to: string | null; target: string } | null;
 
 function historyView(
-  reach: { from: string | null; target: string } | null,
+  reach: { from: string | null; to: string | null; target: string } | null,
   job: JobState | null,
 ): HistoryView | null {
   if (!reach) return null;
@@ -95,6 +102,7 @@ export function plaidConnections(
   jobs: Jobs | null,
   profileId: string,
   history: HistoryLookup = () => null,
+  investments: (itemId: string) => ConnectionView['investments'] = () => null,
   now = Date.now(),
 ): ConnectionView[] {
   return items.map(item => {
@@ -124,6 +132,7 @@ export function plaidConnections(
         history(item.id),
         jobs ? backfillState(jobs, profileId, item.id) : null,
       ),
+      investments: investments(item.id),
     };
   });
 }

@@ -39,12 +39,19 @@ export type BankConnectionEntity = {
   health: BankConnectionHealth;
   /** Investment activity history; null when it has no investments. */
   history: BankConnectionHistory | null;
+  /**
+   * `collected` when it brings investments; `can_add` when it has an
+   * investment account they could be added for ("Add investments").
+   */
+  investments: 'collected' | 'can_add' | null;
 };
 
 /** How far back a connection's investment activity reaches. */
 export type BankConnectionHistory = {
   /** The earliest date the activity covers; null before any read. */
   from: string | null;
+  /** The latest date it covers; null before any read. */
+  to: string | null;
   /** How far back it can go: the two years Plaid keeps. */
   target: string;
   state: 'incomplete' | 'loading' | 'complete' | 'failed';

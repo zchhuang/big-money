@@ -37,16 +37,21 @@ export function BankConnections() {
     cancelLink,
     refresh,
     loadHistory,
+    addInvestments,
+    allowInvestments,
+    consentFor,
+    adding,
     remove,
   } = useBankConnections();
   // Reloaded when a connection completes or refreshes: accounts arrive
-  // with its first refresh, and a bank may add more later.
+  // with its first refresh, and a bank may add more later. Adding
+  // investments brings holdings, so that reloads them too.
   const financial = useFinancialAccounts(
     [
       justConnected,
       ...connections.map(
         connection =>
-          `${connection.connectionId}:${connection.health.lastSuccessAt}`,
+          `${connection.connectionId}:${connection.health.lastSuccessAt}:${connection.investments}`,
       ),
     ].join('|'),
   );
@@ -83,6 +88,7 @@ export function BankConnections() {
       accountsPanel: (
         <BankAccountMappings
           connectionName={name}
+          investments={connection.investments}
           accounts={accounts}
           allAccounts={financial.accounts}
           budgetAccounts={budgetAccounts}
@@ -219,6 +225,14 @@ export function BankConnections() {
               }
               onRefresh={() => void refresh(connection.connectionId)}
               onLoadHistory={() => void loadHistory(connection.connectionId)}
+              onAddInvestments={() =>
+                void addInvestments(connection.connectionId)
+              }
+              onAllowInvestments={() =>
+                allowInvestments(connection.connectionId)
+              }
+              needsInvestmentsConsent={consentFor === connection.connectionId}
+              isAddingInvestments={adding === connection.connectionId}
               onDisconnect={() => void remove(connection.connectionId)}
               showAccounts={connection.connectionId === justConnected}
               {...accountsOf(connection)}

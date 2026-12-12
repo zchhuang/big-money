@@ -299,7 +299,11 @@ cannot be read exactly:
 What the position is built on still rejects the account's holdings: its
 quantity and price, and its currency. Only USD is supported, so one holding in
 another currency, or with no currency, rejects that account's snapshot until
-the currency table grows (W1.2 PR 4 handles unsupported accounts).
+the currency table grows. `GET /financial/accounts` gives each investment
+account `holdings`: `tracked` once a snapshot is stored (even an empty one),
+`missing` if none is, null for other accounts. Bank Sync says why a `missing`
+account has none: its connection does not bring holdings, or Investments can
+be added.
 
 To add a source, write its adapter beside its connector and pass it to
 `runSourceIngestion`. No change to `financial/` should be needed; if one is, the
