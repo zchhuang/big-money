@@ -10,7 +10,13 @@ export function hasLedgerChanges(outcome: SyncOutcome): boolean {
   // A sync that stopped after writing may still have changed rows.
   if ('error' in outcome) return outcome.error === 'financial-sync-incomplete';
   const { ledger } = outcome.data;
-  return ledger.added + ledger.merged + ledger.updated + ledger.removed > 0;
+  return (
+    rowChanges(ledger) + ledger.openings.added + ledger.openings.updated > 0
+  );
+}
+
+function rowChanges(ledger: FinancialSyncResult['ledger']) {
+  return ledger.added + ledger.merged + ledger.updated + ledger.removed;
 }
 
 /** What the user is told after a bank sync of mapped accounts. */
@@ -33,17 +39,19 @@ function describe(outcome: SyncOutcome): Notification[] {
   const changed = hasLedgerChanges(outcome);
   notifications.push({
     type: 'message',
-    message: changed
-      ? t(
-          'Bank sync added {{added}}, matched {{merged}}, updated {{updated}} and removed {{removed}} transactions.',
-          {
-            added: ledger.added,
-            merged: ledger.merged,
-            updated: ledger.updated,
-            removed: ledger.removed,
-          },
-        )
-      : t('Bank activity is up to date.'),
+    message: !changed
+      ? t('Bank activity is up to date.')
+      : rowChanges(ledger) === 0
+        ? t('Bank sync set the starting balance to match the bank.')
+        : t(
+            'Bank sync added {{added}}, matched {{merged}}, updated {{updated}} and removed {{removed}} transactions.',
+            {
+              added: ledger.added,
+              merged: ledger.merged,
+              updated: ledger.updated,
+              removed: ledger.removed,
+            },
+          ),
   });
   if (ledger.held.length > 0) {
     notifications.push({

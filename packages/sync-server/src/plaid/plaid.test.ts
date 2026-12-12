@@ -715,7 +715,15 @@ describe('financial ingestion after Plaid changes', () => {
     respond = path =>
       path === '/accounts/get'
         ? {
-            accounts: [{ ...account, type: 'depository', subtype: 'checking' }],
+            accounts: [
+              {
+                ...account,
+                type: 'depository',
+                subtype: 'checking',
+                // A cash balance in whole cents, as the financial module reads it.
+                balances: { ...account.balances, current: 12.34 },
+              },
+            ],
           }
         : defaults(path);
     const api = service();
@@ -1051,7 +1059,15 @@ describe('HTTP authorization', () => {
     applyFinancialSchema(db);
     seed();
     respond = () => ({
-      accounts: [{ ...account, type: 'depository', subtype: 'checking' }],
+      accounts: [
+        {
+          ...account,
+          type: 'depository',
+          subtype: 'checking',
+          // A cash balance in whole cents, as the financial module reads it.
+          balances: { ...account.balances, current: 12.34 },
+        },
+      ],
     });
     const accounts = await request(app())
       .post(`/items/${itemId}/accounts`)

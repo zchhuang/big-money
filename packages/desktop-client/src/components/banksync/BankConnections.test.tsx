@@ -739,7 +739,7 @@ describe('bank account mapping', () => {
         /Shares its budget account with Fixture partner checking/,
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText(/starts at 0/)).toBeInTheDocument();
+    expect(screen.getByText(/gets a Starting Balance/)).toBeInTheDocument();
   });
 
   it('does not count an account mapped to a closed budget account as in this budget', async () => {

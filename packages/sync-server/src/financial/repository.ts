@@ -3,11 +3,13 @@ import type Database from 'better-sqlite3';
 import { BUDGET_HOLDERS_SQL, profileHoldsBudget } from '#profiles/repository';
 
 import type {
+  AccountBalance,
   AccountDefinition,
   FinancialAccount,
   FinancialTransaction,
   Observation,
   Source,
+  StoredAccountBalance,
   StoredFinancialTransaction,
   Vault,
 } from './models';
@@ -407,6 +409,73 @@ export function createFinancialRepository(
          ON CONFLICT(file_id,profile_id,transaction_id) DO NOTHING`,
       );
       for (const id of ids) exclude.run(fileId, profileId, id);
+    },
+    // The balance a source reported at `version`. A newer version already
+    // stored wins; the same version (a retry) writes the same value again.
+    saveBalance(
+      source: Source,
+      accountId: string,
+      version: number,
+      balance: AccountBalance,
+    ) {
+      db.prepare(
+        `INSERT INTO financial_account_balances(profile_id,account_id,provider,connection_id,version,as_of,payload) VALUES (?,?,?,?,?,?,?)
+         ON CONFLICT(profile_id,account_id,provider,connection_id) DO UPDATE
+           SET version=excluded.version, as_of=excluded.as_of, payload=excluded.payload
+           WHERE excluded.version >= financial_account_balances.version`,
+      ).run(
+        profileId,
+        accountId,
+        source.provider,
+        source.connectionId,
+        version,
+        balance.asOf,
+        vault.seal(
+          balance.current,
+          context('balance', accountId, source.provider, source.connectionId),
+        ),
+      );
+    },
+    // The source reports no balance for the account at `version`.
+    forgetBalance(source: Source, accountId: string, version: number) {
+      db.prepare(
+        'DELETE FROM financial_account_balances WHERE profile_id=? AND account_id=? AND provider=? AND connection_id=? AND version <= ?',
+      ).run(
+        profileId,
+        accountId,
+        source.provider,
+        source.connectionId,
+        version,
+      );
+    },
+    balances(): StoredAccountBalance[] {
+      return db
+        .prepare<
+          unknown[],
+          {
+            account_id: string;
+            provider: string;
+            connection_id: string;
+            as_of: string;
+            payload: string;
+          }
+        >(
+          `SELECT account_id,provider,connection_id,as_of,payload FROM financial_account_balances
+           WHERE profile_id=? ORDER BY account_id,provider,connection_id`,
+        )
+        .all(profileId)
+        .map(row => ({
+          accountId: row.account_id,
+          source: { provider: row.provider, connectionId: row.connection_id },
+          current: open<AccountBalance['current']>(
+            row.payload,
+            'balance',
+            row.account_id,
+            row.provider,
+            row.connection_id,
+          ),
+          asOf: row.as_of,
+        }));
     },
   };
 }

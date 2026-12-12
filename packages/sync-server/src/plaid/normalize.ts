@@ -1,6 +1,7 @@
 import type { AccountBase, Transaction } from 'plaid/legacy';
 
 import type {
+  AccountBalance,
   AccountDefinition,
   Currency,
   Json,
@@ -37,6 +38,28 @@ export function plaidAccount(
             ? 'investment'
             : 'other';
   return { name: account.name, type, currency };
+}
+export type PlaidBalanceInput = Pick<AccountBase, 'type'> & {
+  balances: Pick<AccountBase['balances'], 'current' | 'last_updated_datetime'>;
+};
+// The account's current balance in the financial model's sign: Plaid reports
+// what a credit or loan account owes as positive, which is a debt here.
+// `storedAt` dates it when Plaid gives no update time. Null when Plaid
+// reports no balance. An investment account's value belongs to the portfolio
+// model, so none is read for it (undefined: not reported).
+export function plaidBalance(
+  account: PlaidBalanceInput,
+  currency: Currency,
+  storedAt: string,
+): AccountBalance | null | undefined {
+  if (account.type === 'investment') return undefined;
+  const { current, last_updated_datetime } = account.balances;
+  if (current === null || current === undefined) return null;
+  const amount = decimalToMoney(String(current), currency);
+  if (account.type === 'credit' || account.type === 'loan') {
+    amount.minor = (-BigInt(amount.minor)).toString();
+  }
+  return { current: amount, asOf: last_updated_datetime ?? storedAt };
 }
 export type PlaidTransactionInput = Pick<
   Transaction,

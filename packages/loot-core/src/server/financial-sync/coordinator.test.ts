@@ -2,6 +2,8 @@ import * as db from '#server/db';
 import type {
   LedgerAcknowledgement,
   LedgerPlan,
+  LedgerPlanBalance,
+  LedgerPlanOpening,
   PlannedTransaction,
 } from '#types/models';
 
@@ -563,6 +565,214 @@ describe('applyLedgerPlan', () => {
         { canonicalId: 'tx', id: written.id, reason: 'deleted-by-user' },
       ]);
       expect(await liveRows()).toEqual([]);
+    });
+  });
+});
+
+describe('opening rows and the balance check', () => {
+  function withOpening(
+    s: ReturnType<typeof server>,
+    openings: LedgerPlanOpening[],
+    balances: LedgerPlanBalance[] = [],
+  ): LedgerPlan {
+    return { ...s.plan(), openings, balances };
+  }
+  function opening(
+    amount: number,
+    patch: Partial<PlannedTransaction> = {},
+  ): LedgerPlanOpening {
+    return {
+      financialAccountId: 'bank-1',
+      transaction: {
+        account: 'checking',
+        date: '2026-11-01',
+        amount,
+        imported_id: 'big-money:opening:bank-1',
+        imported_payee: 'Starting Balance',
+        pending: false,
+        ...patch,
+      },
+    };
+  }
+  async function openingRow() {
+    return db.first<Row & { starting_balance_flag: number }>(
+      `SELECT t.*, p.name AS payee_name FROM v_transactions_internal t
+         LEFT JOIN payees p ON p.id = t.payee
+        WHERE t.imported_id = 'big-money:opening:bank-1'`,
+    );
+  }
+
+  beforeEach(async () => {
+    await db.insertCategoryGroup({
+      id: 'income',
+      name: 'Income',
+      is_income: 1,
+    });
+    await db.insertCategory({
+      id: 'starting',
+      name: 'Starting Balances',
+      cat_group: 'income',
+      is_income: 1,
+    });
+  });
+
+  it('writes the opening as a Starting Balance row, follows the bank, and never acknowledges it', async () => {
+    const s = server([['posted', planned('posted')]]);
+
+    const first = await applyLedgerPlan(withOpening(s, [opening(51299)]), ack =>
+      s.acknowledge(ack),
+    );
+
+    expect(first.openings).toEqual({ added: 1, updated: 0, held: [] });
+    expect(await openingRow()).toMatchObject({
+      account: 'checking',
+      amount: 51299,
+      date: 20261101,
+      cleared: 1,
+      payee_name: 'Starting Balance',
+      category: 'starting',
+      starting_balance_flag: 1,
+    });
+    expect(s.sent.flatMap(a => a.transactions.map(t => t.canonicalId))).toEqual(
+      ['posted'],
+    );
+
+    // Older history arrives: the bank's balance is the same, so the opening
+    // shrinks by what was imported.
+    const second = await applyLedgerPlan(
+      withOpening(s, [opening(41299, { date: '2026-10-01' })]),
+      ack => s.acknowledge(ack),
+    );
+    expect(second.openings).toEqual({ added: 0, updated: 1, held: [] });
+    expect(await openingRow()).toMatchObject({
+      amount: 41299,
+      date: 20261001,
+    });
+    expect(
+      (await liveRows()).filter(r => r.imported_id?.includes('opening')),
+    ).toHaveLength(1);
+  });
+
+  it('leaves the category empty off budget', async () => {
+    await db.insertAccount({
+      id: 'brokerage-cash',
+      name: 'Cash',
+      offbudget: 1,
+    });
+    const s = server([]);
+    await applyLedgerPlan(
+      withOpening(s, [opening(100, { account: 'brokerage-cash' })]),
+      ack => s.acknowledge(ack),
+    );
+    expect(await openingRow()).toMatchObject({
+      account: 'brokerage-cash',
+      category: null,
+    });
+  });
+
+  it('writes no opening into an account with rows of its own, and keeps a deleted one deleted', async () => {
+    await db.insertTransaction({
+      id: 'mine',
+      account: 'checking',
+      amount: 2500,
+      date: '2026-10-20',
+    });
+    const s = server([]);
+    const own = await applyLedgerPlan(withOpening(s, [opening(100)]), ack =>
+      s.acknowledge(ack),
+    );
+    expect(own.openings).toEqual({
+      added: 0,
+      updated: 0,
+      held: [{ financialAccountId: 'bank-1', id: null, reason: 'own-history' }],
+    });
+    expect(own.held).toEqual([]);
+    expect(await openingRow()).toBeNull();
+
+    await db.deleteTransaction({ id: 'mine' });
+    await applyLedgerPlan(withOpening(s, [opening(100)]), ack =>
+      s.acknowledge(ack),
+    );
+    const written = await openingRow();
+    await db.deleteTransaction({ id: written!.id });
+    const after = await applyLedgerPlan(withOpening(s, [opening(900)]), ack =>
+      s.acknowledge(ack),
+    );
+    expect(after.openings.held).toEqual([
+      {
+        financialAccountId: 'bank-1',
+        id: written!.id,
+        reason: 'deleted-by-user',
+      },
+    ]);
+    expect(await liveRows()).toEqual([]);
+  });
+
+  it('reports the bank balance next to the budget balance, pending rows apart', async () => {
+    const s = server([
+      ['posted', planned('posted')],
+      ['pending', planned('pending', { pending: true, amount: -500 })],
+    ]);
+    const result = await applyLedgerPlan(
+      withOpening(
+        s,
+        [opening(51299)],
+        [
+          {
+            account: 'checking',
+            bankBalance: 50000,
+            asOf: '2026-11-20T08:00:00Z',
+            unavailable: [],
+          },
+        ],
+      ),
+      ack => s.acknowledge(ack),
+    );
+    expect(result.balances).toEqual([
+      {
+        account: 'checking',
+        bankBalance: 50000,
+        budgetBalance: 50000,
+        pending: -500,
+        difference: 0,
+        asOf: '2026-11-20T08:00:00Z',
+        unavailable: [],
+      },
+    ]);
+
+    // A row the user deletes shows as a difference.
+    const posted = (await liveRows()).find(
+      r => r.imported_id === 'big-money:posted',
+    );
+    await db.deleteTransaction({ id: posted!.id });
+    const after = await applyLedgerPlan(
+      withOpening(
+        s,
+        [opening(51299)],
+        [
+          {
+            account: 'checking',
+            bankBalance: 50000,
+            asOf: '2026-11-20T08:00:00Z',
+            unavailable: [],
+          },
+        ],
+      ),
+      ack => s.acknowledge(ack),
+    );
+    expect(after.balances[0]).toMatchObject({
+      budgetBalance: 51299,
+      difference: 1299,
+    });
+  });
+
+  it('works with a plan from a server that sends no openings or balances', async () => {
+    const s = server([['posted', planned('posted')]]);
+    const result = await sync(s);
+    expect(result).toMatchObject({
+      added: 1,
+      openings: { added: 0, updated: 0, held: [] },
+      balances: [],
     });
   });
 });

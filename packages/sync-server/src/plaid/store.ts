@@ -86,14 +86,15 @@ export function createPlaidStore(
     itemId: string,
     kind: RecordKind,
     page = { limit: -1, offset: 0 },
-  ): { id: string; value: unknown }[] {
+  ): { id: string; value: unknown; updatedAt: string }[] {
     return db
-      .prepare<unknown[], { id: string; payload: string }>(
-        'SELECT id, payload FROM plaid_records WHERE item_id = ? AND kind = ? ORDER BY id LIMIT ? OFFSET ?',
+      .prepare<unknown[], { id: string; payload: string; updated_at: string }>(
+        'SELECT id, payload, updated_at FROM plaid_records WHERE item_id = ? AND kind = ? ORDER BY id LIMIT ? OFFSET ?',
       )
       .all(itemId, kind, page.limit, page.offset)
       .map(row => ({
         id: row.id,
+        updatedAt: row.updated_at,
         value: vault.open(
           row.payload,
           sealContext(profileId, itemId, kind, row.id),

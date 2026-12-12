@@ -1,3 +1,4 @@
+import { getStartingBalancePayee } from '#server/accounts/payees';
 import { reconcileTransactions } from '#server/accounts/sync';
 import * as db from '#server/db';
 import { runMutator } from '#server/mutators';
@@ -10,7 +11,14 @@ import type {
 } from '#types/models';
 
 import { decideSync } from './decide';
-import type { BudgetRow, HeldReason, SyncDecision } from './models';
+import type {
+  BalanceCheck,
+  BudgetRow,
+  HeldReason,
+  OpeningDecision,
+  SyncDecision,
+} from './models';
+import { checkBalances, decideOpenings } from './openings';
 
 export type LedgerSyncResult = {
   /** New rows written to the budget. */
@@ -22,6 +30,18 @@ export type LedgerSyncResult = {
   held: Array<{ canonicalId: string; id: string | null; reason: HeldReason }>;
   /** Transactions the plan holds back (unmapped, before the start date...). */
   excluded: number;
+  /**
+   * Starting Balance rows written or brought to the bank's figure. Kept apart
+   * from `held`: an opening the user deleted or that an account of their own
+   * does not get is a choice, not a conflict to warn about.
+   */
+  openings: {
+    added: number;
+    updated: number;
+    held: OpeningDecision['held'];
+  };
+  /** Each budget account with a mapped bank account, set against the bank. */
+  balances: BalanceCheck[];
 };
 
 // SQLite limits bound parameters per statement.
@@ -44,6 +64,7 @@ export async function readBudgetRows(plan: LedgerPlan): Promise<BudgetRow[]> {
   const importedIds = [
     ...plan.upserts.map(u => u.transaction.imported_id),
     ...plan.deletions.map(d => d.importedId),
+    ...(plan.openings ?? []).map(o => o.transaction.imported_id),
   ];
   const ids = [
     ...plan.upserts.map(u => u.actualTransactionId),
@@ -87,6 +108,80 @@ async function readOpenAccounts(): Promise<Set<string>> {
     'SELECT id FROM accounts WHERE closed = 0 AND tombstone = 0',
   );
   return new Set(accounts.map(a => a.id));
+}
+
+// Accounts holding a row the user entered or imported another way: rows with
+// no import ID, or one that is not Big Money's. Such an account has a
+// starting balance of its own.
+async function readOwnHistory(accounts: string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (let i = 0; i < accounts.length; i += CHUNK) {
+    const chunk = accounts.slice(i, i + CHUNK);
+    const rows = await db.all<{ account: string }>(
+      `SELECT DISTINCT account FROM v_transactions_internal
+        WHERE tombstone = 0 AND is_child = 0
+          AND (imported_id IS NULL OR imported_id NOT LIKE 'big-money:%')
+          AND account IN (${chunk.map(() => '?').join(',')})`,
+      chunk,
+    );
+    for (const row of rows) found.add(row.account);
+  }
+  return found;
+}
+
+// What each account holds, pending rows apart. A split line counts as
+// pending when its parent is.
+async function readTotals(accounts: string[]) {
+  const totals = new Map<string, { posted: number; pending: number }>();
+  for (let i = 0; i < accounts.length; i += CHUNK) {
+    const chunk = accounts.slice(i, i + CHUNK);
+    const rows = await db.all<{
+      account: string;
+      amount: number;
+      pending: 0 | 1 | null;
+    }>(
+      `SELECT t.account, t.amount, COALESCE(p.pending, t.pending) AS pending
+         FROM v_transactions_internal t
+         LEFT JOIN v_transactions_internal p ON p.id = t.parent_id
+        WHERE t.tombstone = 0 AND t.is_parent = 0
+          AND t.account IN (${chunk.map(() => '?').join(',')})`,
+      chunk,
+    );
+    for (const row of rows) {
+      const total = totals.get(row.account) ?? { posted: 0, pending: 0 };
+      if (row.pending === 1) total.pending += row.amount;
+      else total.posted += row.amount;
+      totals.set(row.account, total);
+    }
+  }
+  return totals;
+}
+
+// Written like the Starting Balance row of a new account: Actual's starting
+// balance payee and, on budget, its income category. Not through the import
+// path, so no rule or fuzzy match touches it.
+async function addOpenings(adds: OpeningDecision['adds']) {
+  if (adds.length === 0) return;
+  const payee = await getStartingBalancePayee();
+  const offBudget = new Set(
+    (
+      await db.all<{ id: string }>(
+        'SELECT id FROM accounts WHERE offbudget = 1 AND tombstone = 0',
+      )
+    ).map(a => a.id),
+  );
+  for (const { transaction } of adds) {
+    await db.insertTransaction({
+      account: transaction.account,
+      amount: transaction.amount,
+      date: transaction.date,
+      category: offBudget.has(transaction.account) ? null : payee.category,
+      payee: payee.id,
+      cleared: true,
+      imported_id: transaction.imported_id,
+      starting_balance_flag: true,
+    });
+  }
 }
 
 // New rows go through Actual's import path, so the user's rules run and a
@@ -180,21 +275,63 @@ export async function applyLedgerPlan(
   // The budget writes run as one mutation, like Actual's own bank sync, so
   // they do not interleave with other changes. The acknowledgement is a
   // network call and stays outside it.
-  const { second, added, merged } = await runMutator(async () => {
-    const openAccounts = await readOpenAccounts();
+  const openings = plan.openings ?? [];
+  const { second, added, merged, openingsAdded, secondOpenings, balances } =
+    await runMutator(async () => {
+      const openAccounts = await readOpenAccounts();
 
-    // Pass 1: add what the budget does not have.
-    const first = decideSync(plan, await readBudgetRows(plan), openAccounts);
-    const addedIds = await addRows(first.adds);
+      // Pass 1: add what the budget does not have. Whether an account has
+      // rows of its own is read before any bank row is added.
+      const before = await readBudgetRows(plan);
+      const firstOpenings = decideOpenings(
+        openings,
+        before,
+        openAccounts,
+        await readOwnHistory([
+          ...new Set(openings.map(o => o.transaction.account)),
+        ]),
+      );
+      const first = decideSync(plan, before, openAccounts);
+      const addedIds = await addRows(first.adds);
+      await addOpenings(firstOpenings.adds);
 
-    // Pass 2: with every row in place (and merged rows now carrying their
-    // import IDs), bring each to the bank's version and collect the
-    // acknowledgements, added rows included.
-    const rows = await readBudgetRows(plan);
-    const second = decideSync(plan, rows, openAccounts);
-    await writeChanges(second);
-    return { second, ...countAdds(first.adds, rows, addedIds) };
-  });
+      // Pass 2: with every row in place (and merged rows now carrying their
+      // import IDs), bring each to the bank's version and collect the
+      // acknowledgements, added rows included.
+      const rows = await readBudgetRows(plan);
+      const second = decideSync(plan, rows, openAccounts);
+      const secondOpenings = decideOpenings(
+        openings,
+        rows,
+        openAccounts,
+        new Set(),
+      );
+      await writeChanges({
+        ...second,
+        updates: [...second.updates, ...secondOpenings.updates],
+      });
+
+      // The balance check reads the budget after every write.
+      const planBalances = plan.balances ?? [];
+      const balances = checkBalances(
+        planBalances,
+        await readTotals(planBalances.map(b => b.account)),
+      );
+      return {
+        second,
+        ...countAdds(first.adds, rows, addedIds),
+        openingsAdded: firstOpenings.adds.length,
+        // Held in pass 1 (an account of the user's own) or in pass 2.
+        secondOpenings: {
+          ...secondOpenings,
+          held: [
+            ...firstOpenings.held.filter(h => h.reason === 'own-history'),
+            ...secondOpenings.held,
+          ],
+        },
+        balances,
+      };
+    });
 
   // In batches, so a first sync of a long history stays under the server's
   // limit. Each batch is recorded on its own; a failure part way leaves the
@@ -245,5 +382,11 @@ export async function applyLedgerPlan(
       })),
     ],
     excluded: plan.excluded.length,
+    openings: {
+      added: openingsAdded,
+      updated: secondOpenings.updates.length,
+      held: secondOpenings.held,
+    },
+    balances,
   };
 }

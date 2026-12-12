@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { USER_FINANCIAL_TABLES } from '#financial/schema';
+import { addAccountBalances, USER_FINANCIAL_TABLES } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
 import { PLAID_RECORD_TABLES, USER_PLAID_TABLES } from '#plaid/schema';
 import { createPlaidStore } from '#plaid/store';
@@ -201,6 +201,7 @@ describe('moving bank data from users to profiles', () => {
     seedUser('bob', 'item-bob', 'bob-checking', null);
 
     moveBankDataToProfiles(db, key);
+    addAccountBalances(db); // A later migration the store needs.
 
     const [ada, bob, cy] = ['ada', 'bob', 'cy'].map(profileOf);
     expect(new Set([ada, bob, cy]).size).toBe(3);

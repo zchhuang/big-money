@@ -1,7 +1,11 @@
 // Big Money ledger coordinator: applies the sync server's ledger plan to the
 // budget. The plan contract is shared with the server in
 // types/models/ledger-plan.ts. See docs/big-money/FINANCIAL_DATA.md.
-import type { PlannedTransaction } from '#types/models';
+import type {
+  LedgerPlanBalance,
+  LedgerPlanOpening,
+  PlannedTransaction,
+} from '#types/models';
 
 /** What the budget currently holds for a row, deleted rows included. */
 export type BudgetRow = {
@@ -59,4 +63,40 @@ export type SyncDecision = {
   acknowledgements: Array<{ canonicalId: string; id: string }>;
   acknowledgedDeletions: string[];
   held: Array<{ canonicalId: string; id: string | null; reason: HeldReason }>;
+};
+
+/** Why an opening row was not written or changed. */
+export type OpeningHeldReason =
+  | Extract<
+      HeldReason,
+      | 'locked'
+      | 'deleted-by-user'
+      | 'duplicate-rows'
+      | 'split'
+      | 'account-unavailable'
+    >
+  /** The account holds rows the user entered or imported another way, so
+   * it has a starting balance of its own; the balance check shows any
+   * difference instead. */
+  | 'own-history';
+
+/** What to do with the plan's opening rows. Never acknowledged. */
+export type OpeningDecision = {
+  adds: LedgerPlanOpening[];
+  updates: SyncDecision['updates'];
+  held: Array<{
+    financialAccountId: string;
+    id: string | null;
+    reason: OpeningHeldReason;
+  }>;
+};
+
+/** One budget account set against what the bank says it holds. */
+export type BalanceCheck = LedgerPlanBalance & {
+  /** The account's balance without pending rows, in hundredths. */
+  budgetBalance: number;
+  /** The total of its pending rows. */
+  pending: number;
+  /** `budgetBalance - bankBalance`; null when the bank balance is unknown. */
+  difference: number | null;
 };

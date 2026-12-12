@@ -362,3 +362,82 @@ describe('Plaid normalization', () => {
     expect(value.raw).toMatchObject({ amount: 12.99 });
   });
 });
+
+describe('Plaid balances', () => {
+  function balances(patch: Record<string, unknown>) {
+    return {
+      iso_currency_code: 'USD',
+      unofficial_currency_code: null,
+      ...patch,
+    };
+  }
+  function saved() {
+    const financial = createFinancialStore(db, createVault(key), profileId);
+    const names = new Map(financial.accounts().map(a => [a.id, a.name]));
+    return Object.fromEntries(
+      financial
+        .balances()
+        .map(b => [names.get(b.accountId), [b.current.minor, b.asOf]]),
+    );
+  }
+
+  it('reads the current balance, as owed for cards and loans, with when the bank last updated it', () => {
+    apply([
+      accountRecord('checking', {
+        balances: balances({
+          current: 1234.56,
+          last_updated_datetime: '2026-11-20T08:00:00Z',
+        }),
+      }),
+      accountRecord('card', {
+        type: 'credit',
+        balances: balances({
+          current: 200,
+          last_updated_datetime: '2026-11-20T09:00:00Z',
+        }),
+      }),
+      accountRecord('mortgage', {
+        type: 'loan',
+        balances: balances({
+          current: 1000.5,
+          last_updated_datetime: '2026-11-20T10:00:00Z',
+        }),
+      }),
+    ]);
+    expect(run().rejected).toEqual([]);
+    expect(saved()).toEqual({
+      'Fixture checking': ['123456', '2026-11-20T08:00:00Z'],
+      'Fixture card': ['-20000', '2026-11-20T09:00:00Z'],
+      'Fixture mortgage': ['-100050', '2026-11-20T10:00:00Z'],
+    });
+  });
+
+  it('dates a balance by when it was stored when the bank gives no time, and has none when the bank reports none', () => {
+    apply([
+      accountRecord('checking', { balances: balances({ current: 10 }) }),
+      accountRecord('savings', { balances: balances({ current: null }) }),
+    ]);
+    run();
+    const result = saved();
+    expect(Object.keys(result)).toEqual(['Fixture checking']);
+    expect(result['Fixture checking'][0]).toBe('1000');
+    expect(Number.isNaN(Date.parse(result['Fixture checking'][1]))).toBe(false);
+  });
+
+  it('reports a balance it cannot read exactly and still imports the account', () => {
+    apply([
+      accountRecord('checking', { balances: balances({ current: 1.005 }) }),
+      transactionRecord('coffee'),
+    ]);
+    const summary = run();
+    expect(summary).toMatchObject({ accounts: 1, created: 1 });
+    expect(summary.rejected).toEqual([
+      {
+        kind: 'balance',
+        externalId: 'checking',
+        reason: 'financial-precision-loss',
+      },
+    ]);
+    expect(saved()).toEqual({});
+  });
+});

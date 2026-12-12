@@ -18,6 +18,14 @@ export type AccountDefinition = Pick<
   FinancialAccountEntity,
   'name' | 'type' | 'currency'
 >;
+// What a source reports an account holds, as of when the source last
+// updated it. Signed like transactions: an asset is positive, a debt
+// (a card or loan balance owed) negative.
+export type AccountBalance = { current: Money; asOf: string };
+export type StoredAccountBalance = AccountBalance & {
+  accountId: string;
+  source: Source;
+};
 export type Observation = {
   externalId: string;
   accountId: string; // Canonical account ID, resolved before ingestion.
@@ -62,7 +70,7 @@ export type SourceTransaction = Omit<
   'accountId' | 'version' | 'observedAt'
 >;
 export type SourceRejection = {
-  kind: 'account' | 'transaction';
+  kind: 'account' | 'transaction' | 'balance';
   externalId: string;
   reason: string;
 };
@@ -72,7 +80,14 @@ export type SourceBatch = {
   source: Source;
   version: number;
   observedAt: string;
-  accounts: { externalId: string; definition: AccountDefinition }[];
+  // `balance`: what the source says the account holds. `null` when the source
+  // reports none now (a balance kept from earlier is forgotten); left out by
+  // a source that does not report balances (a kept one stays).
+  accounts: {
+    externalId: string;
+    definition: AccountDefinition;
+    balance?: AccountBalance | null;
+  }[];
   transactions: SourceTransaction[];
   // `full`: transactions plus rejected transactions are everything the
   // connection currently holds, so any other known transaction was removed.

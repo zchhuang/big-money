@@ -213,6 +213,7 @@ export const PROFILE_FINANCIAL_TABLES = `
 // Needs the profiles tables (createProfileSchema) first.
 export function applyFinancialSchema(db: Database.Database) {
   db.exec(PROFILE_FINANCIAL_TABLES);
+  addAccountBalances(db);
 }
 
 // A removal recorded before the account was mapped in this budget (while it
@@ -239,4 +240,26 @@ export function dropRemovalExcluded(db: Database.Database) {
   db.exec(
     'ALTER TABLE financial_transaction_links DROP COLUMN removal_excluded;',
   );
+}
+
+// The latest balance each source reported for each account. One row per
+// account and source; an older source version never replaces a newer one.
+// The amount is sealed; the version and as-of time are indexed metadata.
+export function addAccountBalances(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS financial_account_balances (
+      profile_id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      connection_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      as_of TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      PRIMARY KEY(profile_id, account_id, provider, connection_id),
+      FOREIGN KEY(profile_id, account_id) REFERENCES financial_accounts(profile_id, id) ON DELETE CASCADE
+    );
+  `);
+}
+export function dropAccountBalances(db: Database.Database) {
+  db.exec('DROP TABLE IF EXISTS financial_account_balances;');
 }

@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  addAccountBalances,
   addImportStartDate,
   addRemovalAcknowledged,
   createFinancialSchema,
@@ -181,6 +182,7 @@ describe('moving bank data from budgets to users', () => {
 
     moveBankDataToUsers(db, key);
     moveBankDataToProfiles(db, key);
+    addAccountBalances(db); // A later migration the store needs.
     const profiles = createProfileService(db);
     const [adaProfile, bobProfile] = ['ada', 'bob'].map(user =>
       profiles.ensurePersonalProfile(user),
