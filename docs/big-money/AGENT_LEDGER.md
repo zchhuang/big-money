@@ -3387,3 +3387,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - M3 plan amended for the owner's Tailscale-only server (coordinator, 2026-12-12): offline alert detail cached from the push, `channel.push_stopped` on 404/410, resubscribe on open, last delivery in Settings.
 - **Not exercised:** a live server with Plaid Sandbox (the inbox has no screen until M2; the jobs were run end to end in tests with a fixture connector).
 - **Remaining:** M2 (inbox screen), M3 (Web Push, after the owner answers), M4 (more sources, preferences), M5 (webhook), W10.4.
+
+## 2026-12-12 — W10 milestone 2: the alerts inbox (`claude/alerts-inbox-m2`, stacked on M1)
+
+- **Scope/branch:** `claude/alerts-inbox-m2`, from `claude/alerts-framework-35cda9` (PR #83).
+- **Changes:**
+  - `components/alerts/`: `AlertsPage` (route `/inbox`, since the server owns `/alerts`), `AlertRow`, `UnreadCount`, `alertMessages.ts`, `queries.ts` (TanStack Query, every minute and on focus), `useAlerts.ts`.
+  - Navigation: "Alerts" before Settings on the desktop bar and the phone More page, with the unread count (`ALERTS_PATH` in `navigationModel.ts`).
+  - Rows use Bank Sync's `connectionStatus` and `connectionHint` on the alert's health fields (coordinator note 1). Lists: Needs you, Show dismissed, Resolved in the last 30 days. Opening the page marks unread alerts read; they keep "new" while the page is open.
+  - Release note reworded for the page. ALERTS.md, ROADMAP W10 updated.
+- **Checks:**
+  - `AlertsPage.test.tsx` (13) and `navigationModel.test.ts` (2).
+  - Breaks, each red: own wording instead of Bank Sync's (4 red); never marking read; an error read as an empty inbox; a dismissed alert left in Needs you; actions on resolved rows.
+- **Not done:** screenshots. The browser pane needed an approval on the computer that nobody answered while the owner was on Remote Control; the PR lists them as unverified until taken.
+- **Remaining:** screenshots (Normal and Late, 1280 and 375), then M3 after the owner's Q1 and Q2.

@@ -873,8 +873,9 @@ facts from forecasts. Unavailable data is shown as unknown rather than zero.
 coordinator). Milestone 1 is implemented on `claude/alerts-framework-35cda9`:
 the alert model and storage, evaluation as background jobs, the
 `connection.attention` source, the inbox routes and loot-core handlers (see
-[ALERTS.md](ALERTS.md)). The inbox screen, phone delivery, preferences and
-the other alert types remain.
+[ALERTS.md](ALERTS.md)). Milestone 2, the inbox screen at `/inbox` with an
+unread count in the navigation, is on `claude/alerts-inbox-m2`. Phone
+delivery, preferences and the other alert types remain.
 
 **Owns:** alert sources, the alert model and inbox, per-person preferences,
 delivery channels and their log. Other workstreams raise their alerts
