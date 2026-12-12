@@ -2352,6 +2352,49 @@ and completed-task reports. Their checks are historical results, not new reruns.
     need the user's own institutions.
   - The on-screen gaps listed in ROADMAP are unchanged.
 
+## 2026-12-12 — W2.2 slice 2 plan: refunds and reimbursements (`claude/w2-2-refunds-plan`)
+
+- **Scope:** a design-first plan, `plans/w2-2-refunds.md`, status draft. No
+  code. It waits for the user's decisions before any building.
+- **Proposal:**
+  - A server match pairs an inflow with the purchase it pays back, and the
+    budget gives the inflow the purchase's category. Nothing else in the
+    budget changes.
+  - Only a full, unique, same-merchant refund is linked without asking.
+    Partial refunds and reimbursements are proposed, or picked with
+    "Pays back…".
+  - A `counterparty` field is added to observations.
+  - Matches get their own tables in `financial/refunds/`, mirroring
+    transfers.
+- **Remaining:** the seven decisions, then five milestones (one PR each).
+
+## 2026-12-12 — W1.4 PayPal: research and design-first plan (`claude/w1-4-paypal-plan`)
+
+- **Scope:** `plans/w1-4-paypal.md`, plus the ROADMAP evidence line. No code,
+  and no PayPal account access.
+- **Findings** (public docs only, with sources in the plan):
+  - Transaction Search and Balances need a Business account for live
+    credentials.
+  - Log in with PayPal has no transaction scope.
+  - Section 1033 is enjoined and under reconsideration.
+  - Plaid has a PayPal subtype, but coverage for this user is unconfirmed.
+  - Activity Download CSV works for personal accounts: 7 years, 12 months
+    per file, manual.
+  - Scam mail sent through PayPal passes DKIM.
+- **Decisions proposed (awaiting approval):**
+  - Plaid for automatic collection.
+  - CSV for backfill and fees, with a date cutoff so each account has one
+    source at a time.
+  - Only Completed, non-Memo, USD rows; gross and fee legs.
+  - Upload from Bank Sync.
+  - Receipt emails later.
+  - No Business upgrade and no scraping.
+- **Checks:** `yarn lint:fix` clean.
+- **Remaining:**
+  - Milestone 1, with the user: Plaid Production connect, and the CSV
+    header row.
+  - Then milestones 2–4.
+
 ## 2026-12-12 — W2.2 slice 2, milestone 1: counterparty (`claude/w2-2-counterparty`)
 
 - **Scope:** milestone 1 of `plans/w2-2-refunds.md` (approved 2026-12-12).
