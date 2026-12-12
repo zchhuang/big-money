@@ -121,6 +121,21 @@ Not verified, or not done, for W1.1:
   - A real (non-Sandbox) connection the user authorizes.
 - **Not done:** per-account freshness and include/ignore (PR 3a). Freshness is shown per connection; "Don't import" covers excluding an account from a budget.
 
+**W1.2 Fidelity (started 2026-12-11).** The plan follows the approved W5 plan's
+model (section 3): W1.2 builds the ingest half of W5.1 (securities, holding
+snapshots and activity in `financial/portfolio`). Holdings and activity never
+become budget rows.
+
+- **PR 1 (Sandbox coverage check, `plaid:check-investments`):** exercised on
+  Sandbox.
+- **Next:** canonical ingestion, the activity refresh and explicit backfill,
+  and unsupported-account behavior.
+- **Billing (decided 2026-12-11):** Investments and Liabilities are requested
+  through `additional_consented_products`, and investment activity calls are
+  approved.
+- **Waiting on the user:** the Production and Fidelity access steps. Real
+  Fidelity coverage is unverified until then.
+
 ### W2. Financial Data and Reconciliation
 
 **Progress (2026-11-12):** W2.1's internal model/storage contract is implemented
@@ -223,7 +238,10 @@ approved on 2026-12-08,
 [W5 Portfolio Management: research and milestone plan](https://claude.ai/artifact/Wi9898c1ZeKpGxBR9GUoDH).
 The doc holds the research, the calculations and precision rules, the screens,
 the risks with fallbacks, and the open questions (Q1–Q14) with proposed
-defaults. Nothing is built yet.
+defaults. The W5.1 ingest model is in progress under W1.2 (see W1); valuation,
+reconciliation and the portfolio screens are not started. Billing (decided
+2026-12-11): Investments and Liabilities use `additional_consented_products`,
+and investment activity calls are approved.
 
 **Owns:** investment accounts, securities, holdings, activity, valuation, lots
 and basis, allocation, performance analysis, and read-only planning proposals.
@@ -236,17 +254,25 @@ two, L three or more.
 
 - **W5.1 — Holdings snapshot and overview (L):** every investment account's
   holdings, cash and value, with as-of and source, reconciled to the broker's
-  total. Exact quantity and price types; security, holding snapshot and cash
-  models; holdings in `SourceBatch`; a Plaid holdings adapter; dated snapshot
-  history; position-level basis and unrealized gain where reported; an
-  off-budget tracking account per brokerage account with monthly valuation
-  rows; Portfolio overview and Account holdings screens with empty, stale,
-  partial and unreconciled states. _Accepted when:_ the fixture reconciles
-  within $0.01 per holding, re-reading a snapshot writes nothing, the tracking
-  account's balance equals the snapshot total, and missing basis shows
-  "unknown", not $0. _Depends on:_ W2.1; W6.1 profiles own the records; W8.1
-  for the daily snapshot job (manual refresh until it is registered); W1.2
-  before relying on real Fidelity data.
+  total. Built in two halves:
+  - _Ingest (in progress under W1.2, 2026-12-11):_ securities, holding
+    snapshots and activity in `SourceBatch`; exact quantity and price types;
+    `financial/portfolio/` storage owned by the profile; a Plaid holdings
+    adapter; investment accounts as off-budget tracking accounts; an activity
+    row missing from the source becomes a review item, never a delete; an
+    explicit backfill job.
+  - _Overview (W5.1 proper, after the ingest half):_ dated snapshot history and
+    valuation; position-level basis and unrealized gain where reported; monthly
+    valuation rows in the tracking account; the value reconciliation check;
+    Portfolio overview and Account holdings screens with empty, stale, partial
+    and unreconciled states.
+
+  _Accepted when:_ the fixture reconciles within $0.01 per holding, re-reading
+  a snapshot writes nothing, the tracking account's balance equals the snapshot
+  total, and missing basis shows "unknown", not $0. _Depends on:_ W2.1; W6.1
+  profiles own the records; W8.1 for the daily snapshot job (manual refresh
+  until it is registered); W1.2 before relying on real Fidelity data.
+
 - **W5.2 — Activity, imports and roll-forward (L):** a de-duplicated activity
   history from Plaid and broker CSV files, proven by quantity and cash
   roll-forward. Windowed activity reads with cancels and removed-at-source

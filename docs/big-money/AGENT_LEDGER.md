@@ -1569,6 +1569,38 @@ and completed-task reports. Their checks are historical results, not new reruns.
   per-account freshness and include/ignore (PR 3a).
 - **Checks:** lint (formatting) only; no code changed.
 
+## 2026-12-11 — W1.2 PR 1: investments coverage check (`claude/w1-2-fidelity`)
+
+- **Scope:** the first W1.2 Fidelity slice. The coordinator approved plan
+  decisions D1, D2, D4 and D5; D3 (billing) waits on the user.
+- **Changes:** `plaid/coverage.ts` reports what a Plaid Investments Item
+  returns, as counts, booleans and dates only. `plaid:check-investments` runs
+  it on a disposable Sandbox Item and refuses Production.
+  `PLAID_OPTIONAL_PRODUCTS` is unchanged.
+- **Checks:** 21 coverage tests pass. Each of these changes fails a test:
+  - removing the retry;
+  - removing the negative-quantity or short-tax-lot rule;
+  - removing either reset of the collected activity;
+  - removing the empty-page stop.
+
+  Live Sandbox run done (results in PLAID.md).
+
+- **Review:** a fresh-context review found nothing blocking. All four
+  should-fix findings and most nits were fixed:
+  - free-text keys now print as `other`;
+  - activity resets between tries are tested;
+  - the short tax-lot rule is tested;
+  - the empty-page stop is tested, and reads are capped at 100 pages;
+  - 29 February is handled, and history is never negative;
+  - `--user` must name a user.
+
+  Deferred to the Production report: a longer retry budget, and retrying
+  holdings.
+
+- **Remaining:** canonical portfolio ingestion (PR 2), activity refresh and
+  backfill (PR 3), unsupported accounts (PR 4), and the Production report on
+  the user's Fidelity Item.
+
 ## 2026-12-11 — W5 milestones rewritten from the approved plan (`claude/w5-roadmap-milestones`)
 
 - **Scope:** replace the three W5 milestones in ROADMAP.md with W5.1–W5.7 from
@@ -1582,4 +1614,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Decisions:** no product code; the open questions keep their proposed
   defaults until the user answers them.
 - **Checks:** formatting (`oxfmt`) only; no code changed.
-- **Remaining:** W5.1 can start; real-data reliance waits on W1.2.
+- **Coordinator follow-up:** merged main (W1.2 PR 1). W5.1 is split into the
+  ingest half, in progress under W1.2, and the overview half (valuation,
+  reconciliation, screens). Recorded the 2026-12-11 billing decision in W1 and
+  W5: Investments and Liabilities through `additional_consented_products`,
+  investment activity calls approved.
+- **Remaining:** W5.1's overview half follows W1.2's ingest; real-data reliance
+  waits on W1.2's Production and Fidelity access steps.
