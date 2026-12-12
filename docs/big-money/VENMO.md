@@ -24,10 +24,11 @@ matches. Plan: [plans/w1-3-venmo-email.md](../../plans/w1-3-venmo-email.md).
 - `fixtures.ts`: the invented emails. Names are "Test Person" and the like,
   other addresses are on example.com, and every amount and ID is made up.
 
-Fetching and decoding mail (MIME, base64) belongs to a later Gmail transport
-in `src/gmail/`, which knows nothing about Venmo. Checking a message's
-authenticity (DKIM) belongs there too: the transport sets `authenticated`, and
-the parser trusts no message without it, whatever its `From` says.
+Fetching and decoding mail belongs to the Gmail transport in `src/gmail/`,
+which knows nothing about Venmo. Its decoder is built (see [GMAIL.md](GMAIL.md));
+fetching is not. Checking a message's authenticity (DKIM) belongs there too:
+the decoder sets `authenticated`, and the parser trusts no message without it,
+whatever its `From` says.
 
 ## Which mail is read
 
@@ -169,5 +170,8 @@ Rejections are also in the batch's `rejected`, so ingestion reports them.
 - **Dates.** The date is the `Date` header's calendar day in its own offset.
   If Venmo stamps mail in UTC, an evening payment in a US time zone lands on
   the next day.
+- **Replayed receipts are not caught yet.** A genuine receipt someone
+  forwards unchanged passes DKIM and the sender list. The connector must
+  check that `To` is the account's own address (GMAIL.md, Open risks).
 - **No connector yet.** There is no Gmail transport, refresh job or Bank Sync
   row. They need the user's Gmail authorization.

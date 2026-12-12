@@ -693,6 +693,38 @@ Rejected:
 - Linking reimbursements without asking: a share of a dinner and a rent
   payment of the same amount look alike.
 
+### L020 — Gmail decoding is pure, and trusts only Gmail's own DKIM result
+
+**Status:** Implemented on `claude/w1-3-gmail-decoding` (2026-12-12); see
+[GMAIL.md](GMAIL.md). Fetching is not built.
+
+`src/gmail/` decodes a `format=full` message resource into the email shape
+mail sources read. It knows no sender. L017 keeps Venmo apart from it.
+
+- Input is Gmail's structured message, not raw RFC 822. Gmail removes the
+  transfer encoding, so the module handles base64url, charsets, RFC 2047
+  headers, part choice and HTML to text, without a MIME library.
+- `authenticated` comes only from the topmost `Authentication-Results`,
+  written by `mx.google.com`: a `dkim=pass` aligned with the domain of the
+  one `From` address.
+  - Senders can write headers lower down, but not above Gmail's.
+  - The header is tokenized by RFC 8601, so quoted strings and comments,
+    which can carry sender-written text, cannot forge a result.
+- A repeated `From`, `Date` or `Subject` is rejected, because DKIM checks
+  only one copy.
+- HTML is read in one linear pass, without hidden elements, and bodies over
+  1 MiB are refused.
+- Rejections are a fixed set of reasons, without message content.
+- Open, for the connector: replayed receipts (check `To`), and mail that
+  carries no Gmail-added results (read `INBOX` only).
+
+Rejected:
+
+- `format=raw` with a MIME parser of our own or a new dependency: a larger
+  surface for no gain while Gmail already splits the parts.
+- Trusting DMARC or SPF results, or any `Authentication-Results` header:
+  SPF does not cover `From`, and lower headers can be forged.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:
