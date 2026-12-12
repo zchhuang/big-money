@@ -13,10 +13,7 @@ import { applyLedgerPlan } from '#server/financial-sync/coordinator';
 import type { LedgerSyncResult } from '#server/financial-sync/coordinator';
 import {
   adoptRows,
-  findOverlaps,
-  isOnActualBankSync,
-  plannedAdds,
-  summarize,
+  describeHistory,
 } from '#server/financial-sync/history-preview';
 import type {
   Adoption,
@@ -347,12 +344,7 @@ async function previewFinancialAccount({
   return {
     data: {
       ...preview.data,
-      summary: summarize(preview.data),
-      overlaps: await findOverlaps(
-        actualAccountId,
-        await plannedAdds(preview.data.upserts),
-      ),
-      bankSync: await isOnActualBankSync(actualAccountId),
+      ...(await describeHistory(actualAccountId, preview.data)),
     },
   };
 }

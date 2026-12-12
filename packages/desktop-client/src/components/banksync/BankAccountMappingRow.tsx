@@ -35,6 +35,8 @@ type BankAccountMappingRowProps = {
   budgetAccounts: AccountEntity[];
   /** Other bank accounts of this budget that fill the same budget account. */
   sharedWith: string[];
+  /** For each budget account, the other bank accounts that fill it. */
+  filledFrom: Readonly<Record<string, string[]>>;
   isSaving: boolean;
   error: string | null;
   onPreview: (
@@ -109,6 +111,7 @@ export function BankAccountMappingRow({
   collected = null,
   budgetAccounts,
   sharedWith,
+  filledFrom,
   isSaving,
   error,
   onPreview,
@@ -375,6 +378,14 @@ export function BankAccountMappingRow({
         <MappingPreviewPanel
           key={pending.preview.revision}
           preview={pending.preview}
+          accountId={
+            pending.choice.kind === 'account' ? pending.choice.accountId : null
+          }
+          sharedWith={
+            pending.choice.kind === 'account'
+              ? (filledFrom[pending.choice.accountId] ?? [])
+              : []
+          }
           importStartDate={pending.start}
           isSaving={isSaving}
           onImport={adopt => void importPreviewed(adopt)}

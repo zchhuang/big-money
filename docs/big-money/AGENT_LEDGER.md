@@ -3174,6 +3174,74 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Each fix has a test that fails without it. Six breaks, one per fix,
     each turned it red.
 
+## 2026-12-12 — W2.3 slice 1, milestone 4: Sandbox acceptance and two preview fixes (`claude/w2-3-acceptance-m4`)
+
+- **Scope:** `plans/w2-3-history.md` milestone 4, and the fixes the run
+  called for (coordinator, 2026-12-12).
+- **Findings:** the preview promised a Starting Balance that the sync does
+  not write while rows of the user's own stay (`own-history`), and a move
+  counted rows that stay in the old account.
+- **Changes:**
+  - `describeHistory` in history-preview.ts:
+    - the summary covers only the rows to add;
+    - `already` says where the other rows sit, and `alsoHere` lists the user's rows whose bank copy is elsewhere;
+    - `ownRowsOutside` counts the user's rows that meet no bank transaction;
+    - `balances` gives the bank's balance (opening plus posted rows), the account's balance, and the adds;
+    - the opening is null when its row is in another account or deleted.
+  - Panel: `afterImport` follows the person's ticks. The Starting Balance shows only when nothing of their own stays; otherwise the panel shows the bank's balance, the balance after import and the difference. A move says where rows stay and lists the user's rows that meet them.
+- **Checks:**
+  - Fail-first: core 4 (+1 for pending), UI 3.
+  - Twelve breaks, each red. Three survived at first and got tests: a deleted row counted as staying, own rows outside ignored, a left-out row counted as added.
+  - Sandbox, run on main's build and again on the fixed one.
+    - Setup: one Item; invented budget rows; a stub SimpleFIN link through `simplefin-accounts-link` for the bank-sync case.
+    - Every "after import" figure equalled the account after the sync, and every re-sync changed nothing.
+    - The Items, the accounts and the data were removed afterwards.
+- **Remaining:** slice 2 (the held list in Review). A real budget and link
+  are still unverified. Follow-up: carry the account mask on the server's
+  financial account entities, so two bank accounts of the same name at the
+  same bank read apart on Bank Sync (today "Name (Institution)").
+- **Review fixes (coordinator, 2026-12-12):**
+  - The sync reads own history after pass 1, so an opening lands in the run that merges a hand-entered row. Before, it waited a sync, and the balance check offered an adjustment of its amount in between. A test runs `applyLedgerPlan` once; it fails on the old order. The two-sync test it replaces passed either way.
+  - Posted rows only on every side, with pending apart.
+  - `openingWaits` covers the opening the sync holds as `missing-row`.
+  - Rows from another device are no longer called "already in this account" for a new account.
+  - No zero opening.
+  - Rows already linked here, and their opening, fold their move to the bank's amounts into "after import" (`follows`).
+  - Closed targets: the preview refuses them (`account-closed`), so none is promised.
+  - Ten breaks, each red.
+- **Second review round (coordinator, 2026-12-12):**
+  - The sync rule above.
+  - Kept, merged and linked rows move to the side the bank's status leaves them on, in the model and in `follows`.
+  - `openingWaits` uses the sync's own unsynced test (by id, not by an import-ID copy).
+  - Bank accounts already filling the target are named, with the opening said to maybe wait.
+  - The bank-amount change shows whether or not a Starting Balance does.
+  - Six breaks, each red.
+- **Third review round (coordinator, 2026-12-12):**
+  - Split parents whose amount changes stay out of `follows`, as the sync holds them.
+  - `amountsChanged` (linked rows only, no status moves, no opening) drives the "take the bank's amounts" line.
+  - An opening whose acknowledged row is missing while a copy holds its import ID waits (`duplicate-rows`).
+  - `openingHere` changes the "stays yours" sentence.
+  - Sibling bank accounts: named with their bank (no mask reaches the client), a note when own rows stay, and no Difference.
+  - A mixed coordinator test: one hand row merged, another kept, opening held `own-history`.
+  - Nine breaks, each red.
+- **Fourth review round (coordinator, 2026-12-12):**
+  - `openingHere` is set only when the sync updates the opening (not reconciled, not a split it holds).
+  - An opening whose acknowledged row is missing waits even when only a deleted copy is here.
+  - A row in `mapping-conflict` is not followed.
+  - `amountsChanged` is now a count, so changes up and down do not cancel out.
+  - The "may wait" note is hidden when the opening is already here.
+  - The mapping row's own sibling note names banks too.
+  - Six breaks, each red.
+- **Fifth review round (coordinator, 2026-12-12):**
+  - `openingHere` means a live opening row in this account again. The new `openingHeld` covers a changed opening the sync holds (reconciled, or a split whose amount changes).
+  - A reconciled opening the bank has not changed is here, not held, as `decideBankChange` returns before it checks `reconciled`.
+  - A held opening shows its own amount, and says it stays.
+  - "1 transaction … changes" uses `defaultValue_one`.
+  - Six breaks, each red.
+- **Sixth review round (coordinator, 2026-12-12):**
+  - A held opening also shows the Balances group, so the difference from the bank is visible before the sync's balance check flags it.
+  - A test for a reconciled opening whose only change is its date; it fails without the date check.
+
 ## 2026-12-12 — CI on GitHub-hosted runners (`claude/ci-github-runners`)
 
 - **Scope:** stop CI runs that could never succeed in this repo.

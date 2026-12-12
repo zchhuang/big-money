@@ -8,6 +8,7 @@ import type {
 import { applyLedgerPlan } from './coordinator';
 import {
   adoptRows,
+  describeHistory,
   findOverlaps,
   plannedAdds,
   summarize,
@@ -165,6 +166,7 @@ describe('findOverlaps', () => {
       payee: 'My payee',
       importedId: null,
       split: false,
+      pending: false,
     });
     // A split entered by hand merges too; the screen says so.
     expect(
@@ -178,6 +180,7 @@ describe('findOverlaps', () => {
       payee: 'My payee',
       importedId: 'ofx-1',
       split: false,
+      pending: false,
     });
     expect(await stored()).toEqual(before);
   });
@@ -302,32 +305,17 @@ describe('findOverlaps', () => {
 });
 
 describe('summarize', () => {
-  it('totals the planned rows by month, with the pending ones and the opening', () => {
-    const transaction = (date: string, amount: number, pending = false) => ({
-      canonicalId: date,
-      actualTransactionId: null,
-      transaction: planned(date, date, amount, { pending }),
-    });
+  it('totals the rows by month, with the pending ones and the opening', () => {
     expect(
-      summarize({
-        upserts: [
-          transaction('2026-11-03', -120000),
-          transaction('2026-10-20', 200000),
-          transaction('2026-11-20', -450, true),
-          transaction('2026-10-02', -500),
+      summarize(
+        [
+          planned('a', '2026-11-03', -120000),
+          planned('b', '2026-10-20', 200000),
+          planned('c', '2026-11-20', -450, { pending: true }),
+          planned('d', '2026-10-02', -500),
         ],
-        openings: [
-          {
-            financialAccountId: 'fa',
-            actualTransactionId: null,
-            transaction: planned('opening', '2026-10-02', 70950),
-          },
-        ],
-        deletions: [],
-        transfers: [],
-        walletRows: [],
-        revision: 'r',
-      }),
+        70950,
+      ),
     ).toEqual({
       rows: 4,
       pending: 1,
@@ -336,6 +324,519 @@ describe('summarize', () => {
         { month: '2026-11', rows: 2, inflow: 0, outflow: -120450 },
       ],
       opening: 70950,
+    });
+  });
+});
+
+describe('describeHistory', () => {
+  function previewOf(
+    upserts: Array<[string, string, number, string | null, boolean?]>,
+    opening: [number, string | null] | null,
+  ) {
+    return {
+      upserts: upserts.map(
+        ([id, date, amount, actualTransactionId, pending = false]) => ({
+          canonicalId: id,
+          actualTransactionId,
+          transaction: planned(id, date, amount, { pending }),
+        }),
+      ),
+      openings:
+        opening === null
+          ? []
+          : [
+              {
+                financialAccountId: 'fa',
+                actualTransactionId: opening[1],
+                transaction: planned('opening:fa', '2026-10-01', opening[0]),
+              },
+            ],
+      deletions: [],
+      transfers: [],
+      walletRows: [],
+      revision: 'r',
+    };
+  }
+
+  it("counts the account's own rows outside the overlaps, and the bank's balance and the account's", async () => {
+    // Merges with the bank's b; c is new; the old row is the user's own.
+    const hand = await row({ date: '2026-11-05', amount: -4500 });
+    await row({ date: '2026-08-01', amount: 20000, notes: 'Starting Balance' });
+    const pendingMine = await row({
+      date: '2026-11-11',
+      amount: -300,
+      imported_id: 'ofx-pending',
+    });
+    await db.updateTransaction({ id: pendingMine, pending: true });
+    const described = await describeHistory(
+      'checking',
+      previewOf(
+        [
+          ['b', '2026-11-05', -4500, null],
+          ['c', '2026-11-10', -1000, null],
+          ['p', '2026-11-12', -700, null, true],
+        ],
+        [100000, null],
+      ),
+    );
+    expect(described.overlaps.map(o => [o.kind, o.rows[0].id])).toEqual([
+      ['merges', hand],
+    ]);
+    expect(described.ownRowsOutside).toBe(2);
+    expect(described.summary).toMatchObject({
+      rows: 3,
+      pending: 1,
+      opening: 100000,
+    });
+    expect(described.balances).toEqual({
+      // The opening is the bank's balance less the posted rows from the
+      // start date; a pending row is not in the bank's balance.
+      bank: 100000 - 4500 - 1000,
+      // Posted only on every side, as the balance check compares them.
+      account: 20000 - 4500,
+      adds: -4500 - 1000,
+      follows: 0,
+      amountsChanged: 0,
+      pending: -300 - 700,
+    });
+    expect(described.openingWaits).toBe(false);
+    expect(described.already).toEqual([]);
+    expect(described.alsoHere).toEqual([]);
+  });
+
+  it('on a move, counts only the rows it adds, says where the others stay, and lists the rows here whose bank copy is there', async () => {
+    await db.insertAccount({ id: 'old', name: 'Old savings' });
+    const inOld = async (id: string, date: string, amount: number) => {
+      const added = await row({ date, amount, imported_id: `big-money:${id}` });
+      await db.updateTransaction({ id: added, account: 'old' });
+      return added;
+    };
+    const b1 = await inOld('b1', '2026-10-20', 50000);
+    await inOld('b2', '2026-11-17', 50000);
+    const opening = await inOld('opening:fa', '2026-10-01', 399875);
+    // The user's own note of the first transfer, in the new account.
+    const mine = await row({
+      date: '2026-10-21',
+      amount: 50000,
+      imported_id: 'ofx-1',
+    });
+    const described = await describeHistory(
+      'checking',
+      previewOf(
+        [
+          ['b1', '2026-10-20', 50000, b1],
+          ['b2', '2026-11-17', 50000, null],
+          ['b3', '2026-12-09', 125, null],
+        ],
+        [399875, opening],
+      ),
+    );
+    expect(described.summary).toMatchObject({ rows: 1, opening: null });
+    expect(described.already).toEqual([
+      { account: 'old', name: 'Old savings', rows: 2 },
+    ]);
+    expect(
+      described.alsoHere.map(h => [
+        h.transaction.imported_id,
+        h.name,
+        h.rows.map(r => r.id),
+      ]),
+    ).toEqual([['big-money:b1', 'Old savings', [mine]]]);
+    expect(described.overlaps).toEqual([]);
+    expect(described.ownRowsOutside).toBe(1);
+    expect(described.balances).toEqual({
+      bank: 399875 + 50000 + 50000 + 125,
+      account: 50000,
+      adds: 125,
+      follows: 0,
+      amountsChanged: 0,
+      pending: 0,
+    });
+  });
+
+  it('keeps the opening when it is already in this account, and drops one the user deleted', async () => {
+    const here = await row({
+      date: '2026-10-01',
+      amount: 1000,
+      imported_id: 'big-money:opening:fa',
+    });
+    const kept = await describeHistory(
+      'checking',
+      previewOf([['b', '2026-11-05', -10, null]], [2000, here]),
+    );
+    expect(kept.summary.opening).toBe(2000);
+    expect(kept.already).toEqual([]);
+    await db.deleteTransaction({ id: here });
+    // A bank row the user deleted is neither added nor said to stay.
+    const gone = await row({
+      date: '2026-11-05',
+      amount: -10,
+      imported_id: 'big-money:b',
+    });
+    await db.deleteTransaction({ id: gone });
+    const deleted = await describeHistory(
+      'checking',
+      previewOf([['b', '2026-11-05', -10, null]], [2000, here]),
+    );
+    expect(deleted.summary).toMatchObject({ rows: 0, opening: null });
+    expect(deleted.already).toEqual([]);
+  });
+
+  it('describes a new account as empty', async () => {
+    const described = await describeHistory(
+      null,
+      previewOf([['b', '2026-11-05', -10, null]], [2000, null]),
+    );
+    expect(described).toMatchObject({
+      ownRowsOutside: 0,
+      already: [],
+      alsoHere: [],
+      balances: {
+        bank: 1990,
+        account: 0,
+        adds: -10,
+        follows: 0,
+        amountsChanged: 0,
+        pending: 0,
+      },
+      summary: { rows: 1, opening: 2000 },
+      openingWaits: false,
+      openingHere: false,
+      openingHeld: false,
+    });
+  });
+
+  it('says the opening waits when another device wrote rows or the opening this one has not synced', async () => {
+    const unsyncedRow = await describeHistory(
+      'checking',
+      previewOf(
+        [['b', '2026-11-05', -10, 'row-on-another-device']],
+        [2000, null],
+      ),
+    );
+    expect(unsyncedRow.openingWaits).toBe(true);
+    const unsyncedOpening = await describeHistory(
+      'checking',
+      previewOf([['b', '2026-11-05', -10, null]], [2000, 'opening-elsewhere']),
+    );
+    expect(unsyncedOpening.openingWaits).toBe(true);
+    // The row the server was told about is not here, though a copy holds
+    // its import ID: the sync still holds the opening (missing-row).
+    await row({ date: '2026-11-05', amount: -10, imported_id: 'big-money:b' });
+    const copyHere = await describeHistory(
+      'checking',
+      previewOf(
+        [['b', '2026-11-05', -10, 'row-on-another-device']],
+        [2000, null],
+      ),
+    );
+    expect(copyHere.openingWaits).toBe(true);
+  });
+
+  it('never states an opening of zero, which the sync does not write', async () => {
+    const described = await describeHistory(
+      'checking',
+      previewOf([['b', '2026-11-05', -2000, null]], [0, null]),
+    );
+    expect(described.summary.opening).toBeNull();
+  });
+
+  it("moves rows already linked here to the side the bank's status leaves them on", async () => {
+    // A pending charge that has cleared, and a posted row the bank now
+    // reports as pending again.
+    const cleared = await row({
+      date: '2026-11-05',
+      amount: -900,
+      imported_id: 'big-money:c',
+    });
+    await db.updateTransaction({ id: cleared, pending: true });
+    const reopened = await row({
+      date: '2026-11-06',
+      amount: -400,
+      imported_id: 'big-money:o',
+    });
+    const described = await describeHistory('checking', {
+      ...previewOf([], null),
+      upserts: [
+        {
+          canonicalId: 'c',
+          actualTransactionId: cleared,
+          transaction: planned('c', '2026-11-05', -1000),
+        },
+        {
+          canonicalId: 'o',
+          actualTransactionId: reopened,
+          transaction: planned('o', '2026-11-06', -400, { pending: true }),
+        },
+      ],
+    });
+    expect(described.balances).toMatchObject({
+      // Posted now: the reopened row. After: the cleared charge.
+      account: -400,
+      follows: -1000 + 400,
+      // Pending now: the uncleared charge. After: the reopened row.
+      pending: -900 + 900 - 400,
+    });
+  });
+
+  it("counts what rows already linked here, and the opening, change when they follow the bank's amounts", async () => {
+    // The user changed the amount; the sync brings it back to the bank's.
+    const linked = await row({
+      date: '2026-11-05',
+      amount: -900,
+      imported_id: 'big-money:b',
+    });
+    const reconciled = await row({
+      date: '2026-11-06',
+      amount: -500,
+      imported_id: 'big-money:r',
+      reconciled: true,
+    });
+    const opening = await row({
+      date: '2026-10-01',
+      amount: 1000,
+      imported_id: 'big-money:opening:fa',
+    });
+    const described = await describeHistory(
+      'checking',
+      previewOf(
+        [
+          ['b', '2026-11-05', -1000, linked],
+          ['r', '2026-11-06', -700, reconciled],
+        ],
+        [3000, opening],
+      ),
+    );
+    // A reconciled row keeps its amount.
+    expect(described.balances.follows).toBe(-1000 + 900 + (3000 - 1000));
+    // The line on screen counts linked transactions only, not the opening.
+    expect(described.balances.amountsChanged).toBe(1);
+    expect(described).toMatchObject({ openingHere: true, openingHeld: false });
+    expect(described.already).toEqual([
+      { account: 'checking', name: 'Checking', rows: 2 },
+    ]);
+  });
+
+  it('counts each changed amount, so changes up and down do not cancel out', async () => {
+    const up = await row({
+      date: '2026-11-05',
+      amount: -995,
+      imported_id: 'big-money:u',
+    });
+    const down = await row({
+      date: '2026-11-06',
+      amount: -1005,
+      imported_id: 'big-money:d',
+    });
+    const described = await describeHistory(
+      'checking',
+      previewOf(
+        [
+          ['u', '2026-11-05', -1000, up],
+          ['d', '2026-11-06', -1000, down],
+        ],
+        null,
+      ),
+    );
+    expect(described.balances).toMatchObject({ follows: 0, amountsChanged: 2 });
+  });
+
+  it('leaves a row alone when its acknowledged row is missing and a copy holds its import ID (`mapping-conflict`)', async () => {
+    await row({ date: '2026-11-05', amount: -900, imported_id: 'big-money:b' });
+    const described = await describeHistory(
+      'checking',
+      previewOf([['b', '2026-11-05', -1000, 'row-on-another-device']], null),
+    );
+    expect(described.balances).toMatchObject({ follows: 0, amountsChanged: 0 });
+  });
+
+  it.each([
+    ['reconciled (`locked`)', { reconciled: true }],
+    ['a split whose amount changes (`split`)', 'split'],
+  ] as const)(
+    'says an opening here that the sync holds keeps its amount when it is %s',
+    async (_case, kind) => {
+      const seed = {
+        date: '2026-10-01',
+        amount: 1000,
+        imported_id: 'big-money:opening:fa',
+      };
+      const opening =
+        kind === 'split' ? await split(seed) : await row({ ...seed, ...kind });
+      const described = await describeHistory(
+        'checking',
+        previewOf([], [3000, opening]),
+      );
+      expect(described).toMatchObject({ openingHere: true, openingHeld: true });
+      // The row stays at its amount.
+      expect(described.summary.opening).toBe(1000);
+      expect(described.balances.follows).toBe(0);
+    },
+  );
+
+  it('holds a reconciled opening whose only change is its date', async () => {
+    const opening = await row({
+      date: '2026-09-01',
+      amount: 3000,
+      imported_id: 'big-money:opening:fa',
+      reconciled: true,
+    });
+    const described = await describeHistory(
+      'checking',
+      previewOf([], [3000, opening]),
+    );
+    expect(described).toMatchObject({ openingHere: true, openingHeld: true });
+  });
+
+  it('says a reconciled opening the bank has not changed is here and not held', async () => {
+    const opening = await row({
+      date: '2026-10-01',
+      amount: 3000,
+      imported_id: 'big-money:opening:fa',
+      reconciled: true,
+    });
+    const described = await describeHistory(
+      'checking',
+      previewOf([], [3000, opening]),
+    );
+    expect(described).toMatchObject({ openingHere: true, openingHeld: false });
+    expect(described.summary.opening).toBe(3000);
+  });
+
+  it('says the opening waits when its acknowledged row is missing and only a deleted copy is here (`missing-row`)', async () => {
+    const copy = await row({
+      date: '2026-10-01',
+      amount: 1000,
+      imported_id: 'big-money:opening:fa',
+    });
+    await db.deleteTransaction({ id: copy });
+    const described = await describeHistory(
+      'checking',
+      previewOf([], [3000, 'opening-elsewhere']),
+    );
+    expect(described.openingWaits).toBe(true);
+    expect(described.summary.opening).toBe(3000);
+  });
+
+  it('leaves a split parent at its amount, as the sync holds it (`split`)', async () => {
+    const parent = await split({
+      date: '2026-11-05',
+      amount: -900,
+      imported_id: 'big-money:s',
+    });
+    const described = await describeHistory(
+      'checking',
+      previewOf([['s', '2026-11-05', -1000, parent]], null),
+    );
+    expect(described.balances).toMatchObject({ follows: 0, amountsChanged: 0 });
+  });
+
+  it('counts a status change as a move between sides, not a change of amount', async () => {
+    const charge = await row({
+      date: '2026-11-05',
+      amount: -1200,
+      imported_id: 'big-money:p',
+    });
+    await db.updateTransaction({ id: charge, pending: true });
+    const described = await describeHistory(
+      'checking',
+      previewOf([['p', '2026-11-05', -1200, charge]], null),
+    );
+    expect(described.balances).toMatchObject({
+      follows: -1200,
+      pending: 0,
+      amountsChanged: 0,
+    });
+  });
+
+  it('says the opening waits when its acknowledged row is not here but a copy is (`duplicate-rows`)', async () => {
+    await row({
+      date: '2026-10-01',
+      amount: 1000,
+      imported_id: 'big-money:opening:fa',
+    });
+    const described = await describeHistory(
+      'checking',
+      previewOf([], [3000, 'opening-elsewhere']),
+    );
+    expect(described.openingWaits).toBe(true);
+    expect(described.openingHere).toBe(false);
+    expect(described.balances.follows).toBe(0);
+  });
+});
+
+describe('the opening after a merge', () => {
+  it('is written at the sync that merges a hand-entered row', async () => {
+    await row({ date: '2026-11-05', amount: -4500 });
+    const plan: LedgerPlan = {
+      upserts: [
+        {
+          canonicalId: 'b',
+          actualTransactionId: null,
+          transaction: planned('b', '2026-11-05', -4500),
+        },
+      ],
+      deletions: [],
+      excluded: [],
+      openings: [
+        {
+          financialAccountId: 'fa',
+          actualTransactionId: null,
+          transaction: planned('opening:fa', '2026-10-01', 100000),
+        },
+      ],
+    };
+    const openingRows = () =>
+      db.all<{ amount: number }>(
+        `SELECT amount FROM v_transactions_internal
+          WHERE imported_id = 'big-money:opening:fa' AND tombstone = 0`,
+      );
+    const result = await applyLedgerPlan(plan, async () => undefined);
+    // The import merged the hand row, which now carries the bank's import
+    // ID: nothing of the user's own is left, so the opening is written now.
+    expect(
+      (await stored()).filter(r => !r.tombstone).map(r => r.imported_id),
+    ).toEqual(expect.arrayContaining(['big-money:b']));
+    expect(await openingRows()).toEqual([{ amount: 100000 }]);
+    expect(result.openings).toMatchObject({ added: 1, held: [] });
+  });
+});
+
+describe("the opening with a merge and a row of the user's own", () => {
+  it('is held while a hand-entered row stays, though another merged in the same run', async () => {
+    await row({ date: '2026-11-05', amount: -4500 });
+    // Nothing of the bank's matches it: it stays the user's.
+    await row({ date: '2026-11-20', amount: -777 });
+    const result = await applyLedgerPlan(
+      {
+        upserts: [
+          {
+            canonicalId: 'b',
+            actualTransactionId: null,
+            transaction: planned('b', '2026-11-05', -4500),
+          },
+        ],
+        deletions: [],
+        excluded: [],
+        openings: [
+          {
+            financialAccountId: 'fa',
+            actualTransactionId: null,
+            transaction: planned('opening:fa', '2026-10-01', 100000),
+          },
+        ],
+      },
+      async () => undefined,
+    );
+    expect(
+      (await stored())
+        .filter(r => !r.tombstone)
+        .map(r => r.imported_id)
+        .sort(),
+    ).toEqual(['big-money:b', null]);
+    expect(result.openings).toMatchObject({
+      added: 0,
+      held: [{ financialAccountId: 'fa', reason: 'own-history' }],
     });
   });
 });
