@@ -2819,3 +2819,27 @@ and completed-task reports. Their checks are historical results, not new reruns.
   payment never linked to a Venmo-named debit of its amount; its funding
   leg kept out of the budget. Removing the wide-uniqueness check turns the
   two-wide-candidates test red.
+
+## 2026-12-12 — W2.2 slice 3, milestone 2: funding matches on the server (`claude/w2-2-wallets-m2`)
+
+- **Scope:** `plans/w2-2-wallets.md` milestone 2, with the coordinator's
+  mechanism (derived wallet rows) and conditions. Server only; the budget
+  writes nothing new until milestone 3.
+- **Changes:**
+  - `transfers/detect.ts`: funding matches after ordinary transfers, card
+    (0 < fee ≤ 3% + 1¢) and unstated (exact), naming the wallet, within 7
+    days; always proposed; a user's link stays while its pair qualifies.
+  - `transfers/models.ts`: `TransferFunding` in the sealed evidence; no
+    migration.
+  - `transfers/projection.ts`: `walletRows` (funding leg, fee, unstated
+    payment) while linked; the transfer's and unlink's in-side is the
+    derived leg; funding matches stay out of the review list for now.
+  - `loot-core` types: `LedgerPlanWalletRow`, `LedgerPlanFunding`,
+    `walletRows`, and `funding` on transfers and unlinks.
+  - L022 in ARCHITECTURE_LEDGER; FINANCIAL_DATA, Funding matches.
+- **Checks:** nine funding tests failed first, then passed, including the
+  card case once linked (it was the strict expected failure in milestone
+  1). Replacing the funding-aware "still pairs" check with the plain one
+  turns the re-ingestion test red.
+- **Remaining:** milestone 3 writes and deletes the rows in the budget;
+  milestone 4 lists the proposals for review.

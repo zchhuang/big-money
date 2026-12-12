@@ -750,6 +750,49 @@ Rejected:
 - Trusting DMARC or SPF results, or any `Authentication-Results` header:
   SPF does not cover `From`, and lower headers can be forged.
 
+### L022 — A linked funding match owns derived wallet rows
+
+**Status:** Server side implemented on `claude/w2-2-wallets-m2`
+(2026-12-12), milestone 2 of `plans/w2-2-wallets.md` (decisions 3 and 4,
+with the coordinator's conditions). The budget side (writing and deleting
+the rows, linking the transfer) is milestone 3.
+
+A wallet payment whose funding the source could not settle (a card-funded
+payment's unverified `:funding` leg; a payment that did not say how it was
+paid) is paired with a card or bank row naming the wallet by a **funding
+match**. Funding matches are transfer matches whose sealed evidence carries
+`funding: { kind: 'card' | 'unstated', fee }`; they need no new table. They
+are only ever proposed, and never listed for review before milestone 4.
+
+While a funding match is linked, the plan's `walletRows` lists the rows it
+adds to the wallet, each found by its own imported ID and owned by the
+match, never by the source:
+
+- `big-money:funding:<match>`: the leg, at the card or bank row's amount
+  (X plus the fee for a card), which the transfer's in-side names, so the
+  two sides of the link are equal and opposite and Actual's transfer rules
+  hold;
+- `big-money:fee:<match>`: −fee, for a card;
+- `big-money:payment:<match>`: the −X payment, for unstated funding.
+
+The source's own unverified row is never written. Re-reading the source
+changes none of these rows, since they come from the match alone. When the
+match stops being linked (unlink, rejection, Undo, or a source row's
+removal dissolving it) the rows leave the list, and the budget deletes the
+derived rows the list no longer names. There is no acknowledgement table:
+the imported ID is the identity, as for openings. The bank balance check
+is untouched: derived rows sit only in the wallet, which reports no balance,
+and the card or bank row keeps its bank amount.
+
+Rejected:
+
+- Writing the source's leg at X plus the fee: the next ingestion would
+  send X again and fight the plan.
+- Splitting the card's row into the transfer and the fee: Actual's splits
+  of imported rows are fragile, and linked rows must be unsplit.
+- A separate `financial/fundings/` module: review, decisions, Undo and the
+  budget's acknowledgement would be copied from transfers.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

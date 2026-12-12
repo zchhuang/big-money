@@ -215,7 +215,7 @@ So the plain cases probably already work, and the gaps are these:
 
 - [x] Decisions approved (2026-12-12, all six as recommended, by the coordinator for the user)
 - [x] Milestone 1 (2026-12-12, fixture flow tests; decisions 1 and 2)
-- [ ] Milestone 2
+- [x] Milestone 2 (2026-12-12, server: funding matches and `walletRows`; L022)
 - [ ] Milestone 3
 - [ ] Milestone 4
 - [ ] Milestone 5
@@ -244,7 +244,7 @@ So the plain cases probably already work, and the gaps are these:
   (X + fee for a card, X for unstated funding) that the card or bank row
   links to, a fee row `big-money:fee:<match>` for −fee, and for unstated
   funding the −X payment. They live exactly as long as the link (unlink,
-  rejection, Undo or a source row's removal deletes them), are acknowledged
-  by imported ID as openings are, and re-ingesting the source never changes
+  rejection, Undo or a source row's removal deletes them), are found by
+  imported ID, with no acknowledgement table, and re-ingesting the source never changes
   them. The source's unverified `:funding` leg is never written. Funding
   matches are a kind of transfer match, with the fee in their evidence.

@@ -1,8 +1,13 @@
 import type { FinancialTransaction } from '#financial/models';
 
-import { TRANSFER_WINDOW_DAYS, WALLET_TRANSFER_WINDOW_DAYS } from './models';
+import {
+  CARD_FEE_PERCENT,
+  TRANSFER_WINDOW_DAYS,
+  WALLET_TRANSFER_WINDOW_DAYS,
+} from './models';
 import type {
   TransferEvidence,
+  TransferFunding,
   TransferMatch,
   TransferSignal,
   TransferStatus,
@@ -184,6 +189,56 @@ export function detectTransfers(
       names(other.description, accountNames.get(wallet.accountId))
     );
   };
+  // Wallet rows that already have their funding leg, by external ID: a
+  // payment with one said how it was paid.
+  const externalIds = new Set(
+    transactions
+      .filter(t => wallets.has(t.accountId))
+      .map(t => `${t.accountId}:${t.externalId}`),
+  );
+  /**
+   * Whether a bank or card outflow funds a wallet row the source could not
+   * settle on its own (plans/w2-2-wallets.md, decisions 3 and 4), and how.
+   * `out` is the bank or card row; `inflow` the wallet row: a card-funded
+   * payment's unverified funding leg, or a payment that did not say how it
+   * was paid. The bank or card row must name the wallet.
+   */
+  function fundingOf(
+    out: FinancialTransaction,
+    inflow: FinancialTransaction & { transferHint?: boolean },
+  ): TransferFunding | null {
+    if (
+      !qualifies(out) ||
+      BigInt(out.amount.minor) >= 0n ||
+      wallets.has(out.accountId) ||
+      !wallets.has(inflow.accountId) ||
+      inflow.verification !== 'unverified' ||
+      inflow.status !== 'posted' ||
+      out.amount.code !== inflow.amount.code ||
+      out.amount.scale !== inflow.amount.scale ||
+      dateGap(out, inflow) > WALLET_TRANSFER_WINDOW_DAYS ||
+      !names(out.description, accountNames.get(inflow.accountId))
+    ) {
+      return null;
+    }
+    const charge = -BigInt(out.amount.minor);
+    const leg = BigInt(inflow.amount.minor);
+    if (leg > 0n && inflow.transferHint === true) {
+      const fee = charge - leg;
+      // 0 < fee <= 3% of the payment, plus a cent.
+      if (fee <= 0n || fee * 100n > leg * CARD_FEE_PERCENT + 100n) return null;
+      return { kind: 'card', fee: { ...out.amount, minor: fee.toString() } };
+    }
+    if (
+      leg < 0n &&
+      inflow.transferHint !== true &&
+      -leg === charge &&
+      !externalIds.has(`${inflow.accountId}:${inflow.externalId}:funding`)
+    ) {
+      return { kind: 'unstated', fee: { ...out.amount, minor: '0' } };
+    }
+    return null;
+  }
   const byId = new Map(transactions.map(t => [t.id, t]));
   const change: TransferMatchChange[] = [];
   const taken = new Set<string>();
@@ -203,7 +258,13 @@ export function detectTransfers(
       }
     } else if (match.status === 'linked' && match.decidedBy === 'user') {
       // The user confirmed it: kept while the pair still holds.
-      if (out && inflow && pairs(out, inflow, windowOf(out, inflow))) {
+      if (
+        out &&
+        inflow &&
+        (match.evidence.funding
+          ? fundingOf(out, inflow)?.kind === match.evidence.funding.kind
+          : pairs(out, inflow, windowOf(out, inflow)))
+      ) {
         taken.add(out.id);
         taken.add(inflow.id);
       } else {
@@ -331,6 +392,76 @@ export function detectTransfers(
       change.push({
         id: existing.id,
         status,
+        decidedBy: 'automatic',
+        evidence,
+      });
+    }
+  }
+  // Funding matches, from what the transfers left: proposed only, nearest
+  // first, each row in one match.
+  const fundings: Array<{
+    out: FinancialTransaction;
+    inflow: FinancialTransaction;
+    gap: number;
+    funding: TransferFunding;
+  }> = [];
+  const fundingCount = new Map<string, number>();
+  const walletRows = transactions.filter(
+    t =>
+      wallets.has(t.accountId) &&
+      t.verification === 'unverified' &&
+      !taken.has(t.id) &&
+      !excluded.has(t.id) &&
+      !paired.has(t.id),
+  );
+  for (const out of free) {
+    if (paired.has(out.id) || wallets.has(out.accountId)) continue;
+    for (const inflow of walletRows) {
+      if (rejected.has(pairKey(out.id, inflow.id))) continue;
+      const funding = fundingOf(out, inflow);
+      if (!funding) continue;
+      fundings.push({ out, inflow, gap: dateGap(out, inflow), funding });
+      fundingCount.set(out.id, (fundingCount.get(out.id) ?? 0) + 1);
+      fundingCount.set(inflow.id, (fundingCount.get(inflow.id) ?? 0) + 1);
+    }
+  }
+  fundings.sort(
+    (a, b) =>
+      a.gap - b.gap ||
+      (a.out.id < b.out.id ? -1 : a.out.id > b.out.id ? 1 : 0) ||
+      (a.inflow.id < b.inflow.id ? -1 : a.inflow.id > b.inflow.id ? 1 : 0),
+  );
+  for (const { out, inflow, gap, funding } of fundings) {
+    if (paired.has(out.id) || paired.has(inflow.id)) continue;
+    paired.add(out.id);
+    paired.add(inflow.id);
+    const evidence: TransferEvidence = {
+      amount: out.amount,
+      dateGapDays: gap,
+      signals: ['account-name'],
+      unique:
+        fundingCount.get(out.id) === 1 && fundingCount.get(inflow.id) === 1,
+      funding,
+    };
+    const key = pairKey(out.id, inflow.id);
+    const existing = reusable.get(key);
+    if (!existing) {
+      create.push({
+        outTransactionId: out.id,
+        inTransactionId: inflow.id,
+        status: 'proposed',
+        evidence,
+      });
+      continue;
+    }
+    kept.add(key);
+    if (
+      existing.status !== 'proposed' ||
+      !sameEvidence(existing.evidence, evidence)
+    ) {
+      change.push({
+        id: existing.id,
+        status: 'proposed',
         decidedBy: 'automatic',
         evidence,
       });
