@@ -2321,3 +2321,19 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - With the user: Gmail authorization and checking against real mail.
   - Then the Gmail transport, the connector and refresh job, and the Bank
     Sync row.
+
+## 2026-12-12 — W2.2 slice 2 plan: refunds and reimbursements (`claude/w2-2-refunds-plan`)
+
+- **Scope:** a design-first plan, `plans/w2-2-refunds.md`, status draft. No
+  code. It waits for the user's decisions before any building.
+- **Proposal:**
+  - A server match pairs an inflow with the purchase it pays back, and the
+    budget gives the inflow the purchase's category. Nothing else in the
+    budget changes.
+  - Only a full, unique, same-merchant refund is linked without asking.
+    Partial refunds and reimbursements are proposed, or picked with
+    "Pays back…".
+  - A `counterparty` field is added to observations.
+  - Matches get their own tables in `financial/refunds/`, mirroring
+    transfers.
+- **Remaining:** the seven decisions, then five milestones (one PR each).
