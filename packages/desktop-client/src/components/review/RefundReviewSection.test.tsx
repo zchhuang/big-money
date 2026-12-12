@@ -441,6 +441,58 @@ describe('Pays back… in the category queue', () => {
     ).toBeInTheDocument();
   });
 
+  it('puts back a proposal the pick confirmed, rather than rejecting it, on Undo', async () => {
+    // The server proposed this inflow for the purchase the user then picks:
+    // the pick links that same match.
+    const proposal = refund(
+      'proposed',
+      { kind: 'proposed' },
+      {
+        kind: 'reimbursement',
+        share: 2,
+      },
+    );
+    proposal.inflow.id = 't-back';
+    const calls = serve(
+      { data: [proposal] },
+      {
+        'categorization-queue': () => ({ items: [inflow], undo: null }),
+        'financial-refund-candidates': () => ({
+          data: [candidate('Dinner', 2, -5000)],
+        }),
+        'financial-refund-pick': () => ({
+          data: { matchId: 'proposed', revision: 4, applied: true, held: null },
+        }),
+        'financial-refund-decide': () => ({
+          data: { revision: 5, applied: true, held: null },
+        }),
+      },
+    );
+    renderPage();
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Pays back…: Fixture Friend' }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Match: Fixture Dinner' }),
+    );
+    await screen.findByText("Matched. It now has its purchase's category.");
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+    expect(calls).toContainEqual({
+      name: 'financial-refund-decide',
+      args: {
+        matchId: 'proposed',
+        revision: 4,
+        decision: {
+          kind: 'restore',
+          status: 'proposed',
+          decidedBy: 'automatic',
+        },
+      },
+    });
+  });
+
   it('says when the budget holds the match instead of giving the category', async () => {
     serve(
       { data: [] },

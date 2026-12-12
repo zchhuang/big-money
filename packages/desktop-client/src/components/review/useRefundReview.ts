@@ -138,13 +138,25 @@ export function useRefundReview() {
           inflowId,
         });
         if ('error' in result) return { kind: 'problem', error: result.error };
-        // A pick is a new match: taking it back is saying it is not one.
+        // A pick that confirms a match the list showed puts that back as it
+        // was; a new match is taken back by saying it is not one. (A match
+        // the inflow had with another purchase, which the pick rejected,
+        // stays rejected.)
+        const listed = items?.find(
+          i => i.entry.matchId === result.data.matchId,
+        );
         setUndoStack(stack => [
           ...stack,
           {
             matchId: result.data.matchId,
             revision: result.data.revision,
-            decision: { kind: 'reject' },
+            decision: listed
+              ? {
+                  kind: 'restore',
+                  status: listed.entry.status,
+                  decidedBy: listed.entry.decidedBy,
+                }
+              : { kind: 'reject' },
           },
         ]);
         return {
