@@ -78,8 +78,9 @@ export type PortfolioReconciliation =
   | {
       status: 'not-checked';
       /**
-       * The broker's total is more than a day from the holdings' `asOf`,
-       * so a difference would mean nothing.
+       * The broker's total was not read in the same batch as the holdings
+       * (another time, or another connection), so a difference would mean
+       * nothing. `brokerAsOf` is the institution's time for that total.
        */
       reason: 'broker-total-stale';
       brokerAsOf: string;

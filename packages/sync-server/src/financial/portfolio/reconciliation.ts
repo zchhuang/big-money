@@ -8,31 +8,31 @@ import type { AccountBalance, Money } from '#financial/models';
 
 type Valued = {
   total: Money;
-  /** When the holdings were last read. */
-  asOf: string;
   holdings: number;
   unknownValues: number;
   holdingBreaks: number;
 };
 
-/** How far the broker's total may be from the holdings it is checked with. */
-export const BROKER_TOTAL_WINDOW_MS = 24 * 60 * 60 * 1000;
+/**
+ * The broker's account total, and whether it was read in the same batch as
+ * the holdings it is checked with. Its `asOf` is the institution's own time
+ * (a Friday close read on Monday is still Friday's), so it is shown, not
+ * compared.
+ */
+export type BrokerTotal = AccountBalance & { readWithHoldings: boolean };
 
 /**
- * Not checked when the broker's total is more than a day from the holdings.
+ * Not checked against a total read apart from the holdings.
  * Reconciled when the account's total is within one minor unit (a cent) per
  * holding of the broker's account total, and no holding's value is more
  * than one minor unit off the broker's own value for it.
  */
 export function reconcileValue(
   valued: Valued,
-  broker: AccountBalance | undefined,
+  broker: BrokerTotal | undefined,
 ): PortfolioReconciliation {
   if (!broker) return { status: 'not-checked', reason: 'no-broker-total' };
-  if (
-    Math.abs(Date.parse(broker.asOf) - Date.parse(valued.asOf)) >
-    BROKER_TOTAL_WINDOW_MS
-  ) {
+  if (!broker.readWithHoldings) {
     return {
       status: 'not-checked',
       reason: 'broker-total-stale',

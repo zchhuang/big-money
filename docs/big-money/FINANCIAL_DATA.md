@@ -657,10 +657,13 @@ and `unknownBasis` are above 0. **Weight** is the value over the account total, 
 percent to 2 decimals, rounded half away from zero from exact integers.
 
 **The value check** (`reconcileValue`), against the broker's account total
-(Plaid's `balances.current`): of the account's `financial_account_balances`
-entries, one from the snapshot's own connection when there is one, else
-from any, the one closest to when the holdings were last read (`asOf`). If
-that total is more than a day from `asOf`, the check is `not-checked`
+(Plaid's `balances.current`). Only a total read in the same batch as the
+holdings is checked: the snapshot's own connection's entry in
+`financial_account_balances`, whose batch version is between the batches
+that first and last read the snapshot. Its `asOf` is the institution's own
+time (a Friday close read on Monday is still Friday's), so it is shown as
+`brokerAsOf`, not compared. Any other total (a later read that left the
+holdings out, or another connection's) gives `not-checked`
 (`broker-total-stale`, with `brokerAsOf`) rather than a false break.
 
 - `reconciled`: the account total is within one minor unit (a cent) per
@@ -686,17 +689,23 @@ as stale for a day. Each carries `lastSeenAt`, when that connection last
 returned the account.
 
 **Which snapshot is current** (`portfolio/selection.ts`), one rule for the
-overview and the history: each connection's current snapshot is the last it
-had read; across connections (a relink, or two feeding one account), the
-one read most recently, a snapshot counting as read from its `observedAt`
-through its `confirmedAt`. So the history always ends on the total the
-overview shows.
+overview and the history, at any moment: each connection's current
+snapshot is the last it had read by then; across connections (a relink, or
+two feeding one account), the one with the latest known read by then. Reads
+are discrete: a snapshot is known to have been read at its `observedAt` and
+its `confirmedAt` (the last re-read), and not in between, so before its
+`confirmedAt` its latest known read is its `observedAt`. Equal reads go to
+the snapshot first read later, then to the greater snapshot ID. The history
+on any day is the snapshot this rule gives at the end of that day, and its
+last point is what the overview shows.
 
 **Value history.** One point per day the current snapshot changed, at each
 moment a snapshot was first or last read; the value holds until the next
 point. **Days are UTC dates**, not the user's local day; the screens label
-times in local time. Several changes in one day keep the last. Because an
-identical re-read writes no snapshot, it adds no point.
+times in local time. Several changes in one day keep the last. An identical
+re-read writes no snapshot: it adds no point while its snapshot is already
+current, and adds one only when it makes its connection's snapshot current
+again over another connection's (a relink read again).
 
 **Routes** (POST, with the usual session, profile and budget checks):
 

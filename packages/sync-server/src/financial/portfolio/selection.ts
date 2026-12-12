@@ -12,10 +12,12 @@ function sourceKey({ source }: HoldingSnapshot) {
  * The snapshot current at `at` (epoch ms; the latest when omitted). Each
  * source's own current snapshot is the last one it had read by then, since
  * version counters of different sources do not compare. Across sources (an
- * account several connections feed, a relink), the one read most recently
- * by then wins: a snapshot is read from its `observedAt` and again through
- * its `confirmedAt`, so by `at` it was last read at the earlier of the two.
- * A tie goes to the one first read later.
+ * account several connections feed, a relink), the one whose last known
+ * read by then is latest wins. Reads are discrete: a snapshot is known to
+ * have been read when it was first read (`observedAt`) and when it was last
+ * read again (`confirmedAt`), and nothing in between, so by `at` its last
+ * known read is `confirmedAt` once that has passed, else `observedAt`. A tie
+ * goes to the snapshot first read later, then to the greater ID.
  */
 export function currentSnapshot(
   snapshots: readonly HoldingSnapshot[],
@@ -32,18 +34,23 @@ export function currentSnapshot(
   let current: HoldingSnapshot | null = null;
   let currentRead = Number.NEGATIVE_INFINITY;
   for (const snapshot of bySource.values()) {
-    const read = Math.min(at, Date.parse(snapshot.confirmedAt));
+    const confirmed = Date.parse(snapshot.confirmedAt);
+    const read = confirmed <= at ? confirmed : Date.parse(snapshot.observedAt);
     if (
       !current ||
       read > currentRead ||
-      (read === currentRead &&
-        Date.parse(snapshot.observedAt) >= Date.parse(current.observedAt))
+      (read === currentRead && isLater(snapshot, current))
     ) {
       current = snapshot;
       currentRead = read;
     }
   }
   return current;
+}
+
+function isLater(a: HoldingSnapshot, b: HoldingSnapshot) {
+  const first = Date.parse(a.observedAt) - Date.parse(b.observedAt);
+  return first !== 0 ? first > 0 : a.id > b.id;
 }
 
 /**
