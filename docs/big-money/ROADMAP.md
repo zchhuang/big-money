@@ -931,9 +931,10 @@ facts from forecasts. Unavailable data is shown as unknown rather than zero.
 coordinator). Milestone 1 is on main (#83): the alert model and storage,
 evaluation as background jobs, the `connection.attention` source, the inbox
 routes and loot-core handlers (see [ALERTS.md](ALERTS.md)). Milestone 2, the
-inbox screen at `/inbox` with an unread count in the navigation, is in
-review as #88. Phone delivery, preferences and the other alert types
-remain.
+inbox screen at `/inbox` with an unread count in the navigation, is on main
+(#88). Milestone 4 (large transactions, low balances, the daily summary and
+their settings) is planned in four PRs in `plans/alerts.md`; phone delivery
+(M3) waits on the owner's choice of channel.
 
 **Owns:** alert sources, the alert model and inbox, per-person preferences,
 delivery channels and their log. Other workstreams raise their alerts
