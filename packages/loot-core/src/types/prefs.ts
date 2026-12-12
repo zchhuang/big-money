@@ -177,6 +177,7 @@ export type GlobalPrefsJson = Partial<{
   lastBudget?: string;
   readOnly?: string;
   'server-url'?: string;
+  /** Left by Actual's old server choice and local mode; no longer read. */
   'did-bootstrap'?: boolean;
   'user-token'?: string;
   'floating-sidebar'?: string; // "true" or "false"

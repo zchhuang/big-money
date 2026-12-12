@@ -82,24 +82,24 @@ first one.
    users, so such a server answers `needs-operator` (`upgrade-from-actual.test.ts`). Plaid and financial rows move to the owner of their file, and their ciphertexts are
    re-sealed with `PLAID_ENCRYPTION_KEY`. The migration fails, and changes nothing, if such rows
    exist and the key is missing. Trade-off: the upgrade needs the key in its environment.
-8. **Client.** Decision: the server address comes from the build
-   (`REACT_APP_BIG_MONEY_SERVER_URL`), falling back to the page's own origin, or to
-   `http://localhost:5006` in the desktop app. The app shows Log in and Sign up instead of server
-   setup. Local budget copies record the account that created, downloaded or first opened them
+8. **Client.** Decision: on the web the server is the page's own origin, since the server serves
+   the web app; the desktop app uses the build's `REACT_APP_BIG_MONEY_SERVER_URL`, or
+   `http://localhost:5006`. The app shows Log in and Sign up instead of server setup. Local budget copies record the account that created, downloaded or first opened them
    (`accountUserId` in `metadata.json`); the budget list shows only the signed-in account's copies,
    and opening another account's copy fails as `budget-not-found`. Copies with no owner go to the
-   next account that signs in. Budgeting without a server, importing and the server-choice
-   screen are developer tools (`isLocalModeAllowed`): a Playwright run against a dev or test
-   build that cannot reach a server falls back to them, and a dev build gets them after opening
-   `/dev/local` (`/dev/server` goes back). Any other build that cannot reach its server, the dev
-   build included, shows an error; in a dev build it names `yarn start:server-dev` and
-   `/dev/local` (`/dev/server` also signs the developer out). A browser or desktop app left in
-   local mode from before (Actual's "Don't use a server") is pointed back at the server, so it
-   gets Log in; its local budgets with no owner go to the next account that signs in there.
+   next account that signs in. There is no budgeting without a server: an app that cannot reach
+   its server shows an error, which in a dev build names `yarn start:server-dev`. A browser or
+   desktop app left in local mode from before (Actual's "Don't use a server") is not signed in
+   until it knows its server, so it gets Log in; its local budgets with no owner go to the next
+   account that signs in there. The backend points at the app's server as it starts, before it
+   answers anything: on the web the page's origin, in the desktop app the server it was built
+   with (the same `REACT_APP_BIG_MONEY_SERVER_URL` as its window). A device
+   that stored another server drops that server's session unsent and its owner logs in again.
    Trade-off: hiding a local copy is not encryption; anyone with access to the device can read
    it.
    Decided (user, 2026-12-12): Big Money is self-hosted. The app always talks to the one server
-   its owner runs, and local mode, `/dev/local` and the server-choice screen are being removed.
+   its owner runs. Local mode, `/dev/local`, `/dev/server`, the welcome screen with "Try the
+   demo" and the server-choice screen are removed (self-hosted PR 1).
    The e2e suite already runs against real servers (2026-12-12): each run starts its own on
    temporary data, signs up an owner, and each test signs in and opens `/dev/demo`, which makes
    the demo budget and saves it on the server (dev and e2e builds only).
@@ -183,8 +183,9 @@ first one.
 
 ### 6. Straight into the budget (2026-12-11)
 
-- Change: the account home (`AccountHome.tsx`, `accountHomeChoice.ts`), the dev-only
-  `/dev/local` and `/dev/server` routes, no welcome screen, demo or import on the account path.
+- Change: the account home (`AccountHome.tsx`, `accountHomeChoice.ts`), no welcome screen, demo
+  or import on the account path. (The dev-only `/dev/local` and `/dev/server` routes added here
+  were removed with local mode, self-hosted PR 1.)
 - Acceptance: a new account lands in "My budget" after Sign up; a closed budget shows the list;
   two budgets show the list after Log in; no "Try the demo" anywhere on the account path.
 - Verification: `accountHomeChoice.test.ts`, `subscribe/accountServer.test.ts`, and the e2e

@@ -12,7 +12,6 @@ import { getServer, isValidBaseURL } from '#server/server-config';
 import type { OpenIdConfig } from '#types/models';
 
 export type AuthHandlers = {
-  'get-did-bootstrap': typeof didBootstrap;
   'subscribe-needs-bootstrap': typeof needsBootstrap;
   'subscribe-bootstrap': typeof bootstrap;
   'subscribe-get-login-methods': typeof getLoginMethods;
@@ -29,7 +28,6 @@ export type AuthHandlers = {
 };
 
 export const app = createApp<AuthHandlers>();
-app.method('get-did-bootstrap', didBootstrap);
 app.method('subscribe-needs-bootstrap', needsBootstrap);
 app.method('subscribe-bootstrap', bootstrap);
 app.method('subscribe-get-login-methods', getLoginMethods);
@@ -43,10 +41,6 @@ app.method('subscribe-set-token', setToken);
 app.method('enable-openid', enableOpenId);
 app.method('get-openid-config', getOpenIdConfig);
 app.method('enable-password', enablePassword);
-
-async function didBootstrap() {
-  return Boolean(await asyncStorage.getItem('did-bootstrap'));
-}
 
 async function needsBootstrap({ url }: { url?: string } = {}) {
   if (url && !isValidBaseURL(url)) {
@@ -160,12 +154,12 @@ async function getLoginMethods() {
 }
 
 async function getUser() {
+  // Nobody is signed in until the app knows its server. Budgeting without a
+  // server (Actual's "Don't use a server") is gone, so a device left in that
+  // state signs in again.
   const serverConfig = getServer();
   if (!serverConfig) {
-    if (!(await asyncStorage.getItem('did-bootstrap'))) {
-      return null;
-    }
-    return { offline: false };
+    return null;
   }
 
   const userToken = await asyncStorage.getItem('user-token');
@@ -379,6 +373,15 @@ async function signOut() {
     }
   }
 
+  await forgetSession();
+  return 'ok';
+}
+
+/**
+ * Forgets who is signed in on this device, and what belonged to them here:
+ * their session, keys and last budget. Their budget copies stay.
+ */
+export async function forgetSession() {
   encryption.unloadAllKeys();
   await asyncStorage.multiRemove([
     'user-token',
@@ -387,7 +390,6 @@ async function signOut() {
     'lastBudget',
     'readOnly',
   ]);
-  return 'ok';
 }
 
 async function setToken({ token }: { token: string }) {
