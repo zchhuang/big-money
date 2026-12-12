@@ -1,6 +1,6 @@
 ---
 slug: w2-2-refunds
-status: approved
+status: done
 created: 2026-12-12
 ---
 
@@ -258,7 +258,7 @@ if they stay small.
 - [x] Milestone 2 (2026-12-12, server matching)
 - [x] Milestone 3 (2026-12-12, applying in the budget)
 - [x] Milestone 4 (2026-12-12, the review queue)
-- [ ] Milestone 5
+- [x] Milestone 5 (2026-12-12, Plaid Sandbox and invented Venmo mail; evidence in ROADMAP)
 
 ## Surprises
 
@@ -290,3 +290,9 @@ if they stay small.
   answers with the steps that take it back, and the budget applies them in
   order. A later step that no longer applies leaves that match as it is,
   and the message says so.
+- **Sandbox merchants are uneven** (milestone 5). Plaid's custom Sandbox
+  user enriched some rows with a merchant on a later read ("Sand Box" for
+  two different shops) and left a purchase and its refund without one. With
+  no counterparty, the refund is not proposed and waits for **Pays back…**,
+  as designed. An automatic refund link is seen in fixtures only until the
+  user's own institutions.
