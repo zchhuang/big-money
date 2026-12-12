@@ -78,19 +78,19 @@ describe('financial account handlers', () => {
     },
   );
 
-  it('passes on the owner\'s "This is a different account" to the preview and the mapping', async () => {
+  it('passes on the owner\'s "This is a different account", naming the account it looks like, to the preview and the mapping', async () => {
     const request = vi.spyOn(requests, 'post').mockResolvedValue(serverAccount);
     await mapAccount({
       id: 'canonical-checking',
       actualAccountId: 'acct-open',
       importStartDate: null,
-      confirmDistinct: true,
+      confirmDistinct: 'canonical-savings',
     });
     await app.handlers['financial-account-map-new']({
       id: 'canonical-checking',
       name: 'Fixture checking',
       importStartDate: null,
-      confirmDistinct: true,
+      confirmDistinct: 'canonical-savings',
     });
     request.mockResolvedValue({
       upserts: [],
@@ -104,15 +104,24 @@ describe('financial account handlers', () => {
       id: 'canonical-checking',
       actualAccountId: 'acct-open',
       importStartDate: null,
-      confirmDistinct: true,
+      confirmDistinct: 'canonical-savings',
     });
     const sent = request.mock.calls
       .filter(([url]) => /\/(map|preview)$/.test(String(url)))
       .map(([url, body]) => [String(url).split('/').pop(), body]);
     expect(sent).toEqual([
-      ['map', expect.objectContaining({ confirmDistinct: true })],
-      ['map', expect.objectContaining({ confirmDistinct: true })],
-      ['preview', expect.objectContaining({ confirmDistinct: true })],
+      [
+        'map',
+        expect.objectContaining({ confirmDistinct: 'canonical-savings' }),
+      ],
+      [
+        'map',
+        expect.objectContaining({ confirmDistinct: 'canonical-savings' }),
+      ],
+      [
+        'preview',
+        expect.objectContaining({ confirmDistinct: 'canonical-savings' }),
+      ],
     ]);
   });
 

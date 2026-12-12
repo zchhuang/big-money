@@ -39,12 +39,12 @@ a session (`X-ACTUAL-TOKEN`), a financial profile the person is a member of
 they can access that belongs to that profile; the store is opened only after
 these checks pass (see [PROFILES.md](PROFILES.md)). Responses are `no-store`.
 
-| Route                                  | Body                                                                                                              | Returns                                |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `POST /financial/accounts`             | `{}`                                                                                                              | The profile's accounts                 |
-| `POST /financial/accounts/:id/preview` | `{actualAccountId, importStartDate, budgetCurrency}`, optionally `replaces`                                       | What the mapping would plan; no change |
-| `POST /financial/accounts/:id/map`     | `{actualAccountId, importStartDate}`, optionally `{previewRevision, budgetCurrency}` and `moveFrom` or `replaces` | The account after mapping              |
-| `POST /financial/accounts/:id/unmap`   | `{}`                                                                                                              | The account after unmapping            |
+| Route                                  | Body                                                                                                                                  | Returns                                |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `POST /financial/accounts`             | `{}`                                                                                                                                  | The profile's accounts                 |
+| `POST /financial/accounts/:id/preview` | `{actualAccountId, importStartDate, budgetCurrency}`, optionally `replaces` and `confirmDistinct`                                     | What the mapping would plan; no change |
+| `POST /financial/accounts/:id/map`     | `{actualAccountId, importStartDate}`, optionally `{previewRevision, budgetCurrency}`, `moveFrom` or `replaces`, and `confirmDistinct` | The account after mapping              |
+| `POST /financial/accounts/:id/unmap`   | `{}`                                                                                                                                  | The account after unmapping            |
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
@@ -705,18 +705,23 @@ with a second Starting Balance.
   the app.
 - **`looksLike`.** In a budget's account list, an account not mapped there
   whose fingerprint matches an account mapped there through another
-  connection names that account. Two accounts of one connection (cards of one
-  login reporting the same mask) never count as one. Null otherwise; an older
-  server omits it.
+  connection names that account. Two accounts one connection still reports
+  (cards of one login with the same mask) never count as one. An account the
+  connection's latest batch left out does count: Plaid can give a bank account
+  a new `account_id` inside the same Item, and the old one then drops out of
+  the Item's accounts. Null otherwise; an older server omits it.
 - **The guard.** `/map` and `/preview` of such an account are refused with 409
   `financial-account-looks-mapped`, and nothing is saved. A move (`moveFrom`)
   is not checked. The guard does not see an old link the user unmapped first:
   the old rows stay in the budget, and mapping the new link still adds them
   again. Replacing (below) is the way through.
-- **"This is a different account."** `confirmDistinct: true` on `/map` or
-  `/preview` maps the account despite the likeness. The map records the pair
-  in the new account's sealed definition (`distinctFrom`), so the guard does
-  not fire for it again, after a refresh or an unmap included. Bank Sync
+- **"This is a different account."** `confirmDistinct` on `/map` or
+  `/preview`, naming the account `looksLike` showed, maps the account despite
+  the likeness. It is refused with 409 `financial-distinct-changed` if that
+  is no longer the account the guard finds first. The map records every
+  account the new one looks like in its sealed definition (`distinctFrom`),
+  so the guard does not fire for any of them again, after a refresh or an
+  unmap included. Bank Sync
   offers it on the row's note, which until M2 also tells the owner to keep the
   old link and not import the new one when it is the same account.
 - **Cost.** A refresh unseals only the account it re-sends; listing unseals
@@ -725,10 +730,19 @@ with a second Starting Balance.
 - **`replaces`.** `/map` with `replaces`, the financial account that fills the
   Actual account now, unmaps it and maps this one in one transaction; refused
   with 409 `financial-replace-mismatch` unless it is another account mapped in
-  this budget to the same Actual account, 404 for another profile's account,
-  400 with `moveFrom`. `/preview` with `replaces` plans the same without
-  saving. Mapping the old account back with `replaces` set to the new one
-  undoes it on the server. The plan then carries one opening for the Actual
+  this budget to the same Actual account, sharing no connection with the new
+  one that still reports it (so never a sibling); 404 for another profile's
+  account; 400 `invalid-financial-replacement` with `moveFrom`, or on
+  `/preview` for an account mapped elsewhere in the budget. `/preview` with
+  `replaces` plans the same without saving. The new account records, per
+  budget, the account it replaced and that account's start date. Mapping the
+  old account back with `replaces` set to the new one and no
+  `importStartDate` undoes it, and the server puts the recorded start date
+  back. The record goes when the first sync writes a row or an opening of the
+  new account in that budget (its acknowledgement), or when the new account
+  is unmapped there; an undo after that, or with no record, is 409
+  `financial-undo-expired`. Leaving the start date out of a plain map is 400
+  `invalid-financial-date`. The plan then carries one opening for the Actual
   account, the new account's (tested, with its undo).
 - **Not yet** (M2, M3): the app does not send `replaces`. The budget side
   (taking over the old rows' import IDs, the old opening, Actual's own link

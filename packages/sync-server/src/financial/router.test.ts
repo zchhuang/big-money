@@ -1450,17 +1450,17 @@ describe('financial API replacing a mapping', () => {
       'account-1',
       { ...definition, name: 'Unrelated' },
     );
-    // Not a replacement at all, and a replacement nothing recorded.
-    for (const [id, extra] of [
-      [after.id, {}],
-      [third.id, { replaces: before.id }],
-    ] as const) {
-      const response = await send(`/accounts/${id}/map`, {
-        actualAccountId: 'actual-checking',
-        ...extra,
-      }).expect(400);
-      expect(response.body.reason).toBe('invalid-financial-date');
-    }
+    // Not a replacement at all: a missing start date.
+    const plain = await send(`/accounts/${after.id}/map`, {
+      actualAccountId: 'actual-checking',
+    }).expect(400);
+    expect(plain.body.reason).toBe('invalid-financial-date');
+    // A replacement nothing recorded: no undo to make.
+    const undone = await send(`/accounts/${third.id}/map`, {
+      actualAccountId: 'actual-checking',
+      replaces: before.id,
+    }).expect(409);
+    expect(undone.body.reason).toBe('financial-undo-expired');
     expect(mapped(before.id).actualAccountId).toBe('actual-checking');
     expect(mapped(third.id).actualAccountId).toBeNull();
   });
@@ -1472,13 +1472,13 @@ describe('financial API replacing a mapping', () => {
       ...body,
       actualAccountId: 'actual-elsewhere',
       budgetCurrency: 'USD',
-      confirmDistinct: true,
+      confirmDistinct: before.id,
     }).expect(200);
     expect(mapped(after.id).actualAccountId).toBeNull();
     await send(`/accounts/${after.id}/map`, {
       ...body,
       actualAccountId: 'actual-elsewhere',
-      confirmDistinct: true,
+      confirmDistinct: before.id,
     }).expect(200);
     expect(mapped(after.id).actualAccountId).toBe('actual-elsewhere');
     expect(mapped(before.id).actualAccountId).toBe('actual-checking');
@@ -1521,7 +1521,7 @@ describe('financial API replacing a mapping', () => {
   it('refuses a preview of a replacement for an account mapped elsewhere, as the mapping does', async () => {
     const { before, after } = seed();
     store().mapAccount(after.id, fileId, 'actual-elsewhere', null, {
-      confirmDistinct: true,
+      confirmDistinct: before.id,
     });
     const response = await send(`/accounts/${after.id}/preview`, {
       ...body,
@@ -1533,12 +1533,161 @@ describe('financial API replacing a mapping', () => {
     expect(mapped(before.id).actualAccountId).toBe('actual-checking');
   });
 
+  it('refuses a confirmation naming another account than the one it looks like, and records every lookalike it covers', async () => {
+    const { before, after } = seed();
+    // A second link of the same bank account, mapped elsewhere in the budget.
+    const third = store().registerAccount(
+      { provider: 'fixture', connectionId: 'connection-third' },
+      'account-1',
+      lookalike,
+    );
+    await send(`/accounts/${third.id}/map`, {
+      ...body,
+      actualAccountId: 'actual-other',
+      confirmDistinct: before.id,
+    }).expect(200);
+    const list = await send('/accounts').expect(200);
+    const named = list.body.data.find(
+      (a: { id: string }) => a.id === after.id,
+    ).looksLike;
+    expect([before.id, third.id]).toContain(named);
+    const other = named === before.id ? third.id : before.id;
+    for (const path of ['preview', 'map']) {
+      const response = await send(`/accounts/${after.id}/${path}`, {
+        ...body,
+        actualAccountId: 'actual-elsewhere',
+        budgetCurrency: path === 'preview' ? 'USD' : undefined,
+        confirmDistinct: other,
+      }).expect(409);
+      expect(response.body.reason).toBe('financial-distinct-changed');
+    }
+    expect(mapped(after.id).actualAccountId).toBeNull();
+    await send(`/accounts/${after.id}/map`, {
+      ...body,
+      actualAccountId: 'actual-elsewhere',
+      confirmDistinct: named,
+    }).expect(200);
+    // Both lookalikes were recorded: mapped again plainly, it is not asked.
+    store().unmapAccount(after.id, fileId);
+    await send(`/accounts/${after.id}/map`, {
+      ...body,
+      actualAccountId: 'actual-elsewhere',
+    }).expect(200);
+  });
+
+  describe('an account given a new ID inside the same connection', () => {
+    // The bank account reported again as account-2, once the connection's
+    // latest batch no longer carries account-1.
+    function batch(version: number, accounts: string[]) {
+      store().ingestBatch({
+        source: old,
+        version,
+        observedAt: '2026-11-30T12:00:00Z',
+        accounts: accounts.map(externalId => ({
+          externalId,
+          definition: lookalike,
+        })),
+        transactions: [],
+        coverage: { kind: 'partial', removed: [] },
+        rejected: [],
+      });
+    }
+    it('flags it and replaces the gone account, but leaves a sibling still reported alone', async () => {
+      batch(1, ['account-1']);
+      const gone = store().accountList()[0];
+      store().mapAccount(gone.id, fileId, 'actual-checking', '2026-11-01');
+      // Both reported: two accounts of one login, never one bank account.
+      batch(2, ['account-1', 'account-2']);
+      const fresh = store()
+        .accountList()
+        .find(a => a.id !== gone.id)!;
+      let list = await send('/accounts').expect(200);
+      expect(
+        list.body.data.find((a: { id: string }) => a.id === fresh.id).looksLike,
+      ).toBeNull();
+      const sibling = await send(`/accounts/${fresh.id}/map`, {
+        ...body,
+        replaces: gone.id,
+      }).expect(409);
+      expect(sibling.body.reason).toBe('financial-replace-mismatch');
+      // The next batch no longer carries account-1: it was given a new ID.
+      batch(3, ['account-2']);
+      list = await send('/accounts').expect(200);
+      expect(
+        list.body.data.find((a: { id: string }) => a.id === fresh.id).looksLike,
+      ).toBe(gone.id);
+      const plain = await send(`/accounts/${fresh.id}/map`, body).expect(409);
+      expect(plain.body.reason).toBe('financial-account-looks-mapped');
+      await send(`/accounts/${fresh.id}/map`, {
+        ...body,
+        replaces: gone.id,
+      }).expect(200);
+      expect(mapped(fresh.id).actualAccountId).toBe('actual-checking');
+      expect(mapped(gone.id).actualAccountId).toBeNull();
+    });
+  });
+
+  describe('how long a replacement can be undone', () => {
+    function undo(before: { id: string }, after: { id: string }) {
+      return send(`/accounts/${before.id}/map`, {
+        actualAccountId: 'actual-checking',
+        replaces: after.id,
+      });
+    }
+
+    it('refuses the undo once a sync has written a row of the new account', async () => {
+      const { before, after } = seed();
+      await send(`/accounts/${after.id}/map`, {
+        ...body,
+        replaces: before.id,
+      }).expect(200);
+      const rent = store()
+        .transactions()
+        .find(t => t.accountId === after.id)!;
+      store().acknowledgeLedger(fileId, {
+        transactions: [{ canonicalId: rent.id, actualTransactionId: 'row-1' }],
+        removals: [],
+      });
+      const response = await undo(before, after).expect(409);
+      expect(response.body.reason).toBe('financial-undo-expired');
+      expect(mapped(after.id).actualAccountId).toBe('actual-checking');
+      expect(mapped(before.id).actualAccountId).toBeNull();
+    });
+
+    it('refuses the undo once the new account was unmapped, and when nothing was replaced', async () => {
+      const { before, after } = seed();
+      await send(`/accounts/${after.id}/map`, {
+        ...body,
+        replaces: before.id,
+      }).expect(200);
+      store().unmapAccount(after.id, fileId);
+      store().mapAccount(after.id, fileId, 'actual-checking', '2026-11-01', {
+        confirmDistinct: before.id,
+      });
+      const response = await undo(before, after).expect(409);
+      expect(response.body.reason).toBe('financial-undo-expired');
+      expect(mapped(before.id).actualAccountId).toBeNull();
+    });
+
+    it('still undoes before any sync wrote to it', async () => {
+      const { before, after } = seed();
+      await send(`/accounts/${after.id}/map`, {
+        ...body,
+        replaces: before.id,
+      }).expect(200);
+      // A row of the old account acknowledged meanwhile does not count.
+      await undo(before, after).expect(200);
+      expect(mapped(before.id).actualAccountId).toBe('actual-checking');
+    });
+  });
+
   it('refuses a replacement sent with a move, or a malformed one', async () => {
     const { before, after } = seed();
     for (const extra of [
       { replaces: before.id, moveFrom: 'actual-checking' },
       { replaces: 42 },
-      { confirmDistinct: 'yes' },
+      { confirmDistinct: true },
+      { confirmDistinct: 42 },
     ]) {
       await send(`/accounts/${after.id}/map`, { ...body, ...extra }).expect(
         400,
