@@ -3368,6 +3368,39 @@ and completed-task reports. Their checks are historical results, not new reruns.
   `app-init-failure` branch), its group stays, and requests held for it
   wait until another backend connects.
 
+## 2026-12-12 — CI on GitHub-hosted runners (`claude/ci-github-runners`)
+
+- **Scope:** stop CI runs that could never succeed in this repo.
+- **Cause:** the workflows came from upstream Actual and ran on Depot runners
+  (`depot-ubuntu-latest` and others), which this repo does not have. Their
+  jobs stayed queued until cancelled, and several `pull_request_target`
+  workflows failed at startup, sending a failure notice each time.
+- **Changes:**
+  - Every kept workflow runs on GitHub-hosted runners (`ubuntu-latest`,
+    `ubuntu-24.04`, `ubuntu-22.04`, `windows-2022`, `macos-latest`). The Depot
+    test-report steps and their OIDC permission are removed.
+  - Removed workflows that serve only upstream: publishing (npm, Docker,
+    Flathub, Microsoft Store, nightly Electron, Netlify, CRDT), release-branch
+    cuts, Discord, Weblate strings, the theme catalog scan, issue bots, the
+    fork welcome, points counting, the news feed check (it rebuilds the feed
+    from upstream's blog, which never matches the fork's own feed), the stale-PR closer (it would close agent
+    PRs), autofix.ci (needs its app), size comparison, and the `/update-vrt`
+    pair (needs a token this repo lacks). The running-vrts skill and the VRT
+    comment no longer point at `/update-vrt`.
+  - Removed what only those workflows used: the points and feature-request
+    scripts, the bundle-stats comment scripts, the `@octokit/rest`,
+    `minimatch` and `p-limit` devDependencies, the Depot E2E report job and
+    JUnit uploads, and actionlint's `depot-*` runner allowance.
+  - Removed dependency review: it needs the repository's dependency graph,
+    which is off. Turn that on in the repo settings before bringing it back.
+  - Kept: agent files, check (lint, typecheck, tests), build, CodeQL, e2e,
+    API browser test, Electron PR build, CRDT version,
+    do-not-merge, docs spelling, release notes, the `[AI]` label,
+    and the VRT and migration comments.
+- **Checks:** `python3 scripts/agent_files.py check` ok; oxfmt clean on the
+  changed files. Whether each kept workflow passes on GitHub-hosted runners
+  is awaiting this PR's own CI run.
+
 ## 2026-12-12 — One backup per change when the old-folder merge keeps failing (`claude/electron-backup-once`)
 
 - **Scope:** a bug in the desktop app's copy of the old Actual data folder,
