@@ -53,9 +53,9 @@ account home (`components/manager/AccountHome.tsx`) makes the first budget
 ("My budget"), opens a single budget, or lists several; any other visit to it
 shows the list. `yarn start` alone (port 3001) has no server and shows an
 error. For demo data, sign in and open `/dev/demo` (dev and e2e builds only):
-it makes the demo budget, saves it on the server and opens it. `/dev/local`
-still switches a dev build to budgeting without a server (`isLocalModeAllowed`),
-with the welcome screen; it is being removed.
+it makes the demo budget, saves it on the server and opens it. There is no
+budgeting without a server: on the web the server is the page's origin
+(`subscribe/accountServer.ts`).
 
 Every e2e run starts its own sync servers on temporary data, signs up one
 owner, and has each test sign in and open `/dev/demo`

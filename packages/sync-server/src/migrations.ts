@@ -18,6 +18,20 @@ const migrationsLoaders = import.meta.glob<MigrationModule>(
   '../migrations/*.{ts,js}',
 );
 
+function migrationTitle(key: string): string {
+  return key.slice(key.lastIndexOf('/') + 1).replace(/\.ts$/, '.js');
+}
+
+/** Every migration this server version has, by the title `.migrate` records. */
+export function migrationTitles(): string[] {
+  return Object.keys(migrationsLoaders).map(migrationTitle).sort();
+}
+
+/** The `.migrate` state file `run` reads and writes. */
+export function migrationStatePath(): string {
+  return `${path.join(config.get('dataDir'), '.migrate')}${config.get('mode') === 'test' ? '-test' : ''}`;
+}
+
 export async function loadMigrationModules(
   loaders: Record<string, MigrationLoader>,
 ): Promise<Record<string, MigrationModule>> {
@@ -26,9 +40,7 @@ export async function loadMigrationModules(
   for (const key of Object.keys(loaders).sort()) {
     // Migration titles are persisted in .migrate. Keep their original .js
     // titles when source files are converted to TypeScript.
-    const fileName = key
-      .slice(key.lastIndexOf('/') + 1)
-      .replace(/\.ts$/, '.js');
+    const fileName = migrationTitle(key);
 
     if (Object.prototype.hasOwnProperty.call(migrationsModules, fileName)) {
       throw new Error(`Duplicate migration title: ${fileName}`);
@@ -51,7 +63,7 @@ export async function run(direction: 'up' | 'down' = 'up'): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       load(
         {
-          stateStore: `${path.join(config.get('dataDir'), '.migrate')}${config.get('mode') === 'test' ? '-test' : ''}`,
+          stateStore: migrationStatePath(),
           migrations: migrationsModules,
         },
         (err, set) => {

@@ -23,7 +23,6 @@ import { useNavigate } from '#hooks/useNavigate';
 import { useDispatch, useSelector } from '#redux';
 import { getUserData, signOut } from '#users/usersSlice';
 
-import { isLocalModeAllowed } from './manager/subscribe/accountServer';
 import { PrivacyFilter } from './PrivacyFilter';
 import { useMultiuserEnabled, useServerURL } from './ServerContext';
 
@@ -124,10 +123,6 @@ export function LoggedInUser({ hideIfNoServer, style }: LoggedInUserProps) {
       case 'sign-out':
         void dispatch(signOut({ explicit: true }));
         break;
-      case 'config-server':
-        await onCloseBudget();
-        void navigate('/config-server');
-        break;
       default:
         break;
     }
@@ -214,13 +209,6 @@ export function LoggedInUser({ hideIfNoServer, style }: LoggedInUserProps) {
     }
     if (serverUrl) {
       baseMenu.push({ name: 'sign-out', text: t('Log out') });
-    }
-    // Choosing a server is a developer tool; production builds use one.
-    if (isLocalModeAllowed()) {
-      baseMenu.push({
-        name: 'config-server',
-        text: serverUrl ? t('Change server URL') : t('Start using a server'),
-      });
     }
 
     const adminMenu: (MenuItem | typeof Menu.line)[] = [];
