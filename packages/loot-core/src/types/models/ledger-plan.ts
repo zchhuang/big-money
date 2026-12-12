@@ -175,3 +175,37 @@ export type LedgerAcknowledgement = {
     outcome: LedgerTransferOutcome;
   }>;
 };
+
+/**
+ * A transfer match for the review queue: a proposal, or a link the budget
+ * may not have made (W2.2 PR 4). Both sides are mapped in the budget; `out`
+ * and `in` say where their rows are.
+ */
+export type TransferReviewEntry = {
+  matchId: string;
+  revision: number;
+  status: 'proposed' | 'linked';
+  decidedBy: 'automatic' | 'user' | 'source-changed';
+  signals: Array<'source-category' | 'description' | 'account-name'>;
+  /** Neither side had another candidate. */
+  unique: boolean;
+  out: LedgerPlanTransferSide;
+  in: LedgerPlanTransferSide;
+  /** A device of this budget reported the link at this revision. */
+  linkedHere: boolean;
+  /** When a device of this budget last reported the link, if it did. */
+  linkedAt: string | null;
+};
+
+/**
+ * The user's decision about a match. `restore` puts back the status and
+ * decider the match had before the user's last decision (Undo).
+ */
+export type TransferDecision =
+  | { kind: 'link' }
+  | { kind: 'reject' }
+  | {
+      kind: 'restore';
+      status: 'proposed' | 'linked';
+      decidedBy: 'automatic' | 'user' | 'source-changed';
+    };

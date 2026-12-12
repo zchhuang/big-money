@@ -101,7 +101,7 @@ function observation(
 }
 // Checking and savings mapped into the budget, a transfer of 500.00 between
 // them, and an unrelated purchase.
-function seed({ oneBudgetAccount = false } = {}) {
+function seed({ oneBudgetAccount = false, proposed = false } = {}) {
   const financial = store();
   const checking = financial.registerAccount(bank, 'checking', {
     name: 'Fixture checking',
@@ -127,7 +127,8 @@ function seed({ oneBudgetAccount = false } = {}) {
     observation({ id: savings.id, externalId: 'savings' }, 'in', {
       date: '2026-11-12',
       amount: { code: 'USD', scale: 2, minor: '50000' },
-      description: 'Transfer from checking',
+      // Without a signal on this side the pair is only proposed.
+      description: proposed ? 'Fixture deposit' : 'Transfer from checking',
     }),
     observation({ id: checking.id, externalId: 'checking' }, 'coffee', {
       amount: { code: 'USD', scale: 2, minor: '-450' },
@@ -414,4 +415,299 @@ describe('transfer matching', () => {
       out: { actualTransactionId: null },
     });
   });
+});
+
+function decide(
+  matchId: string,
+  revision: number,
+  decision: object,
+  budget = fileId,
+  token = 'valid-token',
+) {
+  return send(
+    '/transfers/decide',
+    { matchId, revision, decision },
+    budget,
+    token,
+  );
+}
+async function review(budget = fileId) {
+  return (await send('/transfers', {}, budget).expect(200)).body.data;
+}
+
+describe('the transfer review', () => {
+  it('lists proposals and undecided links mapped in the budget, and nothing elsewhere', async () => {
+    const ids = seed({ proposed: true });
+    const [match] = store().transferMatches();
+    expect(match.status).toBe('proposed');
+
+    expect(await review()).toEqual([
+      {
+        matchId: match.id,
+        revision: 1,
+        status: 'proposed',
+        decidedBy: 'automatic',
+        signals: ['description'],
+        unique: true,
+        out: {
+          canonicalId: ids.out,
+          actualTransactionId: null,
+          importedId: `big-money:${ids.out}`,
+          account: 'actual-checking',
+        },
+        in: {
+          canonicalId: ids.in,
+          actualTransactionId: null,
+          importedId: `big-money:${ids.in}`,
+          account: 'actual-savings',
+        },
+        linkedHere: false,
+        linkedAt: null,
+      },
+    ]);
+    expect(await review(otherFileId)).toEqual([]);
+  });
+
+  it('links a proposal for the user, and the plan lists it', async () => {
+    seed({ proposed: true });
+    const [match] = store().transferMatches();
+
+    const response = await decide(match.id, 1, { kind: 'link' }).expect(200);
+
+    expect(response.body.data).toMatchObject({
+      status: 'linked',
+      decidedBy: 'user',
+      revision: 2,
+    });
+    expect(store().transferMatches()[0]).toMatchObject({
+      status: 'linked',
+      decidedBy: 'user',
+      revision: 2,
+    });
+    expect((await plan()).transfers).toEqual([
+      expect.objectContaining({ matchId: match.id, decidedBy: 'user' }),
+    ]);
+    // Decided: it leaves the review.
+    expect(await review()).toEqual([]);
+  });
+
+  it('gives an automatic link the user confirms a new revision, so a second device cannot decide it again', async () => {
+    seed();
+    const [match] = store().transferMatches();
+
+    // "Link anyway": the status stays linked, the decider changes.
+    const response = await decide(match.id, 1, { kind: 'link' }).expect(200);
+    expect(response.body.data).toMatchObject({
+      status: 'linked',
+      decidedBy: 'user',
+      revision: 2,
+    });
+    // Another device, still showing revision 1, is told the list is old.
+    const stale = await decide(match.id, 1, { kind: 'reject' }).expect(409);
+    expect(stale.body.reason).toBe('financial-transfer-changed');
+    expect(store().transferMatches()[0]).toMatchObject({
+      status: 'linked',
+      decidedBy: 'user',
+      revision: 2,
+    });
+  });
+
+  it('says when the budget reported an automatic link, for its 30 days in the list', async () => {
+    seed();
+    const [match] = store().transferMatches();
+    const before = Date.now();
+    await report(match.id, 1, 'linked').expect(200);
+
+    const [entry] = await review();
+    expect(entry).toMatchObject({ matchId: match.id, linkedHere: true });
+    expect(Date.parse(entry.linkedAt ?? '')).toBeGreaterThanOrEqual(
+      before - 1000,
+    );
+  });
+
+  it('records that the budget undid the link after Undo of "Link anyway", so a later "Not a transfer" is not held', async () => {
+    seed();
+    const [match] = store().transferMatches();
+    // "Link anyway", which the budget links and reports.
+    await decide(match.id, 1, { kind: 'link' }).expect(200);
+    await report(match.id, 2, 'linked').expect(200);
+    // Undo: back to the automatic link; the budget unlinks its rows.
+    await decide(match.id, 2, {
+      kind: 'restore',
+      status: 'linked',
+      decidedBy: 'automatic',
+    }).expect(200);
+    await report(match.id, 3, 'unlinked').expect(200);
+    expect((await plan()).transfers).toEqual([
+      expect.objectContaining({ matchId: match.id, linkedHere: false }),
+    ]);
+
+    // "Not a transfer" on the held row: nothing of the budget's is linked.
+    await decide(match.id, 3, { kind: 'reject' }).expect(200);
+    expect((await plan()).unlinks).toEqual([
+      expect.objectContaining({ matchId: match.id, linkedHere: false }),
+    ]);
+  });
+
+  it('rejects a link for good, and Undo puts it back as it was', async () => {
+    seed();
+    const [match] = store().transferMatches();
+
+    await decide(match.id, 1, { kind: 'reject' }).expect(200);
+    expect(store().transferMatches()[0]).toMatchObject({
+      status: 'rejected',
+      decidedBy: 'user',
+      revision: 2,
+    });
+    expect((await plan()).unlinks).toEqual([
+      expect.objectContaining({ matchId: match.id, revision: 2 }),
+    ]);
+
+    await decide(match.id, 2, {
+      kind: 'restore',
+      status: 'linked',
+      decidedBy: 'automatic',
+    }).expect(200);
+    expect(store().transferMatches()[0]).toMatchObject({
+      status: 'linked',
+      decidedBy: 'automatic',
+      revision: 3,
+    });
+    expect((await plan()).transfers).toEqual([
+      expect.objectContaining({ matchId: match.id, revision: 3 }),
+    ]);
+  });
+
+  it.each([
+    [
+      'a revision the user did not see',
+      2,
+      { kind: 'link' },
+      409,
+      'financial-transfer-changed',
+    ],
+    [
+      'an Undo of a decision the user did not make',
+      1,
+      { kind: 'restore', status: 'proposed', decidedBy: 'automatic' },
+      409,
+      'financial-transfer-decision-not-allowed',
+    ],
+    [
+      'an unknown decision',
+      1,
+      { kind: 'merge' },
+      400,
+      'invalid-financial-transfer-decision',
+    ],
+  ])(
+    'refuses %s and changes nothing',
+    async (_case, revision, decision, status, reason) => {
+      seed();
+      const [match] = store().transferMatches();
+      const response = await decide(match.id, revision, decision).expect(
+        status,
+      );
+      expect(response.body.reason).toBe(reason);
+      expect(store().transferMatches()[0]).toMatchObject({
+        status: 'linked',
+        decidedBy: 'automatic',
+        revision: 1,
+      });
+    },
+  );
+
+  it('refuses an Undo whose row has since joined another live match', async () => {
+    seed();
+    const [match] = store().transferMatches();
+    await decide(match.id, 1, { kind: 'reject' }).expect(200);
+    // An inflow in a third account then pairs with the freed outflow.
+    const financial = store();
+    const card = financial.registerAccount(bank, 'card', {
+      name: 'Fixture card',
+      type: 'credit_card',
+      currency: { code: 'USD', scale: 2 },
+    });
+    financial.ingest(bank, [
+      observation({ id: card.id, externalId: 'card' }, 'card-in', {
+        amount: { code: 'USD', scale: 2, minor: '50000' },
+        description: 'Payment thank you',
+      }),
+    ]);
+    expect(
+      store()
+        .transferMatches()
+        .filter(m => m.status !== 'rejected'),
+    ).toHaveLength(1);
+
+    const response = await decide(match.id, 2, {
+      kind: 'restore',
+      status: 'linked',
+      decidedBy: 'automatic',
+    }).expect(409);
+
+    expect(response.body.reason).toBe('financial-transfer-conflict');
+    expect(
+      store()
+        .transferMatches()
+        .find(m => m.id === match.id),
+    ).toMatchObject({ status: 'rejected', revision: 2 });
+  });
+
+  it.each([
+    [
+      'a budget the accounts are not mapped in',
+      () => otherFileId,
+      'valid-token',
+      'financial-transaction-not-in-budget',
+    ],
+    [
+      "another profile's budget",
+      () => userFileId,
+      'valid-token-user',
+      'financial-transfer-not-found',
+    ],
+  ])(
+    'refuses a decision from %s and changes nothing',
+    async (_case, budget, token, reason) => {
+      seed();
+      // genericUser has a match of their own, so the refusal comes from
+      // scoping, not from an empty profile.
+      const theirs = store(THEM);
+      const a = theirs.registerAccount(bank, 'a', {
+        name: 'Their checking',
+        type: 'bank',
+        currency: { code: 'USD', scale: 2 },
+      });
+      const b = theirs.registerAccount(bank, 'b', {
+        name: 'Their savings',
+        type: 'bank',
+        currency: { code: 'USD', scale: 2 },
+      });
+      theirs.ingest(bank, [
+        observation({ id: a.id, externalId: 'a' }, 'x', {
+          description: 'Transfer',
+        }),
+        observation({ id: b.id, externalId: 'b' }, 'y', {
+          amount: { code: 'USD', scale: 2, minor: '50000' },
+          description: 'Transfer',
+        }),
+      ]);
+      const [match] = store().transferMatches();
+
+      const response = await decide(
+        match.id,
+        1,
+        { kind: 'reject' },
+        budget(),
+        token,
+      ).expect(404);
+
+      expect(response.body.reason).toBe(reason);
+      expect(store().transferMatches()[0]).toMatchObject({
+        status: 'linked',
+        revision: 1,
+      });
+    },
+  );
 });

@@ -514,7 +514,8 @@ only where no opening follows.
 ### L016 — Transfers are matched on the server and linked in the budget
 
 **Status:** Implemented on `claude/w2-2-transfers` (2026-12-12), PR 3 of
-`plans/w2-2-reconciliation.md`; see
+`plans/w2-2-reconciliation.md`; the review list on
+`claude/w2-2-transfer-review` (PR 4, 2026-12-12); see
 [FINANCIAL_DATA.md](FINANCIAL_DATA.md#transfers).
 
 The financial module matches the two sides of a transfer across a profile's
@@ -544,6 +545,13 @@ undone. The coordinator undoes only
 links it recorded, so the user's own transfers stay. Unlinks are listed until
 each budget reports them, because only the budget knows whether it linked
 (a report can be lost).
+
+The user's decisions (link, not a transfer, undo) are made on the server with
+the match's revision (`POST /financial/transfers/decide`): a decision on an
+old list is refused, never applied to a match that changed under it. The app
+then applies the plan without a bank refresh, so the budget follows the
+decision at once through the same path as a sync. Undo is a server decision
+too (`restore`), allowed only over the user's own last decision.
 
 Rejected: linking in the app from its own rows (the app cannot see the other
 profile accounts, and every device would decide alone), one row per budget

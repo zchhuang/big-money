@@ -1,10 +1,11 @@
 import * as db from '#server/db';
+import { fromDateRepr } from '#server/models';
 import type {
   LedgerAcknowledgement,
   LedgerPlan,
   LedgerPlanTransfer,
   LedgerPlanTransferSide,
-  LedgerPlanUnlink,
+  TransferReviewEntry,
 } from '#types/models';
 
 import { readLinkRecord, restoreBankRow, writeLinkRecord } from './link-record';
@@ -61,6 +62,8 @@ type TransferRow = {
   transfer_id: string | null;
   payee: string | null;
   category: string | null;
+  date: number;
+  amount: number;
   reconciled: boolean;
   tombstone: boolean;
   is_parent: boolean;
@@ -81,7 +84,7 @@ async function readRows(sides: readonly LedgerPlanTransferSide[]) {
     for (let i = 0; i < values.length; i += CHUNK) {
       const chunk = values.slice(i, i + CHUNK);
       const rows = await db.all<RowQuery>(
-        `SELECT id, account, imported_id, imported_payee, transfer_id, payee, category,
+        `SELECT id, account, imported_id, imported_payee, transfer_id, payee, category, date, amount,
                 reconciled, tombstone, is_parent
            FROM v_transactions_internal
           WHERE is_child = 0 AND ${column} IN (${chunk.map(() => '?').join(',')})`,
@@ -119,7 +122,7 @@ function rowOf(side: LedgerPlanTransferSide, rows: readonly TransferRow[]) {
   );
 }
 function pairOf(
-  entry: LedgerPlanTransfer | LedgerPlanUnlink,
+  entry: { out: LedgerPlanTransferSide; in: LedgerPlanTransferSide },
   rows: readonly TransferRow[],
 ): Pair {
   return { out: rowOf(entry.out, rows), in: rowOf(entry.in, rows) };
@@ -300,6 +303,26 @@ export async function linkTransfers(
       outcome: 'linked' as const,
     };
     const record = await readLinkRecord(transfer.matchId);
+    if (
+      areLinked(pair) &&
+      record &&
+      record.revision !== transfer.revision &&
+      transfer.decidedBy === 'automatic' &&
+      Object.values(record.rows).some(row => row.category) &&
+      // Reconciled since the link: the user settled the rows as they are.
+      !pair.out?.reconciled &&
+      !pair.in?.reconciled
+    ) {
+      // The user linked it over a category ("Link anyway") and then took
+      // that back: an automatic link with a category waits for review, so
+      // the rows get back what they had. Reported, so the server knows no
+      // device of this budget holds the link at this revision.
+      await undo(pair, record);
+      await writeLinkRecord(transfer.matchId, null);
+      held.push({ matchId: transfer.matchId, reason: 'categorized' });
+      reports.push({ ...report, outcome: 'unlinked' });
+      continue;
+    }
     if (areLinked(pair)) {
       if (record?.revision !== transfer.revision) {
         await writeLinkRecord(transfer.matchId, {
@@ -331,7 +354,7 @@ export async function linkTransfers(
 }
 
 function heldReason(
-  transfer: LedgerPlanTransfer,
+  transfer: Pick<LedgerPlanTransfer, 'decidedBy'>,
   pair: Pair,
 ): TransferHeldReason | null {
   const rows = [pair.out, pair.in];
@@ -368,4 +391,80 @@ export async function linkedToBankRows(ids: readonly string[]) {
     for (const { id } of rows) found.add(id);
   }
   return found;
+}
+
+export type TransferReviewRow = {
+  id: string;
+  account: string;
+  /** YYYY-MM-DD. */
+  date: string;
+  amount: number;
+  description: string | null;
+  category: string | null;
+};
+export type TransferReviewState =
+  /** Waits for the user: link, or not a transfer. */
+  | { kind: 'proposed' }
+  /** An automatic link this budget made. */
+  | { kind: 'linked' }
+  /** An automatic link this budget could not make. */
+  | { kind: 'held'; reason: TransferHeldReason }
+  /** Both rows sit in one budget account, so they cannot be a transfer (D4). */
+  | { kind: 'same-account' };
+export type TransferReviewItem = {
+  entry: TransferReviewEntry;
+  state: TransferReviewState;
+  out: TransferReviewRow;
+  in: TransferReviewRow;
+};
+
+/**
+ * What the review queue shows for each of the server's entries, from the
+ * rows in this budget. An entry whose rows are not here yet (the next sync
+ * adds them) is left out.
+ */
+export async function reviewTransfers(
+  entries: readonly TransferReviewEntry[],
+): Promise<TransferReviewItem[]> {
+  const rows = await readRows(entries.flatMap(e => [e.out, e.in]));
+  const items: TransferReviewItem[] = [];
+  for (const entry of entries) {
+    const pair = pairOf(entry, rows);
+    const { out, in: inflow } = pair;
+    if (!out || !inflow || out.tombstone || inflow.tombstone) continue;
+    let state: TransferReviewState;
+    if (out.account === inflow.account) {
+      // Deleting or categorizing both would change a row the user settled
+      // (reconciled) or a split's parent: those hold first.
+      state =
+        out.reconciled || inflow.reconciled
+          ? { kind: 'held', reason: 'reconciled' }
+          : out.is_parent || inflow.is_parent
+            ? { kind: 'held', reason: 'split' }
+            : { kind: 'same-account' };
+    } else if (entry.status === 'proposed') {
+      state = { kind: 'proposed' };
+    } else if (areLinked(pair)) {
+      state = { kind: 'linked' };
+    } else {
+      const record = await readLinkRecord(entry.matchId);
+      const reason: TransferHeldReason | null =
+        entry.linkedHere && record?.revision !== entry.revision
+          ? 'link-on-its-way'
+          : heldReason({ decidedBy: 'automatic' }, pair);
+      // Nothing holds it: the next sync links it.
+      if (!reason) continue;
+      state = { kind: 'held', reason };
+    }
+    const show = (row: TransferRow): TransferReviewRow => ({
+      id: row.id,
+      account: row.account,
+      date: fromDateRepr(row.date),
+      amount: row.amount,
+      description: row.imported_payee,
+      category: row.category,
+    });
+    items.push({ entry, state, out: show(out), in: show(inflow) });
+  }
+  return items;
 }

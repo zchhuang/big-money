@@ -1,6 +1,7 @@
 import type {
   LedgerAcknowledgement,
   LedgerTransferOutcome,
+  TransferDecision,
 } from '@actual-app/core/types/models';
 import type { Request, Response } from 'express';
 import express from 'express';
@@ -28,6 +29,10 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-transaction-already-mapped': 409,
   'financial-transaction-not-removed': 409,
   'financial-transaction-not-in-budget': 404,
+  'financial-transfer-not-found': 404,
+  'financial-transfer-changed': 409,
+  'financial-transfer-conflict': 409,
+  'financial-transfer-decision-not-allowed': 409,
 };
 // The server's limit per acknowledgement; the app sends larger ones in
 // batches.
@@ -56,6 +61,46 @@ function isOptionalDate(value: unknown): value is string | null {
 }
 function isString(value: unknown): value is string {
   return typeof value === 'string';
+}
+const DECIDERS = ['automatic', 'user', 'source-changed'];
+function parseDecision(body: unknown): {
+  matchId: string;
+  revision: number;
+  decision: TransferDecision;
+} {
+  const { matchId, revision, decision } = (body ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const kind = (decision as Record<string, unknown> | null)?.kind;
+  const valid =
+    isString(matchId) &&
+    Number.isSafeInteger(revision) &&
+    typeof decision === 'object' &&
+    decision !== null &&
+    (kind === 'link' ||
+      kind === 'reject' ||
+      (kind === 'restore' &&
+        ['proposed', 'linked'].includes(
+          String((decision as Record<string, unknown>).status),
+        ) &&
+        DECIDERS.includes(
+          String((decision as Record<string, unknown>).decidedBy),
+        )));
+  if (!valid) throw new Error('invalid-financial-transfer-decision');
+  const parsed = decision as TransferDecision;
+  return {
+    matchId,
+    revision: revision as number,
+    decision:
+      parsed.kind === 'restore'
+        ? {
+            kind: 'restore',
+            status: parsed.status,
+            decidedBy: parsed.decidedBy,
+          }
+        : { kind: parsed.kind },
+  };
 }
 function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
   const transactions: unknown =
@@ -224,5 +269,11 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
   route('/acknowledge', (req, store, fileId) =>
     store.acknowledgeLedger(fileId, parseAcknowledgement(req.body)),
   );
+  // The review queue's transfers, and the user's decision about one.
+  route('/transfers', (_req, store, fileId) => store.transferReview(fileId));
+  route('/transfers/decide', (req, store, fileId) => {
+    const { matchId, revision, decision } = parseDecision(req.body);
+    return store.decideTransfer(fileId, matchId, revision, decision);
+  });
   return router;
 }

@@ -168,3 +168,27 @@ Plaid (W1).
   institution; Sandbox shows only Sandbox's behavior.
 - A following opening row hides a transaction the bank never reported (D1a);
   reconciling the account freezes it, after which such a gap shows.
+
+## 9. PR 4 design: transfers in the review queue (2026-12-12)
+
+The review list is a **Transfers** section of the existing review queue
+(`/review`, DESIGN.md section 5), above the categorization rows. It lists:
+
+- **Proposed** pairs: Bullion prompt `? transfer`, Normal "Link", Bare "Not a
+  transfer".
+- **Held** links (an automatic link the budget could not make): the reason in
+  Chalk Dim. A row with a category (`categorized`) offers "Link anyway"; every
+  held row offers "Not a transfer". "Waiting for another device"
+  (`link-on-its-way`) has no action.
+- **One budget account** (D4): both rows sit in one budget account, so they
+  cannot be a transfer. "Categorize both" (one category for both rows) and
+  "Delete both"; each then marks the match decided by the user.
+- **Linked automatically** in the last 30 days, each with a Bare "Unlink".
+
+Decisions go to the server (`POST /transfers/decide`, with the revision):
+`link` (proposed or linked → linked, by the user), `reject` (→ rejected, by
+the user) and `restore` (back to the status and decider shown before the
+user's decision, for Undo). A stale revision is refused. The app then applies
+the plan at once (no bank refresh), so the budget changes with the click.
+Undo works for decisions made on this visit, as in the categorization queue.
+Hand-made links between two bank rows stay unrecorded (later).
