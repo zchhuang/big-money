@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 
-import { addPortfolioTables } from './portfolio/schema';
+import { addActivityMissing, addPortfolioTables } from './portfolio/schema';
 import { addTransferTables } from './transfers/schema';
 
 export function createFinancialSchema(db: Database.Database) {
@@ -219,6 +219,7 @@ export function applyFinancialSchema(db: Database.Database) {
   addAccountBalances(db);
   addOpeningRows(db);
   addPortfolioTables(db);
+  addActivityMissing(db);
   addTransferTables(db);
 }
 

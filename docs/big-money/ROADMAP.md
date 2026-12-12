@@ -135,8 +135,16 @@ become budget rows.
   adapter for securities, holdings and activity. On Sandbox (`ins_109508`) it
   stored 2 holdings snapshots with 13 positions in 13 securities and 1,169
   activity records, with no rejections, and a replay was unchanged.
-- **Next:** the activity refresh and explicit backfill, and
-  unsupported-account behavior.
+- **Activity refresh, part 3a (`claude/w1-2-activity-refresh`):**
+  - The refresh re-reads a trailing month of investment activity once a day.
+  - Each read replaces the activity of its dates and records the window it
+    covered.
+  - The portfolio flags activity missing from a re-read window for review,
+    instead of deleting it.
+  - On Sandbox: a refresh read 30 days (49 records), a 700-day read joined
+    them into one window (1,121 records), and a re-read was all unchanged.
+- **Next:** the explicit history backfill job and "Load history" action
+  (part 3b), and unsupported-account behavior.
 - **Billing (decided 2026-12-11):** Investments and Liabilities are requested
   through `additional_consented_products`, and investment activity calls are
   approved. The change is in its own PR (`claude/w1-2-consented-products`).

@@ -114,7 +114,7 @@ describe('portfolio ingestion', () => {
     expect(summary.portfolio).toEqual({
       securities: { created: 1, updated: 0, unchanged: 0, stale: 0 },
       snapshots: { written: 1, unchanged: 0, stale: 0 },
-      activity: { created: 1, updated: 0, unchanged: 0, stale: 0 },
+      activity: { created: 1, updated: 0, unchanged: 0, stale: 0, missing: 0 },
     });
     const [fund] = store.portfolio.securities();
     expect(fund).toEqual({
@@ -166,7 +166,13 @@ describe('portfolio ingestion', () => {
       expect(summary.portfolio).toEqual({
         securities: { created: 0, updated: 0, unchanged: 1, stale: 0 },
         snapshots: { written: 0, unchanged: 1, stale: 0 },
-        activity: { created: 0, updated: 0, unchanged: 1, stale: 0 },
+        activity: {
+          created: 0,
+          updated: 0,
+          unchanged: 1,
+          stale: 0,
+          missing: 0,
+        },
       });
     }
     expect(store.portfolio.holdingHistory(brokerage())).toHaveLength(1);
@@ -790,6 +796,7 @@ describe('portfolio ingestion', () => {
       updated: 1,
       unchanged: 0,
       stale: 0,
+      missing: 0,
     });
     const records = store.portfolio.activity(brokerage());
     expect(records.map(record => [record.type, record.securityId])).toEqual([
@@ -943,5 +950,145 @@ describe('portfolio ingestion', () => {
     expect(stored).not.toContain('Fixture Index Fund');
     expect(stored).not.toContain('FIXT');
     expect(stored).not.toContain('Bought');
+  });
+});
+
+describe('activity missing from a re-read window', () => {
+  const sell = activity({
+    externalId: 'act-sell',
+    date: '2026-12-03',
+    type: 'sell',
+    subtype: 'sell',
+    quantity: { units: '-1', scale: 0 },
+    amount: { ...usd, minor: '10000' },
+  });
+  function read(
+    version: number,
+    records: SourceActivity[],
+    patch: Partial<SourceBatch> = {},
+  ) {
+    return store.ingestBatch(
+      batch({
+        version,
+        observedAt: `2026-12-1${version}T12:00:00Z`,
+        holdings: [],
+        activity: { window: { from: '2026-11-01', to: '2026-12-11' }, records },
+        ...patch,
+      }),
+    );
+  }
+  function missing() {
+    return Object.fromEntries(
+      store.portfolio
+        .activity(brokerage())
+        .map(record => [record.description, record.missing]),
+    );
+  }
+
+  it('flags a record a later read of its window leaves out, and keeps it', () => {
+    read(1, [activity(), sell]);
+    const summary = read(2, [activity()]);
+    expect(summary.portfolio?.activity).toMatchObject({ missing: 1 });
+    expect(store.portfolio.activity(brokerage())).toHaveLength(2);
+    expect(missing()).toEqual({
+      'Bought Fixture Index Fund': null,
+      [sell.description]: { version: 2, observedAt: '2026-12-12T12:00:00Z' },
+    });
+
+    // Read again without it: still missing since the first read that left
+    // it out, not counted again.
+    expect(read(3, [activity()]).portfolio?.activity).toMatchObject({
+      missing: 0,
+    });
+    expect(missing()[sell.description]).toEqual({
+      version: 2,
+      observedAt: '2026-12-12T12:00:00Z',
+    });
+  });
+
+  it.each([
+    ['unchanged', sell],
+    ['corrected', { ...sell, amount: { ...usd, minor: '10050' } }],
+  ])('clears the flag when the record comes back %s', (_, back) => {
+    read(1, [activity(), sell]);
+    read(2, [activity()]);
+    read(3, [activity(), back]);
+    expect(missing()[sell.description]).toBeNull();
+  });
+
+  it('does not flag a record a newer read already saw', () => {
+    read(1, [activity(), sell]);
+    read(3, [activity(), sell]);
+    expect(read(2, [activity()]).portfolio?.activity).toMatchObject({
+      missing: 0,
+    });
+    expect(missing()[sell.description]).toBeNull();
+  });
+
+  it('keeps the flag when an older read arrives late', () => {
+    read(1, [activity(), sell]);
+    read(3, [activity()]);
+    read(2, [activity(), sell]);
+    expect(missing()[sell.description]).toMatchObject({ version: 3 });
+  });
+
+  it('does not flag a record dated outside the window that was read', () => {
+    read(1, [activity(), sell]);
+    store.ingestBatch(
+      batch({
+        version: 2,
+        holdings: [],
+        activity: {
+          window: { from: '2026-12-05', to: '2026-12-11' },
+          records: [],
+        },
+      }),
+    );
+    expect(missing()).toEqual({
+      'Bought Fixture Index Fund': null,
+      [sell.description]: null,
+    });
+  });
+
+  it.each([
+    [
+      'the source rejected it',
+      [activity()],
+      {
+        rejected: [
+          {
+            kind: 'activity' as const,
+            externalId: 'act-sell',
+            reason: 'malformed-record',
+          },
+        ],
+      },
+    ],
+    [
+      'ingestion rejected it',
+      [activity(), { ...sell, amount: { ...usd, minor: '1.5' } }],
+      {},
+    ],
+  ])('does not flag a record in the window when %s', (_, records, patch) => {
+    read(1, [activity(), sell]);
+    const summary = read(2, records, patch);
+    expect(summary.portfolio?.activity).toMatchObject({ missing: 0 });
+    expect(missing()[sell.description]).toBeNull();
+  });
+
+  it("does not flag another connection's records", () => {
+    read(1, [activity(), sell]);
+    store.ingestBatch(
+      batch({
+        source: { provider: 'fixture-broker', connectionId: 'broker-2' },
+        version: 2,
+        holdings: [],
+        activity: {
+          window: { from: '2026-11-01', to: '2026-12-11' },
+          records: [],
+        },
+      }),
+    );
+    expect(missing()[sell.description]).toBeNull();
   });
 });

@@ -60,6 +60,8 @@ export const PORTFOLIO_TABLES = `
       activity_id TEXT NOT NULL,
       version INTEGER NOT NULL,
       digest TEXT NOT NULL,
+      missing_version INTEGER,
+      missing_at TEXT,
       PRIMARY KEY(profile_id, provider, connection_id, external_id),
       FOREIGN KEY(profile_id, activity_id) REFERENCES portfolio_activity(profile_id, id) ON DELETE CASCADE
     );
@@ -75,4 +77,43 @@ export function dropPortfolioTables(db: Database.Database) {
     DROP TABLE IF EXISTS portfolio_security_sources;
     DROP TABLE IF EXISTS portfolio_securities;
   `);
+}
+
+// When a later read of its window left an activity record out
+// (FINANCIAL_DATA.md, Portfolio). PORTFOLIO_TABLES already has the columns,
+// and the portfolio migration builds the tables from it, so adding them
+// checks first.
+function activitySourceColumns(db: Database.Database) {
+  return new Set(
+    db
+      .prepare<[], { name: string }>(
+        "SELECT name FROM pragma_table_info('portfolio_activity_sources')",
+      )
+      .all()
+      .map(column => column.name),
+  );
+}
+export function addActivityMissing(db: Database.Database) {
+  const columns = activitySourceColumns(db);
+  if (!columns.has('missing_version')) {
+    db.exec(
+      'ALTER TABLE portfolio_activity_sources ADD COLUMN missing_version INTEGER',
+    );
+  }
+  if (!columns.has('missing_at')) {
+    db.exec(
+      'ALTER TABLE portfolio_activity_sources ADD COLUMN missing_at TEXT',
+    );
+  }
+}
+export function dropActivityMissing(db: Database.Database) {
+  const columns = activitySourceColumns(db);
+  if (columns.has('missing_at')) {
+    db.exec('ALTER TABLE portfolio_activity_sources DROP COLUMN missing_at');
+  }
+  if (columns.has('missing_version')) {
+    db.exec(
+      'ALTER TABLE portfolio_activity_sources DROP COLUMN missing_version',
+    );
+  }
 }

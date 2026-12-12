@@ -1919,13 +1919,66 @@ and completed-task reports. Their checks are historical results, not new reruns.
   status line. New tests (waiting, mapping changes, one click, negative card
   balance) failed before their change.
 
+## 2026-12-11 — W1.2 PR 3a: investment activity refresh and windows (`claude/w1-2-activity-refresh`)
+
+- **Scope:**
+  - the server half of W1.2 PR 3;
+  - PR 3b holds the backfill job and the "Load history" action (route,
+    loot-core handler and UI ship together).
+- **Changes:**
+  - `plaid/activity-window.ts`: pure window arithmetic.
+  - A new record kind `activity_window` (the covered span).
+  - `investmentTransactions` takes an abort signal, replaces the stored
+    activity of its dates, and records the window.
+  - `refreshActivity` and the connector read a trailing month once a day
+    after holdings. `PRODUCT_NOT_READY` is skipped as `not_ready`.
+  - The source sends activity only within the recorded window.
+  - The portfolio flags missing activity (`missing_version` and
+    `missing_at`, added by a migration that checks first).
+- **Decisions:**
+  - Missing activity is flagged, never deleted, and only a later read
+    clears it.
+  - A rejected record is never missing.
+  - Items read before PR 3 send no activity until a window is recorded.
+- **Checks:**
+  - Tests were written first and failed (19).
+  - Mutations each fail a test: daily gate, overlap with the span, history
+    cap, window joins, mirror removal, SDK signal, window filter, rejected
+    held, version guard, late read, changed-record clear, `not_ready`.
+  - The migration has round-trip tests.
+  - Live Sandbox `ins_109508` (throwaway, counts only, Item removed): the
+    results are recorded in the roadmap.
+- **Review fixes** (fresh-context review, nothing blocking). Each has a test
+  that failed first:
+  - Activity is read after the other products, so a failing read cannot
+    stop liabilities.
+  - A paged read whose totals change, or whose returned count differs from
+    the total, stores nothing (`plaid-pagination-unstable`).
+  - Only the daily read sets `readAt`.
+  - A read that is not due is skipped as `not_due`.
+  - A malformed row dated outside the window is not sent.
+  - `activity-window.test.ts` unit-tests the window arithmetic.
+  - The re-dated-record limit is documented in PLAID.md.
+- **Coordinator fixes.** Each has a test that failed first, and a mutation
+  of each fails one:
+  - Absence counts as removal only in the last 30 days, 2 days past the
+    read's start, so aged-out history and re-dated records are not flagged.
+  - A failed activity read is skipped as `failed` instead of failing the
+    job, unless it is a cancel or a repair error.
+  - The manual end date is clamped to today. Plaid Sandbox accepts a future
+    `end_date`, checked with a throwaway probe that printed codes only.
+  - The daily decision is made inside the Item's lock.
+- **Remaining:**
+  - PR 3b: backfill job, "Load history", progress.
+  - PR 4: unsupported accounts, "Add investments".
+
 ## 2026-12-12 — W2.2 PR 3: transfer matching (`claude/w2-2-transfers`)
 
 - **Scope:** PR 3 of `plans/w2-2-reconciliation.md` on `claude/w2-2-transfers`:
   match transfers on the server, list them in the plan, link and unlink them
   in the budget. D5 is the recommended 5 days (the user was not asked).
 - **Changes:** `sync-server/src/financial/transfers/` (models, schema and
-  migration `1797200000000-financial-transfers`, repository, pure detection
+  migration `1797240000000-financial-transfers`, repository, pure detection
   and plan projection, service) runs after each ingestion; the plan carries
   `transfers` and `unlinks`, and the acknowledgement `transfers` reports. The
   Plaid adapter passes Plaid's transfer and card-payment categories as
