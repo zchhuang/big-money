@@ -474,8 +474,8 @@ pays back (`plans/w2-2-refunds.md`). It never reaches budget rows.
 Every adapter names a counterparty the same way (`financial/counterparty.ts`):
 the name is trimmed with its runs of spaces collapsed, and a blank name
 means no counterparty, not a rejected row. Matching compares the entity ID
-when both rows have one, else the name ignoring case, spaces and
-punctuation. It never compares `kind`, which says only what the source
+when both rows have one, else the name ignoring case and runs of
+spaces. It never compares `kind`, which says only what the source
 knows.
 
 - **Plaid:** the recognized merchant (`merchant_name`, with
