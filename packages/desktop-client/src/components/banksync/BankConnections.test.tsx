@@ -1,5 +1,8 @@
 import { send } from '@actual-app/core/platform/client/connection';
-import type { BankConnectionEntity } from '@actual-app/core/types/models';
+import type {
+  BankConnectionEntity,
+  BankConnectionHistory,
+} from '@actual-app/core/types/models';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
@@ -663,14 +666,15 @@ describe('BankConnections', () => {
 });
 
 describe('investment history', () => {
-  function brokerage(history: BankConnectionEntity['history']) {
-    return connection(
-      'conn-i',
-      'Fixture Brokerage',
-      {},
-      6 * 3_600_000,
-      history,
-    );
+  function brokerage(
+    history: Omit<BankConnectionHistory, 'reason'> & {
+      reason?: BankConnectionHistory['reason'];
+    },
+  ) {
+    return connection('conn-i', 'Fixture Brokerage', {}, 6 * 3_600_000, {
+      reason: null,
+      ...history,
+    });
   }
   const target = '2024-12-11';
   // The server's today: two years after the target.
@@ -756,6 +760,29 @@ describe('investment history', () => {
     ).toBeVisible();
   });
 
+  it.each([
+    ['wait', 'Plaid could not be reached. Try again later.'],
+    ['reauthorize', 'Sign in to this bank again, then load history.'],
+    ['unsupported', 'This connection has no investment history to load.'],
+    ['fix_input', "Plaid's investment history could not be read."],
+    ['configuration', 'The server is not set up to load it.'],
+  ] as const)('says why a load stopped when it was %s', async (reason, why) => {
+    serve({
+      'bank-connections-get': () => ({
+        data: [
+          brokerage({ from: null, to: null, target, state: 'failed', reason }),
+        ],
+      }),
+    });
+    renderSection();
+    await screen.findByText('Fixture Brokerage');
+    expect(
+      await row('Fixture Brokerage').findByText(
+        `Loading investment history stopped. ${why}`,
+      ),
+    ).toBeVisible();
+  });
+
   it('explains a refused load', async () => {
     serve({
       'bank-connections-get': () => ({
@@ -785,6 +812,7 @@ describe('investment history', () => {
         to: null,
         target,
         state: 'incomplete',
+        reason: null,
       }),
     ],
     [
@@ -794,7 +822,13 @@ describe('investment history', () => {
         'Fixture Brokerage',
         { state: 'action_needed', action: 'reauthorize' },
         6 * 3_600_000,
-        { from: null, to: null, target, state: 'failed' },
+        {
+          from: null,
+          to: null,
+          target,
+          state: 'failed',
+          reason: 'reauthorize',
+        },
       ),
     ],
   ])('offers no Load history when %s', async (_, entity) => {
