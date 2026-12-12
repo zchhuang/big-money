@@ -33,6 +33,7 @@ export const PORTFOLIO_TABLES = `
       -- The latest batch that read these same positions again.
       confirmed_version INTEGER NOT NULL,
       observed_at TEXT NOT NULL,
+      confirmed_at TEXT NOT NULL,
       digest TEXT NOT NULL,
       payload TEXT NOT NULL,
       PRIMARY KEY(profile_id, id),

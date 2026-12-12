@@ -1692,3 +1692,44 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** the user's own `.env.plaid` still lists both as optional (old
   behavior) until edited. "Add investments" (W1.2 PR 4) is documented, not
   built.
+
+## 2026-12-11 — W1.2 PR 2a: portfolio model (`claude/w1-2-portfolio-ingest`)
+
+- **Scope:** the ingest half of W5.1, part 1 (plan decision D1). The Plaid
+  adapter is part 2.
+- **Changes:**
+  - `SourceBatch` gains optional `securities`, `holdings` (a full position
+    set per account) and `activity` (a partial window).
+  - Exact `Quantity` (scale 0–9) and `Price` (scale 0–10) types, with exact
+    decimal parsing that accepts exponent form.
+  - `financial/portfolio/` (models, numbers, schema, repository, service),
+    owned by the profile and sealed.
+  - Migration `1797148800000-financial-portfolio`.
+  - Shared validation helpers moved to `financial/validation.ts`.
+  - Docs: FINANCIAL_DATA.md "Portfolio" and ARCHITECTURE_LEDGER L013.
+- **Decisions:**
+  - A bad position rejects its account's whole snapshot.
+  - Identical content is unchanged at any version; snapshots record first and
+    latest confirming batch.
+  - Holdings only for `investment` accounts. Cash transactions there stay
+    refused.
+  - No HTTP route yet.
+- **Checks:**
+  - Tests written first and failing, then passing.
+  - Mutations each fail a test: removing the position sort, the lot sort, the
+    snapshot confirmation, the activity confirmation, the negative-quantity
+    rule, the duplicate-position rule, the duplicate-holdings rule, the window
+    rule and the account-type rule; ordering by receipt time.
+  - The real migration chain (the test global setup) creates all five tables.
+- **Review:** a fresh-context review found nothing blocking.
+  - Fixed: the latest snapshot follows the version, not the receipt time;
+    snapshots expose `confirmedVersion` and `confirmedAt`; a duplicate account
+    listing rejects every copy; exponent notation is parsed; tax-lot order
+    and sign; stale securities counted; activity reports its latest version;
+    malformed shapes are rejections, not server errors.
+  - Not changed: the 9/10 scale caps from the approved W5 plan (crypto finer
+    than nine decimals is refused; question to the coordinator). Option,
+    vesting and price-time fields are left to the adapter PR. No test makes a
+    record fail after a write, because no rejection path writes first.
+- **Remaining:** the Plaid adapter (PR 2b), activity refresh and backfill
+  (PR 3), unsupported accounts (PR 4).

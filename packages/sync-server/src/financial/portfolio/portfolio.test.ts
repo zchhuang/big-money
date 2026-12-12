@@ -112,7 +112,7 @@ describe('portfolio ingestion', () => {
     const summary = store.ingestBatch(batch());
     expect(summary.rejected).toEqual([]);
     expect(summary.portfolio).toEqual({
-      securities: { created: 1, updated: 0, unchanged: 0 },
+      securities: { created: 1, updated: 0, unchanged: 0, stale: 0 },
       snapshots: { written: 1, unchanged: 0, stale: 0 },
       activity: { created: 1, updated: 0, unchanged: 0, stale: 0 },
     });
@@ -164,7 +164,7 @@ describe('portfolio ingestion', () => {
     );
     for (const summary of [replay, later]) {
       expect(summary.portfolio).toEqual({
-        securities: { created: 0, updated: 0, unchanged: 1 },
+        securities: { created: 0, updated: 0, unchanged: 1, stale: 0 },
         snapshots: { written: 0, unchanged: 1, stale: 0 },
         activity: { created: 0, updated: 0, unchanged: 1, stale: 0 },
       });
@@ -260,6 +260,123 @@ describe('portfolio ingestion', () => {
     expect(store.portfolio.holdingHistory(brokerage())).toHaveLength(1);
   });
 
+  it('takes the latest snapshot by version, not by receipt time', () => {
+    store.ingestBatch(batch({ observedAt: '2026-12-11T12:00:05Z' }));
+    store.ingestBatch(
+      batch({
+        version: 2,
+        observedAt: '2026-12-11T12:00:01Z',
+        holdings: [{ sourceAccountId: 'brokerage', positions: [] }],
+      }),
+    );
+    expect(store.portfolio.latestHoldings(brokerage())?.version).toBe(2);
+    expect(
+      store.portfolio.holdingHistory(brokerage()).map(entry => entry.version),
+    ).toEqual([1, 2]);
+  });
+
+  it('says when a snapshot was last read again', () => {
+    store.ingestBatch(batch());
+    store.ingestBatch(
+      batch({ version: 4, observedAt: '2026-12-20T08:00:00Z' }),
+    );
+    expect(store.portfolio.latestHoldings(brokerage())).toMatchObject({
+      version: 1,
+      observedAt: '2026-12-11T12:00:00Z',
+      confirmedVersion: 4,
+      confirmedAt: '2026-12-20T08:00:00Z',
+    });
+    // An older read does not move it back.
+    store.ingestBatch(
+      batch({ version: 3, observedAt: '2026-12-21T08:00:00Z' }),
+    );
+    expect(store.portfolio.latestHoldings(brokerage())).toMatchObject({
+      confirmedVersion: 4,
+      confirmedAt: '2026-12-20T08:00:00Z',
+    });
+  });
+
+  it('rejects every position set when a batch lists one account twice', () => {
+    const summary = store.ingestBatch(
+      batch({
+        holdings: [
+          { sourceAccountId: 'brokerage', positions: [position()] },
+          { sourceAccountId: 'brokerage', positions: [] },
+        ],
+      }),
+    );
+    expect(summary.rejected).toEqual([
+      {
+        kind: 'holding',
+        externalId: 'brokerage',
+        reason: 'financial-duplicate-holdings',
+      },
+      {
+        kind: 'holding',
+        externalId: 'brokerage',
+        reason: 'financial-duplicate-holdings',
+      },
+    ]);
+    expect(store.portfolio.latestHoldings(brokerage())).toBeNull();
+  });
+
+  it('writes nothing when only the order of tax lots changed', () => {
+    const lots = [
+      {
+        quantity: { units: '5', scale: 0 },
+        costBasis: { ...usd, minor: '50000' },
+        purchasedOn: '2025-01-02',
+      },
+      {
+        quantity: { units: '75', scale: 1 },
+        costBasis: null,
+        purchasedOn: '2025-06-30',
+      },
+    ];
+    store.ingestBatch(
+      batch({
+        holdings: [
+          {
+            sourceAccountId: 'brokerage',
+            positions: [position({ taxLots: lots })],
+          },
+        ],
+      }),
+    );
+    const summary = store.ingestBatch(
+      batch({
+        version: 2,
+        holdings: [
+          {
+            sourceAccountId: 'brokerage',
+            positions: [position({ taxLots: [...lots].reverse() })],
+          },
+        ],
+      }),
+    );
+    expect(summary.portfolio?.snapshots.unchanged).toBe(1);
+  });
+
+  it('counts an older read of a security as stale', () => {
+    store.ingestBatch(
+      batch({ version: 2, securities: [security({ ticker: 'NEW' })] }),
+    );
+    const summary = store.ingestBatch(batch());
+    expect(summary.portfolio?.securities).toEqual({
+      created: 0,
+      updated: 0,
+      unchanged: 0,
+      stale: 1,
+    });
+    expect(store.portfolio.securities()[0].ticker).toBe('NEW');
+  });
+
+  it('reports the latest version that read an activity record', () => {
+    store.ingestBatch(batch());
+    store.ingestBatch(batch({ version: 5 }));
+    expect(store.portfolio.activity(brokerage())[0].version).toBe(5);
+  });
+
   it('stores an empty snapshot when everything was sold', () => {
     store.ingestBatch(batch());
     store.ingestBatch(
@@ -332,6 +449,27 @@ describe('portfolio ingestion', () => {
       [position({ quantity: { units: '1', scale: 10 } })],
       'invalid-financial-quantity',
     ],
+    [
+      'a negative tax lot',
+      [
+        position({
+          taxLots: [
+            {
+              quantity: { units: '-1', scale: 0 },
+              costBasis: null,
+              purchasedOn: null,
+            },
+          ],
+        }),
+      ],
+      'invalid-financial-quantity',
+    ],
+    [
+      'a position without a quantity',
+      // A source that broke the contract: rejected, not a server error.
+      [JSON.parse(JSON.stringify({ ...position(), quantity: undefined }))],
+      'invalid-financial-quantity',
+    ],
   ])(
     'rejects the whole account snapshot for %s, never storing part of it',
     (_case, positions, reason) => {
@@ -377,6 +515,7 @@ describe('portfolio ingestion', () => {
       created: 0,
       updated: 1,
       unchanged: 0,
+      stale: 0,
     });
     expect(store.portfolio.securities()).toEqual([
       expect.objectContaining({ ticker: 'FIXX' }),

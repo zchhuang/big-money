@@ -88,8 +88,13 @@ export type HoldingSnapshot = {
   id: string;
   accountId: string;
   source: { provider: string; connectionId: string };
+  // The batch that first read these positions, and when.
   version: number;
   observedAt: string;
+  // The latest batch that read the same positions again, and when; how fresh
+  // the snapshot is.
+  confirmedVersion: number;
+  confirmedAt: string;
   positions: Position[];
 };
 export type Activity = Omit<
@@ -99,11 +104,16 @@ export type Activity = Omit<
   id: string;
   accountId: string;
   securityId: string | null;
-  version: number;
+  version: number; // The latest batch that read this record.
   source: { provider: string; connectionId: string };
 };
 export type PortfolioSummary = {
-  securities: { created: number; updated: number; unchanged: number };
+  securities: {
+    created: number;
+    updated: number;
+    unchanged: number;
+    stale: number;
+  };
   snapshots: { written: number; unchanged: number; stale: number };
   activity: {
     created: number;

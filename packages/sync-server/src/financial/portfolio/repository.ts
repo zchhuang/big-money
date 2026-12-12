@@ -13,6 +13,7 @@ type SnapshotRow = {
   version: number;
   confirmed_version: number;
   observed_at: string;
+  confirmed_at: string;
   digest: string;
   payload: string;
 };
@@ -40,6 +41,8 @@ export function createPortfolioRepository(
       source: { provider: row.provider, connectionId: row.connection_id },
       version: row.version,
       observedAt: row.observed_at,
+      confirmedVersion: row.confirmed_version,
+      confirmedAt: row.confirmed_at,
       positions: open<Position[]>(row.payload, 'holdings', row.id),
     };
   }
@@ -111,14 +114,15 @@ export function createPortfolioRepository(
         }
       );
     },
-    confirmSnapshot(id: string, version: number) {
+    // A later read of the same positions; an older one changes nothing.
+    confirmSnapshot(id: string, version: number, observedAt: string) {
       db.prepare(
-        'UPDATE portfolio_holding_snapshots SET confirmed_version=MAX(confirmed_version,?) WHERE profile_id=? AND id=?',
-      ).run(version, profileId, id);
+        'UPDATE portfolio_holding_snapshots SET confirmed_version=?,confirmed_at=? WHERE profile_id=? AND id=? AND confirmed_version<?',
+      ).run(version, observedAt, profileId, id, version);
     },
     insertSnapshot(snapshot: HoldingSnapshot, source: Source, digest: string) {
       db.prepare(
-        'INSERT INTO portfolio_holding_snapshots(profile_id,id,account_id,provider,connection_id,version,confirmed_version,observed_at,digest,payload) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO portfolio_holding_snapshots(profile_id,id,account_id,provider,connection_id,version,confirmed_version,observed_at,confirmed_at,digest,payload) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       ).run(
         profileId,
         snapshot.id,
@@ -127,6 +131,7 @@ export function createPortfolioRepository(
         source.connectionId,
         snapshot.version,
         snapshot.version,
+        snapshot.observedAt,
         snapshot.observedAt,
         digest,
         seal(snapshot.positions, 'holdings', snapshot.id),
@@ -137,7 +142,7 @@ export function createPortfolioRepository(
       return db
         .prepare<unknown[], SnapshotRow>(
           `SELECT * FROM portfolio_holding_snapshots WHERE profile_id=? AND account_id=?
-           ORDER BY observed_at, version, rowid`,
+           ORDER BY version, rowid`,
         )
         .all(profileId, accountId)
         .map(snapshotValue);
@@ -193,11 +198,18 @@ export function createPortfolioRepository(
     // By date, then in the order first received.
     activity(accountId: string): Activity[] {
       return db
-        .prepare<unknown[], { id: string; payload: string }>(
-          'SELECT id,payload FROM portfolio_activity WHERE profile_id=? AND account_id=? ORDER BY date, rowid',
+        .prepare<unknown[], { id: string; payload: string; version: number }>(
+          `SELECT a.id,a.payload,
+             (SELECT MAX(s.version) FROM portfolio_activity_sources s
+              WHERE s.profile_id=a.profile_id AND s.activity_id=a.id) AS version
+           FROM portfolio_activity a WHERE a.profile_id=? AND a.account_id=?
+           ORDER BY a.date, a.rowid`,
         )
         .all(profileId, accountId)
-        .map(row => open<Activity>(row.payload, 'activity', row.id));
+        .map(row => ({
+          ...open<Activity>(row.payload, 'activity', row.id),
+          version: row.version,
+        }));
     },
   };
 }

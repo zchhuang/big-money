@@ -260,7 +260,12 @@ behaves as before, and its summary has no `portfolio`.
     not list keeps its last snapshot.
   - If any position fails (an unknown security, a bad number, a duplicate
     security and side), the whole account's snapshot is rejected, so part of
-    a position set is never stored as the whole.
+    a position set is never stored as the whole. A batch that lists one
+    account twice has every copy rejected (`financial-duplicate-holdings`).
+  - Not modelled yet: option contract details (multiplier, strike, expiry,
+    underlying), vested quantity and value, and the price's time of day. The
+    Plaid adapter (W1.2 PR 2b) decides whether to add them as optional
+    fields.
 - `activity`: a **partial** read for one window (`from`..`to`, calendar
   dates, inclusive).
   - Each record has a type (`buy`, `sell`, `cancel`, `cash`, `fee`,
@@ -280,9 +285,12 @@ the same batch registered. Rejections use the kinds `security`, `holding`
 **Exact numbers.** Quantities are `{units, scale}` with scale 0–9, and prices
 are `{code, units, scale}` with scale 0–10; both are signed integer strings.
 `decimalToQuantity` and `decimalToPrice` (`portfolio/numbers.ts`) parse a
-provider's decimal at its smallest exact scale. They refuse exponent notation,
-and refuse digits past the scale that are not zeros (what `String()` prints for
-a double that is not the decimal it looks like), rather than round.
+provider's decimal exactly at its smallest scale, exponent notation included
+(`String(9.5e-7)` is `"9.5e-7"`). They refuse digits past the scale that are
+not zeros (what `String()` prints for a double that is not the decimal it
+looks like), rather than round. A quantity finer than nine decimals (some
+crypto assets) is refused, and refuses its account's snapshot with it.
+Malformed numbers are rejections, never server errors.
 
 **Versions.** Every record and snapshot compares the batch version with the
 latest version the store has seen for it:
@@ -296,7 +304,14 @@ latest version the store has seen for it:
 - Different content at a higher version updates the record. For holdings it
   adds a snapshot, so each account keeps a dated series per source, and a
   price change writes exactly one new snapshot.
-- The order positions are listed in carries no meaning.
+- A snapshot keeps the batch that first read it (`version`, `observedAt`) and
+  the latest batch that read it again (`confirmedVersion`, `confirmedAt`), so
+  a reader can tell how fresh it is. Snapshots are ordered by version, not by
+  receipt time. An activity record's `version` is the latest batch that read
+  it.
+- The order of positions, and of a position's tax lots, carries no meaning.
+- The summary counts securities, snapshots and activity as created or
+  written, updated, unchanged, and stale.
 
 **Storage.** The `portfolio_*` tables (migration
 `1797148800000-financial-portfolio`) belong to the profile.

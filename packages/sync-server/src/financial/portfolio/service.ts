@@ -82,6 +82,9 @@ function validatePosition(position: SourcePosition) {
   }
   for (const lot of position.taxLots) {
     validateQuantity(lot.quantity);
+    if (lot.quantity.units.startsWith('-')) {
+      throw new Error('invalid-financial-quantity');
+    }
     optionalMoney(lot.costBasis);
     optionalDate(lot.purchasedOn);
   }
@@ -113,6 +116,14 @@ function validateActivity(
 }
 // Checked before a batch writes anything: a malformed window fails it whole.
 export function validatePortfolioBatch(batch: SourceBatch) {
+  for (const part of [batch.securities, batch.holdings]) {
+    if (part !== undefined && !Array.isArray(part)) {
+      throw new Error('invalid-financial-batch');
+    }
+  }
+  if (batch.activity && !Array.isArray(batch.activity.records)) {
+    throw new Error('invalid-financial-batch');
+  }
   if (batch.activity) {
     const { from, to } = batch.activity.window;
     if (!isCalendarDate(from) || !isCalendarDate(to) || from > to) {
@@ -177,7 +188,8 @@ export function createPortfolioService(
     const digest = digestOf(content);
     const alias = repository.securityAlias(source, externalId);
     const outcome = compare(alias, version, digest);
-    if (outcome === 'unchanged' || outcome === 'stale') {
+    if (outcome === 'stale') return 'stale';
+    if (outcome === 'unchanged') {
       repository.confirmSecurity(source, externalId, version);
       return 'unchanged';
     }
@@ -206,7 +218,11 @@ export function createPortfolioService(
       const key = `${id}:${position.side}`;
       if (seen.has(key)) throw new Error('financial-duplicate-position');
       seen.add(key);
-      return { securityId: id, ...rest };
+      // Nor does the order of tax lots.
+      const taxLots = [...rest.taxLots].sort((a, b) =>
+        stable(a) < stable(b) ? -1 : stable(a) > stable(b) ? 1 : 0,
+      );
+      return { securityId: id, ...rest, taxLots };
     });
     // The order a source lists positions in carries no meaning.
     positions.sort((a, b) =>
@@ -221,7 +237,7 @@ export function createPortfolioService(
     const outcome = compare(latest, version, digest);
     if (outcome === 'stale') return 'stale';
     if (outcome === 'unchanged' && latest) {
-      repository.confirmSnapshot(latest.id, version);
+      repository.confirmSnapshot(latest.id, version, observedAt);
       return 'unchanged';
     }
     const snapshot: HoldingSnapshot = {
@@ -230,6 +246,8 @@ export function createPortfolioService(
       source,
       version,
       observedAt,
+      confirmedVersion: version,
+      confirmedAt: observedAt,
       positions,
     };
     repository.insertSnapshot(snapshot, source, digest);
@@ -285,7 +303,7 @@ export function createPortfolioService(
         return undefined;
       }
       const summary: PortfolioSummary = {
-        securities: { created: 0, updated: 0, unchanged: 0 },
+        securities: { created: 0, updated: 0, unchanged: 0, stale: 0 },
         snapshots: { written: 0, unchanged: 0, stale: 0 },
         activity: { created: 0, updated: 0, unchanged: 0, stale: 0 },
       };
@@ -295,14 +313,17 @@ export function createPortfolioService(
         );
         if (outcome) summary.securities[outcome]++;
       }
-      const listed = new Set<string>();
+      // Two position sets for one account cannot both be its full set, so
+      // neither is stored.
+      const listings = new Map<string, number>();
+      for (const { sourceAccountId } of batch.holdings ?? []) {
+        listings.set(sourceAccountId, (listings.get(sourceAccountId) ?? 0) + 1);
+      }
       for (const holdings of batch.holdings ?? []) {
         const outcome = attempt('holding', holdings.sourceAccountId, () => {
-          // Two position sets for one account cannot both be its full set.
-          if (listed.has(holdings.sourceAccountId)) {
+          if ((listings.get(holdings.sourceAccountId) ?? 0) > 1) {
             throw new Error('financial-duplicate-holdings');
           }
-          listed.add(holdings.sourceAccountId);
           return ingestHoldings(batch, accounts, holdings);
         });
         if (outcome) summary.snapshots[outcome]++;

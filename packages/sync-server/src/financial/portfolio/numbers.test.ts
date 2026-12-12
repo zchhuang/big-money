@@ -15,6 +15,11 @@ describe('exact quantities and prices', () => {
     ['-2.25', { units: '-225', scale: 2 }],
     ['-0', { units: '0', scale: 0 }],
     ['0.000', { units: '0', scale: 0 }],
+    // What String() prints for small and large doubles.
+    ['9.5e-7', { units: '95', scale: 8 }],
+    ['1e-9', { units: '1', scale: 9 }],
+    ['-2.5E+3', { units: '-2500', scale: 0 }],
+    ['1.25e1', { units: '125', scale: 1 }],
   ])('reads %s exactly at its smallest scale', (decimal, expected) => {
     expect(decimalToQuantity(decimal)).toEqual(expected);
   });
@@ -31,8 +36,9 @@ describe('exact quantities and prices', () => {
     // What String() gives for a double that is not the decimal it looks like.
     ['0.30000000000000004', 'financial-precision-loss'],
     ['1.0000000001', 'financial-precision-loss'],
-    ['1e-7', 'invalid-financial-decimal'],
-    ['1.5e+21', 'invalid-financial-decimal'],
+    ['1e-10', 'financial-precision-loss'],
+    ['1e', 'invalid-financial-decimal'],
+    ['1e+999', 'invalid-financial-decimal'],
     ['NaN', 'invalid-financial-decimal'],
     ['', 'invalid-financial-decimal'],
     ['1.', 'invalid-financial-decimal'],
