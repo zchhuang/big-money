@@ -653,6 +653,29 @@ describe('when each account was last collected', () => {
     });
   });
 
+  it('does not call an account missing because a batch that lists only some accounts left it out', () => {
+    twoThenOne({ accountsComplete: false });
+    expect(collection()['Fixture savings'][here]).toEqual({
+      seenAt: '2026-11-12T12:00:00Z',
+      missing: false,
+    });
+    // The accounts it did list are still dated.
+    expect(collection()['Fixture wallet'][here]).toEqual({
+      seenAt: '2026-11-13T08:00:00Z',
+      missing: false,
+    });
+    // A later complete batch still finds the account gone.
+    store.ingestBatch(
+      batch({
+        version: 3,
+        observedAt: '2026-11-14T08:00:00Z',
+        accounts: [wallet],
+        transactions: [],
+      }),
+    );
+    expect(collection()['Fixture savings'][here].missing).toBe(true);
+  });
+
   it('keeps the newer date when an older batch arrives late', () => {
     store.ingestBatch(
       batch({ version: 2, observedAt: '2026-11-13T08:00:00Z' }),

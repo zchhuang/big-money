@@ -124,6 +124,13 @@ export type SourceBatch = {
     balance?: AccountBalance | null;
     observedAt?: string;
   }[];
+  // Whether `accounts` (with rejected accounts) is every account the
+  // connection still has. Default true: an account a complete batch leaves
+  // out is shown as no longer returned (FINANCIAL_DATA.md, When each account
+  // was last collected). A source that reads only some accounts at a time,
+  // such as a file import, sets false, so the accounts it does not list are
+  // not flagged.
+  accountsComplete?: boolean;
   transactions: SourceTransaction[];
   // `full`: transactions plus rejected transactions are everything the
   // connection currently holds, so any other known transaction was removed.

@@ -2523,3 +2523,32 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - `refundHint` no longer reads "credit".
 - **Checks:** results in the PR. The new tests failed first.
 - **Remaining:** milestones 3–5.
+
+## 2026-12-12 — W1.1 follow-ups to per-account freshness (`claude/w1-1-freshness-followups`)
+
+- **Scope:** four follow-ups from the coordinator's review of #56.
+- **Changes:**
+  - `SourceBatch.accountsComplete` (default true). A batch marked
+    incomplete dates the accounts it lists but skips
+    `recordSourceVersion`, so it flags nothing.
+  - Migration `1797330000000-financial-account-seen-backfill` runs
+    `plaid/account-seen-backfill.ts` once. A Plaid account source that is
+    still undated, whose Item is held but no longer has the account record,
+    gets version 0, and its connection gets a version row (the Item
+    revision, at least 1). It skips servers without Plaid tables, and
+    removed Items. Its down is a no-op.
+  - Bank Sync: a missing account with no date shows
+    `! not in the last refresh`. `collectionThrough` accepts an account
+    list without `collections`.
+  - Docs: FINANCIAL_DATA.md, PLAID.md, architecture ledger L019.
+- **Checks:**
+  - Fail-first, red before the change:
+    - an incomplete batch does not flag (ingestion);
+    - the backfill flags only the dropped account, and the next refresh
+      keeps it flagged;
+    - the undated flag line, and a list without collections
+      (`connectionStatus.test.ts`).
+  - Mutation: removing the Item check in the backfill turned the
+    removed-Item test red.
+- **Remaining:** no release note. The #56 note already covers flagged
+  accounts.

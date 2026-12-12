@@ -638,6 +638,18 @@ Rules:
   out of the next batch.
 - Rows from before the migration have no version. They give `seenAt: null`
   and are not missing until a batch carries them.
+- A batch must list every account the connection still has, or set
+  `accountsComplete: false`. Plaid and Venmo leave it at the default, true;
+  Venmo always lists its one wallet. A batch marked incomplete dates the
+  accounts it lists but does not move the connection's newest version, so
+  it flags nothing.
+- Migration `1797330000000-financial-account-seen-backfill` marks, once, the
+  Plaid accounts Plaid had dropped before dates began. A Plaid account source
+  that is still undated, whose Item is held but no longer has the account
+  record, gets version 0, and its connection gets a version row. It shows as
+  `! not in the last refresh` with no date. A removed Item's accounts are
+  left alone. The code is `plaid/account-seen-backfill.ts`, so `financial/`
+  stays provider-free.
 
 ## Bank balances and opening rows
 

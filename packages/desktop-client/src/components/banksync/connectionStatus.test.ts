@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 
 import {
   accountCollection,
+  collectionThrough,
   connectionHint,
   connectionStatus,
   describeError,
@@ -175,10 +176,36 @@ describe('accountCollection', () => {
     },
   );
 
+  it('flags an account left out even when it was never dated', () => {
+    expect(
+      accountCollection(t, { ...via, seenAt: null, missing: true }, now),
+    ).toEqual({ text: '! not in the last refresh', isMissing: true });
+  });
+
   it('says nothing before a collection was recorded', () => {
     expect(
       accountCollection(t, { ...via, seenAt: null, missing: false }, now),
     ).toBeNull();
     expect(accountCollection(t, null, now)).toBeNull();
+  });
+});
+
+describe('collectionThrough', () => {
+  it("picks the connection's own entry, and none from a list without collections", () => {
+    const a = {
+      provider: 'plaid',
+      connectionId: 'a',
+      seenAt: null,
+      missing: true,
+    };
+    const b = {
+      provider: 'plaid',
+      connectionId: 'b',
+      seenAt: null,
+      missing: false,
+    };
+    expect(collectionThrough({ collections: [a, b] }, 'plaid', 'b')).toBe(b);
+    // A server from before collections were listed sends none.
+    expect(collectionThrough({}, 'plaid', 'a')).toBeNull();
   });
 });
