@@ -477,11 +477,20 @@ out when the source names nobody, and for money moving between the user's
 own accounts. W2.2 uses it to match a refund or repayment to the purchase it
 pays back (`plans/w2-2-refunds.md`). It never reaches budget rows.
 
+Every adapter names a counterparty the same way (`financial/counterparty.ts`):
+the name is trimmed with its runs of spaces collapsed, and a blank name
+means no counterparty, not a rejected row. Matching compares the entity ID
+when both rows have one, else the name ignoring case and runs of
+spaces. It never compares `kind`, which says only what the source
+knows.
+
 - **Plaid:** the recognized merchant (`merchant_name`, with
   `merchant_entity_id` as `entityId`). Plaid names people only in free
-  text, so a row without a merchant has none.
-- **Venmo:** the other person of a payment (`person`, even for a business
-  profile, since the mail doesn't say), and the merchant of a refund.
+  text, so a row without a merchant has none, and a transfer or card
+  payment (`transferHint: true`) has none either.
+- **Venmo:** the other party of a payment or a refund, always a `person`:
+  the mail does not tell a business profile from a person, so a refund has
+  the same kind as the payment it pays back.
 
 Rows stored before counterparties get theirs from the stored Plaid record at
 the next ingestion after a refresh, as an ordinary update. A refresh raises
@@ -943,7 +952,7 @@ count. An outflow with `transferHint: true` is never a purchase. A purchase
 comes on or before its inflow, and an inflow is never more than the purchase.
 
 - A **refund** is an inflow from the purchase's counterparty (same
-  `entityId`, else the same name ignoring case, spaces and punctuation)
+  `entityId`, else the same name ignoring case and runs of spaces)
   within 90 days (`REFUND_WINDOW_DAYS`).
 - A **reimbursement** is an inflow from a person within 60 days
   (`REIMBURSEMENT_WINDOW_DAYS`) that is the whole purchase or an exact 1/n of

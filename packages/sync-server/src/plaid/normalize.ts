@@ -7,6 +7,7 @@ import type {
   Transaction,
 } from 'plaid/legacy';
 
+import { counterpartyOf } from '#financial/counterparty';
 import type {
   AccountBalance,
   AccountDefinition,
@@ -114,19 +115,22 @@ function isTransferCategory(
   );
 }
 // The merchant Plaid recognized. Plaid names people only in free text, so a
-// row without a merchant has no counterparty.
+// row without a merchant has no counterparty, and money moving between the
+// user's own accounts has none either (the merchant there is the bank).
 function merchantOf(
   transaction: PlaidTransactionInput,
 ): Counterparty | undefined {
-  const name = transaction.merchant_name?.trim();
-  if (!name) return undefined;
-  return {
-    name,
-    kind: 'merchant',
-    ...(transaction.merchant_entity_id
-      ? { entityId: transaction.merchant_entity_id }
-      : {}),
-  };
+  if (
+    transaction.personal_finance_category &&
+    isTransferCategory(transaction.personal_finance_category)
+  ) {
+    return undefined;
+  }
+  return counterpartyOf(
+    transaction.merchant_name,
+    'merchant',
+    transaction.merchant_entity_id,
+  );
 }
 // Plaid has no refund category; its raw name sometimes says so. Only these
 // whole words count ("Returnable" does not).
