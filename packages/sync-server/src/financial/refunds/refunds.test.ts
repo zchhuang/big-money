@@ -435,6 +435,67 @@ describe('refund matching', () => {
     }).expect(409);
   });
 
+  it('never lets user decisions pay back more than the purchase', async () => {
+    const ids = seed();
+    const store2 = { name: 'Fixture Store', kind: 'merchant' } as const;
+    const [bought, r1, r2, r3] = store().ingest(bank, [
+      observation(ids.onCard, 'store', {
+        date: '2026-11-01',
+        amount: { ...usd, minor: '-10000' },
+        counterparty: store2,
+      }),
+      observation(ids.onCard, 'r1', {
+        date: '2026-11-05',
+        amount: { ...usd, minor: '6000' },
+        counterparty: store2,
+      }),
+      observation(ids.onCard, 'r2', {
+        date: '2026-11-06',
+        amount: { ...usd, minor: '4000' },
+        counterparty: store2,
+      }),
+      observation(ids.inChecking, 'r3', {
+        date: '2026-11-07',
+        amount: { ...usd, minor: '10000' },
+        counterparty: { name: 'Test Person C', kind: 'person' },
+      }),
+    ]);
+    const [p1, p2] = [matchOf(r1.id), matchOf(r2.id)];
+    expect([p1.status, p2.status]).toEqual(['proposed', 'proposed']);
+    await send('/refunds/pick', {
+      purchaseId: bought.id,
+      inflowId: r3.id,
+    }).expect(200);
+    // The proposals no longer fit what is left of the purchase.
+    expect([matchOf(r1.id).status, matchOf(r2.id).status]).toEqual([
+      'dissolved',
+      'dissolved',
+    ]);
+    await decide(p1.id, matchOf(r1.id).revision, { kind: 'link' }).expect(409);
+    const linked = store()
+      .refundMatches()
+      .filter(
+        m => m.purchaseTransactionId === bought.id && m.status === 'linked',
+      );
+    expect(linked.map(m => m.inflowTransactionId)).toEqual([r3.id]);
+
+    // Restoring a link the purchase no longer has room for is refused.
+    const back = matchOf(ids.back);
+    await decide(back.id, 1, { kind: 'reject' }).expect(200);
+    await send('/refunds/pick', {
+      purchaseId: ids.bought,
+      inflowId: ids.quarter,
+    }).expect(200);
+    const response = await decide(back.id, 2, {
+      kind: 'restore',
+      status: 'linked',
+      decidedBy: 'automatic',
+    });
+    expect(response.status).toBe(409);
+    expect(response.body.reason).toBe('financial-refund-over-purchase');
+    expect(matchOf(ids.back)).toMatchObject({ status: 'rejected' });
+  });
+
   it('refuses an acknowledgement with an unknown refund outcome', async () => {
     const ids = seed();
     const response = await report(matchOf(ids.back).id, 1, 'linked');
@@ -446,6 +507,18 @@ describe('refund matching', () => {
     const ids = seed();
     const match = matchOf(ids.back);
     await report(match.id, 1, 'applied', otherFileId).expect(404);
+    await send(
+      '/refunds/decide',
+      { matchId: match.id, revision: 1, decision: { kind: 'reject' } },
+      otherFileId,
+    ).expect(404);
+    await send(
+      '/refunds/pick',
+      { purchaseId: ids.dinner, inflowId: ids.quarter },
+      otherFileId,
+    ).expect(404);
+    expect(matchOf(ids.back)).toMatchObject({ status: 'linked', revision: 1 });
+    expect(matchOf(ids.quarter)).toMatchObject({ status: 'proposed' });
     expect(
       (await send('/refunds', {}, otherFileId).expect(200)).body.data,
     ).toEqual([]);

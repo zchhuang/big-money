@@ -775,20 +775,28 @@ export function createFinancialService(
       decision: RefundDecision,
     ) {
       activeBudget(fileId);
-      return repository.atomic(() =>
+      return repository.atomic(() => {
         refunds.decide(matchId, revision, decision, id =>
           requireInBudget(transaction(id).value, fileId),
-        ),
-      );
+        );
+        // Proposals that no longer fit what is left of a purchase go.
+        refunds.detect(transfers.liveRows());
+        return refunds.matches().find(m => m.id === matchId) ?? null;
+      });
     },
     // "Pays back…": the user matches an inflow to a purchase by hand.
     pickRefund(fileId: string, purchaseId: string, inflowId: string) {
       activeBudget(fileId);
-      return repository.atomic(() =>
-        refunds.pick(purchaseId, inflowId, transfers.liveRows(), id =>
-          requireInBudget(transaction(id).value, fileId),
-        ),
-      );
+      return repository.atomic(() => {
+        const picked = refunds.pick(
+          purchaseId,
+          inflowId,
+          transfers.liveRows(),
+          id => requireInBudget(transaction(id).value, fileId),
+        );
+        refunds.detect(transfers.liveRows());
+        return refunds.matches().find(m => m.id === picked?.id) ?? null;
+      });
     },
   };
 }

@@ -70,6 +70,10 @@ function match(
     ...patch,
   };
 }
+// Orders rows by their first column, a match ID.
+function byFirst(a: readonly unknown[], b: readonly unknown[]) {
+  return String(a[0]).localeCompare(String(b[0]));
+}
 function found(result: ReturnType<typeof detectRefunds>) {
   return result.create.map(c => [
     c.kind,
@@ -284,7 +288,7 @@ describe('detectRefunds', () => {
     ).toEqual([expect.objectContaining({ id: mine.id, status: 'dissolved' })]);
   });
 
-  it('keeps an automatic link, turns it back into a proposal when a second purchase appears, and dissolves one that no longer pairs', () => {
+  it('keeps an automatic link, even when a second purchase appears, and dissolves one that no longer pairs', () => {
     const bought = purchase('8000', '2026-11-01');
     const back = refund('8000', '2026-11-05');
     const linked = match(bought, back, 'linked');
@@ -293,15 +297,94 @@ describe('detectRefunds', () => {
     expect(first.change).toEqual([
       expect.objectContaining({ id: linked.id, status: 'linked' }),
     ]);
+    // The budget has applied it: a purchase read later does not undo it.
     const another = purchase('8000', '2026-11-03');
     const second = detectRefunds([bought, another, back], [linked]);
     expect(second.change).toEqual([
-      expect.objectContaining({ id: linked.id, status: 'proposed' }),
+      expect.objectContaining({ id: linked.id, status: 'linked' }),
     ]);
     expect(second.create).toEqual([]);
     const third = detectRefunds([bought], [linked]);
     expect(third.change).toEqual([
       expect.objectContaining({ id: linked.id, status: 'dissolved' }),
     ]);
+  });
+
+  it('keeps an automatic refund linked when a later inflow from the shop appears, and matches that inflow elsewhere or nowhere', () => {
+    const bought = purchase('3000', '2026-11-01');
+    const back = refund('3000', '2026-11-05');
+    const linked = match(bought, back, 'linked', {
+      evidence: {
+        amount: back.amount,
+        purchaseAmount: bought.amount,
+        share: 1,
+        dateGapDays: 4,
+        signals: ['same-counterparty', 'refund-word', 'same-account'],
+        unique: true,
+      },
+    });
+    const credit = refund('500', '2026-12-01');
+    // The purchase is paid back in full: the credit is no candidate for it.
+    expect(detectRefunds([bought, back, credit], [linked])).toEqual({
+      create: [],
+      change: [],
+    });
+    // Another purchase at the shop with room for it takes it.
+    const other = purchase('1000', '2026-11-10');
+    const result = detectRefunds([bought, back, other, credit], [linked]);
+    expect(result.change).toEqual([]);
+    expect(found(result)).toEqual([
+      ['refund', other.id, credit.id, 'proposed'],
+    ]);
+  });
+
+  it("dissolves a purchase's proposals once the user's links pay it back in full", () => {
+    const bought = purchase('10000', '2026-11-01');
+    const r1 = refund('6000', '2026-11-05', { refundHint: false });
+    const r2 = refund('4000', '2026-11-06', { refundHint: false });
+    const r3 = tx('checking', '10000', '2026-11-07', {
+      counterparty: { name: 'Test Person C', kind: 'person' },
+    });
+    const p1 = match(bought, r1, 'proposed');
+    const p2 = match(bought, r2, 'proposed');
+    const mine = match(bought, r3, 'linked', {
+      decidedBy: 'user',
+      kind: 'reimbursement',
+    });
+    const result = detectRefunds([bought, r1, r2, r3], [p1, p2, mine]);
+    expect(result.create).toEqual([]);
+    expect(result.change.map(c => [c.id, c.status]).sort(byFirst)).toEqual(
+      [
+        [p1.id, 'dissolved'],
+        [p2.id, 'dissolved'],
+      ].sort(byFirst),
+    );
+  });
+
+  it("when a purchase is revised down, takes back the user's newest links until the rest fit, and reviews again those that still can", () => {
+    // Revised from 70.00 to 50.00 after the user linked three refunds.
+    const bought = purchase('5000', '2026-11-01');
+    const oldest = refund('3000', '2026-11-05', { refundHint: false });
+    const middle = refund('2500', '2026-11-06', { refundHint: false });
+    const newest = refund('1500', '2026-11-07', { refundHint: false });
+    const user = { decidedBy: 'user' as const };
+    const [m1, m2, m3] = [oldest, middle, newest].map(inflow =>
+      match(bought, inflow, 'linked', user),
+    );
+    const result = detectRefunds(
+      [bought, oldest, middle, newest],
+      [m1, m2, m3],
+    );
+    expect(result.create).toEqual([]);
+    expect(
+      result.change.map(c => [c.id, c.status, c.decidedBy]).sort(byFirst),
+    ).toEqual(
+      [
+        // 30.00 + 25.00 is still over 50.00, so both newer links go; 15.00
+        // fits what is left and is proposed again, 25.00 does not.
+        [m2.id, 'dissolved', 'source-changed'],
+        [m3.id, 'proposed', 'source-changed'],
+      ].sort(byFirst),
+    );
   });
 });

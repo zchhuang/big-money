@@ -465,8 +465,8 @@ verification, optional pending predecessor, optional transfer hint, optional
 counterparty, optional refund hint, and original JSON source data.
 
 The **refund hint** (`refundHint: true`) says the source calls the row a
-refund: Plaid when its name has the word "refund", "return" or "credit",
-Venmo for a refund. It is one of the signals refund matching needs before
+refund: Plaid when its name has the word "refund" or "return" (not
+"credit", which interest and cashback credits use too), Venmo for a refund. It is one of the signals refund matching needs before
 linking without asking (see [Refunds and repayments](#refunds-and-repayments)),
 and never reaches budget rows.
 
@@ -969,6 +969,23 @@ else is **proposed**. Statuses and revisions work as for transfers:
 `proposed`, `linked`, `rejected` (never matched again), `dissolved`. A link
 the user made stays while both rows still qualify, even outside the window.
 
+**A purchase is never paid back by more than its amount:**
+
+- **Links hold their place.** An automatic link that is still a candidate
+  stays linked, like a transfer's: the budget has applied it. Another inflow
+  is a candidate for a purchase only if it fits what the purchase's links
+  leave, so a purchase refunded in full takes no new candidates. A later
+  credit from the shop is matched to another purchase with room, or to
+  none.
+- **Proposals fit what is left.** A purchase's proposals together fit what
+  its links leave. When the user's links fill it, its proposals are
+  dissolved. Detection runs again after every decision and pick.
+- **A purchase revised down** may no longer cover the user's links. The
+  newest (by inflow date) are taken back until the rest fit. Each goes back
+  to detection: proposed again (`decidedBy: source-changed`) if it still
+  fits, otherwise dissolved. Either way it leaves the plan's `refunds`, so
+  the budget gets its undo.
+
 **With transfers** (decision 7): transfer matching leaves the rows of a
 linked refund alone, and refund matching leaves rows in a live (proposed or
 linked) transfer alone.
@@ -995,14 +1012,17 @@ The acknowledgement takes `refunds: [{ matchId, revision, outcome }]`, with
 list: proposals and automatic links whose rows are mapped in it.
 `POST /financial/refunds/decide` takes `{ matchId, revision, decision }` as
 for transfers (`link`, `reject`, `restore`), and answers 409
-`financial-refund-changed` for a stale revision.
+`financial-refund-changed` for a stale revision, and 409
+`financial-refund-over-purchase` when a link or a restored link would pay
+the purchase back by more than its amount.
 `POST /financial/refunds/pick` takes `{ purchaseId, inflowId }`: the user's
 "Pays back…". It links the pair as the user's, a refund when the
 counterparties match and a reimbursement otherwise, and rejects any other
-live match of the inflow. It answers 409 `financial-refund-pick-not-allowed`
-when the rows are not both settled, the inflow is not an inflow paying back
-an outflow, it would pay back more than what is left of the purchase, or a
-row is in a live transfer.
+live match of the inflow. It answers 409 `financial-refund-over-purchase`
+when the inflow is more than what the purchase's links leave, and 409
+`financial-refund-pick-not-allowed` when the rows are not both settled, the
+inflow is not an inflow paying back an outflow, or a row is in a live
+transfer.
 
 Known limits:
 

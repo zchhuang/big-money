@@ -2452,5 +2452,16 @@ and completed-task reports. Their checks are historical results, not new reruns.
     later tables by hand; they now add the refund tables too.
   - Merged the #54 review fixes: Venmo refunds are a `person` and keep
     `refundHint`.
+- **Review fixes (coordinator, 2026-12-12):**
+  - Linked total never over the purchase: `decide` (link, restore) and
+    `pick` answer 409 `financial-refund-over-purchase`. Detection runs again
+    after each, dissolving proposals that no longer fit.
+  - A purchase revised down takes back the user's newest links until the
+    rest fit; those that still fit are proposed again.
+  - Automatic links are sticky. Other inflows are candidates only within
+    what links leave, so a later credit does not demote an applied refund.
+    The link also holds when a second purchase appears (an older test
+    changed to match).
+  - `refundHint` no longer reads "credit".
 - **Checks:** results in the PR. The new tests failed first.
 - **Remaining:** milestones 3–5.

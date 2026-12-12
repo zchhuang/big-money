@@ -168,6 +168,9 @@ export function detectRefunds(
   const reusable = new Map<string, RefundMatch>();
   const userUndone = new Set<string>();
 
+  // The user's links that still pair, by purchase.
+  type UserLink = { match: RefundMatch; purchase: Row; inflow: Row };
+  const userLinks = new Map<string, UserLink[]>();
   for (const match of matches) {
     const purchase = byId.get(match.purchaseTransactionId);
     const inflow = byId.get(match.inflowTransactionId);
@@ -184,11 +187,9 @@ export function detectRefunds(
         !excluded.has(purchase.id) &&
         !excluded.has(inflow.id)
       ) {
-        takenInflows.add(inflow.id);
-        repaid.set(
-          purchase.id,
-          (repaid.get(purchase.id) ?? 0n) + minor(inflow),
-        );
+        const links = userLinks.get(purchase.id) ?? [];
+        links.push({ match, purchase, inflow });
+        userLinks.set(purchase.id, links);
       } else {
         change.push({
           id: match.id,
@@ -205,13 +206,37 @@ export function detectRefunds(
     }
   }
 
+  // A purchase revised down may no longer cover the user's links: the newest
+  // (latest inflow) go back to detection until the rest fit, which proposes
+  // again those that still can.
+  for (const [purchaseId, links] of userLinks) {
+    links.sort(
+      (a, b) =>
+        dateGap(b.inflow, a.inflow) ||
+        (a.match.id < b.match.id ? -1 : a.match.id > b.match.id ? 1 : 0),
+    );
+    let total = links.reduce((sum, l) => sum + minor(l.inflow), 0n);
+    for (let newest = links.pop(); newest; newest = links.pop()) {
+      if (total <= -minor(newest.purchase)) {
+        links.push(newest);
+        break;
+      }
+      total -= minor(newest.inflow);
+      reusable.set(pairKey(purchaseId, newest.inflow.id), newest.match);
+    }
+    for (const link of links) takenInflows.add(link.inflow.id);
+    repaid.set(purchaseId, total);
+  }
+
   const usable = transactions.filter(t => qualifies(t) && !excluded.has(t.id));
   // Purchases by counterparty, and by amount, so each inflow looks only at
   // the purchases it could pay back.
   const byParty = new Map<string, Row[]>();
   const byAmount = new Map<string, Row[]>();
   function add(map: Map<string, Row[]>, key: string, t: Row) {
-    map.set(key, [...(map.get(key) ?? []), t]);
+    const list = map.get(key);
+    if (list) list.push(t);
+    else map.set(key, [t]);
   }
   for (const t of usable) {
     if (minor(t) >= 0n || t.transferHint === true) continue;
@@ -230,8 +255,7 @@ export function detectRefunds(
     share: number;
     gap: number;
   };
-  const candidates: Candidate[] = [];
-  const count = new Map<string, number>();
+  const all: Candidate[] = [];
   for (const inflow of usable) {
     if (minor(inflow) <= 0n || takenInflows.has(inflow.id)) continue;
     const party = inflow.counterparty;
@@ -268,14 +292,12 @@ export function detectRefunds(
       if (rejected.has(pairKey(purchase.id, inflow.id))) continue;
       const found = candidateKind(purchase, inflow);
       if (!found) continue;
-      candidates.push({
+      all.push({
         purchase,
         inflow,
         ...found,
         gap: dateGap(purchase, inflow),
       });
-      count.set(purchase.id, (count.get(purchase.id) ?? 0) + 1);
-      count.set(inflow.id, (count.get(inflow.id) ?? 0) + 1);
     }
   }
   // An automatic link goes first, then refunds, whole amounts, the nearest
@@ -285,7 +307,7 @@ export function detectRefunds(
       ? 0
       : 1;
   const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  candidates.sort(
+  all.sort(
     (a, b) =>
       known(a) - known(b) ||
       (a.kind === b.kind ? 0 : a.kind === 'refund' ? -1 : 1) ||
@@ -294,6 +316,33 @@ export function detectRefunds(
       cmp(a.purchase.id, b.purchase.id) ||
       cmp(a.inflow.id, b.inflow.id),
   );
+  // An automatic link still a candidate stays (like a transfer's): it holds
+  // its share of the purchase first. Another inflow is a candidate for the
+  // purchase only if it fits what is left after the links, so a purchase
+  // refunded in full takes no new candidates and its link stays unique.
+  const held = new Map(repaid);
+  const sticky = new Set<Candidate>();
+  const stickyInflows = new Set<string>();
+  for (const c of all) {
+    if (known(c) !== 0 || stickyInflows.has(c.inflow.id)) continue;
+    const total = (held.get(c.purchase.id) ?? 0n) + minor(c.inflow);
+    if (total > -minor(c.purchase)) continue;
+    held.set(c.purchase.id, total);
+    sticky.add(c);
+    stickyInflows.add(c.inflow.id);
+  }
+  const candidates = all.filter(
+    c =>
+      sticky.has(c) ||
+      (!stickyInflows.has(c.inflow.id) &&
+        minor(c.inflow) <=
+          -minor(c.purchase) - (held.get(c.purchase.id) ?? 0n)),
+  );
+  const count = new Map<string, number>();
+  for (const { purchase, inflow } of candidates) {
+    count.set(purchase.id, (count.get(purchase.id) ?? 0) + 1);
+    count.set(inflow.id, (count.get(inflow.id) ?? 0) + 1);
+  }
 
   const create: NewRefundMatch[] = [];
   const kept = new Set<string>();
@@ -336,16 +385,21 @@ export function detectRefunds(
       continue;
     }
     kept.add(key);
+    // A user's link taken back (its purchase revised down) says why.
+    const decidedBy =
+      existing.decidedBy === 'user'
+        ? status === 'linked'
+          ? 'automatic'
+          : 'source-changed'
+        : existing.status === status
+          ? existing.decidedBy
+          : 'automatic';
     if (
       existing.status !== status ||
+      existing.decidedBy !== decidedBy ||
       !sameEvidence(existing.evidence, evidence)
     ) {
-      change.push({
-        id: existing.id,
-        status,
-        decidedBy: 'automatic',
-        evidence,
-      });
+      change.push({ id: existing.id, status, decidedBy, evidence });
     }
   }
   for (const [key, match] of reusable) {

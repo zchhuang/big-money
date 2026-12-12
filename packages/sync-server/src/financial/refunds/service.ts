@@ -41,6 +41,27 @@ export function createRefundService(
     if (!record) throw new Error('financial-transaction-not-found');
     return record.value;
   }
+  // A purchase is never paid back by more than its amount: refuses linking
+  // the inflow when the purchase's other links leave no room for it.
+  function requireRoom(purchaseId: string, inflowId: string) {
+    const linked = refunds
+      .matches()
+      .filter(
+        m =>
+          m.purchaseTransactionId === purchaseId &&
+          m.inflowTransactionId !== inflowId &&
+          m.status === 'linked',
+      )
+      .reduce(
+        (sum, m) =>
+          sum + BigInt(transaction(m.inflowTransactionId).amount.minor),
+        0n,
+      );
+    const room = -BigInt(transaction(purchaseId).amount.minor) - linked;
+    if (BigInt(transaction(inflowId).amount.minor) > room) {
+      throw new Error('financial-refund-over-purchase');
+    }
+  }
   return {
     /** Rows a linked refund holds; transfer matching leaves them alone. */
     linkedRows(): Set<string> {
@@ -185,6 +206,9 @@ export function createRefundService(
       } else {
         throw new Error('financial-refund-decision-not-allowed');
       }
+      if (status === 'linked') {
+        requireRoom(match.purchaseTransactionId, match.inflowTransactionId);
+      }
       const next =
         status === match.status &&
         decidedBy === match.decidedBy &&
@@ -239,22 +263,8 @@ export function createRefundService(
       ) {
         throw new Error('financial-refund-pick-not-allowed');
       }
+      requireRoom(purchaseId, inflowId);
       const matches = refunds.matches();
-      const repaid = matches
-        .filter(
-          m =>
-            m.purchaseTransactionId === purchaseId &&
-            m.inflowTransactionId !== inflowId &&
-            m.status === 'linked',
-        )
-        .map(m => BigInt(transaction(m.inflowTransactionId).amount.minor))
-        .reduce((a, b) => a + b, 0n);
-      if (
-        repaid + BigInt(inflow.amount.minor) >
-        -BigInt(purchase.amount.minor)
-      ) {
-        throw new Error('financial-refund-pick-not-allowed');
-      }
       for (const other of matches) {
         if (
           other.inflowTransactionId === inflowId &&

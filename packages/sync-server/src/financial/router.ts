@@ -39,6 +39,7 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-refund-conflict': 409,
   'financial-refund-decision-not-allowed': 409,
   'financial-refund-pick-not-allowed': 409,
+  'financial-refund-over-purchase': 409,
 };
 // The server's limit per acknowledgement; the app sends larger ones in
 // batches.

@@ -133,8 +133,9 @@ function merchantOf(
   );
 }
 // Plaid has no refund category; its raw name sometimes says so. Only these
-// whole words count ("Returnable" does not).
-const REFUND_WORD = /\b(refund|return|credit)\b/i;
+// whole words count ("Returnable" does not). Not "credit": interest and
+// cashback credits are no refunds.
+const REFUND_WORD = /\b(refund|return)\b/i;
 // Normalizes one Plaid transaction before its account and batch are known.
 export function plaidSourceTransaction(
   transaction: PlaidTransactionInput,
