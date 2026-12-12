@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { AnimatedLoading } from '@actual-app/components/icons/AnimatedLoading';
 import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
@@ -13,10 +14,12 @@ import { useQuery } from '@tanstack/react-query';
 
 import { describeError } from '#components/banksync/connectionStatus';
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
-import { Page } from '#components/Page';
+import { MobilePageHeader, Page } from '#components/Page';
 
 import { AlertRow } from './AlertRow';
+import { InboxBackButton } from './InboxBackButton';
 import { alertQueries, InboxError } from './queries';
+import { SectionHeading } from './SectionHeading';
 import { useAlertAction } from './useAlerts';
 
 function Panel({ label, children }: { label: string; children: ReactNode }) {
@@ -58,13 +61,19 @@ function Note({ children }: { children: ReactNode }) {
  */
 export function AlertsPage() {
   const { t } = useTranslation();
+  const { isNarrowWidth } = useResponsive();
   const inbox = useQuery(alertQueries.inbox());
-  const action = useAlertAction();
+  // Apart, so marking read in the background never holds Dismiss.
+  const dismiss = useAlertAction();
+  const markRead = useAlertAction();
   const [showDismissed, setShowDismissed] = useState(false);
   // Alerts that were unread when this page showed them: still marked "new"
   // after the page marks them read, until the person leaves.
   const shownUnread = useRef(new Set<string>());
+  // Marked read on the server, and being marked now; a failed mark leaves
+  // both, so the next read of the inbox tries it again.
   const marked = useRef(new Set<string>());
+  const marking = useRef(new Set<string>());
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -77,17 +86,33 @@ export function AlertsPage() {
     alert => alert.state === 'open' && !alert.isRead && !alert.isDismissed,
   );
   for (const alert of unread) shownUnread.current.add(alert.id);
-  const toMark = unread
-    .map(alert => alert.id)
-    .filter(id => !marked.current.has(id));
-  const toMarkKey = toMark.join(',');
-  const { mutate } = action;
+  const unreadKey = unread.map(alert => alert.id).join(',');
+  const { mutateAsync: markReadAsync } = markRead;
+  // Again after each read of the inbox (its poll, a refocus, after an
+  // action), which is how a failed mark retries. The refs are read here,
+  // not while rendering, where the compiler would keep an old result.
+  const { data: read, dataUpdatedAt: readAt } = inbox;
   useEffect(() => {
-    if (toMarkKey === '') return;
-    const ids = toMarkKey.split(',');
-    for (const id of ids) marked.current.add(id);
-    mutate({ action: 'read', ids });
-  }, [toMarkKey, mutate]);
+    const ids = unreadKey
+      .split(',')
+      .filter(id => id && !marked.current.has(id) && !marking.current.has(id));
+    if (ids.length === 0) return;
+    for (const id of ids) marking.current.add(id);
+    markReadAsync({ action: 'read', ids }).then(
+      result => {
+        for (const id of ids) marking.current.delete(id);
+        if (result.error) {
+          console.warn(`Alerts could not be marked read: ${result.error}`);
+          return;
+        }
+        for (const id of ids) marked.current.add(id);
+      },
+      () => {
+        for (const id of ids) marking.current.delete(id);
+        console.warn('Alerts could not be marked read');
+      },
+    );
+  }, [unreadKey, read, readAt, markReadAsync]);
 
   const open = alerts.filter(
     alert => alert.state === 'open' && !alert.isDismissed,
@@ -105,8 +130,8 @@ export function AlertsPage() {
         isFirst={index === 0}
         isNew={shownUnread.current.has(alert.id)}
         now={now}
-        isBusy={action.isPending}
-        onDismiss={() => action.mutate({ action: 'dismiss', ids: [alert.id] })}
+        isBusy={dismiss.isPending}
+        onDismiss={() => dismiss.mutate({ action: 'dismiss', ids: [alert.id] })}
       />
     ));
   }
@@ -173,15 +198,20 @@ export function AlertsPage() {
     body = (
       <>
         {open.length > 0 ? (
-          <Panel label={t('Needs you')}>{rows(open)}</Panel>
+          <View style={{ gap: 8 }}>
+            <SectionHeading>
+              <Trans>Needs you</Trans>
+            </SectionHeading>
+            <Panel label={t('Needs you')}>{rows(open)}</Panel>
+          </View>
         ) : (
           <Note>
             <Trans>Nothing needs you right now.</Trans>
           </Note>
         )}
-        {action.data?.error && (
+        {dismiss.data?.error && (
           <Text role="alert" style={{ color: theme.errorText }}>
-            {describeError(t, action.data.error)}
+            {describeError(t, dismiss.data.error)}
           </Text>
         )}
         {dismissed.length > 0 && (
@@ -206,19 +236,9 @@ export function AlertsPage() {
         )}
         {resolved.length > 0 && (
           <View style={{ gap: 8 }}>
-            <Text
-              role="heading"
-              aria-level={2}
-              style={{
-                fontSize: 12,
-                fontWeight: 600,
-                color: theme.pageTextSubdued,
-                textTransform: 'uppercase',
-                letterSpacing: 0.5,
-              }}
-            >
+            <SectionHeading>
               <Trans>Resolved in the last 30 days</Trans>
-            </Text>
+            </SectionHeading>
             <Panel label={t('Resolved')}>{rows(resolved)}</Panel>
           </View>
         )}
@@ -227,7 +247,18 @@ export function AlertsPage() {
   }
 
   return (
-    <Page header={t('Alerts')}>
+    <Page
+      header={
+        isNarrowWidth ? (
+          <MobilePageHeader
+            title={t('Alerts')}
+            leftContent={<InboxBackButton />}
+          />
+        ) : (
+          t('Alerts')
+        )
+      }
+    >
       <View
         style={{
           marginTop: 10,

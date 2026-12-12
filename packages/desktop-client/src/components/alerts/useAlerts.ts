@@ -11,7 +11,8 @@ export function useUnreadAlertCount() {
 
 /**
  * Marks alerts read or dismissed for this person, then reads the inbox
- * again. Resolves with the server's reason when it refused.
+ * again. Resolves with the server's reason when it refused. Use one per
+ * action, so marking read in the background does not hold Dismiss.
  */
 export function useAlertAction() {
   const queryClient = useQueryClient();
@@ -29,7 +30,12 @@ export function useAlertAction() {
       );
       return 'error' in result ? { error: result.error } : { error: null };
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: alertQueries.all() }),
+    onSettled: (result, error, { action }) => {
+      // A failed read changed nothing: reading the inbox again would only
+      // mark it again at once. The next read (its poll, a refocus, another
+      // action) tries again.
+      if (action === 'read' && (error || result?.error)) return;
+      return queryClient.invalidateQueries({ queryKey: alertQueries.all() });
+    },
   });
 }

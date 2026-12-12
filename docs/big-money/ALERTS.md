@@ -165,17 +165,29 @@ Alerts:
 - **Navigation.** "Alerts" sits before Settings in the desktop top bar and
   on the phone's More page, with the unread count beside it in Mono, in the
   needs-you color, and nothing when nothing is unread
-  (`UnreadCount.tsx`). The inbox is read with TanStack Query
-  (`alertQueries.inbox`), every minute and when the app regains focus.
+  (`UnreadCount.tsx`). On the phone the More tab carries the same count,
+  so it shows from any tab. Screen readers hear it with the link (", 2
+  unread alerts"); it is not a live region, since it sits inside links and
+  would speak each poll once per copy on screen. The inbox is read with
+  TanStack Query (`alertQueries.inbox`), every minute, when the app regains
+  focus, and when Bank Sync sees a connection's health change (at once and
+  again 5 seconds later, since the server evaluates alerts in a job just
+  after the refresh is recorded).
 - **Rows** follow Source Health: the institution, the same hint and Mono
   status as its Bank Sync row (`alertMessages.ts` calls `connectionStatus`
   and `connectionHint` with the alert's health fields), and since when.
-  Open alerts offer "Open Bank Sync" and "Dismiss".
+  Open alerts offer "Open Bank Sync" and "Dismiss"; dismissed ones only
+  "Open Bank Sync" (the server has no un-dismiss). "Open Bank Sync" goes to
+  `/bank-sync?connection=<id>`, which scrolls to that connection and marks
+  its row with the signal color.
 - **Lists.** "Needs you" (open, not dismissed); "Show dismissed (n)"; and
   "Resolved in the last 30 days", without actions.
 - **Read.** Opening the page marks the open unread alerts read for this
   person; the ones it showed unread keep a "new" mark while the page stays
-  open.
+  open. Marking read is its own request, apart from Dismiss, and counts
+  only once the server accepts it: a failure is logged, not shown, and the
+  next read of the inbox tries again.
+- **Phone.** The page has a Back button to More, like other phone pages.
 - **States.** Loading; a problem with the reason and "Try again", never an
   empty inbox; a budget the server does not serve; a server with alerts off;
   and "Nothing needs you right now."
@@ -204,9 +216,17 @@ Alerts:
 - desktop-client `components/alerts/AlertsPage.test.tsx` (real page and
   router; only `send` is a fake inbox): four connection states in Bank
   Sync's words, marking read once and keeping "new", dismissing into the
-  dismissed list, resolved alerts without actions, "Open Bank Sync", the
-  problem and "Try again", the not-served and alerts-off notes, and the
-  unread count.
+  dismissed list, only "Open Bank Sync" on a dismissed alert, the "Needs
+  you" heading, a failed mark kept unread, quiet and retried, Dismiss not
+  held while marking, resolved alerts without actions, "Open Bank Sync" to
+  the alert's connection, the phone Back button, the problem and "Try
+  again", the not-served and alerts-off notes, and the unread count read
+  as words with its link.
+- `mobile/MobileNavTabs.test.tsx`: the count on the More tab, and nothing
+  when nothing is unread.
+- `banksync/BankConnections.test.tsx`: the alert's connection scrolled to
+  and marked; the unread count updated when a refresh ends, without the
+  inbox's poll.
 
 ## Not yet
 

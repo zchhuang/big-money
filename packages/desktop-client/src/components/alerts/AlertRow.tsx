@@ -54,6 +54,9 @@ export function AlertRow({
   const size = isNarrowWidth ? 'extra-large' : undefined;
   const text = describeAlert(t, alert, now);
   const isOpen = alert.state === 'open';
+  // Dismissed alerts keep the way to the fix, without Dismiss again: the
+  // server has no un-dismiss.
+  const canDismiss = isOpen && !alert.isDismissed;
 
   return (
     <View
@@ -117,18 +120,24 @@ export function AlertRow({
           <Button
             size={size}
             variant="normal"
-            onPress={() => navigate('/bank-sync')}
+            onPress={() =>
+              navigate(
+                `/bank-sync?connection=${encodeURIComponent(alert.payload.connectionId)}`,
+              )
+            }
           >
             <Trans>Open Bank Sync</Trans>
           </Button>
-          <Button
-            size={size}
-            variant="bare"
-            isDisabled={isBusy}
-            onPress={onDismiss}
-          >
-            <Trans>Dismiss</Trans>
-          </Button>
+          {canDismiss && (
+            <Button
+              size={size}
+              variant="bare"
+              isDisabled={isBusy}
+              onPress={onDismiss}
+            >
+              <Trans>Dismiss</Trans>
+            </Button>
+          )}
         </View>
       )}
     </View>

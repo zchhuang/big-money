@@ -1,4 +1,10 @@
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import {
+  MemoryRouter,
+  NavLink,
+  Route,
+  Routes,
+  useLocation,
+} from 'react-router';
 
 import { send } from '@actual-app/core/platform/client/connection';
 import type { AlertEntity } from '@actual-app/core/types/models';
@@ -62,6 +68,7 @@ type Reply = { data: unknown } | { error: string };
 let alerts: AlertEntity[];
 let getReply: (() => Reply) | null;
 let calls: Array<[string, unknown]>;
+let markReadFails: boolean;
 
 function serve() {
   vi.mocked(send).mockImplementation((async (name: string, args: unknown) => {
@@ -77,6 +84,9 @@ function serve() {
         },
       };
     }
+    if (name === 'alerts-mark-read' && markReadFails) {
+      return { error: 'network-failure' };
+    }
     if (name === 'alerts-mark-read' || name === 'alerts-dismiss') {
       const { ids } = args as { ids: string[] };
       const field = name === 'alerts-mark-read' ? 'isRead' : 'isDismissed';
@@ -90,7 +100,8 @@ function serve() {
 }
 
 function Landed() {
-  return <p data-testid="landed">{useLocation().pathname}</p>;
+  const { pathname, search } = useLocation();
+  return <p data-testid="landed">{pathname + search}</p>;
 }
 
 function renderPage() {
@@ -113,6 +124,7 @@ function renderPage() {
             }
           />
           <Route path="/bank-sync" element={<Landed />} />
+          <Route path="/more" element={<Landed />} />
         </Routes>
       </MemoryRouter>
     </TestProviders>,
@@ -129,6 +141,7 @@ beforeEach(() => {
   alerts = [];
   getReply = null;
   calls = [];
+  markReadFails = false;
   serve();
 });
 
@@ -220,6 +233,73 @@ describe('AlertsPage', () => {
     expect(await rowIn('Dismissed', 'Fixture a')).toBeInTheDocument();
   });
 
+  it('offers only Open Bank Sync on a dismissed alert', async () => {
+    alerts = [alert('a', {}, { isDismissed: true, isRead: true })];
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Show dismissed (1)' }),
+    );
+    const row = await rowIn('Dismissed', 'Fixture a');
+    expect(
+      within(row).getByRole('button', { name: 'Open Bank Sync' }),
+    ).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+  });
+
+  it('heads the open alerts with a visible "Needs you"', async () => {
+    alerts = [alert('a', {})];
+    renderPage();
+    expect(
+      await screen.findByRole('heading', { name: 'Needs you' }),
+    ).toBeVisible();
+  });
+
+  it('keeps an alert unread when marking it read fails, quietly, and tries again next time', async () => {
+    markReadFails = true;
+    alerts = [alert('a', {}), alert('b', {}, { isRead: true })];
+    renderPage();
+    await waitFor(() =>
+      expect(calls).toContainEqual(['alerts-mark-read', { ids: ['a'] }]),
+    );
+    const row = await rowIn('Needs you', 'Fixture a');
+    // No error for a step the person did not take, and Dismiss still works.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(row).getByRole('button', { name: 'Dismiss' })).toBeEnabled();
+    expect(alerts[0].isRead).toBe(false);
+
+    // The next read of the inbox (here after dismissing another alert;
+    // otherwise its poll or a refocus) marks it again.
+    markReadFails = false;
+    const other = await rowIn('Needs you', 'Fixture b');
+    await userEvent.click(
+      within(other).getByRole('button', { name: 'Dismiss' }),
+    );
+    await waitFor(() => expect(alerts[0].isRead).toBe(true));
+    expect(calls.filter(([name]) => name === 'alerts-mark-read')).toHaveLength(
+      2,
+    );
+  });
+
+  it('does not hold Dismiss while the page marks alerts read', async () => {
+    const gate: { release?: () => void } = {};
+    vi.mocked(send).mockImplementation((async (name: string, args: unknown) => {
+      calls.push([name, args]);
+      if (name === 'alerts-mark-read') {
+        await new Promise<void>(resolve => (gate.release = resolve));
+        return { data: { updated: 1 } };
+      }
+      if (name === 'alerts-dismiss') return { data: { updated: 1 } };
+      return {
+        data: { enabled: true, alerts: [alert('a', {})], unread: 1 },
+      };
+    }) as unknown as typeof send);
+    renderPage();
+    await waitFor(() => expect(gate.release).toBeDefined());
+    const row = await rowIn('Needs you', 'Fixture a');
+    expect(within(row).getByRole('button', { name: 'Dismiss' })).toBeEnabled();
+    gate.release?.();
+  });
+
   it('lists resolved alerts apart, without actions', async () => {
     alerts = [
       alert('done', {}, { state: 'resolved', resolvedAt: ago(2 * 24 * HOUR) }),
@@ -246,7 +326,25 @@ describe('AlertsPage', () => {
     await userEvent.click(
       within(row).getByRole('button', { name: 'Open Bank Sync' }),
     );
-    expect(screen.getByTestId('landed')).toHaveTextContent('/bank-sync');
+    // Bank Sync opens on the alert's own connection.
+    expect(screen.getByTestId('landed')).toHaveTextContent(
+      '/bank-sync?connection=item-a',
+    );
+  });
+
+  it('goes back to More from the phone header', async () => {
+    const width = window.innerWidth;
+    window.innerWidth = 375;
+    try {
+      alerts = [alert('a', {})];
+      renderPage();
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Back' }),
+      );
+      expect(screen.getByTestId('landed')).toHaveTextContent('/more');
+    } finally {
+      window.innerWidth = width;
+    }
   });
 
   it('shows a problem with Try again, never an empty inbox', async () => {
@@ -286,16 +384,22 @@ describe('AlertsPage', () => {
 });
 
 describe('UnreadCount', () => {
-  it('shows the unread count and nothing once it is zero', async () => {
+  it('shows the unread count, and a link names it in words', async () => {
     getReply = () => ({ data: { enabled: true, alerts: [], unread: 2 } });
     render(
       <TestProviders queryClient={createTestQueryClient()}>
-        <span data-testid="count">
-          <UnreadCount />
-        </span>
+        <MemoryRouter>
+          <NavLink to="/inbox">
+            Alerts
+            <UnreadCount />
+          </NavLink>
+        </MemoryRouter>
       </TestProviders>,
     );
-    expect(await screen.findByLabelText('2 unread')).toHaveTextContent('2');
+    // Seen: the figure. Heard: the words, not a bare "2".
+    expect(
+      await screen.findByRole('link', { name: 'Alerts, 2 unread alerts' }),
+    ).toHaveTextContent('2');
   });
 
   it('shows nothing when nothing is unread', async () => {

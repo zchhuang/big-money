@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
@@ -53,6 +53,8 @@ type BankConnectionRowProps = {
   accountsPanel?: ReactNode;
   /** Open the accounts at once, as after connecting a new bank. */
   showAccounts?: boolean;
+  /** The connection an alert sent the person to: scrolled to and marked. */
+  isTarget?: boolean;
 };
 
 export function BankConnectionRow({
@@ -71,9 +73,14 @@ export function BankConnectionRow({
   accountSummary,
   accountsPanel,
   showAccounts = false,
+  isTarget = false,
 }: BankConnectionRowProps) {
   const { t, i18n } = useTranslation();
   const [confirming, setConfirming] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isTarget) rowRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [isTarget]);
   const [accountsOpen, setAccountsOpen] = useState(showAccounts);
   // A connection finished while the page was open opens its accounts.
   useEffect(() => {
@@ -102,7 +109,11 @@ export function BankConnectionRow({
   return (
     <View
       role="listitem"
+      innerRef={rowRef}
+      aria-current={isTarget || undefined}
       style={{
+        // Marked with the signal color on its leading edge.
+        boxShadow: isTarget ? `inset 3px 0 0 ${theme.brand}` : undefined,
         flexDirection: 'row',
         alignItems: 'center',
         flexWrap: 'wrap',
