@@ -1,5 +1,12 @@
 import type { FinancialAccountEntity } from '@actual-app/core/types/models';
 
+import type {
+  PortfolioSummary,
+  SourceActivityWindow,
+  SourceHoldings,
+  SourceSecurity,
+} from './portfolio/models';
+
 export type Json =
   | null
   | boolean
@@ -70,7 +77,13 @@ export type SourceTransaction = Omit<
   'accountId' | 'version' | 'observedAt'
 >;
 export type SourceRejection = {
-  kind: 'account' | 'transaction' | 'balance';
+  kind:
+    | 'account'
+    | 'transaction'
+    | 'balance'
+    | 'security'
+    | 'holding'
+    | 'activity';
   externalId: string;
   reason: string;
 };
@@ -96,6 +109,13 @@ export type SourceBatch = {
   // Records the adapter could not normalize. Reported, never ingested, and
   // never treated as removed.
   rejected: SourceRejection[];
+  // Investment data (financial/portfolio). Never becomes budget rows.
+  // Securities the holdings or activity mention, unless already known.
+  securities?: SourceSecurity[];
+  // One full position set per listed account; unlisted accounts unchanged.
+  holdings?: SourceHoldings[];
+  // A partial read of investment activity for one date window.
+  activity?: SourceActivityWindow;
 };
 // Every source (Plaid, a wallet export, a file import) implements this and
 // nothing else. Adapters normalize; they never write the ledger.
@@ -110,6 +130,8 @@ export type SourceIngestionSummary = {
   removed: number;
   ignored: number; // Stale or superseded observations the store kept on record.
   rejected: SourceRejection[];
+  // Present when the batch had investment data.
+  portfolio?: PortfolioSummary;
 };
 export type SourceIngestionResult =
   | ({ status: 'ok' } & SourceIngestionSummary)
