@@ -1275,6 +1275,7 @@ describe('bank account mapping', () => {
     },
     openingWaits: false,
     openingHere: false,
+    openingHeld: false,
   };
   // Confirms the preview the last choice opened.
   async function importPreviewed() {
@@ -1986,6 +1987,44 @@ describe('bank account mapping', () => {
       ).toBeVisible();
     });
 
+    it('says a Starting Balance the sync holds stays at its amount', async () => {
+      // Reconciled, or a split: the server gives the row's own amount.
+      const held = {
+        ...emptyPreview,
+        revision: 'r16',
+        summary: { ...emptyPreview.summary, opening: 1000 },
+        openingHere: true,
+        openingHeld: true,
+      };
+      serveOne(held);
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      let shown = await panel();
+      expect(within(shown).getByText('+10.00')).toBeVisible();
+      const stays =
+        'The Starting Balance already here is reconciled or split, so the sync leaves it at its amount.';
+      expect(within(shown).getByText(stays)).toBeVisible();
+      await userEvent.click(
+        within(shown).getByRole('button', { name: 'Cancel' }),
+      );
+
+      serveOne({
+        ...held,
+        revision: 'r17',
+        ownRowsOutside: 1,
+        balances: { ...emptyPreview.balances, bank: 250000 },
+      });
+      await choose('Fixture card', 'Savings');
+      shown = await panel();
+      expect(
+        within(shown).getByText(
+          "Transactions of your own stay in this account. The bank's Starting Balance already here stays too, at its own amount: it is reconciled or split.",
+        ),
+      ).toBeVisible();
+      expect(within(shown).queryByText(/the bank's figure/)).toBeNull();
+    });
+
     it("keeps the bank's Starting Balance up to date when it is already here, though rows of the user's stay", async () => {
       serveOne({
         ...emptyPreview,
@@ -2038,6 +2077,26 @@ describe('bank account mapping', () => {
       shown = await panel();
       expect(within(shown).queryByText(/Starting balance/)).toBeNull();
       expect(within(shown).getByText(line)).toBeVisible();
+      await userEvent.click(
+        within(shown).getByRole('button', { name: 'Cancel' }),
+      );
+
+      serveOne({
+        ...following,
+        revision: 'r18',
+        balances: {
+          ...emptyPreview.balances,
+          follows: -150,
+          amountsChanged: 1,
+        },
+      });
+      await choose('Fixture card', 'Savings');
+      shown = await panel();
+      expect(
+        within(shown).getByText(
+          "1 transaction already linked here changes to the bank's amounts when it syncs.",
+        ),
+      ).toBeVisible();
       await userEvent.click(
         within(shown).getByRole('button', { name: 'Cancel' }),
       );

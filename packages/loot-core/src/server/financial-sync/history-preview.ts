@@ -152,11 +152,14 @@ export type HistoryPreview = MappingPreview & {
    * rows, or the opening, another device wrote.
    */
   openingWaits: boolean;
-  /**
-   * The bank's opening is already a row of this account, and the sync keeps
-   * it at the bank's figure (not reconciled, nor a split it holds).
-   */
+  /** The bank's opening is already a live row of this account. */
   openingHere: boolean;
+  /**
+   * The sync holds that row where it is, though the bank changed it: it is
+   * reconciled (`locked`), or a split whose amount changes (`split`). The
+   * summary's opening is then the row's own amount.
+   */
+  openingHeld: boolean;
 };
 
 export function summarize(
@@ -190,13 +193,15 @@ export function summarize(
 type Holder = {
   id: string;
   account: string;
+  date: number;
   amount: number;
   pending: 0 | 1 | null;
   reconciled: 0 | 1 | null;
   is_parent: 0 | 1 | null;
   tombstone: 0 | 1 | null;
 };
-const HOLDER = 'id, account, amount, pending, reconciled, is_parent, tombstone';
+const HOLDER =
+  'id, account, date, amount, pending, reconciled, is_parent, tombstone';
 
 /** The budget row that holds a planned row, live or deleted, if any. */
 async function holderOf(
@@ -234,24 +239,33 @@ export async function describeHistory(
   const adds: PlannedTransaction[] = [];
   const sitting = new Map<string | null, PlannedTransaction[]>();
   // A row linked here takes the bank's amount and status: it leaves the
-  // side it is on for the bank's. The sync holds a reconciled row
-  // (`locked`), and a split whose amount changes (`split`), as they are.
+  // side it is on for the bank's.
   let follows = 0;
   let pendingFollows = 0;
   let amountsChanged = 0;
+  // As `decideBankChange`: a row the bank has not changed is left alone,
+  // whatever it is; a changed one is held where it is when reconciled
+  // (`locked`), or when a split's amount changes (`split`). Returns whether
+  // it is held.
   function follow(
     holder: Holder,
     planned: PlannedTransaction,
     isOpening = false,
   ): boolean {
-    if (holder.account !== account || holder.reconciled) return false;
-    if (holder.is_parent && holder.amount !== planned.amount) return false;
-    if (!isOpening && planned.amount !== holder.amount) amountsChanged += 1;
+    if (holder.account !== account) return false;
+    const amountChanges = planned.amount !== holder.amount;
+    const changes =
+      amountChanges ||
+      planned.pending !== !!holder.pending ||
+      db.toDateRepr(planned.date) !== holder.date;
+    if (!changes) return false;
+    if (holder.reconciled || (holder.is_parent && amountChanges)) return true;
+    if (!isOpening && amountChanges) amountsChanged += 1;
     if (holder.pending) pendingFollows -= holder.amount;
     else follows -= holder.amount;
     if (planned.pending) pendingFollows += planned.amount;
     else follows += planned.amount;
-    return true;
+    return false;
   }
   // The sync's own test (`unsynced`): a row the server was told about that
   // is not here by its id, even when a copy holds its import ID.
@@ -335,6 +349,7 @@ export async function describeHistory(
   let openingAmount: number | null = opening?.transaction.amount || null;
   let openingWaits = false;
   let openingHere = false;
+  let openingHeld = false;
   if (opening) {
     const holder = await holderOf(
       opening.actualTransactionId,
@@ -352,7 +367,10 @@ export async function describeHistory(
     } else if (holder && (holder.tombstone || holder.account !== account)) {
       openingAmount = null;
     } else if (holder) {
-      openingHere = follow(holder, opening.transaction, true);
+      openingHere = true;
+      openingHeld = follow(holder, opening.transaction, true);
+      // The row stays at its own amount.
+      if (openingHeld) openingAmount = holder.amount || null;
     } else {
       // The sync holds it (`missing-row`) while another device's rows, or
       // the opening it wrote, have not reached this one.
@@ -388,6 +406,7 @@ export async function describeHistory(
     },
     openingWaits,
     openingHere,
+    openingHeld,
   };
 }
 

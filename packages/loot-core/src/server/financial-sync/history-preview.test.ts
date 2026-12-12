@@ -502,6 +502,7 @@ describe('describeHistory', () => {
       summary: { rows: 1, opening: 2000 },
       openingWaits: false,
       openingHere: false,
+      openingHeld: false,
     });
   });
 
@@ -610,7 +611,7 @@ describe('describeHistory', () => {
     expect(described.balances.follows).toBe(-1000 + 900 + (3000 - 1000));
     // The line on screen counts linked transactions only, not the opening.
     expect(described.balances.amountsChanged).toBe(1);
-    expect(described.openingHere).toBe(true);
+    expect(described).toMatchObject({ openingHere: true, openingHeld: false });
     expect(described.already).toEqual([
       { account: 'checking', name: 'Checking', rows: 2 },
     ]);
@@ -653,7 +654,7 @@ describe('describeHistory', () => {
     ['reconciled (`locked`)', { reconciled: true }],
     ['a split whose amount changes (`split`)', 'split'],
   ] as const)(
-    "does not say the sync keeps an opening here at the bank's figure when it is %s",
+    'says an opening here that the sync holds keeps its amount when it is %s',
     async (_case, kind) => {
       const seed = {
         date: '2026-10-01',
@@ -666,10 +667,27 @@ describe('describeHistory', () => {
         'checking',
         previewOf([], [3000, opening]),
       );
-      expect(described.openingHere).toBe(false);
+      expect(described).toMatchObject({ openingHere: true, openingHeld: true });
+      // The row stays at its amount.
+      expect(described.summary.opening).toBe(1000);
       expect(described.balances.follows).toBe(0);
     },
   );
+
+  it('says a reconciled opening the bank has not changed is here and not held', async () => {
+    const opening = await row({
+      date: '2026-10-01',
+      amount: 3000,
+      imported_id: 'big-money:opening:fa',
+      reconciled: true,
+    });
+    const described = await describeHistory(
+      'checking',
+      previewOf([], [3000, opening]),
+    );
+    expect(described).toMatchObject({ openingHere: true, openingHeld: false });
+    expect(described.summary.opening).toBe(3000);
+  });
 
   it('says the opening waits when its acknowledged row is missing and only a deleted copy is here (`missing-row`)', async () => {
     const copy = await row({

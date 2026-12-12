@@ -126,9 +126,13 @@ How it works:
     acknowledged row is missing while a copy holds its import ID
     (`mapping-conflict`). `amountsChanged` counts the linked rows whose
     amount changes, without status moves or the opening;
-  - `openingHere`: the bank's opening is already a row of this account and
-    the sync keeps it at the bank's figure (not reconciled, nor a split it
-    holds). An opening whose acknowledged row is not on this device waits,
+  - `openingHere`: the bank's opening is already a live row of this
+    account. `openingHeld`: the bank changed it but the sync holds it where
+    it is, reconciled (`locked`) or a split whose amount changes (`split`);
+    the summary's opening is then the row's own amount, and the screen says
+    it stays. A row the bank has not changed is never held, reconciled or
+    not, as `decideBankChange` leaves it alone first. An opening whose
+    acknowledged row is not on this device waits,
     whether a live copy holds its import ID (`duplicate-rows`) or only a
     deleted one does (`missing-row`);
   - whether the budget account is on Actual's own bank sync, which would go

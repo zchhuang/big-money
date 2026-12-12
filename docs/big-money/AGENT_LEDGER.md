@@ -3232,3 +3232,9 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - The "may wait" note is hidden when the opening is already here.
   - The mapping row's own sibling note names banks too.
   - Six breaks, each red.
+- **Fifth review round (coordinator, 2026-12-12):**
+  - `openingHere` means a live opening row in this account again. The new `openingHeld` covers a changed opening the sync holds (reconciled, or a split whose amount changes).
+  - A reconciled opening the bank has not changed is here, not held, as `decideBankChange` returns before it checks `reconciled`.
+  - A held opening shows its own amount, and says it stays.
+  - "1 transaction … changes" uses `defaultValue_one`.
+  - Six breaks, each red.

@@ -156,6 +156,14 @@ export function MappingPreviewPanel({
             </Text>
           </Text>
         )}
+        {showsOpening && preview.openingHeld && (
+          <Text style={label}>
+            <Trans>
+              The Starting Balance already here is reconciled or split, so the
+              sync leaves it at its amount.
+            </Trans>
+          </Text>
+        )}
         {showsOpening && sharedWith.length > 0 && !preview.openingHere && (
           <Text style={label}>
             <Trans>
@@ -184,7 +192,11 @@ export function MappingPreviewPanel({
           <Text style={label}>
             {t(
               "{{count}} transactions already linked here change to the bank's amounts when it syncs.",
-              { count: preview.balances.amountsChanged },
+              {
+                count: preview.balances.amountsChanged,
+                defaultValue_one:
+                  "{{count}} transaction already linked here changes to the bank's amounts when it syncs.",
+              },
             )}
           </Text>
         )}
@@ -234,7 +246,15 @@ export function MappingPreviewPanel({
             ))}
           </View>
           {imported.ownRemains &&
-            (preview.openingHere ? (
+            (preview.openingHeld ? (
+              <Text style={label}>
+                <Trans>
+                  Transactions of your own stay in this account. The bank's
+                  Starting Balance already here stays too, at its own amount: it
+                  is reconciled or split.
+                </Trans>
+              </Text>
+            ) : preview.openingHere ? (
               <Text style={label}>
                 <Trans>
                   Transactions of your own stay in this account. The bank's

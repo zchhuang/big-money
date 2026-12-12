@@ -112,6 +112,7 @@ describe('financial account handlers', () => {
         },
         openingWaits: false,
         openingHere: false,
+        openingHeld: false,
       },
     });
     expect(request).toHaveBeenCalledWith(
@@ -362,6 +363,7 @@ describe('financial account history preview and adoption', () => {
         },
         openingWaits: false,
         openingHere: false,
+        openingHeld: false,
       },
     });
     expect(await importedIdOf(id)).toBe('ofx-1');
