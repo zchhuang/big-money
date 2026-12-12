@@ -220,6 +220,9 @@ function readItem(
       externalId: stored.account_id,
       definition: plaidAccount(stored, currency),
       balance,
+      // When /accounts/get last returned it: every batch re-sends the
+      // stored accounts, whatever read started it.
+      observedAt: updatedAt,
     });
   }
   const transactions: SourceTransaction[] = [];

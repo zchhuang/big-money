@@ -119,7 +119,12 @@ Not verified, or not done, for W1.1:
   - Live webhooks. Verification and queueing are tested on fixtures; no public webhook URL was configured.
   - A live bank sync after a re-map. The Sandbox Item's login had expired; the rules are covered by router and coordinator tests.
   - A real (non-Sandbox) connection the user authorizes.
-- **Not done:** per-account freshness and include/ignore (PR 3a). Freshness is shown per connection; "Don't import" covers excluding an account from a budget.
+- **Done since (2026-12-12): per-account freshness.**
+  - Each account in a connection's Accounts list shows when a refresh last
+    brought it.
+  - An account the last refresh left out is flagged, on the account and in
+    the row's summary.
+  - Include/ignore is covered by "Don't import".
 
 **W1.2 Fidelity status (2026-12-12): the engineering is done on Sandbox
 evidence; acceptance waits on the user.** A brokerage connection brings its

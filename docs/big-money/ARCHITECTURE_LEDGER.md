@@ -628,7 +628,40 @@ Rejected:
 - Reading Plaid's `counterparties` array: it adds payment apps and
   institutions, and the merchant fields already cover purchases.
 
-### L019 — Refunds are matched on the server and applied in the budget
+### L019 — Each connection says when it last collected each account
+
+**Status:** Implemented on `claude/w1-1-account-freshness` (2026-12-12); see
+FINANCIAL_DATA.md, "When each account was last collected".
+
+Ingestion records collection per account and per connection, in the
+financial module's own tables. It does not record it in the provider stores.
+
+- `financial_account_sources` gains `seen_version` and `seen_at`.
+- A new `financial_source_versions` table, scoped to a profile, holds each
+  connection's newest ingested batch version.
+- An account is missing through a connection when its `seen_version` is
+  below that connection's newest version.
+- An account the source sent but could not read, or whose registration was
+  refused, counts as returned, so a rejected record is never read as gone.
+  Its date stays.
+- `seenAt` is when the source itself fetched the account: the optional
+  per-account `observedAt` on `SourceBatch.accounts`. Plaid sets it from
+  the stored record's time, because every Plaid batch re-sends the stored
+  accounts. It falls back to the batch's.
+- Contract: `FinancialAccountListEntity.collections`, one
+  `AccountCollection` per connection, so Bank Sync shows each connection's
+  own state under that connection.
+
+Rejected:
+
+- The balance date as freshness: investment accounts report no cash
+  balance, and a missing balance deletes its row.
+- The newest version taken from the account rows: a batch with no readable
+  accounts would never flag them.
+- One combined state per account: under one connection it would show
+  another connection's time.
+
+### L020 — Refunds are matched on the server and applied in the budget
 
 **Status:** Server side implemented on `claude/w2-2-refund-matching`
 (2026-12-12), milestone 2 of `plans/w2-2-refunds.md` (decisions 2–5, 7). The

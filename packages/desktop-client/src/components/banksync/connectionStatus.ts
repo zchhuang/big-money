@@ -1,4 +1,5 @@
 import type {
+  AccountCollection,
   BankConnectionAction,
   BankConnectionHealth,
   BankConnectionHistory,
@@ -19,6 +20,47 @@ export function formatAge(t: TFunction, iso: string, now: number): string {
 export function lastSuccess(t: TFunction, iso: string, now: number): string {
   if (now - Date.parse(iso) < 60_000) return t('last ok just now');
   return t('last ok {{age}} ago', { age: formatAge(t, iso, now) });
+}
+
+/** How an account was last collected through one connection, if it was. */
+export function collectionThrough(
+  account: { collections: AccountCollection[] },
+  provider: string,
+  connectionId: string,
+): AccountCollection | null {
+  return (
+    account.collections.find(
+      entry =>
+        entry.provider === provider && entry.connectionId === connectionId,
+    ) ?? null
+  );
+}
+
+/**
+ * The line under a bank account: when a refresh last brought it, or that the
+ * last refresh left it out, so nothing new arrives for it. Null before any
+ * collection was recorded.
+ */
+export function accountCollection(
+  t: TFunction,
+  collection: AccountCollection | null,
+  now: number,
+): { text: string; isMissing: boolean } | null {
+  if (collection === null || collection.seenAt === null) return null;
+  const isRecent = now - Date.parse(collection.seenAt) < 60_000;
+  const age = formatAge(t, collection.seenAt, now);
+  if (collection.missing) {
+    return {
+      text: isRecent
+        ? t('! not in the last refresh · last seen just now')
+        : t('! not in the last refresh · last seen {{age}} ago', { age }),
+      isMissing: true,
+    };
+  }
+  return {
+    text: isRecent ? t('updated just now') : t('updated {{age}} ago', { age }),
+    isMissing: false,
+  };
 }
 
 /** The quiet line under a working connection's name. */

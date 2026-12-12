@@ -437,7 +437,11 @@ L009) that the `connectors.refresh` background job runs.
       `reconnect`, `unsupported`, `configuration`);
     - retries that ran out (an outage, `PRODUCT_NOT_READY` that never
       cleared) give `wait`, as a refresh's health does;
-    - a stop of our own, such as a bad payload, gives null.
+    - a stop of our own gives null: a bad payload, or the guard that
+      stops a load whose window is no longer moving (ten chunks without
+      reaching the target). Nothing the person could set would fix either,
+      so the row says only that loading stopped, and Load history can try
+      again.
       The job's code and message, and Plaid's own text, stay on the server.
   - A load that found the login expired or the Item gone, after the
     refresh's last success, sets the connection's health to `action_needed`
@@ -598,6 +602,19 @@ has Plaid configured and the budget is synced to it.
   loads are explained in words, never as a reason code. The list polls while
   something is moving, for at most ten minutes after the last thing the
   person did.
+- **Each account's last collection** (the opened Accounts list):
+  - Each account shows `updated 4m ago` in the figure font: when this
+    connection's accounts read last returned it. A transactions, holdings
+    or history read does not move it.
+  - An account this connection's latest refresh left out (Plaid stopped
+    returning it) shows `! not in the last refresh · last seen 3d ago` in
+    Bullion. The row's Accounts summary adds `· 1 not in the last refresh`,
+    so it shows while the list is closed.
+  - An account that comes through two connections shows each connection's
+    own state under that connection.
+  - An account no batch has carried since this was recorded shows no line.
+  - The data is `collections` on `/financial/accounts`
+    (FINANCIAL_DATA.md, "When each account was last collected").
 
 ## Scope and Next Steps
 

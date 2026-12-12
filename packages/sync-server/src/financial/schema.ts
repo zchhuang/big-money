@@ -222,6 +222,7 @@ export function applyFinancialSchema(db: Database.Database) {
   addPortfolioTables(db);
   addActivityMissing(db);
   addTransferTables(db);
+  addAccountSeen(db);
   addRefundTables(db);
 }
 
@@ -300,4 +301,53 @@ export function dropOpeningRows(db: Database.Database) {
       'ALTER TABLE financial_account_links DROP COLUMN opening_transaction_id;',
     );
   }
+}
+
+// When a source last reported each of its accounts: the batch version and
+// when the source fetched it, beside each connection's newest batch version
+// (docs/big-money/FINANCIAL_DATA.md, When each account was last collected).
+// Null for rows from before it was recorded.
+function columnsOf(db: Database.Database, table: string) {
+  return db
+    .prepare<[string], { name: string }>(
+      'SELECT name FROM pragma_table_info(?)',
+    )
+    .all(table)
+    .map(column => column.name);
+}
+export function addAccountSeen(db: Database.Database) {
+  db.transaction(() => {
+    const columns = columnsOf(db, 'financial_account_sources');
+    if (!columns.includes('seen_version')) {
+      db.exec(
+        'ALTER TABLE financial_account_sources ADD COLUMN seen_version INTEGER;',
+      );
+    }
+    if (!columns.includes('seen_at')) {
+      db.exec('ALTER TABLE financial_account_sources ADD COLUMN seen_at TEXT;');
+    }
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS financial_source_versions (
+        profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL,
+        connection_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        PRIMARY KEY(profile_id, provider, connection_id)
+      );
+    `);
+  })();
+}
+export function dropAccountSeen(db: Database.Database) {
+  db.transaction(() => {
+    db.exec('DROP TABLE IF EXISTS financial_source_versions;');
+    const columns = columnsOf(db, 'financial_account_sources');
+    if (columns.includes('seen_at')) {
+      db.exec('ALTER TABLE financial_account_sources DROP COLUMN seen_at;');
+    }
+    if (columns.includes('seen_version')) {
+      db.exec(
+        'ALTER TABLE financial_account_sources DROP COLUMN seen_version;',
+      );
+    }
+  })();
 }

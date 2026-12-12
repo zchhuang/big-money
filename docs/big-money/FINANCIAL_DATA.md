@@ -607,6 +607,38 @@ other accounts become unmapped. Their records and budget-row links stay, so
 their rows already in the budget stop following the bank until the same
 account is mapped there again.
 
+## When each account was last collected
+
+Since 2026-12-12 (architecture ledger L019), ingestion records when each
+connection last carried each account.
+
+- Each `financial_account_sources` row holds `seen_version` and `seen_at`,
+  from migration `1797250000000-financial-account-seen`.
+- `financial_source_versions` holds each connection's newest ingested batch
+  version.
+
+Rules:
+
+- A batch carries an account when it lists it in `accounts` or rejects it
+  (`rejected` with `kind: 'account'`). A carried account's `seen_version`
+  moves to the batch's version.
+- `seen_at` moves only when the account was read and registered. It is the
+  account's own `observedAt` when the source gives one (Plaid: when
+  `/accounts/get` last stored it), else the batch's. An unreadable account
+  keeps its last date and is not called missing.
+- An older batch arriving late changes nothing.
+
+`accountList` gives each account `collections`, one entry per connection:
+`{ provider, connectionId, seenAt, missing }`.
+
+- `missing` is true when that connection's newest batch did not carry the
+  account. A batch with no accounts at all marks every one of them.
+- Plaid builds each batch from the Item's stored accounts, which each
+  `/accounts/get` replaces. An account Plaid stops returning therefore drops
+  out of the next batch.
+- Rows from before the migration have no version. They give `seenAt: null`
+  and are not missing until a batch carries them.
+
 ## Bank balances and opening rows
 
 W2.2's first slice (since 2026-12-11; plan in `plans/w2-2-reconciliation.md`,

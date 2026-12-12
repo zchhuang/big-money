@@ -608,3 +608,56 @@ describe('Plaid balances', () => {
     expect(saved()).toEqual({});
   });
 });
+
+describe('Plaid source adapter and when each account was last collected', () => {
+  function collections() {
+    return Object.fromEntries(
+      createFinancialStore(db, createVault(key), profileId)
+        .accountList()
+        .map(account => [account.name, account.collections]),
+    );
+  }
+  function readAccounts(records: FinancialRecord[]) {
+    store.apply(
+      profileId,
+      itemId,
+      store.item(profileId, itemId).revision,
+      records,
+      [],
+      undefined,
+      ['account'],
+    );
+  }
+
+  it('flags only the account an accounts read stopped returning', () => {
+    readAccounts([accountRecord('checking'), accountRecord('savings')]);
+    run();
+    readAccounts([accountRecord('checking')]);
+    run();
+    const listed = collections();
+    expect(listed['Fixture checking']).toEqual([
+      expect.objectContaining({ connectionId: itemId, missing: false }),
+    ]);
+    expect(listed['Fixture savings']).toEqual([
+      expect.objectContaining({ connectionId: itemId, missing: true }),
+    ]);
+  });
+
+  it('keeps the date of the last accounts read when another read re-sends the accounts', () => {
+    readAccounts([accountRecord('checking')]);
+    // When the accounts read stored it, set apart from any later batch.
+    const fetched = '2026-11-01T00:00:00.000Z';
+    db.prepare(
+      "UPDATE plaid_records SET updated_at=? WHERE kind='account'",
+    ).run(fetched);
+    run();
+    const [before] = collections()['Fixture checking'];
+    expect(before.seenAt).toBe(fetched);
+    // A transactions read later re-sends the stored account in its batch.
+    apply([transactionRecord('coffee')]);
+    run();
+    expect(collections()['Fixture checking']).toEqual([
+      { ...before, missing: false },
+    ]);
+  });
+});

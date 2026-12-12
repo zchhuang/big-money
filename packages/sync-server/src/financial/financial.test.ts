@@ -9,7 +9,11 @@ import { addPerson, createOwnerTables } from '#profiles/testing';
 import type { AccountDefinition, Observation, Source } from './models';
 import { actualAmount, decimalToMoney } from './money';
 import { dropRefundTables } from './refunds/schema';
-import { applyFinancialSchema, dropFinancialSchema } from './schema';
+import {
+  applyFinancialSchema,
+  dropAccountSeen,
+  dropFinancialSchema,
+} from './schema';
 import { createFinancialStore } from './store';
 import { dropTransferTables } from './transfers/schema';
 
@@ -450,6 +454,7 @@ describe('atomic source ingestion', () => {
       'financial_observations',
       'financial_transaction_links',
       'financial_account_links',
+      'financial_source_versions',
     ]) {
       expect(db.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
     }
@@ -458,6 +463,7 @@ describe('atomic source ingestion', () => {
     ).toEqual([{ profile_id: 'profile-b' }]);
     dropRefundTables(db);
     dropTransferTables(db);
+    dropAccountSeen(db);
     db.exec(
       'DROP TABLE financial_account_balances; DROP TABLE financial_transaction_links; DROP TABLE financial_account_links;',
     );
