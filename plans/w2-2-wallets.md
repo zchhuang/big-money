@@ -1,6 +1,6 @@
 ---
 slug: w2-2-wallets
-status: draft
+status: approved
 created: 2026-12-12
 ---
 
@@ -213,7 +213,7 @@ So the plain cases probably already work, and the gaps are these:
 
 ## Progress
 
-- [ ] Decisions approved
+- [x] Decisions approved (2026-12-12, all six as recommended, by the coordinator for the user)
 - [ ] Milestone 1
 - [ ] Milestone 2
 - [ ] Milestone 3

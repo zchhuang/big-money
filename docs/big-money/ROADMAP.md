@@ -435,12 +435,15 @@ Acceptance evidence (fixtures, a local server, and one Plaid Sandbox run):
   - The Venmo payment was proposed as half of the dinner. **Match** gave it
     Food: Food spent went from 187.70 to 127.70.
   - The refund was not proposed: Sandbox gave neither OUTFITTERS row a
-    merchant, so the refund had no counterparty to match on (by design, an
-    inflow without one waits for **Pays back…**). **Pays back…** listed the
+    merchant, so the refund had no counterparty to match on. **Pays back…** listed the
     purchase first as "all"; picking it gave the refund General, and
     General spent went from 84.50 to 0.00.
   - Another sync changed nothing. Disconnect removed the Item. No bug was
     found.
+  - Since then, a refund with no counterparty is proposed (never linked)
+    when it has the refund signal and exactly one same-account purchase of
+    its exact amount within 90 days, so this refund would now be proposed.
+    Tests only; not rerun on Sandbox.
   - Screenshots are in `docs/pr-evidence/w2-2-refund-sandbox/`.
 
 Not verified, or not done, for slice 2:
