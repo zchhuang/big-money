@@ -327,6 +327,33 @@ describe('Plaid portfolio adapter', () => {
     ).toHaveLength(1);
   });
 
+  it('keeps a holding and its security without a negative price, valued by the broker', () => {
+    apply([
+      account('brokerage'),
+      covered('brokerage'),
+      securityRecord(security({ close_price: -1.5 })),
+      holdingRecord(
+        holding({
+          institution_price: -101.25,
+          institution_value: 1265.63,
+        }),
+      ),
+    ]);
+    expect(run().rejected).toEqual([]);
+    expect(financial().portfolio.securities()).toEqual([
+      expect.objectContaining({ closePrice: null, closePriceAsOf: null }),
+    ]);
+    expect(
+      financial().portfolio.latestHoldings(accountId('brokerage'))?.positions,
+    ).toEqual([
+      expect.objectContaining({
+        price: null,
+        priceAsOf: null,
+        value: { code: 'USD', scale: 2, minor: '126563' },
+      }),
+    ]);
+  });
+
   it('accepts tax lots that leave out optional fields', () => {
     const { cost_basis: _, ...lot } = {
       quantity: 12.5,

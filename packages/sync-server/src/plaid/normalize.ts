@@ -267,6 +267,8 @@ export type PlaidSecurityInput = Pick<
 // security and every holding in it are kept.
 function securityClosePrice(security: PlaidSecurityInput, code: string | null) {
   if (security.close_price === null || code === null) return null;
+  // A price is never negative; one that is says nothing (W5.1).
+  if (security.close_price < 0) return null;
   try {
     return decimalToPrice(printed(security.close_price), code);
   } catch {
@@ -346,8 +348,13 @@ export function plaidPosition(
     securityExternalId: holding.security_id,
     side: isShortHolding(holding) ? 'short' : 'long',
     quantity: magnitude(holding.quantity),
-    price: decimalToPrice(printed(holding.institution_price), code),
-    priceAsOf: holding.institution_price_as_of ?? null,
+    // A negative price is left out, so the broker's value counts instead.
+    ...(holding.institution_price < 0
+      ? { price: null, priceAsOf: null }
+      : {
+          price: decimalToPrice(printed(holding.institution_price), code),
+          priceAsOf: holding.institution_price_as_of ?? null,
+        }),
     value: computedMoney(holding.institution_value, code, currencies),
     costBasis: computedMoney(holding.cost_basis, code, currencies),
     taxLots: taxLots(lots, code, currencies),
@@ -390,7 +397,8 @@ export function plaidActivity(
     type: activityType(activity.type),
     subtype: activity.subtype,
     quantity: decimalToQuantity(printed(activity.quantity)),
-    price: decimalToPrice(printed(activity.price), code),
+    price:
+      activity.price < 0 ? null : decimalToPrice(printed(activity.price), code),
     amount: { ...amount, minor: negated(amount.minor) },
     fees:
       activity.fees === null

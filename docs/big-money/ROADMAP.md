@@ -723,8 +723,9 @@ approved on 2026-12-08,
 The doc holds the research, the calculations and precision rules, the screens,
 the risks with fallbacks, and the open questions (Q1–Q14) with proposed
 defaults. The W5.1 ingest model was built under W1.2 (#38, #39, #41, #43, #44; see W1)
-except investment accounts as off-budget tracking accounts; valuation,
-reconciliation and the portfolio screens are not started. Billing (decided
+except investment accounts as off-budget tracking accounts. W5.1 proper is
+planned in `plans/w5-1-overview.md` (approved 2026-12-12) as three PRs: M1
+valuation and the value check, M2 tracking-account rows, M3 the screens. Billing (decided
 2026-12-11): Investments and Liabilities use `additional_consented_products`,
 and investment activity calls are approved.
 
@@ -755,9 +756,22 @@ two, L three or more.
 
   _Accepted when:_ the fixture reconciles within $0.01 per holding, re-reading
   a snapshot writes nothing, the tracking account's balance equals the snapshot
-  total, and missing basis shows "unknown", not $0. _Depends on:_ W2.1; W6.1
-  profiles own the records; W8.1 for the daily snapshot job (manual refresh
-  until it is registered); W1.2 before relying on real Fidelity data.
+  total, and missing basis shows "unknown", not $0.
+
+  **W5.1 status (2026-12-12): M1 built (valuation, value check, read API).**
+  - _The fixture reconciles within $0.01 per holding:_ both fixture accounts
+    are `reconciled` with a difference of 0.00, and a broker total 0.07 off
+    six holdings is `unreconciled` with its difference
+    (`portfolio/overview.test.ts`).
+  - _Re-reading a snapshot writes nothing:_ an identical re-read writes no
+    snapshot and adds no value-history point; a changed price adds one.
+  - _Missing basis is unknown:_ the read model gives `costBasis: null` and
+    `unrealizedGain: null`, counted in `unknownBasis`; an account or total
+    with no known basis has a `null` gain, never $0 (review fix); shown on
+    screen in M3.
+  - _Tracking account balance equals the snapshot total:_ not built (M2). _Depends on:_ W2.1; W6.1
+    profiles own the records; W8.1 for the daily snapshot job (manual refresh
+    until it is registered); W1.2 before relying on real Fidelity data.
 
 - **W5.2 — Activity, imports and roll-forward (L):** a de-duplicated activity
   history from Plaid and broker CSV files, proven by quantity and cash
@@ -929,11 +943,13 @@ facts from forecasts. Unavailable data is shown as unknown rather than zero.
 ### W10. Alerts and Notifications
 
 **Progress (2026-12-12):** planned in `plans/alerts.md` (approved by the
-coordinator). Milestone 1 is implemented on `claude/alerts-framework-35cda9`:
-the alert model and storage, evaluation as background jobs, the
-`connection.attention` source, the inbox routes and loot-core handlers (see
-[ALERTS.md](ALERTS.md)). The inbox screen, phone delivery, preferences and
-the other alert types remain.
+coordinator). Milestone 1 is on main (#83): the alert model and storage,
+evaluation as background jobs, the `connection.attention` source, the inbox
+routes and loot-core handlers (see [ALERTS.md](ALERTS.md)). Milestone 2, the
+inbox screen at `/inbox` with an unread count in the navigation, is on main
+(#88). Milestone 4 (large transactions, low balances, the daily summary and
+their settings) is planned in four PRs in `plans/alerts.md`; phone delivery
+(M3) waits on the owner's choice of channel.
 
 **Owns:** alert sources, the alert model and inbox, per-person preferences,
 delivery channels and their log. Other workstreams raise their alerts

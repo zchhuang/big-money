@@ -7,10 +7,11 @@ their phone. The plan, with the delivery comparison and the milestones, is
 [plans/alerts.md](../../plans/alerts.md); the decision is
 [architecture ledger L023](ARCHITECTURE_LEDGER.md).
 
-**Status (2026-12-12):** milestone 1 is implemented: the model, storage,
-evaluation jobs, the `connection.attention` source, the inbox routes, and
-the loot-core handlers. There is no inbox screen yet (M2), no phone
-delivery (M3), and no preferences (M4).
+**Status (2026-12-12):** milestones 1 and 2 are implemented: the model,
+storage, evaluation jobs, the `connection.attention` source, the inbox
+routes and loot-core handlers (M1), and the inbox screen with an unread
+count in the navigation (M2). There is no phone delivery (M3) and there are
+no preferences (M4).
 
 ## Where it lives
 
@@ -203,6 +204,42 @@ from the framework, and no alert code runs a timer.
 An id of another profile is skipped, not an error, and nothing is written
 for it. With alerts off, `POST` answers 503 `alerts-disabled`.
 
+## The inbox screen
+
+`packages/desktop-client/src/components/alerts/`, route **`/inbox`** (the
+server's routes are `/alerts`, so the page cannot share the path), titled
+Alerts:
+
+- **Navigation.** "Alerts" sits before Settings in the desktop top bar and
+  on the phone's More page, with the unread count beside it in Mono, in the
+  needs-you color, and nothing when nothing is unread
+  (`UnreadCount.tsx`). On the phone the More tab carries the same count,
+  so it shows from any tab. Screen readers hear it with the link (", 2
+  unread alerts"); it is not a live region, since it sits inside links and
+  would speak each poll once per copy on screen. The inbox is read with
+  TanStack Query (`alertQueries.inbox`), every minute, when the app regains
+  focus, and when Bank Sync sees a connection's health change (at once and
+  again 5 seconds later, since the server evaluates alerts in a job just
+  after the refresh is recorded).
+- **Rows** follow Source Health: the institution, the same hint and Mono
+  status as its Bank Sync row (`alertMessages.ts` calls `connectionStatus`
+  and `connectionHint` with the alert's health fields), and since when.
+  Open alerts offer "Open Bank Sync" and "Dismiss"; dismissed ones only
+  "Open Bank Sync" (the server has no un-dismiss). "Open Bank Sync" goes to
+  `/bank-sync?connection=<id>`, which scrolls to that connection and marks
+  its row with the signal color.
+- **Lists.** "Needs you" (open, not dismissed); "Show dismissed (n)"; and
+  "Resolved in the last 30 days", without actions.
+- **Read.** Opening the page marks the open unread alerts read for this
+  person; the ones it showed unread keep a "new" mark while the page stays
+  open. Marking read is its own request, apart from Dismiss, and counts
+  only once the server accepts it: a failure is logged, not shown, and the
+  next read of the inbox tries again.
+- **Phone.** The page has a Back button to More, like other phone pages.
+- **States.** Loading; a problem with the reason and "Try again", never an
+  empty inbox; a budget the server does not serve; a server with alerts off;
+  and "Nothing needs you right now."
+
 ## Tests
 
 - `alerts/alerts.test.ts` (real SQLite): the source's mapping of every
@@ -224,10 +261,23 @@ for it. With alerts off, `POST` answers 503 `alerts-disabled`.
   session, and alerts off.
 - loot-core `server/financial/alerts.test.ts`: the handlers' URLs and
   bodies, errors as results, and no request without a session.
+- desktop-client `components/alerts/AlertsPage.test.tsx` (real page and
+  router; only `send` is a fake inbox): four connection states in Bank
+  Sync's words, marking read once and keeping "new", dismissing into the
+  dismissed list, only "Open Bank Sync" on a dismissed alert, the "Needs
+  you" heading, a failed mark kept unread, quiet and retried, Dismiss not
+  held while marking, resolved alerts without actions, "Open Bank Sync" to
+  the alert's connection, the phone Back button, the problem and "Try
+  again", the not-served and alerts-off notes, and the unread count read
+  as words with its link.
+- `mobile/MobileNavTabs.test.tsx`: the count on the More tab, and nothing
+  when nothing is unread.
+- `banksync/BankConnections.test.tsx`: the alert's connection scrolled to
+  and marked; the unread count updated when a refresh ends, without the
+  inbox's poll.
 
 ## Not yet
 
-- The inbox screen (M2).
 - Phone delivery, the delivery log, quiet hours and the lock-screen policy
   (M3, waiting on the owner's answers in `plans/alerts.md`).
 - `transaction.large`, `balance.low`, `summary.daily`, and preferences (M4).

@@ -5,6 +5,8 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { css } from '@emotion/css';
 
+import { UnreadCount } from '#components/alerts/UnreadCount';
+import { ALERTS_PATH } from '#components/navigation/navigationModel';
 import { useNavigationModel } from '#components/navigation/useNavigationModel';
 import { Page } from '#components/Page';
 import { EditableBudgetName } from '#components/sidebar/BudgetName';
@@ -39,6 +41,7 @@ export function MorePage() {
               })}
             >
               {label}
+              {path === ALERTS_PATH && <UnreadCount />}
             </NavLink>
           ))}
         </nav>
