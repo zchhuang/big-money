@@ -232,7 +232,7 @@ export function BankConnections() {
                 allowInvestments(connection.connectionId)
               }
               needsInvestmentsConsent={consentFor === connection.connectionId}
-              isAddingInvestments={adding === connection.connectionId}
+              isAddingInvestments={adding.includes(connection.connectionId)}
               onDisconnect={() => void remove(connection.connectionId)}
               showAccounts={connection.connectionId === justConnected}
               {...accountsOf(connection)}

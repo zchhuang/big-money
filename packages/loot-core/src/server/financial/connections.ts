@@ -130,8 +130,9 @@ export async function addBankConnectionInvestments({
 }: {
   connectionId: string;
 }) {
-  return plaid<{ status: 'added' }>((url, headers) =>
-    post(`${url}${item(connectionId)}/investments`, {}, headers),
+  return plaid<{ status: 'added'; holdings: 'stored' | 'pending' }>(
+    (url, headers) =>
+      post(`${url}${item(connectionId)}/investments`, {}, headers),
   );
 }
 

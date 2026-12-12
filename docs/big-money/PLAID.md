@@ -216,6 +216,14 @@ null (also null when the server does not collect Investments). Bank Sync shows
    `products` lists Investments and the guard and the refresh accept it.
 3. A refresh is queued, which reads activity and the rest.
 
+All three run under one Item lock, including the check that the Item already
+collects Investments, so two adds at once read holdings once. If the holdings
+read fails for another reason (a timeout after Plaid answered,
+`PRODUCT_NOT_READY`, a failed store), the route asks `/item/get`. If that lists
+Investments, they are recorded and the answer is
+`{ status: 'added', holdings: 'pending' }`: the refresh reads the holdings.
+Otherwise the error stands and nothing is recorded.
+
 The other routes keep refusing an Item without the product
 (`plaid-product-not-initialized`), so nothing else starts the billing.
 Failures answer 409 and change nothing:

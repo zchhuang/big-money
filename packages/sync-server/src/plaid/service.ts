@@ -133,7 +133,19 @@ export function createPlaidService(
     product: 'investments' | 'liabilities' | 'auth' | 'identity',
     signal?: AbortSignal,
   ) {
-    return exclusive(itemId, async () => {
+    return exclusive(itemId, () =>
+      readSnapshot(profileId, itemId, product, signal),
+    );
+  }
+  // Reads one product's snapshot and stores it. Runs inside `exclusive` for
+  // the Item.
+  async function readSnapshot(
+    profileId: string,
+    itemId: string,
+    product: 'investments' | 'liabilities' | 'auth' | 'identity',
+    signal?: AbortSignal,
+  ) {
+    {
       signal?.throwIfAborted();
       const row = store.item(profileId, itemId);
       const access_token = store.token(profileId, itemId);
@@ -212,7 +224,7 @@ export function createPlaidService(
         updated: records.length,
         ingestion: ingest(profileId, itemId),
       };
-    });
+    }
   }
   // Reads one range of investment activity. Within it, the stored activity
   // becomes what Plaid returned: a stored record it left out is removed from
@@ -677,37 +689,53 @@ export function createPlaidService(
      * has not consented (`plaid-consent-required`: update mode with the
      * product asks them) or when nothing there has investments.
      */
-    async addInvestments(profileId: string, itemId: string) {
+    async addInvestments(
+      profileId: string,
+      itemId: string,
+    ): Promise<{ status: 'added'; holdings: 'stored' | 'pending' }> {
       requireProduct('investments');
       store.item(profileId, itemId);
-      if (itemProducts(store.metadata(profileId, itemId))?.has('investments')) {
-        return { status: 'added' as const };
-      }
-      try {
-        await takeSnapshot(profileId, itemId, 'investments');
-      } catch (error) {
-        const code = plaidErrorCode(error) ?? '';
-        if (code === 'ADDITIONAL_CONSENT_REQUIRED') {
-          throw new Error('plaid-consent-required');
+      // One lock for the check, the read and the record, so two adds at
+      // once (two tabs resuming one consent) read holdings once.
+      return exclusive(itemId, async () => {
+        if (
+          itemProducts(store.metadata(profileId, itemId))?.has('investments')
+        ) {
+          return { status: 'added', holdings: 'stored' };
         }
-        if (PRODUCT_UNAVAILABLE.has(code)) {
-          throw new Error('plaid-product-not-supported');
-        }
-        throw error;
-      }
-      // The holdings read added the product, and its billing. Record that
-      // even if the Item cannot be read again, or nothing would collect it.
-      await exclusive(itemId, async () => {
-        const token = store.token(profileId, itemId);
+        let failure: unknown = null;
         try {
-          const { data } = await client.itemGet({ access_token: token });
-          if (itemProducts(data.item)?.has('investments')) {
-            store.saveMetadata(profileId, itemId, data.item);
-            return;
+          await readSnapshot(profileId, itemId, 'investments');
+        } catch (error) {
+          const code = plaidErrorCode(error) ?? '';
+          if (code === 'ADDITIONAL_CONSENT_REQUIRED') {
+            throw new Error('plaid-consent-required');
           }
-        } catch {
-          // Fall through to recording it from what is stored.
+          if (PRODUCT_UNAVAILABLE.has(code)) {
+            throw new Error('plaid-product-not-supported');
+          }
+          // Plaid may have added the product, and its billing, before
+          // the failure: ask it below before giving up.
+          failure = error;
         }
+        let item: unknown = null;
+        try {
+          const token = store.token(profileId, itemId);
+          ({
+            data: { item },
+          } = await client.itemGet({ access_token: token }));
+        } catch {
+          // Decided from the holdings read alone.
+        }
+        if (itemProducts(item)?.has('investments')) {
+          store.saveMetadata(profileId, itemId, item);
+          // The refresh reads the holdings this read could not store.
+          return { status: 'added', holdings: failure ? 'pending' : 'stored' };
+        }
+        if (failure) throw failure;
+        // The holdings read added the product, and its billing. Record it
+        // even though the Item could not confirm it, or nothing would
+        // collect it.
         const stored = store.metadata(profileId, itemId);
         const metadata =
           typeof stored === 'object' && stored !== null ? stored : {};
@@ -715,8 +743,8 @@ export function createPlaidService(
           ...metadata,
           products: [...(itemProducts(metadata) ?? []), 'investments'],
         });
+        return { status: 'added', holdings: 'stored' };
       });
-      return { status: 'added' as const };
     },
     /**
      * Whether investments can be added to this Item: the server collects

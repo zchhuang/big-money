@@ -1005,6 +1005,48 @@ describe('adding investments', () => {
     );
   });
 
+  it('keeps one connection busy while another one finishes adding', async () => {
+    const other = {
+      ...connection('conn-j', 'Fixture Credit Union', {}),
+      investments: 'can_add' as const,
+    };
+    const finish: Record<string, () => void> = {};
+    serve({
+      'bank-connections-get': () => ({ data: [addable, other] }),
+      'bank-connection-add-investments': args =>
+        new Promise(resolve => {
+          const id =
+            typeof args === 'object' && args !== null && 'connectionId' in args
+              ? String(args.connectionId)
+              : '';
+          finish[id] = () =>
+            resolve({ data: { status: 'added', holdings: 'stored' } });
+        }),
+    });
+    renderSection();
+    await screen.findByText('Fixture Credit Union');
+    await userEvent.click(await addButton());
+    await userEvent.click(
+      await row('Fixture Credit Union').findByRole('button', {
+        name: 'Add investments for Fixture Credit Union',
+      }),
+    );
+    await act(async () => finish['conn-j']());
+    await waitFor(() =>
+      expect(
+        row('Fixture Credit Union').getByRole('button', {
+          name: 'Add investments for Fixture Credit Union',
+        }),
+      ).toBeEnabled(),
+    );
+    expect(
+      row('Fixture Brokerage').getByRole('button', {
+        name: 'Add investments for Fixture Brokerage',
+      }),
+    ).toBeDisabled();
+    await act(async () => finish['conn-i']());
+  });
+
   it('says when the bank has no investments to add', async () => {
     serve({
       'bank-connections-get': () => ({ data: [addable] }),

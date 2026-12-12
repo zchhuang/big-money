@@ -2070,6 +2070,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Nits fixed: Add is disabled while in flight, and Allow has a name per
     connection. The consent line is a live region, and a type guard replaces
     a cast. An Item that already collects reads nothing.
+  - Coordinator review of #44, each fix with a test that failed first and a
+    mutation it catches:
+    - A holdings read that fails after Plaid added the product now asks
+      `/item/get`. If that lists Investments, they are recorded and the
+      route answers `holdings: 'pending'`.
+    - The already-added check runs inside the Item lock (`readSnapshot` is
+      the unlocked body of `takeSnapshot`).
+    - The in-flight Add state is kept per connection.
+    - Left out: keeping the consent prompt across reloads, and remembering
+      `plaid-product-not-supported`. Either costs at most one more click,
+      and neither starts billing.
 - **Remaining:**
   - The consent branch runs only against fixtures, because Sandbox does not
     enforce consent.

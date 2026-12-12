@@ -2427,11 +2427,18 @@ describe('adding investments to a connection', () => {
   const brokerage = { ...account, account_id: 'brokerage' };
   // Plaid after the first holdings call: the Item now lists Investments.
   let added = false;
-  function plaid(failure?: string, itemGetFails = false) {
+  function plaid(
+    failure?: string,
+    itemGetFails = false,
+    // Plaid adds the product, then the call still fails (a timeout after
+    // the answer, PRODUCT_NOT_READY on a just-added Item).
+    failsAfterAdding?: string,
+  ) {
     respond = path => {
       if (path === '/investments/holdings/get') {
         if (failure) throw plaidError(failure);
         added = true;
+        if (failsAfterAdding) throw plaidError(failsAfterAdding);
         return { accounts: [brokerage], holdings: [], securities: [] };
       }
       if (path === '/item/get') {
@@ -2502,7 +2509,7 @@ describe('adding investments to a connection', () => {
       .post(`/items/${itemId}/investments`)
       .set('x-actual-token', 'valid-token')
       .expect(200);
-    expect(result.body.data).toMatchObject({ status: 'added' });
+    expect(result.body.data).toEqual({ status: 'added', holdings: 'stored' });
     expect(
       calls.filter(call => call.path === '/investments/holdings/get'),
     ).toHaveLength(1);
@@ -2540,6 +2547,54 @@ describe('adding investments to a connection', () => {
       .expect(200);
     expect(api.activityHistory(profileId, itemId)).not.toBeNull();
     expect(await investments(server)).toEqual(['collected']);
+  });
+
+  it('records investments Plaid added even when the holdings read then fails', async () => {
+    plaid(undefined, false, 'PRODUCT_NOT_READY');
+    const { api, jobs, server } = setup();
+    const result = await request(server)
+      .post(`/items/${itemId}/investments`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(result.body.data).toEqual({ status: 'added', holdings: 'pending' });
+    expect(api.activityHistory(profileId, itemId)).not.toBeNull();
+    expect(await investments(server)).toEqual(['collected']);
+    expect(
+      jobs
+        .listJobs(owner, { type: 'connectors.refresh' })
+        .map(job => job.state),
+    ).toEqual(['queued']);
+  });
+
+  it('fails, recording nothing, when the holdings read fails and Plaid did not add the product', async () => {
+    plaid('PRODUCT_NOT_READY');
+    const { api, jobs, server } = setup();
+    await request(server)
+      .post(`/items/${itemId}/investments`)
+      .set('x-actual-token', 'valid-token')
+      .expect(res => expect(res.status).toBeGreaterThanOrEqual(400));
+    expect(api.activityHistory(profileId, itemId)).toBeNull();
+    expect(await investments(server)).toEqual(['can_add']);
+    expect(jobs.listJobs(owner)).toEqual([]);
+  });
+
+  it('reads holdings once when two adds for the same connection overlap', async () => {
+    plaid();
+    const { api } = setup();
+    // Both start before either holds the Item's lock, as two tabs
+    // resuming the same consent would.
+    expect(
+      await Promise.all([
+        api.addInvestments(profileId, itemId),
+        api.addInvestments(profileId, itemId),
+      ]),
+    ).toEqual([
+      { status: 'added', holdings: 'stored' },
+      { status: 'added', holdings: 'stored' },
+    ]);
+    expect(
+      calls.filter(call => call.path === '/investments/holdings/get'),
+    ).toHaveLength(1);
   });
 
   it('reads nothing from Plaid when the connection already collects investments', async () => {

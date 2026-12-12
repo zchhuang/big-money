@@ -112,8 +112,8 @@ export function useBankConnections() {
   const [link, setLink] = useState<LinkState>({ status: 'idle' });
   // The connection whose investments need the person's consent first.
   const [consentFor, setConsentFor] = useState<string | null>(null);
-  // The connection an Add investments request is in flight for.
-  const [adding, setAdding] = useState<string | null>(null);
+  // The connections an Add investments request is in flight for.
+  const [adding, setAdding] = useState<string[]>([]);
   // The connection a sign-in on this page just added or repaired.
   const [justConnected, setJustConnected] = useState<string | null>(null);
   // When the list was last read; "due soon" is judged against it.
@@ -340,11 +340,11 @@ export function useBankConnections() {
   async function addInvestments(connectionId: string) {
     setActionError(null);
     setConsentFor(null);
-    setAdding(connectionId);
+    setAdding(ids => [...ids, connectionId]);
     const result = await send('bank-connection-add-investments', {
       connectionId,
     });
-    setAdding(null);
+    setAdding(ids => ids.filter(id => id !== connectionId));
     if ('error' in result) {
       if (result.error === 'plaid-consent-required') {
         setConsentFor(connectionId);
