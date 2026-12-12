@@ -88,21 +88,21 @@ first one.
    setup. Local budget copies record the account that created, downloaded or first opened them
    (`accountUserId` in `metadata.json`); the budget list shows only the signed-in account's copies,
    and opening another account's copy fails as `budget-not-found`. Copies with no owner go to the
-   next account that signs in. Budgeting without a server, the demo, importing and the
-   server-choice screen are developer tools (`isLocalModeAllowed`): Playwright runs against a dev
-   or test build (`isNonProductionEnvironment`; the e2e build sets `REACT_APP_NETLIFY`) get them on
-   their own, which is how the existing e2e suite keeps running, since a user agent alone must not
-   unlock them in production; a dev build gets them only after
-   opening `/dev/local` (`/dev/server` goes back). Any other build that cannot reach its server,
-   the dev build included, shows an error; in a dev build it names `yarn start:server-dev` and
+   next account that signs in. Budgeting without a server, importing and the server-choice
+   screen are developer tools (`isLocalModeAllowed`): a Playwright run against a dev or test
+   build that cannot reach a server falls back to them, and a dev build gets them after opening
+   `/dev/local` (`/dev/server` goes back). Any other build that cannot reach its server, the dev
+   build included, shows an error; in a dev build it names `yarn start:server-dev` and
    `/dev/local` (`/dev/server` also signs the developer out). A browser or desktop app left in
    local mode from before (Actual's "Don't use a server") is pointed back at the server, so it
    gets Log in; its local budgets with no owner go to the next account that signs in there.
-   Planned (user, 2026-12-11): no server choice in any build, so the no-server fallback is to
-   shrink to Playwright runs only and `/dev/local` is likely to go in a follow-up. Trade-off:
-   hiding a local copy is not encryption; anyone with access to the device can read it.
-   Rejected: making every e2e test open `/dev/local`, which would change their entry points for
-   no gain.
+   Trade-off: hiding a local copy is not encryption; anyone with access to the device can read
+   it.
+   Decided (user, 2026-12-12): Big Money is self-hosted. The app always talks to the one server
+   its owner runs, and local mode, `/dev/local` and the server-choice screen are being removed.
+   The e2e suite already runs against real servers (2026-12-12): each run starts its own on
+   temporary data, signs up an owner, and each test signs in and opens `/dev/demo`, which makes
+   the demo budget and saves it on the server (dev and e2e builds only).
 9. **Password reset.** Decision: `yarn workspace @actual-app/sync-server run reset-user-password
    <email>` prompts for a new password on the server machine and ends every session of that user.
 10. **Who can sign up.** Decision (user, 2026-12-08): the first sign-up claims the server (taking

@@ -175,11 +175,15 @@ export class Navigation {
   async createAccount(data: AccountEntry) {
     await this.openAccountNavigation();
     await this.page.getByRole('button', { name: 'Add account' }).click();
+    // With a server, the app first offers bank sync or a local account.
+    await this.page
+      .getByRole('button', { name: 'Create a local account' })
+      .click();
 
     // Wait for the form heading to confirm it is fully mounted before
     // touching any fields.
     await this.page
-      .getByRole('heading', { name: 'Add account' })
+      .getByRole('heading', { name: 'Create Local Account' })
       .waitFor({ state: 'visible' });
 
     await fillReactInput(this.page.getByLabel('Name'), data.name);

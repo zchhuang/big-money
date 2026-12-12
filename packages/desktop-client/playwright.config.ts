@@ -2,14 +2,81 @@ import path from 'node:path';
 
 import { defineConfig } from '@playwright/test';
 
-const e2ePort = Number(process.env.E2E_PORT) || 3001;
+// Every run talks to a Big Money sync server, as the app always does. The
+// config starts two, each on a data directory of its own that is removed when
+// it stops (e2e/server/start-server.mjs):
+// - the app server, which e2e/global-setup.ts claims by signing up one owner;
+//   every test but the accounts one signs in as that owner;
+// - the accounts server, left unclaimed for e2e/accounts-auth.test.ts.
+// With E2E_START_URL (and E2E_ACCOUNTS_START_URL) nothing is started: point
+// them at fresh servers. See README.md.
+const serverPort = Number(process.env.E2E_PORT) || 5106;
+const accountsServerPort = serverPort + 100;
+const isBuild = Boolean(process.env.E2E_USE_BUILD);
+const repoRoot = path.join(__dirname, '..', '..');
+
+const appBaseURL =
+  process.env.E2E_START_URL ?? `http://127.0.0.1:${serverPort}`;
+const accountsBaseURL = process.env.E2E_START_URL
+  ? process.env.E2E_ACCOUNTS_START_URL
+  : `http://127.0.0.1:${accountsServerPort}`;
+
+function syncServer(port: number, { buildFirst }: { buildFirst: boolean }) {
+  const start = 'node packages/desktop-client/e2e/server/start-server.mjs';
+  return {
+    cwd: repoRoot,
+    command: buildFirst
+      ? `yarn workspace @actual-app/sync-server build && ${start}`
+      : start,
+    env: {
+      E2E_SERVER_PORT: String(port),
+      E2E_SERVER_DEV: isBuild ? '0' : '1',
+    },
+    url: `http://127.0.0.1:${port}/health`,
+    // A server left from another run is already claimed.
+    reuseExistingServer: false,
+    gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 10_000 },
+    stdout: 'ignore' as const,
+    stderr: 'pipe' as const,
+    timeout: 180_000,
+  };
+}
+
+const webServers = process.env.E2E_START_URL
+  ? undefined
+  : [
+      // Without a prebuilt bundle, the servers proxy the app from Vite.
+      ...(isBuild
+        ? []
+        : [
+            {
+              cwd: repoRoot,
+              command: 'yarn start',
+              url: 'http://localhost:3001',
+              reuseExistingServer: !process.env.CI,
+              stdout: 'ignore' as const,
+              stderr: 'pipe' as const,
+              ignoreHTTPSErrors: true,
+              timeout: 120_000,
+            },
+          ]),
+      // CI builds the sync server once, beside the web bundle.
+      syncServer(serverPort, { buildFirst: !isBuild }),
+      syncServer(accountsServerPort, { buildFirst: false }),
+    ];
 
 export default defineConfig({
   timeout: 60000, // 60 seconds
   retries: 1,
   fullyParallel: true,
-  workers: Number(process.env.E2E_WORKERS) || (process.env.CI ? 4 : undefined),
+  // GitHub-hosted runners have 2 cores, shared with the two sync servers.
+  workers: Number(process.env.E2E_WORKERS) || (process.env.CI ? 2 : undefined),
   testDir: 'e2e/',
+  // Snapshots keep the browser in their name, as before the suite had
+  // projects; the default would put the project's name there instead.
+  snapshotPathTemplate:
+    '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-chromium{-snapshotSuffix}{ext}',
+  globalSetup: './e2e/global-setup.ts',
   reporter: process.env.CI
     ? [['blob'], ['list'], ['junit', { outputFile: 'test-results/junit.xml' }]]
     : [['html', { open: 'never' }]],
@@ -17,7 +84,6 @@ export default defineConfig({
     userAgent: 'playwright',
     screenshot: 'only-on-failure',
     browserName: 'chromium',
-    baseURL: process.env.E2E_START_URL ?? `http://localhost:${e2ePort}`,
     trace: 'on-first-retry',
     ignoreHTTPSErrors: true,
   },
@@ -36,18 +102,19 @@ export default defineConfig({
     // anti-aliasing noise.
     toHaveScreenshot: { maxDiffPixels: 5, threshold: 0.05 },
   },
-  webServer: process.env.E2E_START_URL
-    ? undefined
-    : {
-        cwd: path.join(__dirname, '..', '..'),
-        command: process.env.E2E_USE_BUILD
-          ? `PORT=${e2ePort} node packages/desktop-client/bin/serve-build.mjs`
-          : 'yarn start',
-        url: `http://localhost:${e2ePort}`,
-        reuseExistingServer: !process.env.CI,
-        stdout: 'ignore',
-        stderr: 'pipe',
-        ignoreHTTPSErrors: true,
-        timeout: 120_000,
-      },
+  projects: [
+    {
+      name: 'accounts',
+      testMatch: /accounts-auth\.test\.ts$/,
+      // A retry would find the server already claimed.
+      retries: 0,
+      use: { baseURL: accountsBaseURL },
+    },
+    {
+      name: 'app',
+      testIgnore: /accounts-auth\.test\.ts$/,
+      use: { baseURL: appBaseURL },
+    },
+  ],
+  webServer: webServers,
 });
