@@ -430,15 +430,6 @@ export async function applyLedgerPlan(
         holdOnBudget(opening.transaction.account, financialAccountId);
       }
     }
-    for (const { financialAccountId, reason } of secondValuations.held) {
-      if (reason !== 'on-budget') continue;
-      const valuation = valuations.find(
-        v => v.financialAccountId === financialAccountId,
-      );
-      if (valuation) {
-        holdOnBudget(valuation.transaction.account, financialAccountId);
-      }
-    }
     const guardedBalances =
       plan.balances && guardTrackingBalances(plan.balances, onBudget);
     const planBalances = guardedBalances ?? [];
@@ -476,7 +467,28 @@ export async function applyLedgerPlan(
         imported_id,
       ]);
     }
-    await saveBankBalances(guardedBalances, waiting, valuationsWaiting);
+    // A tracking account, with the months the user reconciled away from
+    // the market value, for the balance check to explain.
+    const tracking = new Map<
+      string,
+      Array<{ importedId: string; amount: number }>
+    >();
+    for (const opening of openings) {
+      if (opening.tracking) tracking.set(opening.transaction.account, []);
+    }
+    for (const { financialAccountId, month, reason } of secondValuations.held) {
+      if (reason !== 'locked') continue;
+      const valuation = valuationByMonth.get(`${financialAccountId}:${month}`);
+      if (!valuation) continue;
+      const { account, imported_id, amount } = valuation.transaction;
+      tracking.get(account)?.push({ importedId: imported_id, amount });
+    }
+    await saveBankBalances(
+      guardedBalances,
+      waiting,
+      valuationsWaiting,
+      tracking,
+    );
     return {
       second,
       ...countAdds(first.adds, rows, addedIds),

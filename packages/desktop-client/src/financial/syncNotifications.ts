@@ -26,8 +26,8 @@ function valuationChanges(ledger: FinancialSyncResult['ledger']) {
 
 /**
  * Investment accounts whose rows were left out because their budget account
- * is on budget (W5.1). Their rows are in the held count like any listed
- * hold; this says what to do about them.
+ * is on budget (W5.1): one hold each, on the account's opening. They have a
+ * warning of their own, so the held count leaves them out.
  */
 function onBudgetInvestments(ledger: FinancialSyncResult['ledger']) {
   return new Set(
@@ -88,11 +88,15 @@ function describe(
   });
   // What the held list in Review shows, openings included, so the count is
   // the list's; the user's own choices are not counted (shared/held.ts).
+  // An on-budget investment account has its own warning below, so it is
+  // counted there, once.
   const listed = [
     ...ledger.held,
     ...ledger.openings.held,
     ...ledger.valuations.held,
-  ].filter(h => isListedHeldReason(h.reason)).length;
+  ].filter(
+    h => isListedHeldReason(h.reason) && h.reason !== 'on-budget',
+  ).length;
   if (listed > 0) {
     notifications.push({
       type: 'warning',
@@ -131,8 +135,13 @@ function describe(
       type: 'warning',
       message: t(
         '{{count}} investment accounts are mapped to on-budget accounts, so their value was left out. In Bank Sync, map them to off-budget accounts.',
-        { count: onBudget },
+        {
+          count: onBudget,
+          defaultValue_one:
+            '{{count}} investment account is mapped to an on-budget account, so its value was left out. In Bank Sync, map it to an off-budget account.',
+        },
       ),
+      ...(openReview && { button: { title: t('Review'), action: openReview } }),
     });
   }
   if (refresh.failed.length > 0) {

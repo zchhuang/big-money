@@ -32,8 +32,10 @@ function key({ financialAccountId, month }: LedgerPlanValuation) {
  * reconciled, split or deleted it, when another device's copy has not
  * arrived, or when two copies exist; never added when it would be zero. It
  * never waits for the account's own history: each month's change stands on
- * its own. A row for an on-budget account is held `on-budget`, written or
- * not.
+ * its own. A month whose change is unknown (`incomplete`) is held
+ * `value-incomplete`, its row neither written nor changed. A row for an
+ * on-budget account is not decided at all: the account's opening is held
+ * `on-budget` once for it (`guardTrackingOpenings`).
  */
 export function decideValuations(
   valuations: readonly LedgerPlanValuation[],
@@ -55,6 +57,9 @@ export function decideValuations(
       openAccounts.has(transaction.account) &&
       !offBudget.has(transaction.account)
     ) {
+      continue;
+    }
+    if (valuation.incomplete) {
       const row = rows.find(
         r => r.imported_id === transaction.imported_id && !r.tombstone,
       );
@@ -62,7 +67,7 @@ export function decideValuations(
         financialAccountId,
         month,
         id: valuation.actualTransactionId ?? row?.id ?? null,
-        reason: 'on-budget',
+        reason: 'value-incomplete',
       });
       continue;
     }

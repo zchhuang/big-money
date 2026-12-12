@@ -14,6 +14,12 @@ export type BankBalanceDescription = {
   adjustment: number | null;
   /** Why the Starting Balance moves on its own; null when it does not. */
   openingNote: string | null;
+  /**
+   * An investment account's tracking account (W5.1): rows that count money
+   * twice, or reconciled months away from the market value; null when
+   * neither.
+   */
+  trackingNote: string | null;
 };
 
 type Formatters = {
@@ -38,6 +44,10 @@ function unavailableDetail(
       return t(
         'This is an investment account on budget, so its value is left out. Map it to an off-budget account in Bank Sync.',
       );
+    case 'value-incomplete':
+      return t(
+        'A holding in this investment account has no price yet, so its market value is not known.',
+      );
     default:
       return t('The bank did not report a balance at the last sync.');
   }
@@ -54,6 +64,31 @@ export function describeBankBalanceCheck(
         'The Starting Balance follows the bank until you reconcile this account. A change you make to it by hand is put back at the next bank sync. Reconciling while a posted transaction is still on its way to the budget keeps that amount in the Starting Balance.',
       )
     : null;
+  const trackingNote =
+    [
+      check.trackingTransfers > 0
+        ? t(
+            '{{count}} transactions here were not written by bank sync, such as a transfer from checking. The market value already counts money moved into this account, so they count it twice. In checking, categorize the transfer as a transfer to an off-budget account without a matching transaction here, or delete these transactions.',
+            {
+              count: check.trackingTransfers,
+              defaultValue_one:
+                '{{count}} transaction here was not written by bank sync, such as a transfer from checking. The market value already counts money moved into this account, so it is counted twice. In checking, categorize the transfer as a transfer to an off-budget account without a matching transaction here, or delete this transaction.',
+            },
+          )
+        : null,
+      check.reconciledValuationDifference !== 0
+        ? t(
+            'Bank sync does not change a month you reconciled. Your reconciled months differ from the market value by {{difference}}.',
+            {
+              difference: format.amount(
+                Math.abs(check.reconciledValuationDifference),
+              ),
+            },
+          )
+        : null,
+    ]
+      .filter(note => note !== null)
+      .join(' ') || null;
   const pending =
     check.pending !== 0
       ? ' ' +
@@ -79,6 +114,7 @@ export function describeBankBalanceCheck(
             ].join(' '),
       adjustment: null,
       openingNote,
+      trackingNote,
     };
   }
   const asOf = check.asOf ? format.date(check.asOf) : null;
@@ -93,6 +129,7 @@ export function describeBankBalanceCheck(
           : t('Bank balance {{bank}}.', { bank })) + pending,
       adjustment: null,
       openingNote,
+      trackingNote,
     };
   }
   const budget = format.amount(check.budgetBalance);
@@ -106,6 +143,7 @@ export function describeBankBalanceCheck(
       ),
       adjustment: null,
       openingNote,
+      trackingNote,
     };
   }
   if (check.valuationWaiting) {
@@ -118,6 +156,7 @@ export function describeBankBalanceCheck(
       ),
       adjustment: null,
       openingNote,
+      trackingNote,
     };
   }
   return {
@@ -142,7 +181,11 @@ export function describeBankBalanceCheck(
       pending,
     // A following Starting Balance already holds the bank's figure; an
     // adjustment on top would be counted twice once it moves again.
-    adjustment: check.openingFollows ? null : -check.difference,
+    // So would one in a tracking account: the market value is the
+    // account's balance, and the note says where the difference is from.
+    adjustment:
+      check.openingFollows || trackingNote !== null ? null : -check.difference,
     openingNote,
+    trackingNote,
   };
 }

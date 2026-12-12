@@ -20,6 +20,8 @@ function check(patch: Partial<BankBalanceCheck> = {}): BankBalanceCheck {
     openingFollows: false,
     openingWaiting: false,
     valuationWaiting: false,
+    trackingTransfers: 0,
+    reconciledValuationDifference: 0,
     ...patch,
   };
 }
@@ -32,6 +34,7 @@ describe('describeBankBalanceCheck', () => {
       detail: 'Bank balance 500.00 as of 2026-11-12.',
       adjustment: null,
       openingNote: null,
+      trackingNote: null,
     });
   });
 
@@ -104,6 +107,30 @@ describe('describeBankBalanceCheck', () => {
       status: 'Waiting for another device',
       adjustment: null,
     });
+  });
+
+  it('explains a transfer into a tracking account and a reconciled month, offering no adjustment', () => {
+    const described = describeBankBalanceCheck(
+      t,
+      check({
+        budgetBalance: 60937,
+        difference: 10937,
+        trackingTransfers: 1,
+        reconciledValuationDifference: -63,
+      }),
+      format,
+    );
+    expect(described).toMatchObject({
+      tone: 'attention',
+      status: 'Differs from the bank by 109.37',
+      adjustment: null,
+    });
+    expect(described.trackingNote).toContain(
+      '1 transaction here was not written by bank sync',
+    );
+    expect(described.trackingNote).toContain(
+      'Your reconciled months differ from the market value by 0.63.',
+    );
   });
 
   it('offers the adjustment for a card the budget shows owing less than the bank', () => {

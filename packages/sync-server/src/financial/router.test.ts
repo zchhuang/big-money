@@ -1263,9 +1263,34 @@ describe('financial API portfolio', () => {
     store().ingestBatch(fixtureBrokerageBatch());
     // The other profile has a brokerage of its own.
     store(THEM).ingestBatch(fixtureBrokerageBatch());
+    // An investment account maps only to an off-budget account, which the
+    // app says; without it, or with a malformed flag, nothing is mapped.
+    const refused = await send(`/accounts/${taxable()}/map`, {
+      actualAccountId: 'actual-brokerage',
+      importStartDate: null,
+    }).expect(409);
+    expect(refused.body.reason).toBe('investment-needs-off-budget');
     await send(`/accounts/${taxable()}/map`, {
       actualAccountId: 'actual-brokerage',
       importStartDate: null,
+      offBudget: 'yes',
+    }).expect(400);
+    await send(`/accounts/${taxable()}/map`, {
+      actualAccountId: 'actual-brokerage',
+      importStartDate: null,
+      offBudget: false,
+    }).expect(409);
+    expect(
+      store()
+        .accounts()
+        .find(a => a.id === taxable()),
+    ).toMatchObject({
+      actualAccountId: null,
+    });
+    await send(`/accounts/${taxable()}/map`, {
+      actualAccountId: 'actual-brokerage',
+      importStartDate: null,
+      offBudget: true,
     }).expect(200);
 
     const overview = await send('/portfolio/overview').expect(200);

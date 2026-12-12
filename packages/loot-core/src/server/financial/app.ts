@@ -149,6 +149,11 @@ function refusesOnBudgetInvestment(
   );
 }
 
+/** Whether a budget account is off budget, for the server's check. */
+async function isOffBudget(actualAccountId: string) {
+  return Boolean((await db.getAccount(actualAccountId))?.offbudget);
+}
+
 /** The bank account's mapping in this budget now, if the server says. */
 async function currentMapping(
   id: FinancialAccountEntity['id'],
@@ -184,10 +189,13 @@ function mapBody(
   importStartDate: string | null,
   previewRevision: string | undefined,
   moveFrom: string | undefined,
+  offBudget: boolean,
 ) {
   return {
     actualAccountId,
     importStartDate,
+    // The server refuses an investment account without it (W5.1).
+    offBudget,
     ...(previewRevision === undefined
       ? {}
       : { previewRevision, budgetCurrency: 'USD' }),
@@ -265,7 +273,13 @@ async function mapAndAdopt({
   const before = 'data' in read ? read.data : null;
   let mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
-    mapBody(actualAccountId, importStartDate, previewRevision, moveFrom),
+    mapBody(
+      actualAccountId,
+      importStartDate,
+      previewRevision,
+      moveFrom,
+      Boolean(account.offbudget),
+    ),
   );
   if (
     adopt.length > 0 &&
@@ -301,12 +315,17 @@ async function mapAndAdopt({
           actualAccountId: moveFrom,
           importStartDate: before?.importStartDate ?? null,
           moveFrom: actualAccountId,
+          offBudget: await isOffBudget(moveFrom),
         },
       );
     } else if (before?.actualAccountId === actualAccountId) {
       undone = await request<FinancialAccountEntity>(
         `/accounts/${encodeURIComponent(id)}/map`,
-        { actualAccountId, importStartDate: before.importStartDate },
+        {
+          actualAccountId,
+          importStartDate: before.importStartDate,
+          offBudget: await isOffBudget(actualAccountId),
+        },
       );
     } else {
       undone = await requestUnmap(id);
@@ -420,7 +439,9 @@ async function mapFinancialAccountToNew({
   const before = 'data' in read ? read.data : null;
   const mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
-    mapBody(actualAccountId, importStartDate, previewRevision, moveFrom),
+    // The account made here is off budget for an investment account
+    // (OFF_BUDGET_TYPES), the only kind the server checks.
+    mapBody(actualAccountId, importStartDate, previewRevision, moveFrom, true),
   );
   if ('error' in mapped) return mapped;
   // Investments and loans are tracked off budget, as Actual suggests for
@@ -453,6 +474,7 @@ async function mapFinancialAccountToNew({
           actualAccountId: moveFrom,
           importStartDate: before?.importStartDate ?? null,
           moveFrom: actualAccountId,
+          offBudget: await isOffBudget(moveFrom),
         },
       );
     }

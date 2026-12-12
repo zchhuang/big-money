@@ -28,6 +28,7 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-already-mapped': 409,
   'financial-preview-changed': 409,
   'financial-mapping-changed': 409,
+  'investment-needs-off-budget': 409,
   'financial-account-not-mapped': 404,
   'financial-transaction-not-found': 404,
   'financial-transaction-already-mapped': 409,
@@ -328,6 +329,11 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     if (moveFrom !== undefined && typeof moveFrom !== 'string') {
       throw new Error('invalid-actual-account-id');
     }
+    // Whether the budget account is off budget, which only the app can see.
+    const offBudget: unknown = req.body?.offBudget;
+    if (offBudget !== undefined && typeof offBudget !== 'boolean') {
+      throw new Error('invalid-off-budget');
+    }
     if (previewRevision === undefined && budgetCurrency !== undefined) {
       throw new Error('invalid-preview-revision');
     }
@@ -352,6 +358,7 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
           ? { preview: { revision: previewRevision, budgetCurrency } }
           : {}),
         ...(isString(moveFrom) ? { moveFrom } : {}),
+        offBudget: offBudget === true,
       },
     );
   });

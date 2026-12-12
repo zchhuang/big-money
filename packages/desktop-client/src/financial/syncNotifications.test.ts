@@ -100,36 +100,22 @@ describe('financialSyncNotifications', () => {
     }
   });
 
-  it('warns once per investment account left out of an on-budget account', () => {
+  it('warns once per investment account left out of an on-budget account, and leaves it out of the held count', () => {
+    // Each on-budget account is held once, on its opening (valuations.ts).
     const outcome = result({
       ledger: {
         openings: {
           added: 0,
           updated: 0,
-          held: [{ financialAccountId: 'brk', id: null, reason: 'on-budget' }],
+          held: [
+            { financialAccountId: 'brk', id: null, reason: 'on-budget' },
+            { financialAccountId: 'ira', id: null, reason: 'on-budget' },
+          ],
         },
         valuations: {
           added: 0,
           updated: 0,
           held: [
-            {
-              financialAccountId: 'brk',
-              month: '2026-11',
-              id: null,
-              reason: 'on-budget',
-            },
-            {
-              financialAccountId: 'brk',
-              month: '2026-12',
-              id: null,
-              reason: 'on-budget',
-            },
-            {
-              financialAccountId: 'ira',
-              month: '2026-12',
-              id: null,
-              reason: 'on-budget',
-            },
             // Listed in Review, and counted with the other held rows.
             {
               financialAccountId: 'roth',
@@ -137,25 +123,31 @@ describe('financialSyncNotifications', () => {
               id: 'r',
               reason: 'locked',
             },
+            {
+              financialAccountId: 'roth',
+              month: '2027-01',
+              id: null,
+              reason: 'value-incomplete',
+            },
           ],
         },
       },
     });
+    const openReview = vi.fn();
     expect(hasLedgerChanges(outcome)).toBe(false);
-    expect(financialSyncNotifications(outcome)).toEqual([
+    expect(financialSyncNotifications(outcome, { openReview })).toEqual([
       { type: 'message', message: 'Bank activity is up to date.' },
-      // The held count is Review's list: the opening, three months and the
-      // reconciled one.
       expect.objectContaining({
         type: 'warning',
         message:
-          '5 bank transactions were held back because they conflict with changes in your budget.',
+          '2 bank transactions were held back because they conflict with changes in your budget.',
       }),
       {
         type: 'warning',
         sticky: true,
         message:
           '2 investment accounts are mapped to on-budget accounts, so their value was left out. In Bank Sync, map them to off-budget accounts.',
+        button: { title: 'Review', action: openReview },
       },
     ]);
   });

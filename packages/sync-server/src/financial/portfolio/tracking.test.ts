@@ -27,6 +27,14 @@ let store: ReturnType<typeof createFinancialStore>;
 function taxable(target = store) {
   return target.resolveAccount(FIXTURE_SOURCE, 'fx-taxable').id;
 }
+// The fixture's index fund with no price, so its value is unknown.
+function unpriced() {
+  return FIXTURE_TAXABLE.map((position): SourcePosition =>
+    position.securityExternalId === 'fx-index'
+      ? { ...position, price: null, priceAsOf: null, value: null }
+      : position,
+  );
+}
 // The fixture's index fund at another price, on another day.
 function repriced(units: string, priceAsOf: string, value: string) {
   return FIXTURE_TAXABLE.map((position): SourcePosition =>
@@ -66,7 +74,9 @@ beforeEach(() => {
   applyFinancialSchema(db);
   store = createFinancialStore(db, vault, 'profile-a');
   store.ingestBatch(fixtureBrokerageBatch());
-  store.mapAccount(taxable(), 'budget-a', 'actual-brokerage', null);
+  store.mapAccount(taxable(), 'budget-a', 'actual-brokerage', null, {
+    offBudget: true,
+  });
 });
 afterEach(() => db.close());
 
@@ -88,7 +98,10 @@ describe('tracking account plan', () => {
         },
       },
     ]);
-    expect(valuations).toEqual([]);
+    // The opening's month, with no change since: a row of 0, never added.
+    expect(
+      valuations?.map(v => [v.month, v.transaction.amount, v.incomplete]),
+    ).toEqual([['2026-12', 0, undefined]]);
     expect(balances).toEqual([
       {
         account: 'actual-brokerage',
@@ -159,6 +172,115 @@ describe('tracking account plan', () => {
     });
   });
 
+  it("sets a month back to 0 when a later read returns to the previous month's close", () => {
+    // December closes at the fixture's value; January rises, then a later
+    // January read returns to it.
+    readAgain(
+      2,
+      '2027-01-14T12:00:00Z',
+      repriced('10225', '2027-01-14', '127813'),
+    );
+    expect(
+      plan().valuations?.map(v => [v.month, v.transaction.amount]),
+    ).toEqual([
+      ['2026-12', 0],
+      ['2027-01', 1250],
+    ]);
+    readAgain(3, '2027-01-20T12:00:00Z');
+    const { valuations, balances } = plan();
+    // January is planned at 0, so the +12.50 row written for it is set back.
+    expect(valuations?.map(v => [v.month, v.transaction.amount])).toEqual([
+      ['2026-12', 0],
+      ['2027-01', 0],
+    ]);
+    expect(balances?.[0].bankBalance).toBe(327577);
+  });
+
+  it('sets a written month no longer in the history back to 0', () => {
+    store.acknowledgeLedger('budget-a', {
+      transactions: [],
+      removals: [],
+      valuations: [
+        {
+          financialAccountId: taxable(),
+          month: '2026-10',
+          actualTransactionId: 'row-october',
+        },
+      ],
+    });
+    expect(
+      plan().valuations?.map(v => [
+        v.month,
+        v.actualTransactionId,
+        v.transaction.date,
+        v.transaction.amount,
+      ]),
+    ).toEqual([
+      ['2026-10', 'row-october', '2026-10-01', 0],
+      ['2026-12', null, '2026-12-11', 0],
+    ]);
+  });
+
+  it('holds a month with no fully valued read, and leaves the balance unknown, until the price arrives', () => {
+    // January: the index fund has no price, so it would count as $0.
+    readAgain(2, '2027-01-05T12:00:00Z', unpriced());
+    const waiting = plan();
+    expect(
+      waiting.valuations?.map(v => [
+        v.month,
+        v.transaction.amount,
+        v.incomplete,
+      ]),
+    ).toEqual([
+      ['2026-12', 0, undefined],
+      ['2027-01', 0, true],
+    ]);
+    expect(waiting.balances?.[0]).toEqual({
+      account: 'actual-brokerage',
+      bankBalance: null,
+      asOf: null,
+      unavailable: [
+        { financialAccountId: taxable(), reason: 'value-incomplete' },
+      ],
+    });
+    // The price arrives at 101.00: January's change is the market's only.
+    readAgain(
+      3,
+      '2027-01-06T12:00:00Z',
+      repriced('10100', '2027-01-06', '126250'),
+    );
+    const known = plan();
+    expect(
+      known.valuations?.map(v => [v.month, v.transaction.amount, v.incomplete]),
+    ).toEqual([
+      ['2026-12', 0, undefined],
+      // 12.5 × (101.00 − 101.25).
+      ['2027-01', -313, undefined],
+    ]);
+    expect(known.balances?.[0].bankBalance).toBe(327577 - 313);
+  });
+
+  it('has no rows, and an unknown balance, when no read valued every holding', () => {
+    const other = createFinancialStore(db, vault, 'profile-b');
+    other.ingestBatch(
+      fixtureBrokerageBatch({
+        holdings: [{ sourceAccountId: 'fx-taxable', positions: unpriced() }],
+      }),
+    );
+    other.mapAccount(taxable(other), 'budget-b', 'actual-theirs', null, {
+      offBudget: true,
+    });
+    const { openings, valuations, balances } = other.projection(
+      'budget-b',
+      'USD',
+    );
+    expect(openings).toEqual([]);
+    expect(valuations).toEqual([]);
+    expect(balances?.[0].unavailable).toEqual([
+      { financialAccountId: taxable(other), reason: 'value-incomplete' },
+    ]);
+  });
+
   it('leaves out unmapped accounts, and says why an account has no balance', () => {
     const ira = store.resolveAccount(FIXTURE_SOURCE, 'fx-ira').id;
     expect(plan().openings?.map(o => o.financialAccountId)).toEqual([
@@ -182,7 +304,9 @@ describe('tracking account plan', () => {
       }),
     );
     const roth = store.resolveAccount(FIXTURE_SOURCE, 'fx-roth').id;
-    store.mapAccount(roth, 'budget-a', 'actual-roth', null);
+    store.mapAccount(roth, 'budget-a', 'actual-roth', null, {
+      offBudget: true,
+    });
     expect(plan().balances).toContainEqual({
       account: 'actual-roth',
       bankBalance: null,
@@ -286,7 +410,9 @@ describe('valuation row acknowledgements', () => {
     // The other profile has a brokerage of its own, mapped in its budget.
     const other = createFinancialStore(db, vault, 'profile-b');
     other.ingestBatch(fixtureBrokerageBatch());
-    other.mapAccount(taxable(other), 'budget-b', 'actual-theirs', null);
+    other.mapAccount(taxable(other), 'budget-b', 'actual-theirs', null, {
+      offBudget: true,
+    });
     expect(() => acknowledge('2026-12', 'row-x', other, 'budget-b')).toThrow(
       'financial-account-not-found',
     );
@@ -296,7 +422,9 @@ describe('valuation row acknowledgements', () => {
     withChange();
     acknowledge('2026-12', 'row-december');
     store.unmapAccount(taxable(), 'budget-a');
-    store.mapAccount(taxable(), 'budget-a', 'actual-brokerage', null);
+    store.mapAccount(taxable(), 'budget-a', 'actual-brokerage', null, {
+      offBudget: true,
+    });
     expect(plan().valuations?.[0].actualTransactionId).toBeNull();
   });
 });

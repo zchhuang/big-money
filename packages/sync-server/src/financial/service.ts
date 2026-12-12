@@ -942,6 +942,7 @@ export function createFinancialService(
       {
         preview: expected,
         moveFrom,
+        offBudget,
       }: {
         // The preview the user confirmed: refused if what it showed changed.
         preview?: { revision: string; budgetCurrency: string };
@@ -949,11 +950,18 @@ export function createFinancialService(
         // mapped again in the same transaction, so a refused move keeps the
         // old mapping; refused if the mapping is no longer this.
         moveFrom?: string;
+        // The app says the budget account is off budget. An investment
+        // account maps only to one (W5.1): on budget its value would count
+        // as income. The app checks first; this holds for any caller.
+        offBudget?: boolean;
       } = {},
     ) {
       activeBudget(fileId);
       identifier(actualId);
       if (moveFrom !== undefined) identifier(moveFrom);
+      if (account(id, fileId).type === 'investment' && offBudget !== true) {
+        throw new Error('investment-needs-off-budget');
+      }
       if (importStartDate !== null && !isCalendarDate(importStartDate)) {
         throw new Error('invalid-financial-date');
       }

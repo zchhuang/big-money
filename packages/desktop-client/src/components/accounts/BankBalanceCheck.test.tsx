@@ -31,6 +31,8 @@ const differs: Check = {
   openingFollows: false,
   openingWaiting: false,
   valuationWaiting: false,
+  trackingTransfers: 0,
+  reconciledValuationDifference: 0,
 };
 
 function heldRow(key: string): HeldRow {

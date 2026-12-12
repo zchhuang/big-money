@@ -14,6 +14,8 @@ const LISTED: ReadonlySet<string> = new Set<HeldListReason>([
   'account-unavailable',
   // An investment account's rows in an on-budget account (W5.1).
   'on-budget',
+  // A month of an investment account with a holding not valued (W5.1).
+  'value-incomplete',
 ]);
 
 export function isListedHeldReason(reason: string): reason is HeldListReason {

@@ -52,7 +52,12 @@ describe('financial account handlers', () => {
     expect(result).toEqual({ data: serverAccount });
     expect(request).toHaveBeenCalledWith(
       getServer()?.FINANCIAL_SERVER + '/accounts/canonical%2Fchecking/map',
-      { actualAccountId: 'acct-open', importStartDate: '2026-11-01' },
+      {
+        actualAccountId: 'acct-open',
+        importStartDate: '2026-11-01',
+        // The server refuses an investment account without it.
+        offBudget: false,
+      },
       {
         'X-ACTUAL-TOKEN': 'test-token',
         'X-Actual-File-Id': 'financial-budget',
@@ -490,6 +495,7 @@ describe('financial account history preview and adoption', () => {
     expect(calls.find(([path]) => path.endsWith('/map'))?.[1]).toEqual({
       actualAccountId: 'acct-open',
       importStartDate: '2026-11-01',
+      offBudget: false,
       previewRevision: preview.revision,
       budgetCurrency: 'USD',
     });
@@ -531,6 +537,7 @@ describe('financial account history preview and adoption', () => {
       {
         actualAccountId: 'acct-open',
         importStartDate: null,
+        offBudget: false,
         previewRevision: preview.revision,
         budgetCurrency: 'USD',
         moveFrom: 'acct-before',
@@ -540,6 +547,7 @@ describe('financial account history preview and adoption', () => {
         actualAccountId: 'acct-before',
         importStartDate: '2026-11-01',
         moveFrom: 'acct-open',
+        offBudget: false,
       },
     ]);
     expect(calls.some(([path]) => path.endsWith('/unmap'))).toBe(false);
@@ -865,6 +873,7 @@ describe('financial account mapping changes', () => {
         {
           actualAccountId: 'acct-other',
           importStartDate: null,
+          offBudget: false,
           moveFrom: 'acct-open',
         },
         expect.anything(),
@@ -916,6 +925,8 @@ describe('financial account mapping changes', () => {
       {
         actualAccountId: result.data.actualAccountId,
         importStartDate: '2026-11-01',
+        // Made off budget if it is an investment account.
+        offBudget: true,
       },
       expect.anything(),
     );
@@ -1002,12 +1013,14 @@ describe('financial account mapping changes', () => {
     expect(moved).toEqual({
       actualAccountId: expect.any(String),
       importStartDate: null,
+      offBudget: true,
       moveFrom: 'acct-open',
     });
     expect(back).toEqual({
       actualAccountId: 'acct-open',
       importStartDate: '2026-10-01',
       moveFrom: moved.actualAccountId,
+      offBudget: false,
     });
     expect(bodies).toHaveLength(2);
   });

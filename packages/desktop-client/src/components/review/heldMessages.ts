@@ -78,6 +78,8 @@ export function describeHeld(t: TFunction, row: HeldRow): HeldSentence {
           };
     case 'on-budget':
       return onBudget(t);
+    case 'value-incomplete':
+      return valueIncomplete(t);
     default:
       return unknownReason(t, row.reason);
   }
@@ -130,6 +132,8 @@ function describeRemoval(t: TFunction, row: HeldRow): HeldSentence {
       };
     case 'on-budget':
       return onBudget(t);
+    case 'value-incomplete':
+      return valueIncomplete(t);
     default:
       return unknownReason(t, row.reason);
   }
@@ -188,6 +192,8 @@ function describeOpening(t: TFunction, row: HeldRow): HeldSentence {
       };
     case 'on-budget':
       return onBudget(t);
+    case 'value-incomplete':
+      return valueIncomplete(t);
     default:
       return unknownReason(t, row.reason);
   }
@@ -243,9 +249,22 @@ function describeValuation(t: TFunction, row: HeldRow): HeldSentence {
       };
     case 'on-budget':
       return onBudget(t);
+    case 'value-incomplete':
+      return valueIncomplete(t);
     default:
       return unknownReason(t, row.reason);
   }
+}
+
+// A month whose change in market value is unknown: a holding had no price
+// (W5.1). Only a valuation is held for it.
+function valueIncomplete(t: TFunction): HeldSentence {
+  return {
+    why: t(
+      'A holding in this investment account had no price this month, so its change in market value is not known. Bank sync does not record it.',
+    ),
+    ends: t('It is recorded once the price arrives, at a later sync.'),
+  };
 }
 
 // An investment account's value in an on-budget account would count as

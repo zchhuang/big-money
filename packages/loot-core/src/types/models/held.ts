@@ -12,7 +12,12 @@ export type HeldListReason =
   | 'mapping-conflict'
   | 'account-unavailable'
   /** An investment account's value rows go only to an off-budget account. */
-  | 'on-budget';
+  | 'on-budget'
+  /**
+   * No read in the month valued every holding, so the month's change in
+   * market value is unknown and is not written (W5.1).
+   */
+  | 'value-incomplete';
 
 /** A transaction's figures, as the bank reports it or the budget holds it. */
 export type HeldFigures = {

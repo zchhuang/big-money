@@ -99,7 +99,10 @@ export type OpeningDecision = {
 };
 
 /** Why a valuation row was not written or changed. */
-export type ValuationHeldReason = Exclude<OpeningHeldReason, 'own-history'>;
+export type ValuationHeldReason =
+  | Exclude<OpeningHeldReason, 'own-history'>
+  /** The month's change is unknown: a holding had no value. */
+  | 'value-incomplete';
 
 /** What to do with the plan's valuation rows (W5.1). */
 export type ValuationDecision = {
@@ -148,4 +151,16 @@ export type BankBalanceCheck = BalanceCheck & {
    * row (W5.1). As with the opening, no adjustment is offered until it is.
    */
   valuationWaiting: boolean;
+  /**
+   * An investment account's tracking account (W5.1): the rows in it that
+   * Big Money did not write, such as a transfer from checking. Its market
+   * value already counts money moved in, so each is counted twice.
+   */
+  trackingTransfers: number;
+  /**
+   * An investment account's tracking account: how far the months the user
+   * reconciled are from the market value bank sync would write, in
+   * hundredths. Reconciled months are never changed. 0 when none differ.
+   */
+  reconciledValuationDifference: number;
 };

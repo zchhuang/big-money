@@ -37,6 +37,12 @@ export type LedgerPlanBalanceUnavailableReason =
   /** Sent for investment accounts by servers older than W5.1 M2. */
   | 'not-a-cash-account'
   /**
+   * An investment account's latest holdings include one with no value (no
+   * price, or a price in another currency), so its market value is not
+   * known (W5.1 M2).
+   */
+  | 'value-incomplete'
+  /**
    * Set by the app, never the server (W5.1 M2): an investment account's
    * budget account is on budget, so its value is not written or compared.
    */
@@ -81,6 +87,11 @@ export type LedgerPlanValuation = {
   /** The budget row the server was told holds it, if any. */
   actualTransactionId: string | null;
   transaction: PlannedTransaction;
+  /**
+   * No read in the month valued every holding, so its change is unknown:
+   * the row is held (`value-incomplete`), neither written nor changed.
+   */
+  incomplete?: boolean;
 };
 
 /** What the bank says a budget account should hold. */

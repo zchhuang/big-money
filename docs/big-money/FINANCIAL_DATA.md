@@ -734,20 +734,37 @@ account holds its market value, written as rows, off budget, so a market
 move is neither income nor spending. `projection.ts` builds them from the
 value history (`portfolio/tracking.ts`, pure):
 
-- **Starting Balance:** the opening (`tracking: true`) is the value of the
-  first snapshot, dated on its `observedAt` day. The import start date does
+- **Starting Balance:** the opening (`tracking: true`) is the first value
+  with every holding valued, dated on its day. The import start date does
   not apply: holdings have no history before the first read.
-- **Monthly rows** (`valuations`): one row per calendar month after the
-  first snapshot's value: the month's closing value (its last point) less
-  the previous close (for the first month, less the first value), dated on
-  the closing point's day. Import ID
+- **Monthly rows** (`valuations`): one for every calendar month, from the
+  opening's, that has a point in the history: the month's closing value
+  (its last point with every holding valued) less the previous close (for
+  the first month, less the opening), dated on that point's day. Import ID
   `big-money:valuation:<financial account>:<YYYY-MM>`, payee "Market value
   change", notes saying that until W5.2 imports activity, money added or
-  taken out is in the change too. A month with no change has no row.
-- **Balance:** the latest snapshot total, as of its `observedAt`, so the
-  opening plus the rows always add up to it. Unavailable as
-  `balance-unknown` before any snapshot, `currency-mismatch` in another
-  currency, `amount-not-representable` past hundredths.
+  taken out is in the change too. A month with no change is planned at 0:
+  never added, but a row written for it earlier is set back to 0 (a later
+  read that returns to the previous close). A month the server holds a row
+  for that is no longer in the history (a restated history) is planned at
+  0 too, dated on its first day.
+- **Months are UTC.** A point's day is its UTC date (as in the value
+  history), so a read at 7 p.m. on 31 December in New York (00:00 UTC on
+  1 January) closes January, not December. The server does not know the
+  budget's time zone; this matches the history the screens show.
+- **Unknown values** (a holding with no price, or one in another currency):
+  such a point is not a market value, so it never closes a month. A month
+  with none other is planned `incomplete` and held `value-incomplete`: not
+  written or changed, and listed in Review. The next month's change is from
+  the last complete close, so a price that arrives later is not a market
+  move. While the latest point has unknown values the balance is
+  unavailable (`value-incomplete`); with no complete point at all there are
+  no rows.
+- **Balance:** the latest complete total, as of the snapshot's
+  `confirmedAt` (its last read), so the opening plus the rows always add up
+  to it. Also unavailable as `balance-unknown` before any snapshot,
+  `currency-mismatch` in another currency, `amount-not-representable` past
+  hundredths.
 
 An identical re-read writes no snapshot and adds no point, so the plan does
 not change. The server keeps which budget row holds each month
@@ -766,12 +783,31 @@ device's row that has not arrived (`missing-row`) or two copies
 until the row is here once. A month never waits for the account's own
 history. Written straight to the budget, cleared, no category, no rules.
 
-Only off budget: in an on-budget account the opening and the months are
-held `on-budget`, nothing is written, and the account's balance is set
-unavailable (`on-budget`), so no adjustment adds the value as income. Bank
-sync warns once per such account, and Review lists the held rows (kind
-`opening` and `valuation`, key `valuation:<account>:<YYYY-MM>`) with the
-other listed reasons.
+**Reconciling locks a month for good.** Reconciling the account mid-month
+reconciles that month's row too, and bank sync never changes it again, so
+later reads in the month stay out of it. The balance check says how far the
+reconciled months are from the market value ("Your reconciled months differ
+from the market value by …"); unreconcile the row to let it follow again.
+
+**Transfers into a tracking account** are counted twice: the market value
+already includes money moved in. The balance check counts the rows in a
+tracking account that bank sync did not write (`trackingTransfers`) and
+says so, offering no adjustment: categorize the outflow in checking as a
+transfer to an off-budget account without a matching row here, or delete
+the row. Until W5.2 imports investment activity, nothing pairs them.
+
+Only off budget. Mapping refuses an investment account in an on-budget
+account (`investment-needs-off-budget`), in the app and again on the server:
+the app says whether the budget account is off budget (`offBudget` on
+`/accounts/:id/map`; the server cannot see the budget) and the server
+refuses an investment account without `offBudget: true`. A mapping made
+before this check, or an account moved on budget later, is held at sync:
+the opening is held `on-budget`, once per account, no month is written or
+decided, and the account's balance is unavailable (`on-budget`), so no
+adjustment adds the value as income. Bank sync warns once per such account
+and leaves it out of the held count; Review lists the opening (kind
+`opening`). Months held for other reasons are listed as kind `valuation`,
+key `valuation:<account>:<YYYY-MM>`.
 
 ## Connector Sequence
 

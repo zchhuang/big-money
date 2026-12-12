@@ -221,6 +221,12 @@ describe('valuation rows in an off-budget tracking account', () => {
       expect.objectContaining({ imported_id: 'big-money:opening:brk' }),
       expect.objectContaining({ id: december.id, amount: 937 }),
     ]);
+    // The balance check says how far the reconciled month is from the
+    // market value: 9.37 written, 12.00 now.
+    expect(await readBankBalanceCheck('tracking')).toMatchObject({
+      reconciledValuationDifference: 937 - 1200,
+      trackingTransfers: 0,
+    });
     // The reconciled month is listed in Review; the deleted one, the
     // user's choice, is not.
     expect(await readHeld(b.plan())).toEqual([
@@ -297,6 +303,53 @@ describe('valuation rows in an off-budget tracking account', () => {
   });
 });
 
+describe('a tracking account with more than market value in it', () => {
+  it('holds a month whose value is incomplete, neither writing nor changing it', async () => {
+    const b = broker();
+    await sync(b);
+    const [, december] = await trackingRows();
+    // January's read has a holding with no price.
+    const plan = b.plan();
+    const result = await applyLedgerPlan(
+      {
+        ...plan,
+        valuations: plan.valuations?.map(v =>
+          v.month === '2027-01' ? { ...v, incomplete: true } : v,
+        ),
+      },
+      ack => b.acknowledge(ack),
+    );
+    expect(result.valuations.held).toEqual([
+      {
+        financialAccountId: 'brk',
+        month: '2027-01',
+        id: expect.any(String),
+        reason: 'value-incomplete',
+      },
+    ]);
+    expect((await trackingRows()).map(r => [r.imported_id, r.amount])).toEqual([
+      ['big-money:opening:brk', 327577],
+      [DECEMBER, december.amount],
+      [JANUARY, -2500],
+    ]);
+  });
+
+  it('counts a transfer from checking in the balance check', async () => {
+    const b = broker();
+    await sync(b);
+    await db.insertTransaction({
+      account: 'tracking',
+      amount: 50000,
+      date: '2027-01-10',
+    });
+    expect(await readBankBalanceCheck('tracking')).toMatchObject({
+      difference: 50000,
+      trackingTransfers: 1,
+      reconciledValuationDifference: 0,
+    });
+  });
+});
+
 describe('an investment account mapped to an on-budget account', () => {
   it('writes none of its value, compares no balance, and lists why', async () => {
     const b = broker('checking');
@@ -307,16 +360,8 @@ describe('an investment account mapped to an on-budget account', () => {
       updated: 0,
       held: [{ financialAccountId: 'brk', id: null, reason: 'on-budget' }],
     });
-    expect(result.valuations).toEqual({
-      added: 0,
-      updated: 0,
-      held: ['2026-12', '2027-01'].map(month => ({
-        financialAccountId: 'brk',
-        month,
-        id: null,
-        reason: 'on-budget',
-      })),
-    });
+    // Held once, on the opening, not once a month.
+    expect(result.valuations).toEqual({ added: 0, updated: 0, held: [] });
     expect(await trackingRows()).toEqual([]);
     expect(b.sent).toEqual([]);
     // No adjustment is offered: the value would count as income.
@@ -334,10 +379,6 @@ describe('an investment account mapped to an on-budget account', () => {
     });
     expect(
       (await readHeld(b.plan())).map(h => [h.kind, h.key, h.reason]),
-    ).toEqual([
-      ['opening', 'opening:brk', 'on-budget'],
-      ['valuation', 'valuation:brk:2026-12', 'on-budget'],
-      ['valuation', 'valuation:brk:2027-01', 'on-budget'],
-    ]);
+    ).toEqual([['opening', 'opening:brk', 'on-budget']]);
   });
 });

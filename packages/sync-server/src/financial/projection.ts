@@ -18,7 +18,10 @@ import type { TrackingRows } from './portfolio/tracking';
  * An investment account's tracking rows, from its value history, and when
  * its latest snapshot was last read.
  */
-export type Tracking = { rows: TrackingRows; asOf: string };
+export type Tracking = {
+  rows: TrackingRows | 'value-incomplete';
+  asOf: string;
+};
 
 function importedId(canonicalId: string) {
   return `big-money:${canonicalId}`;
@@ -85,6 +88,16 @@ function openingsAndBalances(
         });
         continue;
       }
+      openings.push(planned.opening);
+      valuations.push(...planned.valuations);
+      if (planned.incomplete) {
+        // Rows are still kept up to date, but the value is not known.
+        entry.unavailable.push({
+          financialAccountId: acct.id,
+          reason: 'value-incomplete',
+        });
+        continue;
+      }
       if (entry.bankBalance !== null) entry.bankBalance += planned.balance;
       if (
         entry.asOf === null ||
@@ -92,8 +105,6 @@ function openingsAndBalances(
       ) {
         entry.asOf = planned.asOf;
       }
-      openings.push(planned.opening);
-      valuations.push(...planned.valuations);
       continue;
     }
     const balance = balances.get(acct.id);
@@ -162,6 +173,7 @@ function trackingPlan(
       asOf: string;
       opening: LedgerPlanOpening;
       valuations: LedgerPlanValuation[];
+      incomplete: boolean;
     }
   | { reason: LedgerPlanBalanceUnavailableReason } {
   if (!tracked) return { reason: 'balance-unknown' };
@@ -171,22 +183,47 @@ function trackingPlan(
   const hundredths = (minor: bigint) =>
     actualAmount({ ...acct.currency, minor: minor.toString() });
   const { rows, asOf } = tracked;
+  if (rows === 'value-incomplete') return { reason: rows };
+  const valuation = (
+    month: string,
+    date: string,
+    minor: bigint,
+    incomplete: boolean,
+  ): LedgerPlanValuation => ({
+    financialAccountId: acct.id,
+    month,
+    actualTransactionId:
+      valuationRows.get(valuationKey(acct.id, month)) ?? null,
+    transaction: {
+      account: actualAccountId,
+      date,
+      amount: hundredths(minor),
+      imported_id: importedId(`valuation:${acct.id}:${month}`),
+      imported_payee: VALUATION_PAYEE,
+      pending: false,
+    },
+    ...(incomplete && { incomplete }),
+  });
   try {
-    const valuations = rows.months.map(({ month, date, minor }) => ({
-      financialAccountId: acct.id,
-      month,
-      actualTransactionId:
-        valuationRows.get(valuationKey(acct.id, month)) ?? null,
-      transaction: {
-        account: actualAccountId,
-        date,
-        amount: hundredths(minor),
-        imported_id: importedId(`valuation:${acct.id}:${month}`),
-        imported_payee: VALUATION_PAYEE,
-        pending: false,
-      },
-    }));
+    const valuations = rows.months.map(({ month, date, minor, incomplete }) =>
+      valuation(month, date, minor, incomplete),
+    );
+    // A month written before and no longer in the history (a restated
+    // history, or a first read now later) is set back to 0.
+    const planned = new Set(rows.months.map(m => m.month));
+    for (const key of valuationRows.keys()) {
+      const month = key.slice(acct.id.length + 1);
+      if (
+        key.startsWith(`${acct.id}:`) &&
+        /^\d{4}-\d{2}$/.test(month) &&
+        !planned.has(month)
+      ) {
+        valuations.push(valuation(month, `${month}-01`, 0n, false));
+      }
+    }
+    valuations.sort((a, b) => (a.month < b.month ? -1 : 1));
     return {
+      incomplete: rows.incomplete,
       balance: hundredths(rows.latest),
       asOf,
       opening: {
