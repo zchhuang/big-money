@@ -1599,7 +1599,14 @@ changes is taken back (`decideRefundUndos`, shared with `undoRefunds`), so
 its change lands and it is not listed as `split`. A removal with no row
 here takes its account from the plan: each deletion carries `account`, the
 budget account its bank account is mapped to (since 2026-12-12; missing
-from older servers). An unreadable plan is an error, never an empty list. The section in Review and the links to it are
+from older servers). An unreadable plan is an error, never an empty list.
+
+One step is not taken: the sync undoes transfers that no longer stand
+(`undoTransfers`) before it decides which amounts land, and the list does
+not. Undoing a transfer writes only `transfer_id`, `payee` and `category`,
+and neither which amounts land nor whether a mirror holds its lines reads
+them, so the list comes out the same; matching the order would need a dry
+run of `undoTransfers`. The section in Review and the links to it are
 milestones 2 and 3.
 
 A transaction the source removes, brings back, and removes again is deleted

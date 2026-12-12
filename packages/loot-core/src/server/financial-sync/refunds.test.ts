@@ -617,6 +617,40 @@ describe('refunds in applyLedgerPlan', () => {
     expect(await row('back')).toMatchObject({ amount: 3000, is_parent: 0 });
   });
 
+  it('takes a mirror away once when two records hold the same lines on one inflow', async () => {
+    const s = server();
+    await s.sync();
+    await splitPurchase();
+    s.state.refunds = [s.refund()];
+    await s.sync();
+    // An earlier match the server rejected left a record with the same
+    // lines on the same inflow, and a category of its own from before.
+    const record = await db.first<{ value: string }>(
+      'SELECT value FROM preferences WHERE id = ?',
+      ['refund-link-match-1'],
+    );
+    await db.update('preferences', {
+      id: 'refund-link-match-0',
+      value: JSON.stringify({ ...JSON.parse(record!.value), before: 'gifts' }),
+    });
+    s.state.refundUndos = [s.undo({ matchId: 'match-0' })];
+    s.state.refunds = [s.refund({ appliedHere: true })];
+    s.state.inflow = 3000;
+    s.sent.length = 0;
+
+    await s.sync();
+
+    // Restored once, by the first record: the second finds no mirror.
+    expect(await row('back')).toMatchObject({
+      amount: 3000,
+      is_parent: 0,
+      category: 'gifts',
+    });
+    expect(s.reports().filter(r => r.outcome === 'unapplied')).toEqual([
+      { matchId: 'match-0', revision: 2, outcome: 'unapplied' },
+    ]);
+  });
+
   it('holds an undo while the inflow is reconciled', async () => {
     const s = await seeded();
     s.state.refunds = [s.refund()];

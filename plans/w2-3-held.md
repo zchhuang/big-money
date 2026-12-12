@@ -191,3 +191,13 @@ revisit any of them.
   sync holds it as `mapping-conflict`, not `missing-row` (`findByImportedId`
   returns the deleted copy). The list keeps the sync's reason and shows no
   row for it, since a deleted row cannot be opened.
+- M1 review: the list decides which amounts land without undoing transfers
+  first, as the sync does. Known and harmless: undoing a transfer writes
+  only `transfer_id`, `payee` and `category`, which neither that decision
+  nor a mirror's lines read (FINANCIAL_DATA, the held list).
+- M1 review: splitting `undoRefunds` into a decide step and its writes
+  first restored one inflow twice when two records held the same lines on
+  it. The decide step now treats a later record of lines on an inflow it
+  restores as no longer holding, as the in-place restores did; a test with
+  two records on one inflow passes on the old code and fails without the
+  rule.

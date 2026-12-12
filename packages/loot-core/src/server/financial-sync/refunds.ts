@@ -405,6 +405,16 @@ export async function decideRefundUndos(
   const before = await readRows(
     [...refunds, ...undos].flatMap(e => [e.purchase, e.inflow]),
   );
+  // Inflows an earlier step restores. Done in place, as the sync once did,
+  // a restore removes the inflow's lines before the next record is read:
+  // a later record of lines on it no longer holds (it is forgotten, or
+  // left), so one inflow is restored once. A record of a category is read
+  // against the row as it was, as before.
+  const restored = new Set<string>();
+  async function holds(inflow: BudgetRow, applied: Applied) {
+    if (restored.has(inflow.id) && 'lines' in applied) return false;
+    return holdsApplied(inflow, applied);
+  }
 
   for (const undo of undos) {
     const record = await readRecord(undo.matchId);
@@ -416,7 +426,7 @@ export async function decideRefundUndos(
     if (record) {
       const inflow = rowOf(undo.inflow, before);
       // A category the user set since is theirs to keep.
-      const ours = !!inflow && (await holdsApplied(inflow, record.applied));
+      const ours = !!inflow && (await holds(inflow, record.applied));
       if (inflow && ours && inflow.reconciled) {
         // The user settled the row as it is, as for applying: held, and
         // listed again until they unreconcile it or change it themselves.
@@ -426,6 +436,7 @@ export async function decideRefundUndos(
           reason: 'reconciled',
         });
       } else if (inflow && ours) {
+        restored.add(inflow.id);
         steps.push({
           kind: 'restore',
           matchId: undo.matchId,
@@ -461,10 +472,11 @@ export async function decideRefundUndos(
       // sync holds anyway (a closed account, a reconciled row, a row it
       // cannot tie to the bank's) would take the mirror away every sync.
       amountLands.get(entry.inflow.canonicalId) !== inflow.id ||
-      !(await holdsApplied(inflow, record.applied))
+      !(await holds(inflow, record.applied))
     ) {
       continue;
     }
+    restored.add(inflow.id);
     steps.push({
       kind: 'restore',
       matchId: entry.matchId,

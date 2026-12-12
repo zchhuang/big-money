@@ -3262,3 +3262,6 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Plan deletions carry `account` (server `projection.ts`), so a removal held as `missing-row` with no row here is listed under its account.
   - The release note says only what is true after M1; M2 and M3 amend it.
   - Three breaks, each red.
+- **Second review (coordinator, 2026-12-12):**
+  - `decideRefundUndos` restores an inflow once: a later record of lines on an inflow it restores no longer holds, as when restores ran in place. A two-record test passes on 337d3a7e2's `refunds.ts`, fails on the refactor without the rule, and fails when the rule is removed.
+  - The list does not undo transfers before deciding which amounts land. This is recorded as a known difference (FINANCIAL_DATA, the plan): it writes only columns that decision does not read.
