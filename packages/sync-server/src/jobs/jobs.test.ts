@@ -657,7 +657,7 @@ describe('jobs', () => {
       definition(
         async ctx => {
           if (ctx.payload.connectionId === 'bad') {
-            throw new PermanentJobError({ code: 'BAD', action: null });
+            throw new PermanentJobError({ code: 'BAD' });
           }
         },
         {

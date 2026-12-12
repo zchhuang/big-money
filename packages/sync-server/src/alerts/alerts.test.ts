@@ -641,7 +641,7 @@ describe('alert jobs', () => {
   });
 
   it('evaluates after the refresh result is recorded, even with an evaluation already running', async () => {
-    let refreshStateAtOutcome: string | undefined;
+    let refreshStateAtOutcome: string | null | undefined;
     let release = (): void => undefined;
     const held = new Promise<void>(resolve => {
       release = resolve;
