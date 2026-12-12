@@ -927,6 +927,52 @@ describe('portfolio ingestion after investment reads', () => {
     ).toEqual([]);
   });
 
+  it('rejects an account whose holdings repeat a position, rather than keeping one of them', async () => {
+    respond = () => ({
+      accounts: [brokerage],
+      holdings: [position(12.5), position(4)],
+      securities: [fund],
+    });
+    const result = await service().snapshot(profileId, itemId, 'investments');
+    expect(result.ingestion).toMatchObject({
+      status: 'ok',
+      rejected: [
+        expect.objectContaining({ kind: 'holding', externalId: 'brokerage' }),
+      ],
+    });
+    expect(portfolio().latest).toBeNull();
+  });
+
+  it('keeps securities an activity read stored when a holdings read no longer lists them', async () => {
+    const sold = {
+      ...fund,
+      security_id: 'sec-sold',
+      name: 'Fixture sold fund',
+    };
+    respond = path =>
+      path === '/investments/transactions/get'
+        ? {
+            investment_transactions: [],
+            securities: [sold],
+            total_investment_transactions: 0,
+          }
+        : { accounts: [brokerage], holdings: [], securities: [fund] };
+    const api = service();
+    await api.investmentTransactions(
+      profileId,
+      itemId,
+      '2026-11-01',
+      '2026-12-11',
+    );
+    await api.snapshot(profileId, itemId, 'investments');
+    expect(
+      store
+        .records(profileId, itemId, 'security', 100, 0)
+        .map(entry => (entry as { security_id: string }).security_id)
+        .sort(),
+    ).toEqual(['sec-fund', 'sec-sold']);
+  });
+
   it('ingests investment activity after reading it', async () => {
     respond = () => ({
       investment_transactions: [

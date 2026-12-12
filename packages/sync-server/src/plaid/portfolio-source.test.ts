@@ -15,6 +15,7 @@ import { addPerson, createOwnerTables } from '#profiles/testing';
 import type { FinancialRecord } from './models';
 import {
   exactMoney,
+  isShortHolding,
   plaidActivity,
   plaidPosition,
   plaidSecurity,
@@ -272,6 +273,81 @@ describe('Plaid portfolio adapter', () => {
     ]);
   });
 
+  it('keeps a position whose value carries a float artifact, without the value', () => {
+    // Plaid computes value as quantity times price, so it can arrive with
+    // more digits than any real amount has.
+    apply([
+      account('brokerage'),
+      covered('brokerage'),
+      securityRecord(security()),
+      holdingRecord(
+        holding({
+          institution_value: 1234.5600000000002,
+          cost_basis: 1000.0000000000001,
+          tax_lots: null,
+        }),
+      ),
+    ]);
+    expect(run().rejected).toEqual([]);
+    expect(
+      financial().portfolio.latestHoldings(accountId('brokerage'))?.positions,
+    ).toEqual([
+      expect.objectContaining({
+        quantity: { units: '125', scale: 1 },
+        value: null,
+        costBasis: null,
+        taxLots: [],
+      }),
+    ]);
+  });
+
+  it('keeps a security and its holdings when its close price cannot be read exactly', () => {
+    apply([
+      account('brokerage'),
+      covered('brokerage'),
+      securityRecord(security({ close_price: 1e-19 })),
+      holdingRecord(holding()),
+    ]);
+    expect(run().rejected).toEqual([]);
+    expect(financial().portfolio.securities()).toEqual([
+      expect.objectContaining({ closePrice: null, closePriceAsOf: null }),
+    ]);
+    expect(
+      financial().portfolio.latestHoldings(accountId('brokerage'))?.positions,
+    ).toHaveLength(1);
+  });
+
+  it('accepts tax lots that leave out optional fields', () => {
+    const { cost_basis: _, ...lot } = {
+      quantity: 12.5,
+      cost_basis: 1,
+      original_purchase_datetime: null,
+      position_type: null,
+    };
+    apply([
+      account('brokerage'),
+      covered('brokerage'),
+      securityRecord(security()),
+      json({
+        kind: 'holding',
+        id: 'brokerage:sec-fund',
+        accountId: 'brokerage',
+        data: { ...holding(), tax_lots: [lot] },
+      }),
+    ]);
+    expect(run().rejected).toEqual([]);
+    expect(
+      financial().portfolio.latestHoldings(accountId('brokerage'))?.positions[0]
+        .taxLots,
+    ).toEqual([
+      {
+        quantity: { units: '125', scale: 1 },
+        costBasis: null,
+        purchasedOn: null,
+      },
+    ]);
+  });
+
   it('rejects only the account whose holdings it cannot normalize, never sending part of them', () => {
     apply([
       account('brokerage'),
@@ -361,6 +437,13 @@ describe('Plaid portfolio normalization', () => {
       side: 'short',
       quantity: { units: '3', scale: 0 },
     });
+  });
+
+  it('reads a null tax lot without failing', () => {
+    const broken: PlaidPositionInput = JSON.parse(
+      JSON.stringify({ ...holding(), tax_lots: [null] }),
+    );
+    expect(isShortHolding(broken)).toBe(false);
   });
 
   it('reads a position whose every tax lot is short as short', () => {

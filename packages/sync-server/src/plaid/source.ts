@@ -100,13 +100,20 @@ function isStoredSecurity(value: unknown): value is PlaidSecurityInput {
     isNullableString(value.unofficial_currency_code)
   );
 }
+function isOptional<T>(check: (value: unknown) => value is T) {
+  return (value: unknown) => value === undefined || check(value);
+}
+const isOptionalNumber = isOptional(isNullableNumber);
+const isOptionalText = isOptional(isNullableString);
+// Plaid's tax lots leave out what an institution does not report.
 function isStoredTaxLot(value: unknown) {
   return (
     isRecord(value) &&
-    isNullableNumber(value.quantity) &&
-    isNullableNumber(value.cost_basis) &&
-    isNullableString(value.original_purchase_datetime) &&
-    (value.position_type === null ||
+    isOptionalNumber(value.quantity) &&
+    isOptionalNumber(value.cost_basis) &&
+    isOptionalText(value.original_purchase_datetime) &&
+    (value.position_type === undefined ||
+      value.position_type === null ||
       value.position_type === 'LONG' ||
       value.position_type === 'SHORT')
   );
@@ -124,6 +131,7 @@ function isStoredHolding(value: unknown): value is PlaidPositionInput {
     isNullableString(value.iso_currency_code) &&
     isNullableString(value.unofficial_currency_code) &&
     (value.tax_lots === undefined ||
+      value.tax_lots === null ||
       (Array.isArray(value.tax_lots) && value.tax_lots.every(isStoredTaxLot)))
   );
 }

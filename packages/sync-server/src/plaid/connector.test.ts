@@ -512,7 +512,13 @@ describe('Plaid connector collect', () => {
       skipped: [{ product: 'investments', reason: 'not_supported' }],
     });
     expect(store.records(profileId, itemId, 'holding', 10, 0)).toEqual([]);
-    expect(store.records(profileId, itemId, 'security', 10, 0)).toEqual([]);
+    expect(
+      store.records(profileId, itemId, 'investment_account', 10, 0),
+    ).toEqual([]);
+    // Securities stay: stored activity can still name them.
+    expect(store.records(profileId, itemId, 'security', 10, 0)).toEqual([
+      { security_id: 'sec-1' },
+    ]);
   });
 
   it('restarts a transaction sync that Plaid reports as mutated mid-pagination', async () => {

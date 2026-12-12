@@ -269,10 +269,14 @@ Record kinds are `account`, `transaction`, `security`, `holding`,
   hold nothing, rather than not having been read.
 - A holding's ID is `account:security`, with `:short` added for a short
   position (a negative quantity, or tax lots that are all short), so a long and
-  a short position in one security are kept apart. TypeScript models
-  use Plaid's full product schemas. Auth and Identity are disabled by the default
-  product allowlist; explicitly configure them before using those endpoints.
-  Plaid **Auth** means bank account verification; **Link** handles bank login.
+  a short position in one security are kept apart. A position Plaid repeats
+  gets `:2`, `:3` and so on, so both are stored and the financial module
+  rejects that account's holdings instead of keeping one of them.
+
+TypeScript models use Plaid's full product schemas. Auth and Identity are
+disabled by the default product allowlist; explicitly configure them before
+using those endpoints. Plaid **Auth** means bank account verification; **Link**
+handles bank login.
 
 `plaid_items` stores encrypted credentials and metadata, environment, state,
 transaction cursor, and a concurrency revision. `plaid_records` indexes Item,
@@ -285,8 +289,12 @@ delivery is a duplicate.
 
 Transactions commit the entire paginated batch and cursor together. Mutation
 errors restart at the original cursor; failures leave persisted data unchanged.
-Snapshots replace holdings (with securities and covered accounts),
-liabilities, Auth, or Identity records. The holdings snapshot and the
+Snapshots replace holdings (with covered accounts), liabilities, Auth, or
+Identity records. Securities from holdings and activity reads are added and
+never replaced, because stored activity can name a security the holdings no
+longer list. When Plaid says an Item has no investment accounts, its holdings
+and covered accounts are cleared without ingesting, so the portfolio keeps its
+last snapshot rather than reading "unknown" as "empty". The holdings snapshot and the
 investment-activity read each run the financial ingestion afterwards, as
 transaction sync does, and return its result. The refresh connector reports
 a failed ingestion after a holdings read as `INGESTION_FAILED`.

@@ -135,6 +135,27 @@ export function exactMoney(
     exact.units === '0' ? '0' : exact.units + '0'.repeat(scale - exact.scale);
   return { code, scale, minor };
 }
+// A value Plaid computed (a holding's value or cost basis) can carry a float
+// artifact past any real amount's digits. It is optional in the portfolio,
+// so it is left out rather than costing the account its snapshot.
+function computedMoney(
+  value: number | null | undefined,
+  code: string,
+  currencies: Readonly<Record<string, number>>,
+): Money | null {
+  if (value === null || value === undefined) return null;
+  try {
+    return exactMoney(value, code, currencies);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === 'financial-precision-loss'
+    ) {
+      return null;
+    }
+    throw error;
+  }
+}
 function currencyOf(record: {
   iso_currency_code: string | null;
   unofficial_currency_code: string | null;
@@ -157,12 +178,19 @@ export type PlaidSecurityInput = Pick<
   | 'unofficial_currency_code'
 >;
 // CUSIP, ISIN and SEDOL are licensed and left out.
+// The close price is optional: one it cannot read exactly is left out, so the
+// security and every holding in it are kept.
+function securityClosePrice(security: PlaidSecurityInput, code: string | null) {
+  if (security.close_price === null || code === null) return null;
+  try {
+    return decimalToPrice(printed(security.close_price), code);
+  } catch {
+    return null;
+  }
+}
 export function plaidSecurity(security: PlaidSecurityInput): SourceSecurity {
   const code = currencyOf(security);
-  const closePrice =
-    security.close_price !== null && code !== null
-      ? decimalToPrice(printed(security.close_price), code)
-      : null;
+  const closePrice = securityClosePrice(security, code);
   return {
     externalId: security.security_id,
     name: security.name,
@@ -187,8 +215,10 @@ export type PlaidPositionInput = Pick<
   | 'cost_basis'
   | 'iso_currency_code'
   | 'unofficial_currency_code'
-  | 'tax_lots'
->;
+> & {
+  // Stored JSON can carry null where the SDK types an omitted field.
+  tax_lots?: HoldingTaxLot[] | null;
+};
 function magnitude(value: number) {
   const quantity = decimalToQuantity(printed(value));
   return { ...quantity, units: quantity.units.replace('-', '') };
@@ -200,24 +230,23 @@ function taxLots(
 ): TaxLot[] {
   // A lot without a quantity says too little to keep; dropping every lot
   // keeps the position, where a rejection would drop the account's snapshot.
-  if (lots.some(lot => lot.quantity === null)) return [];
+  if (lots.some(lot => lot?.quantity === null || lot?.quantity === undefined)) {
+    return [];
+  }
   return lots.map(lot => ({
     quantity: magnitude(lot.quantity ?? 0),
-    costBasis:
-      lot.cost_basis === null
-        ? null
-        : exactMoney(lot.cost_basis, code, currencies),
+    costBasis: computedMoney(lot.cost_basis, code, currencies),
     purchasedOn: lot.original_purchase_datetime?.slice(0, 10) ?? null,
   }));
 }
 // A negative quantity, or lots that are all short, is a short position.
 export function isShortHolding(
-  holding: Pick<Holding, 'quantity' | 'tax_lots'>,
+  holding: Pick<PlaidPositionInput, 'quantity' | 'tax_lots'>,
 ) {
   const lots = holding.tax_lots ?? [];
   return (
     printed(holding.quantity).startsWith('-') ||
-    (lots.length > 0 && lots.every(lot => lot.position_type === 'SHORT'))
+    (lots.length > 0 && lots.every(lot => lot?.position_type === 'SHORT'))
   );
 }
 // Its quantity is a magnitude; the side carries the direction.
@@ -234,11 +263,8 @@ export function plaidPosition(
     quantity: magnitude(holding.quantity),
     price: decimalToPrice(printed(holding.institution_price), code),
     priceAsOf: holding.institution_price_as_of ?? null,
-    value: exactMoney(holding.institution_value, code, currencies),
-    costBasis:
-      holding.cost_basis === null
-        ? null
-        : exactMoney(holding.cost_basis, code, currencies),
+    value: computedMoney(holding.institution_value, code, currencies),
+    costBasis: computedMoney(holding.cost_basis, code, currencies),
     taxLots: taxLots(lots, code, currencies),
   };
 }

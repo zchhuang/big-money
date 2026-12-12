@@ -246,6 +246,20 @@ string, since Plaid's positive amount means cash out. Portfolio money (values,
 cost basis, amounts, fees) keeps sub-cent digits at a finer scale, up to 12,
 rather than rounding: Sandbox holdings values carry up to 5 decimals.
 
+What Plaid computed is optional, and is left out rather than rejected when it
+cannot be read exactly:
+
+- A holding's value or cost basis (or a lot's) can carry a float artifact past
+  12 decimals, for example `1234.5600000000002`. It is sent as null and the
+  position is kept.
+- A security's close price that cannot be read exactly is null, so the
+  security and its holdings are kept.
+
+What the position is built on still rejects the account's holdings: its
+quantity and price, and its currency. Only USD is supported, so one holding in
+another currency, or with no currency, rejects that account's snapshot until
+the currency table grows (W1.2 PR 4 handles unsupported accounts).
+
 To add a source, write its adapter beside its connector and pass it to
 `runSourceIngestion`. No change to `financial/` should be needed; if one is, the
 interface is missing something and should be extended for every source.

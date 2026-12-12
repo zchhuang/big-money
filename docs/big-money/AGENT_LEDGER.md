@@ -1779,6 +1779,15 @@ and completed-task reports. Their checks are historical results, not new reruns.
     - 13 securities and 1,169 activity records (buy 438, sell 366, cash 292,
       fee 73);
     - no rejections, and the replay was unchanged.
+- **Review fixes** (fresh-context review, nothing blocking):
+  - A computed value or cost basis that has a float artifact is now null,
+    and the position is kept.
+  - An unreadable close price is now null, and the security is kept.
+  - Securities are added and never replaced, so activity keeps them.
+  - A repeated holding gets its own ID, so the account is rejected rather
+    than keeping one copy.
+  - Tax lots may leave out fields or be null.
+  - Each fix had a test that failed before it.
 - **Remaining:** PR 3 (trailing activity re-read with real windows, backfill
   job, refresh calls activity), PR 4 (unsupported accounts, "Add
   investments").
