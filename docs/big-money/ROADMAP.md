@@ -552,6 +552,25 @@ and replayed without duplicated spending; pending-to-posted updates and removals
 work; balances reconcile or explain their differences. Financial calculations
 have explicit currency/precision rules and exclude incomplete/unverified data.
 
+**Gate on fixtures (2026-12-12, W2.3 slice 3):** `financial/gate.test.ts`
+runs one invented month through the real Plaid store and adapter, the Venmo
+mail source, and PayPal-shaped observations. PayPal uses the generic ingest,
+since there is no PayPal source yet (W1.4). The month has pay, a card
+payment, a refunded purchase, a pending purchase that posts and one the card
+drops, and bank-, card- and PayPal-funded wallet payments with a fee, plus a
+cash-out.
+
+- Spending and income equal the true figures.
+- Each bank account's opening, derived from Plaid's balance, is the true
+  start of the month.
+- Each wallet's rows add up to its true balance.
+- Reading every source again, or in another order, changes nothing.
+- Breaking the wallet, refund or pending-predecessor rule turns it red.
+
+This is checked on the server's plan, which the budget applies; the budget's
+side has its own tests (coordinator, transfers, refunds, wallet rows). It is
+not yet run on the user's real sources.
+
 **Dependencies:** W1 source samples. W3, W4, W5, and W9 consume these contracts.
 
 ### W3. Categorization and Local AI

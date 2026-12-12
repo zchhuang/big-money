@@ -2975,3 +2975,23 @@ and completed-task reports. Their checks are historical results, not new reruns.
   screenshots.
 - **Remaining:** the user's own institutions and Gmail fetch (W1.3);
   PayPal, top-ups and Venmo statements are out of this slice.
+
+## 2026-12-12 — W2.3 slice 3: the W2 gate replay test (`claude/w2-3-gate`)
+
+- **Scope:** the W2 gate on fixtures, from the approved W2.3 proposal. A
+  test only: no product code changed.
+- **Changes:** `sync-server/src/financial/gate.test.ts`. One invented
+  month goes through the real Plaid store and `createPlaidIngestion`, the
+  Venmo mail source, and PayPal-shaped observations through
+  `store.ingest`, since there is no PayPal source (W1.4). The user's Link
+  on the card-funded match is applied through `decideTransfer`.
+- **Result:** no double count found. All four tests passed on the first
+  run, so there was nothing to report before fixing.
+- **Mutation checks**, each turning the test red, then reverted:
+  - wallet-named debits no longer override Plaid's category: 3 red;
+  - same-merchant refunds never linked: 3 red;
+  - posting forgets its pending predecessor: 1 red.
+  - A first refund mutation in the no-counterparty path stayed green,
+    since this refund names a merchant; it was not a gap in the test.
+- **Not covered:** the budget's own application of the plan, which
+  loot-core's tests cover; the user's real sources.
