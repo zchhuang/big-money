@@ -1,4 +1,7 @@
-import type { LedgerAcknowledgement } from '@actual-app/core/types/models';
+import type {
+  LedgerAcknowledgement,
+  LedgerTransferOutcome,
+} from '@actual-app/core/types/models';
 import type { Request, Response } from 'express';
 import express from 'express';
 
@@ -25,6 +28,7 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-transaction-already-mapped': 409,
   'financial-transaction-not-removed': 409,
   'financial-transaction-not-in-budget': 404,
+  'financial-transfer-not-found': 404,
 };
 // The server's limit per acknowledgement; the app sends larger ones in
 // batches.
@@ -68,11 +72,17 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
     typeof body === 'object' && body !== null && 'openings' in body
       ? body.openings
       : [];
+  // Optional: apps older than transfer matching send none.
+  const transfers: unknown =
+    typeof body === 'object' && body !== null && 'transfers' in body
+      ? body.transfers
+      : [];
   if (
     !Array.isArray(transactions) ||
     !Array.isArray(removals) ||
     !Array.isArray(openings) ||
-    transactions.length + removals.length + openings.length >
+    !Array.isArray(transfers) ||
+    transactions.length + removals.length + openings.length + transfers.length >
       MAX_ACKNOWLEDGEMENTS ||
     !removals.every(isString)
   ) {
@@ -112,7 +122,35 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
         actualTransactionId: entry.actualTransactionId,
       };
     }),
+    transfers: transfers.map((entry: unknown) => {
+      if (
+        typeof entry !== 'object' ||
+        entry === null ||
+        !('matchId' in entry) ||
+        !('revision' in entry) ||
+        !('outcome' in entry) ||
+        !isString(entry.matchId) ||
+        typeof entry.revision !== 'number' ||
+        !Number.isSafeInteger(entry.revision) ||
+        !isTransferOutcome(entry.outcome)
+      ) {
+        throw new Error('invalid-acknowledgement');
+      }
+      return {
+        matchId: entry.matchId,
+        revision: entry.revision,
+        outcome: entry.outcome,
+      };
+    }),
   };
+}
+const TRANSFER_OUTCOMES: readonly LedgerTransferOutcome[] = [
+  'linked',
+  'unlinked',
+  'unlinked-by-user',
+];
+function isTransferOutcome(value: unknown): value is LedgerTransferOutcome {
+  return TRANSFER_OUTCOMES.some(outcome => outcome === value);
 }
 function failure(error: unknown, res: Response) {
   const reason = error instanceof Error ? error.message : '';

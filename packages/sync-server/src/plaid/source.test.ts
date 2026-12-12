@@ -361,6 +361,36 @@ describe('Plaid normalization', () => {
     expect(value.replacesExternalId).toBe('pending');
     expect(value.raw).toMatchObject({ amount: 12.99 });
   });
+
+  it.each([
+    ['TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER', true],
+    ['TRANSFER_IN', 'TRANSFER_IN_ACCOUNT_TRANSFER', true],
+    ['LOAN_PAYMENTS', 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT', true],
+    ['LOAN_PAYMENTS', 'LOAN_PAYMENTS_MORTGAGE_PAYMENT', false],
+    ['FOOD_AND_DRINK', 'FOOD_AND_DRINK_COFFEE', false],
+  ])(
+    'reads a %s / %s category as transfer hint %s',
+    (primary, detailed, transferHint) => {
+      const value = plaidSourceTransaction(
+        {
+          transaction_id: 'posted',
+          account_id: 'source-account',
+          date: '2026-11-11',
+          datetime: null,
+          amount: 12.99,
+          name: 'Test',
+          merchant_name: null,
+          iso_currency_code: 'USD',
+          unofficial_currency_code: null,
+          pending: false,
+          pending_transaction_id: null,
+          personal_finance_category: { primary, detailed },
+        },
+        { code: 'USD', scale: 2 },
+      );
+      expect(value.transferHint).toBe(transferHint);
+    },
+  );
 });
 
 describe('Plaid balances', () => {

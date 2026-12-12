@@ -9,6 +9,7 @@ import {
   USER_FINANCIAL_TABLES,
 } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
+import { addTransferTables } from '#financial/transfers/schema';
 import { PLAID_RECORD_TABLES, USER_PLAID_TABLES } from '#plaid/schema';
 import { createPlaidStore } from '#plaid/store';
 import {
@@ -208,6 +209,7 @@ describe('moving bank data from users to profiles', () => {
     // A later migration the store needs.
     addAccountBalances(db);
     addOpeningRows(db);
+    addTransferTables(db);
 
     const [ada, bob, cy] = ['ada', 'bob', 'cy'].map(profileOf);
     expect(new Set([ada, bob, cy]).size).toBe(3);

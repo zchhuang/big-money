@@ -1,0 +1,242 @@
+import type { FinancialTransaction } from '#financial/models';
+
+import { TRANSFER_WINDOW_DAYS } from './models';
+import type {
+  TransferEvidence,
+  TransferMatch,
+  TransferSignal,
+  TransferStatus,
+} from './models';
+
+// Finds transfers between a profile's own accounts. Pure: the service reads
+// the profile's transactions and matches, and writes what this returns.
+
+export type NewTransferMatch = {
+  outTransactionId: string;
+  inTransactionId: string;
+  status: Extract<TransferStatus, 'proposed' | 'linked'>;
+  evidence: TransferEvidence;
+};
+export type TransferMatchChange = {
+  id: string;
+  status: TransferStatus;
+  decidedBy: TransferMatch['decidedBy'];
+  evidence: TransferEvidence;
+};
+export type TransferDetection = {
+  create: NewTransferMatch[];
+  change: TransferMatchChange[];
+};
+
+const DESCRIPTION_SIGNAL = /\b(transfer|xfer|payment)\b/i;
+// Shorter names ("Card") say too little to count as the other account.
+const MIN_ACCOUNT_NAME = 4;
+
+function pairKey(outId: string, inId: string) {
+  return JSON.stringify([outId, inId]);
+}
+function days(date: string) {
+  return Date.UTC(
+    Number(date.slice(0, 4)),
+    Number(date.slice(5, 7)) - 1,
+    Number(date.slice(8, 10)),
+  );
+}
+function dateGap(a: FinancialTransaction, b: FinancialTransaction) {
+  return Math.abs(days(a.date) - days(b.date)) / 86_400_000;
+}
+// Only what a source has settled pairs; a pending side waits until it posts.
+function qualifies(t: FinancialTransaction) {
+  return (
+    t.verification === 'verified' &&
+    t.status === 'posted' &&
+    BigInt(t.amount.minor) !== 0n
+  );
+}
+function opposite(out: FinancialTransaction, inflow: FinancialTransaction) {
+  return (
+    BigInt(out.amount.minor) < 0n &&
+    BigInt(out.amount.minor) === -BigInt(inflow.amount.minor) &&
+    out.amount.code === inflow.amount.code &&
+    out.amount.scale === inflow.amount.scale
+  );
+}
+function pairs(
+  out: FinancialTransaction,
+  inflow: FinancialTransaction,
+  windowDays: number,
+) {
+  return (
+    qualifies(out) &&
+    qualifies(inflow) &&
+    out.accountId !== inflow.accountId &&
+    opposite(out, inflow) &&
+    dateGap(out, inflow) <= windowDays
+  );
+}
+function names(description: string, accountName: string | undefined) {
+  const name = accountName?.trim().toLowerCase();
+  return (
+    name !== undefined &&
+    name.length >= MIN_ACCOUNT_NAME &&
+    description.toLowerCase().includes(name)
+  );
+}
+function signalsOf(
+  out: FinancialTransaction & { transferHint?: boolean },
+  inflow: FinancialTransaction & { transferHint?: boolean },
+  accountNames: ReadonlyMap<string, string>,
+): TransferSignal[] {
+  const signals: TransferSignal[] = [];
+  if (out.transferHint || inflow.transferHint) signals.push('source-category');
+  if (
+    DESCRIPTION_SIGNAL.test(out.description) ||
+    DESCRIPTION_SIGNAL.test(inflow.description)
+  ) {
+    signals.push('description');
+  }
+  if (
+    names(out.description, accountNames.get(inflow.accountId)) ||
+    names(inflow.description, accountNames.get(out.accountId))
+  ) {
+    signals.push('account-name');
+  }
+  return signals;
+}
+function sameEvidence(a: TransferEvidence, b: TransferEvidence) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * The matches a profile should have now. A linked match stays while its two
+ * transactions still pair, and is dissolved when they no longer do. A
+ * rejected pair is never matched again. Everything else is decided afresh:
+ * each outflow is paired with an opposite inflow of another account within
+ * the window, nearest date first, each transaction in at most one match. A
+ * pair is linked only when it is unique (neither side has another candidate)
+ * and something besides the amount says it is a transfer (D3); otherwise it
+ * is proposed for review.
+ */
+export function detectTransfers(
+  transactions: ReadonlyArray<
+    FinancialTransaction & { transferHint?: boolean }
+  >,
+  accountNames: ReadonlyMap<string, string>,
+  matches: readonly TransferMatch[],
+  windowDays: number = TRANSFER_WINDOW_DAYS,
+): TransferDetection {
+  const byId = new Map(transactions.map(t => [t.id, t]));
+  const change: TransferMatchChange[] = [];
+  const taken = new Set<string>();
+  const rejected = new Set<string>();
+  const reusable = new Map<string, TransferMatch>();
+
+  for (const match of matches) {
+    const out = byId.get(match.outTransactionId);
+    const inflow = byId.get(match.inTransactionId);
+    if (match.status === 'rejected') {
+      rejected.add(pairKey(match.outTransactionId, match.inTransactionId));
+    } else if (match.status === 'linked') {
+      if (out && inflow && pairs(out, inflow, windowDays)) {
+        taken.add(out.id);
+        taken.add(inflow.id);
+      } else {
+        change.push({
+          id: match.id,
+          status: 'dissolved',
+          decidedBy: 'source-changed',
+          evidence: match.evidence,
+        });
+      }
+    } else {
+      reusable.set(
+        pairKey(match.outTransactionId, match.inTransactionId),
+        match,
+      );
+    }
+  }
+
+  const free = transactions.filter(t => qualifies(t) && !taken.has(t.id));
+  const inflows = new Map<string, FinancialTransaction[]>();
+  for (const t of free) {
+    if (BigInt(t.amount.minor) <= 0n) continue;
+    const key = `${t.amount.code}:${t.amount.scale}:${t.amount.minor}`;
+    inflows.set(key, [...(inflows.get(key) ?? []), t]);
+  }
+  const candidates: Array<{
+    out: FinancialTransaction & { transferHint?: boolean };
+    inflow: FinancialTransaction & { transferHint?: boolean };
+    gap: number;
+  }> = [];
+  const count = new Map<string, number>();
+  for (const out of free) {
+    if (BigInt(out.amount.minor) >= 0n) continue;
+    const key = `${out.amount.code}:${out.amount.scale}:${(-BigInt(out.amount.minor)).toString()}`;
+    for (const inflow of inflows.get(key) ?? []) {
+      if (!pairs(out, inflow, windowDays)) continue;
+      if (rejected.has(pairKey(out.id, inflow.id))) continue;
+      candidates.push({ out, inflow, gap: dateGap(out, inflow) });
+      count.set(out.id, (count.get(out.id) ?? 0) + 1);
+      count.set(inflow.id, (count.get(inflow.id) ?? 0) + 1);
+    }
+  }
+  candidates.sort(
+    (a, b) =>
+      a.gap - b.gap ||
+      (a.out.date < b.out.date ? -1 : a.out.date > b.out.date ? 1 : 0) ||
+      (a.out.id < b.out.id ? -1 : a.out.id > b.out.id ? 1 : 0) ||
+      (a.inflow.id < b.inflow.id ? -1 : a.inflow.id > b.inflow.id ? 1 : 0),
+  );
+
+  const create: NewTransferMatch[] = [];
+  const kept = new Set<string>();
+  const paired = new Set<string>();
+  for (const { out, inflow, gap } of candidates) {
+    if (paired.has(out.id) || paired.has(inflow.id)) continue;
+    paired.add(out.id);
+    paired.add(inflow.id);
+    const signals = signalsOf(out, inflow, accountNames);
+    const unique = count.get(out.id) === 1 && count.get(inflow.id) === 1;
+    const evidence: TransferEvidence = {
+      amount: out.amount,
+      dateGapDays: gap,
+      signals,
+      unique,
+    };
+    const status = unique && signals.length > 0 ? 'linked' : 'proposed';
+    const key = pairKey(out.id, inflow.id);
+    const existing = reusable.get(key);
+    if (!existing) {
+      create.push({
+        outTransactionId: out.id,
+        inTransactionId: inflow.id,
+        status,
+        evidence,
+      });
+      continue;
+    }
+    kept.add(key);
+    if (
+      existing.status !== status ||
+      !sameEvidence(existing.evidence, evidence)
+    ) {
+      change.push({
+        id: existing.id,
+        status,
+        decidedBy: 'automatic',
+        evidence,
+      });
+    }
+  }
+  // A proposal no longer found, or a pairing that changed, is dissolved.
+  for (const [key, match] of reusable) {
+    if (kept.has(key) || match.status === 'dissolved') continue;
+    change.push({
+      id: match.id,
+      status: 'dissolved',
+      decidedBy: 'source-changed',
+      evidence: match.evidence,
+    });
+  }
+  return { create, change };
+}

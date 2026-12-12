@@ -502,6 +502,34 @@ keeping the last sync result only in memory (gone on reload, missing on other
 devices). "Add an adjustment" is Actual's reconciliation transaction, offered
 only where no opening follows.
 
+### L016 — Transfers are matched on the server and linked in the budget
+
+**Status:** Implemented on `claude/w2-2-transfers` (2026-12-12), PR 3 of
+`plans/w2-2-reconciliation.md`; see
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#transfers).
+
+The financial module matches the two sides of a transfer across a profile's
+accounts after each ingestion, in a pure function, and keeps one match per pair
+(`financial_transfer_matches`, evidence sealed). Matching is per profile and
+budget-independent; each budget's plan lists only the matches its mapped
+accounts can hold (`transfers`, `unlinks`, optional in `LedgerPlan`). The app
+writes the link the way "Make transfer" does, directly to the rows and not
+through Actual's transfer hooks. Those hooks delete the other row when a
+transfer is undone, and that row is a bank row here. Each budget reports what
+it did, with the match's revision, into `financial_transfer_applied`.
+
+A link the user undoes in the budget becomes a rejection on the server. To
+tell that apart from a link another device wrote that this copy lacks, the
+app reads Actual's own change history (`messages_crdt`): a link this copy
+never held is waited for, never repeated or reported undone. This covers
+synced budgets, the only ones bank sync serves.
+
+Rejected: linking in the app from its own rows (the app cannot see the other
+profile accounts, and every device would decide alone), one row per budget
+for matches (the same pair would be decided several times), letting
+Actual's hooks unlink (deletes a bank row), and a per-row marker written
+with the link (another synced field to keep consistent).
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

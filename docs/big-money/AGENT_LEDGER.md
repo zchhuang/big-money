@@ -1918,3 +1918,27 @@ and completed-task reports. Their checks are historical results, not new reruns.
   and as-of. Every unavailable reason is listed; `role="status"` is on the
   status line. New tests (waiting, mapping changes, one click, negative card
   balance) failed before their change.
+
+## 2026-12-12 — W2.2 PR 3: transfer matching (`claude/w2-2-transfers`)
+
+- **Scope:** PR 3 of `plans/w2-2-reconciliation.md` on `claude/w2-2-transfers`:
+  match transfers on the server, list them in the plan, link and unlink them
+  in the budget. D5 is the recommended 5 days (the user was not asked).
+- **Changes:** `sync-server/src/financial/transfers/` (models, schema and
+  migration `1797200000000-financial-transfers`, repository, pure detection
+  and plan projection, service) runs after each ingestion; the plan carries
+  `transfers` and `unlinks`, and the acknowledgement `transfers` reports. The
+  Plaid adapter passes Plaid's transfer and card-payment categories as
+  `transferHint`. In loot-core, `financial-sync/transfers.ts` undoes links
+  that no longer stand, notices links the user undid (bringing back the bank
+  row Actual deletes then), links new ones as "Make transfer" does, and
+  unlinks a bank row before deleting its partner. Docs: FINANCIAL_DATA.md
+  (Transfers), ARCHITECTURE_LEDGER L016, ROADMAP, release note.
+- **Decisions:** writes skip Actual's transfer hooks (they delete the other
+  row); Actual's change history tells a link this copy never held from one the
+  user undid, so a device that is behind waits.
+- **Checks:** recorded in the PR. Mutation checks: the scoping test fails
+  without the budget check; the coordinator tests fail with the history check
+  forced either way.
+- **Remaining:** the review list for proposed transfers, rejecting and
+  linking by hand, and D4 (PR 4).

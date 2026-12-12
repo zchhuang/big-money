@@ -18,7 +18,9 @@ atomic ingestion operations, including `ingestBatch`. `projection.ts` converts
 domain records to an Actual ledger plan using only supplied records/accounts.
 `money.ts` performs exact calculations. `store.ts` preserves the original
 `createFinancialStore` entry point by composing repository and service.
-`ingestion.ts` runs a source adapter's batches through the service. The module
+`ingestion.ts` runs a source adapter's batches through the service. `transfers/` matches transfers between a profile's
+own accounts (see Transfers), with its own models, schema, repository, pure
+detection and plan projection, and service. The module
 has no provider knowledge: each connector's normalization lives beside the
 connector (Plaid's in `plaid/normalize.ts`).
 
@@ -686,6 +688,96 @@ Known limits:
 - A hand-entered row in a new account before its first opening is written
   counts as the user's own history, so no opening is added there.
 
+## Transfers
+
+Money moving between two of the user's own accounts arrives as two bank
+transactions: an outflow in one account and an inflow in the other. The
+server matches them (`financial/transfers/`); the coordinator links the two
+rows as one Actual transfer.
+
+**Matching** runs at the end of every ingestion, over the whole profile, in a
+pure function (`transfers/detect.ts`). A pair is two verified, posted
+transactions in two different financial accounts, same currency and scale,
+amounts exactly opposite, at most 5 calendar days apart (`TRANSFER_WINDOW_DAYS`,
+D5). Pending transactions wait until they post. Two equal charges never pair.
+Each outflow takes the nearest candidate, and each transaction is in at most
+one live match. A pair is **linked** when it is unique (neither side has
+another candidate) and something besides the amount says it is a transfer:
+the source's category (`transferHint`; Plaid's `TRANSFER_IN`, `TRANSFER_OUT`
+and credit-card payment), a description saying "transfer", "xfer" or
+"payment", or a description naming the other account. Anything else is
+**proposed** for review (D3), which PR 4 of `plans/w2-2-reconciliation.md`
+adds. Evidence (amount, date gap, signals, uniqueness) is sealed with the
+match.
+
+Statuses: `proposed`, `linked`, `rejected` (the user said no; the pair is
+never matched again) and `dissolved` (the transactions no longer pair: a
+side was removed, its amount or date changed, or a proposal lost its
+candidate; the pair may match again). A linked match stays as long as its
+sides still pair, even if a new candidate arrives. The revision goes up with
+each change of status.
+
+Storage: `financial_transfer_matches` (one row per pair; unique indexes keep a
+transaction in one live match) and `financial_transfer_applied` (what each
+budget last reported doing with a match, and at which revision), migration
+`1797200000000-financial-transfers`.
+
+**In the plan:**
+
+- `transfers`: each linked match whose two transactions are both planned for
+  this budget, in two different budget accounts. Two bank accounts that feed
+  one budget account cannot hold a transfer (D4); the match is kept for the
+  review list. `linkedHere` says a device of this budget reported the link at
+  this revision.
+- `unlinks`: each match no longer linked that this budget reported linked,
+  until it reports the link undone.
+
+**In the budget** (`financial-sync/transfers.ts`, inside the sync's
+mutation):
+
+1. Before any bank row changes: each unlink whose rows are linked to each
+   other is undone. Both rows lose the transfer, get the bank description back
+   as payee, and lose their category. Each transfer this budget reported linked
+   whose rows are no longer linked is a link the user undid: it is reported
+   `unlinked-by-user` and the server rejects the match. When the user undoes a
+   transfer by changing one row's payee, Actual deletes the other row; that
+   bank row comes back as a plain bank row.
+2. The bank rows are written as before. A bank row being deleted that is
+   linked to another bank row is unlinked first, so Actual does not delete
+   the other with it.
+3. After the writes: each transfer is linked the way "Make transfer" does.
+   Each row gets the other account's transfer payee and `transfer_id`. The
+   category is cleared when both accounts are on budget or both are off
+   budget. Not linked, and reported in `transfers.held`: a reconciled or split
+   row (`reconciled`, `split`), a missing or deleted row (`row-missing`), a row
+   already in another transfer (`linked-elsewhere`), and, for an automatic
+   match, a row with a category (`categorized`, D3).
+
+The writes skip Actual's transfer hooks, which delete the other row when a
+transfer is undone. The report (`transfers` in the acknowledgement: `linked`,
+`unlinked`, `unlinked-by-user`, with the revision) is recorded with the rest
+of the acknowledgement or not at all. A report for an older revision changes
+nothing. Both sides must be in the reporting budget.
+
+**Several devices.** Actual keeps every change it syncs (`messages_crdt`), so
+a budget can tell a link it once held from one it never received. A transfer
+the server says this budget linked, whose link this copy has never held, is
+held as `link-on-its-way`: this device does not link it again. An unlink
+whose link this copy never held waits the same way. Without this, a device
+behind another would report a link the user undid, or report an unlink done
+when nothing was undone.
+
+Known limits:
+
+- Links a user makes by hand between two bank rows are not recorded on the
+  server; the review list (PR 4) records them. A bank removal of one side
+  unlinks the other row first, whoever made the link.
+- If the report of a new link is lost (the sync stops after writing it) and
+  the user undoes the link before the next sync, the next sync links it
+  again, because the server never heard of the first link.
+- A budget reset that clears Actual's change history leaves any pending
+  unlinks waiting.
+
 ## Ledger Coordinator
 
 The coordinator runs in the app (`packages/loot-core/src/server/financial-sync/`)
@@ -802,8 +894,10 @@ These are synthetic fixtures, isolated from real user data.
 W2.1's internal model/storage contract is implemented. W2.2's first slice
 (bank balances, opening rows, the balance check's figures) is in place, and
 the account page shows the check and offers an adjustment (PR 2);
+transfers between the user's own accounts are matched and
+linked (see Transfers; the review list is still to come);
 W2.2 remains responsible for cross-source payment
-matching, linked transfers/card settlements, wallet
+matching, card settlements beyond those transfers, wallet
 funding, refunds/reimbursements, splits, evidence, and undo. W2.3 remains responsible
 for import/backfill previews, reconciliation balances, source replacement, and
 history discrepancy review. The client ledger coordinator (slice 4) is in place;
