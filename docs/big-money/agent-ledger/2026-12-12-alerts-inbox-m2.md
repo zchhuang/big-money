@@ -1,0 +1,25 @@
+# 2026-12-12 — W10 milestone 2: the alerts inbox (`claude/alerts-inbox-m2`)
+
+- **Scope/branch:** `claude/alerts-inbox-m2`, PR #88. Started from M1's branch; M1 landed on main as #83 (cbad7e048), and #88 now targets main. Moved here from `AGENT_LEDGER.md` when that file was frozen (#91).
+- **Changes:**
+  - `components/alerts/`: `AlertsPage` (route `/inbox`, since the server owns `/alerts`), `AlertRow`, `UnreadCount`, `alertMessages.ts`, `queries.ts` (TanStack Query, every minute and on focus), `useAlerts.ts`.
+  - Navigation: "Alerts" before Settings on the desktop bar and the phone More page, with the unread count (`ALERTS_PATH` in `navigationModel.ts`).
+  - Rows use Bank Sync's `connectionStatus` and `connectionHint` on the alert's health fields (coordinator note 1). Lists: Needs you, Show dismissed, Resolved in the last 30 days. Opening the page marks unread alerts read; they keep "new" while the page is open.
+  - Release note reworded for the page. ALERTS.md, ROADMAP W10 updated.
+- **Checks:**
+  - `AlertsPage.test.tsx` (13) and `navigationModel.test.ts` (2).
+  - Breaks, each red: own wording instead of Bank Sync's (4 red); never marking read; an error read as an empty inbox; a dismissed alert left in Needs you; actions on resolved rows.
+- **M1's review fixes merged in** (normal merge of `claude/alerts-framework-35cda9`, both ledger entries kept). A resolved row now says "This connection is working again." without "or was removed", because a removed connection's alerts are deleted. The test asserting it was red before the change.
+- **Screenshots:** taken headless with the repo's Playwright, from a scratchpad script (not committed), against a dev server on a throwaway data folder, with the demo budget.
+  - "Before" is from origin/main c04312d11 (the nav and the phone More page; `/inbox` does not exist there).
+  - "After" is from this branch, with three fixture alerts from a temporary stand-in in loot-core's `getAlerts`, which was reverted before committing.
+  - Saved in `docs/pr-evidence/alerts-inbox/`: 1280×800 and 375×812, Normal and Late.
+- **Merged M1's re-review follow-ups** (normal merge).
+- **Review fixes (coordinator review of be946b397):**
+  - Dismissed rows offer only "Open Bank Sync"; "Needs you" has a visible heading.
+  - Marking read is its own mutation (Dismiss is not held), counts only after the server accepts it, logs a failure instead of showing it, and retries on the next inbox read. The ids are filtered inside the effect: read during render, the React Compiler kept a stale result from the refs.
+  - Bank Sync invalidates `['alerts']` when a connection's health changes between its list reads, and once more 5 s later for the evaluation job.
+  - The More tab on the phone tab bar shows the count; the count is visually hidden words (", 2 unread alerts") rather than `aria-label` on a span, and is not a live region (inside links; it would speak each poll per copy).
+  - "Open Bank Sync" goes to `/bank-sync?connection=<id>`, which scrolls to and marks that row; the phone inbox has a Back button to More.
+  - Checks: each new test red before its change (the dismissed row, the heading, the failed mark, Dismiss while marking, the connection link, the count after a refresh, the More tab, the Back button).
+- **Remaining:** M3, which waits on the owner's choice of channel (the Bark recommendation in `plans/alerts.md`).
