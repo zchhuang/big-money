@@ -3368,6 +3368,71 @@ and completed-task reports. Their checks are historical results, not new reruns.
   `app-init-failure` branch), its group stays, and requests held for it
   wait until another backend connects.
 
+## 2026-12-12 — CI on GitHub-hosted runners (`claude/ci-github-runners`)
+
+- **Scope:** stop CI runs that could never succeed in this repo.
+- **Cause:** the workflows came from upstream Actual and ran on Depot runners
+  (`depot-ubuntu-latest` and others), which this repo does not have. Their
+  jobs stayed queued until cancelled, and several `pull_request_target`
+  workflows failed at startup, sending a failure notice each time.
+- **Changes:**
+  - Every kept workflow runs on GitHub-hosted runners (`ubuntu-latest`,
+    `ubuntu-24.04`, `ubuntu-22.04`, `windows-2022`, `macos-latest`). The Depot
+    test-report steps and their OIDC permission are removed.
+  - Removed workflows that serve only upstream: publishing (npm, Docker,
+    Flathub, Microsoft Store, nightly Electron, Netlify, CRDT), release-branch
+    cuts, Discord, Weblate strings, the theme catalog scan, issue bots, the
+    fork welcome, points counting, the news feed check (it rebuilds the feed
+    from upstream's blog, which never matches the fork's own feed), the stale-PR closer (it would close agent
+    PRs), autofix.ci (needs its app), size comparison, and the `/update-vrt`
+    pair (needs a token this repo lacks). The running-vrts skill and the VRT
+    comment no longer point at `/update-vrt`.
+  - Removed what only those workflows used: the points and feature-request
+    scripts, the bundle-stats comment scripts, the `@octokit/rest`,
+    `minimatch` and `p-limit` devDependencies, the Depot E2E report job and
+    JUnit uploads, and actionlint's `depot-*` runner allowance.
+  - Removed dependency review: it needs the repository's dependency graph,
+    which is off. Turn that on in the repo settings before bringing it back.
+  - Kept: agent files, check (lint, typecheck, tests), build, CodeQL, e2e,
+    API browser test, Electron PR build, CRDT version,
+    do-not-merge, docs spelling, release notes, the `[AI]` label,
+    and the VRT and migration comments.
+- **Checks:** `python3 scripts/agent_files.py check` ok; oxfmt clean on the
+  changed files. Whether each kept workflow passes on GitHub-hosted runners
+  is awaiting this PR's own CI run.
+
+## 2026-12-12 — Clear knip's unused-code findings (`claude/knip-clean`)
+
+- **Scope:** make CI's `knip` job pass on `main`.
+- **Findings and resolutions:**
+  - `bin/generate-brand-assets.mjs` (BRAND.md says to run it by hand) and
+    `bin/setup-plaid.mjs` (PLAID.md, README, and `setup-plaid-sandbox.sh` run
+    it): kept and declared as root entries in `knip.json`. That makes knip
+    see the root `sharp` devDependency the brand script imports. The script
+    shells out to macOS `iconutil`, now listed in the root `ignoreBinaries`.
+  - `packages/cli/scripts/verify-categorization.mjs` (the smoke test in
+    CATEGORIZATION.md and the CLI guide): kept and declared as a CLI entry,
+    alongside `src/index.ts` so the CLI's default entry still counts.
+  - Sidebar `Item.tsx`: deleted. Its only importer, `PrimaryButtons.tsx`,
+    went in the Night Shift restyle (#7).
+  - `hooks/useSendPlatformRequest.ts`: deleted. Its last caller was removed
+    in "Improve recurring discovery and schedule review".
+  - `sync-server/src/financial/index.ts` and `profiles/index.ts`: deleted
+    rather than wired in. Every caller imports the owning file through the
+    `#financial/*` and `#profiles/*` subpaths (schema, repository,
+    validation, test helpers), most of which the barrels never exported, and
+    there is no bare `#financial` alias. Routing callers through them would
+    be a broad rewrite, not a trivial wiring. FINANCIAL_DATA.md now
+    describes the subpath imports.
+  - `@fontsource-variable/inter` (desktop-client): removed; the Night Shift
+    restyle replaced Inter with IBM Plex.
+  - `packages/desktop-client/src/setupTests.ts` and
+    `@testing-library/jest-dom` from the brief were already gone on `main`.
+- **Checks:** `yarn knip` exit 0 (after `yarn build:plugins-service`, as CI);
+  `yarn typecheck` 10/10; `yarn lint:fix` clean; `yarn test` 10/10.
+- **Remaining:** knip's configuration hints (stale ignores, loot-core entry
+  globs) are not failures and are left for a separate cleanup.
+
 ### 2026-12-12 — Self-hosted PR 1: no budgeting without a server
 
 - **Workstream/branch:** self-hosted migration, PR 1 of 4;
