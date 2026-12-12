@@ -1600,3 +1600,24 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** canonical portfolio ingestion (PR 2), activity refresh and
   backfill (PR 3), unsupported accounts (PR 4), and the Production report on
   the user's Fidelity Item.
+
+## 2026-12-11 — W5 milestones rewritten from the approved plan (`claude/w5-roadmap-milestones`)
+
+- **Scope:** replace the three W5 milestones in ROADMAP.md with W5.1–W5.7 from
+  the plan the user approved on 2026-12-08 (linked from the W5 section). Earlier
+  PR #13 added only the pointer to that plan.
+- **Changes:** docs only. Each milestone carries scope, acceptance and
+  dependencies in short form; the doc keeps the detail and the open questions
+  Q1–Q14. Dependencies now name W6.1 profile ownership (built as W6.1b) and the
+  W8.1 job framework (built; W5's jobs still to register). Gates: G2 needs
+  W5.1–5.2, G3 needs W5.3–5.7.
+- **Decisions:** no product code; the open questions keep their proposed
+  defaults until the user answers them.
+- **Checks:** formatting (`oxfmt`) only; no code changed.
+- **Coordinator follow-up:** merged main (W1.2 PR 1). W5.1 is split into the
+  ingest half, in progress under W1.2, and the overview half (valuation,
+  reconciliation, screens). Recorded the 2026-12-11 billing decision in W1 and
+  W5: Investments and Liabilities through `additional_consented_products`,
+  investment activity calls approved.
+- **Remaining:** W5.1's overview half follows W1.2's ingest; real-data reliance
+  waits on W1.2's Production and Fidelity access steps.
