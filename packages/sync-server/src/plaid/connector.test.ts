@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import Database from 'better-sqlite3';
 import { Configuration, PlaidApi } from 'plaid/legacy';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { dropPortfolioTables } from '#financial/portfolio/schema';
 import { applyFinancialSchema } from '#financial/schema';
@@ -50,6 +50,7 @@ const purchase = {
 let db: Database.Database;
 let paths: string[];
 let signals: (AbortSignal | undefined)[];
+let bodies: Record<string, unknown>[];
 let respond: (path: string) => unknown;
 
 function plaidError(code: string, status = 400, type = 'ITEM_ERROR') {
@@ -92,11 +93,13 @@ function connector(
         adapter: async (request: {
           url?: string;
           baseURL?: string;
+          data?: string;
           signal?: AbortSignal;
         }) => {
           const path = new URL(request.url ?? '', request.baseURL).pathname;
           paths.push(path);
           signals.push(request.signal);
+          bodies.push(JSON.parse(request.data ?? '{}'));
           return {
             data: await respond(path),
             status: 200,
@@ -157,6 +160,13 @@ function defaults(path: string): unknown {
     return { accounts: [], holdings: [], securities: [] };
   }
   if (path === '/liabilities/get') return { accounts: [], liabilities: {} };
+  if (path === '/investments/transactions/get') {
+    return {
+      investment_transactions: [],
+      securities: [],
+      total_investment_transactions: 0,
+    };
+  }
   throw new Error(`Unexpected test endpoint ${path}`);
 }
 
@@ -169,6 +179,7 @@ beforeEach(() => {
   applyPlaidSchema(db);
   paths = [];
   signals = [];
+  bodies = [];
   respond = defaults;
 });
 afterEach(() => db.close());
@@ -203,10 +214,15 @@ describe('Plaid connector collect', () => {
       collected: [
         { product: 'accounts', updated: 1 },
         { product: 'investments', updated: 0 },
+        { product: 'investment_activity', updated: 0 },
       ],
       skipped: [],
     });
-    expect(paths).toEqual(['/accounts/get', '/investments/holdings/get']);
+    expect(paths).toEqual([
+      '/accounts/get',
+      '/investments/holdings/get',
+      '/investments/transactions/get',
+    ]);
   });
 
   it.each([
@@ -331,6 +347,131 @@ describe('Plaid connector collect', () => {
     });
     const error = await plaid.collect(itemId, signal).catch(e => e);
     expect(plaid.classify(error)).toMatchObject({ code: 'INGESTION_FAILED' });
+  });
+
+  describe('investment activity', () => {
+    afterEach(() => vi.useRealTimers());
+    function at(time: string) {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(time));
+    }
+    function activityReads() {
+      return bodies
+        .filter((_, index) => paths[index] === '/investments/transactions/get')
+        .map(body => [body.start_date, body.end_date]);
+    }
+
+    it('re-reads a trailing window at most once a day, overlapping what it read', async () => {
+      applyFinancialSchema(db);
+      seed(['investments']);
+      const { plaid } = connector();
+      at('2026-12-11T12:00:00Z');
+      await plaid.collect(itemId, signal);
+      // Six hours later: read recently enough.
+      at('2026-12-11T18:00:00Z');
+      await plaid.collect(itemId, signal);
+      at('2026-12-12T09:00:00Z');
+      await plaid.collect(itemId, signal);
+      // Fifty days without a refresh: the read starts where the last ended.
+      at('2027-01-31T09:00:00Z');
+      await plaid.collect(itemId, signal);
+      // Past Plaid's two years of history: the read starts there.
+      at('2029-02-01T09:00:00Z');
+      await plaid.collect(itemId, signal);
+      expect(activityReads()).toEqual([
+        ['2026-11-11', '2026-12-11'],
+        ['2026-11-12', '2026-12-12'],
+        ['2026-12-12', '2027-01-31'],
+        ['2027-02-02', '2029-02-01'],
+      ]);
+    });
+
+    it('reports a daily read that is not due yet as skipped', async () => {
+      applyFinancialSchema(db);
+      seed(['investments']);
+      const { plaid } = connector();
+      at('2026-12-11T12:00:00Z');
+      await plaid.collect(itemId, signal);
+      at('2026-12-11T18:00:00Z');
+      expect((await plaid.collect(itemId, signal)).skipped).toEqual([
+        { product: 'investment_activity', reason: 'not_due' },
+      ]);
+    });
+
+    it.each([
+      [
+        'a rate limit',
+        () => plaidError('RATE_LIMIT_EXCEEDED', 429, 'RATE_LIMIT_EXCEEDED'),
+      ],
+      [
+        'a Plaid outage',
+        () => plaidError('INTERNAL_SERVER_ERROR', 500, 'API_ERROR'),
+      ],
+      [
+        'a request Plaid refuses',
+        () => plaidError('INVALID_FIELD', 400, 'INVALID_REQUEST'),
+      ],
+      [
+        'pages that do not add up',
+        () => new Error('plaid-pagination-unstable'),
+      ],
+    ])(
+      'skips activity after %s, so the run succeeds without repeating the rest',
+      async (_, failure) => {
+        applyFinancialSchema(db);
+        seed(['investments', 'liabilities']);
+        const { plaid } = connector();
+        respond = path => {
+          if (path === '/investments/transactions/get') throw failure();
+          return defaults(path);
+        };
+        expect(await plaid.collect(itemId, signal)).toMatchObject({
+          skipped: [{ product: 'investment_activity', reason: 'failed' }],
+        });
+        expect(paths).toEqual([
+          '/accounts/get',
+          '/investments/holdings/get',
+          '/liabilities/get',
+          '/investments/transactions/get',
+        ]);
+      },
+    );
+
+    it('fails the run when the activity read needs the person to sign in again', async () => {
+      applyFinancialSchema(db);
+      seed(['investments']);
+      const { plaid } = connector();
+      respond = path => {
+        if (path === '/investments/transactions/get') {
+          throw plaidError('ITEM_LOGIN_REQUIRED');
+        }
+        return defaults(path);
+      };
+      const error = await plaid.collect(itemId, signal).catch(e => e);
+      expect(plaid.classify(error)).toMatchObject({ action: 'reauthorize' });
+    });
+
+    it('skips activity that is not ready yet and reads it on the next run', async () => {
+      applyFinancialSchema(db);
+      seed(['investments']);
+      const { plaid } = connector();
+      respond = path => {
+        if (path === '/investments/transactions/get') {
+          throw plaidError('PRODUCT_NOT_READY');
+        }
+        return defaults(path);
+      };
+      expect(await plaid.collect(itemId, signal)).toEqual({
+        collected: [
+          { product: 'accounts', updated: 1 },
+          { product: 'investments', updated: 0 },
+        ],
+        skipped: [{ product: 'investment_activity', reason: 'not_ready' }],
+      });
+      respond = defaults;
+      await plaid.collect(itemId, signal);
+      expect(activityReads()).toHaveLength(2);
+    });
   });
 
   it("does not find another user's Item and writes nothing for it", async () => {
@@ -486,7 +627,8 @@ describe('Plaid connector collect', () => {
     const { plaid } = connector();
     const controller = new AbortController();
     await plaid.collect(itemId, controller.signal);
-    expect(paths).toHaveLength(3);
+    expect(paths).toContain('/investments/transactions/get');
+    expect(paths).toHaveLength(4);
     expect(signals.every(given => given === controller.signal)).toBe(true);
   });
 

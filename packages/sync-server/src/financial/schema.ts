@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 
-import { addPortfolioTables } from './portfolio/schema';
+import { addActivityMissing, addPortfolioTables } from './portfolio/schema';
 
 export function createFinancialSchema(db: Database.Database) {
   db.exec(`
@@ -218,6 +218,7 @@ export function applyFinancialSchema(db: Database.Database) {
   addAccountBalances(db);
   addOpeningRows(db);
   addPortfolioTables(db);
+  addActivityMissing(db);
 }
 
 // A removal recorded before the account was mapped in this budget (while it

@@ -2,6 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import type { LinkTokenCreateRequest } from 'plaid/legacy';
 
+import {
+  calendarToday,
+  coveredAfterRead,
+  isActivityWindow,
+  removalRange,
+  trailingRead,
+} from './activity-window';
 import type { PlaidClient } from './client';
 import type { PlaidConfig } from './config';
 import { itemProducts } from './item-products';
@@ -105,6 +112,127 @@ export function createPlaidService(
     if (!itemProducts(store.metadata(profileId, itemId))?.has(product)) {
       throw new Error('plaid-product-not-initialized');
     }
+  }
+  function coveredWindow(profileId: string, itemId: string) {
+    const [entry] = store.entries(profileId, itemId, 'activity_window');
+    return entry && isActivityWindow(entry.value) ? entry.value : null;
+  }
+  // Reads one range of investment activity. Within it, the stored activity
+  // becomes what Plaid returned: a stored record it left out is removed from
+  // this mirror (the financial module keeps it, flagged as missing). The
+  // range joins the covered window.
+  // Runs inside `exclusive` for the Item.
+  async function readActivity(
+    profileId: string,
+    itemId: string,
+    startDate: string,
+    requestedEnd: string,
+    signal: AbortSignal | undefined,
+    // Only the refresh's daily read counts as the daily read.
+    trailing: boolean,
+  ) {
+    {
+      signal?.throwIfAborted();
+      const now = new Date();
+      // Dates past today hold nothing yet, so no read covers them.
+      const today = calendarToday(now);
+      const endDate = requestedEnd < today ? requestedEnd : today;
+      if (startDate > endDate) throw new Error('invalid-date-range');
+      const row = store.item(profileId, itemId);
+      const access_token = store.token(profileId, itemId);
+      const records: FinancialRecord[] = [];
+      const returned = new Set<string>();
+      const totals = new Set<number>();
+      let offset = 0;
+      for (let page = 0; ; page++) {
+        if (page >= 1000) throw new Error('plaid-pagination-limit');
+        const { data } = await client.investmentsTransactionsGet(
+          {
+            access_token,
+            start_date: startDate,
+            end_date: endDate,
+            options: { offset, count: 500 },
+          },
+          { signal },
+        );
+        totals.add(data.total_investment_transactions);
+        for (const tx of data.investment_transactions) {
+          returned.add(tx.investment_transaction_id);
+        }
+        records.push(
+          ...data.investment_transactions.map(tx => ({
+            kind: 'investment_transaction' as const,
+            id: tx.investment_transaction_id,
+            accountId: tx.account_id,
+            data: tx,
+          })),
+          ...data.securities.map(s => ({
+            kind: 'security' as const,
+            id: s.security_id,
+            data: s,
+          })),
+        );
+        offset += data.investment_transactions.length;
+        if (offset >= data.total_investment_transactions) break;
+        if (!data.investment_transactions.length) {
+          throw new Error('plaid-pagination-stalled');
+        }
+        signal?.throwIfAborted();
+      }
+      // Offset pages shift when Plaid's list changes during the read; a
+      // record skipped that way would be taken as gone.
+      const [total] = totals;
+      if (totals.size !== 1 || returned.size !== total) {
+        throw new Error('plaid-pagination-unstable');
+      }
+      signal?.throwIfAborted();
+      const removal = removalRange({ from: startDate, to: endDate }, now);
+      const removed = store
+        .entries(profileId, itemId, 'investment_transaction')
+        .filter(({ id, value }) => {
+          const date = (value as { date?: unknown } | null)?.date;
+          return (
+            removal !== null &&
+            !returned.has(id) &&
+            typeof date === 'string' &&
+            date >= removal.from &&
+            date <= removal.to
+          );
+        })
+        .map(({ id }) => ({ kind: 'investment_transaction' as const, id }));
+      const stored = coveredWindow(profileId, itemId);
+      const covered = coveredAfterRead(
+        stored,
+        { from: startDate, to: endDate },
+        trailing
+          ? now.toISOString()
+          : (stored?.readAt ?? new Date(0).toISOString()),
+      );
+      store.apply(
+        profileId,
+        itemId,
+        row.revision,
+        [...records, { kind: 'activity_window', id: 'covered', data: covered }],
+        removed,
+      );
+      return {
+        updated: records.length,
+        ingestion: ingest(profileId, itemId),
+      };
+    }
+  }
+  async function investmentTransactions(
+    profileId: string,
+    itemId: string,
+    startDate: string,
+    endDate: string,
+    signal?: AbortSignal,
+  ) {
+    requireProduct('investments');
+    requireInitialized(profileId, itemId, 'investments');
+    return exclusive(itemId, () =>
+      readActivity(profileId, itemId, startDate, endDate, signal, false),
+    );
   }
   // A signal stops a refresh before its next request and before it commits,
   // so a cancelled or timed-out job never writes.
@@ -484,51 +612,44 @@ export function createPlaidService(
         return { ingestion: ingest(profileId, itemId) };
       });
     },
-    async investmentTransactions(
+    investmentTransactions(
       profileId: string,
       itemId: string,
       startDate: string,
       endDate: string,
+      signal?: AbortSignal,
+    ) {
+      return investmentTransactions(
+        profileId,
+        itemId,
+        startDate,
+        endDate,
+        signal,
+      );
+    },
+    /**
+     * The refresh's daily read of recent investment activity, or null when
+     * the last read was within a day (see `trailingRead`).
+     */
+    async refreshActivity(
+      profileId: string,
+      itemId: string,
+      signal?: AbortSignal,
     ) {
       requireProduct('investments');
       requireInitialized(profileId, itemId, 'investments');
+      // Decided inside the Item's lock, so two refreshes make one read.
       return exclusive(itemId, async () => {
-        const row = store.item(profileId, itemId);
-        const access_token = store.token(profileId, itemId);
-        const records: FinancialRecord[] = [];
-        let offset = 0;
-        for (let page = 0; ; page++) {
-          if (page >= 1000) throw new Error('plaid-pagination-limit');
-          const { data } = await client.investmentsTransactionsGet({
-            access_token,
-            start_date: startDate,
-            end_date: endDate,
-            options: { offset, count: 500 },
-          });
-          records.push(
-            ...data.investment_transactions.map(tx => ({
-              kind: 'investment_transaction' as const,
-              id: tx.investment_transaction_id,
-              accountId: tx.account_id,
-              data: tx,
-            })),
-            ...data.securities.map(s => ({
-              kind: 'security' as const,
-              id: s.security_id,
-              data: s,
-            })),
-          );
-          offset += data.investment_transactions.length;
-          if (offset >= data.total_investment_transactions) break;
-          if (!data.investment_transactions.length) {
-            throw new Error('plaid-pagination-stalled');
-          }
-        }
-        store.apply(profileId, itemId, row.revision, records);
-        return {
-          updated: records.length,
-          ingestion: ingest(profileId, itemId),
-        };
+        const read = trailingRead(coveredWindow(profileId, itemId), new Date());
+        if (!read) return null;
+        return readActivity(
+          profileId,
+          itemId,
+          read.from,
+          read.to,
+          signal,
+          true,
+        );
       });
     },
     remove(profileId: string, itemId: string) {

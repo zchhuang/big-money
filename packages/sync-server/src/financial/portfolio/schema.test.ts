@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PROFILE_FINANCIAL_TABLES } from '#financial/schema';
 import { addPerson, createOwnerTables } from '#profiles/testing';
 
-import { addPortfolioTables, dropPortfolioTables } from './schema';
+import {
+  addActivityMissing,
+  addPortfolioTables,
+  dropActivityMissing,
+  dropPortfolioTables,
+} from './schema';
 
 const PORTFOLIO_TABLES = [
   'portfolio_activity',
@@ -56,5 +61,50 @@ describe('portfolio migration', () => {
     addPortfolioTables(db);
     expect(portfolioTables()).toEqual(PORTFOLIO_TABLES);
     expect(accountCount()).toEqual({ n: 1 });
+  });
+});
+
+describe('activity missing migration', () => {
+  function columns() {
+    return db
+      .prepare<[], { name: string }>(
+        "SELECT name FROM pragma_table_info('portfolio_activity_sources') WHERE name LIKE 'missing_%' ORDER BY name",
+      )
+      .all()
+      .map(row => row.name);
+  }
+  // The table as the portfolio migration built it before these columns.
+  function asFirstReleased() {
+    addPortfolioTables(db);
+    db.exec(
+      'ALTER TABLE portfolio_activity_sources DROP COLUMN missing_at; ALTER TABLE portfolio_activity_sources DROP COLUMN missing_version;',
+    );
+    db.exec(
+      "INSERT INTO portfolio_activity(profile_id,id,account_id,date,payload) VALUES ('profile-a','act','account','2026-12-01','sealed');" +
+        "INSERT INTO portfolio_activity_sources(profile_id,provider,connection_id,external_id,activity_id,version,digest) VALUES ('profile-a','p','c','x','act',1,'d');",
+    );
+  }
+
+  it('adds the columns to an existing table, keeps its rows, and is harmless to repeat', () => {
+    asFirstReleased();
+    addActivityMissing(db);
+    addActivityMissing(db);
+    expect(columns()).toEqual(['missing_at', 'missing_version']);
+    expect(
+      db
+        .prepare('SELECT missing_version FROM portfolio_activity_sources')
+        .all(),
+    ).toEqual([{ missing_version: null }]);
+  });
+
+  it('is a no-op on tables built with the columns, and goes down and up again', () => {
+    addPortfolioTables(db);
+    addActivityMissing(db);
+    expect(columns()).toEqual(['missing_at', 'missing_version']);
+    dropActivityMissing(db);
+    dropActivityMissing(db);
+    expect(columns()).toEqual([]);
+    addActivityMissing(db);
+    expect(columns()).toEqual(['missing_at', 'missing_version']);
   });
 });

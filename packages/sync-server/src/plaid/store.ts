@@ -210,7 +210,8 @@ export function createPlaidStore(
       itemId: string,
       revision: number,
       records: FinancialRecord[],
-      removed: string[] = [],
+      // A bare ID is a transaction's.
+      removed: (string | { kind: RecordKind; id: string })[] = [],
       cursor?: string,
       replace: RecordKind[] = [],
     ) {
@@ -224,10 +225,14 @@ export function createPlaidStore(
           ).run(itemId, kind);
         }
         for (const record of records) writeRecord(profileId, itemId, record);
-        for (const id of removed) {
+        for (const entry of removed) {
+          const { kind, id } =
+            typeof entry === 'string'
+              ? { kind: 'transaction', id: entry }
+              : entry;
           db.prepare(
-            "DELETE FROM plaid_records WHERE item_id = ? AND kind = 'transaction' AND id = ?",
-          ).run(itemId, id);
+            'DELETE FROM plaid_records WHERE item_id = ? AND kind = ? AND id = ?',
+          ).run(itemId, kind, id);
         }
         db.prepare(
           'UPDATE plaid_items SET cursor=COALESCE(?, cursor), revision=revision+1, updated_at=? WHERE id=?',
@@ -248,6 +253,14 @@ export function createPlaidStore(
     },
     // One consistent read of an Item's records for the financial module,
     // with the revision they belong to. The revision increases on every applied sync.
+    // Every stored record of one kind, with its ID.
+    entries(profileId: string, itemId: string, kind: RecordKind) {
+      item(profileId, itemId);
+      return readRecords(profileId, itemId, kind).map(({ id, value }) => ({
+        id,
+        value,
+      }));
+    },
     sourceSnapshot(profileId: string, itemId: string) {
       return db.transaction(() => ({
         revision: item(profileId, itemId).revision,
@@ -261,6 +274,7 @@ export function createPlaidStore(
           'investment_account',
         ),
         activity: readRecords(profileId, itemId, 'investment_transaction'),
+        activityWindow: readRecords(profileId, itemId, 'activity_window'),
       }))();
     },
     remove(profileId: string, itemId: string) {

@@ -15,7 +15,7 @@ import type { PlaidService } from './service';
 import { plaidErrorCode, plaidErrorType } from './service';
 
 // Products a refresh collects, in order. Auth and Identity are read on
-// demand, and investment activity needs a date range: neither is refreshed.
+// demand. Investment activity follows holdings, once a day.
 const refreshed = ['transactions', 'investments', 'liabilities'] as const;
 type RefreshedProduct = (typeof refreshed)[number];
 
@@ -99,6 +99,41 @@ export function createPlaidConnector({
     ingested(result.ingestion);
     return result.updated;
   }
+  // Investment activity, once its holdings were read: a trailing window at
+  // most once a day. Not ready yet is skipped and tried on the next run.
+  async function collectActivity(
+    itemId: string,
+    outcome: CollectOutcome,
+    ingested: (result: SourceIngestionResult) => void,
+    signal: AbortSignal,
+  ) {
+    const product = 'investment_activity';
+    try {
+      const result = await service.refreshActivity(scope, itemId, signal);
+      if (!result) {
+        outcome.skipped.push({ product, reason: 'not_due' });
+        return;
+      }
+      ingested(result.ingestion);
+      outcome.collected.push({ product, updated: result.updated });
+    } catch (error) {
+      const code = plaidErrorCode(error);
+      if (code === 'PRODUCT_NOT_READY') {
+        outcome.skipped.push({ product, reason: 'not_ready' });
+        return;
+      }
+      if (code && productUnavailable.has(code)) {
+        outcome.skipped.push({ product, reason: 'not_supported' });
+        return;
+      }
+      // A cancelled run, or an Item the person must repair, fails the run.
+      // Anything else (rate limits, outages, pages that shifted) waits for
+      // the next scheduled refresh: the daily read stays due, and retrying
+      // the job would repeat every other product's reads.
+      if (signal.aborted || (code && permanent[code])) throw error;
+      outcome.skipped.push({ product, reason: 'failed' });
+    }
+  }
   return {
     provider: 'plaid',
     async collect(itemId, signal) {
@@ -109,6 +144,7 @@ export function createPlaidConnector({
       if (!products) throw new Error('plaid-metadata-missing');
       const outcome: CollectOutcome = { collected: [], skipped: [] };
       let ingestionFailed = false;
+      let holdingsRead = false;
       function ingested(result: SourceIngestionResult) {
         if (result.status !== 'ok') ingestionFailed = true;
       }
@@ -133,6 +169,7 @@ export function createPlaidConnector({
             product,
             updated: await collectProduct(itemId, product, ingested, signal),
           });
+          if (product === 'investments') holdingsRead = true;
         } catch (error) {
           const code = plaidErrorCode(error);
           if (!code || !productUnavailable.has(code)) throw error;
@@ -148,6 +185,11 @@ export function createPlaidConnector({
           }
           outcome.skipped.push({ product, reason: 'not_supported' });
         }
+      }
+      // Last, so a failing activity read cannot keep the others from being
+      // collected.
+      if (holdingsRead) {
+        await collectActivity(itemId, outcome, ingested, signal);
       }
       if (ingestionFailed) throw new IngestionFailed();
       return outcome;

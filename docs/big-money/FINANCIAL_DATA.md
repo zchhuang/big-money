@@ -257,10 +257,17 @@ The same batch carries the Item's investment data (see Portfolio):
     reported" state.
   - Holdings are only sent for accounts in the batch. An account Plaid stops
     listing altogether keeps its last snapshot, as its other data does.
-- **Activity:** every stored investment transaction. The window runs from
-  their earliest to their latest date, because the store does not keep the
-  windows it read. W1.2 PR 3 records the real window before anything relies
-  on a row missing from one.
+- **Activity:** the window the activity reads covered (Plaid's
+  `activity_window` record), with the stored investment transactions dated
+  in it.
+  - Within the window the stored rows are what Plaid last returned, except
+    that Plaid's absence counts as removal only in the last 30 days, past a
+    2-day margin inside the read's start (PLAID.md). Older history that
+    ages out of an institution, or a record re-dated across the read's
+    start, is never flagged.
+  - Rows outside the window are not sent, nor are rows stored before a
+    window was recorded. With no window recorded (an Item read before
+    W1.2 PR 3) there is no activity part until the next refresh records one.
 
 Plaid's numbers are read through `String()` into the exact parsers, and never
 go through float arithmetic. Activity amounts change sign on the integer
@@ -343,8 +350,18 @@ behaves as before, and its summary has no `portfolio`.
     (W5.1).
   - A later version may move a record to another account of the same
     connection; it moves.
-  - A record missing from a re-read window is never deleted. Flagging it for
-    review arrives with the trailing re-read (W1.2 PR 3).
+  - A record missing from a re-read window is never deleted: it is flagged
+    `missing: {version, observedAt}`, from the first read that left it out,
+    and kept for review. All of these must hold:
+    - the record is dated within the window;
+    - it is from the same connection;
+    - this read did not name it (one the read rejected is still at the
+      source);
+    - an earlier version read it. Flagging raises its version, so an older
+      read arriving late is stale for it.
+  - Only a later read that has the record again clears the flag. The summary
+    counts newly flagged records as `activity.missing`. Showing them in a
+    review queue is W5.1's.
 
 Holdings and activity are accepted only for accounts of type `investment` that
 the same batch registered. Rejections use the kinds `security`, `holding`

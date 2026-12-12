@@ -24,9 +24,17 @@ export type FinancialData = {
   // The accounts a holdings read covered: one with no holding records holds
   // nothing, rather than not having been read.
   investment_account: InvestmentAccount;
+  // The span of dates the investment activity reads cover (one record, id
+  // `covered`); within it, the stored activity is what Plaid last returned.
+  activity_window: ActivityWindow;
   liability: CreditCardLiability | MortgageLiability | StudentLoan;
   auth: AuthGetResponse;
   identity: IdentityGetResponse;
+};
+export type ActivityWindow = {
+  from: string; // Calendar dates, inclusive.
+  to: string;
+  readAt: string; // When the last read ended.
 };
 export type RecordKind = keyof FinancialData;
 export type FinancialRecord = {

@@ -324,7 +324,7 @@ export function createPortfolioService(
       repository.confirmActivity(source, externalId, version);
       return 'unchanged';
     }
-    const value: Activity = {
+    const value: Omit<Activity, 'missing'> = {
       id: alias?.id ?? randomUUID(),
       ...content,
       version,
@@ -347,7 +347,13 @@ export function createPortfolioService(
       const summary: PortfolioSummary = {
         securities: { created: 0, updated: 0, unchanged: 0, stale: 0 },
         snapshots: { written: 0, unchanged: 0, stale: 0 },
-        activity: { created: 0, updated: 0, unchanged: 0, stale: 0 },
+        activity: {
+          created: 0,
+          updated: 0,
+          unchanged: 0,
+          stale: 0,
+          missing: 0,
+        },
       };
       for (const security of batch.securities ?? []) {
         const outcome = attempt(
@@ -376,14 +382,28 @@ export function createPortfolioService(
       }
       if (batch.activity) {
         const { window, records } = batch.activity;
+        // Records this read named, kept or not: one it rejected is still at
+        // the source, so it is never taken as missing.
+        const seen = new Set(
+          batch.rejected
+            .filter(rejection => rejection.kind === 'activity')
+            .map(rejection => rejection.externalId),
+        );
         for (const record of records) {
-          const outcome = attempt(
-            'activity',
-            reportedId(record, 'externalId'),
-            () => ingestActivity(batch, accounts, window, record),
+          const id = reportedId(record, 'externalId');
+          seen.add(id);
+          const outcome = attempt('activity', id, () =>
+            ingestActivity(batch, accounts, window, record),
           );
           if (outcome) summary.activity[outcome]++;
         }
+        summary.activity.missing = repository.markActivityMissing(
+          batch.source,
+          batch.version,
+          batch.observedAt,
+          window,
+          seen,
+        );
       }
       return summary;
     },
