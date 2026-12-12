@@ -292,7 +292,7 @@ Waiting on other work:
 ## Milestones
 
 Each is its own PR from the latest `main`, with a release note, an
-AGENT_LEDGER entry, `docs/big-money/ALERTS.md` updated, and
+`agent-ledger/` entry, `docs/big-money/ALERTS.md` updated, and
 `yarn typecheck`, `yarn lint:fix`, the package tests and `yarn test
 --no-cache` run before opening.
 
@@ -538,13 +538,166 @@ channel.**
 
 ### M4. More sources and preferences UI
 
-- Change: `transaction.large`, `balance.low`, `summary.daily` (digest job),
-  the per-type settings screen (on/off, threshold, channels, immediate or
-  digest), `detailed` lock-screen opt-in.
-- Acceptance: on Sandbox data, a fixture large transaction alerts once
-  (pending then posted is still once); transfers do not alert; a low
-  balance alerts and resolves; the digest arrives at the set time and
-  respects quiet hours.
+Planned in detail on 2026-12-12, after M1 and M2 landed. The original
+outline (`transaction.large`, `balance.low`, `summary.daily`, a settings
+screen) stands. What changed is the split into four PRs and the fixes for
+four gaps the code has today. It does not depend on the M3 channel
+decision: everything below lands in the inbox. Push, per-type channels,
+quiet hours and the lock-screen switch arrive with M3, which reads these
+same settings.
+
+**What the code has today (checked 2026-12-12):**
+
+- **No "first seen" time outside the sealed payload.**
+  `financial_transactions` is `(profile_id, id, account_id, payload)`.
+  `observedAt` is inside the sealed payload, and every read sorts by
+  `id` (a random UUID). A "new transaction" source would have to decrypt
+  every transaction on every evaluation.
+- **One ID per real charge.** Pending then posted keeps one canonical ID
+  (`replacesExternalId`, `ingestObservation`). Amounts are signed `Money`,
+  outflows negative. `status` is `pending`, `posted` or `removed`.
+- **Transfers can be matched days late.** Matches between the person's own
+  accounts are proposed or linked at the end of each ingested batch. The
+  other side may arrive up to 5 to 7 days later, and a match can be
+  dissolved.
+- **Balances are the current balance only**, one row per account and
+  source, with its own as-of time. There is no available balance, and none
+  for investment accounts. `latestBalances()` is private to the service.
+- **Accounts:** a sealed `{name, type, currency}`, where `type` is `bank`,
+  `credit_card`, `wallet`, `loan`, `investment` or `other`. There is no
+  closed flag; an account the bank stopped returning shows as `missing`.
+- **No timezone for a person or a profile.** Job schedules do take a cron
+  and an IANA timezone.
+- **Evaluation already runs after ingestion.** The refresh's `afterOutcome`
+  queues `alerts.evaluate` once the batch is stored, so new sources only add
+  reports to the evaluation that already runs.
+
+**Decisions this plan makes (the coordinator can overrule):**
+
+1. **Event alerts in the framework.** M1 has only conditions, which resolve
+   when a complete report no longer lists them. Events add their own path:
+   - `raiseEvents(drafts)` upserts by key and never resolves on absence.
+   - An event alert resolves when its fact goes away (the charge was
+     removed, or matched as a transfer). Otherwise the sweep resolves it
+     7 days after it opened, so the open list does not fill with history.
+   - Resolved events then follow the same 30-day retention.
+   - Raising an event that is already open, or already resolved, changes
+     nothing, so pending then posted is one alert. A posted amount that
+     differs from the pending one updates the payload without making the
+     alert unread again.
+2. **`first_seen_at` on canonical transactions** (a W2 change: a migration
+   and an architecture-ledger entry):
+   - It is set when the transaction is created and never updated.
+   - Existing rows get the migration time, so history never alerts.
+   - The financial service gains `transactionsFirstSeenSince(time)`, which
+     decrypts only those rows.
+   - The column is plain, like the table's other metadata. It reveals when
+     activity arrived, not what it was.
+   - A per-profile watermark in `alert_evaluations` holds the last time
+     judged.
+3. **History is never "new".** Loading older history, or linking a bank
+   that brings 90 days, creates transactions that are first seen now.
+   `transaction.large` only considers a transaction whose own `date` is
+   within 3 days of when it was first seen.
+4. **Transfers:** alert at once unless the transaction is already in a
+   proposed or linked match. If it is matched later, the alert resolves.
+   The inbox then shows it as resolved, but a push already sent (M3)
+   stays sent. Waiting up to 7 days for a possible match would defeat the
+   alert.
+5. **Pending alerts.** A pending charge alerts. If it is removed (a
+   declined or reversed authorization), the alert resolves.
+6. **Who owns a setting.** What gets raised belongs to the **profile**:
+   types on or off, thresholds, the accounts a low-balance alert watches.
+   Raising is per profile, and every member sees the same alert. How an
+   alert reaches someone belongs to the **person**: timezone, summary time,
+   and in M3 channels, quiet hours and lock-screen detail. With one member
+   per profile today this is invisible; it matters once W6.2 shares
+   profiles.
+7. **Turning a type off** resolves its open alerts (they stay in Resolved
+   for 30 days) and stops evaluating it. Turning it on starts from now: the
+   watermark moves to the time it was turned on.
+
+**Types:**
+
+| Type                | Kind      | Severity | Subject (key)            | Rule                                                                                                                                                                                                                                                                | Default           |
+| ------------------- | --------- | -------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `transaction.large` | event     | info     | canonical transaction id | An outflow at or above the threshold, in an account of type `bank`, `credit_card` or `wallet`, first seen after the watermark and dated within 3 days of that; not `removed`, not in a live transfer match. Threshold per currency; other currencies are not judged | On, 500.00 USD    |
+| `balance.low`       | condition | warning  | account id               | The latest current balance of a watched `bank` account is below its threshold. The account must have a threshold set. Unknown while it has no balance; the alert is deleted with its account                                                                        | Off (no accounts) |
+| `summary.daily`     | event     | info     | `summary:<date>`         | At the person's summary time: new transactions since the last summary (count, total outflow per currency), open alerts by type, connections needing them. Skipped when there is nothing new and nothing open                                                        | On, 08:00         |
+
+Payloads, as for M1, carry identifiers and machine fields:
+
+- **`transaction.large`:** account id and name, amount, merchant name,
+  date, pending or posted.
+- **`balance.low`:** account id and name, balance, threshold, as-of time.
+- **`summary.daily`:** counts and totals.
+
+Never account numbers or provider text.
+
+**Settings storage (one migration):**
+
+- `alert_profile_settings(profile_id, type, enabled, params)`: `params` is
+  sealed (it holds amounts and account ids), and it exists only when the
+  setting was changed.
+- `alert_person_settings(user_id, timezone, summary_time)`: the app sends
+  the browser's timezone the first time Alerts settings are opened, and
+  whenever the person changes it.
+- **Routes:** `GET` and `PUT /alerts/settings`, behind the same
+  middleware as `/alerts`, with the loot-core handlers
+  `alerts-settings-get` and `alerts-settings-set`.
+- **Validation:** a threshold is a positive `Money` in a currency the
+  profile has accounts in. An account id must belong to the profile. A
+  timezone must be a valid IANA name.
+
+**PRs:**
+
+- **M4.1, events and `transaction.large`** (server and inbox wording):
+  - the event path, `first_seen_at`, `transactionsFirstSeenSince` and the
+    watermark, plus the source with its default 500 USD threshold (no
+    settings yet);
+  - the inbox row for the new type, in Source Health's grammar: account,
+    merchant, amount in Mono, and "pending" when it is.
+  - Acceptance (each with a test that fails first): Sandbox-shaped
+    fixtures where a large outflow alerts once; pending then posted is
+    still once; a later transfer match resolves it; a removed pending
+    charge resolves it; history loaded later and a new link's backfill
+    raise nothing; an inflow and a smaller outflow raise nothing.
+- **M4.2, settings and `balance.low`** (server):
+  - the two settings tables, the routes and handlers, the
+    `transaction.large` threshold read from settings, and `balance.low`.
+  - Acceptance: a watched account below its threshold alerts and resolves
+    above it; an account with no balance stays as it is; turning a type off
+    resolves its alerts; another profile's settings cannot be read or set.
+- **M4.3, Alerts settings screen** (UI, Night Shift, `theme.*`):
+  - Settings gets an "Alerts" section on desktop and phone, with a row per
+    type: on or off, the large-transaction threshold, and the low-balance
+    accounts with their thresholds (bank accounts listed by name from the
+    financial account list).
+  - It also has the summary time, and the timezone it is read in.
+  - Acceptance: before and after screenshots, Normal and Late, 1280 and 375. Saving a threshold changes what alerts, and a failed save leaves
+    the old value with the reason shown.
+- **M4.4, `summary.daily`:**
+  - a per-person `alerts.summary` schedule (owner `user`, cron at
+    `summary_time` in the person's timezone, recreated when either
+    changes);
+  - the summary's inbox row.
+  - Acceptance: the summary arrives at the set local time across a DST
+    change (a fake clock); a day with nothing new raises none; one summary
+    per day, even when the job runs twice.
+
+**Not in M4:**
+
+- Per-type channels, quiet hours and the lock-screen detail switch (M3,
+  once the channel is chosen).
+- "Unusual spending" and "income arrived".
+- Low-balance alerts on credit cards ("balance above").
+- Available balance: Plaid's `available` is not stored, so `balance.low`
+  uses the current balance, which can lag pending debits. Storing
+  `available` is a W2 change worth its own small PR if the owner wants it.
+
+**Questions:** none block M4.1. The coordinator may want to confirm
+decisions 2 (a plain `first_seen_at` column on a W2 table) and 6 (per
+profile versus per person) before M4.2.
 
 ### M5. Generic webhook channel (optional, on the owner's answer)
 

@@ -1,27 +1,19 @@
-# Agent Change Ledger
+# Agent Change Ledger (Archive)
 
-Project memory for completed agent work and consequential decisions. This records
-software/project changes; financial transactions belong in the application.
-Read the latest entries and entries relevant to an assigned workstream before
-implementation. [ROADMAP.md](ROADMAP.md) defines scope and milestones; this ledger
-records what actually changed and how it was checked.
+> From 2026-12-12, new entries go in [`agent-ledger/`](agent-ledger/), one file
+> per entry (see [`agent-ledger/README.md`](agent-ledger/README.md)). This file
+> is the archive of earlier entries; don't append here.
 
-## How to Maintain This Ledger
+Project memory for completed agent work and consequential decisions, up to
+2026-12-12. This records software/project changes; financial transactions belong
+in the application. [ROADMAP.md](ROADMAP.md) defines scope and milestones; this
+ledger records what actually changed and how it was checked.
 
-Append one dated entry for each completed task, including review-only tasks that
-produce findings or decisions. Record:
-
-- Workstream/task and branch; known implementation/review commit references.
-- Changes and the reason for consequential decisions.
-- Checks actually performed and their results, including skipped/blocked checks.
-- Remaining work, limitations, blockers, and useful handoff paths.
-
-Keep entries concise and factual. Distinguish plans from completed work. Preserve
-past entries; make corrections in a new entry. Include this update in the task's
-commit. The commit containing an entry is available through `git log --follow -- docs/big-money/AGENT_LEDGER.md`;
-there is no need to amend an entry to insert its own commit hash after publishing.
-Keep credentials, personal financial data, email contents, and private session
-information out of this file. Link implementation/docs rather than duplicating them.
+The entry format and the rules for new entries are in
+[`agent-ledger/README.md`](agent-ledger/README.md). The entries below are kept
+as written; corrections go in a new entry under `agent-ledger/`. The commit
+containing an entry is available through
+`git log --follow -- docs/big-money/AGENT_LEDGER.md`.
 
 ## History
 
@@ -3525,13 +3517,18 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - The purge test checks that another profile's recent alerts survive. Its evaluations report nothing, so the asserts cannot race them.
   - JOBS.md and ALERTS.md: the hook is at most once (an alert can be up to about an hour late until the sweep), and switching Plaid between Sandbox and Production deletes the other environment's alerts.
 
-## 2026-12-12 — Flaky job-error test (`claude/jobs-test-flake`)
+## 2026-12-12 — One backup per change when the old-folder merge keeps failing (`claude/electron-backup-once`)
 
-- **Scope:** `packages/sync-server/src/jobs/jobs.test.ts`, "stops at a permanent
-  error with its action, and stores no message from other errors".
-- **Cause:** the test checks that stored jobs never contain the leaked
-  account number `1234`. Job IDs are random hex UUIDs, so about one run in
-  several hundred an ID contained `1234` and the test failed (seen on the
-  coordinator's check of PR #75: `…cdd5d123481b`).
-- **Change:** the marker is `q-1234`, which a hex ID cannot contain.
-- **Checks:** the jobs test file passes; it reruns cleanly.
+- **Scope:** a bug in the desktop app's copy of the old Actual data folder,
+  found when CI first ran its tests on Linux (PR #76).
+- **Cause:** when the merge into an existing folder fails, it may stop before
+  reaching some files, depending on the file system's listing order. Those
+  files kept the app's own content, so every later attempt backed them up
+  again. macOS lists names in order, so the existing test passed there and
+  failed on Linux.
+- **Change:** a file that matches its copy in the newest finished backup is
+  not backed up again (`legacy-data-dir.ts`).
+- **Checks:** the existing test now runs with the blocked folder sorting both
+  after and before the settings file; the second case fails on main on macOS
+  and passes with the fix. desktop-electron tests 24/24, its typecheck clean,
+  `yarn lint` (see the PR).

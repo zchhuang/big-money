@@ -2,7 +2,6 @@ import { expect } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
 
 import { AccountAuthPage } from './account-auth-page';
-import { BootstrapPage } from './bootstrap-page';
 import { BudgetPage } from './budget-page';
 import { getOwnerCredentials } from './owner';
 
@@ -65,28 +64,6 @@ export class ConfigurationPage {
     await this.page.goto('/dev/demo');
     const budgetPage = new BudgetPage(this.page);
     await budgetPage.waitFor({ timeout: 60_000 });
-    return budgetPage;
-  }
-
-  // The desktop app's e2e (packages/desktop-electron/e2e) still starts
-  // without a server, on the welcome screen. These go when the desktop app
-  // becomes a window onto the server.
-
-  async clickOnNoServer() {
-    await this.page.getByRole('button', { name: "Don't use a server" }).click();
-  }
-
-  async clickOnStartSyncServer() {
-    await this.page.getByRole('button', { name: 'Start' }).click();
-    await this.page.waitForURL('**/bootstrap');
-    return new BootstrapPage(this.page);
-  }
-
-  /** On the welcome screen, without a server. */
-  async createDemoFile() {
-    await this.page.getByRole('button', { name: 'Try the demo' }).click();
-    const budgetPage = new BudgetPage(this.page);
-    await budgetPage.waitFor();
     return budgetPage;
   }
 }

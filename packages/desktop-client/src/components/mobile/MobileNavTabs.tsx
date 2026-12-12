@@ -5,6 +5,7 @@ import { theme } from '@actual-app/components/theme';
 import { tokens } from '@actual-app/components/tokens';
 import { css } from '@emotion/css';
 
+import { UnreadCount } from '#components/alerts/UnreadCount';
 import {
   getPhoneTabs,
   PHONE_TAB_PATHS,
@@ -56,6 +57,8 @@ export function MobileNavTabs() {
             })}
           >
             {label}
+            {/* Alerts is on the More page: its count shows from any tab. */}
+            {path === '/more' && <UnreadCount />}
           </NavLink>
         );
       })}

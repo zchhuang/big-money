@@ -3,6 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { send } from '@actual-app/core/platform/client/connection';
 import { isElectron } from '@actual-app/core/shared/environment';
 import type { BankConnectionEntity } from '@actual-app/core/types/models';
+import { useQueryClient } from '@tanstack/react-query';
+
+import { alertQueries } from '#components/alerts/queries';
 
 import { readPendingBankLink, writePendingBankLink } from './pendingBankLink';
 import type { PendingBankLink } from './pendingBankLink';
@@ -76,6 +79,24 @@ function isMoving(connection: BankConnectionEntity, now: number) {
   );
 }
 
+/**
+ * After a connection's health changes, alerts are read again at once and
+ * once more a little later: the server evaluates alerts in a job that runs
+ * just after the refresh's result is recorded (docs/big-money/ALERTS.md).
+ */
+export const ALERTS_RECHECK_MS = 5_000;
+
+// What alerts depend on: each connection's health state and action.
+function healthKey(connections: BankConnectionEntity[]) {
+  return connections
+    .map(
+      ({ provider, connectionId, health }) =>
+        `${provider}:${connectionId}:${health.state}:${health.action ?? ''}`,
+    )
+    .sort()
+    .join('|');
+}
+
 function delay(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -124,6 +145,24 @@ export function useBankConnections() {
   const scope = useRef<string | null>(null);
   const linkRun = useRef(0);
   const loadRun = useRef(0);
+  const queryClient = useQueryClient();
+  const lastHealth = useRef<string | null>(null);
+
+  // A refresh ending (or a sign-in fixing a login) is seen here first:
+  // update the alerts count without waiting for the inbox's own poll.
+  const health = loaded ? healthKey(connections) : null;
+  useEffect(() => {
+    if (health === null) return;
+    const changed =
+      lastHealth.current !== null && lastHealth.current !== health;
+    lastHealth.current = health;
+    if (!changed) return;
+    const refreshAlerts = () =>
+      void queryClient.invalidateQueries({ queryKey: alertQueries.all() });
+    refreshAlerts();
+    const recheck = setTimeout(refreshAlerts, ALERTS_RECHECK_MS);
+    return () => clearTimeout(recheck);
+  }, [health, queryClient]);
 
   async function load() {
     const run = ++loadRun.current;

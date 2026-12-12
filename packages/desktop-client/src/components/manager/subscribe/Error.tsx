@@ -51,8 +51,7 @@ export function Error() {
           }}
         >
           <Trans>
-            In development, run yarn start:server-dev and open localhost:5006,
-            or open /dev/local to budget without a server.
+            In development, run yarn start:server-dev and open localhost:5006.
           </Trans>
         </Text>
       )}

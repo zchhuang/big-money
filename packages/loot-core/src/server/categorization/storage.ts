@@ -13,7 +13,8 @@ import type {
  * Review feedback for one person and one budget, kept in the budget's folder
  * on this device. It is not part of the budget file: uploads send only the
  * database and metadata, so feedback is neither synced nor shared. A person
- * is the signed-in account; local mode (no server) has one person, `local`.
+ * is the signed-in account; without one (the Node API with no server) there
+ * is one person, `local`.
  */
 export function reviewScope(budgetId: string, userId: string | null): string {
   return sha256Hex(JSON.stringify(['app', budgetId, userId ?? 'local']));

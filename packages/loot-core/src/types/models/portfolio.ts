@@ -1,0 +1,174 @@
+// The portfolio read models the sync server's financial module sends the
+// app (W5.1): what each investment account holds and is worth, checked
+// against the broker's own total. The server builds them
+// (financial/portfolio/overview.ts); the screens read them.
+
+/** An exact amount: `minor` × 10^-scale of `code`. Never a float. */
+export type PortfolioMoney = { code: string; scale: number; minor: string };
+/** An exact count of shares or units: `units` × 10^-scale. */
+export type PortfolioQuantity = { units: string; scale: number };
+/** An exact price per unit: `units` × 10^-scale of `code`. */
+export type PortfolioPrice = { code: string; scale: number; units: string };
+
+/** One position in one security, as the account's latest snapshot holds it. */
+export type PortfolioHolding = {
+  securityId: string;
+  name: string | null;
+  ticker: string | null;
+  type: string;
+  subtype: string | null;
+  /** Settled cash, a money market or sweep fund: counted in the cash line. */
+  isCash: boolean;
+  side: 'long' | 'short';
+  /** A magnitude; `side` gives the direction. */
+  quantity: PortfolioQuantity;
+  price: PortfolioPrice | null;
+  /** Calendar day of the price, as the broker reports it. */
+  priceAsOf: string | null;
+  /**
+   * Quantity × price, rounded once to the currency's minor unit, half away
+   * from zero; negative for a short. The broker's own value when there is no
+   * price. Null when there is neither: shown as unknown, never as zero.
+   */
+  value: PortfolioMoney | null;
+  valueFrom: 'price' | 'broker' | null;
+  /** The position's total cost as the broker reports it; null is unknown. */
+  costBasis: PortfolioMoney | null;
+  /**
+   * Value less cost basis, for a long position with a known basis. Null is
+   * unknown (no basis, no value, or a short position), never zero. Null too
+   * for cash, which has no gain.
+   */
+  unrealizedGain: PortfolioMoney | null;
+  /** Percent of the account's total, to 2 decimals; null when unknown. */
+  weight: number | null;
+  /**
+   * Computed value less the broker's own value for the holding, when the
+   * two differ by more than one minor unit (a cent).
+   */
+  valueBreak: PortfolioMoney | null;
+};
+
+/**
+ * The value check against the broker (W5 plan, section 4): the sum of the
+ * holding values equals the broker's account total within one minor unit
+ * per holding, and no holding's value is more than one off the broker's own
+ * value for it. `not-checked` when there is nothing to check against.
+ */
+export type PortfolioReconciliation =
+  | {
+      status: 'reconciled' | 'unreconciled';
+      brokerTotal: PortfolioMoney;
+      /** When the broker's total was last updated. */
+      brokerAsOf: string;
+      /** The account's total less the broker's. */
+      difference: PortfolioMoney;
+      tolerance: PortfolioMoney;
+      /** Holdings whose value is more than one minor unit off the broker's. */
+      holdingBreaks: number;
+    }
+  | {
+      status: 'not-checked';
+      reason:
+        | 'no-broker-total'
+        | 'currency-mismatch'
+        | 'values-unknown'
+        | 'no-holdings';
+    }
+  | {
+      status: 'not-checked';
+      /**
+       * The broker's total was not read in the same batch as the holdings
+       * (another time, or another connection), so a difference would mean
+       * nothing. `brokerAsOf` is the institution's time for that total.
+       */
+      reason: 'broker-total-stale';
+      brokerAsOf: string;
+    };
+
+/**
+ * Why an account's figures may be out of date: its prices are older than
+ * the last weekday's close, or its connection's last refresh did not return
+ * it.
+ */
+export type PortfolioStale = {
+  reason: 'price-old' | 'not-in-last-refresh';
+  /** When a connection last returned the account, if known. */
+  lastSeenAt: string | null;
+};
+
+/** One investment account: its latest snapshot, valued and checked. */
+export type PortfolioAccountSummary = {
+  accountId: string;
+  name: string;
+  currency: { code: string; scale: number };
+  /** The budget account it is mapped to in this budget, if any. */
+  actualAccountId: string | null;
+  /** `no-holdings`: no source has reported its holdings yet. */
+  state: 'valued' | 'no-holdings';
+  /** The connection the snapshot came from. */
+  source: { provider: string; connectionId: string } | null;
+  /** When the snapshot was first read, and last read again unchanged. */
+  observedAt: string | null;
+  asOf: string | null;
+  /** The oldest price date among its holdings. */
+  priceAsOf: string | null;
+  /** Sum of the known holding values; partial when `unknownValues` > 0. */
+  total: PortfolioMoney | null;
+  /** Settled cash plus money market and sweep funds; part of `total`. */
+  cash: PortfolioMoney | null;
+  /**
+   * Sum of the known gains: null when no holding's gain is known (never
+   * zero), partial when both `knownBasis` and `unknownBasis` are above 0.
+   */
+  unrealizedGain: PortfolioMoney | null;
+  holdings: number;
+  /** Holdings with neither a price nor a broker value. */
+  unknownValues: number;
+  /** Non-cash holdings whose gain is known. */
+  knownBasis: number;
+  /** Non-cash holdings whose gain is unknown. */
+  unknownBasis: number;
+  stale: PortfolioStale | null;
+  reconciliation: PortfolioReconciliation;
+};
+
+/** The accounts of one currency added up. */
+export type PortfolioTotals = {
+  currency: { code: string; scale: number };
+  total: PortfolioMoney;
+  cash: PortfolioMoney;
+  /** As an account's: null when no gain is known, partial when some are. */
+  unrealizedGain: PortfolioMoney | null;
+  /** Valued accounts in the sum. */
+  accounts: number;
+  unknownValues: number;
+  knownBasis: number;
+  unknownBasis: number;
+  unreconciled: number;
+  stale: number;
+};
+
+/** Every investment account of the profile, and their totals by currency. */
+export type PortfolioOverview = {
+  accounts: PortfolioAccountSummary[];
+  totals: PortfolioTotals[];
+};
+
+/**
+ * The account's value on each day its current snapshot changed (see
+ * FINANCIAL_DATA.md, Value history). The value holds until the next point.
+ */
+export type PortfolioValuePoint = {
+  /** YYYY-MM-DD, a UTC date: not the user's local day. */
+  date: string;
+  value: PortfolioMoney;
+  unknownValues: number;
+};
+
+/** One account's holdings and value history. */
+export type PortfolioAccountDetail = {
+  account: PortfolioAccountSummary;
+  holdings: PortfolioHolding[];
+  history: PortfolioValuePoint[];
+};

@@ -3,8 +3,16 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { createTestQueryClient, TestProviders } from '#mocks';
+
 import { MobileDashboardNavTabs } from './MobileDashboardNavTabs';
 
+// The tab bar reads the alerts count; nothing is unread here.
+vi.mock('@actual-app/core/platform/client/connection', () => ({
+  send: vi.fn(async () => ({ data: { enabled: true, alerts: [], unread: 0 } })),
+  listen: vi.fn(() => vi.fn()),
+  unlisten: vi.fn(),
+}));
 vi.mock('#hooks/useDashboardPages', () => ({
   useDashboardPages: () => ({ data: [{ id: 'main-dashboard' }] }),
 }));
@@ -32,13 +40,15 @@ describe('MobileDashboardNavTabs', () => {
 
 function renderAt(path: string) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route
-          path="/reports/:dashboardId"
-          element={<MobileDashboardNavTabs />}
-        />
-      </Routes>
-    </MemoryRouter>,
+    <TestProviders queryClient={createTestQueryClient()}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route
+            path="/reports/:dashboardId"
+            element={<MobileDashboardNavTabs />}
+          />
+        </Routes>
+      </MemoryRouter>
+    </TestProviders>,
   );
 }

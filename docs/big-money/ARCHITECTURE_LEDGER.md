@@ -227,11 +227,14 @@ sealed under user contexts. A migration moves existing rows to the owner of
 their budget and re-seals them, and fails without changing anything if the
 encryption key is missing or a budget has no owner.
 
-On the client, the server address is fixed at build time or taken from the page
-origin, and the app opens on Log in or Sign up. Local budget copies are tagged
-with the signed-in account (`accountUserId` in `metadata.json`), listed only to
-it, and refuse to open for another account. Budgeting without a server stays a
-developer tool for the dev build and Playwright.
+On the client, the server is the page origin on the web and fixed at build time
+in the desktop app, and the app opens on Log in or Sign up. Local budget copies
+are tagged with the signed-in account (`accountUserId` in `metadata.json`),
+listed only to it, and refuse to open for another account. There is no
+budgeting without a server (self-hosted PR 1): nobody is signed in until the
+app knows its server. The backend points at that server as it starts, before
+any handler runs (`initApp`); a session issued by another server is dropped,
+never sent.
 
 A server that uses or once used OpenID refuses sign-up (`needs-operator`)
 instead of letting the first stranger become its admin. Only an active shared
@@ -407,6 +410,12 @@ window is its only progress state. `GET /plaid/connections` reports it as
 the one path that starts the product on an existing Item, and
 `/financial/accounts` reports each investment account's `holdings`. See
 [FINANCIAL_DATA.md](FINANCIAL_DATA.md#portfolio) and [PLAID.md](PLAID.md).
+Valuation and the value check are W5.1 M1 (`claude/w5-1-m1-valuation`):
+pure functions in `financial/portfolio/` build the read models of
+`loot-core/src/types/models/portfolio.ts`, served by
+`/financial/portfolio/overview` and `/financial/portfolio/accounts/:id`.
+Each holding is rounded once to cents before totals are summed; nothing
+derived is stored (see FINANCIAL_DATA.md, Valuation and reconciliation).
 
 Decision (coordinator, W1.2 plan D1, 2026-12-11): W1.2 builds the ingest half
 of W5.1 in `financial/portfolio/`, following the approved W5 plan.
@@ -850,6 +859,48 @@ Rejected:
   history.
 - A notifier outside the server (a cron script posting to a push service):
   no inbox, no dedupe, and amounts in plain text at a third party.
+
+### L024 — Backups are age-encrypted to a public key; the vault key stays out
+
+**Status:** M1 implemented on `claude/w8-2-backup-restore-0acf11`
+(2026-12-12, plan `plans/w8-2-backup.md`): backup on demand and restore from
+the command line, with the drill test. Schedule, retention and the alert are
+M2; an S3-compatible target is M3. Contract: [BACKUP.md](BACKUP.md).
+
+A backup is the whole server: `account.sqlite`, every budget blob and group
+database the snapshot's `files` rows name, and `.migrate`. It is a gzipped tar
+encrypted with age to public keys only (`BACKUP_RECIPIENTS`), using
+`age-encryption` and `tar`. The server never holds a key that opens a backup;
+the owner keeps the private key offline and gives it only to restore. The
+vault key (`PLAID_ENCRYPTION_KEY`), `config.json` and `.env` files are never
+in a backup, so a restore needs both keys and one leak opens neither. SQLite
+files are copied with the online backup API; blobs rely on the sync server's
+atomic writes. Restore writes into an empty folder (or moves a non-empty one
+aside with `--replace`), after checking the outer checksum, every file against
+the manifest, integrity, known migrations and the vault key; pending
+migrations run on the next server start.
+
+Because the public key is not secret, anyone who can write to the backup
+folder can plant a valid backup. The server records each backup's checksum in
+`backup-history.log` in its data folder, and restore refuses a backup no
+history lists unless the owner passes `--allow-unknown` and confirms the
+manifest's time and machine. Restore lists every archive entry before writing
+any (regular files on known paths, each once, exactly the manifest's files at
+its sizes), does every fallible step on a staged copy, and only then swaps it
+in (old contents into `<target>/.before-restore-<time>/`, so a mount point
+works), putting everything back if the swap fails. A running server holds an
+exclusive SQLite lock on `<data>/.server.lock.sqlite` for its lifetime (taken
+in `app.ts` before migrations, waiting up to 30 s); the OS releases it when
+the process ends in any way. Restore holds the same lock for its whole run and
+refuses while a server holds it. The lock needs a local file system: the data
+folder must not be on NFS, SMB or iCloud, nor shared by two containers. The
+backup's hash is recorded before upload, so every uploaded backup is known.
+
+Rejected: a symmetric backup key (the server would hold it, so its disk
+would open every backup) and restic or borg (an external binary, still
+needing our snapshot). Consequence: losing the backup key loses the backups;
+losing the vault key loses sealed bank data in them. Source:
+`packages/sync-server/src/backups/`.
 
 ## Boundaries still to decide
 

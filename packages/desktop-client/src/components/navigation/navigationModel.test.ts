@@ -42,6 +42,7 @@ describe('getNavigationModel', () => {
       '/reports',
       '/schedules',
       '/accounts',
+      '/inbox',
       '/settings',
     ]);
   });
@@ -56,6 +57,7 @@ describe('getNavigationModel', () => {
       '/schedules',
       '/settings/payees',
       '/settings/rules',
+      '/inbox',
       '/settings',
       '/notifications',
     ]);
