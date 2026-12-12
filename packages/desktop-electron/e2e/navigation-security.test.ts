@@ -1,8 +1,24 @@
 import { createServer } from 'node:http';
 
 import { expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 import { test } from './fixtures';
+
+/**
+ * Waits until the app has settled on its own first screen, so its URL no
+ * longer changes by itself. Until the desktop app becomes a window onto the
+ * owner's server (self-hosted PR 3), that is Log in, or the error screen
+ * when no server answers.
+ */
+async function waitForFirstScreen(page: Page) {
+  await page
+    .getByRole('heading', { name: 'Log in' })
+    .or(page.getByRole('button', { name: 'Try again' }))
+    .first()
+    .waitFor();
+  await expect(page).toHaveURL(/^app:\/\/actual\/(login|error)$/);
+}
 
 for (const target of ['', '_blank', 'ipc']) {
   for (const url of [
@@ -22,7 +38,7 @@ for (const target of ['', '_blank', 'ipc']) {
         };
         return urls;
       });
-      await expect(electronPage).toHaveURL('app://actual/config-server');
+      await waitForFirstScreen(electronPage);
       const appUrl = electronPage.url();
       if (target === 'ipc') {
         await electronPage.evaluate(
@@ -55,7 +71,7 @@ test('redirects cannot replace the app with an external page', async ({
   electronApp,
   electronPage,
 }) => {
-  await expect(electronPage).toHaveURL('app://actual/config-server');
+  await waitForFirstScreen(electronPage);
   const appUrl = electronPage.url();
   const server = createServer((_req, res) => {
     res.writeHead(302, { Location: 'https://example.invalid/redirected' });
@@ -91,7 +107,7 @@ const startupLogTest = test.extend({ corruptGlobalPrefs: true });
 startupLogTest(
   'forwards queued startup logs to the app DevTools console',
   async ({ electronPage }) => {
-    await expect(electronPage).toHaveURL('app://actual/config-server');
+    await waitForFirstScreen(electronPage);
     const messages: string[] = [];
     const session = await electronPage.context().newCDPSession(electronPage);
     session.on('Runtime.consoleAPICalled', event => {

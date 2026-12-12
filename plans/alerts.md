@@ -292,7 +292,7 @@ Waiting on other work:
 ## Milestones
 
 Each is its own PR from the latest `main`, with a release note, an
-AGENT_LEDGER entry, `docs/big-money/ALERTS.md` updated, and
+`agent-ledger/` entry, `docs/big-money/ALERTS.md` updated, and
 `yarn typecheck`, `yarn lint:fix`, the package tests and `yarn test
 --no-cache` run before opening.
 

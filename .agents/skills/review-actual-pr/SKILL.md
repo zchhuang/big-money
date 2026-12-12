@@ -170,7 +170,10 @@ The folder layout after a successful run looks like:
 
 ## Standard demo setup
 
-For both edge and preview testing, the first-run flow is:
+Edge and the previews are upstream Actual's sites, whose setup screen still
+offers budgeting without a server. Big Money has no such screen: for its demo
+data, see "Commands" in `AGENTS.md`. On upstream's sites, for both edge and
+preview testing, the first-run flow is:
 
 1. Wait for the setup screen to render.
 2. Click **"Don't use a server"**.

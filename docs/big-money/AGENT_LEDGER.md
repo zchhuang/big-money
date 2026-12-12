@@ -1,27 +1,19 @@
-# Agent Change Ledger
+# Agent Change Ledger (Archive)
 
-Project memory for completed agent work and consequential decisions. This records
-software/project changes; financial transactions belong in the application.
-Read the latest entries and entries relevant to an assigned workstream before
-implementation. [ROADMAP.md](ROADMAP.md) defines scope and milestones; this ledger
-records what actually changed and how it was checked.
+> From 2026-12-12, new entries go in [`agent-ledger/`](agent-ledger/), one file
+> per entry (see [`agent-ledger/README.md`](agent-ledger/README.md)). This file
+> is the archive of earlier entries; don't append here.
 
-## How to Maintain This Ledger
+Project memory for completed agent work and consequential decisions, up to
+2026-12-12. This records software/project changes; financial transactions belong
+in the application. [ROADMAP.md](ROADMAP.md) defines scope and milestones; this
+ledger records what actually changed and how it was checked.
 
-Append one dated entry for each completed task, including review-only tasks that
-produce findings or decisions. Record:
-
-- Workstream/task and branch; known implementation/review commit references.
-- Changes and the reason for consequential decisions.
-- Checks actually performed and their results, including skipped/blocked checks.
-- Remaining work, limitations, blockers, and useful handoff paths.
-
-Keep entries concise and factual. Distinguish plans from completed work. Preserve
-past entries; make corrections in a new entry. Include this update in the task's
-commit. The commit containing an entry is available through `git log --follow -- docs/big-money/AGENT_LEDGER.md`;
-there is no need to amend an entry to insert its own commit hash after publishing.
-Keep credentials, personal financial data, email contents, and private session
-information out of this file. Link implementation/docs rather than duplicating them.
+The entry format and the rules for new entries are in
+[`agent-ledger/README.md`](agent-ledger/README.md). The entries below are kept
+as written; corrections go in a new entry under `agent-ledger/`. The commit
+containing an entry is available through
+`git log --follow -- docs/big-money/AGENT_LEDGER.md`.
 
 ## History
 

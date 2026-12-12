@@ -1,0 +1,311 @@
+# Backup and Restore
+
+W8.2 (plan: [plans/w8-2-backup.md](../../plans/w8-2-backup.md)). The sync
+server writes an encrypted copy of everything it holds to a folder you choose,
+and restores it onto an empty data folder with one command. Code:
+`packages/sync-server/src/backups/`.
+
+**Status (M1):** backups on demand (`backup:now`) and restore. Scheduled
+backups, pruning, a `/health` status and an alert for a failed or missing
+backup are M2. An off-site S3-compatible target is M3.
+
+## What a backup holds
+
+| In the backup                                                                                                                                    | Not in the backup                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| `server-files/account.sqlite`: accounts, sessions, budgets list, profiles, Plaid connections, financial records, connector secrets, jobs, alerts | The **vault key** (`PLAID_ENCRYPTION_KEY`)     |
+| `user-files/`: every budget file and its sync messages                                                                                           | `config.json` and `.env` files                 |
+| `.migrate`: which migrations ran                                                                                                                 | The **backup private key**                     |
+|                                                                                                                                                  | `backup-history.log` and `.server.lock.sqlite` |
+
+Sealed values (Plaid tokens, connector secrets, financial payloads) stay
+sealed with the vault key inside the backup. Everything else in
+`account.sqlite`, and every budget unless you turned on Actual's own
+encryption, is plain, which is why the whole backup is encrypted.
+
+Plaintext staging (`<data folder>/.backup-tmp/`, and
+`.big-money-restore-*` inside a restore target) is private to you and removed
+when each run ends; a run also removes any its kind left over an hour ago by
+a crash.
+
+A backup is made while the server runs: SQLite's online backup copies the
+databases, and budget files are replaced atomically, so a copy is never half
+written. A budget synced during the backup may be one sync ahead of the rest,
+which Actual's sync already handles.
+
+## Two keys, kept apart
+
+| Key                                       | Opens                              | Where it lives                                                                                               |
+| ----------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **Backup key** (age, `AGE-SECRET-KEY-1…`) | The backup files                   | Your password manager, plus a printed copy in a safe. **Never** on the server, in the repo, in logs or chat. |
+| **Vault key** (`PLAID_ENCRYPTION_KEY`)    | Sealed bank data inside the server | The server's environment, plus its own password-manager entry and a printed copy.                            |
+
+The server holds only the backup key's **public** half (`age1…`), so it can
+write backups but never read them. Someone who takes the server's disk, or the
+backup folder, or both, cannot open a backup. Someone who has only the backup
+key still sees sealed bank data as ciphertext. Keep them as two separate
+entries. If you lose the backup key, your backups are unreadable. If you lose
+the vault key, a restore brings back everything except sealed bank data: you
+would link banks again, and sealed history is gone.
+
+## Set up
+
+Run from the repository root.
+
+1. Make the backup key. Name a file that does not exist yet:
+
+   ```bash
+   yarn workspace @actual-app/sync-server backup:keygen ~/backup-key.txt
+   ```
+
+   It prints the public key. The file holds the private key and is readable
+   only by you.
+
+2. Copy the whole file's contents into your password manager. Print a copy
+   and store it somewhere safe. Then delete the file:
+
+   ```bash
+   rm ~/backup-key.txt
+   ```
+
+3. Store the vault key the same way if you have not yet: `PLAID_ENCRYPTION_KEY`
+   from your server's environment, as its own password-manager entry, and on
+   paper.
+
+4. Set, in the server's environment:
+   - `BACKUP_DIR`: the folder backups go to. An external disk, or a local
+     folder, or a folder inside iCloud Drive or Dropbox for an off-site copy.
+     A folder the server creates is readable only by you; an existing one
+     keeps its own permissions.
+   - `BACKUP_RECIPIENTS`: the public key from step 1. Several keys, separated
+     by commas, are allowed; any one of them can then restore.
+
+5. Make a backup and check it (next sections), then run the
+   [drill](#the-restore-drill).
+
+## Make a backup
+
+```bash
+yarn workspace @actual-app/sync-server backup:now
+```
+
+Safe while the server runs. It writes `big-money-<UTC time>.tar.gz.age` and
+`<name>.sha256` into `BACKUP_DIR`, both readable only by you, and prints the
+name, size and checksum. The name holds only the time.
+
+Check that a copy is intact, without any key (for example after copying it to
+another disk):
+
+```bash
+cd "$BACKUP_DIR" && shasum -a 256 -c big-money-*.sha256
+```
+
+**What a storage provider sees** (iCloud, Dropbox, a later S3 target): file
+names (times), sizes, when they change, and the checksum. Never budget names,
+emails, amounts or keys.
+
+Each backup's checksum goes into the server's
+[backup history](#backups-you-did-not-make) before it is written to
+`BACKUP_DIR`, so a backup that reached the folder is always one the server
+knows, even if the server stopped right after writing it.
+
+## Restore
+
+The runbook for a lost or broken server. Stop the server first.
+
+### 1. Recreate what the backup does not hold
+
+| What                                                            | Where it comes from                                                                                          |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| The server code                                                 | This repository, at the version you ran or newer. Not older: a restore refuses a backup from a newer server. |
+| `PLAID_ENCRYPTION_KEY`                                          | Your password manager or paper copy. The same key the server had, not a new one.                             |
+| `PLAID_ENABLED`, `PLAID_ENV`, `PLAID_CLIENT_ID`, `PLAID_SECRET` | The client ID and secret from the [Plaid Dashboard](https://dashboard.plaid.com/); see [PLAID.md](PLAID.md). |
+| `BACKUP_DIR`, `BACKUP_RECIPIENTS`                               | Your choice of folder; the public key is the `# public key:` line saved with the backup key.                 |
+| `ACTUAL_*` settings and `config.json`, if you used them         | Your own deployment notes (port, HTTPS certificate paths, data folder).                                      |
+| The backup key                                                  | Your password manager or paper copy.                                                                         |
+
+Connector secrets for GoCardless, SimpleFIN and the others are in the backup
+(sealed by the vault key); they need nothing more.
+
+### 2. Check the backup (dry run)
+
+```bash
+PLAID_ENCRYPTION_KEY=… yarn workspace @actual-app/sync-server backup:restore \
+  /path/to/big-money-….tar.gz.age --dry-run
+```
+
+It asks for the backup key (paste it; nothing is shown), then decrypts into a
+private temporary folder and checks, in order:
+
+- the checksum file beside the backup;
+- every entry in the archive: regular files on the paths a backup uses, each
+  once. A link, an absolute path, a `..` path or a repeated entry refuses the
+  whole backup;
+- that the entries are exactly the manifest's files at the manifest's sizes,
+  before any of them is written, so a backup cannot fill the disk past what
+  its manifest declares;
+- every file's checksum, and the databases' integrity;
+- that this server version knows every migration in it;
+- that the vault key opens the sealed data;
+- whether this server's [backup history](#backups-you-did-not-make) records
+  it.
+
+It prints what the backup holds, when and on which machine it was made, and
+removes the temporary folder. Set the vault key in the
+environment as the server would have it; a backup with sealed data and no key
+is refused.
+
+`--identity <file>` reads the backup key from a file instead of asking. Prefer
+the prompt: a key file on disk is one more copy to delete.
+
+### 3. Restore
+
+```bash
+PLAID_ENCRYPTION_KEY=… yarn workspace @actual-app/sync-server backup:restore \
+  /path/to/big-money-….tar.gz.age --to /path/to/data
+```
+
+The same checks, then the data is written into `--to`, which must be empty or
+missing. Restored folders are 0700 and files 0600.
+
+**Layout.** Restore always writes the server's default layout inside `--to`
+(`server-files/`, `user-files/`, `.migrate`), whatever `ACTUAL_SERVER_FILES`
+and `ACTUAL_USER_FILES` say; it prints a note when they are set. Start the
+restored server with `ACTUAL_DATA_DIR` pointing at the folder and those two
+unset. (Backups do read a custom layout.)
+
+**Stop the server first.** A running server holds an exclusive SQLite lock
+on `<data folder>/.server.lock.sqlite` for as long as it runs. The operating
+system releases it however the server ends (stopped, killed or crashed), so
+there is never a stale lock to delete. Restore takes the same lock and holds
+it for its whole run: it refuses with "Stop the server first" while a server
+holds it, and a server cannot start while a restore runs. A dry run takes no
+lock. A server started on a held folder waits up to 30 seconds (the desktop
+app restarts its server at once while the old one finishes its jobs), then
+exits saying another server or a restore is using the folder.
+
+**Keep the data folder on a local disk.** SQLite's locks are unreliable on
+network or synced file systems (NFS, SMB, iCloud Drive), so two servers there
+could both think they own the folder. Never run two containers on one data
+volume either. The backup folder may be anywhere.
+
+- `--replace`: restore over a folder that has data. Its old contents are
+  **moved** into `<folder>/.before-restore-<time>/`, never deleted, and
+  **never pruned automatically**: remove it yourself once the restored server
+  works. The folder itself is never renamed, so this works when it is a mount
+  point (Docker's `/data`).
+- `--without-vault-key`: restore a backup with sealed data when the vault key
+  is lost. Sealed bank data stays unreadable; you link banks again.
+- `--allow-unknown`: restore a backup this server's history does not record,
+  after you confirm it (next section). Needed after losing the server, whose
+  history went with it.
+
+Each refusal prints what to do. Every step that can fail runs on a private
+copy staged inside `--to` first (so every move stays on one disk); the old
+contents are touched only by the final swap. If that swap fails, everything
+is moved back and the message says nothing changed. If moving back fails too,
+the message says where your old data is (`<folder>/.before-restore-<time>/`)
+so you can move its contents back yourself. A folder the restore created is
+removed again if the restore fails.
+
+### Backups you did not make
+
+Anyone with the **public** key can make a valid backup and its checksum file:
+the public key is not secret, and the backup folder may be writable by more
+than this server (an iCloud or Dropbox folder, a shared disk, or anyone who
+gets into that account). A planted backup would replace every account,
+password hash and session when restored. So:
+
+- Each backup the server makes is recorded in `backup-history.log` in its
+  data folder (checksum, name, time), never in the backup folder.
+- Restore reads the history of the target folder and of the server it is
+  configured for. A backup they do not list is refused, with the creation
+  time and machine name its manifest claims, unless you pass
+  `--allow-unknown`; then you are shown those again and must type `restore`.
+  To confirm from a script, pipe it in:
+  `echo restore | yarn workspace @actual-app/sync-server backup:restore … --allow-unknown`.
+  Anything else, or the end of input (a closed or empty pipe), is a no.
+- After losing the server, its history is gone, so every restore needs
+  `--allow-unknown`. Before confirming, check that the time and machine match
+  a backup you expect, and that the file came from your own disk. The
+  manifest's claims are written by whoever made the file: they help you spot
+  a stranger's backup, not prove one is yours.
+- `--replace` keeps the old folder's history in the restored one.
+
+### 4. Start the server
+
+Start it as usual with `ACTUAL_DATA_DIR` set to the restored folder. Migrations
+added since the backup run on start, as after any upgrade. What comes back as
+it was at the backup:
+
+- **Sessions:** devices signed in then stay signed in.
+- **Jobs:** a job running during the backup is recovered and retried.
+- **Plaid:** connections and their sync position. The next refresh fetches
+  again from there; imports are matched by ID, so nothing is duplicated. A
+  connection removed after the backup comes back and asks to reconnect;
+  remove it again.
+- **Budgets:** as last uploaded. A device with newer changes sends them on
+  its next sync.
+- **Deleted data:** anything deleted after a backup is still in that backup
+  until it is removed.
+
+## The restore drill
+
+Run it after setup, after changing either key, and every few months. It proves
+the keys you stored open your backups.
+
+1. `backup:now`.
+2. `backup:restore <newest backup> --dry-run`, with the backup key from your
+   password manager and the vault key from its entry. It should not warn that
+   the backup is unrecorded.
+3. Check the counts it prints (accounts, budgets, bank connections) against
+   what you expect.
+4. Once, after setup: open the newest backup with the standard `age` tool,
+   to prove you could restore without this code (install `age` from
+   <https://age-encryption.org>, for example `brew install age`). Paste the
+   private key into a file only for this, and delete it afterwards:
+
+   ```bash
+   age -d -i key.txt "$BACKUP_DIR"/big-money-….tar.gz.age | tar tzv
+   rm key.txt
+   ```
+
+   It lists `manifest.json`, `server-files/account.sqlite`, your budget files
+   and `.migrate`.
+
+For a full drill, restore with `--to` into a new empty folder, start a second
+server on it with another port (`ACTUAL_DATA_DIR=<folder> ACTUAL_PORT=5007`),
+sign in, open a budget, then stop it and delete the folder.
+
+The automated drill (`src/backups/backups.test.ts`, run in CI) seeds a server
+with an account, a budget and its sync messages, a Plaid connection with a
+sealed placeholder token and sealed financial rows, then backs up, wipes,
+restores and uses it, including after a simulated upgrade. It also checks each
+refusal: a wrong backup key, a wrong or missing vault key, a cut-short
+archive, a manifest whose checksum does not match, a non-empty target, a
+backup from a newer version, a running server, an unrecorded or planted
+backup, and archives with `..` or absolute paths, links, repeated entries,
+entries the manifest does not list, or entries larger than it says. A
+failure injected at each step of `--replace` leaves the old data in place.
+
+## Without Big Money's code
+
+A backup is a standard [age](https://age-encryption.org) file holding a
+gzipped tar. With the backup key in `key.txt`:
+
+```bash
+age -d -i key.txt big-money-….tar.gz.age | tar xz
+```
+
+`manifest.json` lists each file's size and SHA-256.
+
+## Changing the backup key
+
+1. `backup:keygen` a new key and store it as in setup.
+2. Set `BACKUP_RECIPIENTS` to the new public key. Backups from now on open
+   only with the new key.
+3. Keep the old private key until every backup made with it is gone. Each
+   backup opens only with the key current when it was made.
+
+Changing the vault key (re-sealing everything) is not supported yet; it is
+planned with data export and deletion (W8.3).

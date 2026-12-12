@@ -9,6 +9,13 @@ export default defineConfig(({ mode }) => {
 
   return {
     mode,
+    // The desktop app's server, set at build time like the app's window
+    // (desktop-client reads the same variable).
+    define: {
+      'process.env.REACT_APP_BIG_MONEY_SERVER_URL': JSON.stringify(
+        process.env.REACT_APP_BIG_MONEY_SERVER_URL ?? '',
+      ),
+    },
     ssr: {
       noExternal: true,
       external: ['better-sqlite3'],
