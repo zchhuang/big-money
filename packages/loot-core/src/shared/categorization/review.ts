@@ -347,10 +347,9 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         previous: tx.category,
         category,
         fingerprint: fingerprint(tx),
-        suggestion:
-          saved.suggestion?.category === category
-            ? saved.suggestion
-            : undefined,
+        // Credit goes to a suggestion only when it was accepted as is; an
+        // explicit pick is the person's own, even when it agrees.
+        suggestion: categoryId === undefined ? saved.suggestion : undefined,
         status: 'applying',
         createdAt: new Date(now()).toISOString(),
         ...(options?.batch !== undefined && { batch: options.batch }),

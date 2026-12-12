@@ -22,11 +22,13 @@ the CLI. It works with the keyboard alone:
 | `a`                  | Accept the suggestion (row or selection)                  |
 | `d`                  | Dismiss the suggestion (row or selection)                 |
 | `s`                  | Split the row into categorized parts                      |
-| `z` or Cmd/Ctrl+Z    | Undo the last change the queue made                       |
+| `z` or Cmd/Ctrl+Z    | Undo the queue's last change on this visit                |
 | Escape               | Clear the selection                                       |
 
-The same actions are buttons on each row and in the selection bar, which sits
-above the tab bar on a phone. The header's one primary button accepts every
+The keys act while the list has focus; once Tab moves focus to a row's
+button or into the split editor, keys belong to that control. The same
+actions are buttons on each row and in the selection bar, which sits above
+the tab bar on a phone. The header's one primary button accepts every
 current suggestion.
 
 - **Suggestions** are the CLI's correction suggestions: two consistent
@@ -34,9 +36,13 @@ current suggestion.
   suggest that category for the next one. The app has no local model; it
   never asks one.
 - **Explicit choices win.** A category picked by hand applies to every
-  selected row, even one with a different suggestion, and is not credited to
-  the suggestion. The queue never replaces a category set anywhere else; a row
-  categorized elsewhere in the meantime is left as it is and reported.
+  selected row, even one with a different suggestion, and is never credited
+  to a suggestion, even when it agrees; only Accept credits one. On this
+  device the queue never replaces a category already set; a row categorized
+  elsewhere in the meantime is left as it is and reported. Across devices
+  that holds only after sync: the budget's sync is last-writer-wins per
+  field, so a category chosen offline on one device can be overwritten by a
+  queue change made later on another.
 - **Bulk edits and splits are one change.** Each is a batch in the journal and
   is undone together or not at all: if any transaction in it changed since,
   the queue does not offer the undo and refuses it. A split is made through
@@ -44,11 +50,12 @@ current suggestion.
   them back into one transaction, but only when the parts are still exactly
   the ones the queue made. A part that cannot be categorized undoes the whole
   split.
-- **Undo is the queue's own.** Changes made here are not on the app's global
-  undo stack. Cmd/Ctrl+Z on this screen undoes the queue's last change, and
-  only if the transactions have not changed since; otherwise it keeps the
-  current values and says so. With nothing of the queue's to undo, Cmd/Ctrl+Z
-  falls through to the app's undo.
+- **Undo is the queue's own, and reaches only this visit.** Changes made here
+  are not on the app's global undo stack. Undo and Cmd/Ctrl+Z on this screen
+  undo the queue's last change made since the page opened, and only if its
+  transactions have not changed since; older changes stay in the journal but
+  are not offered. With nothing of this visit's to undo, Cmd/Ctrl+Z falls
+  through to the app's undo.
 - **Interrupted changes** are finished or marked as conflicts (as `recover`
   does in the CLI) each time the queue loads.
 
@@ -223,7 +230,9 @@ App checks: `yarn workspace @actual-app/core exec vitest --run src/shared/catego
 (engine and the worker service against a real budget database) and
 `yarn workspace @actual-app/web exec vitest --run src/components/review`.
 
-Known limits of the app queue: a split is written before its parts'
+Known limits of the app queue: across devices, last-writer-wins sync can
+overwrite a category chosen offline elsewhere (see Explicit choices win). A
+split is written before its parts'
 decisions are journaled, so an interruption between the two leaves an
 ordinary split with uncategorized parts (shown in the queue) that the queue
 cannot join back. Renaming or merging a payee changes the fingerprint, so

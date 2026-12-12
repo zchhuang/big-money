@@ -119,7 +119,13 @@ export function parseSidebarStartPage(
   raw: string | undefined,
   items: SidebarMenuItem[],
 ): SidebarMenuItemId {
-  return (items.find(item => item.id === raw) ?? items[0]).id;
+  // Review is chosen, never a fallback: it arrived after people had menus,
+  // and adding it must not change where anyone's budget opens.
+  return (
+    items.find(item => item.id === raw) ??
+    items.find(item => item.id !== 'review') ??
+    items[0]
+  ).id;
 }
 
 export function moveSidebarMenuItem(

@@ -1713,3 +1713,12 @@ and completed-task reports. Their checks are historical results, not new reruns.
   at desktop and phone widths).
 - **Remaining:** local-model suggestions in the app, shared or synced
   feedback, a Titlebar link to `/review`, real-model accuracy testing.
+- **Coordinator review fixes:**
+  - Undo and Cmd+Z reach only batches made on this visit to the page.
+  - The start-page fallback skips Review, so no existing start page changes.
+  - Approving a row categorized elsewhere reports `already-categorized`.
+  - Split parts must share the sign of the whole.
+  - Queue keys act only while the list itself has focus.
+  - An explicit pick never credits a suggestion.
+  - Tests now cover closed accounts, transfers and split parents.
+  - The cross-device last-writer-wins limit is documented.

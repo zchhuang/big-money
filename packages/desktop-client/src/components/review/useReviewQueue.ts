@@ -28,6 +28,9 @@ export function useReviewQueue() {
   const [isBusy, setIsBusy] = useState(false);
   const [problem, setProblem] = useState<ReviewProblem | null>(null);
   const [outcome, setOutcome] = useState<ReviewOutcome | null>(null);
+  // Undo reaches only changes made on this visit to the page: older batches
+  // stay in the journal, but undoing them days later would surprise anyone.
+  const [madeBatches, setMadeBatches] = useState<string[]>([]);
   const generation = useRef(0);
 
   async function reload() {
@@ -77,8 +80,13 @@ export function useReviewQueue() {
     }
   }
 
+  const undoable =
+    queue?.undo && madeBatches.includes(queue.undo.batch) ? queue.undo : null;
+
   return {
     queue,
+    /** The latest change this visit made and can still undo, if any. */
+    undoable,
     isBusy,
     problem,
     outcome,
@@ -86,6 +94,9 @@ export function useReviewQueue() {
     categorize(items: { id: string; category?: string }[]) {
       return run(async () => {
         const result = await send('categorization-approve', { items });
+        if (result.applied.length > 0) {
+          setMadeBatches(batches => [...batches, result.batch]);
+        }
         return {
           outcome:
             result.applied.length > 0
@@ -111,11 +122,12 @@ export function useReviewQueue() {
         if ('error' in result) {
           return { outcome: null, failed: [{ error: result.error }] };
         }
+        setMadeBatches(batches => [...batches, result.batch]);
         return { outcome: { kind: 'split' }, failed: result.failed };
       });
     },
     undo() {
-      const batch = queue?.undo?.batch;
+      const batch = undoable?.batch;
       if (!batch) return Promise.resolve();
       return run(async () => {
         const result = await send('categorization-undo', { batch });

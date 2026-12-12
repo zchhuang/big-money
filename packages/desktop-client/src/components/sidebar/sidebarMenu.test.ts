@@ -109,10 +109,19 @@ describe('parseSidebarStartPage', () => {
     expect(parseSidebarStartPage('schedules', items)).toBe('schedules');
   });
 
-  it('falls back to the first page', () => {
+  it('falls back to the first page, never Review', () => {
     // Review was not saved, so it is inserted at its default place: first.
-    expect(parseSidebarStartPage(undefined, items)).toBe('review');
-    expect(parseSidebarStartPage('unknown', items)).toBe('review');
+    // The start page stays what it was before Review existed.
+    expect(items[0].id).toBe('review');
+    expect(parseSidebarStartPage(undefined, items)).toBe('reports');
+    expect(parseSidebarStartPage('unknown', items)).toBe('reports');
+    expect(parseSidebarStartPage('review', items)).toBe('review');
+  });
+
+  it('keeps Budget as the start page for the default menu', () => {
+    expect(parseSidebarStartPage(undefined, getDefaultSidebarMenuItems())).toBe(
+      'budget',
+    );
   });
 });
 

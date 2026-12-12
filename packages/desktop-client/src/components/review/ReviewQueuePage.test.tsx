@@ -73,7 +73,11 @@ function serve(
       case 'categorization-queue':
         return queue;
       case 'categorization-approve':
-        return { batch: 'b-new', applied: [], failed: [] };
+        return {
+          batch: 'b-new',
+          applied: (args as { items: { id: string }[] }).items.map(i => i.id),
+          failed: [],
+        };
       case 'categorization-reject':
         return { failed: [] };
       case 'categorization-undo':
@@ -180,6 +184,21 @@ describe('ReviewQueuePage', () => {
     act(() => finish?.());
   });
 
+  it('leaves queue keys to a button that has focus', async () => {
+    const calls = serve({ items: [market, airline], undo: null });
+    renderPage();
+    await focusList();
+
+    // Tab into a row's controls: the keys are no longer the queue's.
+    await userEvent.tab();
+    expect(document.activeElement?.getAttribute('role')).not.toBe('listbox');
+    await userEvent.keyboard('a');
+    await userEvent.keyboard('d');
+    expect(
+      calls.filter(c => c.name.startsWith('categorization-')).map(c => c.name),
+    ).toEqual(['categorization-queue']);
+  });
+
   it('categorizes a selection with one explicit choice', async () => {
     const calls = serve({ items: [market, airline, refund], undo: null });
     const store = renderPage();
@@ -210,20 +229,29 @@ describe('ReviewQueuePage', () => {
     );
   });
 
-  it('undoes the last change with the button and with Cmd+Z', async () => {
+  it('undoes only changes made on this visit, with the button and Cmd+Z', async () => {
     const calls = serve({
-      items: [airline],
-      undo: { batch: 'b-1', count: 2, split: false },
+      items: [market, airline],
+      undo: { batch: 'b-new', count: 1, split: false },
     });
     renderPage();
+    await focusList();
 
+    // A batch from an earlier visit is not offered, and Cmd+Z leaves it be.
+    expect(await screen.findByText('2 need a category')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
+    await userEvent.keyboard('{Meta>}z{/Meta}');
+    await userEvent.keyboard('z');
+    expect(calls.some(c => c.name === 'categorization-undo')).toBe(false);
+
+    await userEvent.keyboard('a');
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Undo 2 changes' }),
+      await screen.findByRole('button', { name: 'Undo 1 change' }),
     );
     await waitFor(() =>
       expect(calls).toContainEqual({
         name: 'categorization-undo',
-        args: { batch: 'b-1' },
+        args: { batch: 'b-new' },
       }),
     );
 
@@ -232,7 +260,7 @@ describe('ReviewQueuePage', () => {
     await waitFor(() =>
       expect(calls).toContainEqual({
         name: 'categorization-undo',
-        args: { batch: 'b-1' },
+        args: { batch: 'b-new' },
       }),
     );
   });

@@ -78,8 +78,8 @@ export function ReviewQueuePage() {
     previousItems.current = current;
   }, [queue]);
 
-  // Cmd/Ctrl+Z here undoes the queue's last change, before the app's own
-  // undo sees it. Without a queue change to undo, the app's undo runs.
+  // Cmd/Ctrl+Z here undoes the queue's last change from this visit, before
+  // the app's own undo sees it. Otherwise the app's undo runs.
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
       if (
@@ -87,7 +87,7 @@ export function ReviewQueuePage() {
         !event.shiftKey &&
         event.key.toLowerCase() === 'z' &&
         !isTyping(event.target) &&
-        review.queue?.undo &&
+        review.undoable &&
         !review.isBusy
       ) {
         event.preventDefault();
@@ -170,12 +170,11 @@ export function ReviewQueuePage() {
   }
 
   function onListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (isTyping(event.target) || event.metaKey || event.ctrlKey) return;
-    // Buttons inside rows keep Enter and Space for themselves.
-    const onControl =
-      event.target !== event.currentTarget &&
-      event.target instanceof HTMLElement &&
-      ['BUTTON', 'INPUT'].includes(event.target.tagName);
+    // Queue keys act on the cursor row, so they apply only while the list
+    // itself has focus. A button reached with Tab, or the split editor, may
+    // belong to another row: its keys stay its own.
+    if (event.target !== event.currentTarget) return;
+    if (event.metaKey || event.ctrlKey) return;
     const targets = actionTargets(items, focusedId, selected);
     const focused = items.find(item => item.id === focusedId);
     const key = event.key;
@@ -190,9 +189,9 @@ export function ReviewQueuePage() {
       setFocusedId(moveFocus(items, focusedId, 1));
     } else if (key === 'ArrowUp' || key === 'k') {
       setFocusedId(moveFocus(items, focusedId, -1));
-    } else if ((key === 'x' || key === ' ') && !onControl && focused) {
+    } else if ((key === 'x' || key === ' ') && focused) {
       toggle(focused.id);
-    } else if ((key === 'Enter' || key === 'c') && !onControl) {
+    } else if (key === 'Enter' || key === 'c') {
       categorize(targets);
     } else if (key === 'a') {
       accept(targets);
@@ -200,7 +199,7 @@ export function ReviewQueuePage() {
       dismiss(targets);
     } else if (key === 's' && focused && !focused.parentId) {
       setSplittingId(focused.id);
-    } else if (key === 'z' && !event.shiftKey && review.queue?.undo) {
+    } else if (key === 'z' && !event.shiftKey && review.undoable) {
       void review.undo();
     } else if (key === 'Escape' && selected.size > 0) {
       setSelected(new Set());
@@ -221,7 +220,7 @@ export function ReviewQueuePage() {
   const suggestions = items.filter(hasSuggestion);
   const selectedItems = items.filter(item => selected.has(item.id));
   const selectedSuggestions = selectedItems.filter(hasSuggestion);
-  const undo = review.queue?.undo;
+  const undo = review.undoable;
   const size = isNarrowWidth ? 'large' : undefined;
   const statusText = review.problem
     ? describeReviewProblem(t, review.problem)

@@ -131,6 +131,18 @@ describe('createCategorizationReview', () => {
     expect(decision.suggestion).toBeUndefined();
   });
 
+  it('credits a suggestion only when it is accepted, not when picked', async () => {
+    await review().approve('one', 'food');
+    await review().approve('two', 'food');
+    await review().suggest();
+    // An explicit pick that agrees with the suggestion is still the person's.
+    expect(
+      (await review().approve('three', 'food')).suggestion,
+    ).toBeUndefined();
+    await review().suggest();
+    expect((await review().approve('four')).suggestion?.category).toBe('food');
+  });
+
   it('never replaces a category set outside the review', async () => {
     transactions[0].category = 'travel';
     await expect(review().approve('one', 'food')).rejects.toThrow(

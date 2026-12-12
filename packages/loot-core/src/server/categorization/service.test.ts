@@ -41,6 +41,32 @@ beforeEach(async () => {
   await tx('zero', { amount: 0 });
   await tx('offbudget', { account: 'brokerage' });
   await tx('opening', { starting_balance_flag: 1 });
+
+  // Left out of the queue: a closed account, both sides of a transfer, and
+  // an uncategorized split parent whose part is categorized.
+  await db.insertAccount({ id: 'old', name: 'Old card', closed: 1 });
+  await tx('closed', { account: 'old' });
+  await db.insertPayee({
+    id: 'to-savings',
+    name: '',
+    transfer_acct: 'savings',
+  });
+  await tx('transfer-out', {
+    payee: 'to-savings',
+    transfer_id: 'transfer-in',
+  });
+  await tx('transfer-in', {
+    account: 'savings',
+    amount: 1250,
+    transfer_id: 'transfer-out',
+  });
+  await tx('parent', { is_parent: 1, amount: -3000 });
+  await tx('child', {
+    is_child: 1,
+    parent_id: 'parent',
+    amount: -3000,
+    category: 'food',
+  });
 });
 
 afterEach(() => rmSync(budgetDir, { recursive: true, force: true }));
@@ -59,7 +85,7 @@ describe('review service', () => {
   it('lists only uncategorized, reviewable transactions in open on-budget accounts', async () => {
     const { items, undo } = await service().queue();
     expect(items.map(item => item.id).sort()).toEqual(['t1', 't2', 't3']);
-    expect(items[0]).toMatchObject({
+    expect(items.find(item => item.id === 't1')).toMatchObject({
       merchant: 'Corner market',
       state: 'pending',
       parentId: null,
@@ -75,7 +101,9 @@ describe('review service', () => {
     ]);
     expect(result.applied).toEqual(['t1', 't2']);
     // An existing category is an explicit choice and is never replaced.
-    expect(result.failed).toEqual([{ id: 'done', error: 'not-eligible' }]);
+    expect(result.failed).toEqual([
+      { id: 'done', error: 'already-categorized' },
+    ]);
     expect(await categoryOf('done')).toBe('travel');
     expect(await categoryOf('t1')).toBe('food');
 
@@ -162,6 +190,13 @@ describe('review service', () => {
       await service().split('t1', [
         { amount: -1000, category: 'food' },
         { amount: -200, category: 'travel' },
+      ]),
+    ).toEqual({ error: 'invalid-split' });
+    // Parts that add up but mix signs are refused too.
+    expect(
+      await service().split('t1', [
+        { amount: -1500, category: 'food' },
+        { amount: 250, category: 'travel' },
       ]),
     ).toEqual({ error: 'invalid-split' });
 

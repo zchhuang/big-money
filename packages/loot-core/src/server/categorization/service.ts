@@ -72,12 +72,17 @@ export function createReviewService({ location }: ReviewServiceDeps) {
     return run;
   }
 
-  async function open() {
+  /**
+   * The engine over this budget. `ids` are read even when categorized, so a
+   * row categorized elsewhere is reported as such, not as missing.
+   */
+  async function open(ids: string[] = []) {
     const { budgetDir, scope } = await location();
     const persistence = await openAppReviewState(budgetDir, scope);
-    const ledger = createAppReviewLedger(() =>
-      persistence.state.decisions.map(d => d.transactionId),
-    );
+    const ledger = createAppReviewLedger(() => [
+      ...persistence.state.decisions.map(d => d.transactionId),
+      ...ids,
+    ]);
     const engine = createCategorizationReview(ledger, persistence);
     return { engine, ledger, persistence };
   }
@@ -167,7 +172,7 @@ export function createReviewService({ location }: ReviewServiceDeps) {
     /** Categorizes each item, as one batch: explicit category or suggestion. */
     approve(items: ReviewApproval[]): Promise<ReviewBatchResult> {
       return serialize(async () => {
-        const { engine } = await open();
+        const { engine } = await open(items.map(item => item.id));
         const batch = uuidv4();
         const result: ReviewBatchResult = { batch, applied: [], failed: [] };
         for (const item of items) {
@@ -250,6 +255,8 @@ export function createReviewService({ location }: ReviewServiceDeps) {
             line =>
               !Number.isInteger(line.amount) ||
               line.amount === 0 ||
+              // Every part has the sign of the whole, as the editor plans it.
+              Math.sign(line.amount) !== Math.sign(target.amount) ||
               !categories.some(c => c.id === line.category),
           ) ||
           lines.reduce((sum, line) => sum + line.amount, 0) !== target.amount
