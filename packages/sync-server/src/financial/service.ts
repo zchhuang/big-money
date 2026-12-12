@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type {
   FinancialAccountListEntity,
   LedgerAcknowledgement,
+  RefundDecision,
   TransferDecision,
 } from '@actual-app/core/types/models';
 
@@ -26,6 +27,8 @@ import {
   validatePortfolioBatch,
 } from './portfolio/service';
 import { buildLedgerProjection } from './projection';
+import type { RefundRepository } from './refunds/repository';
+import { createRefundService } from './refunds/service';
 import type { FinancialRepository } from './repository';
 import type { TransferRepository } from './transfers/repository';
 import { createTransferService } from './transfers/service';
@@ -71,6 +74,12 @@ function validateObservation(observation: Observation) {
     typeof observation.transferHint !== 'boolean'
   ) {
     throw new Error('invalid-financial-transfer-hint');
+  }
+  if (
+    observation.refundHint !== undefined &&
+    typeof observation.refundHint !== 'boolean'
+  ) {
+    throw new Error('invalid-financial-refund-hint');
   }
   if (observation.counterparty !== undefined) {
     const { name, kind, entityId } = observation.counterparty;
@@ -137,8 +146,16 @@ export function createFinancialService(
   repository: FinancialRepository,
   portfolioRepository: PortfolioRepository,
   transferRepository: TransferRepository,
+  refundRepository: RefundRepository,
 ) {
   const transfers = createTransferService(repository, transferRepository);
+  const refunds = createRefundService(repository, refundRepository);
+  // Transfers first, leaving rows a linked refund holds; then refunds,
+  // leaving rows in a live transfer (decision 7). Run after every ingestion.
+  function detectMatches() {
+    transfers.detect(refunds.linkedRows());
+    refunds.detect(transfers.liveRows());
+  }
   // An active budget of this profile; the router checked it too.
   function activeBudget(fileId: string) {
     identifier(fileId);
@@ -515,7 +532,7 @@ export function createFinancialService(
       // Investment data, after the accounts it belongs to are registered.
       const portfolioSummary = portfolio.ingest(batch, accounts, attempt);
       // With every transaction of the batch in place.
-      transfers.detect();
+      detectMatches();
       function count(...kinds: IngestionResult['outcome'][]) {
         return outcomes.filter(outcome => kinds.includes(outcome)).length;
       }
@@ -669,7 +686,7 @@ export function createFinancialService(
         const results = observations.map(observation =>
           ingestObservation(source, observation),
         );
-        transfers.detect();
+        detectMatches();
         return results;
       });
     },
@@ -696,6 +713,7 @@ export function createFinancialService(
         removals,
         openings = [],
         transfers: transferReports = [],
+        refunds: refundReports = [],
       }: LedgerAcknowledgement,
     ) {
       activeBudget(fileId);
@@ -720,6 +738,9 @@ export function createFinancialService(
         transfers.acknowledge(fileId, transferReports, id =>
           requireInBudget(transaction(id).value, fileId),
         );
+        refunds.acknowledge(fileId, refundReports, id =>
+          requireInBudget(transaction(id).value, fileId),
+        );
       });
     },
     // The plan for one budget: the profile's accounts mapped in it, and the
@@ -737,7 +758,11 @@ export function createFinancialService(
         latestBalances(repository.balances()),
         repository.openingRows(fileId),
       );
-      return { ...plan, ...transfers.plan(fileId, plan, entries, accounts) };
+      return {
+        ...plan,
+        ...transfers.plan(fileId, plan, entries, accounts),
+        ...refunds.plan(fileId, plan, entries, accounts),
+      };
     },
     transferReview(fileId: string) {
       activeBudget(fileId);
@@ -762,6 +787,45 @@ export function createFinancialService(
           requireInBudget(transaction(id).value, fileId),
         ),
       );
+    },
+    // The profile's refund matches (financial/refunds). Read-only here.
+    refundMatches: () => refunds.matches(),
+    refundReview(fileId: string) {
+      activeBudget(fileId);
+      const accounts = new Map<string, FinancialAccount>(
+        repository.accounts(fileId).map(acct => [acct.id, acct]),
+      );
+      return refunds.review(fileId, repository.transactions(fileId), accounts);
+    },
+    decideRefund(
+      fileId: string,
+      matchId: string,
+      revision: number,
+      decision: RefundDecision,
+    ) {
+      activeBudget(fileId);
+      return repository.atomic(() => {
+        refunds.decide(matchId, revision, decision, id =>
+          requireInBudget(transaction(id).value, fileId),
+        );
+        // Proposals that no longer fit what is left of a purchase go.
+        refunds.detect(transfers.liveRows());
+        return refunds.matches().find(m => m.id === matchId) ?? null;
+      });
+    },
+    // "Pays back…": the user matches an inflow to a purchase by hand.
+    pickRefund(fileId: string, purchaseId: string, inflowId: string) {
+      activeBudget(fileId);
+      return repository.atomic(() => {
+        const picked = refunds.pick(
+          purchaseId,
+          inflowId,
+          transfers.liveRows(),
+          id => requireInBudget(transaction(id).value, fileId),
+        );
+        refunds.detect(transfers.liveRows());
+        return refunds.matches().find(m => m.id === picked?.id) ?? null;
+      });
     },
   };
 }

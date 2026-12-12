@@ -661,6 +661,32 @@ Rejected:
 - One combined state per account: under one connection it would show
   another connection's time.
 
+### L020 — Refunds are matched on the server and applied in the budget
+
+**Status:** Server side implemented on `claude/w2-2-refund-matching`
+(2026-12-12), milestone 2 of `plans/w2-2-refunds.md` (decisions 2–5, 7). The
+budget side is milestone 3.
+
+`financial/refunds/` owns its tables (`financial_refund_matches`,
+`financial_refund_applied`) and follows the transfer module's shape: a pure
+`detect.ts`, a sealed repository, a service for detection, plan,
+acknowledgement, review, decisions and the user's pick, and a pure
+projection. The ledger plan gains `refunds` and `refundUndos`; the
+acknowledgement gains `refunds`. Budget rows get only a category, never an
+amount change (decision 1).
+
+Transfers and refunds share rows, so each ingestion runs transfer matching
+without the rows of linked refunds, then refund matching without the rows of
+live transfers (decision 7). `detectTransfers` takes those rows as
+`excluded`.
+
+Rejected:
+
+- One match table for transfers and refunds: they differ in shape (an
+  inflow per match but several per purchase) and in what the budget does.
+- Linking reimbursements without asking: a share of a dinner and a rent
+  payment of the same amount look alike.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

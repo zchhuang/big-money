@@ -29,13 +29,15 @@ export function createTransferService(
   return {
     // Brings the profile's matches up to date with its transactions; run
     // after every ingestion.
-    detect() {
+    detect(excluded: ReadonlySet<string> = new Set()) {
       const matches = transfers.matches();
       const current = new Map(matches.map(m => [m.id, m]));
       const { create, change } = detectTransfers(
         financial.transactions().map(record => record.value),
         new Map(financial.accounts().map(a => [a.id, a.name])),
         matches,
+        undefined,
+        excluded,
       );
       // Matches that stop being live go first, so a side they free can join
       // another match without two live matches holding it at once.
@@ -134,6 +136,15 @@ export function createTransferService(
     },
     matches() {
       return transfers.matches();
+    },
+    /** Rows in a live (proposed or linked) transfer match. */
+    liveRows(): Set<string> {
+      return new Set(
+        transfers
+          .matches()
+          .filter(m => LIVE_TRANSFER_STATUSES.includes(m.status))
+          .flatMap(m => [m.outTransactionId, m.inTransactionId]),
+      );
     },
     review(
       fileId: string,

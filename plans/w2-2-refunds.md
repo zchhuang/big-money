@@ -59,9 +59,11 @@ category.
   on observations:
   - Plaid: `merchant_entity_id` when there is one, else the normalized
     `merchant_name`;
-  - Venmo: the other person, or the merchant for a refund.
+  - Venmo: the other party of a payment or refund, always a person (the
+    mail can't tell a business from a person; settled in the M1 review).
 - The source calls it a refund: Venmo's `refund` kind, or a description
-  saying "refund", "return" or "credit".
+  saying "refund" or "return" ("credit" dropped in review: interest and
+  cashback credits use it).
 - The amount is the full purchase amount or a part of it.
 
 **Holds**, as with transfers:
@@ -252,10 +254,20 @@ if they stay small.
 ## Progress
 
 - [x] Decisions approved (2026-12-12)
-- [ ] Milestone 1
-- [ ] Milestone 2
+- [x] Milestone 1 (2026-12-12, PR #54)
+- [x] Milestone 2 (2026-12-12, server matching)
 - [ ] Milestone 3
 - [ ] Milestone 4
 - [ ] Milestone 5
 
 ## Surprises
+
+- **Venmo request-settled evidence is not read yet** (milestone 2). The
+  Venmo parser does not keep payment requests, so decision 4's "request"
+  evidence is not available. Reimbursements are proposed on a person
+  counterparty and an exact share (1/1 to 1/6), never linked without asking.
+  Reading requests is left for a later Venmo change.
+- **Sticky links and capacity** (milestone 2 review). An applied automatic
+  refund stays linked when a later inflow or another purchase appears, and
+  user decisions can never take a purchase's linked total over its amount.
+  A purchase revised down takes back the user's newest links first.
