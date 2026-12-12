@@ -121,50 +121,70 @@ Not verified, or not done, for W1.1:
   - A real (non-Sandbox) connection the user authorizes.
 - **Not done:** per-account freshness and include/ignore (PR 3a). Freshness is shown per connection; "Don't import" covers excluding an account from a budget.
 
-**W1.2 Fidelity (started 2026-12-11).** The plan follows the approved W5 plan's
-model (section 3): W1.2 builds the ingest half of W5.1 (securities, holding
-snapshots and activity in `financial/portfolio`). Holdings and activity never
-become budget rows.
+**W1.2 Fidelity status (2026-12-12): the engineering is done on Sandbox
+evidence; acceptance waits on the user.** A brokerage connection brings its
+securities, holdings and investment activity into the portfolio model. It
+re-reads a month of activity daily and loads two years on request. It says
+why an investment account has no holdings, and can add Investments to a
+connection linked without them. The plan follows the approved W5 plan's
+model (section 3): W1.2 built the ingest half of W5.1. Holdings and activity
+never become budget rows.
 
-- **PR 1 (Sandbox coverage check, `plaid:check-investments`):** merged
-  (#32), exercised on Sandbox.
-- **Canonical ingestion, part 1 (#38):** the portfolio contract, exact
-  quantity and price types, and `financial/portfolio` storage
-  (FINANCIAL_DATA.md, Portfolio; L013).
-- **Canonical ingestion, part 2 (`claude/w1-2-plaid-portfolio`):** the Plaid
-  adapter for securities, holdings and activity. On Sandbox (`ins_109508`) it
-  stored 2 holdings snapshots with 13 positions in 13 securities and 1,169
-  activity records, with no rejections, and a replay was unchanged.
-- **Activity refresh, part 3a (`claude/w1-2-activity-refresh`):**
-  - The refresh re-reads a trailing month of investment activity once a day.
-  - Each read replaces the activity of its dates and records the window it
-    covered.
-  - The portfolio flags activity missing from a re-read window for review,
-    instead of deleting it.
-  - On Sandbox: a refresh read 30 days (49 records), a 700-day read joined
-    them into one window (1,121 records), and a re-read was all unchanged.
-- **History load, part 3b (`claude/w1-2-history-backfill`):**
-  - The `plaid.activity-backfill` job reads activity back two years, 180 days
-    at a time, and resumes from the covered window after a retry.
-  - Bank Sync shows how far back each brokerage connection's activity goes,
-    with a **Load history** button.
-  - On a local Sandbox server, the button loaded Nov 2026 back to Dec 2024 in
-    about 5 seconds, and the row showed loading, then complete.
-- **Unsupported accounts and Add investments, part 4
-  (`claude/w1-2-unsupported-investments`):**
-  - Bank Sync says why an investment account has no holdings, and offers
-    **Add investments** on a connection linked without them. If Plaid wants
-    consent first, **Allow investments** opens update mode for it.
-  - On a local Sandbox server, Add investments on a Transactions-only Item
-    brought its holdings and started its activity in one click.
-- **Next:** validate the user's own Fidelity accounts (needs the user).
-- **Billing (decided 2026-12-11):** Investments and Liabilities are requested
-  through `additional_consented_products`, and investment activity calls are
-  approved. The change is in its own PR (`claude/w1-2-consented-products`).
-  It also keeps the manual routes from calling a product the Item was not
-  initialized with.
-- **Waiting on the user:** the Production and Fidelity access steps. Real
-  Fidelity coverage is unverified until then.
+Delivered (all merged to `main`):
+
+| PR  | What it delivered                                                                                                                                          |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #32 | `plaid:check-investments`, a Sandbox coverage check for holdings, activity and history                                                                     |
+| #35 | Investments and Liabilities asked as consent at Link, not initialized; manual routes refuse a product the Item was not initialized with (billing decision) |
+| #38 | Portfolio contract, exact quantity and price types, `financial/portfolio` storage owned by the profile (L013)                                              |
+| #39 | Plaid adapter for securities, holdings and activity                                                                                                        |
+| #41 | Daily trailing-month activity re-read; activity missing from a re-read window is flagged for review, never deleted                                         |
+| #43 | `plaid.activity-backfill` job and **Load history** on Bank Sync, two years back in 180-day chunks                                                          |
+| #44 | Holdings status per investment account; **Add investments**, with **Allow investments** when Plaid needs consent                                           |
+
+Acceptance evidence (Sandbox, `ins_109508` and `ins_109511`):
+
+- **Plaid Investments access, holdings and activity.** The adapter stored 2
+  holdings snapshots with 13 positions in 13 securities and 1,169 activity
+  records, with no rejections (#39).
+- **Repeated runs do not duplicate records.**
+  - A replay of the adapter was unchanged (#39).
+  - A re-read of an activity window was all unchanged (#41).
+  - An identical holdings re-read writes nothing (#38).
+- **Available history and explicit backfill.**
+  - A 700-day read joined the daily window into one: 1,121 records (#41).
+  - On a local Sandbox server, **Load history** went from Nov 2026 back to
+    Dec 2024 in about 5 s (#43).
+- **Unsupported-account behavior.**
+  - An investment account without holdings says why.
+  - On a local Sandbox server, **Add investments** on a Transactions-only
+    Item brought its holdings and started its activity (#44).
+  - Plaid's unsupported and consent answers change nothing (fixture tests).
+- **Failures are actionable.**
+  - A refused or failed history load says so, with Load history again.
+  - Consent leads to **Allow investments**.
+  - A bank without investments says so.
+- **Each connection shows its source and last successful collection,** and
+  how far back its activity goes.
+- **Checks.** Typecheck, lint, and `yarn test --no-cache` 10/10 on each merge.
+
+Not verified, or not done, for W1.2:
+
+- **Waiting on the user:**
+  - Validating the user's own Fidelity accounts, which is the first clause of
+    W1.2. That covers which accounts Plaid reaches, their holdings, activity
+    and real history depth.
+  - This needs Plaid Production access and a Fidelity link the user makes.
+    Real Fidelity coverage is unverified until then.
+- **Unverified:**
+  - The consent path against a real refusal (Sandbox does not enforce
+    consent).
+  - Live Hosted Link and live webhooks, as for W1.1.
+- **Not done:**
+  - A failed history load does not say why; the job's error is not passed
+    through.
+  - Investment accounts as off-budget tracking accounts, and everything
+    after ingest, belong to W5.1 proper.
 
 ### W2. Financial Data and Reconciliation
 
@@ -287,7 +307,8 @@ approved on 2026-12-08,
 [W5 Portfolio Management: research and milestone plan](https://claude.ai/artifact/Wi9898c1ZeKpGxBR9GUoDH).
 The doc holds the research, the calculations and precision rules, the screens,
 the risks with fallbacks, and the open questions (Q1–Q14) with proposed
-defaults. The W5.1 ingest model is in progress under W1.2 (see W1); valuation,
+defaults. The W5.1 ingest model was built under W1.2 (#38, #39, #41, #43, #44; see W1)
+except investment accounts as off-budget tracking accounts; valuation,
 reconciliation and the portfolio screens are not started. Billing (decided
 2026-12-11): Investments and Liabilities use `additional_consented_products`,
 and investment activity calls are approved.
@@ -304,8 +325,8 @@ two, L three or more.
 - **W5.1 — Holdings snapshot and overview (L):** every investment account's
   holdings, cash and value, with as-of and source, reconciled to the broker's
   total. Built in two halves:
-  - _Ingest (in progress under W1.2, 2026-12-11; contract and storage merged
-    in #38, the Plaid adapter on `claude/w1-2-plaid-portfolio`):_ securities, holding
+  - _Ingest (built under W1.2 in #38, #39, #41, #43 and #44, 2026-12-12,
+    except the off-budget tracking accounts):_ securities, holding
     snapshots and activity in `SourceBatch`; exact quantity and price types;
     `financial/portfolio/` storage owned by the profile; a Plaid holdings
     adapter; investment accounts as off-budget tracking accounts; an activity
