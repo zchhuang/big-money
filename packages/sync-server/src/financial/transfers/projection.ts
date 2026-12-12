@@ -110,16 +110,23 @@ export function transferPlan(
       };
     };
     try {
+      // From the rows as they are now, never the fee on record, so the
+      // wallet's rows always add up to the payment.
       const chargeAmount = -actualAmount(charge.amount);
+      const walletAmount = actualAmount(wallet.amount);
       if (funding.kind === 'card') {
+        const fee = chargeAmount - walletAmount;
+        // 0 < fee <= 3% of the payment, plus a cent (detection's bound).
+        if (fee <= 0 || fee * 100 > walletAmount * 3 + 100) return null;
         return [
           row('funding', chargeAmount, wallet.description),
-          row('fee', -actualAmount(funding.fee), 'Card fee'),
+          row('fee', -fee, 'Card fee'),
         ];
       }
+      if (chargeAmount !== -walletAmount) return null;
       return [
         row('funding', chargeAmount, `From ${charge.description}`),
-        row('payment', actualAmount(wallet.amount), wallet.description),
+        row('payment', walletAmount, wallet.description),
       ];
     } catch {
       return null;

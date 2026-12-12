@@ -1003,8 +1003,12 @@ account with a wallet row the source could not settle on its own
 they left, within 7 days:
 
 - **card**: the wallet row is a card-funded payment's `unverified` funding
-  leg (+X, `transferHint`), and the card's charge is X plus a fee with
-  0 < fee ≤ 3% of X + 1¢ (`CARD_FEE_PERCENT`);
+  leg (+X, `transferHint`) whose payment is verified (a receipt with no
+  transaction ID leaves the payment unverified, and gets no card match),
+  and the card's charge is X plus a fee with 0 < fee ≤ 3% of X + 1¢
+  (`CARD_FEE_PERCENT`). The fee is always the charge less X as the rows
+  now are: an amended row updates it, and one past the bound dissolves the
+  match;
 - **unstated**: the wallet row is an `unverified` payment (−X) with no
   funding leg, and the bank row is exactly −X.
 

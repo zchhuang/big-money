@@ -189,12 +189,12 @@ export function detectTransfers(
       names(other.description, accountNames.get(wallet.accountId))
     );
   };
-  // Wallet rows that already have their funding leg, by external ID: a
-  // payment with one said how it was paid.
-  const externalIds = new Set(
+  // Wallet rows by external ID: a payment with a funding leg said how it
+  // was paid, and a leg's payment is the row its ID extends.
+  const walletByExternalId = new Map(
     transactions
       .filter(t => wallets.has(t.accountId))
-      .map(t => `${t.accountId}:${t.externalId}`),
+      .map(t => [`${t.accountId}:${t.externalId}`, t]),
   );
   /**
    * Whether a bank or card outflow funds a wallet row the source could not
@@ -224,6 +224,15 @@ export function detectTransfers(
     const charge = -BigInt(out.amount.minor);
     const leg = BigInt(inflow.amount.minor);
     if (leg > 0n && inflow.transferHint === true) {
+      // The payment the leg funds must be in the budget: a receipt without
+      // a transaction ID leaves it unverified, and linking would then
+      // write the charge and the fee but no payment.
+      const payment = inflow.externalId.endsWith(':funding')
+        ? walletByExternalId.get(
+            `${inflow.accountId}:${inflow.externalId.slice(0, -':funding'.length)}`,
+          )
+        : undefined;
+      if (payment?.verification !== 'verified') return null;
       const fee = charge - leg;
       // 0 < fee <= 3% of the payment, plus a cent.
       if (fee <= 0n || fee * 100n > leg * CARD_FEE_PERCENT + 100n) return null;
@@ -233,7 +242,9 @@ export function detectTransfers(
       leg < 0n &&
       inflow.transferHint !== true &&
       -leg === charge &&
-      !externalIds.has(`${inflow.accountId}:${inflow.externalId}:funding`)
+      !walletByExternalId.has(
+        `${inflow.accountId}:${inflow.externalId}:funding`,
+      )
     ) {
       return { kind: 'unstated', fee: { ...out.amount, minor: '0' } };
     }
@@ -258,15 +269,30 @@ export function detectTransfers(
       }
     } else if (match.status === 'linked' && match.decidedBy === 'user') {
       // The user confirmed it: kept while the pair still holds.
+      const funding =
+        out && inflow && match.evidence.funding ? fundingOf(out, inflow) : null;
       if (
         out &&
         inflow &&
         (match.evidence.funding
-          ? fundingOf(out, inflow)?.kind === match.evidence.funding.kind
+          ? funding?.kind === match.evidence.funding.kind
           : pairs(out, inflow, windowOf(out, inflow)))
       ) {
         taken.add(out.id);
         taken.add(inflow.id);
+        // An amended charge or payment changes the fee: the evidence says
+        // the fee the budget is given.
+        const evidence = funding
+          ? { ...match.evidence, amount: out.amount, funding }
+          : match.evidence;
+        if (!sameEvidence(match.evidence, evidence)) {
+          change.push({
+            id: match.id,
+            status: 'linked',
+            decidedBy: 'user',
+            evidence,
+          });
+        }
       } else {
         change.push({
           id: match.id,

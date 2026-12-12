@@ -212,6 +212,11 @@ function unstatedDebit(name = 'VENMO PAYMENT 1234'): BankRow {
     category: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
   };
 }
+function venmoAccountId() {
+  const wallet = store.accounts().find(a => a.type === 'wallet');
+  expect(wallet).toBeDefined();
+  return wallet?.id;
+}
 /** The one funding match on record. */
 function fundingMatch() {
   const found = store.transferMatches().filter(m => m.evidence.funding);
@@ -625,5 +630,54 @@ describe('funding matches (milestone 2)', () => {
     expect(fundingMatch()).toMatchObject({ status: 'dissolved' });
     expect(walletRows(plan)).toEqual([]);
     expect(plan.transfers).toEqual([]);
+  });
+
+  it('does not propose a card match for a receipt with no transaction ID, whose payment is unverified', () => {
+    // Without the ID every row of the receipt is unverified, the payment
+    // too: linking would write the charge and the fee but no payment.
+    const noId = {
+      ...receipts.paymentSentFromCard,
+      text: receipts.paymentSentFromCard.text
+        .split('\n')
+        .filter(line => !line.startsWith('Transaction ID'))
+        .join('\n'),
+    };
+    ingest([cardCharge(41.2)], [noId]);
+    expect(store.transferMatches().filter(m => m.evidence.funding)).toEqual([]);
+  });
+
+  it('follows an amended card charge: a new fee within the bound, then a charge too far over the payment dissolves the match', () => {
+    ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
+    link(fundingMatch());
+    // The wallet's rows: the derived ones plus the payment itself.
+    const walletNet = (plan: ReturnType<typeof ingest>) =>
+      (plan.walletRows ?? []).reduce(
+        (sum, w) => sum + w.transaction.amount,
+        0,
+      ) +
+      plan.upserts
+        .filter(u => u.transaction.account === 'actual-' + venmoAccountId())
+        .reduce((sum, u) => sum + u.transaction.amount, 0);
+
+    const amended = ingest([cardCharge(41.1)], [receipts.paymentSentFromCard]);
+    expect(fundingMatch()).toMatchObject({
+      status: 'linked',
+      evidence: {
+        funding: { kind: 'card', fee: { code: 'USD', scale: 2, minor: '110' } },
+      },
+    });
+    expect(walletRows(amended)).toEqual([
+      ['funding', 4110],
+      ['fee', -110],
+    ]);
+    expect(walletNet(amended)).toBe(0);
+    expect(spent(amended)).toBe(-4110);
+
+    const tooFar = ingest([cardCharge(45)], [receipts.paymentSentFromCard]);
+    expect(fundingMatch()).toMatchObject({
+      status: 'dissolved',
+      decidedBy: 'source-changed',
+    });
+    expect(walletRows(tooFar)).toEqual([]);
   });
 });

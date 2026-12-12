@@ -2849,5 +2849,14 @@ and completed-task reports. Their checks are historical results, not new reruns.
   card case once linked (it was the strict expected failure in milestone
   1). Replacing the funding-aware "still pairs" check with the plain one
   turns the re-ingestion test red.
+- **Review (2026-12-12):** a card match needed a verified payment: a
+  receipt with no transaction ID left the payment unverified, so linking
+  would have written the charge and the fee but no payment. And a linked
+  match kept the fee on record when a row was amended. Now a card match
+  needs the leg's payment verified; a kept match refreshes its fee (or
+  dissolves past the bound), and the projection derives the fee from the
+  rows. Fail-first tests in `wallets.test.ts` (the amendment across
+  syncs) and a pure `transfers/projection.test.ts`; disabling each guard
+  turns its test red.
 - **Remaining:** milestone 3 writes and deletes the rows in the budget;
   milestone 4 lists the proposals for review.

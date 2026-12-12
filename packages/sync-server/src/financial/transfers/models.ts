@@ -33,13 +33,24 @@ export type TransferFunding = {
 export const CARD_FEE_PERCENT = 3n;
 
 export type TransferEvidence = {
-  /** The outflow's amount; the inflow is its exact opposite. */
+  /**
+   * The outflow's amount. For a transfer the inflow is its exact opposite;
+   * for a funding match it is the charge, and the wallet row is the
+   * payment (the charge less `funding.fee` for a card).
+   */
   amount: Money;
   dateGapDays: number;
+  /**
+   * What says it is a transfer. A funding match always has
+   * `account-name`: the charge names the wallet, which detection requires.
+   */
   signals: TransferSignal[];
-  /** Neither side has another candidate in the window. */
+  /**
+   * Neither side has another candidate: in the window, for a transfer; among
+   * funding candidates, for a funding match, which is proposed either way.
+   */
   unique: boolean;
-  /** Present for a funding match only. */
+  /** Present for a funding match only; the fee follows amended rows. */
   funding?: TransferFunding;
 };
 

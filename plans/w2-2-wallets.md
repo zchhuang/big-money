@@ -169,6 +169,12 @@ So the plain cases probably already work, and the gaps are these:
 - Change: `loot-core` applies a confirmed funding match: the wallet legs
   are written, and the bank or card row is linked to the funding leg as a
   transfer, with Undo.
+- The same pass deletes every derived row (`big-money:funding:`, `:fee:`,
+  `:payment:`) that `walletRows` no longer names, and updates the amount of
+  one it still names (an amended charge changes the leg and the fee).
+- Known limit: a match that is dissolved and proposed again gets a new ID,
+  so its derived rows get new imported IDs. An unstated payment's derived
+  row then loses the category the user gave it. Accepted for now.
 - Acceptance: on a real test budget, the card charge plus the Venmo payment
   count as spending once (the payment's category), plus the fee.
 - Verification: loot-core tests, and a test budget run.
