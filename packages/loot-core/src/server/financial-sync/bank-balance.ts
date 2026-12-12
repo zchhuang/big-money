@@ -81,6 +81,7 @@ export async function saveBankBalances(
   for (const { id } of stale) {
     const account = id.slice(PREF_PREFIX.length);
     if (kept.has(account)) continue;
+    // CRDT rows cannot be deleted; a null value reads as no balance.
     await db.update('preferences', { id, value: null });
     if (accounts.has(account)) {
       await db.update('accounts', { id: account, balance_current: null });

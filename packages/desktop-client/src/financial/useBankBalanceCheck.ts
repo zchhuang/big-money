@@ -15,7 +15,12 @@ import * as bindings from '#spreadsheet/bindings';
 export function useBankBalanceCheck(
   accountId: AccountEntity['id'],
 ): BankBalanceCheck | null {
-  const [check, setCheck] = useState<BankBalanceCheck | null>(null);
+  // Kept with the account it was read for, so another account's figures
+  // never show while the next one loads.
+  const [loaded, setLoaded] = useState<{
+    accountId: string;
+    check: BankBalanceCheck | null;
+  } | null>(null);
   const [version, setVersion] = useState(0);
   const balance = useSheetValue<'account', 'balance'>(
     bindings.accountBalance(accountId),
@@ -24,7 +29,14 @@ export function useBankBalanceCheck(
   useEffect(
     () =>
       listen('sync-event', event => {
-        if (event.type === 'applied' || event.type === 'success') {
+        // Only changes that can move the check: rows, the kept bank
+        // balance, the account itself.
+        if (
+          (event.type === 'applied' || event.type === 'success') &&
+          event.tables.some(table =>
+            ['transactions', 'preferences', 'accounts'].includes(table),
+          )
+        ) {
           setVersion(v => v + 1);
         }
       }),
@@ -35,10 +47,10 @@ export function useBankBalanceCheck(
     let current = true;
     send('financial-balance-check', { accountId }).then(
       next => {
-        if (current) setCheck(next);
+        if (current) setLoaded({ accountId, check: next });
       },
       () => {
-        if (current) setCheck(null);
+        if (current) setLoaded({ accountId, check: null });
       },
     );
     return () => {
@@ -46,5 +58,5 @@ export function useBankBalanceCheck(
     };
   }, [accountId, balance, version]);
 
-  return check;
+  return loaded?.accountId === accountId ? loaded.check : null;
 }

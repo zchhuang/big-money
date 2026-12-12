@@ -342,7 +342,7 @@ export function AccountHeader({
             }}
           />
         </View>
-        {account && (
+        {account && reconcileAmount == null && (
           <View style={{ marginTop: 10, maxWidth: 720 }}>
             <BankBalanceCheck
               accountId={account.id}

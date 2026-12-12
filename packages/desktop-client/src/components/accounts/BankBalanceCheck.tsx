@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -42,8 +42,13 @@ export function BankBalanceCheck({
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
   const { isNarrowWidth } = useResponsive();
   const check = useBankBalanceCheck(accountId);
-  const [isAdjusting, setIsAdjusting] = useState(false);
+  // The check an adjustment was added from: the button stays off until a
+  // newer check replaces it, so a second click cannot add it twice.
+  const [adjustedFrom, setAdjustedFrom] = useState<typeof check>(null);
+  // Clicks that land before the button re-renders disabled read this.
+  const adjusting = useRef<typeof check>(null);
   if (!check) return null;
+  const isAdjusting = adjustedFrom === check;
 
   const described = describeBankBalanceCheck(t, check, {
     amount: value => format(value, 'financial'),
@@ -52,11 +57,15 @@ export function BankBalanceCheck({
   const { adjustment } = described;
 
   async function adjust(amount: number) {
-    setIsAdjusting(true);
+    if (adjusting.current === check) return;
+    adjusting.current = check;
+    setAdjustedFrom(check);
     try {
       await onAdjust(amount);
-    } finally {
-      setIsAdjusting(false);
+    } catch (error) {
+      adjusting.current = null;
+      setAdjustedFrom(null);
+      throw error;
     }
   }
 
