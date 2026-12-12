@@ -13,7 +13,7 @@ test('calculator backspace supports tap, hold and touch cancellation', async ({
   });
   try {
     await page.goto('/');
-    await new ConfigurationPage(page).createDemoFile();
+    await new ConfigurationPage(page).createTestFile();
     const navigation = new MobileNavigation(page);
     const settings = await navigation.goToSettingsPage();
     await settings.enableExperimentalFeature('Mobile calculator');

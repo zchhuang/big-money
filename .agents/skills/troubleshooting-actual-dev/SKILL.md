@@ -16,7 +16,7 @@ yarn test:debug                            # no cache, for debugging
 yarn workspace @actual-app/core run test   # one package
 yarn e2e                                   # Playwright, web
 yarn e2e:desktop                           # Electron e2e (full build first)
-yarn workspace @actual-app/web run playwright test accounts.test.ts --browser=chromium
+yarn workspace @actual-app/web run playwright test accounts.test.ts
 yarn workspace @actual-app/web run playwright test --headed --debug accounts.test.ts
 ```
 

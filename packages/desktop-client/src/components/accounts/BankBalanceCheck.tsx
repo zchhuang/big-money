@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -29,6 +30,8 @@ type BankBalanceCheckProps = {
   accountId: AccountEntity['id'];
   /** Adds a cleared transaction of this amount to the account. */
   onAdjust: (amount: number) => void | Promise<void>;
+  /** Placement, such as margins: applied only when the check shows. */
+  style?: CSSProperties;
 };
 
 /**
@@ -38,6 +41,7 @@ type BankBalanceCheckProps = {
 export function BankBalanceCheck({
   accountId,
   onAdjust,
+  style,
 }: BankBalanceCheckProps) {
   const { t } = useTranslation();
   const format = useFormat();
@@ -96,6 +100,7 @@ export function BankBalanceCheck({
         borderRadius: 6,
         border: `1px solid ${theme.tableBorder}`,
         backgroundColor: theme.tableBackground,
+        ...style,
       }}
     >
       <View style={{ flex: '1 1 260px', gap: 2, minWidth: 0 }}>

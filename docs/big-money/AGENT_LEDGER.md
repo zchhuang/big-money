@@ -3293,6 +3293,81 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - The three other Review suites answer the held list with an empty one.
   - Tests: every sentence branch (21 kinds and reasons, plus an unknown reason), both error kinds, the date, and the hidden-reconciled note. Ten breaks, each red.
 
+### 2026-12-12 — Self-hosted PR 1a: the e2e suite runs against the server
+
+- **Workstream/branch:** self-hosted migration, PR 1a of 4 (the coordinator
+  split PR 1 so the e2e harness moves to the server while local mode still
+  exists); `claude/self-hosted-1a-e2e-server`.
+- **Changes:**
+  - Playwright starts two throwaway sync servers per run
+    (`e2e/server/start-server.mjs`: a temp data folder per server, removed
+    on exit, stale ones swept by pid). The `app` project shares one; the
+    `accounts` project gets an unclaimed one for `accounts-auth.test.ts`.
+  - `e2e/global-setup.ts` signs up one owner with a password generated at
+    runtime; tests sign in and open `/dev/demo`
+    (`ConfigurationPage.createTestFile`). No credentials are committed.
+  - `/dev/demo` (`DevDemo`, `devDemoRoute`): dev and e2e builds only. It
+    makes the demo, uploads it, turns sync on and only then shows it.
+  - Sync server: `BIG_MONEY_TEST_ONLY_DISABLE_RATE_LIMIT=1` turns off the
+    request limit and the failed-sign-in limits, only on a server started
+    with `NODE_ENV=test` (`util/rate-limit.ts`). Off by default.
+  - Bug found by the move: closing a budget in a tab while another tab had
+    it open left the first tab on "Connecting...": the SharedWorker
+    coordinator dropped its requests while the new leader's backend
+    started. The coordinator now holds them until a backend connects.
+  - Removed: the onboarding e2e and its import fixtures (local mode only).
+    Kept until PR 3: the Electron e2e's no-server page-model methods.
+  - CI builds the sync server in the e2e and VRT jobs; `--browser=chromium`
+    dropped (Playwright refuses it with projects).
+  - `/dev/demo` makes the demo with the backend before the app shows it,
+    so a visible budget is a finished, syncing demo (closing and reopening
+    it raced with tests). Snapshot names keep `-chromium-` with projects.
+- **Checks:**
+  - e2e build, 4 workers, no retries: 166 passed (both projects).
+  - `yarn typecheck`, `yarn lint:fix` clean; `yarn test --no-cache`:
+    lage success 10, failed 0.
+  - Fail-first: rate-limit suite (module missing), the e2e-switch login
+    case (red with the `skip` removed), `devDemoRoute` (module missing),
+    `dev-demo.test.ts` (red on the old bundle), and the coordinator case
+    (red before the fix).
+  - Production build served by a production server: `/dev/demo` lands on
+    `/`, makes no budget. VRT in docker: 37 tests' screenshots changed by
+    the server's title bar, regenerated scoped to their files; a full VRT
+    rerun passed except one Reports sign-in timeout, which passed alone.
+- **Remaining:** PR 1 (remove local mode, ConfigServer, `/dev/local`),
+  PR 2 (upload offer), PR 3 (Electron), PR 4 (`yarn start` runs the server,
+  hosting guide). The app checks GitHub for releases during e2e runs (403s
+  in the logs); unchanged here.
+- **Review fixes (coordinator, 2026-12-12):**
+  - The rate-limit switch was guarded by a deny-list (`production` only), so
+    a bare `node`, `yarn start:server` or the desktop app's server with the
+    variable set lost every limit. It now needs `NODE_ENV` exactly `test`,
+    which `start-server.mjs` sets. Tests cover unset, `development`,
+    `production`, `Production`, `TEST` and the desktop environment; the
+    unset case failed before.
+  - Coordinator: held requests are released when a closing tab re-opens the
+    lobby; when the group they wait on dies and none is left, the first
+    waiting tab leads a lobby. A closed tab's held requests are dropped.
+    Two tests, both red before.
+  - The account page (desktop, mobile) and mobile Bank Sync had an empty
+    padded wrapper around a section that renders nothing
+    (`BankBalanceCheck` with no mapped bank account, `BankConnections`
+    without Plaid). The components take the spacing as a `style` prop now.
+    Main's baselines predate both sections, so the first regeneration had
+    blessed the gaps; regenerated again for those files.
+  - The stale sweep skips folders it cannot remove. CI runs 2 workers.
+    `vrt-update-generate.yml` is left as on main (#76 deletes it).
+  - Checks after merging c43852802: typecheck and lint clean;
+    `yarn test --no-cache` lage success 10, failed 0; e2e 166 passed (4
+    workers, no retries); full VRT in docker 165 passed, 1 skipped.
+- **Second review (coordinator, 2026-12-12):** a test that a tab which
+  closes while waiting is never made lobby leader (red without the purge in
+  `removePort`).
+- **Remaining (existing gap, not fixed here):** if the starting leader's
+  backend reports `app-init-failure` (`coordinator.ts`, the
+  `app-init-failure` branch), its group stays, and requests held for it
+  wait until another backend connects.
+
 ## 2026-12-12 — One backup per change when the old-folder merge keeps failing (`claude/electron-backup-once`)
 
 - **Scope:** a bug in the desktop app's copy of the old Actual data folder,

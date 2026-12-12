@@ -9,6 +9,7 @@ import {
 } from './account-db';
 import { createAuthRouter } from './auth/router';
 import { errorMiddleware, requestLoggerMiddleware } from './util/middlewares';
+import { areAuthAttemptsLimited } from './util/rate-limit';
 import { validateSession } from './util/validate-user';
 
 const app = express();
@@ -26,6 +27,7 @@ function createAuthRateLimiter() {
     legacyHeaders: false,
     standardHeaders: true,
     skipSuccessfulRequests: true,
+    skip: () => !areAuthAttemptsLimited(process.env),
     message: { status: 'error', reason: 'too-many-requests' },
   });
 }
@@ -40,6 +42,7 @@ const authRateLimiters = {
     max: 20,
     legacyHeaders: false,
     standardHeaders: true,
+    skip: () => !areAuthAttemptsLimited(process.env),
     message: { status: 'error', reason: 'too-many-requests' },
   }),
 };

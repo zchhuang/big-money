@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -22,7 +23,12 @@ import { useFinancialAccounts } from './useFinancialAccounts';
  * with its freshness and, when it stops collecting, the fix on its own row.
  * Hidden unless the server has Plaid configured.
  */
-export function BankConnections() {
+type BankConnectionsProps = {
+  /** Placement, such as padding: applied only when the section shows. */
+  style?: CSSProperties;
+};
+
+export function BankConnections({ style }: BankConnectionsProps = {}) {
   const { t } = useTranslation();
   const {
     connections,
@@ -122,7 +128,7 @@ export function BankConnections() {
   ].filter(error => error.reason !== null);
 
   return (
-    <View style={{ gap: 12 }}>
+    <View style={{ gap: 12, ...style }}>
       <View
         style={{
           flexDirection: 'row',

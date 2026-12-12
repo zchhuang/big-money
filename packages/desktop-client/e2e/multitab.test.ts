@@ -2,7 +2,11 @@ import type { BrowserContext, Page } from '@playwright/test';
 
 import { disableAnimationsInitScript, expect, test } from './fixtures';
 import { BudgetPage } from './page-models/budget-page';
-import { ConfigurationPage } from './page-models/configuration-page';
+import {
+  ConfigurationPage,
+  localBudgetRow,
+  openLocalBudget,
+} from './page-models/configuration-page';
 import { Navigation } from './page-models/navigation';
 
 // A user agent without "playwright" in it, so the app uses the SharedWorker
@@ -100,7 +104,7 @@ test.describe('Multiple tabs on one budget', () => {
     // The leader releases its storage before its worker is terminated
     await leader.evaluate(() => window.__actionsForMenu.closeBudget());
     // The leader is back on the budget list
-    await expect(leader.getByText('Test Budget')).toBeVisible({
+    await expect(localBudgetRow(leader)).toBeVisible({
       timeout: 30_000,
     });
 
@@ -125,14 +129,13 @@ test.describe('Refreshing a tab', () => {
     await context.addInitScript(disableAnimationsInitScript);
     const creator = await context.newPage();
     await creator.goto('/');
-    // The second tab opens once the first has booted, as a user would
-    await creator
-      .getByRole('button', { name: 'Try the demo', exact: true })
-      .waitFor({ timeout: 60_000 });
+    // The second tab opens once the first has booted and signed in, as a
+    // user would
+    await new ConfigurationPage(creator).signIn();
     const other = await context.newPage();
     await other.goto('/');
     await other
-      .getByRole('button', { name: 'Try the demo', exact: true })
+      .getByText('Files', { exact: true })
       .waitFor({ timeout: 60_000 });
 
     // The budget is created in the first tab, which is then switched away
@@ -163,15 +166,12 @@ test.describe('Refreshing a tab', () => {
     await closer.goto('/');
     await new ConfigurationPage(closer).createTestFile();
     await closer.evaluate(() => window.__actionsForMenu.closeBudget());
-    await closer.getByText('Test Budget').waitFor({ timeout: 30_000 });
+    await localBudgetRow(closer).waitFor({ timeout: 30_000 });
 
     // A second tab opens it, then the first is switched to and refreshed
     const opener = await context.newPage();
     await opener.goto('/');
-    await opener.getByText('Test Budget').click({ timeout: 30_000 });
-    await expect(opener.getByTestId('budget-table')).toBeVisible({
-      timeout: 60_000,
-    });
+    await openLocalBudget(opener);
     await closer.bringToFront();
     await hideAndShow(closer);
     await closer.reload();
