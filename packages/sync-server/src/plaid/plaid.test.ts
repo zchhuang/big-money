@@ -94,11 +94,11 @@ function client() {
     }),
   );
 }
-function service() {
+function service(config = configuration()) {
   return createPlaidService(
     client(),
     store,
-    configuration(),
+    config,
     createPlaidIngestion(db, key, store),
   );
 }
@@ -528,6 +528,21 @@ describe('transaction and product data', () => {
       await expect(read(service())).rejects.toThrow(
         'plaid-product-not-initialized',
       );
+      expect(calls).toHaveLength(0);
+    },
+  );
+  it.each(['auth', 'identity'] as const)(
+    'does not start billing for %s when a server only asks consent for it',
+    async product => {
+      const config = readPlaidConfig({
+        ...env,
+        PLAID_CONSENTED_PRODUCTS: `investments,liabilities,${product}`,
+      });
+      if (!config) throw new Error('Test Plaid config required');
+      seed(['transactions']);
+      await expect(
+        service(config).snapshot(profileId, itemId, product),
+      ).rejects.toThrow('plaid-product-not-initialized');
       expect(calls).toHaveLength(0);
     },
   );

@@ -75,13 +75,15 @@ export function createPlaidService(
       throw new Error('plaid-product-not-configured');
     }
   }
-  // A subscription product (Investments, Liabilities) on an Item that only
-  // consented to it would be added, and billed, by its first call. That is a
-  // deliberate "Add investments" step, not a side effect of reading.
+  // A product the Item was not initialized with (only consented, or not
+  // asked for at all) would be added, and billed, by its first call: a
+  // subscription for Investments and Liabilities, a per-call fee for Auth and
+  // Identity. Adding one is a deliberate step (W1.2 "Add investments"), never
+  // a side effect of reading.
   function requireInitialized(
     profileId: string,
     itemId: string,
-    product: 'investments' | 'liabilities',
+    product: 'investments' | 'liabilities' | 'auth' | 'identity',
   ) {
     if (!itemProducts(store.metadata(profileId, itemId))?.has(product)) {
       throw new Error('plaid-product-not-initialized');
@@ -352,9 +354,7 @@ export function createPlaidService(
       signal?: AbortSignal,
     ) {
       requireProduct(product);
-      if (product === 'investments' || product === 'liabilities') {
-        requireInitialized(profileId, itemId, product);
-      }
+      requireInitialized(profileId, itemId, product);
       return exclusive(itemId, async () => {
         signal?.throwIfAborted();
         const row = store.item(profileId, itemId);

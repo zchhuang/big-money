@@ -1649,7 +1649,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
     update-mode test asserts no product fields.
   - Nits fixed: config entries are trimmed, and the explicit-overlap and
     `/status` tests were added. Disabling the guard fails four tests.
-- **Commits:** e6b535876 (rebased to 592b7b2a3), plus the review fixes.
+- **Coordinator review (eced72366):**
+  - Auth and Identity snapshots were not guarded, so
+    `PLAID_CONSENTED_PRODUCTS=auth` followed by `/snapshot/auth` would bill
+    Auth. Every snapshot product is now guarded; new tests failed first.
+  - Added a release note.
+  - PLAID.md now says PR 4 needs its own add-product path that re-reads the
+    Item.
+  - The connector's "default Link" case passed before this change: it is a
+    guard, not proof.
+- **Commits:** e6b535876 (rebased to 592b7b2a3), eced72366, plus the
+  coordinator-review fixes.
 - **Remaining:** the user's own `.env.plaid` still lists both as optional (old
   behavior) until edited. "Add investments" (W1.2 PR 4) is documented, not
   built.

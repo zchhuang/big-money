@@ -195,17 +195,25 @@ refresh reads holdings.
 The manual routes refuse the same calls. `POST /items/:id/snapshot/investments`
 or `/snapshot/liabilities`, and `/investment-transactions`, answer 409
 `plaid-product-not-initialized` when the Item was not initialized with that
-product, before any Plaid request. Update mode (`POST /link` with an
+product, before any Plaid request. `/snapshot/auth` and `/snapshot/identity`
+are guarded the same way, so a server that only asks consent for Auth or
+Identity never starts their per-call fee from a read. Update mode (`POST /link` with an
 `itemId`) only re-authorizes: adding a `product` to it is refused with 400
 `invalid-product`.
 
 **Adding Investments to an existing Item.** The plan's "Add investments" action
 (PR 4) works like this:
 
-- **Consented at Link** (any default Link from this change on): calling the
-  holdings endpoint adds the product and starts its billing. No update mode
-  is needed. The app must then record that the Item has Investments, since
-  `products` from Link does not list it.
+- **Consented at Link** (any default Link from this change on): Plaid adds
+  the product, and starts its billing, on the first call to its endpoint. No
+  update mode is needed. The existing routes cannot do this:
+  `snapshot('investments')` and `/investment-transactions` answer 409
+  `plaid-product-not-initialized` for such an Item, on purpose. PR 4 needs
+  its own explicit path that:
+  1. calls the product endpoint once, after the user asks;
+  2. re-reads the Item (`/item/get`) and stores its metadata, so `products`
+     or `billed_products` list the product and the guard and the refresh
+     accept it.
 - **Not consented** (linked before this change with Investments neither
   optional nor consented, or a user who declined): the call fails. The user
   grants consent in update mode, through a Link token for the Item that lists
