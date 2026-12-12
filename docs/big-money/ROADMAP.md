@@ -631,8 +631,10 @@ implementation or making a coverage promise.
   documents CSV statements. Gmail-based coverage and authenticated scraping remain
   untested; email availability is not proof of complete financial history.
 - PayPal: [Transaction Search](https://developer.paypal.com/api/transaction-search/v1)
-  documents reporting endpoints. Personal-account eligibility, authorization,
-  history coverage, and aggregation support still need validation.
+  documents reporting endpoints, but live credentials need a Business account
+  (researched 2026-12-12). A personal account can use Plaid (unconfirmed for
+  this user) and the manual Activity Download CSV. See
+  `plans/w1-4-paypal.md`.
 - Plaid: [product initialization](https://plaid.com/docs/link/initializing-products/)
   affects institution eligibility, consent, and billing. Enable products deliberately.
 - Portfolio scope: confirm the desired allocation/performance features before G3;
