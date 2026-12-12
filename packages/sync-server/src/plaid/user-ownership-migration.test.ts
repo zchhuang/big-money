@@ -11,6 +11,7 @@ import {
   createFinancialSchema,
 } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
+import { addTransferTables } from '#financial/transfers/schema';
 import { moveBankDataToProfiles } from '#profiles/ownership-migration';
 import { createProfileService } from '#profiles/service';
 
@@ -186,6 +187,7 @@ describe('moving bank data from budgets to users', () => {
     // A later migration the store needs.
     addAccountBalances(db);
     addOpeningRows(db);
+    addTransferTables(db);
     const profiles = createProfileService(db);
     const [adaProfile, bobProfile] = ['ada', 'bob'].map(user =>
       profiles.ensurePersonalProfile(user),

@@ -508,6 +508,50 @@ keeping the last sync result only in memory (gone on reload, missing on other
 devices). "Add an adjustment" is Actual's reconciliation transaction, offered
 only where no opening follows.
 
+### L016 — Transfers are matched on the server and linked in the budget
+
+**Status:** Implemented on `claude/w2-2-transfers` (2026-12-12), PR 3 of
+`plans/w2-2-reconciliation.md`; see
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#transfers).
+
+The financial module matches the two sides of a transfer across a profile's
+accounts after each ingestion, in a pure function, and keeps one match per pair
+(`financial_transfer_matches`, evidence sealed). Matching is per profile and
+budget-independent; each budget's plan lists only the matches its mapped
+accounts can hold (`transfers`, `unlinks`, optional in `LedgerPlan`). The app
+writes the link the way "Make transfer" does, directly to the rows and not
+through Actual's transfer hooks. Each budget reports what it did, with the
+match's revision and the time, into `financial_transfer_applied`.
+
+A pair links without review only when unique, when both sides say they are a
+transfer (or one names the other account), when no source says a side is not
+one, and when neither row was in a link the user undid; an automatic link is
+checked again at every ingestion. Actual's transfer hooks are changed for
+bank rows (`imported_id` starting `big-money:`): undoing or deleting one side
+keeps the bank row on the other, with its payee and category from before the
+link, and never moves it or copies amounts onto it.
+
+A link the user undoes in the budget becomes a rejection on the server. The
+budget records each link it makes as a synced preference holding the match's
+revision and the rows' payee and category from before, written in the same
+change as the link. That tells a link the user undid from one another device
+wrote that this copy lacks; the second is waited for (a link at most two
+days from its report, an unlink with no limit), never repeated or reported
+undone. The coordinator undoes only
+links it recorded, so the user's own transfers stay. Unlinks are listed until
+each budget reports them, because only the budget knows whether it linked
+(a report can be lost).
+
+Rejected: linking in the app from its own rows (the app cannot see the other
+profile accounts, and every device would decide alone), one row per budget
+for matches (the same pair would be decided several times), Actual's
+unchanged hooks (they delete a bank row), linking on a signal from one side
+(coordinator review, 2026-12-12: a repayment marked as a transfer took a card
+charge out of spending), and reading Actual's change
+history (`messages_crdt`) as the record of a link (fresh-context review,
+2026-12-12: emptied by a sync reset, absent from backups, and blind to the
+revision).
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

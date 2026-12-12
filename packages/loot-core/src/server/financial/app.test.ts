@@ -426,6 +426,7 @@ describe('financial sync handler', () => {
           added: 1,
           merged: 0,
           updated: 0,
+          transfers: { linked: 0, unlinked: 0, undoneByUser: 0, held: [] },
           removed: 0,
           held: [],
           excluded: 1,
