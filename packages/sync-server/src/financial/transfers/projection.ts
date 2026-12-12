@@ -17,9 +17,10 @@ import type { TransferApplied } from './repository';
 //
 // A linked match is listed as a transfer when both of its rows are planned
 // for this budget, in two different budget accounts; two bank accounts that
-// feed one budget account cannot hold a transfer (D4). A match that is no
-// longer linked is listed as an unlink only where a device of this budget
-// reported the link, until one reports it undone.
+// feed one budget account cannot hold a transfer (D4). Every other match is
+// listed as an unlink until this budget reports it undone at its revision:
+// a device may have linked it without the report reaching the server, and
+// only the budget can tell (it undoes only links it made).
 export function transferPlan(
   plan: Pick<LedgerPlan, 'upserts'>,
   matches: readonly TransferMatch[],
@@ -71,7 +72,9 @@ export function transferPlan(
         linkedHere:
           here?.state === 'linked' && here.revision === match.revision,
       });
-    } else if (here?.state === 'linked') {
+    } else if (
+      !(here?.state === 'unlinked' && here.revision === match.revision)
+    ) {
       const out = storedSide(match.outTransactionId);
       const inflow = storedSide(match.inTransactionId);
       if (!out || !inflow || out.account === inflow.account) continue;
@@ -80,6 +83,7 @@ export function transferPlan(
         revision: match.revision,
         out,
         in: inflow,
+        linkedHere: here?.state === 'linked',
       });
     }
   }

@@ -1,5 +1,4 @@
 import * as db from '#server/db';
-import { setSyncingMode } from '#server/sync';
 import { batchUpdateTransactions } from '#server/transactions';
 import type {
   LedgerAcknowledgement,
@@ -9,9 +8,10 @@ import type {
 
 import { applyLedgerPlan } from './coordinator';
 
-// Linking and unlinking transfers against a real test budget, with syncing
-// on so the budget keeps its change history as a synced budget does. Only
-// the server is stood in for: it serves the plan below and records reports.
+// Linking and unlinking transfers against a real test budget. Only the server
+// is stood in for: it serves the plan below and records reports. Syncing is
+// off, as in a budget whose change history was reset: nothing here relies on
+// that history.
 
 type Row = {
   id: string;
@@ -50,6 +50,8 @@ function server() {
     transfers: [] as LedgerPlanTransfer[],
     unlinks: [] as NonNullable<LedgerPlan['unlinks']>,
     removed: new Set<string>(),
+    // What the bank changed about a row since.
+    changed: {} as Record<string, { date?: string }>,
   };
   function side(id: 'out' | 'in') {
     return {
@@ -76,8 +78,14 @@ function server() {
         ...patch,
       };
     },
-    unlink(revision: number) {
-      return { matchId: 'match-1', revision, out: side('out'), in: side('in') };
+    unlink(revision: number, linkedHere = true) {
+      return {
+        matchId: 'match-1',
+        revision,
+        out: side('out'),
+        in: side('in'),
+        linkedHere,
+      };
     },
     plan(): LedgerPlan {
       const upserts = (['out', 'in'] as const)
@@ -92,6 +100,7 @@ function server() {
             imported_id: `big-money:${id}`,
             imported_payee: 'Fixture transfer',
             pending: false,
+            ...state.changed[id],
           },
         }));
       return {
@@ -120,7 +129,6 @@ function server() {
 
 beforeEach(async () => {
   await global.emptyDatabase()();
-  setSyncingMode('enabled');
   await db.insertAccount({ id: 'checking', name: 'Checking' });
   await db.insertAccount({ id: 'savings', name: 'Savings' });
   await db.insertPayee({
@@ -135,9 +143,6 @@ beforeEach(async () => {
   });
   await db.insertCategoryGroup({ id: 'group', name: 'Group' });
   await db.insertCategory({ id: 'dining', name: 'Dining', cat_group: 'group' });
-});
-afterEach(() => {
-  setSyncingMode('disabled');
 });
 
 describe('transfers in applyLedgerPlan', () => {
@@ -336,5 +341,131 @@ describe('transfers in applyLedgerPlan', () => {
       transfer_id: null,
       payee_name: 'Fixture Transfer',
     });
+  });
+
+  it('restores the bank row and keeps a transfer the user made with another row', async () => {
+    const s = server();
+    s.state.transfers = [s.transfer()];
+    await s.sync();
+    s.state.transfers = [s.transfer({ linkedHere: true })];
+    const before = await rows();
+    // The user undoes the link, then makes a transfer of their own between
+    // the checking row and a row in a third account.
+    const cafe = await db.insertPayee({ name: 'Fixture Cafe' });
+    await batchUpdateTransactions({
+      updated: [{ id: before.out.id, payee: cafe }],
+    });
+    await db.insertAccount({ id: 'cash', name: 'Cash' });
+    const other = await db.insertTransaction({
+      account: 'cash',
+      date: '2026-11-10',
+      amount: 50000,
+    });
+    await db.updateTransaction({ id: before.out.id, transfer_id: other });
+    await db.updateTransaction({ id: other, transfer_id: before.out.id });
+
+    await s.sync();
+
+    const after = await rows();
+    expect(after.out.transfer_id).toBe(other);
+    expect(after.in).toMatchObject({ tombstone: 0, transfer_id: null });
+    expect(s.reports().at(-1)?.outcome).toBe('unlinked-by-user');
+  });
+
+  it('restores the bank row Actual deleted when the match ends before the next sync', async () => {
+    const s = server();
+    s.state.transfers = [s.transfer()];
+    await s.sync();
+    const before = await rows();
+    const cafe = await db.insertPayee({ name: 'Fixture Cafe' });
+    await batchUpdateTransactions({
+      updated: [{ id: before.out.id, payee: cafe }],
+    });
+    s.state.transfers = [];
+    s.state.unlinks = [s.unlink(2)];
+
+    await s.sync();
+
+    expect((await rows()).in).toMatchObject({
+      id: before.in.id,
+      tombstone: 0,
+      transfer_id: null,
+    });
+    expect(s.reports().at(-1)).toEqual({
+      matchId: 'match-1',
+      revision: 2,
+      outcome: 'unlinked',
+    });
+  });
+
+  it('undoes its own link when the report of it was lost', async () => {
+    const s = server();
+    s.state.transfers = [s.transfer()];
+    await s.sync();
+    // The server never heard of the link, and the match ended.
+    s.state.transfers = [];
+    s.state.unlinks = [s.unlink(2, false)];
+
+    await s.sync();
+
+    const { out, in: inflow } = await rows();
+    expect(out.transfer_id).toBeNull();
+    expect(inflow.transfer_id).toBeNull();
+    expect(s.reports().at(-1)?.outcome).toBe('unlinked');
+  });
+
+  it('leaves a transfer the user made by hand between the same rows', async () => {
+    const s = server();
+    await s.sync();
+    const { out, in: inflow } = await rows();
+    await db.updateTransaction({ id: out.id, transfer_id: inflow.id });
+    await db.updateTransaction({ id: inflow.id, transfer_id: out.id });
+    s.state.unlinks = [s.unlink(1, false)];
+
+    await s.sync();
+
+    expect((await rows()).out.transfer_id).toBe(inflow.id);
+    expect(s.reports()).toEqual([
+      { matchId: 'match-1', revision: 1, outcome: 'unlinked' },
+    ]);
+  });
+
+  it('waits for a link made again on another device after this one undid it', async () => {
+    const s = server();
+    s.state.transfers = [s.transfer()];
+    await s.sync();
+    s.state.transfers = [];
+    s.state.unlinks = [s.unlink(2)];
+    await s.sync();
+    // Matched again; another device linked revision 3 and reported it.
+    s.state.unlinks = [];
+    s.state.transfers = [s.transfer({ revision: 3, linkedHere: true })];
+    s.sent.length = 0;
+
+    const result = await s.sync();
+
+    expect(result.transfers.held).toEqual([
+      { matchId: 'match-1', reason: 'link-on-its-way' },
+    ]);
+    expect(s.reports()).toEqual([]);
+  });
+
+  it('follows each bank row on its own without copying it onto the other', async () => {
+    const s = server();
+    s.state.transfers = [s.transfer()];
+    await s.sync();
+    s.state.transfers = [s.transfer({ linkedHere: true })];
+    const before = await rows();
+    await db.updateTransaction({ id: before.in.id, notes: 'Mine' });
+    s.state.changed.out = { date: '2026-11-11' };
+
+    await s.sync();
+
+    const after = await db.first<{ notes: string | null; amount: number }>(
+      'SELECT notes, amount FROM v_transactions_internal WHERE id = ?',
+      [before.in.id],
+    );
+    expect(after).toEqual({ notes: 'Mine', amount: 50000 });
+    expect((await rows()).out.transfer_id).toBe(before.in.id);
   });
 });

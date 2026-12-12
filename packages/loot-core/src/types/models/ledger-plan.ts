@@ -102,14 +102,17 @@ export type LedgerPlanTransfer = {
 };
 
 /**
- * A transfer this budget linked that no longer stands: the user rejected it,
- * or the bank changed a side. Listed until this budget reports it unlinked.
+ * A match that is not linked (proposed, rejected, or no longer pairing),
+ * listed until this budget reports it unlinked at this revision. A budget
+ * undoes only a link it made itself; a transfer the user made by hand stays.
  */
 export type LedgerPlanUnlink = {
   matchId: string;
   revision: number;
   out: LedgerPlanTransferSide;
   in: LedgerPlanTransferSide;
+  /** A device of this budget reported the match linked at some revision. */
+  linkedHere: boolean;
 };
 
 export type LedgerPlan = {

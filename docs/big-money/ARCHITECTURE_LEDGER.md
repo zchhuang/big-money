@@ -518,17 +518,22 @@ through Actual's transfer hooks. Those hooks delete the other row when a
 transfer is undone, and that row is a bank row here. Each budget reports what
 it did, with the match's revision, into `financial_transfer_applied`.
 
-A link the user undoes in the budget becomes a rejection on the server. To
-tell that apart from a link another device wrote that this copy lacks, the
-app reads Actual's own change history (`messages_crdt`): a link this copy
-never held is waited for, never repeated or reported undone. This covers
-synced budgets, the only ones bank sync serves.
+A link the user undoes in the budget becomes a rejection on the server. The
+budget records each link it makes as a synced preference holding the match's
+revision, written in the same change as the link. That tells a link the user
+undid from one another device wrote that this copy lacks; the second is
+waited for, never repeated or reported undone. The coordinator undoes only
+links it recorded, so the user's own transfers stay. Unlinks are listed until
+each budget reports them, because only the budget knows whether it linked
+(a report can be lost).
 
 Rejected: linking in the app from its own rows (the app cannot see the other
 profile accounts, and every device would decide alone), one row per budget
 for matches (the same pair would be decided several times), letting
-Actual's hooks unlink (deletes a bank row), and a per-row marker written
-with the link (another synced field to keep consistent).
+Actual's hooks unlink (deletes a bank row), and reading Actual's change
+history (`messages_crdt`) as the record of a link (fresh-context review,
+2026-12-12: emptied by a sync reset, absent from backups, and blind to the
+revision).
 
 ## Boundaries still to decide
 

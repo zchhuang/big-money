@@ -246,6 +246,7 @@ describe('transfer matching', () => {
           revision: 2,
           out: { canonicalId: ids.out, account: 'actual-checking' },
           in: { canonicalId: ids.in, account: 'actual-savings' },
+          linkedHere: true,
         },
       ],
     });
@@ -253,8 +254,9 @@ describe('transfer matching', () => {
     expect((await plan()).unlinks).toEqual([]);
   });
 
-  it('lists no unlink in a budget that never reported the link', async () => {
+  it('lists an unlink a budget never reported linked, so a device whose report was lost can undo its link', async () => {
     const ids = seed();
+    const [match] = store().transferMatches();
     store().ingest(bank, [
       observation({ id: ids.savings.id, externalId: 'savings' }, 'in', {
         version: 2,
@@ -264,6 +266,14 @@ describe('transfer matching', () => {
       }),
     ]);
     expect(store().transferMatches()[0].status).toBe('dissolved');
+    expect((await plan()).unlinks).toEqual([
+      expect.objectContaining({
+        matchId: match.id,
+        revision: 2,
+        linkedHere: false,
+      }),
+    ]);
+    await report(match.id, 2, 'unlinked').expect(200);
     expect(await plan()).toMatchObject({ transfers: [], unlinks: [] });
   });
 

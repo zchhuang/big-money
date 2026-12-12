@@ -1935,8 +1935,16 @@ and completed-task reports. Their checks are historical results, not new reruns.
   unlinks a bank row before deleting its partner. Docs: FINANCIAL_DATA.md
   (Transfers), ARCHITECTURE_LEDGER L016, ROADMAP, release note.
 - **Decisions:** writes skip Actual's transfer hooks (they delete the other
-  row); Actual's change history tells a link this copy never held from one the
-  user undid, so a device that is behind waits.
+  row); each link the budget makes is recorded as a synced preference
+  (`transfer-link-<match>`, the revision), so a device that is behind waits
+  and a hand-made transfer is never undone.
+- **Review (fresh context):** five findings, all fixed with tests that failed
+  before: bank updates on a linked row copied onto the other bank row, and a
+  lost link report left a dissolved link in place (now updates skip Actual's
+  hooks and unlinks are listed until each budget reports them); the undo
+  cleared a transfer the user had made with another row; an unlink never
+  restored the bank row Actual deleted; and the first design read Actual's
+  change history, which a sync reset empties and which ignores revisions.
 - **Checks:** recorded in the PR. Mutation checks: the scoping test fails
   without the budget check; the coordinator tests fail with the history check
   forced either way.

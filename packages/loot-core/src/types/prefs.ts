@@ -61,6 +61,8 @@ export type SyncedPrefs = Partial<
     | `custom-sync-mappings-${string}`
     // Big Money: the bank balance an account was last compared with (JSON).
     | `bank-balance-${string}`
+    // Big Money: the revision of a transfer match this budget linked.
+    | `transfer-link-${string}`
     | `sync-import-pending-${string}`
     | `sync-reimport-deleted-${string}`
     | `sync-import-notes-${string}`

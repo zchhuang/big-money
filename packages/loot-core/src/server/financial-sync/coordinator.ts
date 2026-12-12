@@ -20,7 +20,12 @@ import type {
   SyncDecision,
 } from './models';
 import { checkBalances, decideOpenings } from './openings';
-import { detachBeforeDelete, linkTransfers, undoTransfers } from './transfers';
+import {
+  detachBeforeDelete,
+  linkedToBankRows,
+  linkTransfers,
+  undoTransfers,
+} from './transfers';
 import type { TransferResult } from './transfers';
 
 export type LedgerSyncResult = {
@@ -230,8 +235,16 @@ async function writeChanges(decision: SyncDecision) {
   }
   const deleted = decision.deletes.map(({ id }) => ({ id }));
   await detachBeforeDelete(deleted.map(({ id }) => id));
-  if (updated.length > 0 || deleted.length > 0) {
-    await batchUpdateTransactions({ updated, deleted });
+  const bankLinked = await linkedToBankRows(updated.map(({ id }) => id));
+  const own = updated.filter(({ id }) => !bankLinked.has(id));
+  if (own.length > 0 || deleted.length > 0) {
+    await batchUpdateTransactions({ updated: own, deleted });
+  }
+  if (bankLinked.size > 0) {
+    await batchUpdateTransactions({
+      updated: updated.filter(({ id }) => bankLinked.has(id)),
+      runTransfers: false,
+    });
   }
 }
 
