@@ -76,8 +76,31 @@ budget account's bank balance, and a `revision`.
   `financial-preview-changed`, and nothing is saved, when a source changed
   those rows since.
 - loot-core's `financial-account-preview` makes the call (`actualAccountId`
-  null for a new account). The overlap with rows already in the budget
-  account, and the screen, are the next milestones (`plans/w2-3-history.md`).
+  null for a new account) and adds what only the budget can see
+  (`financial-sync/history-preview.ts`), reading only:
+  - a summary: rows, pending rows, and in and out by month, and the opening;
+  - whether the budget account is on Actual's own bank sync, which would go
+    on adding copies;
+  - the overlaps: each planned row that meets live rows already in the
+    account, of the same amount within Actual's ±7-day match window. The
+    kinds are:
+    - `merges`: Actual's import merges it into a row with no import ID;
+    - `adopt`: exactly one row of another source fits, and it fits no
+      other planned row;
+    - `choose`: several rows fit, or a row fits several planned rows;
+    - `held`: the only rows that fit are reconciled or split, or Actual
+      would merge into a reconciled row, which its import skips.
+- **Adoption** (`financial-account-map` with `previewRevision` and `adopt`):
+  - The server maps first. Then, in one mutation, each chosen row gets the
+    bank transaction's import ID, after a check that it is still live, in
+    that account, of the previewed amount, not split, not reconciled, not
+    Big Money's, and that no live row holds that ID.
+  - A row that fails the check is skipped and reported. If the writes fail,
+    the mapping is put back as it was.
+  - The next sync finds the row by import ID and changes only what the bank
+    owns (D1): amount, date and status until the row is reconciled. Payee,
+    category, notes and the cleared flag stay the user's.
+- The screen is the next milestone (`plans/w2-3-history.md`).
 
 Each account lists `connections`, the `{provider, connectionId}` pairs it was
 collected from (a Plaid Item's connection ID, say), so a client can show the

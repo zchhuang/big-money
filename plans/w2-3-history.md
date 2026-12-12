@@ -156,6 +156,13 @@ the user may revisit.
   - a row changed between preview and map is not adopted;
   - a failed adoption undoes the mapping;
   - the preview writes nothing.
+- Conditions (coordinator, 2026-12-12), each with a fail-first test:
+  - An adopted row keeps the user's payee, category, notes, cleared state
+    and splits. The first sync after adoption does only what the bank-row
+    rules already allow (D1): it updates amount and date until the row is
+    reconciled, and never touches a reconciled row.
+  - A split or reconciled overlap row is listed as `choose` or `held`,
+    never adopted by default.
 - Verification: `yarn workspace @actual-app/core exec vitest run
   src/server/financial src/server/financial-sync`, fail-first.
 
@@ -209,7 +216,7 @@ the user may revisit.
 
 - [x] Decisions approved (2026-12-12, all four as recommended, by the coordinator; the user may revisit)
 - [x] Milestone 1 (2026-12-12): `/preview`, its rollback-based service call and revision, the map's revision check, and loot-core's thin `financial-account-preview` handler (the sync-server guide wants each route shipped with its caller)
-- [ ] Milestone 2
+- [x] Milestone 2 (2026-12-12): `financial-sync/history-preview.ts` (summary by month, overlap kinds `merges`/`adopt`/`choose`/`held`, `adoptRows`), the preview handler's summary and overlaps and bank-sync flag, and `previewRevision` and `adopt` on the map handlers, with the mapping undone if adoption fails
 - [ ] Milestone 3
 - [ ] Milestone 4
 
@@ -217,3 +224,12 @@ the user may revisit.
 
 - The projection needs the budget currency, so `/preview` takes
   `budgetCurrency`, and a map that sends `previewRevision` sends it too.
+- A fourth kind, `held`, is needed: a row that fits but is reconciled or
+  split. Rows of another source that are reconciled or split are never
+  adoptable, and `adoptRows` refuses them even if asked. A planned row that
+  Actual's import would merge into a reconciled row is `held` too, because
+  that import skips it and the bank's row does not reach the budget.
+- A split entered by hand, with no import ID, is still `merges`. Actual's
+  import merges into it today (W2.2), and the sync then holds the bank's
+  amount changes as `split`. The preview reports what will happen. Whether
+  to stop that merge is open, and the coordinator has been asked.

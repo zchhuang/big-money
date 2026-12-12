@@ -3015,3 +3015,33 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** milestones 2 to 4 (overlap classification and adoption,
   the screen, Sandbox acceptance). No release note yet: nothing a user sees
   changes until milestone 3.
+
+## 2026-12-12 — W2.3 slice 1, milestone 2: budget preview and adoption (`claude/w2-3-preview-m2`, stacked on M1)
+
+- **Scope:** `plans/w2-3-history.md` milestone 2, with the coordinator's
+  two conditions added to the plan.
+- **Changes:**
+  - `loot-core/src/server/financial-sync/history-preview.ts`:
+    - `summarize` (by month, pending, opening);
+    - `findOverlaps`, which uses Actual's own `matchTransactions` for
+      `merges` and a ±7-day, same-amount search of other sources' rows for
+      `adopt` and `choose`; reconciled or split rows are `held`;
+    - `isOnActualBankSync`;
+    - `adoptRows`, which checks each row again before setting its import
+      ID.
+  - `financial-account-preview` returns the summary, overlaps and the
+    bank-sync flag. `financial-account-map` takes `previewRevision` and
+    `adopt`, adopts in one mutation after the server map, and puts the
+    mapping back if that fails. `map-new` forwards `previewRevision`.
+- **Decisions:**
+  - A fourth kind, `held`, for reconciled or split rows.
+  - A split entered by hand stays `merges`, since Actual's import merges
+    into it today. This is reported to the coordinator as an open question.
+- **Checks:**
+  - The handler tests were written first: 5 red before the wiring.
+  - `history-preview.ts` was written before its tests, so each rule was
+    proven by mutation: 7 mutations, each red.
+  - The handler mutations (no undo, revision not sent, no overlaps) each
+    turned a test red.
+- **Remaining:** milestone 3 (the screen), milestone 4 (Sandbox
+  acceptance).
