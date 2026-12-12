@@ -199,31 +199,38 @@ describe('copyLegacyUserData', () => {
     ).toBe(true);
   });
 
-  it('adds no backup when nothing changed since the last failed attempt', () => {
-    fs.mkdirSync(path.join(legacy, 'server-files'), { recursive: true });
-    fs.writeFileSync(path.join(legacy, 'global-store.json'), 'old');
-    fs.writeFileSync(path.join(legacy, 'server-files', 'account.sqlite'), 'db');
-    fs.mkdirSync(current);
-    fs.writeFileSync(path.join(current, FAILED_MARKER), '');
-    fs.writeFileSync(path.join(current, 'global-store.json'), 'mine');
-    // A file where the old folder has a directory: every merge fails.
-    fs.writeFileSync(path.join(current, 'server-files'), 'in the way');
+  // The blocked folder sorts after the settings file in one case and before
+  // it in the other. Which one the copy reaches first depends on the file
+  // system's listing order, so a failed merge may or may not have already
+  // replaced the settings file.
+  it.each(['server-files', 'a-blocked-folder'])(
+    'adds no backup when nothing changed since the last failed attempt (%s in the way)',
+    blocked => {
+      fs.mkdirSync(path.join(legacy, blocked), { recursive: true });
+      fs.writeFileSync(path.join(legacy, 'global-store.json'), 'old');
+      fs.writeFileSync(path.join(legacy, blocked, 'account.sqlite'), 'db');
+      fs.mkdirSync(current);
+      fs.writeFileSync(path.join(current, FAILED_MARKER), '');
+      fs.writeFileSync(path.join(current, 'global-store.json'), 'mine');
+      // A file where the old folder has a directory: every merge fails.
+      fs.writeFileSync(path.join(current, blocked), 'in the way');
 
-    for (let launch = 0; launch < 3; launch++) {
-      expect(copyLegacyUserData(appData, current).status).toBe('failed');
-    }
+      for (let launch = 0; launch < 3; launch++) {
+        expect(copyLegacyUserData(appData, current).status).toBe('failed');
+      }
 
-    const backups = fs
-      .readdirSync(current)
-      .filter(name => name.startsWith(BACKUP_DIR_PREFIX));
-    expect(backups).toHaveLength(1);
-    expect(
-      fs.readFileSync(
-        path.join(current, backups[0], 'global-store.json'),
-        'utf8',
-      ),
-    ).toBe('mine');
-  });
+      const backups = fs
+        .readdirSync(current)
+        .filter(name => name.startsWith(BACKUP_DIR_PREFIX));
+      expect(backups).toHaveLength(1);
+      expect(
+        fs.readFileSync(
+          path.join(current, backups[0], 'global-store.json'),
+          'utf8',
+        ),
+      ).toBe('mine');
+    },
+  );
 
   it('backs up data the app wrote between two merge attempts', () => {
     fs.mkdirSync(path.join(legacy, 'server-files'), { recursive: true });
