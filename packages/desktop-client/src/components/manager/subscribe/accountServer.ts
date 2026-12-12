@@ -1,4 +1,7 @@
-import { isElectron } from '@actual-app/core/shared/environment';
+import {
+  isElectron,
+  isNonProductionEnvironment,
+} from '@actual-app/core/shared/environment';
 import * as Platform from '@actual-app/core/shared/platform';
 
 // The desktop app has no page origin to fall back on.
@@ -44,12 +47,17 @@ export function setLocalModeRequested(requested: boolean) {
 
 /**
  * Budgeting without a server is a developer and test tool, never the normal
- * path: Playwright runs fall back to it when no server answers, and a dev
+ * path: Playwright runs against a dev or test build fall back to it, and a dev
  * build uses it only after `/dev/local`. It brings back the welcome screen
  * (with "Try the demo") and the server-choice screen.
  */
 export function isLocalModeAllowed(): boolean {
-  return Platform.isPlaywright || isLocalModeRequested();
+  // The Playwright check reads the user agent, which anyone can set, so it
+  // counts only in dev and test builds (the e2e build sets REACT_APP_NETLIFY).
+  return (
+    (Platform.isPlaywright && isNonProductionEnvironment()) ||
+    isLocalModeRequested()
+  );
 }
 
 /**

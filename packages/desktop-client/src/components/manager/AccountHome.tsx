@@ -6,9 +6,9 @@ import {
   loadAllFiles,
   loadBudget,
 } from '#budgetfiles/budgetfilesSlice';
-import { useDispatch, useSelector } from '#redux';
+import { useDispatch, useSelector, useStore } from '#redux';
 
-import { chooseAccountHome, takeAutoOpenPending } from './accountHomeChoice';
+import { decideAccountHome } from './accountHomeChoice';
 import { BudgetFileSelection } from './BudgetFileSelection';
 
 /**
@@ -18,6 +18,7 @@ import { BudgetFileSelection } from './BudgetFileSelection';
  */
 export function AccountHome() {
   const dispatch = useDispatch();
+  const store = useStore();
   const userData = useSelector(state => state.user.data);
   const isOffline = Boolean(userData?.offline);
   const [showList, setShowList] = useState(false);
@@ -26,19 +27,24 @@ export function AccountHome() {
     let isCancelled = false;
 
     async function run() {
-      // Decide on a fresh list: the one in the store may still be the
-      // previous account's.
-      const files = await dispatch(loadAllFiles()).unwrap();
-      if (isCancelled) {
+      // The sign-in flag is used up by this decision, whatever it is, so a
+      // later run (coming back online, Switch file) shows the list.
+      const home = await decideAccountHome({
+        // A fresh list: the one in the store may still be the previous
+        // account's. A null server list means it failed to load.
+        loadFiles: async () => {
+          const files = await dispatch(loadAllFiles()).unwrap();
+          return {
+            files: files ?? [],
+            hasRemoteList: store.getState().budgetfiles.remoteFiles !== null,
+          };
+        },
+        isOffline,
+        isCancelled: () => isCancelled,
+      });
+      if (home === null) {
         return;
       }
-      // Used up by this decision, whatever it is, so a later run (coming
-      // back online, Switch file) shows the list instead of reopening.
-      const home = chooseAccountHome({
-        files: files ?? [],
-        isOffline,
-        shouldAutoOpen: takeAutoOpenPending(),
-      });
       if (home.kind === 'list') {
         setShowList(true);
         return;
@@ -66,7 +72,7 @@ export function AccountHome() {
     return () => {
       isCancelled = true;
     };
-  }, [dispatch, isOffline]);
+  }, [dispatch, isOffline, store]);
 
   return showList ? <BudgetFileSelection /> : null;
 }

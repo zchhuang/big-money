@@ -19,16 +19,24 @@ export type AccountHome =
 export function chooseAccountHome({
   files,
   isOffline,
+  hasRemoteList,
   shouldAutoOpen,
 }: {
   files: readonly File[];
   isOffline: boolean;
+  /** False when the server's list of budgets failed to load. */
+  hasRemoteList: boolean;
   shouldAutoOpen: boolean;
 }): AccountHome {
   if (isOffline || !shouldAutoOpen) {
     return { kind: 'list' };
   }
   if (files.length === 0) {
+    // An unloaded server list is not an empty one: making a budget here
+    // would duplicate "My budget" and hide the real ones.
+    if (!hasRemoteList) {
+      return { kind: 'list' };
+    }
     return { kind: 'create', budgetName: FIRST_BUDGET_NAME };
   }
   if (files.length > 1) {
@@ -61,4 +69,39 @@ export function takeAutoOpenPending(): boolean {
   const isPending = globalThis.sessionStorage?.getItem(AUTO_OPEN_KEY) === '1';
   globalThis.sessionStorage?.removeItem(AUTO_OPEN_KEY);
   return isPending;
+}
+
+/**
+ * The account home's decision: reads the sign-in flag before listing the
+ * files and uses it up whatever happens (even a failed listing), unless the
+ * run was cancelled (React StrictMode's first effect), so the next run gets
+ * it. Returns null for a cancelled run.
+ */
+export async function decideAccountHome({
+  loadFiles,
+  isOffline,
+  isCancelled,
+}: {
+  loadFiles: () => Promise<{ files: readonly File[]; hasRemoteList: boolean }>;
+  isOffline: boolean;
+  isCancelled: () => boolean;
+}): Promise<AccountHome | null> {
+  const shouldAutoOpen =
+    globalThis.sessionStorage?.getItem(AUTO_OPEN_KEY) === '1';
+  try {
+    const { files, hasRemoteList } = await loadFiles();
+    if (isCancelled()) {
+      return null;
+    }
+    return chooseAccountHome({
+      files,
+      isOffline,
+      hasRemoteList,
+      shouldAutoOpen,
+    });
+  } finally {
+    if (!isCancelled()) {
+      globalThis.sessionStorage?.removeItem(AUTO_OPEN_KEY);
+    }
+  }
 }

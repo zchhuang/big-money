@@ -53,3 +53,33 @@ describe('a browser left in local mode', () => {
     ).toBe(false);
   });
 });
+
+describe('Playwright runs', () => {
+  afterEach(() => {
+    vi.doUnmock('@actual-app/core/shared/platform');
+    vi.resetModules();
+  });
+
+  async function loadWithPlaywrightUserAgent() {
+    vi.resetModules();
+    vi.doMock('@actual-app/core/shared/platform', async importOriginal => ({
+      ...(await importOriginal<object>()),
+      isPlaywright: true,
+    }));
+    return import('./accountServer');
+  }
+
+  it('get local mode in a test build', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('REACT_APP_NETLIFY', 'true');
+    const accountServer = await loadWithPlaywrightUserAgent();
+    expect(accountServer.isLocalModeAllowed()).toBe(true);
+  });
+
+  it('do not get it in a production build, whatever the user agent says', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('REACT_APP_NETLIFY', 'false');
+    const accountServer = await loadWithPlaywrightUserAgent();
+    expect(accountServer.isLocalModeAllowed()).toBe(false);
+  });
+});

@@ -1643,5 +1643,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
   and coming back online could open one under the person. Fixed with a
   one-shot auto-open flag set by Log in and Sign up; a load failure shows the
   list. The new-tab e2e step failed on the pre-fix build.
+- **Coordinator review:** a server list that failed to load no longer reads
+  as "no budgets" (it made a duplicate "My budget"); the auto-open flag is
+  used up even when listing fails; Playwright's user agent unlocks local mode
+  only in dev or test builds. Decision 8 notes the planned removal of the
+  no-server fallback outside Playwright.
 - **Checks:** recorded in the PR. The new unit tests failed first; the
   accounts e2e passed against a local server.

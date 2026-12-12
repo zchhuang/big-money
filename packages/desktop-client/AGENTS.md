@@ -55,5 +55,5 @@ shows the list. `yarn start` alone (port 3001) has no server and shows an
 error. For demo data, open `/dev/local` in a dev build: it switches to
 budgeting without a server (`isLocalModeAllowed`), with the welcome screen and
 "Try the demo"; `/dev/server` switches back and signs you out. Playwright runs
-get local mode on their own, so most e2e tests start there. The accounts e2e
+against a dev or test build get local mode on their own, so most e2e tests start there. The accounts e2e
 test (`e2e/accounts-auth.test.ts`) explains how to run it against a server.

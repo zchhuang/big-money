@@ -1,6 +1,12 @@
 import type { File } from '@actual-app/core/types/file';
 
-import { chooseAccountHome, FIRST_BUDGET_NAME } from './accountHomeChoice';
+import {
+  chooseAccountHome,
+  decideAccountHome,
+  FIRST_BUDGET_NAME,
+  markAutoOpenPending,
+  takeAutoOpenPending,
+} from './accountHomeChoice';
 
 function local(id: string): File {
   return { id, name: id, state: 'local', hasKey: true };
@@ -21,14 +27,37 @@ function remote(cloudFileId: string): File {
 describe('chooseAccountHome', () => {
   it('creates the first budget for an account with none', () => {
     expect(
-      chooseAccountHome({ files: [], isOffline: false, shouldAutoOpen: true }),
+      chooseAccountHome({
+        files: [],
+        isOffline: false,
+        hasRemoteList: true,
+        shouldAutoOpen: true,
+      }),
     ).toEqual({ kind: 'create', budgetName: FIRST_BUDGET_NAME });
     expect(FIRST_BUDGET_NAME).toBe('My budget');
   });
 
   it('does not create a budget while the server cannot be reached', () => {
     expect(
-      chooseAccountHome({ files: [], isOffline: true, shouldAutoOpen: true }),
+      chooseAccountHome({
+        files: [],
+        isOffline: true,
+        hasRemoteList: true,
+        shouldAutoOpen: true,
+      }),
+    ).toEqual({ kind: 'list' });
+  });
+
+  it('does not create a budget when the server list failed to load', () => {
+    // A failed /list-user-files must not read as "no budgets": that would
+    // make a second "My budget" and hide the real ones.
+    expect(
+      chooseAccountHome({
+        files: [],
+        isOffline: false,
+        hasRemoteList: false,
+        shouldAutoOpen: true,
+      }),
     ).toEqual({ kind: 'list' });
   });
 
@@ -37,6 +66,7 @@ describe('chooseAccountHome', () => {
       chooseAccountHome({
         files: [local('budget-1')],
         isOffline: false,
+        hasRemoteList: true,
         shouldAutoOpen: true,
       }),
     ).toEqual({ kind: 'open', id: 'budget-1' });
@@ -44,6 +74,7 @@ describe('chooseAccountHome', () => {
       chooseAccountHome({
         files: [remote('cloud-1')],
         isOffline: false,
+        hasRemoteList: true,
         shouldAutoOpen: true,
       }),
     ).toEqual({ kind: 'download', cloudFileId: 'cloud-1' });
@@ -55,6 +86,7 @@ describe('chooseAccountHome', () => {
       chooseAccountHome({
         files: [local('budget-1')],
         isOffline: false,
+        hasRemoteList: true,
         shouldAutoOpen: false,
       }),
     ).toEqual({ kind: 'list' });
@@ -65,6 +97,7 @@ describe('chooseAccountHome', () => {
       chooseAccountHome({
         files: [local('budget-1'), remote('cloud-2')],
         isOffline: false,
+        hasRemoteList: true,
         shouldAutoOpen: true,
       }),
     ).toEqual({ kind: 'list' });
@@ -82,6 +115,7 @@ describe('chooseAccountHome', () => {
           },
         ],
         isOffline: false,
+        hasRemoteList: true,
         shouldAutoOpen: true,
       }),
     ).toEqual({ kind: 'list' });
@@ -111,5 +145,41 @@ describe('the once-per-sign-in auto-open', () => {
     vi.resetModules();
     const reloaded = await import('./accountHomeChoice');
     expect(reloaded.takeAutoOpenPending()).toBe(true);
+  });
+});
+
+describe('deciding the home after a sign-in', () => {
+  afterEach(() => {
+    globalThis.sessionStorage.clear();
+  });
+
+  it('uses up the flag even when listing the files fails', async () => {
+    markAutoOpenPending();
+    await expect(
+      decideAccountHome({
+        loadFiles: () => Promise.reject(new Error('network')),
+        isOffline: false,
+        isCancelled: () => false,
+      }),
+    ).rejects.toThrow('network');
+    expect(takeAutoOpenPending()).toBe(false);
+  });
+
+  it('keeps the flag for the next run when this one was cancelled', async () => {
+    markAutoOpenPending();
+    const home = await decideAccountHome({
+      loadFiles: async () => ({ files: [], hasRemoteList: true }),
+      isOffline: false,
+      isCancelled: () => true,
+    });
+    expect(home).toBeNull();
+
+    const next = await decideAccountHome({
+      loadFiles: async () => ({ files: [], hasRemoteList: true }),
+      isOffline: false,
+      isCancelled: () => false,
+    });
+    expect(next).toEqual({ kind: 'create', budgetName: FIRST_BUDGET_NAME });
+    expect(takeAutoOpenPending()).toBe(false);
   });
 });
