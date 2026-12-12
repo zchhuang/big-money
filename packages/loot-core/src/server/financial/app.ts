@@ -25,6 +25,7 @@ import {
   completeBankConnectionLink,
   getBankConnectionLinkScope,
   getBankConnections,
+  loadBankConnectionHistory,
   refreshBankConnection,
   removeBankConnection,
   startBankConnectionLink,
@@ -46,6 +47,7 @@ export type FinancialHandlers = {
   'bank-connection-link': typeof startBankConnectionLink;
   'bank-connection-link-complete': typeof completeBankConnectionLink;
   'bank-connection-refresh': typeof refreshBankConnection;
+  'bank-connection-load-history': typeof loadBankConnectionHistory;
   'bank-connection-remove': typeof removeBankConnection;
 };
 
@@ -281,4 +283,5 @@ app.method('bank-connection-link-scope', getBankConnectionLinkScope);
 app.method('bank-connection-link', startBankConnectionLink);
 app.method('bank-connection-link-complete', completeBankConnectionLink);
 app.method('bank-connection-refresh', refreshBankConnection);
+app.method('bank-connection-load-history', loadBankConnectionHistory);
 app.method('bank-connection-remove', removeBankConnection);

@@ -15,6 +15,7 @@ import {
   registerOwnerCheck,
   startServerJobs,
 } from '#jobs/runtime';
+import { activityBackfillJob } from '#plaid/backfill';
 import { createPlaidConnector } from '#plaid/connector';
 import { getPlaidRuntime } from '#plaid/router';
 import type { PlaidRuntime } from '#plaid/router';
@@ -42,6 +43,7 @@ export function registerBackgroundJobs(
   const profiles = createProfileService(db);
   registerOwnerCheck('profile', profileId => profiles.isActive(profileId));
   if (!plaid) return;
+  registerJob(activityBackfillJob(plaid));
   registerJob(
     connectorRefreshJob((profileId, provider) =>
       provider === 'plaid'
