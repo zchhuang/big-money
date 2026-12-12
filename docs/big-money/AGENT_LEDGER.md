@@ -3467,6 +3467,64 @@ and completed-task reports. Their checks are historical results, not new reruns.
     - The older-server removal is in no account's list. This pins existing behaviour, so it passes on the old code.
   - Five breaks, each red.
 
+## 2026-12-12 — W2.3 acceptance record in ROADMAP
+
+- **Scope/branch:** `claude/w2-3-acceptance-record`, from main c815c5645 (#82). Docs only.
+- **Changes:**
+  - ROADMAP W2.3: an acceptance record that checks each "Done when" criterion against its evidence (#71–#75, #79–#82). It lists slices 4 (source replacement) and 5 (reprocessing with balance history) as not started, and names the steps that need the owner's real budget and bank.
+  - W2.3's plan line now says slices 1–3 are done.
+  - W2.2 slice 1's note on W2's gate now says the gate runs on fixtures, and that running it on real sources waits on W1.3 and W1.4.
+- **Checks:**
+  - Every claim was checked against FINANCIAL_DATA (precision table, sub-cent and precision-loss rejection) and the merged PRs.
+  - `yarn lint:fix` and `python3 scripts/agent_files.py check` are clean.
+- **Remaining:** W2.3 slices 4 and 5; the owner's real-institution runs.
+
+## 2026-12-12 — W2.3 slice 4 plan: replacing a source
+
+- **Scope/branch:** `claude/w2-3-replace-plan`, from main d172e7da2 (#89). Plan only.
+- **Changes:** `plans/w2-3-replace.md`, status proposed.
+  - **The cases:** the owner's likely first real link (an account on Actual's own bank sync and/or file imports, with hand-entered and reconciled rows, moved onto Plaid) and a re-linked Plaid Item, in one replace flow that reuses slice 1's preview.
+  - **Five decisions** for the coordinator: one flow; reconciled and split pairs adopted in a replacement; the cutoff; how the old source is retired; undo until the first sync.
+- **Findings in code** (recorded in the plan):
+  - A re-linked Item is a new financial account. Its rows are added again, with a second Starting Balance, because overlaps skip Big Money IDs.
+  - Disconnecting an Item keeps its financial account and mapping.
+  - Actual's `account-unlink` deletes a GoCardless requisition, which can't be undone.
+- **Checks:** `yarn lint:fix` and `python3 scripts/agent_files.py check`.
+- **Remaining:** approval, then M1–M4.
+
+## 2026-12-12 — W10 plan and milestone 1: alerts model, store, inbox routes (`claude/alerts-framework-35cda9`)
+
+- **Scope/branch:** `claude/alerts-framework-35cda9`, from main c43852802.
+- **Plan:** `plans/alerts.md`, approved by the coordinator (2026-12-12). New workstream W10 in ROADMAP. Q3–Q6 adopted as defaults; Q1, Q2 and Q7 (phone channel, lock-screen detail, HTTPS) wait on the owner and block M3 only.
+- **Changes:**
+  - `sync-server/src/alerts/`: models, schema and migration `1797400000000-alerts` (`alerts`, `alert_user_state`), payload parsing, a profile-scoped repository sealing payloads with the vault, the service (raise as an upsert, resolve from complete reports, reopen, variant changes, per-person read and dismiss, 30-day inbox), the pure `connection.attention` source, `alerts.evaluate` and `alerts.sweep` jobs, and `/alerts` routes.
+  - `connectors/refresh.ts`: `connectorRefreshJob` takes an `onAttemptEnd` callback; `background-jobs.ts` uses it to queue an evaluation 30 s after each attempt, registers the alert jobs when Plaid is configured, and schedules the hourly sweep.
+  - `plaid/router.ts`: a new webhook and a connection's removal queue an evaluation.
+  - loot-core: `alerts-get`, `alerts-mark-read`, `alerts-dismiss` (`server/financial/alerts.ts`), `ALERTS_SERVER`, `AlertEntity` and `AlertInbox` types.
+  - Docs: ALERTS.md (new), ROADMAP W10, ARCHITECTURE_LEDGER L023 and the system map, the sync-server guide's module table. Release note `alerts-connection-attention.md`.
+- **Decisions:** one alert per profile with read and dismissed per member (coordinator note 2); the alert carries the health's machine fields and never its message, so the inbox can word it with Bank Sync's own functions (note 1); `pending`, `refreshing` and `retrying` leave an open alert alone, so a retry never resolves it early; a changed `state:action` surfaces an open alert again.
+- **Checks:**
+  - `alerts/alerts.test.ts` (19) and `alerts/router.test.ts` (9) on real SQLite; loot-core `alerts.test.ts` (4).
+  - Breaks, each red: keeping `unknown` keys out of the resolve set; ignoring a variant change; storing the payload unsealed; dropping the per-person join; marking by id without the profile; not calling `onAttemptEnd`; treating `healthy` as unknown.
+  - Not shown red: the 30 s evaluation delay. The test runs with the delay, but setting it to 0 still passed, because the refresh's outcome is recorded within microseconds of `onAttemptEnd`. The delay stays as a margin, not as tested behavior.
+  - `yarn typecheck`, `yarn lint:fix` clean. The first `yarn test --no-cache` caught 4 sync-server files failing to load `#alerts/jobs` (lint had rewritten a relative import); `package.json` now maps `#alerts/*`. Rerun: `success: 10 … failed: 0`; sync-server alone 1737 of 1737.
+  - M3 plan amended for the owner's Tailscale-only server (coordinator, 2026-12-12): offline alert detail cached from the push, `channel.push_stopped` on 404/410, resubscribe on open, last delivery in Settings.
+- **Not exercised:** a live server with Plaid Sandbox (the inbox has no screen until M2; the jobs were run end to end in tests with a fixture connector).
+- **Remaining:** M2 (inbox screen), M3 (Web Push, after the owner answers), M4 (more sources, preferences), M5 (webhook), W10.4.
+- **Review fixes (coordinator review of #83 at 000527d8d):**
+  - Must-fix: the variant is the verdict (`severity:reason`), not the raw health state, so "sign in soon" no longer surfaces again each time a refresh starts and ends. `action_needed` with action `wait` is a `warning`.
+  - Jobs gain `afterOutcome`, called once an attempt's result is recorded. The refresh job queues evaluation from it with no delay; `onAttemptEnd` and the 30 s delay are gone. That delay could be skipped anyway, because a rerun is requeued at once and joining keeps the earlier run time.
+  - Sources report `subjects`; an alert whose subject is gone is deleted with its member state. The hourly sweep purges alerts resolved more than 30 days ago and also evaluates profiles that have open alerts.
+  - `alert_evaluations` (in the same unreleased migration) keeps the last evaluation time per profile and type. Evaluation takes its time before reading, and an older report changes nothing.
+  - `list` skips a row it cannot read back, logging only its id and type.
+  - `plaid/router.ts` imports `#alerts/index`. ALERTS.md notes that a member added later sees open and recent alerts as unread.
+  - Tests, each shown red first or by a break: the flapping variant and `wait` severity (red before the change); the hook moved ahead of `finish` (the jobs test and the alert race test both red); no purge, no removal, no skip of bad rows, no watermark, and watched profiles only (each red).
+- **Re-review follow-ups (coordinator, #83 at 26b57da78):**
+  - `afterOutcome` is skipped while the worker stops, including a run that ends in the grace period, and a rejected promise from an async hook is caught and logged. Each has a jobs test that was red first.
+  - A stored evaluation time later than the current clock is ignored, so a clock that jumped back cannot freeze evaluation. `apply` takes the time it is applied as a third argument. The test was red first.
+  - The purge test checks that another profile's recent alerts survive. Its evaluations report nothing, so the asserts cannot race them.
+  - JOBS.md and ALERTS.md: the hook is at most once (an alert can be up to about an hour late until the sweep), and switching Plaid between Sandbox and Production deletes the other environment's alerts.
+
 ## 2026-12-12 — One backup per change when the old-folder merge keeps failing (`claude/electron-backup-once`)
 
 - **Scope:** a bug in the desktop app's copy of the old Actual data folder,
