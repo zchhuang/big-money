@@ -3188,13 +3188,14 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Removed workflows that serve only upstream: publishing (npm, Docker,
     Flathub, Microsoft Store, nightly Electron, Netlify, CRDT), release-branch
     cuts, Discord, Weblate strings, the theme catalog scan, issue bots, the
-    fork welcome, points counting, the stale-PR closer (it would close agent
+    fork welcome, points counting, the news feed check (it rebuilds the feed
+    from upstream's blog, which never matches the fork's own feed), the stale-PR closer (it would close agent
     PRs), autofix.ci (needs its app), size comparison, and the `/update-vrt`
     pair (needs a token this repo lacks). The running-vrts skill and the VRT
     comment no longer point at `/update-vrt`.
   - Kept: agent files, check (lint, typecheck, tests), build, CodeQL, e2e,
     API browser test, Electron PR build, CRDT version, dependency review,
-    do-not-merge, docs spelling, news feed, release notes, the `[AI]` label,
+    do-not-merge, docs spelling, release notes, the `[AI]` label,
     and the VRT and migration comments.
 - **Checks:** `python3 scripts/agent_files.py check` ok; oxfmt clean on the
   changed files. Whether each kept workflow passes on GitHub-hosted runners
