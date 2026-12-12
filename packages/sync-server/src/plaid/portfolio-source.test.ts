@@ -348,6 +348,80 @@ describe('Plaid portfolio adapter', () => {
     ]);
   });
 
+  it.each([
+    // Float noise in six-digit amounts, as Node prints them.
+    ['value', { institution_value: 3 * 123456.1 }],
+    ['cost basis', { cost_basis: 6 * 123456.1 }],
+    // More digits past the cent than any USD amount carries.
+    ['value', { institution_value: 1e-7 }],
+    // Seventeen significant digits, which a double cannot hold exactly.
+    ['value', { institution_value: 12345678901234568 }],
+  ])(
+    'leaves out a %s with float noise rather than storing it as exact',
+    (_, patch) => {
+      apply([
+        account('brokerage'),
+        covered('brokerage'),
+        securityRecord(security()),
+        holdingRecord(holding({ institution_value: 1265.63, ...patch })),
+      ]);
+      expect(run().rejected).toEqual([]);
+      const [position] =
+        financial().portfolio.latestHoldings(accountId('brokerage'))
+          ?.positions ?? [];
+      expect(
+        'institution_value' in patch ? position.value : position.costBasis,
+      ).toBeNull();
+    },
+  );
+
+  it.each([
+    ['amount', { amount: 3 * 123456.1 }],
+    ['fees', { fees: 6 * 123456.1 }],
+  ])(
+    'rejects activity whose %s has float noise rather than storing it as cash',
+    (_, patch) => {
+      apply([
+        account('brokerage'),
+        securityRecord(security()),
+        activityRecord(
+          activity({ investment_transaction_id: 'act-noisy', ...patch }),
+        ),
+        activityRecord(activity({ investment_transaction_id: 'act-clean' })),
+      ]);
+      expect(run().rejected).toEqual([
+        {
+          kind: 'activity',
+          externalId: 'act-noisy',
+          reason: 'financial-precision-loss',
+        },
+      ]);
+      expect(
+        financial()
+          .portfolio.activity(accountId('brokerage'))
+          .map(record => record.amount),
+      ).toEqual([{ code: 'USD', scale: 2, minor: '-25000' }]);
+    },
+  );
+
+  it('rejects activity with a malformed date, keeping the rest of the batch', () => {
+    apply([
+      account('brokerage'),
+      securityRecord(security()),
+      activityRecord(
+        activity({ investment_transaction_id: 'act-bad', date: '2026-13-45' }),
+      ),
+      activityRecord(activity({ investment_transaction_id: 'act-clean' })),
+    ]);
+    const result = run();
+    expect(result.rejected).toEqual([
+      { kind: 'activity', externalId: 'act-bad', reason: 'malformed-record' },
+    ]);
+    expect(financial().portfolio.activity(accountId('brokerage'))).toHaveLength(
+      1,
+    );
+  });
+
   it('rejects only the account whose holdings it cannot normalize, never sending part of them', () => {
     apply([
       account('brokerage'),

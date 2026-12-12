@@ -138,7 +138,13 @@ export function createPlaidConnector({
           if (!code || !productUnavailable.has(code)) throw error;
           // Holdings or loans kept from before would read as current.
           if (product !== 'transactions') {
-            await service.clearSnapshot(scope, itemId, product, signal);
+            const cleared = await service.clearSnapshot(
+              scope,
+              itemId,
+              product,
+              signal,
+            );
+            ingested(cleared.ingestion);
           }
           outcome.skipped.push({ product, reason: 'not_supported' });
         }

@@ -297,6 +297,42 @@ describe('Plaid connector collect', () => {
     expect(paths).toContain('/investments/holdings/get');
   });
 
+  it('treats a failed ingestion after clearing holdings as a failure', async () => {
+    applyFinancialSchema(db);
+    seed(['investments']);
+    respond = path => {
+      if (path === '/investments/holdings/get') {
+        throw plaidError('NO_INVESTMENT_ACCOUNTS');
+      }
+      if (path === '/accounts/get') {
+        return { accounts: [{ ...checking, type: 'investment' }] };
+      }
+      return defaults(path);
+    };
+    // An earlier holdings read covered the account, so the clear sends it
+    // as an empty snapshot.
+    const plaidStore = createPlaidStore(db, key, 'sandbox');
+    plaidStore.apply(
+      profileId,
+      itemId,
+      plaidStore.item(profileId, itemId).revision,
+      [
+        {
+          kind: 'investment_account',
+          id: 'account-1',
+          accountId: 'account-1',
+          data: JSON.parse(JSON.stringify({ ...checking, type: 'investment' })),
+        },
+      ],
+    );
+    // The accounts step ingests; the tables are gone when the clear ingests.
+    const { plaid } = connector(profileId, {}, key, method => {
+      if (method === 'investmentsHoldingsGet') dropPortfolioTables(db);
+    });
+    const error = await plaid.collect(itemId, signal).catch(e => e);
+    expect(plaid.classify(error)).toMatchObject({ code: 'INGESTION_FAILED' });
+  });
+
   it("does not find another user's Item and writes nothing for it", async () => {
     applyFinancialSchema(db);
     seed(['transactions'], otherProfileId, 'item-other');
@@ -512,9 +548,6 @@ describe('Plaid connector collect', () => {
       skipped: [{ product: 'investments', reason: 'not_supported' }],
     });
     expect(store.records(profileId, itemId, 'holding', 10, 0)).toEqual([]);
-    expect(
-      store.records(profileId, itemId, 'investment_account', 10, 0),
-    ).toEqual([]);
     // Securities stay: stored activity can still name them.
     expect(store.records(profileId, itemId, 'security', 10, 0)).toEqual([
       { security_id: 'sec-1' },

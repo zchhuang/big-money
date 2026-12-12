@@ -117,6 +117,8 @@ function negated(minor: string) {
       : `-${minor}`;
 }
 const MAX_MONEY_SCALE = 12;
+const MAX_EXTRA_MONEY_SCALE = 4;
+const MAX_SIGNIFICANT_DIGITS = 15;
 // Portfolio money (values, cost basis, activity amounts) keeps the digits the
 // provider sent: the currency's scale, or finer when the value has sub-cent
 // digits (1265.625 USD), never rounded. The currency must be one the adapter
@@ -130,7 +132,16 @@ export function exactMoney(
   if (minimum === undefined) throw new Error('unsupported-currency');
   const exact = decimalToQuantity(printed(value));
   const scale = Math.max(minimum, exact.scale);
-  if (scale > MAX_MONEY_SCALE) throw new Error('financial-precision-loss');
+  // A double prints up to 17 significant digits, and float noise lives in the
+  // last ones: 3 * 123456.1 prints as 370368.30000000005. A real amount has at
+  // most 15 significant digits and a few digits past its currency's scale.
+  const significant = exact.units.replace(/^-?0*/, '').length;
+  if (
+    significant > MAX_SIGNIFICANT_DIGITS ||
+    scale > Math.min(minimum + MAX_EXTRA_MONEY_SCALE, MAX_MONEY_SCALE)
+  ) {
+    throw new Error('financial-precision-loss');
+  }
   const minor =
     exact.units === '0' ? '0' : exact.units + '0'.repeat(scale - exact.scale);
   return { code, scale, minor };

@@ -264,9 +264,10 @@ Record kinds are `account`, `transaction`, `security`, `holding`,
 `investment_account`, `investment_transaction`, `liability`, `auth`, and
 `identity`.
 
-- `investment_account` holds the accounts a holdings read covered (the
-  response's `accounts`), so an account with no holding records is known to
-  hold nothing, rather than not having been read.
+- `investment_account` holds every account a holdings read has covered (the
+  response's `accounts`). It is added to and never replaced, so an account
+  with no holding records is known to hold nothing, rather than not having
+  been read, and an account a later read leaves out reads as empty.
 - A holding's ID is `account:security`, with `:short` added for a short
   position (a negative quantity, or tax lots that are all short), so a long and
   a short position in one security are kept apart. A position Plaid repeats
@@ -289,15 +290,18 @@ delivery is a duplicate.
 
 Transactions commit the entire paginated batch and cursor together. Mutation
 errors restart at the original cursor; failures leave persisted data unchanged.
-Snapshots replace holdings (with covered accounts), liabilities, Auth, or
-Identity records. Securities from holdings and activity reads are added and
-never replaced, because stored activity can name a security the holdings no
-longer list. When Plaid says an Item has no investment accounts, its holdings
-and covered accounts are cleared without ingesting, so the portfolio keeps its
-last snapshot rather than reading "unknown" as "empty". The holdings snapshot and the
-investment-activity read each run the financial ingestion afterwards, as
-transaction sync does, and return its result. The refresh connector reports
-a failed ingestion after a holdings read as `INGESTION_FAILED`.
+Snapshots replace holdings, liabilities, Auth, or Identity records.
+
+- Securities from holdings and activity reads are added and never replaced,
+  because stored activity can name a security the holdings no longer list.
+- Covered accounts are kept too. When Plaid says an Item has no investment
+  accounts, its holdings are cleared and every covered account gets an empty
+  snapshot.
+- The holdings snapshot, that clear, and the investment-activity read each run
+  the financial ingestion afterwards, as transaction sync does, and return its
+  result. The refresh connector reports a failed ingestion after any of them
+  as `INGESTION_FAILED`.
+
 Investment transaction history currently upserts the requested window; it does
 not detect historical deletions. No amounts are rounded or converted into Actual
 ledger units here. Plaid's amount signs and investment quantities differ from

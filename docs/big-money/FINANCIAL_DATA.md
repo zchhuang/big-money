@@ -232,9 +232,17 @@ completion.
 The same batch carries the Item's investment data (see Portfolio):
 
 - **Securities:** every stored security.
-- **Holdings:** for each investment account the last holdings read covered,
-  its full position set. A position that fails normalization rejects that
-  account's holdings, so they are never sent partial.
+- **Holdings:** for each investment account a holdings read has ever
+  covered, its full position set from the latest read. A position that fails
+  normalization rejects that account's holdings, so they are never sent
+  partial.
+  - An account a later read leaves out, or every account once Plaid says the
+    Item has no investment accounts, gets an empty snapshot. Plaid then
+    reports no positions in it, and old positions must not read as current.
+    The empty snapshot is the marker; there is no separate "no longer
+    reported" state.
+  - Holdings are only sent for accounts in the batch. An account Plaid stops
+    listing altogether keeps its last snapshot, as its other data does.
 - **Activity:** every stored investment transaction. The window runs from
   their earliest to their latest date, because the store does not keep the
   windows it read. W1.2 PR 3 records the real window before anything relies
@@ -242,16 +250,28 @@ The same batch carries the Item's investment data (see Portfolio):
 
 Plaid's numbers are read through `String()` into the exact parsers, and never
 go through float arithmetic. Activity amounts change sign on the integer
-string, since Plaid's positive amount means cash out. Portfolio money (values,
-cost basis, amounts, fees) keeps sub-cent digits at a finer scale, up to 12,
-rather than rounding: Sandbox holdings values carry up to 5 decimals.
+string, since Plaid's positive amount means cash out.
+
+Portfolio money (values, cost basis, amounts, fees) keeps sub-cent digits
+rather than rounding (Sandbox holdings values carry up to 5 decimals), within
+two limits that catch float noise:
+
+- at most 4 digits past the currency's scale (6 for USD);
+- at most 15 significant digits.
+
+A double prints up to 17 significant digits, and its noise sits in the last
+ones: `3 * 123456.1` prints as `370368.30000000005`. Money past either limit
+is not stored as exact:
+
+- an activity amount or fee is cash, so the activity record is rejected
+  (`financial-precision-loss`);
+- a holding's value or cost basis is optional, so it is left out, as below.
 
 What Plaid computed is optional, and is left out rather than rejected when it
 cannot be read exactly:
 
-- A holding's value or cost basis (or a lot's) can carry a float artifact past
-  12 decimals, for example `1234.5600000000002`. It is sent as null and the
-  position is kept.
+- A holding's value or cost basis (or a lot's) can carry float noise, for
+  example `1234.5600000000002`. It is sent as null and the position is kept.
 - A security's close price that cannot be read exactly is null, so the
   security and its holdings are kept.
 

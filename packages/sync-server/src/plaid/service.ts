@@ -383,9 +383,12 @@ export function createPlaidService(
             { access_token },
             { signal },
           );
-          // Securities are added, never replaced: stored activity can still
-          // name one the holdings no longer list.
-          replace.push('holding', 'investment_account');
+          // Only holdings are replaced. Securities are kept because stored
+          // activity can still name one the holdings no longer list. Covered
+          // accounts are kept because an account a read leaves out now holds
+          // nothing that Plaid reports: its next snapshot is empty, never
+          // its old positions read as current.
+          replace.push('holding');
           const ids = new Map<string, number>();
           records.push(
             ...data.accounts.map(account => ({
@@ -466,10 +469,9 @@ export function createPlaidService(
       return exclusive(itemId, async () => {
         signal?.throwIfAborted();
         const row = store.item(profileId, itemId);
+        // Covered accounts stay, so each gets an empty snapshot.
         const replace: RecordKind[] =
-          product === 'investments'
-            ? ['holding', 'investment_account']
-            : ['liability'];
+          product === 'investments' ? ['holding'] : ['liability'];
         store.apply(
           profileId,
           itemId,
@@ -479,6 +481,7 @@ export function createPlaidService(
           undefined,
           replace,
         );
+        return { ingestion: ingest(profileId, itemId) };
       });
     },
     async investmentTransactions(

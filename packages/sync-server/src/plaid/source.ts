@@ -18,6 +18,7 @@ import type {
 } from '#financial/portfolio/models';
 import { isFinancialDataError } from '#financial/service';
 import { createFinancialStore } from '#financial/store';
+import { isCalendarDate } from '#financial/validation';
 
 import {
   plaidAccount,
@@ -142,6 +143,7 @@ function isStoredActivity(value: unknown): value is PlaidActivityInput {
     typeof value.account_id === 'string' &&
     isNullableString(value.security_id) &&
     typeof value.date === 'string' &&
+    isCalendarDate(value.date) &&
     typeof value.name === 'string' &&
     typeof value.quantity === 'number' &&
     typeof value.amount === 'number' &&

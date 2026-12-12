@@ -919,13 +919,41 @@ describe('portfolio ingestion after investment reads', () => {
     respond = () => ({ accounts: [brokerage], holdings: [], securities: [] });
     await api.snapshot(profileId, itemId, 'investments');
     expect(portfolio().latest?.positions).toEqual([]);
-
-    // Plaid says the Item has no investment accounts: nothing stays covered.
-    await api.clearSnapshot(profileId, itemId, 'investments');
-    expect(
-      store.records(profileId, itemId, 'investment_account', 100, 0),
-    ).toEqual([]);
   });
+
+  it.each([
+    ['a later holdings read leaves the account out', 'read'],
+    ['Plaid says the Item has no investment accounts', 'clear'],
+  ])(
+    'records an empty snapshot when %s, rather than keeping old positions current',
+    async (_, how) => {
+      respond = () => ({
+        accounts: [brokerage],
+        holdings: [position(12.5)],
+        securities: [fund],
+      });
+      const api = service();
+      await api.snapshot(profileId, itemId, 'investments');
+      expect(portfolio().latest?.positions).toHaveLength(1);
+
+      if (how === 'read') {
+        respond = () => ({ accounts: [], holdings: [], securities: [] });
+        await api.snapshot(profileId, itemId, 'investments');
+      } else {
+        const result = await api.clearSnapshot(
+          profileId,
+          itemId,
+          'investments',
+        );
+        expect(result.ingestion).toMatchObject({ status: 'ok' });
+      }
+      expect(portfolio().latest?.positions).toEqual([]);
+      // The account stays covered, so every later batch says the same.
+      expect(
+        store.records(profileId, itemId, 'investment_account', 100, 0),
+      ).toEqual([expect.objectContaining({ account_id: 'brokerage' })]);
+    },
+  );
 
   it('rejects an account whose holdings repeat a position, rather than keeping one of them', async () => {
     respond = () => ({

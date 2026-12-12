@@ -1818,6 +1818,19 @@ and completed-task reports. Their checks are historical results, not new reruns.
     than keeping one copy.
   - Tax lots may leave out fields or be null.
   - Each fix had a test that failed before it.
+- **Coordinator fixes:**
+  - Covered accounts are never replaced. An account a read leaves out, and
+    every account after `NO_INVESTMENT_ACCOUNTS`, gets an empty snapshot,
+    since the clear now ingests and the connector reports it.
+  - Money takes at most currency scale + 4 digits and 15 significant digits.
+    An activity amount or fee with noise rejects that record; a holding value
+    with noise is null.
+  - An activity record with a malformed date is rejected on its own, instead
+    of failing the Item's batch.
+  - Tests failed first, and the mutations (no rule, no cap, no clear
+    ingestion or report, covered accounts replaced, no date check) each fail
+    one.
+  - `investmentTransactions` taking no abort signal is left for PR 3.
 - **Remaining:** PR 3 (trailing activity re-read with real windows, backfill
   job, refresh calls activity), PR 4 (unsupported accounts, "Add
   investments").
