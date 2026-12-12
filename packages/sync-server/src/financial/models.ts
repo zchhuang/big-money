@@ -33,6 +33,30 @@ export type AccountDefinition = Pick<
    */
   fingerprint?: string;
 };
+/**
+ * An account's definition as stored, sealed: what the source reports, and
+ * what the owner decided about it. Never sent to the app.
+ */
+export type StoredAccountDefinition = AccountDefinition & {
+  /**
+   * Accounts the owner said are a different bank account despite the same
+   * fingerprint ("This is a different account"); never asked again.
+   */
+  distinctFrom?: string[];
+  /**
+   * Per budget (its file ID): the account this one replaced there, and the
+   * start date that one had, so undoing the replacement puts it back.
+   */
+  replaced?: Record<
+    string,
+    { account: string; importStartDate: string | null }
+  >;
+};
+/** An account with its stored definition, read with one unseal. */
+export type AccountEntry = {
+  account: FinancialAccountEntity;
+  definition: StoredAccountDefinition;
+};
 // What a source reports an account holds, as of when the source last
 // updated it. Signed like transactions: an asset is positive, a debt
 // (a card or loan balance owed) negative.

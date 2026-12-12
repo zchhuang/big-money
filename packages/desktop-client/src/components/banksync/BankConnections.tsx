@@ -114,6 +114,8 @@ export function BankConnections({ style }: BankConnectionsProps = {}) {
           provider={connection.provider}
           connectionId={connection.connectionId}
           now={now}
+          distinct={financial.distinct}
+          onMarkDistinct={financial.markDistinct}
           onPreview={financial.preview}
           onChoose={financial.choose}
         />

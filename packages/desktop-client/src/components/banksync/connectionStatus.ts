@@ -259,7 +259,7 @@ export function describeError(t: TFunction, reason: string): string {
       );
     case 'financial-account-looks-mapped':
       return t(
-        'This is a bank account already importing into this budget through an earlier link. Importing it again would add every transaction twice, so it was not imported.',
+        'This looks like a bank account already importing into this budget through an earlier link, so it was not imported. If it is a different account, say so above, then choose again.',
       );
     case 'financial-replace-mismatch':
       return t(

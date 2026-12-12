@@ -6,11 +6,13 @@ import { BUDGET_HOLDERS_SQL, profileHoldsBudget } from '#profiles/repository';
 import type {
   AccountBalance,
   AccountDefinition,
+  AccountEntry,
   FinancialAccount,
   FinancialTransaction,
   Observation,
   Source,
   StoredAccountBalance,
+  StoredAccountDefinition,
   StoredFinancialTransaction,
   Vault,
 } from './models';
@@ -115,27 +117,49 @@ export function createFinancialRepository(
     }
     return byAccount;
   }
-  function accountValue(
+  // One unseal per account: the account the app sees (without what only the
+  // server keeps, such as the fingerprint) and its stored definition.
+  function accountEntry(
     fileId: string | null,
     connections: Map<string, FinancialAccount['connections']>,
   ) {
-    return (row: AccountRow): FinancialAccount => {
-      const { name, type, currency } = open<AccountDefinition>(
+    return (row: AccountRow): AccountEntry => {
+      const definition = open<StoredAccountDefinition>(
         row.payload,
         'account',
         row.id,
       );
+      const { name, type, currency } = definition;
       return {
-        name,
-        type,
-        currency,
-        id: row.id,
-        actualFileId: row.actual_account_id === null ? null : fileId,
-        actualAccountId: row.actual_account_id,
-        importStartDate: row.import_start_date,
-        connections: connections.get(row.id) ?? [],
+        definition,
+        account: {
+          name,
+          type,
+          currency,
+          id: row.id,
+          actualFileId: row.actual_account_id === null ? null : fileId,
+          actualAccountId: row.actual_account_id,
+          importStartDate: row.import_start_date,
+          connections: connections.get(row.id) ?? [],
+        },
       };
     };
+  }
+  function entryOf(id: string, fileId: string | null) {
+    const row = db
+      .prepare<unknown[], AccountRow>(
+        `${ACCOUNT_SELECT} WHERE a.profile_id=? AND a.id=?`,
+      )
+      .get(fileId, profileId, id);
+    return row ? accountEntry(fileId, connectionsOf(id))(row) : undefined;
+  }
+  function entries(fileId: string | null) {
+    return db
+      .prepare<unknown[], AccountRow>(
+        `${ACCOUNT_SELECT} WHERE a.profile_id=? ORDER BY a.id`,
+      )
+      .all(fileId, profileId)
+      .map(accountEntry(fileId, connectionsOf(null)));
   }
   function transactionValue(row: TransactionRow): StoredFinancialTransaction {
     return {
@@ -154,20 +178,25 @@ export function createFinancialRepository(
       return db.transaction(operation)();
     },
     account(id: string, fileId: string | null = null) {
-      const row = db
-        .prepare<unknown[], AccountRow>(
-          `${ACCOUNT_SELECT} WHERE a.profile_id=? AND a.id=?`,
-        )
-        .get(fileId, profileId, id);
-      return row ? accountValue(fileId, connectionsOf(id))(row) : undefined;
+      return entryOf(id, fileId)?.account;
     },
     accounts(fileId: string | null = null) {
+      return entries(fileId).map(entry => entry.account);
+    },
+    accountEntry(id: string, fileId: string | null = null) {
+      return entryOf(id, fileId);
+    },
+    accountEntries(fileId: string | null = null) {
+      return entries(fileId);
+    },
+    // The accounts mapped in a budget; SQL only, nothing unsealed.
+    mappedAccountIds(fileId: string) {
       return db
-        .prepare<unknown[], AccountRow>(
-          `${ACCOUNT_SELECT} WHERE a.profile_id=? ORDER BY a.id`,
+        .prepare<unknown[], { account_id: string }>(
+          'SELECT account_id FROM financial_account_links WHERE file_id=? AND profile_id=? ORDER BY account_id',
         )
         .all(fileId, profileId)
-        .map(accountValue(fileId, connectionsOf(null)));
+        .map(row => row.account_id);
     },
     accountSource(source: Source, externalId: string) {
       return db
@@ -177,41 +206,21 @@ export function createFinancialRepository(
         .get(profileId, source.provider, source.connectionId, externalId)
         ?.account_id;
     },
-    // Each account's fingerprint, for the accounts that have one.
-    fingerprints() {
-      const rows = db
-        .prepare<unknown[], { id: string; payload: string }>(
-          'SELECT id,payload FROM financial_accounts WHERE profile_id=?',
-        )
-        .all(profileId);
-      const result = new Map<string, string>();
-      for (const row of rows) {
-        const { fingerprint } = open<AccountDefinition>(
-          row.payload,
-          'account',
-          row.id,
-        );
-        if (fingerprint !== undefined) result.set(row.id, fingerprint);
-      }
-      return result;
-    },
-    // Gives an account the fingerprint its source now reports; the rest of
-    // its stored definition stays.
-    setFingerprint(id: string, fingerprint: string) {
+    // One account's stored definition.
+    definition(id: string) {
       const row = db
         .prepare<unknown[], { payload: string }>(
           'SELECT payload FROM financial_accounts WHERE profile_id=? AND id=?',
         )
         .get(profileId, id);
       if (!row) throw new Error('financial-account-not-found');
-      const definition = open<AccountDefinition>(row.payload, 'account', id);
+      return open<StoredAccountDefinition>(row.payload, 'account', id);
+    },
+    // Seals an account's stored definition again, changed.
+    updateDefinition(id: string, definition: StoredAccountDefinition) {
       db.prepare(
         'UPDATE financial_accounts SET payload=? WHERE profile_id=? AND id=?',
-      ).run(
-        vault.seal({ ...definition, fingerprint }, context('account', id)),
-        profileId,
-        id,
-      );
+      ).run(vault.seal(definition, context('account', id)), profileId, id);
     },
     insertAccount(id: string, definition: AccountDefinition) {
       db.prepare(

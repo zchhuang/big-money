@@ -70,6 +70,9 @@ function open(openStore: OpenFinancialStore, profileId: string, res: Response) {
 function isOptionalDate(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
 }
+function isStartDate(value: unknown): value is string | null | undefined {
+  return value === undefined || isOptionalDate(value);
+}
 function isString(value: unknown): value is string {
   return typeof value === 'string';
 }
@@ -251,6 +254,14 @@ function optionalAccountId(value: unknown): string | undefined {
   }
   return value;
 }
+// The owner's "This is a different account": true, or absent.
+function optionalFlag(value: unknown): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean') {
+    throw new Error('invalid-financial-confirmation');
+  }
+  return value;
+}
 function failure(error: unknown, res: Response) {
   const reason = error instanceof Error ? error.message : '';
   if (reason.startsWith('invalid-')) {
@@ -299,7 +310,8 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     if (typeof actualAccountId !== 'string') {
       throw new Error('invalid-actual-account-id');
     }
-    if (!isOptionalDate(importStartDate)) {
+    // Left out only to undo a replacement (the service checks that).
+    if (!isStartDate(importStartDate)) {
       throw new Error('invalid-financial-date');
     }
     // A preview the user confirmed: its revision, and the currency it was
@@ -312,6 +324,7 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
       throw new Error('invalid-actual-account-id');
     }
     const replaces = optionalAccountId(req.body?.replaces);
+    const confirmDistinct = optionalFlag(req.body?.confirmDistinct);
     if (previewRevision === undefined && budgetCurrency !== undefined) {
       throw new Error('invalid-preview-revision');
     }
@@ -337,6 +350,7 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
           : {}),
         ...(isString(moveFrom) ? { moveFrom } : {}),
         ...(replaces !== undefined ? { replaces } : {}),
+        confirmDistinct,
       },
     );
   });
@@ -348,20 +362,22 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     if (typeof actualAccountId !== 'string') {
       throw new Error('invalid-actual-account-id');
     }
-    if (!isOptionalDate(importStartDate)) {
+    // Left out only to undo a replacement (the service checks that).
+    if (!isStartDate(importStartDate)) {
       throw new Error('invalid-financial-date');
     }
     if (!isBudgetCurrency(budgetCurrency)) {
       throw new Error('invalid-budget-currency');
     }
     const replaces = optionalAccountId(req.body?.replaces);
+    const confirmDistinct = optionalFlag(req.body?.confirmDistinct);
     return store.previewMapping(
       String(req.params.id),
       fileId,
       actualAccountId,
       importStartDate,
       budgetCurrency,
-      { ...(replaces !== undefined ? { replaces } : {}) },
+      { ...(replaces !== undefined ? { replaces } : {}), confirmDistinct },
     );
   });
   route('/accounts/:id/unmap', (req, store, fileId) =>

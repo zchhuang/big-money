@@ -1643,6 +1643,10 @@ describe('bank account mapping', () => {
     expect(items[0]).toHaveTextContent(
       'This looks like Fixture checking, linked before and already importing into Joint checking.',
     );
+    // Until replacing a link lands, the way out for the same account.
+    expect(items[0]).toHaveTextContent(
+      "Replacing a linked bank is coming; for now, keep the old link and don't import this one if it's the same account.",
+    );
     const card = screen
       .getAllByRole('listitem')
       .find(item => item.getAttribute('aria-label') === 'Fixture card');
@@ -1662,6 +1666,47 @@ describe('bank account mapping', () => {
       'already importing into this budget',
     );
     expect(calls('financial-account-map')).toEqual([]);
+  });
+
+  it('imports a lookalike once the owner says it is a different account', async () => {
+    serveMapping(
+      [
+        bankAccount('fa-1', 'Fixture checking', 'acct-checking', 'conn-old'),
+        { ...bankAccount('fa-2', 'Fixture checking', null), looksLike: 'fa-1' },
+      ],
+      {
+        'financial-account-preview': args =>
+          (args as { confirmDistinct?: boolean }).confirmDistinct
+            ? { data: emptyPreview }
+            : { error: 'financial-account-looks-mapped' },
+      },
+    );
+    renderSection();
+    await openAccounts();
+    const item = screen
+      .getAllByRole('listitem')
+      .find(
+        element => element.getAttribute('aria-label') === 'Fixture checking',
+      );
+    if (!item) throw new Error('No account');
+    await userEvent.click(
+      within(item).getByRole('button', { name: 'This is a different account' }),
+    );
+    expect(item).toHaveTextContent('Marked as a different account');
+    await choose('Fixture checking', 'Savings');
+    await importPreviewed();
+    await waitFor(() =>
+      expect(calls('financial-account-map')).toEqual([
+        expect.objectContaining({
+          id: 'fa-2',
+          actualAccountId: 'acct-savings',
+          confirmDistinct: true,
+        }),
+      ]),
+    );
+    expect(calls('financial-account-preview')).toEqual([
+      expect.objectContaining({ id: 'fa-2', confirmDistinct: true }),
+    ]);
   });
 
   describe('the preview before an import', () => {

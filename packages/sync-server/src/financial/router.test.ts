@@ -1387,15 +1387,16 @@ describe('financial API replacing a mapping', () => {
     expect(openings()).toEqual([before.id]);
   });
 
-  it('undoes a replacement by replacing back, with the old start date', async () => {
+  it('undoes a replacement by replacing back, restoring the old start date itself', async () => {
     const { before, after } = seed();
     await send(`/accounts/${after.id}/map`, {
       ...body,
       importStartDate: '2026-11-15',
       replaces: before.id,
     }).expect(200);
+    // No start date sent: the server puts back the one the old account had.
     await send(`/accounts/${before.id}/map`, {
-      ...body,
+      actualAccountId: 'actual-checking',
       replaces: after.id,
     }).expect(200);
     expect(mapped(before.id)).toEqual({
@@ -1442,16 +1443,152 @@ describe('financial API replacing a mapping', () => {
     expect(mapped(after.id).actualAccountId).toBeNull();
   });
 
+  it('refuses a missing start date unless it undoes that replacement', async () => {
+    const { before, after } = seed();
+    const third = store().registerAccount(
+      { provider: 'fixture', connectionId: 'connection-third' },
+      'account-1',
+      { ...definition, name: 'Unrelated' },
+    );
+    // Not a replacement at all, and a replacement nothing recorded.
+    for (const [id, extra] of [
+      [after.id, {}],
+      [third.id, { replaces: before.id }],
+    ] as const) {
+      const response = await send(`/accounts/${id}/map`, {
+        actualAccountId: 'actual-checking',
+        ...extra,
+      }).expect(400);
+      expect(response.body.reason).toBe('invalid-financial-date');
+    }
+    expect(mapped(before.id).actualAccountId).toBe('actual-checking');
+    expect(mapped(third.id).actualAccountId).toBeNull();
+  });
+
+  it('maps a lookalike the owner says is a different account, and does not ask again', async () => {
+    const { before, after } = seed();
+    // The preview with the confirmation plans it and stores nothing.
+    await send(`/accounts/${after.id}/preview`, {
+      ...body,
+      actualAccountId: 'actual-elsewhere',
+      budgetCurrency: 'USD',
+      confirmDistinct: true,
+    }).expect(200);
+    expect(mapped(after.id).actualAccountId).toBeNull();
+    await send(`/accounts/${after.id}/map`, {
+      ...body,
+      actualAccountId: 'actual-elsewhere',
+      confirmDistinct: true,
+    }).expect(200);
+    expect(mapped(after.id).actualAccountId).toBe('actual-elsewhere');
+    expect(mapped(before.id).actualAccountId).toBe('actual-checking');
+    // A refresh re-sends the account; unmapped and mapped plainly again, it
+    // is not refused, and neither account is listed as the other's.
+    store().registerAccount(relinked, 'account-1', lookalike);
+    store().unmapAccount(after.id, fileId);
+    const list = await send('/accounts').expect(200);
+    expect(
+      list.body.data.find((a: { id: string }) => a.id === after.id).looksLike,
+    ).toBeNull();
+    await send(`/accounts/${after.id}/map`, body).expect(200);
+    store().unmapAccount(before.id, fileId);
+    await send(`/accounts/${before.id}/map`, {
+      ...body,
+      actualAccountId: 'actual-other',
+    }).expect(200);
+  });
+
+  it('never counts two accounts of one connection as one bank account', async () => {
+    // Two cards on one login that report the same last digits.
+    const first = store().registerAccount(old, 'card-a', lookalike);
+    const second = store().registerAccount(old, 'card-b', lookalike);
+    await send(`/accounts/${first.id}/map`, body).expect(200);
+    const list = await send('/accounts').expect(200);
+    expect(
+      list.body.data.find((a: { id: string }) => a.id === second.id).looksLike,
+    ).toBeNull();
+    // A replacement cannot unmap its sibling.
+    const replaced = await send(`/accounts/${second.id}/map`, {
+      ...body,
+      replaces: first.id,
+    }).expect(409);
+    expect(replaced.body.reason).toBe('financial-replace-mismatch');
+    expect(mapped(first.id).actualAccountId).toBe('actual-checking');
+    expect(mapped(second.id).actualAccountId).toBeNull();
+    await send(`/accounts/${second.id}/map`, body).expect(200);
+  });
+
+  it('refuses a preview of a replacement for an account mapped elsewhere, as the mapping does', async () => {
+    const { before, after } = seed();
+    store().mapAccount(after.id, fileId, 'actual-elsewhere', null, {
+      confirmDistinct: true,
+    });
+    const response = await send(`/accounts/${after.id}/preview`, {
+      ...body,
+      budgetCurrency: 'USD',
+      replaces: before.id,
+    }).expect(400);
+    expect(response.body.reason).toBe('invalid-financial-replacement');
+    expect(mapped(after.id).actualAccountId).toBe('actual-elsewhere');
+    expect(mapped(before.id).actualAccountId).toBe('actual-checking');
+  });
+
   it('refuses a replacement sent with a move, or a malformed one', async () => {
     const { before, after } = seed();
     for (const extra of [
       { replaces: before.id, moveFrom: 'actual-checking' },
       { replaces: 42 },
+      { confirmDistinct: 'yes' },
     ]) {
       await send(`/accounts/${after.id}/map`, { ...body, ...extra }).expect(
         400,
       );
     }
     expect(mapped(after.id).actualAccountId).toBeNull();
+  });
+});
+
+describe('financial accounts and how many payloads they open', () => {
+  // The real vault, counting how many sealed payloads are opened.
+  let opened = 0;
+  const counting = {
+    seal: vault.seal,
+    open(value: string, context: string) {
+      opened++;
+      return vault.open(value, context);
+    },
+  };
+  function counted() {
+    return createFinancialStore(getAccountDb().db, counting, ME);
+  }
+  const bank = { provider: 'fixture', connectionId: 'connection-many' };
+  function many(count: number) {
+    return Array.from({ length: count }, (_, i) =>
+      counted().registerAccount(bank, `account-${i}`, {
+        ...definition,
+        fingerprint: `fixture|ins-1|bank|${1000 + i}`,
+      }),
+    );
+  }
+
+  it('opens one account, not the whole profile, when a refresh re-sends it', () => {
+    many(30);
+    opened = 0;
+    counted().registerAccount(bank, 'account-7', {
+      ...definition,
+      fingerprint: 'fixture|ins-1|bank|1007',
+    });
+    expect(opened).toBeLessThanOrEqual(3);
+  });
+
+  it('opens each account once to list them, and only the mapped ones to map one', () => {
+    const accounts = many(30);
+    counted().mapAccount(accounts[0].id, fileId, 'actual-checking', null);
+    opened = 0;
+    counted().accountList(fileId);
+    expect(opened).toBeLessThanOrEqual(30);
+    opened = 0;
+    counted().mapAccount(accounts[1].id, fileId, 'actual-checking', null);
+    expect(opened).toBeLessThanOrEqual(6);
   });
 });

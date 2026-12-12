@@ -704,13 +704,24 @@ with a second Starting Balance.
   the next refresh for an account stored before it existed, and never sent to
   the app.
 - **`looksLike`.** In a budget's account list, an account not mapped there
-  whose fingerprint matches an account mapped there names that account. Null
-  otherwise; an older server omits it.
+  whose fingerprint matches an account mapped there through another
+  connection names that account. Two accounts of one connection (cards of one
+  login reporting the same mask) never count as one. Null otherwise; an older
+  server omits it.
 - **The guard.** `/map` and `/preview` of such an account are refused with 409
   `financial-account-looks-mapped`, and nothing is saved. A move (`moveFrom`)
   is not checked. The guard does not see an old link the user unmapped first:
   the old rows stay in the budget, and mapping the new link still adds them
   again. Replacing (below) is the way through.
+- **"This is a different account."** `confirmDistinct: true` on `/map` or
+  `/preview` maps the account despite the likeness. The map records the pair
+  in the new account's sealed definition (`distinctFrom`), so the guard does
+  not fire for it again, after a refresh or an unmap included. Bank Sync
+  offers it on the row's note, which until M2 also tells the owner to keep the
+  old link and not import the new one when it is the same account.
+- **Cost.** A refresh unseals only the account it re-sends; listing unseals
+  each account once; the guard on a map unseals the account and the accounts
+  mapped in that budget, not the whole profile.
 - **`replaces`.** `/map` with `replaces`, the financial account that fills the
   Actual account now, unmaps it and maps this one in one transaction; refused
   with 409 `financial-replace-mismatch` unless it is another account mapped in
