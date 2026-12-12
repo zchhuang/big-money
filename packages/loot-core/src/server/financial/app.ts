@@ -11,6 +11,14 @@ import {
 } from '#server/financial-sync/bank-balance';
 import { applyLedgerPlan } from '#server/financial-sync/coordinator';
 import type { LedgerSyncResult } from '#server/financial-sync/coordinator';
+import {
+  refundCandidates,
+  reviewRefunds,
+} from '#server/financial-sync/refunds';
+import type {
+  RefundCandidate,
+  RefundReviewItem,
+} from '#server/financial-sync/refunds';
 import { reviewTransfers } from '#server/financial-sync/transfers';
 import type { TransferReviewItem } from '#server/financial-sync/transfers';
 import { runMutator } from '#server/mutators';
@@ -22,6 +30,8 @@ import type {
   FinancialAccountListEntity,
   LedgerAcknowledgement,
   LedgerPlan,
+  RefundDecision,
+  RefundReviewEntry,
   TransferDecision,
   TransferReviewEntry,
 } from '#types/models';
@@ -53,6 +63,10 @@ export type FinancialHandlers = {
   'financial-transfers-review': typeof getTransferReview;
   'financial-transfer-decide': typeof decideTransfer;
   'financial-transfer-combine': typeof combineTransfer;
+  'financial-refunds-review': typeof getRefundReview;
+  'financial-refund-decide': typeof decideRefund;
+  'financial-refund-candidates': typeof getRefundCandidates;
+  'financial-refund-pick': typeof pickRefund;
   'bank-connections-get': typeof getBankConnections;
   'bank-connection-link-scope': typeof getBankConnectionLinkScope;
   'bank-connection-link': typeof startBankConnectionLink;
@@ -287,6 +301,97 @@ async function syncFinancialLedger(
 }
 
 /**
+ * The review queue's refunds and repayments (W2.2 slice 2): the server's
+ * proposals and undecided automatic matches, as they stand in this budget.
+ */
+async function getRefundReview(): Promise<FinancialResult<RefundReviewItem[]>> {
+  const entries = await request<RefundReviewEntry[]>('/refunds', {});
+  if ('error' in entries) return entries;
+  return { data: await reviewRefunds(entries.data) };
+}
+
+/**
+ * Records the user's decision on a refund match, then brings the budget to
+ * the new plan (gives the inflow the purchase's category, or its own back)
+ * without a bank refresh. The decision stands even when that sync cannot
+ * run now; the next one applies it.
+ */
+async function decideRefund({
+  matchId,
+  revision,
+  decision,
+}: {
+  matchId: string;
+  revision: number;
+  decision: RefundDecision;
+}): Promise<FinancialResult<{ revision: number; applied: boolean }>> {
+  const decided = await request<{ revision: number }>('/refunds/decide', {
+    matchId,
+    revision,
+    decision,
+  });
+  if ('error' in decided) return decided;
+  const synced = await syncFinancialLedger({ refresh: false });
+  return {
+    data: { revision: decided.data.revision, applied: 'data' in synced },
+  };
+}
+
+/** "Pays back…": the purchases a bank inflow could pay back. */
+async function getRefundCandidates({
+  inflowId,
+}: {
+  inflowId: string;
+}): Promise<FinancialResult<RefundCandidate[]>> {
+  const found = await refundCandidates(inflowId);
+  return found ? { data: found } : { error: 'financial-refund-not-bank-row' };
+}
+
+/**
+ * "Pays back…": the user matches a bank inflow to a purchase. The server
+ * records it by its own IDs (from the rows' import IDs), then the budget
+ * follows as for a decision.
+ */
+async function pickRefund({
+  purchaseId,
+  inflowId,
+}: {
+  purchaseId: string;
+  inflowId: string;
+}): Promise<
+  FinancialResult<{ matchId: string; revision: number; applied: boolean }>
+> {
+  const ids = await db.all<{ id: string; imported_id: string | null }>(
+    `SELECT id, imported_id FROM v_transactions_internal
+      WHERE id IN (?, ?) AND tombstone = 0`,
+    [purchaseId, inflowId],
+  );
+  const serverId = (id: string) => {
+    const imported = ids.find(r => r.id === id)?.imported_id;
+    return imported?.startsWith('big-money:') &&
+      !imported.startsWith('big-money:opening:')
+      ? imported.slice('big-money:'.length)
+      : null;
+  };
+  const purchase = serverId(purchaseId);
+  const inflow = serverId(inflowId);
+  if (!purchase || !inflow) return { error: 'financial-refund-not-bank-row' };
+  const picked = await request<{ id: string; revision: number }>(
+    '/refunds/pick',
+    { purchaseId: purchase, inflowId: inflow },
+  );
+  if ('error' in picked) return picked;
+  const synced = await syncFinancialLedger({ refresh: false });
+  return {
+    data: {
+      matchId: picked.data.id,
+      revision: picked.data.revision,
+      applied: 'data' in synced,
+    },
+  };
+}
+
+/**
  * The review queue's transfers (W2.2 PR 4): the server's proposals and
  * undecided links, as they stand in this budget.
  */
@@ -416,6 +521,10 @@ app.method('financial-balance-check', getBankBalanceCheck);
 app.method('financial-transfers-review', getTransferReview);
 app.method('financial-transfer-decide', decideTransfer);
 app.method('financial-transfer-combine', combineTransfer);
+app.method('financial-refunds-review', getRefundReview);
+app.method('financial-refund-decide', decideRefund);
+app.method('financial-refund-candidates', getRefundCandidates);
+app.method('financial-refund-pick', pickRefund);
 app.method('bank-connections-get', getBankConnections);
 app.method('bank-connection-link-scope', getBankConnectionLinkScope);
 app.method('bank-connection-link', startBankConnectionLink);

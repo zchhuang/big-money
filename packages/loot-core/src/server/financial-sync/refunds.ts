@@ -1,10 +1,12 @@
 import * as db from '#server/db';
-import { fromDateRepr } from '#server/models';
+import { fromDateRepr, toDateRepr } from '#server/models';
+import { subDays } from '#shared/months';
 import type {
   LedgerAcknowledgement,
   LedgerPlan,
   LedgerPlanRefund,
   LedgerPlanTransferSide,
+  RefundReviewEntry,
 } from '#types/models';
 
 // Refunds and repayments in the budget (docs/big-money/FINANCIAL_DATA.md,
@@ -356,7 +358,7 @@ function waiting(entry: LedgerPlanRefund) {
   );
 }
 function heldReason(
-  entry: LedgerPlanRefund,
+  entry: Pick<RefundReviewEntry, 'decidedBy'>,
   purchase: BudgetRow | null,
   inflow: BudgetRow | null,
 ): RefundHeldReason | null {
@@ -556,4 +558,212 @@ export async function applyRefunds(plan: LedgerPlan) {
     reports.push(report);
   }
   return { reports, result };
+}
+
+export type RefundReviewRow = {
+  id: string;
+  account: string;
+  /** YYYY-MM-DD. */
+  date: string;
+  amount: number;
+  /** The payee's name, else what the bank called it. */
+  payee: string | null;
+  category: string | null;
+};
+export type RefundReviewState =
+  /** Waits for the user: match, or not a refund. */
+  | { kind: 'proposed' }
+  /** An automatic match this budget applied. */
+  | { kind: 'applied' }
+  /** A match this budget does not apply, and why. */
+  | { kind: 'held'; reason: RefundHeldReason };
+export type RefundReviewItem = {
+  entry: RefundReviewEntry;
+  state: RefundReviewState;
+  purchase: RefundReviewRow;
+  inflow: RefundReviewRow;
+};
+
+async function showRows(ids: string[]) {
+  const shown = new Map<string, RefundReviewRow>();
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const chunk = ids.slice(i, i + CHUNK);
+    const rows = await db.all<{
+      id: string;
+      account: string;
+      date: number;
+      amount: number;
+      payee_name: string | null;
+      imported_payee: string | null;
+      category: string | null;
+    }>(
+      `SELECT t.id, t.account, t.date, t.amount, p.name AS payee_name,
+              t.imported_payee, t.category
+         FROM v_transactions_internal t
+         LEFT JOIN payees p ON p.id = t.payee
+        WHERE t.id IN (${chunk.map(() => '?').join(',')})`,
+      chunk,
+    );
+    for (const row of rows) {
+      shown.set(row.id, {
+        id: row.id,
+        account: row.account,
+        date: fromDateRepr(row.date),
+        amount: row.amount,
+        payee: row.payee_name || row.imported_payee || null,
+        category: row.category,
+      });
+    }
+  }
+  return shown;
+}
+
+/**
+ * What the review queue shows for each of the server's refund matches,
+ * from the rows in this budget. A match whose rows are not here yet, or
+ * that the next sync applies, is left out.
+ */
+export async function reviewRefunds(
+  entries: readonly RefundReviewEntry[],
+): Promise<RefundReviewItem[]> {
+  const rows = await readRows(entries.flatMap(e => [e.purchase, e.inflow]));
+  const found: Array<{
+    entry: RefundReviewEntry;
+    state: RefundReviewState;
+    purchase: BudgetRow;
+    inflow: BudgetRow;
+  }> = [];
+  for (const entry of entries) {
+    const purchase = rowOf(entry.purchase, rows);
+    const inflow = rowOf(entry.inflow, rows);
+    if (!purchase || !inflow) continue;
+    let state: RefundReviewState;
+    if (entry.status === 'proposed') {
+      state = { kind: 'proposed' };
+    } else {
+      const record = await readRecord(entry.matchId);
+      let reason: RefundHeldReason | null;
+      if (record) {
+        reason = (await holdsApplied(inflow, record.applied))
+          ? null
+          : 'categorized-by-you';
+        if (!reason) {
+          found.push({ entry, state: { kind: 'applied' }, purchase, inflow });
+          continue;
+        }
+      } else if (entry.appliedHere) {
+        reason = 'applied-on-its-way';
+      } else {
+        reason = heldReason(entry, purchase, inflow);
+        if (!reason) {
+          const target = await targetOf(purchase, inflow);
+          reason = typeof target === 'string' ? target : null;
+        }
+      }
+      // Nothing holds it: the next sync applies it.
+      if (!reason) continue;
+      state = { kind: 'held', reason };
+    }
+    found.push({ entry, state, purchase, inflow });
+  }
+  const shown = await showRows(
+    found.flatMap(f => [f.purchase.id, f.inflow.id]),
+  );
+  return found.flatMap(({ entry, state, purchase, inflow }) => {
+    const p = shown.get(purchase.id);
+    const i = shown.get(inflow.id);
+    return p && i ? [{ entry, state, purchase: p, inflow: i }] : [];
+  });
+}
+
+/**
+ * How far back "Pays back…" looks for the purchase: the wider of the
+ * server's windows (90 days for refunds, 60 for repayments).
+ */
+export const PICK_WINDOW_DAYS = 90;
+const BANK = 'big-money:';
+const OPENING = 'big-money:opening:';
+
+export type RefundCandidate = {
+  /** The purchase's ID on the financial server. */
+  canonicalId: string;
+  /** 1: the whole purchase; 2–6: that even share; 0: another part. */
+  share: number;
+  purchase: RefundReviewRow;
+};
+
+/** The share an inflow is of a purchase, as the server works it out. */
+export function shareOf(inflow: number, purchase: number) {
+  const total = -purchase;
+  if (inflow <= 0 || inflow > total) return null;
+  if (inflow === total) return 1;
+  for (let n = 2; n <= 6; n++) {
+    const floor = Math.floor(total / n);
+    const ceil = floor + (total % n === 0 ? 0 : 1);
+    if (inflow === floor || inflow === ceil) return n;
+  }
+  return 0;
+}
+
+/**
+ * "Pays back…": the purchases an inflow could pay back. Bank outflows of
+ * at least its amount, up to `PICK_WINDOW_DAYS` before it and not in a
+ * transfer: the whole purchase first, then even shares, then any other
+ * part; newest first within each.
+ */
+export async function refundCandidates(
+  inflowId: string,
+): Promise<RefundCandidate[] | null> {
+  const inflow = await db.first<{
+    date: number;
+    amount: number;
+    imported_id: string | null;
+  }>(
+    `SELECT date, amount, imported_id FROM v_transactions_internal
+      WHERE id = ? AND is_child = 0 AND tombstone = 0`,
+    [inflowId],
+  );
+  if (
+    !inflow ||
+    inflow.amount <= 0 ||
+    !inflow.imported_id?.startsWith(BANK) ||
+    inflow.imported_id.startsWith(OPENING)
+  ) {
+    return null;
+  }
+  const until = fromDateRepr(inflow.date);
+  const since = subDays(until, PICK_WINDOW_DAYS);
+  const rows = await db.all<{
+    id: string;
+    amount: number;
+    imported_id: string;
+  }>(
+    `SELECT id, amount, imported_id FROM v_transactions_internal
+      WHERE is_child = 0 AND tombstone = 0 AND transfer_id IS NULL
+        AND amount <= ? AND date >= ? AND date <= ?
+        AND imported_id LIKE 'big-money:%'
+        AND imported_id NOT LIKE 'big-money:opening:%'`,
+    [-inflow.amount, toDateRepr(since), inflow.date],
+  );
+  const shown = await showRows(rows.map(r => r.id));
+  const order = (share: number) => (share === 0 ? 7 : share);
+  return rows
+    .flatMap(row => {
+      const purchase = shown.get(row.id);
+      const share = shareOf(inflow.amount, row.amount);
+      return purchase && share !== null
+        ? [
+            {
+              canonicalId: row.imported_id.slice(BANK.length),
+              share,
+              purchase,
+            },
+          ]
+        : [];
+    })
+    .sort(
+      (a, b) =>
+        order(a.share) - order(b.share) ||
+        (a.purchase.date < b.purchase.date ? 1 : -1),
+    );
 }
