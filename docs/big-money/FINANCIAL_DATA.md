@@ -1024,16 +1024,30 @@ steps in one mutation:
 
 1. After the transfers and refunds that no longer stand are undone, and
    before any bank row is written, delete every derived row the list no
-   longer names. A derived row still linked to a bank row (its match went
-   away with nothing to undo) first gives that row back its own payee and
-   category.
-2. After the bank rows are written, add each listed row the budget lacks.
-   The rows are written directly, as openings are, not through the import
-   path, so no rule or fuzzy match takes them. A row the user deleted stays
-   deleted.
-3. Bring each listed row it has to the plan's amount and date, without
-   Actual's transfer hooks. The charge follows its own bank.
-4. The transfer is then linked like any other.
+   longer names, and record the deletion in a synced preference
+   (`wallet-rows-<match>`).
+   - A reconciled one is kept and reported (`locked`).
+   - A row still linked to a bank row (its match left the plan with nothing
+     to undo) first gives that row back its own payee and category, and the
+     match's link record is cleared, so a match that comes back is linked
+     again rather than taken for one the user undid.
+2. After the bank rows are written, decide for each listed match whether
+   its link will be made, before writing anything. The link is held, with
+   no rows written, in these cases:
+   - the wallet account is closed or not in the budget
+     (`account-unavailable`);
+   - a row's import ID has two live rows (`duplicate-rows`);
+   - another device linked it and this budget has not received its rows
+     (`link-on-its-way`, for as long as a transfer would wait);
+   - a side is missing, reconciled, split or in another transfer.
+3. If the link will be made, add each listed row the budget lacks. Rows
+   are written directly, as openings are, not through the import path, so
+   no rule or fuzzy match takes them. A row the user deleted stays
+   deleted; one the sync deleted is written again.
+4. Bring each listed row the budget has to the plan's amount and date,
+   without Actual's transfer hooks, so the charge follows its own bank. A
+   reconciled or split row is never changed (`locked`, `split`).
+5. Link the transfer like any other.
 
 Derived rows count as bank rows to Actual's transfer hooks, so deleting
 either side of the link keeps the other. A sync that stops before its

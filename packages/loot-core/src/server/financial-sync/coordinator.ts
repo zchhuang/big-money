@@ -351,9 +351,14 @@ export async function applyLedgerPlan(
       updates: [...second.updates, ...secondOpenings.updates],
     });
     // A linked funding match's wallet rows, so its transfer has its leg.
-    const walletRowsWritten = await writeWalletRows(plan);
+    const walletRowsWritten = await writeWalletRows(plan, openAccounts);
     // With every bank row in place, link the transfers between them.
-    const linked = await linkTransfers(plan, undone.settled);
+    const linked = await linkTransfers(
+      plan,
+      undone.settled,
+      walletRowsWritten.holds,
+      walletRowsWritten.resumed,
+    );
     // Then give refunds their purchase's category (see refunds.ts).
     const refunds = await applyRefunds(plan);
 
@@ -389,7 +394,12 @@ export async function applyLedgerPlan(
       linked,
       refunds,
       refundsUndone,
-      walletRows: { ...walletRowsWritten, removed: walletRowsRemoved },
+      walletRows: {
+        added: walletRowsWritten.added,
+        updated: walletRowsWritten.updated,
+        removed: walletRowsRemoved.removed,
+        held: [...walletRowsRemoved.held, ...walletRowsWritten.held],
+      },
     };
   });
 

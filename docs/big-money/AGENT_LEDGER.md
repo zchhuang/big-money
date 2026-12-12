@@ -2881,5 +2881,19 @@ and completed-task reports. Their checks are historical results, not new reruns.
   or the amount update each turns its test red. Moving the removal after
   the bank writes stays green: bank writes skip the hooks for linked rows,
   so the order is kept in code but no test can observe it.
+- **Review (2026-12-12):** two must-fixes and three should-fixes, each
+  with a fail-first test (11 failed first):
+  - The sync's own deletions looked like the user's, so a match linked
+    again after Undo, or back after leaving the plan, never got its rows
+    (and the second was reported as undone by the user). Sync deletions
+    are now recorded in `wallet-rows-<match>`, and the vanish path clears
+    the link record.
+  - Two devices could write duplicate rows. Now nothing is written while
+    another device's link is on its way, and two live rows of one import
+    ID hold the match (`duplicate-rows`).
+  - Should-fixes: a closed wallet account holds the match; reconciled or
+    split derived rows are never changed or deleted, and are reported;
+    nothing is written while the link would be held.
+  - Disabling each of the nine guards turns its test red.
 - **Remaining:** milestone 4 (the review queue, so a user can link a
   funding match; its release note); milestone 5 (Sandbox acceptance).

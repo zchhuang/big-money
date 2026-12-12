@@ -64,6 +64,9 @@ function server() {
     revision: 2,
     unlinks: [] as NonNullable<LedgerPlan['unlinks']>,
     walletRows: undefined as LedgerPlanWalletRow[] | undefined,
+    // What the server says about a link report from this budget; by
+    // default, whether this fixture sent one at the revision.
+    linkedHere: undefined as boolean | undefined,
   };
   function side(canonicalId: string, account: string, importedId: string) {
     return {
@@ -103,6 +106,15 @@ function server() {
     reports() {
       return sent.flatMap(a => a.transfers ?? []);
     },
+    linkedHere() {
+      // The server's applied state: the budget's last report at this
+      // revision says linked.
+      const last = s
+        .reports()
+        .filter(r => r.revision === state.revision)
+        .at(-1);
+      return state.linkedHere ?? last?.outcome === 'linked';
+    },
     transfer(): LedgerPlanTransfer {
       return {
         matchId: 'match-1',
@@ -110,8 +122,8 @@ function server() {
         out: out(),
         in: leg(),
         decidedBy: 'user',
-        linkedHere: s.reports().some(r => r.revision === state.revision),
-        linkedAt: null,
+        linkedHere: s.linkedHere(),
+        linkedAt: s.linkedHere() ? new Date().toISOString() : null,
         funding: {
           kind: state.unstated ? 'unstated' : 'card',
           fee: {
@@ -231,7 +243,12 @@ describe('wallet rows in applyLedgerPlan', () => {
     });
     // The payment, the leg and the fee: the wallet is back where it was.
     expect(await walletTotal()).toBe(0);
-    expect(result.walletRows).toEqual({ added: 2, updated: 0, removed: 0 });
+    expect(result.walletRows).toEqual({
+      added: 2,
+      updated: 0,
+      removed: 0,
+      held: [],
+    });
     expect(s.reports()).toEqual([
       { matchId: 'match-1', revision: 2, outcome: 'linked' },
     ]);
@@ -240,7 +257,12 @@ describe('wallet rows in applyLedgerPlan', () => {
     const before = await allRows();
     const again = await s.sync();
     expect(await allRows()).toEqual(before);
-    expect(again.walletRows).toEqual({ added: 0, updated: 0, removed: 0 });
+    expect(again.walletRows).toEqual({
+      added: 0,
+      updated: 0,
+      removed: 0,
+      held: [],
+    });
   });
 
   it('follows an amended charge: the leg and the fee get their new amounts, and the link stays', async () => {
@@ -256,7 +278,12 @@ describe('wallet rows in applyLedgerPlan', () => {
     expect(leg).toMatchObject({ amount: 4110, transfer_id: charge.id });
     expect((await row('big-money:fee:match-1')).amount).toBe(-110);
     expect(await walletTotal()).toBe(0);
-    expect(result.walletRows).toEqual({ added: 0, updated: 2, removed: 0 });
+    expect(result.walletRows).toEqual({
+      added: 0,
+      updated: 2,
+      removed: 0,
+      held: [],
+    });
   });
 
   it('on Undo, takes the link and the derived rows away before the bank rows are written', async () => {
@@ -281,7 +308,12 @@ describe('wallet rows in applyLedgerPlan', () => {
     expect(db.fromDateRepr(charge.date)).toBe('2026-11-17');
     // Only the payment is left in the wallet.
     expect(await walletTotal()).toBe(-4000);
-    expect(result.walletRows).toEqual({ added: 0, updated: 0, removed: 2 });
+    expect(result.walletRows).toEqual({
+      added: 0,
+      updated: 0,
+      removed: 2,
+      held: [],
+    });
     expect(result.transfers.unlinked).toBe(1);
     expect(s.reports().at(-1)).toEqual({
       matchId: 'match-1',
@@ -362,11 +394,182 @@ describe('wallet rows in applyLedgerPlan', () => {
     expect(
       (await live()).filter(r => r.imported_id === 'big-money:fee:match-1'),
     ).toEqual([]);
-    expect(result.walletRows).toEqual({ added: 0, updated: 0, removed: 0 });
+    expect(result.walletRows).toEqual({
+      added: 0,
+      updated: 0,
+      removed: 0,
+      held: [],
+    });
     // The link is untouched.
     const charge = await row('big-money:charge');
     expect((await row('big-money:funding:match-1')).transfer_id).toBe(
       charge.id,
     );
   });
+
+  it('writes the rows again when the user links a match once more after Undo', async () => {
+    const s = server();
+    await s.sync();
+    s.state.revision = 3;
+    s.state.linked = false;
+    s.state.unlinks = [s.unlink()];
+    await s.sync();
+    // Linked again from the review queue: the same match, a new revision.
+    s.state.revision = 4;
+    s.state.linked = true;
+    s.state.unlinks = [];
+
+    const result = await s.sync();
+
+    const charge = await row('big-money:charge');
+    expect(await row('big-money:funding:match-1')).toMatchObject({
+      amount: 4120,
+      transfer_id: charge.id,
+    });
+    expect((await row('big-money:fee:match-1')).amount).toBe(-120);
+    expect(await walletTotal()).toBe(0);
+    expect(result.transfers.held).toEqual([]);
+    expect(s.reports().at(-1)).toEqual({
+      matchId: 'match-1',
+      revision: 4,
+      outcome: 'linked',
+    });
+  });
+
+  it('links a match again that dropped out of the plan for a sync and came back, without saying the user undid it', async () => {
+    const s = server();
+    await s.sync();
+    s.state.linked = false;
+    await s.sync();
+    s.state.linked = true;
+
+    const result = await s.sync();
+
+    const charge = await row('big-money:charge');
+    expect((await row('big-money:funding:match-1')).transfer_id).toBe(
+      charge.id,
+    );
+    expect(await walletTotal()).toBe(0);
+    expect(result.transfers.held).toEqual([]);
+    expect(s.reports().map(r => r.outcome)).not.toContain('unlinked-by-user');
+  });
+
+  it('writes no rows while another device has linked the match and this budget has not received its rows', async () => {
+    const s = server();
+    s.state.linkedHere = true;
+
+    const result = await s.sync();
+
+    expect((await live()).filter(derived)).toEqual([]);
+    expect(await walletTotal()).toBe(-4000);
+    expect(result.transfers.held).toEqual([
+      { matchId: 'match-1', reason: 'link-on-its-way' },
+    ]);
+  });
+
+  it('holds a match with two rows of one import ID, and changes neither', async () => {
+    const s = server();
+    await s.sync();
+    // Another device wrote the fee too, before either synced.
+    await db.insertTransaction({
+      account: 'venmo',
+      amount: -120,
+      date: '2026-11-16',
+      imported_id: 'big-money:fee:match-1',
+    });
+    s.state.charge = -4110;
+
+    const result = await s.sync();
+
+    expect(
+      (await live())
+        .filter(r => r.imported_id === 'big-money:fee:match-1')
+        .map(r => r.amount),
+    ).toEqual([-120, -120]);
+    expect((await row('big-money:funding:match-1')).amount).toBe(4120);
+    expect(result.transfers.held).toEqual([
+      { matchId: 'match-1', reason: 'duplicate-rows' },
+    ]);
+    expect(result.walletRows).toMatchObject({ added: 0, updated: 0 });
+  });
+
+  it('writes no rows into a closed wallet account', async () => {
+    const s = server();
+    await db.updateAccount({ id: 'venmo', closed: 1 });
+
+    const result = await s.sync();
+
+    expect((await live()).filter(derived)).toEqual([]);
+    expect(result.transfers.held).toEqual([
+      { matchId: 'match-1', reason: 'account-unavailable' },
+    ]);
+  });
+
+  it.each([
+    ['reconciled', { reconciled: true }, 'locked'],
+    ['split', { is_parent: true }, 'split'],
+  ] as const)(
+    'never changes the amount of a %s derived row, and reports it',
+    async (_name, patch, reason) => {
+      const s = server();
+      await s.sync();
+      const fee = await row('big-money:fee:match-1');
+      await db.updateTransaction({ id: fee.id, ...patch });
+      s.state.charge = -4110;
+
+      const result = await s.sync();
+
+      expect((await row('big-money:fee:match-1')).amount).toBe(-120);
+      expect((await row('big-money:funding:match-1')).amount).toBe(4110);
+      expect(result.walletRows.held).toEqual([
+        { matchId: 'match-1', importedId: 'big-money:fee:match-1', reason },
+      ]);
+    },
+  );
+
+  it('keeps a reconciled derived row when its match is undone, and reports it', async () => {
+    const s = server();
+    await s.sync();
+    const fee = await row('big-money:fee:match-1');
+    await db.updateTransaction({ id: fee.id, reconciled: true });
+    s.state.revision = 3;
+    s.state.linked = false;
+    s.state.unlinks = [s.unlink()];
+
+    const result = await s.sync();
+
+    expect((await row('big-money:fee:match-1')).amount).toBe(-120);
+    expect(
+      (await live()).filter(r => r.imported_id === 'big-money:funding:match-1'),
+    ).toEqual([]);
+    expect(result.walletRows.held).toEqual([
+      {
+        matchId: 'match-1',
+        importedId: 'big-money:fee:match-1',
+        reason: 'locked',
+      },
+    ]);
+  });
+
+  it.each([
+    ['reconciled', { reconciled: true }, 'reconciled'],
+    ['split', { is_parent: true }, 'split'],
+    ['in another transfer', { transfer_id: 'elsewhere' }, 'linked-elsewhere'],
+  ] as const)(
+    'writes no rows while the charge is %s, so the link would be held',
+    async (_name, patch, reason) => {
+      const s = server();
+      s.state.linked = false;
+      await s.sync();
+      const charge = await row('big-money:charge');
+      await db.updateTransaction({ id: charge.id, ...patch });
+      s.state.linked = true;
+
+      const result = await s.sync();
+
+      expect((await live()).filter(derived)).toEqual([]);
+      expect(await walletTotal()).toBe(-4000);
+      expect(result.transfers.held).toEqual([{ matchId: 'match-1', reason }]);
+    },
+  );
 });

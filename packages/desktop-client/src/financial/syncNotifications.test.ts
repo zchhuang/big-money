@@ -30,7 +30,7 @@ function result(
         balances: [],
         transfers: { linked: 0, unlinked: 0, undoneByUser: 0, held: [] },
         refunds: { applied: 0, followed: 0, unapplied: 0, held: [] },
-        walletRows: { added: 0, updated: 0, removed: 0 },
+        walletRows: { added: 0, updated: 0, removed: 0, held: [] },
         ...overrides.ledger,
       },
     },
