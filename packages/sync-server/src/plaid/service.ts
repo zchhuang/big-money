@@ -3,8 +3,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { LinkTokenCreateRequest } from 'plaid/legacy';
 
 import {
+  backfillRead,
   calendarToday,
   coveredAfterRead,
+  historyTarget,
   isActivityWindow,
   removalRange,
   trailingRead,
@@ -650,6 +652,51 @@ export function createPlaidService(
           signal,
           true,
         );
+      });
+    },
+    /**
+     * How far back the stored activity reaches, against Plaid's two years;
+     * null when the Item has no investments to load.
+     */
+    activityHistory(profileId: string, itemId: string) {
+      try {
+        requireProduct('investments');
+        requireInitialized(profileId, itemId, 'investments');
+      } catch {
+        return null;
+      }
+      return {
+        from: coveredWindow(profileId, itemId)?.from ?? null,
+        target: historyTarget(new Date()),
+      };
+    },
+    /**
+     * Reads the next chunk of older activity (`backfillRead`) and commits
+     * it. Not the daily read: the refresh still reads the last month. Returns
+     * whether history now reaches back as far as Plaid keeps it.
+     */
+    async backfillActivity(
+      profileId: string,
+      itemId: string,
+      signal?: AbortSignal,
+    ) {
+      requireProduct('investments');
+      requireInitialized(profileId, itemId, 'investments');
+      return exclusive(itemId, async () => {
+        const read = backfillRead(coveredWindow(profileId, itemId), new Date());
+        if (read) {
+          await readActivity(
+            profileId,
+            itemId,
+            read.from,
+            read.to,
+            signal,
+            false,
+          );
+        }
+        return {
+          done: !backfillRead(coveredWindow(profileId, itemId), new Date()),
+        };
       });
     },
     remove(profileId: string, itemId: string) {

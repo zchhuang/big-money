@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  backfillRead,
   coveredAfterRead,
+  historyTarget,
   isActivityWindow,
   removalRange,
   trailingRead,
@@ -115,5 +117,37 @@ describe('removalRange', () => {
     ['an old read', ['2026-01-01', '2026-01-31'], null],
   ])('for %s', (_, [from, to], want) => {
     expect(removalRange({ from, to }, now)).toEqual(want);
+  });
+});
+
+describe('backfillRead', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const covering = (from: string) => ({ from, to: '2026-12-11', readAt });
+  it.each([
+    [
+      'nothing read yet: the latest half year',
+      null,
+      { from: '2026-06-15', to: '2026-12-11' },
+    ],
+    [
+      'the day before the covered span',
+      covering('2026-11-11'),
+      { from: '2026-05-15', to: '2026-11-10' },
+    ],
+    [
+      'no further back than two years',
+      covering('2025-02-01'),
+      { from: '2024-12-11', to: '2025-01-31' },
+    ],
+    ['nothing once two years are covered', covering('2024-12-11'), null],
+    ['nothing past two years', covering('2024-01-01'), null],
+  ])('%s', (_, stored, want) => {
+    expect(backfillRead(stored, now)).toEqual(want);
+  });
+});
+
+describe('historyTarget', () => {
+  it('is two years before today', () => {
+    expect(historyTarget(new Date('2026-12-11T23:59:00Z'))).toBe('2024-12-11');
   });
 });

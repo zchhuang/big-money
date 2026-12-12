@@ -1,6 +1,7 @@
 import type {
   BankConnectionAction,
   BankConnectionHealth,
+  BankConnectionHistory,
 } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
 
@@ -176,9 +177,11 @@ export function describeError(t: TFunction, reason: string): string {
       return t('The bank sign-in took too long. Start again.');
     case 'plaid-session-not-found':
       return t('That bank sign-in is no longer available. Start again.');
+    case 'plaid-product-not-initialized':
+      return t('This connection has no investment accounts to load.');
     case 'jobs-not-running':
       return t(
-        'This server does not refresh connections in the background, so Refresh now is unavailable.',
+        'This server does not refresh connections in the background, so Refresh now and Load history are unavailable.',
       );
     case 'network-failure':
       return t(
@@ -223,5 +226,42 @@ export function describeError(t: TFunction, reason: string): string {
       );
     default:
       return t('Something went wrong. Try again.');
+  }
+}
+
+// A calendar date as month and year, in the person's language.
+function monthOf(date: string, language: string | undefined) {
+  const options = {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  } as const;
+  const day = new Date(`${date}T00:00:00Z`);
+  try {
+    return new Intl.DateTimeFormat(language, options).format(day);
+  } catch {
+    // A language tag Intl does not know, such as i18next's `cimode`.
+    return new Intl.DateTimeFormat(undefined, options).format(day);
+  }
+}
+
+/** The line about a connection's investment history. */
+export function historyStatus(
+  t: TFunction,
+  history: BankConnectionHistory,
+  language?: string,
+): string {
+  const since = history.from && monthOf(history.from, language);
+  switch (history.state) {
+    case 'loading':
+      return since
+        ? t('Loading investment history · since {{since}}', { since })
+        : t('Loading investment history');
+    case 'failed':
+      return t('Loading investment history stopped');
+    default:
+      return since
+        ? t('Investment activity since {{since}}', { since })
+        : t('Investment history not loaded');
   }
 }

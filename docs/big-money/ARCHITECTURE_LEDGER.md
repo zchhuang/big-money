@@ -395,10 +395,14 @@ would keep reaching rows of an account the user stopped importing).
 ### L013 — Investment data is a portfolio model beside the ledger
 
 **Status:** Implemented. The contract and storage are #38 (2026-12-11); the
-Plaid adapter is #39. Activity windows and missing-activity flags are
-`claude/w1-2-activity-refresh`: activity is sent only for the window the
-reads covered, and a record missing from a re-read window is flagged, never
-deleted. See [FINANCIAL_DATA.md](FINANCIAL_DATA.md#portfolio).
+Plaid adapter is #39. Activity windows and missing-activity flags are #41:
+activity is sent only for the window the reads covered, and a record missing
+from a re-read window is flagged, never deleted. The history load is
+`claude/w1-2-history-backfill`: the `plaid.activity-backfill` job (owner: the
+profile, key: the Item) extends the covered window back two years, and the
+window is its only progress state. `GET /plaid/connections` reports it as
+`history`. See [FINANCIAL_DATA.md](FINANCIAL_DATA.md#portfolio) and
+[PLAID.md](PLAID.md).
 
 Decision (coordinator, W1.2 plan D1, 2026-12-11): W1.2 builds the ingest half
 of W5.1 in `financial/portfolio/`, following the approved W5 plan.

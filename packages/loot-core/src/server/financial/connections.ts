@@ -98,6 +98,20 @@ export async function refreshBankConnection({
   );
 }
 
+/**
+ * "Load history": the server reads the connection's investment activity
+ * back two years in the background. The list shows its progress.
+ */
+export async function loadBankConnectionHistory({
+  connectionId,
+}: {
+  connectionId: string;
+}) {
+  return plaid<{ jobId: string; joined: boolean }>((url, headers) =>
+    post(`${url}${item(connectionId)}/history`, {}, headers),
+  );
+}
+
 export async function removeBankConnection({
   connectionId,
 }: {

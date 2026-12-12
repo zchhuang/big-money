@@ -15,11 +15,13 @@ import { getAccountDb } from '#account-db';
 import { connectorRefreshJob, REFRESH_EVERY_MS } from '#connectors/refresh';
 import { applyFinancialSchema } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
-import { createJobs } from '#jobs/index';
+import { createJobs, RetryableJobError } from '#jobs/index';
 import { applyJobsSchema } from '#jobs/schema';
 import { createProfileService } from '#profiles/service';
 import { addPerson, createOwnerTables } from '#profiles/testing';
 
+import { historyTarget } from './activity-window';
+import { activityBackfillJob } from './backfill';
 import { readPlaidConfig } from './config';
 import type { PlaidConfig } from './config';
 import { createPlaidRouter, createPlaidWebhookRouter } from './router';
@@ -1813,6 +1815,7 @@ describe('connection health and refresh routes', () => {
           lastFailureAt: null,
           nextRunAt: null,
         },
+        history: null,
       },
     ]);
 
@@ -2121,5 +2124,274 @@ describe('connection health and refresh routes', () => {
       status: 'error',
       reason: 'jobs-not-running',
     });
+  });
+});
+
+describe('investment history load', () => {
+  function plaidError(code: string, status: number, type: string) {
+    return Object.assign(new Error(code), {
+      response: {
+        status,
+        data: { error_type: type, error_code: code, error_message: 'x' },
+      },
+    });
+  }
+  const owner = { kind: 'profile', id: profileId } as const;
+  const config = configuration();
+  const reads = () =>
+    calls
+      .filter(call => call.path === '/investments/transactions/get')
+      .map(call => [call.body.start_date, call.body.end_date]);
+  // Plaid answers each read with one trade on its first day.
+  function answerReads(fail?: (start: string) => Error | null) {
+    respond = (path, body) => {
+      if (path !== '/investments/transactions/get') return defaults(path);
+      const start = String(body.start_date);
+      const error = fail?.(start);
+      if (error) throw error;
+      return {
+        investment_transactions: [
+          {
+            investment_transaction_id: `act-${start}`,
+            account_id: 'brokerage',
+            security_id: null,
+            date: start,
+            name: 'Fixture trade',
+            quantity: 0,
+            amount: 1,
+            price: 0,
+            fees: null,
+            type: 'cash',
+            subtype: 'deposit',
+            iso_currency_code: 'USD',
+            unofficial_currency_code: null,
+          },
+        ],
+        securities: [],
+        total_investment_transactions: 1,
+      };
+    };
+  }
+  function covered() {
+    return store.entries(profileId, itemId, 'activity_window')[0]?.value as
+      | { from: string; to: string; readAt: string }
+      | undefined;
+  }
+  function system() {
+    applyJobsSchema(db);
+    const api = service(config);
+    return {
+      api,
+      jobs: createJobs({
+        db,
+        pollMs: 5,
+        definitions: [activityBackfillJob({ service: api, config })],
+      }),
+    };
+  }
+  function app(jobs: ReturnType<typeof createJobs>, api: PlaidService) {
+    return express()
+      .use(express.json())
+      .use(
+        createPlaidRouter(
+          () => ({ config, client: client(), store, service: api }),
+          () => jobs,
+        ),
+      );
+  }
+  async function history(server: express.Express, token = 'valid-token') {
+    const result = await request(server)
+      .get('/connections')
+      .set('x-actual-token', token)
+      .expect(200);
+    return result.body.data.map(
+      (connection: { history: unknown }) => connection.history,
+    );
+  }
+  beforeEach(() => {
+    // Only the date: the job system's timers stay real. Noon, so no run
+    // crosses midnight.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T12:00:00Z'));
+    applyFinancialSchema(db);
+    seed();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('stops between chunks once cancelled', async () => {
+    const controller = new AbortController();
+    answerReads(() => {
+      controller.abort();
+      return null;
+    });
+    const definition = activityBackfillJob({
+      service: service(config),
+      config,
+    });
+    await expect(
+      definition.run({
+        jobId: 'job-1',
+        payload: { itemId },
+        owner,
+        attempt: 1,
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow();
+    expect(reads()).toHaveLength(1);
+  });
+
+  it('loads two years of activity a chunk at a time, newest first, and shows it complete', async () => {
+    answerReads();
+    const { api, jobs } = system();
+    const server = app(jobs, api);
+    const target = historyTarget(new Date());
+    expect(await history(server)).toEqual([
+      { from: null, target, state: 'incomplete' },
+    ]);
+
+    const queued = await request(server)
+      .post(`/items/${itemId}/history`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(await history(server)).toEqual([
+      { from: null, target, state: 'loading' },
+    ]);
+    jobs.start();
+    try {
+      const done = await jobs.waitFor(queued.body.data.jobId, owner, {
+        timeoutMs: 5000,
+      });
+      expect(done.job?.state).toBe('succeeded');
+    } finally {
+      await jobs.stop();
+    }
+
+    const ranges = reads();
+    // Contiguous, newest first, from today back to the target.
+    expect(ranges[0][1]).toBe(new Date().toISOString().slice(0, 10));
+    expect(ranges.at(-1)?.[0]).toBe(target);
+    for (let i = 1; i < ranges.length; i++) {
+      const dayAfter = new Date(Date.parse(String(ranges[i][1])) + 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      expect(dayAfter).toBe(ranges[i - 1][0]);
+    }
+    expect(ranges.length).toBeGreaterThan(1);
+    expect(covered()).toMatchObject({ from: target });
+    expect(
+      store
+        .entries(profileId, itemId, 'investment_transaction')
+        .map(entry => entry.id),
+    ).toHaveLength(ranges.length);
+    expect(await history(server)).toEqual([
+      { from: target, target, state: 'complete' },
+    ]);
+    // A history load is not the daily read.
+    expect(await api.refreshActivity(profileId, itemId)).not.toBeNull();
+  });
+
+  it('keeps the chunks it read when Plaid is not ready, retries, and resumes where it stopped', async () => {
+    let ready = false;
+    let served = 0;
+    answerReads(() =>
+      !ready && served++ >= 1
+        ? plaidError('PRODUCT_NOT_READY', 400, 'ITEM_ERROR')
+        : null,
+    );
+    const definition = activityBackfillJob({
+      service: service(config),
+      config,
+    });
+    const context = {
+      jobId: 'job-1',
+      payload: definition.parsePayload({ itemId }),
+      owner,
+      attempt: 1,
+      signal: new AbortController().signal,
+    };
+    const error = await definition.run(context).catch(e => e);
+    expect(error).toBeInstanceOf(RetryableJobError);
+    expect(error.code).toBe('PRODUCT_NOT_READY');
+    const [first] = reads();
+    expect(covered()).toMatchObject({ from: first[0] });
+
+    ready = true;
+    calls.length = 0;
+    await definition.run({ ...context, attempt: 2 });
+    const [resumed] = reads();
+    expect(resumed[1]).toBe(
+      new Date(Date.parse(String(first[0])) - 86_400_000)
+        .toISOString()
+        .slice(0, 10),
+    );
+    expect(covered()).toMatchObject({ from: historyTarget(new Date()) });
+  });
+
+  it('shows a load that gave up as failed, and lets it start again', async () => {
+    answerReads(() => plaidError('ITEM_LOGIN_REQUIRED', 400, 'ITEM_ERROR'));
+    const { api, jobs } = system();
+    const server = app(jobs, api);
+    const queued = await request(server)
+      .post(`/items/${itemId}/history`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    jobs.start();
+    try {
+      await jobs.waitFor(queued.body.data.jobId, owner, { timeoutMs: 5000 });
+      expect(await history(server)).toEqual([
+        {
+          from: null,
+          target: historyTarget(new Date()),
+          state: 'failed',
+        },
+      ]);
+      const again = await request(server)
+        .post(`/items/${itemId}/history`)
+        .set('x-actual-token', 'valid-token')
+        .expect(200);
+      expect(again.body.data.joined).toBe(false);
+    } finally {
+      await jobs.stop();
+    }
+  });
+
+  it('offers no history for a connection without investments, and refuses to load one', async () => {
+    db.prepare('DELETE FROM plaid_items').run();
+    seed(['transactions']);
+    const { api, jobs } = system();
+    const server = app(jobs, api);
+    expect(await history(server)).toEqual([null]);
+    const refused = await request(server)
+      .post(`/items/${itemId}/history`)
+      .set('x-actual-token', 'valid-token')
+      .expect(409);
+    expect(refused.body.reason).toBe('plaid-product-not-initialized');
+    expect(jobs.listJobs(owner)).toEqual([]);
+  });
+
+  it("neither shows nor loads another profile's history", async () => {
+    const { api, jobs } = system();
+    const server = app(jobs, api);
+    expect(await history(server, 'valid-token-user')).toEqual([]);
+    await request(server)
+      .post(`/items/${itemId}/history`)
+      .set('x-actual-token', 'valid-token-user')
+      .expect(404);
+    expect(jobs.listJobs(owner)).toEqual([]);
+    expect(jobs.listJobs({ kind: 'profile', id: secondProfileId })).toEqual([]);
+  });
+
+  it('cancels a queued load when the connection is removed', async () => {
+    const { api, jobs } = system();
+    const server = app(jobs, api);
+    const queued = await request(server)
+      .post(`/items/${itemId}/history`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    await request(server)
+      .delete(`/items/${itemId}`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(jobs.getJob(queued.body.data.jobId, owner)?.state).toBe('cancelled');
   });
 });

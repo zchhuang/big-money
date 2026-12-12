@@ -1971,3 +1971,44 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:**
   - PR 3b: backfill job, "Load history", progress.
   - PR 4: unsupported accounts, "Add investments".
+
+## 2026-12-12 — W1.2 PR 3b: load investment history (`claude/w1-2-history-backfill`)
+
+- **Scope:** the explicit history backfill and the "Load history" action on
+  Bank Sync's Connections section (sync server, loot-core, desktop client).
+- **Changes:**
+  - The pure `backfillRead` and `historyTarget` (activity-window.ts) give the
+    next 180-day chunk, newest first, back to today−730.
+  - `service.backfillActivity` reads one chunk under the Item lock as a
+    manual read, and `service.activityHistory` reports `{from, target}`.
+  - New job `plaid.activity-backfill` (plaid/backfill.ts), registered in
+    background-jobs.ts. It loops chunks, and errors go through the
+    connector's `classify` and refresh's now-exported `toJobError`.
+  - Route `POST /plaid/items/:id/history`. Removing an Item cancels a load.
+    `GET /plaid/connections` adds `history`.
+  - loot-core handler `bank-connection-load-history` and the
+    `BankConnectionHistory` type. The Connections row shows "Investment
+    activity since <month>" and Load history, and polls while loading.
+- **Decisions:**
+  - The covered window is the only progress state, so there is no new
+    table.
+  - A load never moves `readAt`, so the daily read still runs.
+  - The button is hidden without background jobs or while sign-in is needed.
+- **Checks:**
+  - Tests were written first and failed.
+  - These mutations each fail a test: polling while loading, button while
+    loading, load counts as the daily read, one chunk only, no cancel on
+    delete, failed shown as incomplete, route skips the product check, no
+    signal to the load.
+  - Local Sandbox server with a throwaway test account and a seeded Sandbox
+    Item (token exchange, no Hosted Link typing): Load history went from
+    "since Nov 2026" through "Loading" to "since Dec 2024" in about 5 s.
+    Screenshots are in `docs/pr-evidence/w1-history-load/`.
+  - A fresh-context review found nothing blocking. Its should-fixes are
+    fixed with tests: no button without jobs or while sign-in is needed, the
+    copy for a refused load, and these ledgers. Nits fixed: separate cancel
+    calls, a stalled load classed as configuration, an Intl fallback, and a
+    frozen clock in the tests, plus a cancellation test.
+- **Remaining:**
+  - PR 4: unsupported investment accounts and "Add investments".
+  - A failed load does not say why; the job's error is not passed through.

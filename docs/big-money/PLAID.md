@@ -391,7 +391,33 @@ L009) that the `connectors.refresh` background job runs.
     past Plaid's two years.
   - `PRODUCT_NOT_READY` is reported as skipped `not_ready`, and the next run
     reads it.
-  - Loading the full history is an explicit backfill (W1.2 PR 3b).
+  - Loading the full history is an explicit backfill: "Load history" (next
+    item).
+- **History load (`plaid.activity-backfill` job):**
+  - `POST /plaid/items/:id/history` queues it, or joins the one queued or
+    running. It is refused (409 `plaid-product-not-initialized`) for an Item
+    without investments, and returns 404 for another profile's Item.
+  - The job reads older activity newest first, 180 days at a time, from the
+    day before the covered window back to today−730. Each chunk commits and
+    joins the window, so the window is the job's progress: a retry or a later
+    load resumes where the last one stopped.
+  - A load is not the daily read: `readAt` stays, so the refresh still reads
+    the last month that day. It removes and flags nothing older than the
+    trailing month, as for any read.
+  - Errors go through the connector's `classify`. `PRODUCT_NOT_READY` and
+    outages retry with backoff (8 attempts, 1 to 30 minutes). A sign-in
+    error, or an Item that lost investments, stops it.
+  - Removing the Item cancels a queued or running load.
+  - `GET /plaid/connections` gives each Item `history`:
+    `{from, target, state}`, where `state` is `incomplete`, `loading`,
+    `complete` or `failed`. It is null without investments. Bank Sync shows
+    "Investment activity since <month>", with **Load history** while it is
+    incomplete or failed, and polls while it loads. The button is hidden
+    while the bank needs the person to sign in again, and when the server
+    runs no background jobs.
+  - Known limit: the screen stops polling after 10 minutes, as for a
+    refresh. A load waiting out a long retry then shows "Loading" until
+    the page is opened again.
 - **Idempotency:** each step commits through the existing revision-checked
   store, and ingestion reads every stored record, so a rerun after a crash
   or a lost lease adds nothing twice. A failed ingestion does not stop the
@@ -549,8 +575,7 @@ They should add their own models and operations through the existing authenticat
 module rather than forcing their data into budget transactions.
 
 Still needed: a real (non-Sandbox) connection the user authorizes,
-per-account freshness (PR 3a), the investment history backfill (W1.2 PR 3b),
-further product consent flows, and product-specific integrations.
+unsupported investment accounts (W1.2 PR 4), further product consent flows, and product-specific integrations.
 
 Validation commands:
 
