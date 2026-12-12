@@ -26,6 +26,7 @@ import { createVault } from '#plaid/vault';
 
 import {
   connectionAttention,
+  createAlertHousekeeping,
   createAlertStore,
   enqueueEvaluation,
   evaluateJob,
@@ -67,8 +68,11 @@ export function registerBackgroundJobs(
           : null,
       // A refresh changes the connection's health: check it for alerts.
       {
-        onAttemptEnd: profileId =>
-          enqueueEvaluation(getServerJobs(), profileId),
+        afterOutcome: ({ owner }) => {
+          if (owner.kind === 'profile') {
+            enqueueEvaluation(getServerJobs(), owner.id);
+          }
+        },
       },
     ),
   );
@@ -96,6 +100,7 @@ function registerAlertJobs(db: Database.Database, plaid: PlaidRuntime) {
     ],
     watchedProfiles: () =>
       plaid.store.connections().current.map(c => c.profileId),
+    housekeeping: createAlertHousekeeping(db),
     resolveJobs: getServerJobs,
   };
   registerJob(evaluateJob(deps));

@@ -651,6 +651,45 @@ describe('jobs', () => {
     expect(stored).not.toContain('99.10');
   });
 
+  it('calls afterOutcome once the attempt is recorded, and not for a dropped result', async () => {
+    const seen: Array<[string, string, string | undefined]> = [];
+    const runner = jobs([
+      definition(
+        async ctx => {
+          if (ctx.payload.connectionId === 'bad') {
+            throw new PermanentJobError({ code: 'BAD' });
+          }
+        },
+        {
+          afterOutcome: ({ jobId, owner, outcome }) => {
+            // Recorded first: the job is no longer running when this fires.
+            seen.push([
+              outcome,
+              runner.getJob(jobId, owner)?.state ?? 'missing',
+              owner.kind === 'profile' ? owner.id : undefined,
+            ]);
+            throw new Error('a broken hook does not break the worker');
+          },
+        },
+      ),
+    ]);
+    runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'ok' },
+    });
+    runner.enqueue('test.refresh', {
+      owner: alice,
+      payload: { connectionId: 'bad' },
+    });
+    runner.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(seen).toEqual([
+      ['succeeded', 'succeeded', 'profile-alice'],
+      ['error', 'failed', 'profile-alice'],
+    ]);
+  });
+
   it('aborts a run that passes its timeout and retries it', async () => {
     const attempts: number[] = [];
     const runner = jobs([

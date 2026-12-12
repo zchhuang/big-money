@@ -20,10 +20,10 @@ no preferences (M4).
 | File                              | Owns                                                                     |
 | --------------------------------- | ------------------------------------------------------------------------ |
 | `models.ts`                       | Alert types, severities, drafts, source reports, the inbox view          |
-| `schema.ts`, migration `…-alerts` | `alerts` and `alert_user_state`                                          |
+| `schema.ts`, migration `…-alerts` | `alerts`, `alert_user_state`, `alert_evaluations`                        |
 | `payloads.ts`                     | Reading a stored payload back into its type; refuses what does not match |
-| `repository.ts`                   | Profile-scoped SQL; payloads sealed with the vault                       |
-| `service.ts`                      | Raise, resolve, list, mark read, dismiss                                 |
+| `repository.ts`                   | Profile-scoped SQL, payloads sealed; the sweep's cross-profile purge     |
+| `service.ts`                      | Raise, resolve, remove, list, mark read, dismiss                         |
 | `sources/connection-attention.ts` | Pure: connection health to alerts                                        |
 | `jobs.ts`                         | `alerts.evaluate`, `alerts.sweep`, `enqueueEvaluation`, `scheduleSweep`  |
 | `router.ts`                       | `/alerts` routes                                                         |
@@ -52,7 +52,9 @@ it no alert job is registered, and `GET /alerts` answers an empty inbox with
   again after that reopens the same row as a new occurrence (`openedAt`
   moves, and it is unread and undismissed again for everyone).
 - **Variant.** A draft names what it says in a few machine words (for a
-  connection, `state:action`). When an open alert's variant changes, it
+  connection, its verdict: `severity:reason`, such as `action:reauthorize`;
+  never the raw health state, which changes each time a refresh starts and
+  ends). When an open alert's variant changes, it
   counts as changed: `changedAt` moves, and it is unread and shown again to
   anyone who had read or dismissed it. A changed `lastSeenAt` alone does
   neither.
@@ -64,17 +66,31 @@ it no alert job is registered, and `GET /alerts` answers an empty inbox with
   times are plain, so lists and dedupe need no decryption.
 - **Inbox:** open alerts, newest change first, then alerts resolved in the
   last 30 days. `unread` counts open alerts the person has neither read nor
-  dismissed since they last changed.
+  dismissed since they last changed. A row that cannot be read back (a
+  payload that does not open or parse, a type this server does not know) is
+  left out and logged by id and type only, never its payload; the rest of
+  the inbox still shows.
+- **A member added later** sees the profile's open alerts, and those resolved
+  in the last 30 days, as unread: they have no read state yet. That is fine
+  while sharing a profile (W6.2) is deferred.
+- **Older evaluations lose.** Each report is applied with the time its
+  source read it. `alert_evaluations` keeps the latest time applied per
+  profile and type, and a report older than that changes nothing, so a slow
+  run cannot resolve an alert a newer run raised, or reopen one it resolved.
+- **Retention.** The hourly sweep deletes alerts resolved more than 30 days
+  ago, with every member's read and dismissed state for them.
 
 ## Sources
 
 A source returns a **complete report** for one alert type and profile:
 
+- `subjects`: every key it watches (each connection), whatever its state;
 - `raised`: what should be open now;
 - `unknown`: keys it cannot judge yet, whose open alerts stay as they are.
 
-Every other open alert of that type resolves, including the alert of a
-subject that is gone (a removed connection).
+Every other open alert of that type resolves. An alert whose subject is gone
+(a removed connection), open or resolved, is deleted with its members'
+state: there is nothing left to fix or to look at.
 
 ### `connection.attention`
 
@@ -84,7 +100,8 @@ open exactly while the connection row asks for something:
 
 | Health                                              | Alert                             |
 | --------------------------------------------------- | --------------------------------- |
-| `action_needed` (any action)                        | open, `action`                    |
+| `action_needed` with something to do                | open, `action`                    |
+| `action_needed` with action `wait`                  | open, `warning`                   |
 | `reauthorize_soon` on a connection still collecting | open, `warning`                   |
 | `stale`                                             | open, `warning`                   |
 | `healthy`                                           | resolves                          |
@@ -102,15 +119,19 @@ trying, and the row itself says so.
 `alerts.evaluate` runs every source for one profile (owner `profile`, one
 live job per profile, `rerunIfRunning`). It is queued:
 
-- after every attempt of a connection's refresh, succeeded or failed, 30
-  seconds later. The refresh's outcome is recorded after its handler
-  returns, and an evaluation that ran first would see it still running;
+- after every attempt of a connection's refresh, succeeded or failed, from
+  the job's `afterOutcome` hook ([JOBS.md](JOBS.md)), which fires once the
+  attempt's result is recorded. The evaluation reads health that already
+  includes it, with no delay to get wrong. If an evaluation is already
+  running, joining it asks for one more run after it;
 - when a Plaid webhook is new (it can change health without a refresh);
-- when a connection is removed, at once, so its alert resolves;
-- by `alerts.sweep`, an hourly `system` schedule that queues an evaluation
-  for every profile with a stored Plaid connection. It touches no one's
-  data itself; each evaluation runs under its profile's owner check. This
-  is what notices a connection going `stale`, which has no event.
+- when a connection is removed, so its alerts go;
+- by `alerts.sweep`, an hourly `system` schedule. It purges alerts resolved
+  past the inbox window, then queues an evaluation for every profile with a
+  stored Plaid connection or with open alerts (a profile whose last
+  connection went). It reads no payloads; each evaluation runs under its
+  profile's owner check. This is what notices a connection going `stale`,
+  which has no event.
 
 The jobs follow [JOBS.md](JOBS.md): retries, leases and owner checks come
 from the framework, and no alert code runs a timer.
@@ -156,14 +177,19 @@ Alerts:
 ## Tests
 
 - `alerts/alerts.test.ts` (real SQLite): the source's mapping of every
-  health state; raising once on repeat and from a second database
-  connection; resolve, reopen, and a removed connection; staying open while
-  refreshing or retrying; a changed variant surfacing again; the 30-day
-  window; refused drafts; per-member read and dismissed; another profile's
+  health state; a "sign in soon" alert not surfacing again as refreshes
+  come and go; raising once on repeat and from a second database
+  connection; resolve and reopen; a removed connection's alerts deleted
+  with their member state; an older evaluation ignored; an unreadable row
+  skipped and logged without its payload; staying open while refreshing or
+  retrying; a changed variant surfacing again; the 30-day window; refused
+  drafts; per-member read and dismissed; another profile's
   alerts neither listed nor marked; sealed payloads (no name or code in the
   table) bound to their profile; cascade with the profile; and the jobs end
   to end: a refresh failing for a login raises the alert, a successful one
-  resolves it, and the sweep queues one evaluation per profile.
+  resolves it, an evaluation already running when the refresh ends is run
+  again after it, the sweep queues one evaluation per profile, including a
+  profile with only open alerts, and it purges expired alerts.
 - `alerts/router.test.ts`: the list for the signed-in person only, marks
   stored for that person, another profile's id not marked, bad ids, no
   session, and alerts off.
@@ -183,4 +209,3 @@ Alerts:
 - `transaction.large`, `balance.low`, `summary.daily`, and preferences (M4).
 - Budget-side alerts (overspent categories, held-back bank changes) and
   W4's bill alerts (W10.4).
-- Pruning resolved alerts older than the inbox window.

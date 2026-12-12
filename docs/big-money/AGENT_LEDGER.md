@@ -3368,6 +3368,71 @@ and completed-task reports. Their checks are historical results, not new reruns.
   `app-init-failure` branch), its group stays, and requests held for it
   wait until another backend connects.
 
+## 2026-12-12 — CI on GitHub-hosted runners (`claude/ci-github-runners`)
+
+- **Scope:** stop CI runs that could never succeed in this repo.
+- **Cause:** the workflows came from upstream Actual and ran on Depot runners
+  (`depot-ubuntu-latest` and others), which this repo does not have. Their
+  jobs stayed queued until cancelled, and several `pull_request_target`
+  workflows failed at startup, sending a failure notice each time.
+- **Changes:**
+  - Every kept workflow runs on GitHub-hosted runners (`ubuntu-latest`,
+    `ubuntu-24.04`, `ubuntu-22.04`, `windows-2022`, `macos-latest`). The Depot
+    test-report steps and their OIDC permission are removed.
+  - Removed workflows that serve only upstream: publishing (npm, Docker,
+    Flathub, Microsoft Store, nightly Electron, Netlify, CRDT), release-branch
+    cuts, Discord, Weblate strings, the theme catalog scan, issue bots, the
+    fork welcome, points counting, the news feed check (it rebuilds the feed
+    from upstream's blog, which never matches the fork's own feed), the stale-PR closer (it would close agent
+    PRs), autofix.ci (needs its app), size comparison, and the `/update-vrt`
+    pair (needs a token this repo lacks). The running-vrts skill and the VRT
+    comment no longer point at `/update-vrt`.
+  - Removed what only those workflows used: the points and feature-request
+    scripts, the bundle-stats comment scripts, the `@octokit/rest`,
+    `minimatch` and `p-limit` devDependencies, the Depot E2E report job and
+    JUnit uploads, and actionlint's `depot-*` runner allowance.
+  - Removed dependency review: it needs the repository's dependency graph,
+    which is off. Turn that on in the repo settings before bringing it back.
+  - Kept: agent files, check (lint, typecheck, tests), build, CodeQL, e2e,
+    API browser test, Electron PR build, CRDT version,
+    do-not-merge, docs spelling, release notes, the `[AI]` label,
+    and the VRT and migration comments.
+- **Checks:** `python3 scripts/agent_files.py check` ok; oxfmt clean on the
+  changed files. Whether each kept workflow passes on GitHub-hosted runners
+  is awaiting this PR's own CI run.
+
+## 2026-12-12 — Clear knip's unused-code findings (`claude/knip-clean`)
+
+- **Scope:** make CI's `knip` job pass on `main`.
+- **Findings and resolutions:**
+  - `bin/generate-brand-assets.mjs` (BRAND.md says to run it by hand) and
+    `bin/setup-plaid.mjs` (PLAID.md, README, and `setup-plaid-sandbox.sh` run
+    it): kept and declared as root entries in `knip.json`. That makes knip
+    see the root `sharp` devDependency the brand script imports. The script
+    shells out to macOS `iconutil`, now listed in the root `ignoreBinaries`.
+  - `packages/cli/scripts/verify-categorization.mjs` (the smoke test in
+    CATEGORIZATION.md and the CLI guide): kept and declared as a CLI entry,
+    alongside `src/index.ts` so the CLI's default entry still counts.
+  - Sidebar `Item.tsx`: deleted. Its only importer, `PrimaryButtons.tsx`,
+    went in the Night Shift restyle (#7).
+  - `hooks/useSendPlatformRequest.ts`: deleted. Its last caller was removed
+    in "Improve recurring discovery and schedule review".
+  - `sync-server/src/financial/index.ts` and `profiles/index.ts`: deleted
+    rather than wired in. Every caller imports the owning file through the
+    `#financial/*` and `#profiles/*` subpaths (schema, repository,
+    validation, test helpers), most of which the barrels never exported, and
+    there is no bare `#financial` alias. Routing callers through them would
+    be a broad rewrite, not a trivial wiring. FINANCIAL_DATA.md now
+    describes the subpath imports.
+  - `@fontsource-variable/inter` (desktop-client): removed; the Night Shift
+    restyle replaced Inter with IBM Plex.
+  - `packages/desktop-client/src/setupTests.ts` and
+    `@testing-library/jest-dom` from the brief were already gone on `main`.
+- **Checks:** `yarn knip` exit 0 (after `yarn build:plugins-service`, as CI);
+  `yarn typecheck` 10/10; `yarn lint:fix` clean; `yarn test` 10/10.
+- **Remaining:** knip's configuration hints (stale ignores, loot-core entry
+  globs) are not failures and are left for a separate cleanup.
+
 ## 2026-12-12 — W10 plan and milestone 1: alerts model, store, inbox routes (`claude/alerts-framework-35cda9`)
 
 - **Scope/branch:** `claude/alerts-framework-35cda9`, from main c43852802.
@@ -3387,6 +3452,14 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - M3 plan amended for the owner's Tailscale-only server (coordinator, 2026-12-12): offline alert detail cached from the push, `channel.push_stopped` on 404/410, resubscribe on open, last delivery in Settings.
 - **Not exercised:** a live server with Plaid Sandbox (the inbox has no screen until M2; the jobs were run end to end in tests with a fixture connector).
 - **Remaining:** M2 (inbox screen), M3 (Web Push, after the owner answers), M4 (more sources, preferences), M5 (webhook), W10.4.
+- **Review fixes (coordinator review of #83 at 000527d8d):**
+  - Must-fix: the variant is the verdict (`severity:reason`), not the raw health state, so "sign in soon" no longer surfaces again each time a refresh starts and ends. `action_needed` with action `wait` is a `warning`.
+  - Jobs gain `afterOutcome`, called once an attempt's result is recorded. The refresh job queues evaluation from it with no delay; `onAttemptEnd` and the 30 s delay are gone. That delay could be skipped anyway, because a rerun is requeued at once and joining keeps the earlier run time.
+  - Sources report `subjects`; an alert whose subject is gone is deleted with its member state. The hourly sweep purges alerts resolved more than 30 days ago and also evaluates profiles that have open alerts.
+  - `alert_evaluations` (in the same unreleased migration) keeps the last evaluation time per profile and type. Evaluation takes its time before reading, and an older report changes nothing.
+  - `list` skips a row it cannot read back, logging only its id and type.
+  - `plaid/router.ts` imports `#alerts/index`. ALERTS.md notes that a member added later sees open and recent alerts as unread.
+  - Tests, each shown red first or by a break: the flapping variant and `wait` severity (red before the change); the hook moved ahead of `finish` (the jobs test and the alert race test both red); no purge, no removal, no skip of bad rows, no watermark, and watched profiles only (each red).
 
 ## 2026-12-12 — W10 milestone 2: the alerts inbox (`claude/alerts-inbox-m2`, stacked on M1)
 

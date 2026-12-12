@@ -55,7 +55,11 @@ export function createAlertRepository(
   function context(id: string) {
     return `alert:${profileId}:${id}`;
   }
-  function toRow(row: StoredRow): AlertRow {
+  function toRow(
+    row: StoredRow,
+    open: (sealed: string, aad: string) => unknown = (sealed, aad) =>
+      vault.open(sealed, aad),
+  ): AlertRow {
     return {
       id: row.id,
       type: row.type,
@@ -63,12 +67,20 @@ export function createAlertRepository(
       severity: row.severity,
       state: row.state,
       variant: row.variant,
-      payload: vault.open(row.payload, context(row.id)),
+      payload: open(row.payload, context(row.id)),
       openedAt: row.opened_at,
       lastSeenAt: row.last_seen_at,
       changedAt: row.changed_at,
       resolvedAt: row.resolved_at,
     };
+  }
+
+  function openOrUndefined(sealed: string, aad: string): unknown {
+    try {
+      return vault.open(sealed, aad);
+    } catch {
+      return undefined;
+    }
   }
 
   return {
@@ -124,6 +136,44 @@ export function createAlertRepository(
       );
     },
 
+    /** When this type was last evaluated for the profile, if ever. */
+    evaluatedAt(type: AlertType): number | null {
+      const row = db
+        .prepare<[string, string], { evaluated_at: number }>(
+          `SELECT evaluated_at FROM alert_evaluations WHERE profile_id = ? AND type = ?`,
+        )
+        .get(profileId, type);
+      return row?.evaluated_at ?? null;
+    },
+
+    setEvaluatedAt(type: AlertType, at: number) {
+      db.prepare(
+        `INSERT INTO alert_evaluations (profile_id, type, evaluated_at) VALUES (?, ?, ?)
+         ON CONFLICT(profile_id, type) DO UPDATE SET evaluated_at = excluded.evaluated_at`,
+      ).run(profileId, type, at);
+    },
+
+    /** Every alert of a type, open or resolved: ids and keys only. */
+    keys(type: AlertType): { id: string; dedupeKey: string }[] {
+      return db
+        .prepare<[string, string], { id: string; dedupe_key: string }>(
+          `SELECT id, dedupe_key FROM alerts WHERE profile_id = ? AND type = ?`,
+        )
+        .all(profileId, type)
+        .map(row => ({ id: row.id, dedupeKey: row.dedupe_key }));
+    },
+
+    /** Deletes an alert and what each member did with it. */
+    remove(id: string) {
+      db.prepare(
+        `DELETE FROM alert_user_state WHERE profile_id = ? AND alert_id = ?`,
+      ).run(profileId, id);
+      db.prepare(`DELETE FROM alerts WHERE profile_id = ? AND id = ?`).run(
+        profileId,
+        id,
+      );
+    },
+
     /** Open alerts of a type: their ids and keys, without opening payloads. */
     openKeys(type: AlertType): { id: string; dedupeKey: string }[] {
       return db
@@ -143,7 +193,8 @@ export function createAlertRepository(
 
     /**
      * Open alerts and those resolved since `resolvedSince`, with what this
-     * person did with each. Newest change first.
+     * person did with each. Newest change first. A payload that cannot be
+     * opened comes back as `undefined`, for the caller to skip.
      */
     listFor(
       userId: string,
@@ -165,7 +216,7 @@ export function createAlertRepository(
         )
         .all(userId, profileId, resolvedSince ?? Number.MAX_SAFE_INTEGER, limit)
         .map(row => ({
-          ...toRow(row),
+          ...toRow(row, openOrUndefined),
           readAt: row.read_at,
           dismissedAt: row.dismissed_at,
         }));
@@ -200,3 +251,41 @@ export function createAlertRepository(
 }
 
 export type AlertRepository = ReturnType<typeof createAlertRepository>;
+
+/**
+ * Housekeeping across profiles, for the sweep job only. It reads no payloads
+ * and touches nothing a person sees until it is gone anyway.
+ */
+export function createAlertHousekeeping(db: Database.Database) {
+  return {
+    /** Deletes alerts resolved before `before`, with their per-member state. */
+    purgeResolved(before: number): number {
+      return db
+        .transaction(() => {
+          db.prepare(
+            `DELETE FROM alert_user_state WHERE (profile_id, alert_id) IN (
+               SELECT profile_id, id FROM alerts
+               WHERE state = 'resolved' AND resolved_at < ?)`,
+          ).run(before);
+          return db
+            .prepare(
+              `DELETE FROM alerts WHERE state = 'resolved' AND resolved_at < ?`,
+            )
+            .run(before).changes;
+        })
+        .immediate();
+    },
+
+    /** Profiles that have open alerts. */
+    profilesWithOpenAlerts(): string[] {
+      return db
+        .prepare<[], { profile_id: string }>(
+          `SELECT DISTINCT profile_id FROM alerts WHERE state = 'open'`,
+        )
+        .all()
+        .map(row => row.profile_id);
+    },
+  };
+}
+
+export type AlertHousekeeping = ReturnType<typeof createAlertHousekeeping>;

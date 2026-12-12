@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import express from 'express';
 
 import { getAccountDb } from '#account-db';
-import { enqueueEvaluation } from '#alerts/jobs';
+import { enqueueEvaluation } from '#alerts/index';
 import {
   cancelRefreshes,
   enqueueRefresh,
@@ -380,7 +380,7 @@ export function createPlaidRouter(
     if (jobs) {
       scheduleQuietly(() => stopRefreshing(jobs, profileId, payload));
       // Its alert resolves: the connection is gone.
-      scheduleQuietly(() => enqueueEvaluation(jobs, profileId, 0));
+      scheduleQuietly(() => enqueueEvaluation(jobs, profileId));
     }
   });
   return router;

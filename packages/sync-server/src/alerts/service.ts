@@ -26,7 +26,20 @@ function iso(ms: number) {
   return new Date(ms).toISOString();
 }
 
-function toView(row: AlertUserRow): AlertView {
+/** The member's view of a row, or null when it cannot be read back. */
+function toView(row: AlertUserRow): AlertView | null {
+  try {
+    return readView(row);
+  } catch {
+    // One bad row must not empty the inbox. Name it, never its payload.
+    console.warn(
+      `Skipping alert ${row.id} of type ${JSON.stringify(row.type)}: it could not be read`,
+    );
+    return null;
+  }
+}
+
+function readView(row: AlertUserRow): AlertView {
   if (!isAlertType(row.type)) throw new Error('alert-type-unknown');
   return {
     id: row.id,
@@ -46,11 +59,14 @@ function toView(row: AlertUserRow): AlertView {
 export function createAlertService(repository: AlertRepository) {
   return {
     /**
-     * Applies one source's complete view of one type. Idempotent: applying
-     * the same report again changes only `lastSeenAt`, so overlapping
-     * evaluations never raise twice.
+     * Applies one source's complete view of one type, as it was when the
+     * source read it (`evaluatedAt`). Idempotent: applying the same report
+     * again changes only `lastSeenAt`, so overlapping evaluations never raise
+     * twice. A report older than the last one applied for the type changes
+     * nothing, so a slow evaluation cannot undo a newer one.
      */
-    apply(report: SourceReport, now: number): ApplyResult {
+    apply(report: SourceReport, evaluatedAt: number): ApplyResult {
+      const now = evaluatedAt;
       const type: AlertType = report.type;
       for (const draft of report.raised) {
         if (
@@ -64,12 +80,24 @@ export function createAlertService(repository: AlertRepository) {
         parseAlertPayload(type, draft.payload);
       }
       return repository.transaction(() => {
+        const removed: string[] = [];
         const surfaced: string[] = [];
         const resolved: string[] = [];
+        const last = repository.evaluatedAt(type);
+        if (last !== null && evaluatedAt < last) {
+          return { removed, surfaced, resolved };
+        }
+        repository.setEvaluatedAt(type, evaluatedAt);
         const keep = new Set([
           ...report.raised.map(draft => draft.dedupeKey),
           ...report.unknown,
         ]);
+        const subjects = new Set([...report.subjects, ...keep]);
+        for (const alert of repository.keys(type)) {
+          if (subjects.has(alert.dedupeKey)) continue;
+          repository.remove(alert.id);
+          removed.push(alert.id);
+        }
         for (const draft of report.raised) {
           const existing = repository.find(type, draft.dedupeKey);
           if (!existing) {
@@ -110,7 +138,7 @@ export function createAlertService(repository: AlertRepository) {
           repository.resolve(open.id, now);
           resolved.push(open.id);
         }
-        return { surfaced, resolved };
+        return { removed, surfaced, resolved };
       });
     },
 
@@ -118,7 +146,8 @@ export function createAlertService(repository: AlertRepository) {
     list(userId: string, now: number): AlertList {
       const alerts = repository
         .listFor(userId, now - RESOLVED_KEPT_MS, LIST_LIMIT)
-        .map(toView);
+        .map(toView)
+        .filter(alert => alert !== null);
       return {
         alerts,
         unread: alerts.filter(
