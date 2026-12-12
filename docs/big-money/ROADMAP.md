@@ -56,6 +56,69 @@ source identifiers, capability discovery, and connection health.
   account; implement the chosen connector and statement backfill. Merchant payment
   acceptance is not evidence of personal transaction-history access.
 
+**What the user must do next (2026-12-12).** Everything left in W1.2–W1.4
+waits on the steps below; the agent-side groundwork is merged. Keep every
+key, secret and token in the local `.env.plaid` (or the Google equivalent)
+on your machine. Never paste one into chat, an issue, a PR or a commit.
+Report answers as yes/no, counts, dates and column names only.
+
+_W1.2 Fidelity — needs Plaid Production:_
+
+1. In the Plaid Dashboard, request Production access with the Transactions
+   and Investments products, and finish Plaid's company and use-case
+   questions.
+2. Once approved, put the Production client ID and secret into
+   `.env.plaid` yourself and set `PLAID_ENV=production`. Keep the Sandbox
+   values somewhere you can restore them.
+3. Restart the server with `.env.plaid` loaded, open Settings → Bank Sync,
+   choose **Connect a bank**, find Fidelity and sign in on Plaid's page.
+   If Plaid asks for an OAuth redirect for Fidelity, register the HTTPS
+   redirect URI in the Dashboard first and set `PLAID_REDIRECT_URI`.
+4. On the Fidelity row, use **Load history**. Then tell the coordinator,
+   per account type and without balances or names: did it appear, does it
+   show holdings or say why not, and how far back does activity go?
+
+Unblocks: the W1.2 acceptance (the user's own Fidelity accounts, holdings,
+activity and history depth), and the W1.1 "real connection" item. Before a
+coverage report runs against Production, an agent must lengthen the
+`plaid:check-investments` retry budget (PLAID.md).
+
+_W1.3 Venmo — needs Gmail authorization:_
+
+1. Create a Google Cloud project for this server only, and enable the
+   Gmail API in it.
+2. Configure the OAuth consent screen as External, in Testing, and add
+   your own Gmail address as the only test user. Request only the
+   read-only Gmail scope. In Testing, Google expires the authorization
+   after 7 days, which is acceptable for validation.
+3. Create an OAuth client and keep its ID and secret in a local env file
+   on the server, as for Plaid. An agent then builds the fetch and
+   connector against it; you click through Google's consent page
+   yourself.
+4. Answer: does this Gmail account fetch mail from other accounts by POP,
+   or hold imported mail? (GMAIL.md, Open risks.)
+5. Once mail can be read, let an agent compare Venmo's real templates,
+   sender addresses and DKIM signatures (`h=` covering `To`, no `l=`)
+   against the parser, reporting only template names and yes/no answers.
+
+Unblocks: fetching from Gmail, the Venmo connector and refresh job, the
+Bank Sync row, and the historical coverage test. Steps 4 and 5 decide
+whether the delivery-block check and recipient check can be enforced.
+
+_W1.4 PayPal — needs the user's PayPal account (plan
+`plans/w1-4-paypal.md`, milestone 1):_
+
+1. After W1.2 step 2 (Production keys), connect PayPal in Bank Sync
+   through Plaid, with MFA on. Report whether it connects, which accounts
+   appear (wallet, PayPal card) and how far back transactions go.
+2. On paypal.com, download one month of Activity as CSV with Payment
+   Source ticked. Share the header row only, never a data row.
+3. Confirm the values you see in the Balance Impact and Status columns.
+
+Unblocks: the PayPal route decision (Plaid, CSV, or both with a cutoff),
+then the CSV parser, which waits on the real header row, and the import
+control on Bank Sync.
+
 **Done when:** each target source has a tested ingestion route or a documented
 coverage blocker/fallback; repeated runs do not duplicate source records; failures
 are actionable; each account shows the source and last successful collection.
@@ -193,6 +256,9 @@ Not verified, or not done, for W1.2:
 fixtures.** See [VENMO.md](VENMO.md) and `plans/w1-3-venmo-email.md`.
 
 - **Done:**
+  - Gmail message decoding (`src/gmail/`, [GMAIL.md](GMAIL.md), #59), on
+    invented message resources: headers, charsets, HTML to text, the one
+    recipient, and Gmail's own DKIM and DMARC verdict.
   - `parseVenmoEmail` covers payments, requests, transfers, instant-transfer
     fees and refunds, with an exact sender check.
   - `venmoEmailSource` maps them onto one wallet, with transfer hints and a
@@ -204,7 +270,7 @@ fixtures.** See [VENMO.md](VENMO.md) and `plans/w1-3-venmo-email.md`.
   - Gmail authorization and a Google Cloud project.
   - Checking the templates and sender list against the user's real mail.
   - Testing historical coverage.
-- **Not done:** the Gmail transport, the connector and refresh job, the
+- **Not done:** fetching from Gmail, the connector and refresh job, the
   Bank Sync row, and the scraper investigation.
 
 ### W2. Financial Data and Reconciliation
