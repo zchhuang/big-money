@@ -1,0 +1,379 @@
+---
+slug: alerts
+status: draft
+created: 2026-12-12
+---
+
+# W10: Alerts and notifications
+
+## Purpose
+
+The owner has no way to learn that something needs them without opening the
+app: a bank login expired three days ago, a large charge posted, a checking
+account is about to run dry. A gap analysis against Copilot Money ranked
+"alerts and daily summary" third. When this workstream is done, the owner's
+own server evaluates alert rules on a schedule and after every bank refresh,
+keeps every alert in an in-app inbox, and pushes the ones the owner chose to
+their phone's lock screen, saying no more than the owner allowed.
+
+## Requirements
+
+- From the coordinator (2026-12-12): a **general framework**, not one-off
+  alerts: sources, an alert model (type, severity, dedupe key, payload with
+  no secrets), per-type preferences (on/off, threshold, channel, quiet hours,
+  digest or immediate), pluggable channels, a delivery log with retry and
+  dedupe, and an in-app inbox as the baseline channel.
+- Delivery to the owner's **phone**, from the owner's own self-hosted server
+  (a long-running server they control, reachable from the phone).
+- 2–4 first alert types that run on data that exists today.
+- Milestones as separate, reviewable PRs, each with tests that fail first.
+- Standing rules: no secrets or real financial data in code, tests, docs,
+  PRs or screenshots; `theme.*` tokens and Night Shift for any UI.
+
+## Where it fits in the roadmap
+
+The roadmap has no alerts workstream. W4 owns "renewal/price alerts" for
+subscriptions, and W7.1 mentions "the phone alert above the review queue",
+but there is no shared mechanism. Proposed:
+
+**W10. Alerts and Notifications** (new, G2-adjacent)
+
+- **W10.1 — Framework and inbox:** alert model, store, evaluation job, in-app
+  inbox, first server-side sources.
+- **W10.2 — Phone delivery:** Web Push channel, lock-screen content policy,
+  delivery log, quiet hours.
+- **W10.3 — Preferences and more sources:** per-type settings UI, daily
+  summary, generic webhook channel.
+- **W10.4 — Budget-side sources (later):** overspent categories, new
+  held-back changes, bills due (waits on W4.2).
+
+**Dependencies:** W8.1 jobs (done), W6.1 profiles (done), W1.1 connection
+health (done), W2 balances and transactions (done for Plaid). W10.2 needs
+the self-hosted-server migration (in progress in a parallel session) to
+leave the app served over **HTTPS with a certificate the phone trusts**: Web
+Push and service workers do not work over plain HTTP. W4 later emits its
+renewal and bill alerts through W10 instead of building its own.
+
+## What exists today
+
+Checked in the code on 2026-12-12:
+
+- **Jobs** (`packages/sync-server/src/jobs/`, JOBS.md): persisted queue,
+  per-key coalescing, retries with backoff, cron schedules with timezones,
+  owner kinds `profile` / `user` / `system`, error codes without provider
+  text. This is the scheduler, the retry engine, and the dedupe of in-flight
+  work: alerts add no timers of their own.
+- **Connection health** (`connectors/health.ts`): `connectionHealth()` is a
+  pure function of the refresh job's status plus the provider's own action
+  (`reauthorize_soon` from a Plaid webhook), returning `action_needed`,
+  `stale`, `retrying`, etc. A ready-made condition source.
+- **Refresh** (`connectors/refresh.ts`): `connectors.refresh` job per
+  profile and connection; after `connector.collect()` succeeds new
+  observations, transactions and balances are in the financial store.
+- **Financial store** (`financial/store.ts`): canonical transactions (a
+  posted transaction keeps its pending predecessor's canonical ID, so one ID
+  per real charge), `financial_account_balances`, matched transfers (L016).
+  Payloads are sealed with the vault.
+- **Profiles** (`profiles/`): a profile owns bank data; `profile_members`
+  says which users see it. Users are independent today (W6.2 deferred).
+- **PWA**: `vite.config.mts` uses `VitePWA` in `generateSW` mode
+  (`registerType: 'prompt'`), `public/site.webmanifest` exists, and
+  `browser-preload.js` registers the worker outside dev. No push handler.
+  Electron builds have no service worker.
+- **In-app toasts**: Actual's `notifications` slice is transient UI, not an
+  inbox. Not reusable as storage; reusable for "new alert" toasts.
+- **Budget-side facts live in the budget file**, not on the server: the
+  held list (`financial-held-review` in loot-core) and category balances are
+  computed in the client from the budget. The server keeps the budget only
+  as sync messages (possibly end-to-end encrypted), so it cannot evaluate
+  "overspent" or "new held rows" by itself. This is why W10.4 is separate.
+
+## Approaches considered
+
+1. **Server-side alerts module on the job framework (recommended).** A new
+   `src/alerts/` module in the sync server. Sources run as jobs (after each
+   refresh, and on cron), raise alerts into SQLite, and a delivery job fans
+   each alert out to the user's channels. The inbox is an authenticated
+   route plus a loot-core handler. _Buys:_ alerts fire with no device open;
+   retries, dedupe and restart-safety come from jobs; one place to add W4's
+   alerts later. _Costs:_ new tables, a module, one push dependency; can't
+   see budget-only facts without W10.4.
+2. **Client-side evaluation in loot-core.** Rules run in the app after each
+   sync and show local notifications. _Buys:_ sees the budget (overspent,
+   held rows) for free. _Costs:_ nothing fires unless the app is open, which
+   defeats "tell my phone"; each device evaluates separately and duplicates.
+   Rejected as the core; kept as the W10.4 path where a client _reports_
+   budget-side conditions to the server inbox.
+3. **External notifier glued on.** A cron script using the CLI/API that
+   posts to ntfy or Apprise. _Buys:_ least code. _Costs:_ no inbox, no
+   preferences, no dedupe or delivery log, another moving part to run, and
+   amounts go to a third party in plain text. Rejected; a generic webhook
+   channel inside approach 1 gives the same reach.
+
+## Framework shape (approach 1)
+
+### Module layout (`packages/sync-server/src/alerts/`)
+
+| File                    | Owns                                                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `models.ts`             | `AlertType`, `Severity`, `Alert`, `AlertPreference`, `Channel`, `Delivery`; the type registry contract                   |
+| `schema.ts` + migration | Tables below                                                                                                             |
+| `repository.ts`         | Scoped SQL; sealing/opening payloads with the vault; atomic raise-or-touch                                               |
+| `service.ts`            | Raise / resolve / read / dismiss; preference resolution; fan-out to deliveries; quiet-hours and digest timing            |
+| `sources/*.ts`          | One file per source: a pure `evaluate(facts, prefs) → AlertDraft[]` and a thin reader that gathers `facts` from stores   |
+| `render.ts`             | Pure: alert + detail policy → notification title/body (generic or detailed) and the inbox text                           |
+| `channels/*.ts`         | Adapters: `inbox` (implicit), `webpush`, later `webhook`. Each: `send(endpoint, message, signal) → result`, `classify()` |
+| `jobs.ts`               | `alerts.evaluate`, `alerts.deliver`, `alerts.digest` job definitions                                                     |
+| `router.ts`             | `/alerts` routes behind `validateSessionMiddleware` + `requireProfileMiddleware`                                         |
+| `index.ts`              | Composition                                                                                                              |
+
+loot-core gets handlers (`alerts-list`, `alerts-read`, `alerts-dismiss`,
+`alerts-prefs-get/set`, `alerts-push-subscribe/unsubscribe`) beside the
+`financial/app.ts` handlers; desktop-client gets the inbox and settings.
+
+### Alert model
+
+```ts
+type AlertSeverity = 'info' | 'warning' | 'action'; // 'action' = you must do something
+type AlertKind = 'event' | 'condition';
+// event: happens once (a large transaction). Never re-raised.
+// condition: true until it isn't (login expired, low balance).
+//   Raising an open one only touches last_seen_at; resolving closes it;
+//   raising again after resolve reopens it and notifies again.
+
+type Alert = {
+  id: string;
+  profileId: string;
+  type: string; // 'connection.attention', 'transaction.large', …
+  severity: AlertSeverity;
+  dedupeKey: string; // type-defined, IDs only: `${connectionId}`, `${transactionId}`
+  state: 'open' | 'resolved';
+  payload: AlertPayload; // typed per alert type; sealed at rest
+  firstSeenAt: string;
+  lastSeenAt: string;
+  resolvedAt: string | null;
+};
+```
+
+- **Payload rules.** IDs, account display name, amount in minor units with
+  currency, merchant name, connection code/action. Never tokens, provider
+  messages, account numbers. Sealed with the vault like other financial
+  payloads, because it holds amounts and merchants.
+- **Dedupe.** Unique `(profile_id, type, dedupe_key)`. Raise is an
+  idempotent upsert, so a re-run evaluation (jobs may overlap after a lost
+  lease) cannot double-raise. Event alerts additionally carry a per-source
+  watermark (below) so old history is never alerted on.
+- **Type registry.** Each type registers `{type, kind, severity,
+  defaultPrefs, render, paramsSchema}`. Adding W4's `bill.due` later is a
+  new registration, not a framework change.
+
+### Sources and evaluation
+
+- `alerts.evaluate` job, owner `{kind: 'profile'}`, key per profile, run
+  with `rerunIfRunning` (so a refresh finishing mid-evaluation triggers one
+  more pass). Enqueued:
+  - by the refresh job after `collect()` succeeds **and** when it fails
+    permanently (both change connection health);
+  - by the Plaid webhook path when a provider action arrives;
+  - by a cron schedule (hourly) as a backstop for `stale` and for
+    conditions that resolve on their own.
+- Each source reads its facts through existing stores (never raw SQL across
+  modules) and returns drafts; the service upserts them and resolves open
+  condition alerts the source no longer reports.
+- **Watermark** per `(profile, source)`: event sources only consider
+  transactions first seen after it. On first enable the watermark starts at
+  "now", so turning alerts on never floods with history.
+
+### Preferences
+
+Per user, per profile, per type (rows exist only when changed; defaults come
+from the registry):
+
+| Field      | Meaning                                                               |
+| ---------- | --------------------------------------------------------------------- |
+| `enabled`  | Raise into the inbox at all                                           |
+| `params`   | Type-specific: threshold in minor units + currency, accounts included |
+| `channels` | Which of the user's endpoints get it (inbox always does)              |
+| `mode`     | `immediate` or `digest`                                               |
+
+Per user: `timezone`, `quiet_hours` (start/end, local), `digest_time`,
+`lock_screen_detail` (`generic` | `detailed`). Quiet hours delay `warning`
+and `info` pushes until the window ends; `action` alerts too unless the
+owner opts `action` out of quiet hours (open question 4).
+
+### Channels and the delivery log
+
+- `channel_endpoints`: per user; `kind` (`webpush`, later `webhook`),
+  a label ("iPhone"), config **sealed** (a push subscription's endpoint and
+  keys are bearer-like), `last_success_at`, `failure_count`, `disabled_at`.
+- `alert_deliveries`: one row per `(alert occurrence, endpoint)`; unique, so
+  fan-out is idempotent. `state`: `queued | sent | failed | gone |
+  suppressed` (suppressed = prefs or quiet hours said no; kept for the log).
+  `attempts`, `last_error_code` (our code only), `sent_at`.
+- Each delivery runs as an `alerts.deliver` job keyed by delivery ID: the
+  job framework supplies retries, backoff and the attempt cap. `runAt` is
+  the end of quiet hours when relevant. A `404/410` from a push service
+  marks the endpoint `gone` and disables it (the phone unsubscribed).
+- `alerts.digest`: a cron schedule per user at `digest_time` in their
+  timezone; collects digest-mode alerts since the last digest into one
+  push and one inbox entry.
+- The **inbox** is not an endpoint: every raised alert is in it. Read and
+  dismissed state is per user (`alert_user_state`), since a profile may
+  later have more than one member.
+
+### Storage (one migration)
+
+`alerts`, `alert_user_state`, `alert_source_watermarks`, `alert_preferences`,
+`alert_user_settings`, `channel_endpoints`, `alert_deliveries`. All scoped by
+`profile_id` and/or `user_id`; deleting a profile calls `cancelOwner` and
+deletes its alerts; deleting a user deletes their endpoints and prefs.
+VAPID keys: one server key pair, generated on first use, private key sealed
+in a server-level secret row (not a profile secret: it identifies the
+server, not a connector). Never logged, never in `/health`.
+
+## Phone delivery options
+
+| Option                          | Owner setup                                                                                   | iOS                                                                               | Android                          | Cost                         | Who can read the content                                                                                                      |
+| ------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| **Web Push to the PWA**         | Server on HTTPS with a trusted cert; open the app on the phone, Add to Home Screen, tap Allow | 16.4+, **only** as a Home Screen app                                              | Chrome/Firefox, installed or not | Free                         | Nobody in transit: payload is end-to-end encrypted (RFC 8291). Apple/Google/Mozilla see endpoint, timing, size, sender origin |
+| ntfy, self-hosted               | Run and expose another service; install the ntfy app; subscribe to a topic                    | Instant only via ntfy.sh's upstream relay (forwards a poll trigger, not the text) | Full, via its own connection     | Free                         | Plain text on your ntfy server; no end-to-end encryption                                                                      |
+| ntfy.sh                         | Install the app, pick a hard-to-guess topic (reserved topics are paid)                        | Yes                                                                               | Yes                              | Free / paid tiers            | ntfy.sh operator sees full text; anyone who guesses the topic can read it                                                     |
+| Pushover                        | Account + app; paste user key and an app token into Settings                                  | Yes                                                                               | Yes                              | ~US$5 per platform, one-time | Pushover sees full text, as do Apple/Google push services                                                                     |
+| Email                           | SMTP credentials (or a relay)                                                                 | Yes                                                                               | Yes                              | Free–cheap                   | Mail provider stores it indefinitely; slow and easily filtered. Fine for a digest, poor for "now"                             |
+| Generic webhook (Apprise-style) | Paste a URL (Apprise API, Home Assistant, n8n, ntfy, Pushover, Telegram, …)                   | Depends on target                                                                 | Depends on target                | Depends                      | Whatever the target and its relays see                                                                                        |
+
+**Recommendation: Web Push first (W10.2), a generic webhook second
+(W10.3).** Web Push needs no account, no extra service and no money; it
+reuses the PWA the app already ships; and it is the only option where the
+push provider cannot read the notification. Its cost is setup friction on
+iOS (Home Screen install, iOS 16.4+) and the hard requirement for HTTPS
+with a certificate the phone trusts. The webhook covers anyone who prefers
+ntfy, Pushover or Apprise without us maintaining an adapter per service,
+and it defaults to generic text. Email is left out unless the owner wants
+the digest in their mailbox (open question 3).
+
+### Lock-screen content policy
+
+- **Default `generic`:** the notification says what kind of thing happened
+  and nothing financial: "A bank connection needs you", "A large
+  transaction posted", "A balance is running low", "Your daily summary is
+  ready". No amounts, merchants, account names or balances. Tapping opens
+  the inbox, which requires being signed in.
+- **Opt-in `detailed`** (per user, one switch): "$1,240.00 at Example
+  Store, Checking". With Web Push this exposes the text only to whoever can
+  see the phone (lock screen, notification history), because the payload is
+  encrypted end to end. For the webhook channel the switch is per endpoint
+  and the settings screen says plainly that the target service will see the
+  amounts.
+- The server always encrypts and sends the minimum the policy allows; the
+  detailed text is never computed for a generic endpoint.
+
+## First alert types
+
+All four run on server data that exists today.
+
+| Type                   | Kind      | Severity | Trigger                                                                                           | Default                      |
+| ---------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `connection.attention` | condition | action   | `connectionHealth()` is `action_needed`, or `reauthorize_soon`, or `stale`; resolves when healthy | On, immediate                |
+| `transaction.large`    | event     | info     | A new canonical transaction at or above the threshold, outflow; matched transfers excluded        | On, $500, immediate          |
+| `balance.low`          | condition | warning  | A depository account's latest bank balance below its threshold; resolves above it                 | Off until a threshold is set |
+| `summary.daily`        | digest    | info     | Cron at `digest_time`: new transactions count and outflow total, open alerts, connection states   | On, 8:00 local               |
+
+Waiting on other work:
+
+- **Budget category overspent** and **new held-back bank changes (W2.3):**
+  computed from the budget file, which the server cannot read (W10.4: the
+  app reports these conditions after it syncs; they fire only after a device
+  has opened the budget).
+- **Bills due / subscription renewal or price change:** W4.2.
+- **Unusual spending, income arrived:** need rules beyond thresholds; later.
+
+## Milestones
+
+Each is its own PR from the latest `main`, with a release note, an
+AGENT_LEDGER entry, `docs/big-money/ALERTS.md` updated, and
+`yarn typecheck`, `yarn lint:fix`, the package tests and `yarn test
+--no-cache` run before opening.
+
+### M1. Model, store, inbox route, first source (server only)
+
+- Change: `src/alerts/` module, migration, type registry, `alerts.evaluate`
+  job, the `connection.attention` source wired to the refresh job and the
+  webhook, `/alerts` list/read/dismiss routes and loot-core handlers.
+  ARCHITECTURE_LEDGER L023, ROADMAP W10, ALERTS.md.
+- Acceptance: a refresh that fails with `ITEM_LOGIN_REQUIRED` raises one
+  open alert; re-running raises no second one; a successful refresh resolves
+  it; another profile's user cannot list it.
+- Tests first (real SQLite, fake clock): raise is idempotent under two
+  overlapping evaluations; condition reopen after resolve; owner scoping;
+  payload sealed at rest (no amount text in the DB file); no provider
+  message in any stored field. Each with a deliberate break shown red.
+- No visual change.
+
+### M2. In-app inbox UI
+
+- Change: an Alerts entry in the top navigation (desktop) and tab bar
+  (phone) with an unread count, an inbox page (open / resolved, read,
+  dismiss, "Fix" linking to Bank Sync for connection alerts). Night Shift,
+  `theme.*` tokens only; empty, loading and error states.
+- Acceptance: on the demo budget with a fixture-backed server, the alert
+  from M1 appears, marks read, dismisses, and links to the connection.
+- Evidence: before/after screenshots, Normal and Late, 1280 and 375.
+
+### M3. Web Push channel and delivery log
+
+- Change: VAPID key generation, `channel_endpoints`, `alert_deliveries`,
+  `alerts.deliver` job, `webpush` adapter, push handler in the service
+  worker (VitePWA `importScripts` or `injectManifest`), "Turn on phone
+  alerts" in Settings, the lock-screen policy, quiet hours.
+- Acceptance: on a phone with the Home Screen app, a fixture
+  `connection.attention` alert arrives as a generic notification; tapping
+  it opens the inbox. A 410 disables the endpoint. A failure retries and is
+  logged with a code only.
+- Tests first: fan-out idempotent per (alert, endpoint); quiet hours move
+  `runAt`; generic render contains no digits or names from the payload;
+  `gone` endpoints receive nothing; VAPID private key never in logs or
+  `/health`. Adapter tested against a local stub push service.
+- Needs: the server on HTTPS with a trusted cert (self-hosted migration).
+
+### M4. More sources and preferences UI
+
+- Change: `transaction.large`, `balance.low`, `summary.daily` (digest job),
+  the per-type settings screen (on/off, threshold, channels, immediate or
+  digest), `detailed` lock-screen opt-in.
+- Acceptance: on Sandbox data, a fixture large transaction alerts once
+  (pending then posted is still once); transfers do not alert; a low
+  balance alerts and resolves; the digest arrives at the set time and
+  respects quiet hours.
+
+### M5. Generic webhook channel (optional, on the owner's answer)
+
+- Change: `webhook` adapter (POST JSON; Apprise and ntfy formats), per
+  endpoint detail switch with an explicit warning.
+
+W10.4 (budget-side sources) gets its own plan after M4.
+
+## Open questions for the owner
+
+1. **Phone channel.** Web Push to the Home Screen app, or would you rather
+   use an app you already have (ntfy, Pushover)?
+   _Recommended:_ Web Push first; the webhook (M5) for anything else.
+2. **Lock-screen detail.** Generic by default, amounts only if you switch
+   them on?
+   _Recommended:_ yes, generic by default.
+3. **Email.** Do you want the daily summary by email too?
+   _Recommended:_ no for now; push and inbox only.
+4. **Quiet hours.** Should "needs you" alerts (a bank login expired) break
+   through quiet hours?
+   _Recommended:_ no; hold everything until quiet hours end, default
+   22:00–07:00.
+5. **Large transaction threshold.** Default $500, outflows only, transfers
+   between your own accounts excluded?
+   _Recommended:_ yes.
+6. **Daily summary time.** 8:00 local?
+   _Recommended:_ 8:00, on by default, skipped on days with nothing new.
+7. **HTTPS.** Is the phone going to reach the server over a trusted
+   certificate (for example Tailscale HTTPS or a reverse proxy with Let's
+   Encrypt)? Web Push cannot work without it.
+   _Recommended:_ confirm with the self-hosted-server session; M1 and M2 do
+   not need it.
