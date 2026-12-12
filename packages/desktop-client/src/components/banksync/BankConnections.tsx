@@ -105,9 +105,8 @@ export function BankConnections() {
           provider={connection.provider}
           connectionId={connection.connectionId}
           now={now}
-          onChoose={(account, choice, importStartDate) =>
-            void financial.choose(account, choice, importStartDate)
-          }
+          onPreview={financial.preview}
+          onChoose={financial.choose}
         />
       ),
     };

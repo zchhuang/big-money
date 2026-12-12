@@ -1247,8 +1247,30 @@ describe('bank account mapping', () => {
     serve({
       'bank-connections-get': () => ({ data: [healthy] }),
       'financial-accounts-get': () => ({ data: accounts }),
+      'financial-account-preview': () => ({ data: emptyPreview }),
       ...handlers,
     });
+  }
+  // A preview with nothing already in the account.
+  const emptyPreview = {
+    upserts: [],
+    openings: [],
+    deletions: [],
+    transfers: [],
+    walletRows: [],
+    revision: 'r1',
+    summary: { rows: 0, pending: 0, months: [], opening: null },
+    overlaps: [],
+    bankSync: false,
+  };
+  // Confirms the preview the last choice opened.
+  async function importPreviewed() {
+    const panel = await screen.findByRole('region', {
+      name: 'Preview of this import',
+    });
+    await userEvent.click(
+      within(panel).getByRole('button', { name: /^Import / }),
+    );
   }
   function calls(name: string) {
     return vi
@@ -1323,12 +1345,14 @@ describe('bank account mapping', () => {
     await userEvent.clear(date);
     await userEvent.type(date, '2026-11-01');
     await choose('Fixture card', 'Savings');
+    await importPreviewed();
     await waitFor(() =>
       expect(calls('financial-account-map')).toEqual([
         {
           id: 'fa-3',
           actualAccountId: 'acct-savings',
           importStartDate: '2026-11-01',
+          previewRevision: 'r1',
         },
       ]),
     );
@@ -1343,6 +1367,7 @@ describe('bank account mapping', () => {
     renderSection();
     await openAccounts();
     await choose('Fixture checking', 'Savings');
+    await importPreviewed();
     await waitFor(() =>
       expect(calls('financial-account-map')).toEqual([
         expect.objectContaining({
@@ -1375,6 +1400,7 @@ describe('bank account mapping', () => {
     renderSection();
     await openAccounts();
     await choose('Fixture card', 'New account: Fixture card');
+    await importPreviewed();
     await waitFor(() =>
       expect(calls('financial-account-map-new')).toEqual([
         // A start date by default, never all history by accident.
@@ -1382,6 +1408,7 @@ describe('bank account mapping', () => {
           id: 'fa-3',
           name: 'Fixture card',
           importStartDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+          previewRevision: 'r1',
         },
       ]),
     );
@@ -1394,6 +1421,7 @@ describe('bank account mapping', () => {
     renderSection();
     await openAccounts();
     await choose('Fixture card', 'Savings');
+    await importPreviewed();
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'That budget account is closed. Choose another.',
     );
@@ -1490,9 +1518,15 @@ describe('bank account mapping', () => {
       screen.getByRole('checkbox', { name: 'All history' }),
     );
     await choose('Fixture card', 'Savings');
+    await importPreviewed();
     await waitFor(() =>
       expect(calls('financial-account-map')).toEqual([
-        { id: 'fa-3', actualAccountId: 'acct-savings', importStartDate: null },
+        {
+          id: 'fa-3',
+          actualAccountId: 'acct-savings',
+          importStartDate: null,
+          previewRevision: 'r1',
+        },
       ]),
     );
   });
@@ -1514,6 +1548,7 @@ describe('bank account mapping', () => {
     renderSection();
     await openAccounts();
     await choose('Fixture checking', 'New account: Fixture checking');
+    await importPreviewed();
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'That change could not be saved',
     );
@@ -1546,6 +1581,7 @@ describe('bank account mapping', () => {
     renderSection();
     await openAccounts();
     await choose('Fixture checking', 'Savings');
+    await importPreviewed();
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'That budget account is closed',
     );
@@ -1565,9 +1601,341 @@ describe('bank account mapping', () => {
     renderSection();
     await openAccounts();
     await choose('Fixture checking', 'Savings');
+    await importPreviewed();
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'changed somewhere else',
     );
+  });
+
+  describe('the preview before an import', () => {
+    function planned(id: string, date: string, amount: number) {
+      return {
+        account: 'acct-savings',
+        date,
+        amount,
+        imported_id: `big-money:${id}`,
+        imported_payee: `Bank ${id}`,
+        pending: false,
+      };
+    }
+    function yours(
+      id: string,
+      date: string,
+      amount: number,
+      importedId: string | null = 'ofx-1',
+      split = false,
+    ) {
+      return { id, date, amount, payee: `Yours ${id}`, importedId, split };
+    }
+    const overlaps = [
+      {
+        kind: 'adopt',
+        transaction: planned('a', '2026-11-06', -4500),
+        rows: [yours('row-a', '2026-11-05', -4500)],
+      },
+      {
+        kind: 'choose',
+        transaction: planned('b', '2026-11-12', -800),
+        rows: [
+          yours('row-b1', '2026-11-11', -800),
+          yours('row-b2', '2026-11-13', -800, 'ofx-2'),
+        ],
+      },
+      {
+        kind: 'merges',
+        transaction: planned('c', '2026-11-20', -556),
+        rows: [yours('row-c', '2026-11-20', -556, null, true)],
+      },
+    ];
+    const withOverlaps = {
+      ...emptyPreview,
+      revision: 'r2',
+      summary: {
+        rows: 3,
+        pending: 1,
+        months: [{ month: '2026-11', rows: 3, inflow: 0, outflow: -5856 }],
+        opening: 120000,
+      },
+      overlaps,
+    };
+    function serveOne(
+      preview: unknown,
+      handlers: Record<string, Handler> = {},
+      account = bankAccount('fa-3', 'Fixture card', null),
+    ) {
+      serveMapping([account], {
+        'financial-account-preview': () => ({ data: preview }),
+        'financial-account-map': () => ({ data: {} }),
+        ...handlers,
+      });
+    }
+    function panel() {
+      return screen.findByRole('region', { name: 'Preview of this import' });
+    }
+
+    it('saves nothing until the preview is confirmed, and nothing when it is cancelled', async () => {
+      serveOne(withOverlaps);
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(calls('financial-account-preview')).toEqual([
+        {
+          id: 'fa-3',
+          actualAccountId: 'acct-savings',
+          importStartDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        },
+      ]);
+      expect(within(shown).getByText(/3 transactions from/)).toBeVisible();
+      expect(within(shown).getByText('+1,200.00')).toBeVisible();
+      await userEvent.click(
+        within(shown).getByRole('button', { name: 'Cancel' }),
+      );
+      expect(
+        screen.queryByRole('region', { name: 'Preview of this import' }),
+      ).toBeNull();
+      expect(calls('financial-account-map')).toEqual([]);
+    });
+
+    it('can be used from the keyboard and read aloud', async () => {
+      let answer: (value: { data: unknown }) => void = () => undefined;
+      serveOne(withOverlaps, {
+        'financial-account-preview': () =>
+          new Promise(resolve => {
+            answer = resolve;
+          }),
+      });
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const checking = await screen.findByText(
+        'Checking what this would import…',
+      );
+      expect(checking).toHaveAttribute('role', 'status');
+      answer({ data: withOverlaps });
+      const shown = await panel();
+      // The preview takes focus, and the start date waits until it closes.
+      await waitFor(() => expect(shown).toHaveFocus());
+      const card = screen
+        .getAllByRole('listitem')
+        .find(element => element.getAttribute('aria-label') === 'Fixture card');
+      if (!card) throw new Error('No card row');
+      expect(
+        within(card).getByLabelText('Import transactions from'),
+      ).toBeDisabled();
+      // A disabled Import says why, without relying on the "?" mark.
+      expect(
+        within(shown).getByRole('button', { name: /^Import from/ }),
+      ).toHaveAccessibleDescription(
+        'Choose for each transaction marked "choose", then import.',
+      );
+      // Each overlap is read with its amount and outcome, not only its name.
+      const rows = within(shown).getAllByRole('listitem');
+      expect(rows[2]).not.toHaveAttribute('aria-label');
+      expect(rows[2]).toHaveTextContent(/−5\.56.*Will merge into your split/);
+      await userEvent.click(
+        within(shown).getByRole('button', { name: 'Cancel' }),
+      );
+      // Focus goes back to the account's choice.
+      await waitFor(() =>
+        expect(within(card).getAllByRole('button')[0]).toHaveFocus(),
+      );
+      expect(
+        within(card).getByLabelText('Import transactions from'),
+      ).toBeEnabled();
+    });
+
+    it.each([
+      ['kept', false, ['row-a', 'row-b2']],
+      ['let go', true, ['row-b2']],
+    ])(
+      'waits for a choice, then sends the rows to keep (the unique pair %s)',
+      async (_case, letGo, kept) => {
+        serveOne(withOverlaps);
+        renderSection();
+        await openAccounts();
+        await choose('Fixture card', 'Savings');
+        const shown = await panel();
+        const importButton = within(shown).getByRole('button', {
+          name: /^Import from/,
+        });
+        // A pair with two candidates waits for the person.
+        expect(importButton).toBeDisabled();
+        expect(within(shown).getByText('? choose')).toBeVisible();
+        expect(
+          within(shown).getByText('Will merge into your split.'),
+        ).toBeVisible();
+        const rows = within(shown).getAllByRole('listitem');
+        await userEvent.click(within(rows[1]).getAllByRole('radio')[1]);
+        if (letGo) {
+          await userEvent.click(within(rows[0]).getByRole('checkbox'));
+        }
+        expect(importButton).toBeEnabled();
+        await userEvent.click(importButton);
+        await waitFor(() =>
+          expect(calls('financial-account-map')).toEqual([
+            expect.objectContaining({
+              actualAccountId: 'acct-savings',
+              previewRevision: 'r2',
+              adopt: kept.map(rowId => ({
+                importedId: rowId === 'row-a' ? 'big-money:a' : 'big-money:b',
+                rowId,
+              })),
+            }),
+          ]),
+        );
+      },
+    );
+
+    it('starts after the transactions already there, and previews again', async () => {
+      serveOne(withOverlaps);
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      await userEvent.click(
+        within(await panel()).getByRole('button', {
+          name: 'Start after them (2026-11-21)',
+        }),
+      );
+      await waitFor(() =>
+        expect(
+          calls('financial-account-preview').map(
+            args => (args as { importStartDate: string }).importStartDate,
+          ),
+        ).toEqual([expect.any(String), '2026-11-21']),
+      );
+      expect(screen.getByLabelText('Import transactions from')).toHaveValue(
+        '2026-11-21',
+      );
+      expect(calls('financial-account-map')).toEqual([]);
+    });
+
+    it('previews an earlier start date, but saves a later one at once', async () => {
+      serveOne(
+        emptyPreview,
+        {},
+        {
+          ...bankAccount('fa-1', 'Fixture checking', 'acct-checking'),
+          importStartDate: '2026-10-01',
+        },
+      );
+      renderSection();
+      await openAccounts();
+      const date = screen.getByLabelText('Import transactions from');
+      await userEvent.clear(date);
+      await userEvent.type(date, '2026-09-01');
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Import from 2026-09-01' }),
+      );
+      await panel();
+      expect(calls('financial-account-map')).toEqual([]);
+      await userEvent.click(
+        within(await panel()).getByRole('button', { name: 'Cancel' }),
+      );
+      await userEvent.clear(date);
+      await userEvent.type(date, '2026-10-15');
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Import from 2026-10-15' }),
+      );
+      await waitFor(() =>
+        expect(calls('financial-account-map')).toEqual([
+          {
+            id: 'fa-1',
+            actualAccountId: 'acct-checking',
+            importStartDate: '2026-10-15',
+          },
+        ]),
+      );
+      expect(calls('financial-account-preview')).toHaveLength(1);
+    });
+
+    it("explains every held reason, and says to turn off Actual's bank sync first", async () => {
+      serveOne({
+        ...emptyPreview,
+        bankSync: true,
+        overlaps: [
+          {
+            kind: 'held',
+            reasons: ['actual-bank-sync', 'reconciled'],
+            transaction: planned('a', '2026-11-06', -4500),
+            rows: [yours('row-a', '2026-11-05', -4500, 'simplefin-1')],
+          },
+          {
+            kind: 'held',
+            reasons: ['reconciled'],
+            transaction: planned('d', '2026-11-08', -999),
+            rows: [yours('row-d', '2026-11-08', -999, null)],
+          },
+          {
+            kind: 'held',
+            reasons: ['transfer', 'split'],
+            transaction: planned('e', '2026-11-09', -300),
+            rows: [yours('row-e', '2026-11-09', -300)],
+          },
+        ],
+      });
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(within(shown).getByRole('note')).toHaveTextContent(
+        "uses Actual's own bank sync",
+      );
+      expect(within(shown).getByRole('note')).toHaveTextContent(
+        'Unlink account',
+      );
+      const rows = within(shown).getAllByRole('listitem');
+      expect(rows[0]).toHaveTextContent(
+        "Not kept (this account uses Actual's bank sync, yours is reconciled). The bank's transaction is added beside yours.",
+      );
+      expect(rows[1]).toHaveTextContent(
+        "Left out: Actual's import skips a transaction that matches a reconciled one",
+      );
+      expect(rows[2]).toHaveTextContent(
+        'Not kept (yours is part of a transfer, yours is split).',
+      );
+      expect(within(shown).queryAllByRole('checkbox')).toEqual([]);
+    });
+
+    it("previews again when the bank's transactions changed since", async () => {
+      let answer = 0;
+      serveOne(withOverlaps, {
+        'financial-account-map': () =>
+          answer++ === 0
+            ? { error: 'financial-preview-changed' }
+            : { data: {} },
+      });
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const first = await panel();
+      await userEvent.click(within(first).getAllByRole('radio')[0]);
+      await userEvent.click(
+        within(first).getByRole('button', { name: /^Import from/ }),
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        "The bank's transactions changed since this preview",
+      );
+      await waitFor(() =>
+        expect(calls('financial-account-preview')).toHaveLength(2),
+      );
+      expect(await panel()).toBeVisible();
+    });
+
+    it('says when the import could not be cancelled after keeping failed', async () => {
+      serveOne(emptyPreview, {
+        'financial-account-map': () => ({
+          error: 'financial-adoption-not-undone',
+        }),
+      });
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      await importPreviewed();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'the import could not be cancelled',
+      );
+    });
   });
 
   it('reloads the accounts when a connection refreshes', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -10,6 +10,7 @@ import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import type { HistoryPreview } from '@actual-app/core/server/financial-sync/history-preview';
 import * as monthUtils from '@actual-app/core/shared/months';
 import type {
   AccountEntity,
@@ -19,7 +20,10 @@ import type {
 import { Checkbox } from '#components/forms';
 
 import { describeError } from './connectionStatus';
-import type { MappingChoice } from './useFinancialAccounts';
+import { MappingPreviewPanel } from './MappingPreviewPanel';
+import type { ConfirmedPreview, MappingChoice } from './useFinancialAccounts';
+
+type Mapping = Exclude<MappingChoice, { kind: 'none' }>;
 
 type BankAccountMappingRowProps = {
   account: FinancialAccountEntity;
@@ -33,7 +37,16 @@ type BankAccountMappingRowProps = {
   sharedWith: string[];
   isSaving: boolean;
   error: string | null;
-  onChoose: (choice: MappingChoice, importStartDate: string | null) => void;
+  onPreview: (
+    choice: Mapping,
+    importStartDate: string | null,
+  ) => Promise<{ data: HistoryPreview } | { error: string }>;
+  /** Saves the choice; resolves to why it failed, if it did. */
+  onChoose: (
+    choice: MappingChoice,
+    importStartDate: string | null,
+    confirmed?: ConfirmedPreview,
+  ) => Promise<string | null>;
 };
 
 const NONE = 'none';
@@ -48,6 +61,33 @@ const NEW = 'new';
 
 function choiceValue(account: FinancialAccountEntity) {
   return account.actualAccountId ? `account:${account.actualAccountId}` : NONE;
+}
+
+function valueOf(choice: Mapping) {
+  return choice.kind === 'new' ? NEW : `account:${choice.accountId}`;
+}
+
+// Errors after which the preview is out of date: show the new one.
+const STALE = new Set([
+  'financial-preview-changed',
+  'financial-adoption-changed',
+]);
+
+/**
+ * Whether saving this choice writes history the person has not seen, so the
+ * preview comes first (plans/w2-3-history.md, decision 2): a first mapping,
+ * a move, a new account, or an earlier start date. A later start date only
+ * keeps rows out.
+ */
+function needsPreview(
+  choice: Mapping,
+  start: string | null,
+  mappedTo: string | null,
+  saved: string | null,
+) {
+  if (choice.kind === 'new' || choice.accountId !== mappedTo) return true;
+  if (saved === null) return false;
+  return start === null || start < saved;
 }
 
 function parseChoice(value: string): MappingChoice {
@@ -71,6 +111,7 @@ export function BankAccountMappingRow({
   sharedWith,
   isSaving,
   error,
+  onPreview,
   onChoose,
 }: BankAccountMappingRowProps) {
   const { t } = useTranslation();
@@ -90,6 +131,70 @@ export function BankAccountMappingRow({
   const [isDateIncomplete, setIsDateIncomplete] = useState(false);
   const [needsDate, setNeedsDate] = useState(false);
   const dateInput = useRef<HTMLInputElement>(null);
+  // The choice being previewed, and its preview once it has come.
+  const [pending, setPending] = useState<{
+    choice: Mapping;
+    start: string | null;
+    preview: HistoryPreview | null;
+  } | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const previewRun = useRef(0);
+
+  async function openPreview(choice: Mapping, start: string | null) {
+    const run = ++previewRun.current;
+    setPreviewError(null);
+    setPending({ choice, start, preview: null });
+    const result = await onPreview(choice, start);
+    if (run !== previewRun.current) return;
+    if ('error' in result) {
+      setPending(null);
+      setPreviewError(result.error);
+      return;
+    }
+    setPending({ choice, start, preview: result.data });
+  }
+
+  // The account's choice, where focus returns when a preview closes.
+  const selectId = useId();
+  const [refocus, setRefocus] = useState(false);
+  useEffect(() => {
+    if (!refocus || isSaving) return;
+    setRefocus(false);
+    document.getElementById(selectId)?.focus();
+  }, [refocus, isSaving, selectId]);
+
+  function closePreview() {
+    previewRun.current++;
+    if (pending?.preview) setRefocus(true);
+    setPending(null);
+  }
+
+  async function save(choice: MappingChoice, start: string | null) {
+    setPreviewError(null);
+    if (
+      choice.kind !== 'none' &&
+      needsPreview(choice, start, mappedTo, saved)
+    ) {
+      await openPreview(choice, start);
+      return;
+    }
+    closePreview();
+    await onChoose(choice, start);
+  }
+
+  async function importPreviewed(adopt: ConfirmedPreview['adopt']) {
+    if (!pending?.preview) return;
+    const { choice, start, preview } = pending;
+    const failed = await onChoose(choice, start, {
+      previewRevision: preview.revision,
+      adopt,
+    });
+    if (failed && STALE.has(failed)) {
+      await openPreview(choice, start);
+      return;
+    }
+    closePreview();
+  }
   // After a save or a failed one, show what is stored.
   useEffect(() => {
     setStartDate(saved ?? (mappedTo ? '' : defaultStartDate()));
@@ -175,13 +280,14 @@ export function BankAccountMappingRow({
           <Trans>Goes to</Trans>
         </Text>
         <Select
+          id={selectId}
           options={options}
-          value={choiceValue(account)}
+          value={pending ? valueOf(pending.choice) : choiceValue(account)}
           disabled={isSaving}
           onChange={value => {
             const choice = parseChoice(value);
             if (choice.kind === 'none') {
-              onChoose(choice, null);
+              void save(choice, null);
               return;
             }
             if (dateInput.current?.validity.badInput) {
@@ -194,7 +300,7 @@ export function BankAccountMappingRow({
               setNeedsDate(true);
               return;
             }
-            onChoose(choice, chosenStart);
+            void save(choice, chosenStart);
           }}
           style={{
             width: '100%',
@@ -211,7 +317,8 @@ export function BankAccountMappingRow({
           type="date"
           aria-label={t('Import transactions from')}
           value={isAllHistory ? '' : startDate}
-          disabled={isSaving || isAllHistory}
+          // The preview is for the date it was opened with.
+          disabled={isSaving || isAllHistory || pending !== null}
           onChangeValue={(value, event) => {
             setStartDate(value);
             setIsDateIncomplete(event.currentTarget.validity.badInput);
@@ -229,7 +336,7 @@ export function BankAccountMappingRow({
         >
           <Checkbox
             checked={isAllHistory}
-            disabled={isSaving}
+            disabled={isSaving || pending !== null}
             onChange={event => {
               setIsAllHistory(event.currentTarget.checked);
               setNeedsDate(false);
@@ -238,12 +345,12 @@ export function BankAccountMappingRow({
           <Trans>All history</Trans>
         </label>
       </View>
-      {dateChanged && mappedTo && (
+      {dateChanged && mappedTo && !pending && (
         <Button
           variant="normal"
           isDisabled={isSaving}
           onPress={() =>
-            onChoose({ kind: 'account', accountId: mappedTo }, chosenStart)
+            void save({ kind: 'account', accountId: mappedTo }, chosenStart)
           }
           style={{ alignSelf: 'flex-end' }}
         >
@@ -252,8 +359,37 @@ export function BankAccountMappingRow({
             : t('Import from {{date}}', { date: chosenStart })}
         </Button>
       )}
+      {pending && !pending.preview && (
+        <Text
+          role="status"
+          style={{
+            flexBasis: '100%',
+            fontSize: 12,
+            color: theme.pageTextSubdued,
+          }}
+        >
+          <Trans>Checking what this would import…</Trans>
+        </Text>
+      )}
+      {pending?.preview && (
+        <MappingPreviewPanel
+          key={pending.preview.revision}
+          preview={pending.preview}
+          importStartDate={pending.start}
+          isSaving={isSaving}
+          onImport={adopt => void importPreviewed(adopt)}
+          onStartAfter={date => {
+            setStartDate(date);
+            setIsAllHistory(false);
+            setIsDateIncomplete(false);
+            void openPreview(pending.choice, date);
+          }}
+          onCancel={closePreview}
+        />
+      )}
       {(sharedWith.length > 0 ||
         error ||
+        previewError ||
         isSaving ||
         isDateIncomplete ||
         needsDate) && (
@@ -276,9 +412,9 @@ export function BankAccountMappingRow({
               )}
             </Text>
           )}
-          {error && (
+          {(previewError ?? error) && (
             <Text role="alert" style={{ fontSize: 12, color: theme.errorText }}>
-              {describeError(t, error)}
+              {describeError(t, previewError ?? error ?? '')}
             </Text>
           )}
         </View>

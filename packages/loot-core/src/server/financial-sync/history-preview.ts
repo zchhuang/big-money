@@ -22,6 +22,8 @@ export type OverlapRow = {
   payee: string | null;
   /** Another source's import ID; null for a row entered by hand. */
   importedId: string | null;
+  /** A split: Actual's import merges into a hand-entered one. */
+  split: boolean;
 };
 
 /**
@@ -41,16 +43,27 @@ export type OverlapRow = {
  */
 export type OverlapKind = 'merges' | 'adopt' | 'choose' | 'held';
 
-export type HeldReason =
-  | 'reconciled'
-  | 'split'
-  | 'transfer'
-  | 'actual-bank-sync';
+/** Most restrictive first: the order `reasons` lists them in. */
+const HELD_REASONS = [
+  'actual-bank-sync',
+  'reconciled',
+  'transfer',
+  'split',
+] as const;
+export type HeldReason = (typeof HELD_REASONS)[number];
+
+function byRestriction(reasons: Iterable<HeldReason>): HeldReason[] {
+  const found = new Set(reasons);
+  return HELD_REASONS.filter(reason => found.has(reason));
+}
 
 export type Overlap = {
   kind: OverlapKind;
-  /** For `held`: why the rows cannot take the bank's row. */
-  reason?: HeldReason;
+  /**
+   * For `held`: every reason the rows cannot take the bank's row, the most
+   * restrictive first.
+   */
+  reasons?: HeldReason[];
   transaction: PlannedTransaction;
   rows: OverlapRow[];
 };
@@ -132,20 +145,24 @@ export async function plannedAdds(
   return adds;
 }
 
-function toRow(row: {
-  id: string;
-  date: number | string;
-  amount: number;
-  imported_id: string | null;
-  payee_name?: string | null;
-}): OverlapRow {
+function toRow(row: CandidateQuery): OverlapRow {
   return {
     id: row.id,
-    date: typeof row.date === 'number' ? db.fromDateRepr(row.date) : row.date,
+    date: db.fromDateRepr(row.date),
     amount: row.amount,
     payee: row.payee_name ?? null,
     importedId: row.imported_id,
+    split: !!row.is_parent,
   };
+}
+
+/** Why one row cannot take the bank's row, if it cannot. */
+function reasonsFor(row: CandidateQuery): HeldReason[] {
+  return byRestriction([
+    ...(row.reconciled ? (['reconciled'] as const) : []),
+    ...(row.transfer_id ? (['transfer'] as const) : []),
+    ...(row.is_parent ? (['split'] as const) : []),
+  ]);
 }
 
 function isBigMoney(importedId: string | null) {
@@ -166,7 +183,7 @@ export async function findOverlaps(
   return overlaps.map(overlap => ({
     ...overlap,
     kind: 'held',
-    reason: 'actual-bank-sync',
+    reasons: byRestriction(['actual-bank-sync', ...(overlap.reasons ?? [])]),
   }));
 }
 
@@ -214,7 +231,12 @@ async function sortOverlaps(
     taken.add(found.id);
     const rows = [toRow(found)];
     if (found.reconciled) {
-      overlaps.push({ kind: 'held', reason: 'reconciled', transaction, rows });
+      overlaps.push({
+        kind: 'held',
+        reasons: reasonsFor(found),
+        transaction,
+        rows,
+      });
     } else {
       overlaps.push({ kind: 'merges', transaction, rows });
     }
@@ -251,11 +273,6 @@ async function sortOverlaps(
   }
   const eligible = (row: CandidateQuery) =>
     !row.reconciled && !row.is_parent && !row.transfer_id;
-  function heldFor(row: CandidateQuery): HeldReason {
-    if (row.reconciled) return 'reconciled';
-    if (row.transfer_id) return 'transfer';
-    return 'split';
-  }
   const fitting = new Map(
     unmatched.map(t => [t, others.filter(row => fits(row, t))] as const),
   );
@@ -272,7 +289,7 @@ async function sortOverlaps(
       if (rows.length === 0) continue;
       overlaps.push({
         kind: 'held',
-        reason: heldFor(rows[0]),
+        reasons: byRestriction(rows.flatMap(reasonsFor)),
         transaction,
         rows: rows.map(toRow),
       });

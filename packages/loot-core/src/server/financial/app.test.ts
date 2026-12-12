@@ -211,21 +211,50 @@ describe('financial account history preview and adoption', () => {
   // The server: the bank account is not mapped until /map; /map answers
   // `mapResult` (an account, or a PostError to throw), after `mapGate`.
   // After the map, /plan holds the previewed row for the account.
+  // `lostResponse` maps (or, with 'not-applied', does not) and then loses
+  // the answer; `accountsFail` makes reading the mappings fail, always or
+  // once a map was sent; `mapped` is the mapping the server starts with.
   function fakeServer(
     mapResult: unknown = null,
     {
       unmapResult = null,
       mapGate = Promise.resolve(),
-    }: { unmapResult?: unknown; mapGate?: Promise<void> } = {},
+      lostResponse,
+      accountsFail,
+      mapped,
+    }: {
+      unmapResult?: unknown;
+      mapGate?: Promise<void>;
+      lostResponse?: 'applied' | 'not-applied';
+      accountsFail?: 'always' | 'after-map';
+      mapped?: { actualAccountId: string; importStartDate: string | null };
+    } = {},
   ) {
     calls = [];
+    let mappedTo: string | null = mapped?.actualAccountId ?? null;
+    let startDate: string | null = mapped
+      ? mapped.importStartDate
+      : serverAccount.importStartDate;
+    let mapSent = false;
     vi.spyOn(requests, 'post').mockImplementation(async (url, body) => {
       const path = String(url).slice(
         String(getServer()?.FINANCIAL_SERVER).length,
       );
       calls.push([path, body]);
       if (path === '/accounts') {
-        return [{ ...serverAccount, actualAccountId: null }];
+        if (
+          accountsFail === 'always' ||
+          (accountsFail === 'after-map' && mapSent)
+        ) {
+          throw new PostError('network-failure');
+        }
+        return [
+          {
+            ...serverAccount,
+            actualAccountId: mappedTo,
+            importStartDate: startDate,
+          },
+        ];
       }
       if (path.endsWith('/preview')) return preview;
       if (path === '/plan') {
@@ -233,10 +262,19 @@ describe('financial account history preview and adoption', () => {
       }
       if (path.endsWith('/unmap')) {
         if (unmapResult instanceof Error) throw unmapResult;
+        mappedTo = null;
         return { ...serverAccount, actualAccountId: null };
       }
       await mapGate;
+      mapSent = true;
       if (mapResult instanceof Error) throw mapResult;
+      if (lostResponse !== 'not-applied') {
+        ({ actualAccountId: mappedTo, importStartDate: startDate } = body as {
+          actualAccountId: string;
+          importStartDate: string | null;
+        });
+      }
+      if (lostResponse) throw new PostError('network-failure');
       return {
         ...serverAccount,
         actualAccountId: (body as { actualAccountId: string }).actualAccountId,
@@ -289,6 +327,7 @@ describe('financial account history preview and adoption', () => {
                 amount: -4500,
                 payee: null,
                 importedId: 'ofx-1',
+                split: false,
               },
             ],
           },
@@ -461,6 +500,129 @@ describe('financial account history preview and adoption', () => {
       }),
     ).toEqual({ error: 'financial-adoption-not-undone' });
     expect(await importedIdOf(id)).toBe('ofx-1');
+  });
+
+  it('refuses to adopt when the mapping before cannot be read, and maps nothing', async () => {
+    fakeServer(null, { accountsFail: 'always' });
+    const id = await fileRow();
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toEqual({ error: 'network-failure' });
+    expect(calls.some(([path]) => path.endsWith('/map'))).toBe(false);
+    expect(await importedIdOf(id)).toBe('ofx-1');
+  });
+
+  it('finishes the adoption when the answer to a map the server made is lost', async () => {
+    fakeServer(null, { lostResponse: 'applied' });
+    const id = await fileRow();
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toMatchObject({
+      data: {
+        actualAccountId: 'acct-open',
+        adoption: { adopted: ['big-money:b'], skipped: [] },
+      },
+    });
+    expect(await importedIdOf(id)).toBe('big-money:b');
+  });
+
+  it('undoes a map the server made when its answer is lost and a chosen row changed', async () => {
+    fakeServer(null, { lostResponse: 'applied' });
+    const id = await fileRow();
+    await db.updateTransaction({ id, amount: -4700 });
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toEqual({ error: 'financial-adoption-changed' });
+    expect(calls.map(([path]) => path).slice(-1)).toEqual([
+      '/accounts/canonical-checking/unmap',
+    ]);
+  });
+
+  it('returns the lost answer when the server did not make the map', async () => {
+    fakeServer(null, { lostResponse: 'not-applied' });
+    const id = await fileRow();
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toEqual({ error: 'network-failure' });
+    expect(calls.some(([path]) => path.endsWith('/unmap'))).toBe(false);
+    expect(await importedIdOf(id)).toBe('ofx-1');
+  });
+
+  it('returns the lost answer when the server kept an older start date for the same account', async () => {
+    fakeServer(null, {
+      lostResponse: 'not-applied',
+      mapped: { actualAccountId: 'acct-open', importStartDate: '2026-11-10' },
+    });
+    const id = await fileRow();
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: '2026-11-01',
+        previewRevision: preview.revision,
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toEqual({ error: 'network-failure' });
+    expect(calls.map(([path]) => path).slice(-1)).toEqual(['/accounts']);
+    expect(await importedIdOf(id)).toBe('ofx-1');
+  });
+
+  it('says the mapping may be half done when a lost answer cannot be checked', async () => {
+    fakeServer(null, { lostResponse: 'applied', accountsFail: 'after-map' });
+    const id = await fileRow();
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toEqual({ error: 'financial-adoption-not-undone' });
+    expect(await importedIdOf(id)).toBe('ofx-1');
+  });
+
+  it('lets a sync run again after a failed adoption', async () => {
+    fakeServer();
+    vi.spyOn(requests, 'getJSON').mockResolvedValue([]);
+    const id = await fileRow();
+    await db.updateTransaction({ id, amount: -4700 });
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toEqual({ error: 'financial-adoption-changed' });
+    expect(await app.handlers['financial-sync']()).toEqual({
+      data: expect.anything(),
+    });
   });
 
   it('holds the sync off from the map until the adoption is written', async () => {
@@ -748,6 +910,29 @@ describe('financial account mapping changes', () => {
       moveFrom: moved.actualAccountId,
     });
     expect(bodies).toHaveLength(2);
+  });
+
+  it('refuses to move into a new budget account when the mapping it would move back to cannot be read', async () => {
+    const request = vi.spyOn(requests, 'post').mockImplementation(async url => {
+      if (String(url).endsWith('/accounts')) {
+        throw new PostError('network-failure');
+      }
+      return serverAccount;
+    });
+    expect(
+      await mapNew({
+        id: 'canonical-checking',
+        name: 'Fixture',
+        importStartDate: null,
+        moveFrom: 'acct-open',
+      }),
+    ).toEqual({ error: 'network-failure' });
+    expect(
+      request.mock.calls.map(([url]) => String(url).split('/').pop()),
+    ).toEqual(['accounts']);
+    expect(
+      await db.all('SELECT id FROM accounts WHERE name = ?', ['Fixture']),
+    ).toEqual([]);
   });
 
   it('refuses a blank name without calling the server', async () => {

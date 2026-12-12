@@ -108,16 +108,30 @@ async function getFinancialAccounts() {
   return request<FinancialAccountListEntity[]>('/accounts', {});
 }
 
+type Mapping = Pick<
+  FinancialAccountEntity,
+  'actualAccountId' | 'importStartDate'
+>;
+
+/**
+ * The bank account's mapping in this budget now, as the server reports it:
+ * null when the server has no such account, an error when it cannot be read.
+ */
+async function readMapping(
+  id: FinancialAccountEntity['id'],
+): Promise<FinancialResult<FinancialAccountListEntity | null>> {
+  const accounts = await getFinancialAccounts();
+  if ('error' in accounts) return accounts;
+  if (!Array.isArray(accounts.data)) return { error: 'parse-json' };
+  return { data: accounts.data.find(a => a.id === id) ?? null };
+}
+
 /** The bank account's mapping in this budget now, if the server says. */
 async function currentMapping(
   id: FinancialAccountEntity['id'],
-): Promise<Pick<
-  FinancialAccountEntity,
-  'actualAccountId' | 'importStartDate'
-> | null> {
-  const accounts = await getFinancialAccounts();
-  if (!('data' in accounts) || !Array.isArray(accounts.data)) return null;
-  return accounts.data.find(a => a.id === id) ?? null;
+): Promise<Mapping | null> {
+  const mapping = await readMapping(id);
+  return 'data' in mapping ? mapping.data : null;
 }
 
 /** The budget account a bank account is mapped to now, if the server says. */
@@ -218,11 +232,35 @@ async function mapAndAdopt({
   const account = await db.getAccount(actualAccountId);
   if (!account || account.tombstone) return { error: 'account-not-found' };
   if (account.closed) return { error: 'account-closed' };
-  const before = await currentMapping(id);
-  const mapped = await request<FinancialAccountEntity>(
+  // An adoption may have to put the mapping back, so it starts only from a
+  // mapping it could read.
+  const read = await readMapping(id);
+  if (adopt.length > 0 && 'error' in read) return read;
+  const before = 'data' in read ? read.data : null;
+  let mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
     mapBody(actualAccountId, importStartDate, previewRevision, moveFrom),
   );
+  if (
+    adopt.length > 0 &&
+    'error' in mapped &&
+    mapped.error === 'network-failure'
+  ) {
+    // The answer was lost, perhaps after the server mapped. Ask what it
+    // holds, so an adoption is never left half done. Only the mapping asked
+    // for, account and start date, counts as made: the same account with
+    // its old start date means the map was not.
+    const after = await readMapping(id);
+    if ('error' in after) return { error: 'financial-adoption-not-undone' };
+    if (
+      !after.data ||
+      after.data.actualAccountId !== actualAccountId ||
+      (after.data.importStartDate ?? null) !== importStartDate
+    ) {
+      return mapped;
+    }
+    mapped = { data: after.data };
+  }
   if ('error' in mapped) return mapped;
   await forgetChecks([before?.actualAccountId ?? null, actualAccountId]);
   if (adopt.length === 0) return mapped;
@@ -348,7 +386,11 @@ async function mapFinancialAccountToNew({
   const trimmed = name.trim();
   if (!trimmed) return { error: 'invalid-account-name' };
   const actualAccountId = uuidv4();
-  const before = await currentMapping(id);
+  // A move may have to go back, so it starts only from a mapping it could
+  // read.
+  const read = await readMapping(id);
+  if (moveFrom !== undefined && 'error' in read) return read;
+  const before = 'data' in read ? read.data : null;
   const mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
     mapBody(actualAccountId, importStartDate, previewRevision, moveFrom),
