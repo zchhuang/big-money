@@ -3242,6 +3242,30 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - A held opening also shows the Balances group, so the difference from the bank is visible before the sync's balance check flags it.
   - A test for a reconciled opening whose only change is its date; it fails without the date check.
 
+## 2026-12-12 — W2.3 slice 2, M1: the held list on the server side
+
+- **Scope/branch:** `claude/w2-3-held-list`, from main c07986d5c.
+- **Plan:** `plans/w2-3-held.md`, four decisions approved by the coordinator (the list is worked out when Review opens; the reasons listed; nothing written from it; links from the sync warning and the balance check).
+- **Changes:**
+  - `financial-sync/held.ts`: `describeHeld` runs `decideSync` and `decideOpenings` on the budget as it is, and `readHeld` reads the rows. Both write nothing.
+  - `financial-held-review` handler, returning `{asOf, rows}`; an unreadable plan is an error, never an empty list.
+  - `HeldRow`, `HeldReview` and `HeldListReason` model types.
+  - `readOpenAccounts` exported from the coordinator.
+  - A deleted row is shown as no row (see the plan's Surprises).
+- **Checks:**
+  - `held.test.ts`: every listed reason with both versions, nothing written, one account, and agreement with `applyLedgerPlan` on the same budget.
+  - `app.test.ts`: the plan request, `asOf`, and the error and signed-out cases.
+  - Breaks: listing deleted rows, showing a deleted row, ignoring the account, a removal as a change, the plan's account for a moved row, and an error as an empty list each turn a test red. Feeding own history in changes nothing (only `own-history`, which is not listed).
+- **Remaining:** M2 (the section in Review), M3 (links, release note, Sandbox run).
+- **Review fixes (coordinator, 2026-12-12):**
+  - `undoRefunds` is split into `decideRefundUndos` (reads, decides) and the writes. The held list uses it, so a mirrored refund split the sync takes back first is not listed as `split`. A refund-mirror agreement case in `refunds.test.ts` fails without it.
+  - Plan deletions carry `account` (server `projection.ts`), so a removal held as `missing-row` with no row here is listed under its account.
+  - The release note says only what is true after M1; M2 and M3 amend it.
+  - Three breaks, each red.
+- **Second review (coordinator, 2026-12-12):**
+  - `decideRefundUndos` restores an inflow once: a later record of lines on an inflow it restores no longer holds, as when restores ran in place. A two-record test passes on 337d3a7e2's `refunds.ts`, fails on the refactor without the rule, and fails when the rule is removed.
+  - The list does not undo transfers before deciding which amounts land. This is recorded as a known difference (FINANCIAL_DATA, the plan): it writes only columns that decision does not read.
+
 ## 2026-12-12 — Flaky job-error test (`claude/jobs-test-flake`)
 
 - **Scope:** `packages/sync-server/src/jobs/jobs.test.ts`, "stops at a permanent

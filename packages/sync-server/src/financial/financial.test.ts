@@ -338,6 +338,7 @@ describe('atomic source ingestion', () => {
     expect(store.projection('budget-a', 'USD').deletions).toEqual([
       {
         canonicalId: pending.id,
+        account: 'actual-bank',
         actualTransactionId: 'actual-transaction',
         importedId: `big-money:${pending.id}`,
         removalAcknowledged: false,
@@ -582,6 +583,7 @@ describe('removal acknowledgement', () => {
     expect(store.projection('budget-a', 'USD').deletions).toEqual([
       {
         canonicalId: tx.id,
+        account: 'actual-bank',
         actualTransactionId: 'row-1',
         importedId: `big-money:${tx.id}`,
         removalAcknowledged: false,

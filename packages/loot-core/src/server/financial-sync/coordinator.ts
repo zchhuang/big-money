@@ -122,7 +122,7 @@ export async function readBudgetRows(plan: LedgerPlan): Promise<BudgetRow[]> {
  * split, by canonical ID: the sync's own decision, so a mirror is only
  * taken away for an amount that will land.
  */
-function amountsThatLand(
+export function amountsThatLand(
   plan: LedgerPlan,
   rows: readonly BudgetRow[],
   openAccounts: ReadonlySet<string>,
@@ -135,7 +135,7 @@ function amountsThatLand(
   );
 }
 
-async function readOpenAccounts(): Promise<Set<string>> {
+export async function readOpenAccounts(): Promise<Set<string>> {
   const accounts = await db.all<{ id: string }>(
     'SELECT id FROM accounts WHERE closed = 0 AND tombstone = 0',
   );
