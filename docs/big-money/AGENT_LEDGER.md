@@ -3173,3 +3173,29 @@ and completed-task reports. Their checks are historical results, not new reruns.
     - the start date is locked while a preview is open.
   - Each fix has a test that fails without it. Six breaks, one per fix,
     each turned it red.
+
+## 2026-12-12 — CI on GitHub-hosted runners (`claude/ci-github-runners`)
+
+- **Scope:** stop CI runs that could never succeed in this repo.
+- **Cause:** the workflows came from upstream Actual and ran on Depot runners
+  (`depot-ubuntu-latest` and others), which this repo does not have. Their
+  jobs stayed queued until cancelled, and several `pull_request_target`
+  workflows failed at startup, sending a failure notice each time.
+- **Changes:**
+  - Every kept workflow runs on GitHub-hosted runners (`ubuntu-latest`,
+    `ubuntu-24.04`, `ubuntu-22.04`, `windows-2022`, `macos-latest`). The Depot
+    test-report steps and their OIDC permission are removed.
+  - Removed workflows that serve only upstream: publishing (npm, Docker,
+    Flathub, Microsoft Store, nightly Electron, Netlify, CRDT), release-branch
+    cuts, Discord, Weblate strings, the theme catalog scan, issue bots, the
+    fork welcome, points counting, the stale-PR closer (it would close agent
+    PRs), autofix.ci (needs its app), size comparison, and the `/update-vrt`
+    pair (needs a token this repo lacks). The running-vrts skill and the VRT
+    comment no longer point at `/update-vrt`.
+  - Kept: agent files, check (lint, typecheck, tests), build, CodeQL, e2e,
+    API browser test, Electron PR build, CRDT version, dependency review,
+    do-not-merge, docs spelling, news feed, release notes, the `[AI]` label,
+    and the VRT and migration comments.
+- **Checks:** `python3 scripts/agent_files.py check` ok; oxfmt clean on the
+  changed files. Whether each kept workflow passes on GitHub-hosted runners
+  is awaiting this PR's own CI run.
