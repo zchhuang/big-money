@@ -24,12 +24,13 @@ export function lastSuccess(t: TFunction, iso: string, now: number): string {
 
 /** How an account was last collected through one connection, if it was. */
 export function collectionThrough(
-  account: { collections: AccountCollection[] },
+  // Optional: a server from before collections were listed sends none.
+  account: { collections?: AccountCollection[] },
   provider: string,
   connectionId: string,
 ): AccountCollection | null {
   return (
-    account.collections.find(
+    (account.collections ?? []).find(
       entry =>
         entry.provider === provider && entry.connectionId === connectionId,
     ) ?? null
@@ -46,7 +47,13 @@ export function accountCollection(
   collection: AccountCollection | null,
   now: number,
 ): { text: string; isMissing: boolean } | null {
-  if (collection === null || collection.seenAt === null) return null;
+  if (collection === null) return null;
+  // Left out, but never dated: flagged without an age.
+  if (collection.seenAt === null) {
+    return collection.missing
+      ? { text: t('! not in the last refresh'), isMissing: true }
+      : null;
+  }
   const isRecent = now - Date.parse(collection.seenAt) < 60_000;
   const age = formatAge(t, collection.seenAt, now);
   if (collection.missing) {

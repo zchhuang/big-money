@@ -652,6 +652,12 @@ financial module's own tables. It does not record it in the provider stores.
   `AccountCollection` per connection, so Bank Sync shows each connection's
   own state under that connection.
 
+- Follow-up (2026-12-12): `SourceBatch.accountsComplete` (default true)
+  says a batch lists every account; an incomplete one does not move the
+  connection's version, so partial sources do not flag. A one-time
+  migration flags Plaid accounts dropped before dates began, from what
+  `plaid_records` still holds.
+
 Rejected:
 
 - The balance date as freshness: investment accounts report no cash
