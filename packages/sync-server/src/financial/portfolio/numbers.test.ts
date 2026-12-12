@@ -18,25 +18,29 @@ describe('exact quantities and prices', () => {
     // What String() prints for small and large doubles.
     ['9.5e-7', { units: '95', scale: 8 }],
     ['1e-9', { units: '1', scale: 9 }],
+    // Up to eighteen decimals, as some crypto assets carry.
+    ['0.000000000000000001', { units: '1', scale: 18 }],
+    ['1.234567890123456789', { units: '1234567890123456789', scale: 18 }],
+    ['1e-18', { units: '1', scale: 18 }],
     ['-2.5E+3', { units: '-2500', scale: 0 }],
     ['1.25e1', { units: '125', scale: 1 }],
   ])('reads %s exactly at its smallest scale', (decimal, expected) => {
     expect(decimalToQuantity(decimal)).toEqual(expected);
   });
 
-  it('reads a price with up to ten decimals in its currency', () => {
-    expect(decimalToPrice('101.1234567891', 'USD')).toEqual({
+  it('reads a price with up to eighteen decimals in its currency', () => {
+    expect(decimalToPrice('0.000012345678901234', 'USD')).toEqual({
       code: 'USD',
-      units: '1011234567891',
-      scale: 10,
+      units: '12345678901234',
+      scale: 18,
     });
   });
 
   it.each([
     // What String() gives for a double that is not the decimal it looks like.
-    ['0.30000000000000004', 'financial-precision-loss'],
-    ['1.0000000001', 'financial-precision-loss'],
-    ['1e-10', 'financial-precision-loss'],
+    ['0.0000000000000000001', 'financial-precision-loss'],
+    ['1.0000000000000000001', 'financial-precision-loss'],
+    ['1e-19', 'financial-precision-loss'],
     ['1e', 'invalid-financial-decimal'],
     ['1e+999', 'invalid-financial-decimal'],
     ['NaN', 'invalid-financial-decimal'],
@@ -47,8 +51,8 @@ describe('exact quantities and prices', () => {
     expect(() => decimalToQuantity(decimal)).toThrow(reason);
   });
 
-  it('refuses a price past ten decimals or with a bad currency code', () => {
-    expect(() => decimalToPrice('1.00000000001', 'USD')).toThrow(
+  it('refuses a price past eighteen decimals or with a bad currency code', () => {
+    expect(() => decimalToPrice('1.0000000000000000001', 'USD')).toThrow(
       'financial-precision-loss',
     );
     expect(() => decimalToPrice('1', 'usd')).toThrow(
@@ -57,7 +61,7 @@ describe('exact quantities and prices', () => {
   });
 
   it.each([
-    { units: '1', scale: 10 },
+    { units: '1', scale: 19 },
     { units: '1', scale: -1 },
     { units: '1', scale: 1.5 },
     { units: '01', scale: 0 },
@@ -70,11 +74,11 @@ describe('exact quantities and prices', () => {
   });
 
   it('refuses a stored price with too many decimals', () => {
-    expect(() => validatePrice({ code: 'USD', units: '1', scale: 11 })).toThrow(
+    expect(() => validatePrice({ code: 'USD', units: '1', scale: 19 })).toThrow(
       'invalid-financial-price',
     );
     expect(() =>
-      validatePrice({ code: 'USD', units: '1', scale: 10 }),
+      validatePrice({ code: 'USD', units: '1', scale: 18 }),
     ).not.toThrow();
   });
 });

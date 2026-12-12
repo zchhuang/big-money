@@ -2,8 +2,11 @@ import { validateCurrency } from '#financial/money';
 
 import type { Price, Quantity } from './models';
 
-const MAX_QUANTITY_SCALE = 9;
-const MAX_PRICE_SCALE = 10;
+// Eighteen decimals for both, as some crypto assets carry. The W5 plan said
+// 9 and 10; raised on 2026-12-11 because one finer position would otherwise
+// drop its account's whole snapshot (ARCHITECTURE_LEDGER L013).
+const MAX_QUANTITY_SCALE = 18;
+const MAX_PRICE_SCALE = 18;
 const MAX_DIGITS = 40;
 
 function isObject(value: unknown): value is Record<string, unknown> {

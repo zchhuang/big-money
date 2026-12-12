@@ -2,10 +2,10 @@ import type { Money } from '#financial/models';
 
 // A count of shares, units or contracts as an exact signed decimal:
 // units × 10^-scale. Never a float.
-export type Quantity = { units: string; scale: number };
+export type Quantity = { units: string; scale: number }; // Scale 0..18.
 // A price per unit in a currency, with its own scale (prices often carry more
 // digits than the currency's minor unit): units × 10^-scale of `code`.
-export type Price = { code: string; scale: number; units: string };
+export type Price = { code: string; scale: number; units: string }; // Scale 0..18.
 
 // What a source says about a security. One canonical security per source
 // alias; matching the same security across sources (by FIGI) is W5's.

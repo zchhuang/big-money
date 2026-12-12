@@ -282,14 +282,16 @@ Holdings and activity are accepted only for accounts of type `investment` that
 the same batch registered. Rejections use the kinds `security`, `holding`
 (under the source account ID) and `activity`.
 
-**Exact numbers.** Quantities are `{units, scale}` with scale 0–9, and prices
-are `{code, units, scale}` with scale 0–10; both are signed integer strings.
-`decimalToQuantity` and `decimalToPrice` (`portfolio/numbers.ts`) parse a
-provider's decimal exactly at its smallest scale, exponent notation included
-(`String(9.5e-7)` is `"9.5e-7"`). They refuse digits past the scale that are
-not zeros (what `String()` prints for a double that is not the decimal it
-looks like), rather than round. A quantity finer than nine decimals (some
-crypto assets) is refused, and refuses its account's snapshot with it.
+**Exact numbers.** Quantities are `{units, scale}` and prices are
+`{code, units, scale}`, both signed integer strings with scale 0–18. The W5
+plan said 9 and 10; the coordinator raised both to 18 on 2026-12-11, because
+some crypto assets carry up to 18 decimals and one finer position would
+otherwise drop its account's whole snapshot (L013). `decimalToQuantity` and
+`decimalToPrice` (`portfolio/numbers.ts`) parse a provider's decimal exactly at
+its smallest scale, exponent notation included (`String(9.5e-7)` is
+`"9.5e-7"`). They refuse digits past 18 decimals that are not zeros, rather
+than round. A double's shortest printed form has at most 17 significant
+digits, so it always fits; the parser keeps exactly what was printed.
 Malformed numbers are rejections, never server errors.
 
 **Versions.** Every record and snapshot compares the batch version with the

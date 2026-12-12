@@ -1700,7 +1700,7 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Changes:**
   - `SourceBatch` gains optional `securities`, `holdings` (a full position
     set per account) and `activity` (a partial window).
-  - Exact `Quantity` (scale 0–9) and `Price` (scale 0–10) types, with exact
+  - Exact `Quantity` and `Price` types (scale 0–18), with exact
     decimal parsing that accepts exponent form.
   - `financial/portfolio/` (models, numbers, schema, repository, service),
     owned by the profile and sealed.
@@ -1727,8 +1727,9 @@ and completed-task reports. Their checks are historical results, not new reruns.
     listing rejects every copy; exponent notation is parsed; tax-lot order
     and sign; stale securities counted; activity reports its latest version;
     malformed shapes are rejections, not server errors.
-  - Not changed: the 9/10 scale caps from the approved W5 plan (crypto finer
-    than nine decimals is refused; question to the coordinator). Option,
+  - Scale caps: the W5 plan's 9 (quantity) and 10 (price) were raised to 18
+    for both on the coordinator's decision (2026-12-11), with tests at 18 and
+    19 decimals. Option,
     vesting and price-time fields are left to the adapter PR. No test makes a
     record fail after a write, because no rejection path writes first.
 - **Remaining:** the Plaid adapter (PR 2b), activity refresh and backfill

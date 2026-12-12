@@ -405,7 +405,10 @@ of W5.1 in `financial/portfolio/`, following the approved W5 plan.
 - Sources send securities, full per-account holdings and windowed activity in
   the same `SourceBatch` as accounts and transactions, so one connection
   commits in one transaction.
-- Quantities and prices are exact integers with their own scales.
+- Quantities and prices are exact integers with their own scales, 0–18.
+  The W5 plan's caps of 9 (quantity) and 10 (price) were raised to 18 by the
+  coordinator on 2026-12-11. Crypto assets carry up to 18 decimals, and one
+  finer position would otherwise reject its account's whole snapshot.
 - Holdings are a dated series of full snapshots; an identical re-read writes
   nothing.
 - Records are owned by the financial profile and sealed like other financial

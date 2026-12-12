@@ -400,6 +400,28 @@ describe('portfolio ingestion', () => {
     expect(store.portfolio.latestHoldings(brokerage())?.version).toBe(1);
   });
 
+  it('stores a crypto-sized position with eighteen decimals', () => {
+    const summary = store.ingestBatch(
+      batch({
+        holdings: [
+          {
+            sourceAccountId: 'brokerage',
+            positions: [
+              position({
+                quantity: { units: '1234567890123456789', scale: 18 },
+                price: { code: 'USD', units: '12345678901234', scale: 18 },
+              }),
+            ],
+          },
+        ],
+      }),
+    );
+    expect(summary.rejected).toEqual([]);
+    expect(
+      store.portfolio.latestHoldings(brokerage())?.positions[0].quantity,
+    ).toEqual({ units: '1234567890123456789', scale: 18 });
+  });
+
   it('keeps a long and a short position in the same security apart', () => {
     store.ingestBatch(
       batch({
@@ -445,8 +467,8 @@ describe('portfolio ingestion', () => {
       'invalid-financial-quantity',
     ],
     [
-      'a quantity with ten decimals',
-      [position({ quantity: { units: '1', scale: 10 } })],
+      'a quantity with nineteen decimals',
+      [position({ quantity: { units: '1', scale: 19 } })],
       'invalid-financial-quantity',
     ],
     [
