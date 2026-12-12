@@ -111,4 +111,10 @@ export type BankBalanceCheck = BalanceCheck & {
    * reconciled, so the next sync moves it to the bank's balance.
    */
   openingFollows: boolean;
+  /**
+   * Whether the last sync held a Starting Balance another device wrote that
+   * this budget has not received yet. Until it arrives, the difference is
+   * that row and no adjustment is offered.
+   */
+  openingWaiting: boolean;
 };

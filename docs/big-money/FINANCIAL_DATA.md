@@ -631,7 +631,12 @@ every `balances` entry in the budget, in the synced preference
 reasons; JSON), and copies the amount to the account's `balance_current`,
 which Actual's reconcile offers as "Last Balance from Bank". An account the
 plan no longer compares loses both; a plan with no `balances` (an older
-server) changes neither. The `financial-balance-check` handler sets the kept
+server) changes neither. Mapping, mapping to a new account or unmapping a
+bank account forgets both at once, on success, for the account it left and
+the one it now fills (the handlers ask the server where it was mapped
+first). An account whose Starting Balance the sync held as `missing-row` or
+`duplicate-rows` (another device wrote it and this copy does not have it
+yet) is stored with `openingWaiting`. The `financial-balance-check` handler sets the kept
 bank balance against the budget as it is now, so the check follows the
 user's edits without a request, and reports `openingFollows` when a live,
 unreconciled Big Money opening row is in the account. The account page
@@ -644,7 +649,12 @@ today, cleared, through the rules. Where one follows, no adjustment is
 offered (the next sync would count it twice) and the page says that the
 Starting Balance follows the bank until the account is reconciled, that a
 hand edit is put back at the next sync, and that reconciling while a posted
-transaction is still on its way keeps it in the Starting Balance.
+transaction is still on its way keeps it in the Starting Balance. While
+`openingWaiting` holds and no opening is here yet, the page says it is
+waiting for another device and offers no adjustment: an adjustment would
+stay wrong for good once that opening arrives and follows. A failed
+adjustment raises an error notice; one adjustment is added per difference
+and bank balance, however often the button is pressed.
 
 Known limits:
 

@@ -18,6 +18,7 @@ function check(patch: Partial<BankBalanceCheck> = {}): BankBalanceCheck {
     pending: 0,
     difference: 0,
     openingFollows: false,
+    openingWaiting: false,
     ...patch,
   };
 }
@@ -63,6 +64,60 @@ describe('describeBankBalanceCheck', () => {
     );
     expect(described.openingNote).toContain(
       'Reconciling while a posted transaction is still on its way',
+    );
+  });
+
+  it('waits for a Starting Balance another device wrote, offering no adjustment', () => {
+    expect(
+      describeBankBalanceCheck(
+        t,
+        check({
+          budgetBalance: -1299,
+          difference: -51299,
+          openingWaiting: true,
+        }),
+        format,
+      ),
+    ).toMatchObject({
+      tone: 'quiet',
+      status: 'Waiting for another device',
+      detail:
+        'Another device set the Starting Balance of this account. The difference of 512.99 goes away when its changes reach this device.',
+      adjustment: null,
+    });
+  });
+
+  it('offers the adjustment for a card the budget shows owing less than the bank', () => {
+    expect(
+      describeBankBalanceCheck(
+        t,
+        check({ bankBalance: -25000, budgetBalance: -1299, difference: 23701 }),
+        format,
+      ),
+    ).toMatchObject({
+      status: 'Differs from the bank by 237.01',
+      adjustment: -23701,
+    });
+  });
+
+  it('gives each reason once when several bank accounts feed the account', () => {
+    expect(
+      describeBankBalanceCheck(
+        t,
+        check({
+          bankBalance: null,
+          asOf: null,
+          difference: null,
+          unavailable: [
+            { financialAccountId: 'bank-1', reason: 'balance-unknown' },
+            { financialAccountId: 'bank-2', reason: 'currency-mismatch' },
+            { financialAccountId: 'bank-3', reason: 'balance-unknown' },
+          ],
+        }),
+        format,
+      ).detail,
+    ).toBe(
+      'The bank did not report a balance at the last sync. The bank reports this account in another currency.',
     );
   });
 

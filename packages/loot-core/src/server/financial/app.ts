@@ -4,7 +4,10 @@ import * as connection from '#platform/server/connection';
 import { createApp } from '#server/app';
 import * as db from '#server/db';
 import { PostError } from '#server/errors';
-import { readBankBalanceCheck } from '#server/financial-sync/bank-balance';
+import {
+  forgetBankBalances,
+  readBankBalanceCheck,
+} from '#server/financial-sync/bank-balance';
 import { applyLedgerPlan } from '#server/financial-sync/coordinator';
 import type { LedgerSyncResult } from '#server/financial-sync/coordinator';
 import { runMutator } from '#server/mutators';
@@ -61,6 +64,26 @@ async function getFinancialAccounts() {
   return request<FinancialAccountEntity[]>('/accounts', {});
 }
 
+/** The budget account a bank account is mapped to now, if the server says. */
+async function mappedAccount(
+  id: FinancialAccountEntity['id'],
+): Promise<string | null> {
+  const accounts = await getFinancialAccounts();
+  if (!('data' in accounts) || !Array.isArray(accounts.data)) return null;
+  return accounts.data.find(a => a.id === id)?.actualAccountId ?? null;
+}
+
+/**
+ * After a mapping change the kept bank balance of the accounts involved no
+ * longer applies: the check and Reconcile's last bank balance go until the
+ * next sync keeps new ones.
+ */
+async function forgetChecks(accounts: Array<string | null>) {
+  const ids = accounts.filter((id): id is string => id !== null);
+  if (ids.length === 0) return;
+  await runMutator(() => batchMessages(() => forgetBankBalances(ids)));
+}
+
 async function mapFinancialAccount({
   id,
   actualAccountId,
@@ -74,10 +97,13 @@ async function mapFinancialAccount({
   const account = await db.getAccount(actualAccountId);
   if (!account || account.tombstone) return { error: 'account-not-found' };
   if (account.closed) return { error: 'account-closed' };
-  return request<FinancialAccountEntity>(
+  const before = await mappedAccount(id);
+  const mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
     { actualAccountId, importStartDate },
   );
+  if ('data' in mapped) await forgetChecks([before, actualAccountId]);
+  return mapped;
 }
 
 /**
@@ -104,6 +130,7 @@ async function mapFinancialAccountToNew({
   const trimmed = name.trim();
   if (!trimmed) return { error: 'invalid-account-name' };
   const actualAccountId = uuidv4();
+  const before = await mappedAccount(id);
   const mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
     { actualAccountId, importStartDate },
@@ -129,9 +156,10 @@ async function mapFinancialAccountToNew({
     // Best effort: leave no mapping to an account that is not here. If the
     // response to the map itself was lost, the screen shows the mapping to
     // a missing account, and choosing again fixes it.
-    await unmapFinancialAccount({ id });
+    await requestUnmap(id);
     throw error;
   }
+  await forgetChecks([before]);
   return mapped;
 }
 
@@ -144,6 +172,13 @@ async function unmapFinancialAccount({
 }: {
   id: FinancialAccountEntity['id'];
 }): Promise<FinancialResult<FinancialAccountEntity>> {
+  const before = await mappedAccount(id);
+  const unmapped = await requestUnmap(id);
+  if ('data' in unmapped) await forgetChecks([before]);
+  return unmapped;
+}
+
+function requestUnmap(id: FinancialAccountEntity['id']) {
   return request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/unmap`,
     {},

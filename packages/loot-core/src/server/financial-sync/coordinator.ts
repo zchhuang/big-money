@@ -296,7 +296,22 @@ export async function applyLedgerPlan(
         planBalances,
         await readTotals(planBalances.map(b => b.account)),
       );
-      await saveBankBalances(plan.balances);
+      // An opening held because another device wrote it (or this copy holds
+      // a second one) is on its way: the check waits for it instead of
+      // offering an adjustment that would be counted twice.
+      const openingAccount = new Map(
+        openings.map(o => [o.financialAccountId, o.transaction.account]),
+      );
+      const waiting = new Set(
+        secondOpenings.held.flatMap(({ financialAccountId, reason }) => {
+          const account = openingAccount.get(financialAccountId);
+          return account &&
+            (reason === 'missing-row' || reason === 'duplicate-rows')
+            ? [account]
+            : [];
+        }),
+      );
+      await saveBankBalances(plan.balances, waiting);
       return {
         second,
         ...countAdds(first.adds, rows, addedIds),

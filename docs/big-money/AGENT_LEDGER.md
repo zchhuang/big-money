@@ -1909,3 +1909,12 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Checks:** recorded in the PR; the loot-core tests failed before the save
   was wired into the sync.
 - **Remaining:** transfer matching (PR 3) and its review list (PR 4).
+- **Coordinator review (2026-12-12):** an account whose Starting Balance is on
+  its way from another device (held `missing-row` or `duplicate-rows`) is kept
+  as waiting, shows "Waiting for another device" and offers no adjustment,
+  which would otherwise stay wrong for good. Map, map-new and unmap forget the
+  kept check and `balance_current` of the accounts involved. Failed
+  adjustments raise an error notice; the click guard is keyed on difference
+  and as-of. Every unavailable reason is listed; `role="status"` is on the
+  status line. New tests (waiting, mapping changes, one click, negative card
+  balance) failed before their change.

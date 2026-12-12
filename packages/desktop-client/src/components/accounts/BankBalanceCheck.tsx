@@ -16,6 +16,8 @@ import type { BankBalanceTone } from '#financial/bankBalanceCheck';
 import { useBankBalanceCheck } from '#financial/useBankBalanceCheck';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useFormat } from '#hooks/useFormat';
+import { addNotification } from '#notifications/notificationsSlice';
+import { useDispatch } from '#redux';
 
 const toneColor: Record<BankBalanceTone, string> = {
   ok: theme.noticeText,
@@ -41,14 +43,17 @@ export function BankBalanceCheck({
   const format = useFormat();
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
   const { isNarrowWidth } = useResponsive();
+  const dispatch = useDispatch();
   const check = useBankBalanceCheck(accountId);
-  // The check an adjustment was added from: the button stays off until a
-  // newer check replaces it, so a second click cannot add it twice.
-  const [adjustedFrom, setAdjustedFrom] = useState<typeof check>(null);
+  // The difference an adjustment was added for. The button stays off until
+  // the check shows another difference or a newer bank balance, so a second
+  // click, or a reload of the same figures, cannot add it twice.
+  const [adjustedKey, setAdjustedKey] = useState<string | null>(null);
   // Clicks that land before the button re-renders disabled read this.
-  const adjusting = useRef<typeof check>(null);
+  const adjusting = useRef<string | null>(null);
   if (!check) return null;
-  const isAdjusting = adjustedFrom === check;
+  const key = `${accountId}|${check.difference}|${check.asOf}`;
+  const isAdjusting = adjustedKey === key;
 
   const described = describeBankBalanceCheck(t, check, {
     amount: value => format(value, 'financial'),
@@ -57,21 +62,30 @@ export function BankBalanceCheck({
   const { adjustment } = described;
 
   async function adjust(amount: number) {
-    if (adjusting.current === check) return;
-    adjusting.current = check;
-    setAdjustedFrom(check);
+    if (adjusting.current === key) return;
+    adjusting.current = key;
+    setAdjustedKey(key);
     try {
       await onAdjust(amount);
-    } catch (error) {
+    } catch {
       adjusting.current = null;
-      setAdjustedFrom(null);
-      throw error;
+      setAdjustedKey(null);
+      dispatch(
+        addNotification({
+          notification: {
+            type: 'error',
+            message: t(
+              'The adjustment could not be added. The account is unchanged; try again.',
+            ),
+          },
+        }),
+      );
     }
   }
 
   return (
     <View
-      role="status"
+      role="group"
       aria-label={t('Balance check against the bank')}
       style={{
         flexDirection: 'row',
@@ -86,6 +100,7 @@ export function BankBalanceCheck({
     >
       <View style={{ flex: '1 1 260px', gap: 2, minWidth: 0 }}>
         <Text
+          role="status"
           style={{
             ...styles.tnum,
             fontFamily: 'var(--font-family-figure)',

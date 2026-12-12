@@ -15,7 +15,14 @@ const PREF_PREFIX = 'bank-balance-';
  * amount also goes to the account's `balance_current`, which Actual's
  * reconcile offers as the last balance from the bank.
  */
-type StoredBankBalance = Omit<LedgerPlanBalance, 'account'>;
+type StoredBankBalance = Omit<LedgerPlanBalance, 'account'> & {
+  /**
+   * The last sync held this account's Starting Balance because another
+   * device wrote it and this copy does not have it yet. Missing in values
+   * written before it existed.
+   */
+  openingWaiting?: boolean;
+};
 
 /** What each account holds, pending rows apart. A split line counts as
  * pending when its parent is. */
@@ -53,6 +60,7 @@ export async function readTotals(accounts: string[]) {
  */
 export async function saveBankBalances(
   balances: readonly LedgerPlanBalance[] | undefined,
+  openingWaiting: ReadonlySet<string> = new Set(),
 ) {
   if (!balances) return;
   const accounts = new Set(
@@ -68,7 +76,10 @@ export async function saveBankBalances(
     kept.add(account);
     await db.update('preferences', {
       id: PREF_PREFIX + account,
-      value: JSON.stringify(stored satisfies StoredBankBalance),
+      value: JSON.stringify({
+        ...stored,
+        openingWaiting: openingWaiting.has(account),
+      } satisfies StoredBankBalance),
     });
     await db.update('accounts', {
       id: account,
@@ -84,6 +95,29 @@ export async function saveBankBalances(
     // CRDT rows cannot be deleted; a null value reads as no balance.
     await db.update('preferences', { id, value: null });
     if (accounts.has(account)) {
+      await db.update('accounts', { id: account, balance_current: null });
+    }
+  }
+}
+
+/**
+ * Forgets the kept bank balance of these accounts, after a mapping change
+ * made the figure stale. The next sync keeps a new one. Runs inside a
+ * mutation.
+ */
+export async function forgetBankBalances(accounts: readonly string[]) {
+  for (const account of new Set(accounts)) {
+    const pref = await db.first<{ value: string | null }>(
+      'SELECT value FROM preferences WHERE id = ?',
+      [PREF_PREFIX + account],
+    );
+    if (pref?.value == null) continue;
+    await db.update('preferences', { id: PREF_PREFIX + account, value: null });
+    const live = await db.first<{ id: string }>(
+      'SELECT id FROM accounts WHERE id = ? AND tombstone = 0',
+      [account],
+    );
+    if (live) {
       await db.update('accounts', { id: account, balance_current: null });
     }
   }
@@ -135,9 +169,16 @@ export async function readBankBalanceCheck(
   );
   const stored = pref?.value ? parseStored(pref.value) : null;
   if (!stored) return null;
+  const { openingWaiting = false, ...balance } = stored;
   const [check] = checkBalances(
-    [{ account, ...stored }],
+    [{ account, ...balance }],
     await readTotals([account]),
   );
-  return { ...check, openingFollows: await hasFollowingOpening(account) };
+  const openingFollows = await hasFollowingOpening(account);
+  return {
+    ...check,
+    openingFollows,
+    // Once the other device's row is here, it follows.
+    openingWaiting: openingWaiting && !openingFollows,
+  };
 }

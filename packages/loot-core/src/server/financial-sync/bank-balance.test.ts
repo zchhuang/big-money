@@ -86,6 +86,7 @@ describe('readBankBalanceCheck', () => {
       pending: 0,
       difference: -51299,
       openingFollows: false,
+      openingWaiting: false,
     });
     // Actual's reconcile offers it as the last balance from the bank.
     expect(await lastBankBalance('checking')).toBe(50000);
@@ -148,6 +149,62 @@ describe('readBankBalanceCheck', () => {
     expect(await readBankBalanceCheck('checking')).toMatchObject({
       openingFollows: false,
     });
+  });
+
+  it('waits while another device has written the Starting Balance this budget has not received yet', async () => {
+    const opening = {
+      financialAccountId: 'bank-1',
+      // Acknowledged by the device that wrote it; not in this copy yet.
+      actualTransactionId: 'row-from-other-device',
+      transaction: planned({
+        date: '2026-11-01',
+        amount: 51299,
+        imported_id: 'big-money:opening:bank-1',
+        imported_payee: 'Starting Balance',
+      }),
+    };
+    await sync(plan({ openings: [opening], balances: [balance()] }));
+
+    expect(await readBankBalanceCheck('checking')).toMatchObject({
+      difference: -51299,
+      openingFollows: false,
+      openingWaiting: true,
+    });
+
+    // Once the other device's row arrives it follows the bank, and the next
+    // sync no longer waits.
+    await db.insertTransaction({
+      id: 'row-from-other-device',
+      account: 'checking',
+      date: '2026-11-01',
+      amount: 51299,
+      imported_id: 'big-money:opening:bank-1',
+      cleared: true,
+    });
+    expect(await readBankBalanceCheck('checking')).toMatchObject({
+      difference: 0,
+      openingFollows: true,
+      openingWaiting: false,
+    });
+    await sync(plan({ openings: [opening], balances: [balance()] }));
+    expect(await readBankBalanceCheck('checking')).toMatchObject({
+      openingFollows: true,
+      openingWaiting: false,
+    });
+  });
+
+  it('compares a card or loan, whose bank balance is negative', async () => {
+    await sync(
+      plan({
+        balances: [balance({ bankBalance: -25000 })],
+      }),
+    );
+    expect(await readBankBalanceCheck('checking')).toMatchObject({
+      bankBalance: -25000,
+      budgetBalance: -1299,
+      difference: 23701,
+    });
+    expect(await lastBankBalance('checking')).toBe(-25000);
   });
 
   it('records why the bank balance is unknown and stops offering an old one', async () => {

@@ -62,7 +62,17 @@ export function describeBankBalanceCheck(
     return {
       tone: 'quiet',
       status: t('Bank balance not available'),
-      detail: unavailableDetail(t, check.unavailable[0]?.reason),
+      // Several bank accounts can feed one account; each reason once.
+      detail:
+        check.unavailable.length === 0
+          ? unavailableDetail(t, undefined)
+          : [
+              ...new Set(
+                check.unavailable.map(({ reason }) =>
+                  unavailableDetail(t, reason),
+                ),
+              ),
+            ].join(' '),
       adjustment: null,
       openingNote,
     };
@@ -82,6 +92,18 @@ export function describeBankBalanceCheck(
     };
   }
   const budget = format.amount(check.budgetBalance);
+  if (check.openingWaiting) {
+    return {
+      tone: 'quiet',
+      status: t('Waiting for another device'),
+      detail: t(
+        'Another device set the Starting Balance of this account. The difference of {{difference}} goes away when its changes reach this device.',
+        { difference: format.amount(Math.abs(check.difference)) },
+      ),
+      adjustment: null,
+      openingNote,
+    };
+  }
   return {
     tone: 'attention',
     status: t('Differs from the bank by {{difference}}', {
