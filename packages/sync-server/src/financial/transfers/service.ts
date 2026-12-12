@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   LedgerAcknowledgement,
   LedgerPlan,
+  TransferDecision,
 } from '@actual-app/core/types/models';
 
 import type {
@@ -14,7 +15,7 @@ import { identifier } from '#financial/validation';
 
 import { detectTransfers } from './detect';
 import { LIVE_TRANSFER_STATUSES } from './models';
-import { transferPlan } from './projection';
+import { transferPlan, transferReview } from './projection';
 import type { TransferRepository } from './repository';
 
 type TransferReport = NonNullable<LedgerAcknowledgement['transfers']>[number];
@@ -130,6 +131,67 @@ export function createTransferService(
     },
     matches() {
       return transfers.matches();
+    },
+    review(
+      fileId: string,
+      entries: readonly StoredFinancialTransaction[],
+      accounts: ReadonlyMap<string, FinancialAccount>,
+    ) {
+      return transferReview(
+        transfers.matches(),
+        transfers.applied(fileId),
+        entries,
+        accounts,
+      );
+    },
+    /**
+     * The user's decision from the review queue, on the match at the revision
+     * they saw. Both sides must be in their budget. Returns the match as it
+     * now is.
+     */
+    decide(
+      matchId: string,
+      revision: number,
+      decision: TransferDecision,
+      requireInBudget: (transactionId: string) => void,
+    ) {
+      identifier(matchId);
+      const match = transfers.match(matchId);
+      if (!match) throw new Error('financial-transfer-not-found');
+      requireInBudget(match.outTransactionId);
+      requireInBudget(match.inTransactionId);
+      if (match.revision !== revision) {
+        throw new Error('financial-transfer-changed');
+      }
+      const live = LIVE_TRANSFER_STATUSES.includes(match.status);
+      let status;
+      let decidedBy;
+      if (decision.kind === 'link' && live) {
+        status = 'linked' as const;
+        decidedBy = 'user' as const;
+      } else if (decision.kind === 'reject' && live) {
+        status = 'rejected' as const;
+        decidedBy = 'user' as const;
+      } else if (decision.kind === 'restore' && match.decidedBy === 'user') {
+        status = decision.status;
+        decidedBy = decision.decidedBy;
+      } else {
+        throw new Error('financial-transfer-decision-not-allowed');
+      }
+      const next =
+        status === match.status && decision.kind !== 'restore'
+          ? match.revision
+          : match.revision + 1;
+      try {
+        transfers.update(matchId, status, decidedBy, match.evidence, next);
+      } catch (error) {
+        // Restoring a pair whose row has since joined another live match.
+        if (String(error).includes('UNIQUE')) {
+          throw new Error('financial-transfer-conflict');
+        }
+        throw error;
+      }
+      return transfers.match(matchId);
     },
   };
 }

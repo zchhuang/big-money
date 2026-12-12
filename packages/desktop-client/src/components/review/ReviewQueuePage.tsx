@@ -30,6 +30,7 @@ import {
 } from './reviewQueueModel';
 import { ReviewQueueRow } from './ReviewQueueRow';
 import { ReviewSplitEditor } from './ReviewSplitEditor';
+import { TransferReviewSection } from './TransferReviewSection';
 import { useReviewQueue } from './useReviewQueue';
 
 function isTyping(target: EventTarget | null) {
@@ -353,6 +354,23 @@ export function ReviewQueuePage() {
           paddingBottom: isNarrowWidth ? 140 : 20,
         }}
       >
+        <TransferReviewSection
+          accountName={accountName}
+          formatDate={date => formatDate(date, dateFormat)}
+          format={money}
+          isNarrow={isNarrowWidth}
+          chooseCategory={chooseCategory}
+          confirm={(message, onConfirm) =>
+            dispatch(
+              pushModal({
+                modal: {
+                  name: 'confirm-delete',
+                  options: { message, onConfirm },
+                },
+              }),
+            )
+          }
+        />
         {header}
         {selectionBar}
         <Text

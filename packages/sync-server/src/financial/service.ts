@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import type { LedgerAcknowledgement } from '@actual-app/core/types/models';
+import type {
+  LedgerAcknowledgement,
+  TransferDecision,
+} from '@actual-app/core/types/models';
 
 import type {
   AccountBalance,
@@ -681,6 +684,30 @@ export function createFinancialService(
         repository.openingRows(fileId),
       );
       return { ...plan, ...transfers.plan(fileId, plan, entries, accounts) };
+    },
+    transferReview(fileId: string) {
+      activeBudget(fileId);
+      const accounts = new Map<string, FinancialAccount>(
+        repository.accounts(fileId).map(acct => [acct.id, acct]),
+      );
+      return transfers.review(
+        fileId,
+        repository.transactions(fileId),
+        accounts,
+      );
+    },
+    decideTransfer(
+      fileId: string,
+      matchId: string,
+      revision: number,
+      decision: TransferDecision,
+    ) {
+      activeBudget(fileId);
+      return repository.atomic(() =>
+        transfers.decide(matchId, revision, decision, id =>
+          requireInBudget(transaction(id).value, fileId),
+        ),
+      );
     },
   };
 }

@@ -3,6 +3,7 @@ import type {
   LedgerPlanTransfer,
   LedgerPlanTransferSide,
   LedgerPlanUnlink,
+  TransferReviewEntry,
 } from '@actual-app/core/types/models';
 
 import type {
@@ -90,4 +91,55 @@ export function transferPlan(
     }
   }
   return { transfers, unlinks };
+}
+
+/**
+ * The matches one budget's review queue lists: every proposal, and every
+ * link the user has not decided, whose two sides are mapped in the budget.
+ * A pair within one budget account is listed too (D4): the review queue
+ * offers to categorize or delete both rows. Pure.
+ */
+export function transferReview(
+  matches: readonly TransferMatch[],
+  applied: ReadonlyMap<string, TransferApplied>,
+  entries: readonly StoredFinancialTransaction[],
+  accounts: ReadonlyMap<string, FinancialAccount>,
+): TransferReviewEntry[] {
+  const stored = new Map(entries.map(e => [e.value.id, e]));
+  function side(id: string): LedgerPlanTransferSide | null {
+    const entry = stored.get(id);
+    const account = entry && accounts.get(entry.value.accountId);
+    return entry && account?.actualAccountId
+      ? {
+          canonicalId: id,
+          actualTransactionId: entry.actualTransactionId,
+          importedId: `big-money:${id}`,
+          account: account.actualAccountId,
+        }
+      : null;
+  }
+  const review: TransferReviewEntry[] = [];
+  for (const match of matches) {
+    const listed =
+      match.status === 'proposed' ||
+      (match.status === 'linked' && match.decidedBy !== 'user');
+    if (!listed) continue;
+    const out = side(match.outTransactionId);
+    const inflow = side(match.inTransactionId);
+    if (!out || !inflow) continue;
+    review.push({
+      matchId: match.id,
+      revision: match.revision,
+      status: match.status as TransferReviewEntry['status'],
+      decidedBy: match.decidedBy,
+      signals: match.evidence.signals,
+      unique: match.evidence.unique,
+      out,
+      in: inflow,
+      linkedHere:
+        applied.get(match.id)?.state === 'linked' &&
+        applied.get(match.id)?.revision === match.revision,
+    });
+  }
+  return review;
 }
