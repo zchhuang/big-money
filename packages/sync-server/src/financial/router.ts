@@ -1,5 +1,6 @@
 import type {
   LedgerAcknowledgement,
+  LedgerRefundOutcome,
   LedgerTransferOutcome,
   TransferDecision,
 } from '@actual-app/core/types/models';
@@ -33,6 +34,12 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-transfer-changed': 409,
   'financial-transfer-conflict': 409,
   'financial-transfer-decision-not-allowed': 409,
+  'financial-refund-not-found': 404,
+  'financial-refund-changed': 409,
+  'financial-refund-conflict': 409,
+  'financial-refund-decision-not-allowed': 409,
+  'financial-refund-pick-not-allowed': 409,
+  'financial-refund-over-purchase': 409,
 };
 // The server's limit per acknowledgement; the app sends larger ones in
 // batches.
@@ -63,7 +70,10 @@ function isString(value: unknown): value is string {
   return typeof value === 'string';
 }
 const DECIDERS = ['automatic', 'user', 'source-changed'];
-function parseDecision(body: unknown): {
+function parseDecision(
+  body: unknown,
+  invalid = 'invalid-financial-transfer-decision',
+): {
   matchId: string;
   revision: number;
   decision: TransferDecision;
@@ -87,7 +97,7 @@ function parseDecision(body: unknown): {
         DECIDERS.includes(
           String((decision as Record<string, unknown>).decidedBy),
         )));
-  if (!valid) throw new Error('invalid-financial-transfer-decision');
+  if (!valid) throw new Error(invalid);
   const parsed = decision as TransferDecision;
   return {
     matchId,
@@ -121,12 +131,22 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
     typeof body === 'object' && body !== null && 'transfers' in body
       ? body.transfers
       : [];
+  // Optional: apps older than refund matching send none.
+  const refunds: unknown =
+    typeof body === 'object' && body !== null && 'refunds' in body
+      ? body.refunds
+      : [];
   if (
     !Array.isArray(transactions) ||
     !Array.isArray(removals) ||
     !Array.isArray(openings) ||
     !Array.isArray(transfers) ||
-    transactions.length + removals.length + openings.length + transfers.length >
+    !Array.isArray(refunds) ||
+    transactions.length +
+      removals.length +
+      openings.length +
+      transfers.length +
+      refunds.length >
       MAX_ACKNOWLEDGEMENTS ||
     !removals.every(isString)
   ) {
@@ -184,6 +204,26 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
         matchId: entry.matchId,
         revision: entry.revision,
         outcome: entry.outcome,
+      };
+    }),
+    refunds: refunds.map((entry: unknown) => {
+      if (
+        typeof entry !== 'object' ||
+        entry === null ||
+        !('matchId' in entry) ||
+        !('revision' in entry) ||
+        !('outcome' in entry) ||
+        !isString(entry.matchId) ||
+        typeof entry.revision !== 'number' ||
+        !Number.isSafeInteger(entry.revision) ||
+        (entry.outcome !== 'applied' && entry.outcome !== 'unapplied')
+      ) {
+        throw new Error('invalid-acknowledgement');
+      }
+      return {
+        matchId: entry.matchId,
+        revision: entry.revision,
+        outcome: entry.outcome satisfies LedgerRefundOutcome,
       };
     }),
   };
@@ -274,6 +314,26 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
   route('/transfers/decide', (req, store, fileId) => {
     const { matchId, revision, decision } = parseDecision(req.body);
     return store.decideTransfer(fileId, matchId, revision, decision);
+  });
+  // The review queue's refunds and repayments, the user's decision about
+  // one, and "Pays back…": an inflow the user matches to a purchase.
+  route('/refunds', (_req, store, fileId) => store.refundReview(fileId));
+  route('/refunds/decide', (req, store, fileId) => {
+    const { matchId, revision, decision } = parseDecision(
+      req.body,
+      'invalid-financial-refund-decision',
+    );
+    return store.decideRefund(fileId, matchId, revision, decision);
+  });
+  route('/refunds/pick', (req, store, fileId) => {
+    const { purchaseId, inflowId } = (req.body ?? {}) as Record<
+      string,
+      unknown
+    >;
+    if (!isString(purchaseId) || !isString(inflowId)) {
+      throw new Error('invalid-financial-refund-pick');
+    }
+    return store.pickRefund(fileId, purchaseId, inflowId);
   });
   return router;
 }

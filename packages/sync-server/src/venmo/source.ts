@@ -214,6 +214,7 @@ function transactions(
             amount: money(event.cents, 1),
             description: `Refund from ${event.counterparty}`,
             ...withCounterparty(event.counterparty),
+            refundHint: true,
             status: 'posted',
             raw: provenance(event, email),
           },

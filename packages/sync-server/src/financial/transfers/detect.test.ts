@@ -57,6 +57,24 @@ function match(
 }
 
 describe('detectTransfers', () => {
+  it('leaves rows a linked refund holds', () => {
+    const out = tx('checking', '-50000', '2026-11-10', {
+      description: 'Online transfer to savings',
+    });
+    const inflow = tx('savings', '50000', '2026-11-12', {
+      description: 'Transfer from checking',
+    });
+    expect(
+      detectTransfers(
+        [out, inflow],
+        names,
+        [],
+        undefined,
+        new Set([inflow.id]),
+      ),
+    ).toEqual({ create: [], change: [] });
+  });
+
   it('links a unique pair the description calls a transfer', () => {
     const out = tx('checking', '-50000', '2026-11-10', {
       description: 'Online transfer to savings',

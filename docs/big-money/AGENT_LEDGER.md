@@ -2484,6 +2484,46 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** a real Plaid account dropping out has not been seen; it was
   simulated in the local database.
 
+## 2026-12-12 — W2.2 slice 2, milestone 2: refund matching (`claude/w2-2-refund-matching`)
+
+- **Scope:** milestone 2 of `plans/w2-2-refunds.md`: the server matches
+  refunds and repayments to purchases. Built on milestone 1 (#54).
+- **Changes:**
+  - `refundHint` on observations (Plaid names with "refund", "return",
+    "credit"; Venmo refunds), validated.
+  - `financial/refunds/`: models, pure `detect.ts`, schema and migration
+    `1797326400000-financial-refunds`, sealed repository, service,
+    projection.
+  - Financial service: transfer matching skips rows of linked refunds;
+    refund matching skips rows of live transfers. Plan `refunds` and
+    `refundUndos`; acknowledgement `refunds`.
+  - Routes `/financial/refunds`, `/refunds/decide`, `/refunds/pick`.
+  - loot-core ledger-plan types for refunds.
+  - FINANCIAL_DATA.md, ARCHITECTURE_LEDGER L020, the plan's Progress and
+    Surprises.
+- **Found:**
+  - Venmo request-settled evidence is not available; reimbursements rest on a
+    person counterparty and an exact share (plan, Surprises).
+  - After adding the migration, Vitest's transform cache kept the old
+    migration list (as the troubleshooting skill says); cleared it.
+  - The two ownership-migration tests build their own database and add
+    later tables by hand; they now add the refund tables too.
+  - Merged the #54 review fixes: Venmo refunds are a `person` and keep
+    `refundHint`.
+- **Review fixes (coordinator, 2026-12-12):**
+  - Linked total never over the purchase: `decide` (link, restore) and
+    `pick` answer 409 `financial-refund-over-purchase`. Detection runs again
+    after each, dissolving proposals that no longer fit.
+  - A purchase revised down takes back the user's newest links until the
+    rest fit; those that still fit are proposed again.
+  - Automatic links are sticky. Other inflows are candidates only within
+    what links leave, so a later credit does not demote an applied refund.
+    The link also holds when a second purchase appears (an older test
+    changed to match).
+  - `refundHint` no longer reads "credit".
+- **Checks:** results in the PR. The new tests failed first.
+- **Remaining:** milestones 3–5.
+
 ## 2026-12-12 — W1.1 follow-ups to per-account freshness (`claude/w1-1-freshness-followups`)
 
 - **Scope:** four follow-ups from the coordinator's review of #56.
@@ -2491,7 +2531,7 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - `SourceBatch.accountsComplete` (default true). A batch marked
     incomplete dates the accounts it lists but skips
     `recordSourceVersion`, so it flags nothing.
-  - Migration `1797260000000-financial-account-seen-backfill` runs
+  - Migration `1797330000000-financial-account-seen-backfill` runs
     `plaid/account-seen-backfill.ts` once. A Plaid account source that is
     still undated, whose Item is held but no longer has the account record,
     gets version 0, and its connection gets a version row (the Item

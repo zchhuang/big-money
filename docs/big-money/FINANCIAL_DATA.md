@@ -462,7 +462,13 @@ caller using the store directly must do itself.
 An observation carries stable external and account identities, version, receipt
 time, financial date, optional source datetime, money, description, status,
 verification, optional pending predecessor, optional transfer hint, optional
-counterparty, and original JSON source data.
+counterparty, optional refund hint, and original JSON source data.
+
+The **refund hint** (`refundHint: true`) says the source calls the row a
+refund: Plaid when its name has the word "refund" or "return" (not
+"credit", which interest and cashback credits use too), Venmo for a refund. It is one of the signals refund matching needs before
+linking without asking (see [Refunds and repayments](#refunds-and-repayments)),
+and never reaches budget rows.
 
 The **counterparty** (`{ name, kind, entityId? }`) is who the money went to or
 came from, as the source names them. `kind` is `merchant` or `person`.
@@ -637,7 +643,7 @@ Rules:
   Venmo always lists its one wallet. A batch marked incomplete dates the
   accounts it lists but does not move the connection's newest version, so
   it flags nothing.
-- Migration `1797260000000-financial-account-seen-backfill` marks, once, the
+- Migration `1797330000000-financial-account-seen-backfill` marks, once, the
   Plaid accounts Plaid had dropped before dates began. A Plaid account source
   that is still undated, whose Item is held but no longer has the account
   record, gets version 0, and its connection gets a version row. It shows as
@@ -974,6 +980,101 @@ Known limits:
   server.
 - One synced preference per match that was ever linked stays in the budget
   (set to null once undone).
+
+## Refunds and repayments
+
+A refund from a shop, or a friend paying back their share of a dinner, is an
+inflow that pays back an earlier purchase. The server matches them
+(`financial/refunds/`); in the budget, the inflow takes the purchase's
+category, so the purchase nets out where it was spent
+(`plans/w2-2-refunds.md`, W2.2 slice 2). Milestone 2 is the server; the
+budget side and the review list are milestones 3 and 4.
+
+**Matching** runs at the end of every ingestion, after transfer matching, in
+a pure function (`refunds/detect.ts`). Only verified, posted, non-zero rows
+count. An outflow with `transferHint: true` is never a purchase. A purchase
+comes on or before its inflow, and an inflow is never more than the purchase.
+
+- A **refund** is an inflow from the purchase's counterparty (same
+  `entityId`, else the same name ignoring case and runs of spaces)
+  within 90 days (`REFUND_WINDOW_DAYS`).
+- A **reimbursement** is an inflow from a person within 60 days
+  (`REIMBURSEMENT_WINDOW_DAYS`) that is the whole purchase or an exact 1/n of
+  it for n from 2 to 6 (`MAX_SHARES`), to the cent either way. Other amounts
+  are left to the user ("Pays back…").
+
+Each inflow is in at most one live match; a purchase may be paid back by
+several, up to its amount. Candidates rank known links first, then refunds
+before reimbursements, whole amounts, nearer dates. A match is **linked**
+without asking only when it is a refund of the whole purchase, the only
+candidate, in the same account, and the source calls the inflow a refund
+(`refundHint`), and the user has not undone a link of that inflow. Anything
+else is **proposed**. Statuses and revisions work as for transfers:
+`proposed`, `linked`, `rejected` (never matched again), `dissolved`. A link
+the user made stays while both rows still qualify, even outside the window.
+
+**A purchase is never paid back by more than its amount:**
+
+- **Links hold their place.** An automatic link that is still a candidate
+  stays linked, like a transfer's: the budget has applied it. Another inflow
+  is a candidate for a purchase only if it fits what the purchase's links
+  leave, so a purchase refunded in full takes no new candidates. A later
+  credit from the shop is matched to another purchase with room, or to
+  none.
+- **Proposals fit what is left.** A purchase's proposals together fit what
+  its links leave. When the user's links fill it, its proposals are
+  dissolved. Detection runs again after every decision and pick.
+- **A purchase revised down** may no longer cover the user's links. The
+  newest (by inflow date) are taken back until the rest fit. Each goes back
+  to detection: proposed again (`decidedBy: source-changed`) if it still
+  fits, otherwise dissolved. Either way it leaves the plan's `refunds`, so
+  the budget gets its undo.
+
+**With transfers** (decision 7): transfer matching leaves the rows of a
+linked refund alone, and refund matching leaves rows in a live (proposed or
+linked) transfer alone.
+
+Storage: `financial_refund_matches` (one row per pair; a unique index keeps
+an inflow in one live match) and `financial_refund_applied` (what each
+budget last reported, at which revision), migration
+`1797326400000-financial-refunds`. Evidence (amounts, share, date gap,
+signals, uniqueness) is sealed.
+
+**In the plan:**
+
+- `refunds`: each linked match whose two rows are both planned for this
+  budget. `appliedHere` says the budget reported it applied at this
+  revision.
+- `refundUndos`: every other match whose rows are in this budget, until the
+  budget reports it `unapplied` at its revision, for the same reason as
+  transfer unlinks.
+
+The acknowledgement takes `refunds: [{ matchId, revision, outcome }]`, with
+`applied` or `unapplied`; it is optional, so older apps still work.
+
+**The routes.** `POST /financial/refunds` (`{}`) returns the budget's review
+list: proposals and automatic links whose rows are mapped in it.
+`POST /financial/refunds/decide` takes `{ matchId, revision, decision }` as
+for transfers (`link`, `reject`, `restore`), and answers 409
+`financial-refund-changed` for a stale revision, and 409
+`financial-refund-over-purchase` when a link or a restored link would pay
+the purchase back by more than its amount.
+`POST /financial/refunds/pick` takes `{ purchaseId, inflowId }`: the user's
+"Pays back…". It links the pair as the user's, a refund when the
+counterparties match and a reimbursement otherwise, and rejects any other
+live match of the inflow. It answers 409 `financial-refund-over-purchase`
+when the inflow is more than what the purchase's links leave, and 409
+`financial-refund-pick-not-allowed` when the rows are not both settled, the
+inflow is not an inflow paying back an outflow, or a row is in a live
+transfer.
+
+Known limits:
+
+- Venmo request-settled evidence (a request the user sent, then paid) is not
+  read yet. Reimbursement proposals rest on a person counterparty and an
+  exact share.
+- Plaid names people only in free text, so a repayment through a bank
+  transfer has no person and is not proposed; "Pays back…" covers it.
 
 ## Ledger Coordinator
 
