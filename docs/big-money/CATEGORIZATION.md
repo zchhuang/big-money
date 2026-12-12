@@ -61,7 +61,7 @@ current suggestion.
 
 Feedback is kept per signed-in person (`local` in local mode) for each budget,
 in a file in the budget's folder on this device
-(`categorization/<scope hash>.json`, ARCHITECTURE_LEDGER L013). It is not part
+(`categorization/<scope hash>.json`, ARCHITECTURE_LEDGER L014). It is not part
 of the uploaded budget, so it does not sync and other devices do not see it,
 and it is separate from the CLI's sidecar: corrections made in the CLI do not
 suggest in the app, and the reverse. Ledger writes are plain category updates:

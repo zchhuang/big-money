@@ -1693,6 +1693,59 @@ and completed-task reports. Their checks are historical results, not new reruns.
   behavior) until edited. "Add investments" (W1.2 PR 4) is documented, not
   built.
 
+## 2026-12-11 — W1.2 PR 2a: portfolio model (`claude/w1-2-portfolio-ingest`)
+
+- **Scope:** the ingest half of W5.1, part 1 (plan decision D1). The Plaid
+  adapter is part 2.
+- **Changes:**
+  - `SourceBatch` gains optional `securities`, `holdings` (a full position
+    set per account) and `activity` (a partial window).
+  - Exact `Quantity` and `Price` types (scale 0–18), with exact
+    decimal parsing that accepts exponent form.
+  - `financial/portfolio/` (models, numbers, schema, repository, service),
+    owned by the profile and sealed.
+  - Migration `1797148800000-financial-portfolio`.
+  - Shared validation helpers moved to `financial/validation.ts`.
+  - Docs: FINANCIAL_DATA.md "Portfolio" and ARCHITECTURE_LEDGER L013.
+- **Decisions:**
+  - A bad position rejects its account's whole snapshot.
+  - Identical content is unchanged at any version; snapshots record first and
+    latest confirming batch.
+  - Holdings only for `investment` accounts. Cash transactions there stay
+    refused.
+  - No HTTP route yet.
+- **Checks:**
+  - Tests written first and failing, then passing.
+  - Mutations each fail a test: removing the position sort, the lot sort, the
+    snapshot confirmation, the activity confirmation, the negative-quantity
+    rule, the duplicate-position rule, the duplicate-holdings rule, the window
+    rule and the account-type rule; ordering by receipt time.
+  - The real migration chain (the test global setup) creates all five tables.
+- **Review:** a fresh-context review found nothing blocking.
+  - Fixed: the latest snapshot follows the version, not the receipt time;
+    snapshots expose `confirmedVersion` and `confirmedAt`; a duplicate account
+    listing rejects every copy; exponent notation is parsed; tax-lot order
+    and sign; stale securities counted; activity reports its latest version;
+    malformed shapes are rejections, not server errors.
+  - Scale caps: the W5 plan's 9 (quantity) and 10 (price) were raised to 18
+    for both on the coordinator's decision (2026-12-11), with tests at 18 and
+    19 decimals. Option,
+    vesting and price-time fields are left to the adapter PR. No test makes a
+    record fail after a write, because no rejection path writes first.
+- **Coordinator review (2251420ce):**
+  - Snapshot reads mixed sources. History is now grouped per source, and
+    `latestHoldings` takes the source read most recently.
+  - The activity upsert now moves `account_id`.
+  - A `null` record and a missing activity window are now rejections or a
+    named batch failure, not TypeErrors.
+  - Quantities and prices are normalized to their smallest scale before
+    digest and storage, and the length cap ignores the sign.
+  - The tests failed first (7).
+  - Scale caps raised to 18 (0b32d91a1).
+- **Remaining:** the Plaid adapter (PR 2b; no float arithmetic before parsing,
+  per the coordinator), activity refresh and backfill (PR 3), unsupported
+  accounts (PR 4).
+
 ## 2026-12-11 — W3.1 Review Queue in the app (`claude/kind-swirles-cbe3a3`)
 
 - **Scope:** bring the CLI review queue into the app, useful without AI:
@@ -1700,7 +1753,7 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Changes and decisions:**
   - The review engine moved from the CLI to
     `loot-core/src/shared/categorization/` (pure SHA-256 so CLI fingerprints
-    stay valid); the CLI re-exports it (L013).
+    stay valid); the CLI re-exports it (L014).
   - `loot-core/src/server/categorization/` adds an app ledger over on-budget
     uncategorized transactions, per-person feedback stored in the budget folder
     (not uploaded), and `categorization-*` handlers. Batches and splits undo as
