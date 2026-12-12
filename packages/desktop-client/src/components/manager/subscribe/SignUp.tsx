@@ -10,6 +10,7 @@ import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
 
 import { Link } from '#components/common/Link';
+import { markAutoOpenPending } from '#components/manager/accountHomeChoice';
 import { useNavigate } from '#hooks/useNavigate';
 import { useDispatch } from '#redux';
 import { loggedIn } from '#users/usersSlice';
@@ -68,6 +69,7 @@ export function SignUp() {
       setError(result.error);
       return;
     }
+    markAutoOpenPending();
     void dispatch(loggedIn());
   }
 

@@ -1622,6 +1622,35 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Remaining:** W5.1's overview half follows W1.2's ingest; real-data reliance
   waits on W1.2's Production and Fidelity access steps.
 
+## 2026-12-11 — Auth-first flow (`ai/auth-first-flow`)
+
+- **Scope:** the user's request, relayed by the coordinator: opening the app
+  shows Sign up or Log in, never the welcome, demo or server-choice screens,
+  and signing in goes straight into a budget.
+- **Changes:**
+  - The account home (`AccountHome.tsx`, pure choice in
+    `accountHomeChoice.ts`) makes "My budget" for an empty account, opens a
+    single budget, and lists several; once per sign-in, so "Switch file"
+    shows the list. `createBudget` takes a `budgetName`.
+  - Local mode (welcome screen, demo, import, server choice) is automatic in
+    Playwright and in a dev build only after `/dev/local`; `/dev/server`
+    clears it. A browser left in local mode is pointed back at the server.
+    The dev error screen names `yarn start:server-dev` and `/dev/local`.
+  - Log in no longer redirects to Sign up on a server that needs its operator.
+  - USER_ACCOUNTS.md decisions 8 and 11 and milestone 6, AGENTS.md, the
+    desktop-client guide and the PR rules say how agents reach demo data.
+- **Review (fresh context):** "Switch file" reopened the budget in a new tab,
+  and coming back online could open one under the person. Fixed with a
+  one-shot auto-open flag set by Log in and Sign up; a load failure shows the
+  list. The new-tab e2e step failed on the pre-fix build.
+- **Coordinator review:** a server list that failed to load no longer reads
+  as "no budgets" (it made a duplicate "My budget"); the auto-open flag is
+  used up even when listing fails; Playwright's user agent unlocks local mode
+  only in dev or test builds. Decision 8 notes the planned removal of the
+  no-server fallback outside Playwright.
+- **Checks:** recorded in the PR. The new unit tests failed first; the
+  accounts e2e passed against a local server.
+
 ## 2026-12-11 — W1.2: consent-only Investments and Liabilities (`claude/w1-2-consented-products`)
 
 - **Scope:** the user's billing decision D3 for W1.2, relayed by the
