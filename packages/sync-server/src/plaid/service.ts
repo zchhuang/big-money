@@ -125,6 +125,8 @@ export function createPlaidService(
     startDate: string,
     endDate: string,
     signal?: AbortSignal,
+    // Only the refresh's daily read counts as the daily read.
+    trailing = false,
   ) {
     requireProduct('investments');
     requireInitialized(profileId, itemId, 'investments');
@@ -134,6 +136,7 @@ export function createPlaidService(
       const access_token = store.token(profileId, itemId);
       const records: FinancialRecord[] = [];
       const returned = new Set<string>();
+      const totals = new Set<number>();
       let offset = 0;
       for (let page = 0; ; page++) {
         if (page >= 1000) throw new Error('plaid-pagination-limit');
@@ -146,6 +149,7 @@ export function createPlaidService(
           },
           { signal },
         );
+        totals.add(data.total_investment_transactions);
         for (const tx of data.investment_transactions) {
           returned.add(tx.investment_transaction_id);
         }
@@ -169,6 +173,12 @@ export function createPlaidService(
         }
         signal?.throwIfAborted();
       }
+      // Offset pages shift when Plaid's list changes during the read; a
+      // record skipped that way would be taken as gone.
+      const [total] = totals;
+      if (totals.size !== 1 || returned.size !== total) {
+        throw new Error('plaid-pagination-unstable');
+      }
       signal?.throwIfAborted();
       const removed = store
         .entries(profileId, itemId, 'investment_transaction')
@@ -182,10 +192,13 @@ export function createPlaidService(
           );
         })
         .map(({ id }) => ({ kind: 'investment_transaction' as const, id }));
+      const stored = coveredWindow(profileId, itemId);
       const covered = coveredAfterRead(
-        coveredWindow(profileId, itemId),
+        stored,
         { from: startDate, to: endDate },
-        new Date().toISOString(),
+        trailing
+          ? new Date().toISOString()
+          : (stored?.readAt ?? new Date(0).toISOString()),
       );
       store.apply(
         profileId,
@@ -578,7 +591,21 @@ export function createPlaidService(
         return { ingestion: ingest(profileId, itemId) };
       });
     },
-    investmentTransactions,
+    investmentTransactions(
+      profileId: string,
+      itemId: string,
+      startDate: string,
+      endDate: string,
+      signal?: AbortSignal,
+    ) {
+      return investmentTransactions(
+        profileId,
+        itemId,
+        startDate,
+        endDate,
+        signal,
+      );
+    },
     /**
      * The refresh's daily read of recent investment activity, or null when
      * the last read was within a day (see `trailingRead`).
@@ -598,6 +625,7 @@ export function createPlaidService(
         read.from,
         read.to,
         signal,
+        true,
       );
     },
     remove(profileId: string, itemId: string) {

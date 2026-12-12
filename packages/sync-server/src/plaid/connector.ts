@@ -110,7 +110,10 @@ export function createPlaidConnector({
     const product = 'investment_activity';
     try {
       const result = await service.refreshActivity(scope, itemId, signal);
-      if (!result) return;
+      if (!result) {
+        outcome.skipped.push({ product, reason: 'not_due' });
+        return;
+      }
       ingested(result.ingestion);
       outcome.collected.push({ product, updated: result.updated });
     } catch (error) {
@@ -133,6 +136,7 @@ export function createPlaidConnector({
       if (!products) throw new Error('plaid-metadata-missing');
       const outcome: CollectOutcome = { collected: [], skipped: [] };
       let ingestionFailed = false;
+      let holdingsRead = false;
       function ingested(result: SourceIngestionResult) {
         if (result.status !== 'ok') ingestionFailed = true;
       }
@@ -157,9 +161,7 @@ export function createPlaidConnector({
             product,
             updated: await collectProduct(itemId, product, ingested, signal),
           });
-          if (product === 'investments') {
-            await collectActivity(itemId, outcome, ingested, signal);
-          }
+          if (product === 'investments') holdingsRead = true;
         } catch (error) {
           const code = plaidErrorCode(error);
           if (!code || !productUnavailable.has(code)) throw error;
@@ -175,6 +177,11 @@ export function createPlaidConnector({
           }
           outcome.skipped.push({ product, reason: 'not_supported' });
         }
+      }
+      // Last, so a failing activity read cannot keep the others from being
+      // collected.
+      if (holdingsRead) {
+        await collectActivity(itemId, outcome, ingested, signal);
       }
       if (ingestionFailed) throw new IngestionFailed();
       return outcome;

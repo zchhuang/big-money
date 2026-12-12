@@ -517,6 +517,21 @@ describe('Plaid portfolio adapter', () => {
     expect(summary.portfolio?.activity).toMatchObject({ created: 2 });
   });
 
+  it('leaves out a malformed activity row dated outside the window', () => {
+    apply([
+      account('brokerage'),
+      read('2026-11-01', '2026-12-11'),
+      securityRecord(security()),
+      json({
+        kind: 'investment_transaction',
+        id: 'act-broken',
+        accountId: 'brokerage',
+        data: { investment_transaction_id: 'act-broken', date: '2026-10-01' },
+      }),
+    ]);
+    expect(run().rejected).toEqual([]);
+  });
+
   it('sends no activity until a read has recorded its window', () => {
     apply([
       account('brokerage'),

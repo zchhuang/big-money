@@ -386,6 +386,37 @@ describe('Plaid connector collect', () => {
       ]);
     });
 
+    it('reports a daily read that is not due yet as skipped', async () => {
+      applyFinancialSchema(db);
+      seed(['investments']);
+      const { plaid } = connector();
+      at('2026-12-11T12:00:00Z');
+      await plaid.collect(itemId, signal);
+      at('2026-12-11T18:00:00Z');
+      expect((await plaid.collect(itemId, signal)).skipped).toEqual([
+        { product: 'investment_activity', reason: 'not_due' },
+      ]);
+    });
+
+    it('collects the other products before an activity read that fails', async () => {
+      applyFinancialSchema(db);
+      seed(['investments', 'liabilities']);
+      const { plaid } = connector();
+      respond = path => {
+        if (path === '/investments/transactions/get') {
+          throw plaidError('INVALID_FIELD', 400, 'INVALID_REQUEST');
+        }
+        return defaults(path);
+      };
+      await expect(plaid.collect(itemId, signal)).rejects.toThrow();
+      expect(paths).toEqual([
+        '/accounts/get',
+        '/investments/holdings/get',
+        '/liabilities/get',
+        '/investments/transactions/get',
+      ]);
+    });
+
     it('skips activity that is not ready yet and reads it on the next run', async () => {
       applyFinancialSchema(db);
       seed(['investments']);

@@ -1107,6 +1107,50 @@ describe('portfolio ingestion after investment reads', () => {
     expect(covered()).toEqual([expect.objectContaining(window)]);
   });
 
+  it.each([
+    ['its total changes between pages', [2, 1]],
+    ['a page repeats a record', [2, 2]],
+  ])(
+    'stores nothing from an activity read whose pages do not add up, when %s',
+    async (_, totals) => {
+      respond = (_path, body) => {
+        const offset = (body.options as { offset: number }).offset;
+        return {
+          investment_transactions: [
+            trade(
+              offset === 0 || totals[1] === 2 ? 'act-a' : 'act-c',
+              '2026-12-01',
+            ),
+          ],
+          securities: [fund],
+          total_investment_transactions: offset === 0 ? totals[0] : totals[1],
+        };
+      };
+      await expect(
+        service().investmentTransactions(
+          profileId,
+          itemId,
+          '2026-11-01',
+          '2026-12-11',
+        ),
+      ).rejects.toThrow('plaid-pagination-unstable');
+      expect(storedTrades()).toEqual([]);
+      expect(covered()).toEqual([]);
+    },
+  );
+
+  it('leaves the daily read due after a read of other dates', async () => {
+    const api = service();
+    answer();
+    await api.investmentTransactions(
+      profileId,
+      itemId,
+      '2025-01-01',
+      '2025-01-31',
+    );
+    expect(await api.refreshActivity(profileId, itemId)).not.toBeNull();
+  });
+
   it('stores nothing from an activity read that is cancelled', async () => {
     const controller = new AbortController();
     respond = () => {

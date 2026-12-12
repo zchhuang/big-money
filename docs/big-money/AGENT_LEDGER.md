@@ -1915,6 +1915,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - The migration has round-trip tests.
   - Live Sandbox `ins_109508` (throwaway, counts only, Item removed): the
     results are recorded in the roadmap.
+- **Review fixes** (fresh-context review, nothing blocking). Each has a test
+  that failed first:
+  - Activity is read after the other products, so a failing read cannot
+    stop liabilities.
+  - A paged read whose totals change, or whose returned count differs from
+    the total, stores nothing (`plaid-pagination-unstable`).
+  - Only the daily read sets `readAt`.
+  - A read that is not due is skipped as `not_due`.
+  - A malformed row dated outside the window is not sent.
+  - `activity-window.test.ts` unit-tests the window arithmetic.
+  - The re-dated-record limit is documented in PLAID.md.
 - **Remaining:**
   - PR 3b: backfill job, "Load history", progress.
   - PR 4: unsupported accounts, "Add investments".

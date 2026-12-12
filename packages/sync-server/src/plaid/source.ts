@@ -315,11 +315,14 @@ function readItem(
       ? { from: covered.value.from, to: covered.value.to }
       : null;
   const inWindow = window
-    ? snapshot.activity.filter(
-        ({ value }) =>
-          !isStoredActivity(value) ||
-          (value.date >= window.from && value.date <= window.to),
-      )
+    ? snapshot.activity.filter(({ value }) => {
+        // A malformed row is sent (as rejected) unless its date shows it is
+        // outside the window.
+        const date = isRecord(value) ? value.date : undefined;
+        return (
+          !isCalendarDate(date) || (date >= window.from && date <= window.to)
+        );
+      })
     : [];
   const records: SourceActivity[] = [];
   for (const { id, value: stored } of inWindow) {

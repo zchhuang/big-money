@@ -45,9 +45,10 @@ export type CollectOutcome = {
   collected: CollectedProduct[];
   /** Products the connection has that this run did not collect, and why. */
   // not_ready: the provider is still preparing it; the next run tries again.
+  // not_due: read recently enough that this run leaves it.
   skipped: {
     product: string;
-    reason: 'not_configured' | 'not_supported' | 'not_ready';
+    reason: 'not_configured' | 'not_supported' | 'not_ready' | 'not_due';
   }[];
 };
 
