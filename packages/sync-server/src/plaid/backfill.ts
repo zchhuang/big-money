@@ -51,9 +51,17 @@ export function enqueueBackfill(
   });
 }
 
-/** The state of the Item's latest history load. */
-export function backfillState(jobs: Jobs, profileId: string, itemId: string) {
-  return jobs.status(owner(profileId), BACKFILL_JOB, itemId).state;
+/**
+ * The latest history load's state, and the connector action it stopped on
+ * (only an action from the fixed set; codes and messages stay on the server).
+ */
+export function backfillStatus(jobs: Jobs, profileId: string, itemId: string) {
+  const status = jobs.status(owner(profileId), BACKFILL_JOB, itemId);
+  return {
+    state: status.state,
+    reason: status.lastError?.action ?? null,
+    failedAt: status.lastFailureAt,
+  };
 }
 
 /** Cancels a queued or running history load, as when the Item is removed. */

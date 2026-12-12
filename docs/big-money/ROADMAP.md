@@ -181,8 +181,6 @@ Not verified, or not done, for W1.2:
     consent).
   - Live Hosted Link and live webhooks, as for W1.1.
 - **Not done:**
-  - A failed history load does not say why; the job's error is not passed
-    through.
   - Investment accounts as off-budget tracking accounts, and everything
     after ingest, belong to W5.1 proper.
 
