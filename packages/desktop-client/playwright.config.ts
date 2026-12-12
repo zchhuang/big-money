@@ -69,7 +69,8 @@ export default defineConfig({
   timeout: 60000, // 60 seconds
   retries: 1,
   fullyParallel: true,
-  workers: Number(process.env.E2E_WORKERS) || (process.env.CI ? 4 : undefined),
+  // GitHub-hosted runners have 2 cores, shared with the two sync servers.
+  workers: Number(process.env.E2E_WORKERS) || (process.env.CI ? 2 : undefined),
   testDir: 'e2e/',
   // Snapshots keep the browser in their name, as before the suite had
   // projects; the default would put the project's name there instead.

@@ -53,7 +53,8 @@ function isRunning(pid) {
 }
 
 // A run that was killed (SIGKILL) could not remove its data: remove the data
-// of any run whose wrapper is gone. Other runs' data stays.
+// of any run whose wrapper is gone. Other runs' data stays, and so does data
+// this user may not remove (another user's run on a shared temp folder).
 for (const name of fs.readdirSync(os.tmpdir())) {
   if (!name.startsWith(DATA_DIR_PREFIX)) continue;
   const dir = path.join(os.tmpdir(), name);
@@ -64,8 +65,11 @@ for (const name of fs.readdirSync(os.tmpdir())) {
     // No pid file yet: a run that is starting; leave it.
     continue;
   }
-  if (!isRunning(pid)) {
+  if (isRunning(pid)) continue;
+  try {
     fs.rmSync(dir, { recursive: true, force: true });
+  } catch (error) {
+    console.warn(`Left stale e2e data at ${dir}: ${error.code ?? error}`);
   }
 }
 
@@ -79,15 +83,15 @@ function removeDataDir() {
 }
 
 const isDev = process.env.E2E_SERVER_DEV === '1';
-// Outside dev mode NODE_ENV is left unset, as `yarn start:server` runs it:
-// `production` would ignore the test-only rate-limit switch below.
-const { NODE_ENV: _ignored, ...inheritedEnv } = process.env;
+// NODE_ENV test is what lets the test-only rate-limit switch below work; no
+// deployment runs with it. Dev mode needs development, to proxy Vite, and
+// keeps the failed sign-in limit, which a run of up to 4 workers stays under.
 const server = spawn(process.execPath, [serverEntry], {
   cwd: path.dirname(serverEntry),
   stdio: 'inherit',
   env: {
-    ...inheritedEnv,
-    ...(isDev ? { NODE_ENV: 'development' } : {}),
+    ...process.env,
+    NODE_ENV: isDev ? 'development' : 'test',
     ACTUAL_PORT: port,
     ACTUAL_HOSTNAME: process.env.E2E_SERVER_HOSTNAME ?? '127.0.0.1',
     ACTUAL_DATA_DIR: dataDir,

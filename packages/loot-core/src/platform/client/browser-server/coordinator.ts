@@ -49,8 +49,9 @@ export function createCoordinator({
   const unassignedPorts = new Set<CoordinatorPort>();
   // Requests from unassigned tabs while no backend is connected, such as a
   // tab that just handed its budget to another tab whose backend is still
-  // starting. Sent on when a backend connects; the tab's client only queues
-  // requests before its first connect, so dropping them would hang it.
+  // starting. Sent on when a backend connects (or the lobby takes over); the
+  // tab's client only queues requests before its first connect, so dropping
+  // them would hang it. A tab's entries go when the tab does.
   const heldMessages: Array<{
     port: CoordinatorPort;
     msg: Record<string, unknown>;
@@ -129,6 +130,18 @@ export function createCoordinator({
     const held = heldMessages.splice(0);
     for (const { port, msg } of held) {
       port.onmessage?.({ data: msg });
+    }
+  }
+
+  // The group held requests were waiting on is gone. With no group left,
+  // nothing will start a backend for them, so the first waiting tab leads
+  // a lobby and its connect releases them; otherwise they keep waiting for
+  // whichever group connects.
+  function rehomeHeldMessages() {
+    const first = heldMessages[0];
+    if (first && budgetGroups.size === 0) {
+      electLeader('__lobby', first.port);
+      logState('Waiting tab became lobby leader');
     }
   }
 
@@ -291,6 +304,10 @@ export function createCoordinator({
     if (idx !== -1) connectedPorts.splice(idx, 1);
     unassignedPorts.delete(port);
 
+    for (let i = heldMessages.length - 1; i >= 0; i--) {
+      if (heldMessages[i].port === port) heldMessages.splice(i, 1);
+    }
+
     const budgetId = portToBudget.get(port);
     portToBudget.delete(port);
     if (budgetId) {
@@ -391,6 +408,7 @@ export function createCoordinator({
           `[SharedWorker] Last tab left budget "${budgetId}" — removing group`,
         );
         budgetGroups.delete(budgetId);
+        rehomeHeldMessages();
       }
       return;
     }
@@ -522,6 +540,7 @@ export function createCoordinator({
           budgetId: '__lobby',
         });
         logState('Re-established lobby after last budget closed');
+        releaseHeldMessages();
       } else {
         closingPort.postMessage({ type: '__role-change', role: 'UNASSIGNED' });
       }

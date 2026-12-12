@@ -3282,8 +3282,8 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - `/dev/demo` (`DevDemo`, `devDemoRoute`): dev and e2e builds only. It
     makes the demo, uploads it, turns sync on and only then shows it.
   - Sync server: `BIG_MONEY_TEST_ONLY_DISABLE_RATE_LIMIT=1` turns off the
-    request limit and the failed-sign-in limits, never in production
-    (`util/rate-limit.ts`). Off by default.
+    request limit and the failed-sign-in limits, only on a server started
+    with `NODE_ENV=test` (`util/rate-limit.ts`). Off by default.
   - Bug found by the move: closing a budget in a tab while another tab had
     it open left the first tab on "Connecting...": the SharedWorker
     coordinator dropped its requests while the new leader's backend
@@ -3311,3 +3311,22 @@ and completed-task reports. Their checks are historical results, not new reruns.
   PR 2 (upload offer), PR 3 (Electron), PR 4 (`yarn start` runs the server,
   hosting guide). The app checks GitHub for releases during e2e runs (403s
   in the logs); unchanged here.
+- **Review fixes (coordinator, 2026-12-12):**
+  - The rate-limit switch was guarded by a deny-list (`production` only), so
+    a bare `node`, `yarn start:server` or the desktop app's server with the
+    variable set lost every limit. It now needs `NODE_ENV` exactly `test`,
+    which `start-server.mjs` sets. Tests cover unset, `development`,
+    `production`, `Production`, `TEST` and the desktop environment; the
+    unset case failed before.
+  - Coordinator: held requests are released when a closing tab re-opens the
+    lobby; when the group they wait on dies and none is left, the first
+    waiting tab leads a lobby. A closed tab's held requests are dropped.
+    Two tests, both red before.
+  - The account page (desktop, mobile) and mobile Bank Sync had an empty
+    padded wrapper around a section that renders nothing
+    (`BankBalanceCheck` with no mapped bank account, `BankConnections`
+    without Plaid). The components take the spacing as a `style` prop now.
+    Main's baselines predate both sections, so the first regeneration had
+    blessed the gaps; regenerated again for those files.
+  - The stale sweep skips folders it cannot remove. CI runs 2 workers.
+    `vrt-update-generate.yml` is left as on main (#76 deletes it).

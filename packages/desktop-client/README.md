@@ -20,7 +20,7 @@ yarn workspace @actual-app/sync-server build
 E2E_USE_BUILD=1 yarn e2e
 ```
 
-`REACT_APP_NETLIFY=true` keeps `/dev/demo` in the production bundle; a normal production build has no such route. The servers turn off the request rate limit and the failed sign-in limit with `BIG_MONEY_TEST_ONLY_DISABLE_RATE_LIMIT=1`, because a run's parallel workers all sign in from one address at once. A server ignores it when `NODE_ENV=production`.
+`REACT_APP_NETLIFY=true` keeps `/dev/demo` in the production bundle; a normal production build has no such route. The servers turn off the request rate limit and the failed sign-in limit with `BIG_MONEY_TEST_ONLY_DISABLE_RATE_LIMIT=1`, because a run's parallel workers all sign in from one address at once. It works only on a server started with `NODE_ENV=test`, which `start-server.mjs` sets and no deployment does; the dev-mode server (`NODE_ENV=development`) keeps the failed sign-in limit.
 
 ### Against servers you started
 

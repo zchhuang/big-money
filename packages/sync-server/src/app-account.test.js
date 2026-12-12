@@ -74,8 +74,9 @@ describe('auth rate limiting', () => {
       vi.unstubAllEnvs();
     });
 
-    it('lets every failed log-in through', async () => {
+    it('lets every failed log-in through on an e2e server', async () => {
       vi.stubEnv('BIG_MONEY_TEST_ONLY_DISABLE_RATE_LIMIT', '1');
+      vi.stubEnv('NODE_ENV', 'test');
       for (let i = 0; i < 6; i++) {
         const res = await request(app)
           .post('/login')
@@ -84,9 +85,12 @@ describe('auth rate limiting', () => {
       }
     });
 
-    it('still limits failed log-ins in production', async () => {
+    it.each([
+      ['production', 'production'],
+      ['NODE_ENV unset, as a bare node or the desktop app runs it', undefined],
+    ])('still limits failed log-ins with %s', async (_name, nodeEnv) => {
       vi.stubEnv('BIG_MONEY_TEST_ONLY_DISABLE_RATE_LIMIT', '1');
-      vi.stubEnv('NODE_ENV', 'production');
+      vi.stubEnv('NODE_ENV', nodeEnv);
       for (let i = 0; i < 5; i++) {
         await request(app).post('/login').send({ password: 'wrong' });
       }
