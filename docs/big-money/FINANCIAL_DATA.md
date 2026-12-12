@@ -1606,8 +1606,21 @@ One step is not taken: the sync undoes transfers that no longer stand
 not. Undoing a transfer writes only `transfer_id`, `payee` and `category`,
 and neither which amounts land nor whether a mirror holds its lines reads
 them, so the list comes out the same; matching the order would need a dry
-run of `undoTransfers`. The section in Review and the links to it are
-milestones 2 and 3.
+run of `undoTransfers`.
+
+Review shows the list as "Held back by bank sync" (M2,
+`components/review/HeldReviewSection.tsx`), after Refunds and repayments.
+It reads the list when Review opens and after each sync, and says the time
+and that it is what bank sync would leave alone as the bank last reported
+it. Each row gives the reason in a sentence, what would end it, the
+budget's figures beside the bank's, and "Show transaction" when there is
+a row here. On a wide screen that opens the account filtered to the row's
+date and amount, since Actual's filters have no condition on one row; on
+a phone it opens the transaction. Nothing in the list writes. When the
+list cannot be read, the section says so with "Try again"; it is hidden
+when nothing is held and for a budget the server does not serve
+(`unauthorized`, `budget-not-synced`, `no-server`). The links from the
+sync warning and the balance check are milestone 3.
 
 A transaction the source removes, brings back, and removes again is deleted
 again: the server clears its removal acknowledgement whenever a later

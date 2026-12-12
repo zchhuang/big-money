@@ -1,3 +1,5 @@
+import { MemoryRouter } from 'react-router';
+
 import { send } from '@actual-app/core/platform/client/connection';
 import type { ReviewQueueItem } from '@actual-app/core/server/categorization/app';
 import type {
@@ -166,7 +168,9 @@ function renderPage() {
   ]);
   render(
     <TestProviders store={store} queryClient={queryClient}>
-      <ReviewQueuePage />
+      <MemoryRouter>
+        <ReviewQueuePage />
+      </MemoryRouter>
     </TestProviders>,
   );
 }

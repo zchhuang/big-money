@@ -182,7 +182,7 @@ revisit any of them.
 
 - [x] Decisions approved (coordinator, 2026-12-12)
 - [x] M1 server list (2026-12-12)
-- [ ] M2 Review section
+- [x] M2 Review section (2026-12-12)
 - [ ] M3 links and acceptance
 
 ## Surprises
@@ -201,3 +201,8 @@ revisit any of them.
   restores as no longer holding, as the in-place restores did; a test with
   two records on one inflow passes on the old code and fails without the
   rule.
+- M2: Actual's account filters have no condition on one row, so "Show
+  transaction" on a wide screen opens the account filtered to the row's
+  date and amount (a row of the same day and amount shows too). On a
+  phone it opens the transaction itself. With "Hide reconciled" on, a
+  reconciled row does not show in the filtered account.
