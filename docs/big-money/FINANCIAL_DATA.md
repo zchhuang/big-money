@@ -128,9 +128,9 @@ budget for investment and loan accounts, on budget otherwise; the local
 writes run in their own short mutation, not across the server call),
 so a refused request leaves no empty account. If creating it fails, the
 handler unmaps again (best effort); if the map's response is lost, the screen
-shows a mapping to a missing account until the person chooses again. The new account starts at 0:
-its balance is the sum of the rows imported from the start date and differs
-from the bank's until reconciliation (W2.2). It is not undoable, since undo
+shows a mapping to a missing account until the person chooses again. The new account starts at 0,
+and the next sync adds its Starting Balance row (since 2026-12-11; see
+[Bank balances and opening rows](#bank-balances-and-opening-rows)). It is not undoable, since undo
 would remove the account but not the server's mapping; unmapping is the way
 back. The ledger plan and acknowledgement routes arrive with the ledger
 coordinator that calls them.
@@ -181,6 +181,11 @@ A batch carries:
 - `source` and a `version` that only increases for that connection and is the
   same when the same source state is read again.
 - `accounts`: each source account with its type and explicit currency precision.
+  Each account may carry a `balance` (`{current, asOf}`): what the source says
+  the account holds, signed like transactions (a debt is negative), as of when
+  the source last updated it. `null` means the source reports none now (a
+  balance kept from earlier is forgotten); leaving it out means the source does
+  not report balances (a kept one stays).
 - `transactions`: normalized transactions, without a canonical account ID or
   version.
 - `coverage`: `{kind: "full"}` when the transactions plus the rejected
@@ -189,6 +194,8 @@ A batch carries:
   `{kind: "partial", removed}` when only the listed transactions changed and
   removals are listed explicitly.
 - `rejected`: records the adapter could not normalize, each with a reason.
+  Kind `balance` reports a balance that could not be read; its account and
+  transactions still import, and a balance kept from earlier stays.
 
 `ingestBatch` registers the accounts, ingests each transaction at the batch
 version, and then records removals, all in one transaction. A record the service
@@ -224,6 +231,13 @@ cost is accepted for retry safety and is the first thing to revisit if syncs
 slow down. Currency precision comes from an explicit table that
 holds only USD today; accounts in any other currency, and their transactions,
 are rejected with a reason and not stored in the financial module.
+The adapter reads `balances.current` as the account's balance (negated for
+credit and loan accounts, where Plaid reports what is owed), dated by
+`balances.last_updated_datetime` or, without one (most institutions), by when
+the record was last stored. Every account refresh stores the record again, so
+that date can be later than the balance, which Plaid caches for up to a day.
+Investment and brokerage accounts send no balance: their value belongs to the
+portfolio model. A balance with sub-cent precision is rejected as `balance`.
 `createPlaidIngestion` composes the adapter with the store for an authorized
 budget. The Plaid service runs it for the affected Item after every account
 refresh, transaction sync, and Link completion.
@@ -464,7 +478,9 @@ follows from it:
   hand-entered row with no import ID still merges into at most one of them.
 - **Balances add up.** The Actual account's balance is the sum of the rows
   written from every account mapped to it, plus whatever the user entered.
-  Nothing compares it with a bank-reported balance yet (W2.2).
+  Each mapped account brings its own opening row, and the balance check
+  compares the account with the sum of their bank balances (see
+  [Bank balances and opening rows](#bank-balances-and-opening-rows)).
 - **A transfer between two such accounts** arrives as two rows in the same
   Actual account, one out and one in, which net to zero. They are not linked
   as an Actual transfer (a transfer needs two different accounts); the user
@@ -478,6 +494,114 @@ still holds the budget first, then the lowest profile and account ID. The
 other accounts become unmapped. Their records and budget-row links stay, so
 their rows already in the budget stop following the bank until the same
 account is mapped there again.
+
+## Bank balances and opening rows
+
+W2.2's first slice (since 2026-12-11; plan in `plans/w2-2-reconciliation.md`,
+user decisions D1–D4 there). Ingestion keeps the latest balance each source
+reported for each account in `financial_account_balances` (one row per
+account and source, amount sealed, `version` and `as_of` plain). A batch at
+an older source version never replaces a newer balance. When an account is
+seen through several connections, the plan uses the balance updated last.
+
+The plan adds two lists (optional in `LedgerPlan`, so an older server's plan
+still applies):
+
+- `openings`: for every financial account mapped in the budget that has a
+  usable balance, one row with import ID `big-money:opening:<account id>`,
+  payee "Starting Balance", amount = bank balance − the posted rows the plan
+  imports for the account (`upserts` that are not pending), dated on the
+  start date or the earliest planned row, whichever is earlier (for all
+  history with nothing imported, the day of the balance). Planned rows plus the
+  opening add up to the bank's balance. Pending rows are left out on both
+  sides, because Plaid's `current` is the posted balance for most accounts.
+- `balances`: one entry per Actual account with a mapped financial account,
+  sorted by account: `bankBalance`, the sum of their balances in hundredths,
+  and `asOf`, the oldest of their as-of times. Both are null when any of them
+  has no usable balance, listed in `unavailable` with a reason
+  (`balance-unknown`, `currency-mismatch`, `amount-not-representable`,
+  `not-a-cash-account` for investment accounts, which get no opening row).
+
+The coordinator (`financial-sync/openings.ts`) applies openings like bank
+rows, with the same ownership (user decision D1, "follow until reconciled"):
+the bank owns the amount and date, so the row follows the computed figure as
+older history arrives after Link or the start date changes; the user owns
+payee, category and notes; a reconciled opening never changes; a deleted one
+is not brought back; a split one keeps its amount. An opening is added:
+
+- only to an account with no row of the user's own: no live top-level row
+  without a `big-money:` import ID (decision D2). Such an account keeps its
+  own starting balance and the balance check shows any difference. Once an
+  opening exists it keeps following, whatever the user adds later;
+- not when the server already knows a row for the opening that this budget
+  lacks (held `missing-row`): another device wrote it, and this budget has not
+  received it yet. This holds for an account with no bank rows too (a loan, a
+  quiet savings account);
+- not while the plan lists a bank row for the same budget account that the
+  server has acknowledged and this budget lacks (held `missing-row`), which
+  covers a device whose opening acknowledgement has not reached the server;
+- not at all when it would be 0;
+- directly with `db.insertTransaction`, as Actual writes a new account's
+  starting balance: Actual's Starting Balance payee, on budget its income
+  "Starting Balances" category, cleared, `starting_balance_flag` set. No rule
+  or fuzzy match runs on it.
+
+Openings are found by import ID and acknowledged like bank rows (since the
+coordinator's review, 2026-12-11): the acknowledgement's `openings` list
+records the row in `financial_account_links.opening_transaction_id`, one row
+per opening per budget, a row never holding both an opening and a
+transaction. The plan's opening carries it as `actualTransactionId`. A row
+found holding an opening the server has no row for is acknowledged, even when
+the user deleted it, so no device writes another. When two devices each
+wrote an opening before either was acknowledged, the acknowledged row wins
+wherever it is found, and the other is left alone; a budget copy that has
+only the other row holds the opening as `duplicate-rows` until the
+acknowledged row syncs in. Unmapping deletes the
+link and the row ID with it; after mapping again the row is found by import
+ID wherever it sits and acknowledged again. The sync result reports
+`openings: {added, updated, held}` apart from `held`: an opening held because
+the account has its own history (`own-history`) or because the user deleted
+it is the user's choice, not a conflict, and raises no warning.
+
+**Balance check.** After the writes, the coordinator sets each entry of
+`balances` against the budget account: `budgetBalance` is the sum of its live
+non-parent rows that are not pending (a split line follows its parent's
+pending flag), `pending` the sum of the pending ones, and `difference` is
+`budgetBalance − bankBalance` (null without a bank balance). The result
+carries them as `balances`; nothing shows them on screen yet (PR 2 of the
+plan). A difference comes from rows the user deleted, changed or entered,
+held rows, an account with its own history, or an institution whose current
+balance includes pending.
+
+Known limits:
+
+- Plaid balances are cached and can be older than the transactions. Without
+  Plaid's own update time, `asOf` is when the record was last stored, which
+  can be later than the balance, so a fresh opening can be off until Plaid's
+  cache catches up (it then follows).
+- Two devices that both write an opening before either acknowledgement
+  reaches the server end up with two rows; the next sync holds them as
+  `duplicate-rows`, as for bank rows written at the same moment.
+- Plaid's balance can already include a posted transaction that
+  `/transactions/sync` has not delivered. Until it arrives, the opening
+  absorbs it, and reconciling the account in that window freezes the opening
+  at that amount; the transaction then shows as a difference.
+- A Starting Balance the user edits by hand (amount or date) without
+  reconciling is put back to the bank's figure at the next sync (D1). The
+  balance check screen (PR 2) should say so.
+- After the bank account is mapped to another budget account, its opening
+  stays in the old account and keeps following, like its bank rows (L012),
+  and the new account gets none. `coordinator.test.ts` covers this.
+- A transfer the user makes from a bank row to another mapped account puts a
+  counterpart row without a Big Money import ID there, which counts as the
+  user's own history if that account has no opening yet.
+- Removing a connection keeps its accounts' last balances. While such an
+  account stays mapped, its opening and bank balance use that balance, and
+  only its aging `asOf` shows it is stale.
+- A following opening absorbs a transaction the bank never reported until the
+  account is reconciled; after that such a gap shows as a difference.
+- A hand-entered row in a new account before its first opening is written
+  counts as the user's own history, so no opening is added there.
 
 ## Ledger Coordinator
 
@@ -518,11 +642,14 @@ and is driven by the `financial-sync` handler in
      since (a late sync from another device) is deleted without a second
      acknowledgement; a deleted or absent row needs nothing.
 4. Acknowledges what it wrote: `POST /financial/acknowledge` with
-   `{ transactions: [{ canonicalId, actualTransactionId }], removals: [id] }`,
+   `{ transactions: [{ canonicalId, actualTransactionId }], removals: [id],
+   openings: [{ financialAccountId, actualTransactionId }] }` (`openings` is
+   optional and sent only when there is one),
    in batches of 1,000 (the server accepts up to 10,000 per request).
    The server refuses the whole acknowledgement if any entry would map a
-   transaction or budget row twice, or acknowledges a removal of a transaction
-   that is not removed.
+   transaction, opening or budget row twice, acknowledges a removal of a
+   transaction that is not removed, or an opening of an account not mapped in
+   the budget.
 
 Writes come before the acknowledgement, so an interruption at any point leaves
 rows the next run finds by imported ID and only acknowledges: never a duplicate,
@@ -589,8 +716,10 @@ pending/posting/removal ordering, atomic rollback, stale versions, currency and
 precision failures, unique ledger mappings, and schema reversal/cascade.
 These are synthetic fixtures, isolated from real user data.
 
-W2.1's internal model/storage contract is implemented. W2.2 remains responsible
-for cross-source payment matching, linked transfers/card settlements, wallet
+W2.1's internal model/storage contract is implemented. W2.2's first slice
+(bank balances, opening rows, the balance check's figures) is in place;
+W2.2 remains responsible for showing the balance check, cross-source payment
+matching, linked transfers/card settlements, wallet
 funding, refunds/reimbursements, splits, evidence, and undo. W2.3 remains responsible
 for import/backfill previews, reconciliation balances, source replacement, and
 history discrepancy review. The client ledger coordinator (slice 4) is in place;

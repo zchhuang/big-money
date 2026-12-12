@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type {
   FinancialAccount,
   FinancialTransaction,
+  Money,
   StoredFinancialTransaction,
 } from './models';
 import { buildLedgerProjection } from './projection';
@@ -166,6 +167,175 @@ describe('pure ledger projection', () => {
       'currency-mismatch',
       'amount-not-representable',
       'unmapped-account',
+    ]);
+  });
+});
+
+describe('opening balances and the bank balance', () => {
+  const asOf = '2026-11-20T08:00:00Z';
+  function balance(minor: string, patch: Partial<Money> = {}) {
+    return { current: { code: 'USD', scale: 2, minor, ...patch }, asOf };
+  }
+
+  it('opens at the bank balance minus the posted rows it imports, on the start date', () => {
+    const plan = buildLedgerProjection(
+      [
+        record({ id: 'rent', amount: { ...value.amount, minor: '-150000' } }),
+        record({ id: 'pay', amount: { ...value.amount, minor: '200000' } }),
+        // Pending rows are not in the bank's current balance.
+        record({ id: 'held', status: 'pending', settlement: 'pending' }),
+        record({ id: 'gone', status: 'removed' }),
+      ],
+      new Map([[account.id, { ...account, importStartDate: '2026-11-01' }]]),
+      'USD',
+      new Map([[account.id, balance('100000')]]),
+    );
+    expect(plan.openings).toEqual([
+      {
+        financialAccountId: 'bank',
+        actualTransactionId: null,
+        transaction: {
+          account: 'actual-bank',
+          date: '2026-11-01',
+          amount: 50000,
+          imported_id: 'big-money:opening:bank',
+          imported_payee: 'Starting Balance',
+          pending: false,
+        },
+      },
+    ]);
+    expect(plan.balances).toEqual([
+      {
+        account: 'actual-bank',
+        bankBalance: 100000,
+        asOf,
+        unavailable: [],
+      },
+    ]);
+  });
+
+  it('dates the opening no later than any row it imports', () => {
+    const accounts = new Map([[account.id, account]]);
+    const all = buildLedgerProjection(
+      [record({ id: 'a', date: '2026-10-05' }), record({ id: 'b' })],
+      accounts,
+      'USD',
+      new Map([[account.id, balance('0')]]),
+    );
+    expect(all.openings?.[0].transaction).toMatchObject({
+      date: '2026-10-05',
+      amount: 2598,
+    });
+    // A row written before a later start date still follows the bank, so
+    // the opening sits before it.
+    const later = buildLedgerProjection(
+      [record({ id: 'a', date: '2026-10-05' }, 'row-a')],
+      new Map([[account.id, { ...account, importStartDate: '2026-11-01' }]]),
+      'USD',
+      new Map([[account.id, balance('0')]]),
+    );
+    expect(later.openings?.[0].transaction.date).toBe('2026-10-05');
+    // Nothing imported and all history: the day of the balance.
+    const empty = buildLedgerProjection(
+      [],
+      accounts,
+      'USD',
+      new Map([[account.id, balance('4200')]]),
+    );
+    expect(empty.openings?.[0].transaction).toMatchObject({
+      date: '2026-11-20',
+      amount: 4200,
+    });
+  });
+
+  it('adds up every bank account that feeds one budget account, each with its own opening', () => {
+    const savings: FinancialAccount = {
+      ...account,
+      id: 'savings',
+      importStartDate: '2026-11-15',
+    };
+    const plan = buildLedgerProjection(
+      [record({ id: 'move', accountId: 'savings', date: '2026-11-16' })],
+      new Map([
+        [account.id, account],
+        [savings.id, savings],
+      ]),
+      'USD',
+      new Map([
+        [account.id, { current: balance('1000').current, asOf }],
+        [
+          savings.id,
+          { current: balance('5000').current, asOf: '2026-11-19T00:00:00Z' },
+        ],
+      ]),
+    );
+    expect(
+      plan.openings?.map(o => [o.financialAccountId, o.transaction.amount]),
+    ).toEqual([
+      ['bank', 1000],
+      ['savings', 6299],
+    ]);
+    expect(plan.balances).toEqual([
+      {
+        account: 'actual-bank',
+        bankBalance: 6000,
+        asOf: '2026-11-19T00:00:00Z',
+        unavailable: [],
+      },
+    ]);
+  });
+
+  it('reports why a budget account has no bank balance, and writes no opening for it', () => {
+    const accounts = new Map<string, FinancialAccount>([
+      [account.id, account],
+      ['eur', { ...account, id: 'eur', actualAccountId: 'actual-eur' }],
+      [
+        'broker',
+        {
+          ...account,
+          id: 'broker',
+          type: 'investment',
+          actualAccountId: 'actual-broker',
+        },
+      ],
+      ['unmapped', { ...account, id: 'unmapped', actualAccountId: null }],
+    ]);
+    const plan = buildLedgerProjection(
+      [],
+      accounts,
+      'USD',
+      new Map([
+        ['eur', balance('100', { code: 'EUR' })],
+        ['broker', balance('100')],
+        ['unmapped', balance('100')],
+      ]),
+    );
+    expect(plan.openings).toEqual([]);
+    expect(plan.balances).toEqual([
+      {
+        account: 'actual-bank',
+        bankBalance: null,
+        asOf: null,
+        unavailable: [
+          { financialAccountId: 'bank', reason: 'balance-unknown' },
+        ],
+      },
+      {
+        account: 'actual-broker',
+        bankBalance: null,
+        asOf: null,
+        unavailable: [
+          { financialAccountId: 'broker', reason: 'not-a-cash-account' },
+        ],
+      },
+      {
+        account: 'actual-eur',
+        bankBalance: null,
+        asOf: null,
+        unavailable: [
+          { financialAccountId: 'eur', reason: 'currency-mismatch' },
+        ],
+      },
     ]);
   });
 });

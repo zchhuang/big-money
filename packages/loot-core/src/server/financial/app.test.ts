@@ -341,6 +341,9 @@ describe('financial sync handler', () => {
           removed: 0,
           held: [],
           excluded: 1,
+          // This server's plan carries no openings or balances.
+          openings: { added: 0, updated: 0, held: [] },
+          balances: [],
         },
       },
     });

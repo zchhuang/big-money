@@ -283,7 +283,9 @@ not detect historical deletions. No amounts are rounded or converted into Actual
 ledger units here. Plaid's amount signs and investment quantities differ from
 Actual's cash ledger, so ledger projection/import is a separate next step.
 
-Cached account balances do not imply a paid real-time Balance request. All fetches
+Cached account balances do not imply a paid real-time Balance request. The
+financial adapter reads `balances.current` from these cached records for opening
+rows and the balance check (FINANCIAL_DATA.md, Bank balances and opening rows). All fetches
 run when a route asks or as a background refresh job (see Refresh Connector).
 Requesting or fetching additional products can initialize billable products.
 

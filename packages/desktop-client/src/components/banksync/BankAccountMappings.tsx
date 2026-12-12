@@ -47,7 +47,7 @@ export function BankAccountMappings({
     <View style={{ flexBasis: '100%', gap: 6, paddingTop: 4 }}>
       <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
         {t(
-          "Choose where each account's transactions go in this budget. Several accounts can go to the same budget account, and changes apply at the next bank sync. A new budget account starts at 0, so its balance will differ from the bank's until reconciliation is added. An account imported before and chosen again takes back the transactions already in the budget from its start date: they follow the bank again where they are.",
+          "Choose where each account's transactions go in this budget. Several accounts can go to the same budget account, and changes apply at the next bank sync. A budget account that holds only bank transactions gets a Starting Balance at the next bank sync, so its balance matches the bank's. An account with transactions of its own keeps its own starting balance. An account imported before and chosen again takes back the transactions already in the budget from its start date: they follow the bank again where they are.",
         )}
       </Text>
       {accounts.length === 0 ? (

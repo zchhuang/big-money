@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 
 import { runSourceIngestion } from '#financial/ingestion';
 import type {
-  AccountDefinition,
+  AccountBalance,
   Currency,
   SourceAdapter,
   SourceBatch,
@@ -13,8 +13,16 @@ import type {
 import { isFinancialDataError } from '#financial/service';
 import { createFinancialStore } from '#financial/store';
 
-import { plaidAccount, plaidSourceTransaction } from './normalize';
-import type { PlaidAccountInput, PlaidTransactionInput } from './normalize';
+import {
+  plaidAccount,
+  plaidBalance,
+  plaidSourceTransaction,
+} from './normalize';
+import type {
+  PlaidAccountInput,
+  PlaidBalanceInput,
+  PlaidTransactionInput,
+} from './normalize';
 import type { PlaidStore } from './store';
 import { createVault } from './vault';
 
@@ -31,11 +39,14 @@ function isOptionalString(value: unknown): value is string | null | undefined {
 function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
 }
+function isOptionalNumber(value: unknown): value is number | null | undefined {
+  return value === undefined || value === null || typeof value === 'number';
+}
 // Stored records were written from typed Plaid responses, but they come back
 // from the vault as unknown JSON and are checked before use.
 function isStoredAccount(
   value: unknown,
-): value is PlaidAccountInput & { account_id: string } {
+): value is PlaidAccountInput & PlaidBalanceInput & { account_id: string } {
   return (
     isRecord(value) &&
     typeof value.account_id === 'string' &&
@@ -43,7 +54,9 @@ function isStoredAccount(
     typeof value.type === 'string' &&
     isRecord(value.balances) &&
     isNullableString(value.balances.iso_currency_code) &&
-    isNullableString(value.balances.unofficial_currency_code)
+    isNullableString(value.balances.unofficial_currency_code) &&
+    isOptionalNumber(value.balances.current) &&
+    isOptionalString(value.balances.last_updated_datetime)
   );
 }
 function isStoredTransaction(value: unknown): value is PlaidTransactionInput {
@@ -75,11 +88,11 @@ function readItem(
 ): SourceBatch {
   const snapshot = store.sourceSnapshot(profileId, itemId);
   const rejected: SourceRejection[] = [];
-  const accounts: { externalId: string; definition: AccountDefinition }[] = [];
+  const accounts: SourceBatch['accounts'] = [];
   const currencyByAccount = new Map<string, Currency>();
   // A record that fails its check is reported under its stored ID, which is
   // the Plaid ID it was written with, so it is still held, never removed.
-  for (const { id, value: stored } of snapshot.accounts) {
+  for (const { id, value: stored, updatedAt } of snapshot.accounts) {
     if (!isStoredAccount(stored)) {
       rejected.push({
         kind: 'account',
@@ -102,9 +115,24 @@ function readItem(
     }
     const currency = { code, scale };
     currencyByAccount.set(stored.account_id, currency);
+    // A balance Plaid reports but that cannot be read exactly is reported
+    // on its own, and a balance kept from earlier stays (a rejected record
+    // never counts as gone); the account and its transactions still import.
+    let balance: AccountBalance | null | undefined;
+    try {
+      balance = plaidBalance(stored, currency, updatedAt);
+    } catch (error) {
+      rejected.push({
+        kind: 'balance',
+        externalId: stored.account_id,
+        reason: reason(error),
+      });
+      balance = undefined;
+    }
     accounts.push({
       externalId: stored.account_id,
       definition: plaidAccount(stored, currency),
+      balance,
     });
   }
   const transactions: SourceTransaction[] = [];

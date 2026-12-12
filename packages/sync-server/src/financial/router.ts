@@ -63,10 +63,17 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
     typeof body === 'object' && body !== null && 'removals' in body
       ? body.removals
       : undefined;
+  // Optional: apps older than W2.2 send none.
+  const openings: unknown =
+    typeof body === 'object' && body !== null && 'openings' in body
+      ? body.openings
+      : [];
   if (
     !Array.isArray(transactions) ||
     !Array.isArray(removals) ||
-    transactions.length + removals.length > MAX_ACKNOWLEDGEMENTS ||
+    !Array.isArray(openings) ||
+    transactions.length + removals.length + openings.length >
+      MAX_ACKNOWLEDGEMENTS ||
     !removals.every(isString)
   ) {
     throw new Error('invalid-acknowledgement');
@@ -89,6 +96,22 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
       };
     }),
     removals,
+    openings: openings.map((entry: unknown) => {
+      if (
+        typeof entry !== 'object' ||
+        entry === null ||
+        !('financialAccountId' in entry) ||
+        !('actualTransactionId' in entry) ||
+        !isString(entry.financialAccountId) ||
+        !isString(entry.actualTransactionId)
+      ) {
+        throw new Error('invalid-acknowledgement');
+      }
+      return {
+        financialAccountId: entry.financialAccountId,
+        actualTransactionId: entry.actualTransactionId,
+      };
+    }),
   };
 }
 function failure(error: unknown, res: Response) {
