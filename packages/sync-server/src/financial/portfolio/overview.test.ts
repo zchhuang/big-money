@@ -10,6 +10,7 @@ import { addPerson, createOwnerTables } from '#profiles/testing';
 
 import {
   FIXTURE_IRA,
+  FIXTURE_IRA_TOTAL,
   FIXTURE_SOURCE,
   FIXTURE_TAXABLE,
   FIXTURE_TAXABLE_TOTAL,
@@ -48,6 +49,162 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe('portfolio overview', () => {
+  it('does not check the value against a broker total more than a day from the holdings', () => {
+    const batch = fixtureBrokerageBatch();
+    const [taxable, ira] = batch.accounts;
+    store.ingestBatch({
+      ...batch,
+      accounts: [
+        {
+          ...taxable,
+          // The broker's total is two days older than the holdings.
+          balance: {
+            current: FIXTURE_TAXABLE_TOTAL,
+            asOf: '2026-12-09T12:00:00Z',
+          },
+        },
+        // A day apart still checks.
+        {
+          ...ira,
+          balance: { current: FIXTURE_IRA_TOTAL, asOf: '2026-12-10T12:00:00Z' },
+        },
+      ],
+    });
+    expect(summary('fx-taxable')).toMatchObject({
+      asOf: '2026-12-11T12:00:00Z',
+      reconciliation: {
+        status: 'not-checked',
+        reason: 'broker-total-stale',
+        brokerAsOf: '2026-12-09T12:00:00Z',
+      },
+    });
+    expect(summary('fx-ira').reconciliation).toMatchObject({
+      status: 'reconciled',
+      brokerAsOf: '2026-12-10T12:00:00Z',
+    });
+  });
+
+  it("checks the value against the total from the holdings' own connection", () => {
+    store.ingestBatch(fixtureBrokerageBatch());
+    // A second connection reports a different total for the account, later,
+    // and sends no holdings.
+    const sourceB = { provider: 'fixture-broker', connectionId: 'fixture-2' };
+    const definition = {
+      name: 'Fixture Brokerage Taxable',
+      type: 'investment' as const,
+      currency: usd,
+    };
+    store.registerAccount(
+      sourceB,
+      'fx-taxable-b',
+      definition,
+      accountId('fx-taxable'),
+    );
+    store.ingestBatch({
+      ...fixtureBrokerageBatch({ observedAt: '2026-12-11T13:00:00Z' }),
+      source: sourceB,
+      accounts: [
+        {
+          externalId: 'fx-taxable-b',
+          definition,
+          balance: { current: dollars('1'), asOf: '2026-12-11T13:00:00Z' },
+        },
+      ],
+      holdings: [],
+    });
+    expect(summary('fx-taxable').reconciliation).toMatchObject({
+      status: 'reconciled',
+      brokerTotal: FIXTURE_TAXABLE_TOTAL,
+    });
+  });
+
+  it('ends the value history on the snapshot the overview shows, across two sources', () => {
+    const definition = {
+      name: 'Fixture Brokerage Taxable',
+      type: 'investment' as const,
+      currency: usd,
+    };
+    // Source A reads the account on day 1 ...
+    store.ingestBatch(
+      fixtureBrokerageBatch({ observedAt: '2026-12-01T12:00:00Z' }),
+    );
+    // ... source B, a second connection to it, reads it once on day 5 ...
+    const sourceB = { provider: 'fixture-broker', connectionId: 'fixture-2' };
+    store.registerAccount(
+      sourceB,
+      'fx-taxable-b',
+      definition,
+      accountId('fx-taxable'),
+    );
+    store.ingestBatch({
+      ...fixtureBrokerageBatch({ observedAt: '2026-12-05T12:00:00Z' }),
+      source: sourceB,
+      accounts: [{ externalId: 'fx-taxable-b', definition }],
+      holdings: [
+        {
+          sourceAccountId: 'fx-taxable-b',
+          positions: FIXTURE_TAXABLE.filter(
+            p => p.securityExternalId === 'fx-usd',
+          ),
+        },
+      ],
+    });
+    // ... and A reads the same holdings again through day 10.
+    store.ingestBatch(
+      fixtureBrokerageBatch({ version: 2, observedAt: '2026-12-10T12:00:00Z' }),
+    );
+
+    const detail = store.portfolioAccount(accountId('fx-taxable'), {
+      now: friday,
+    });
+    expect(detail.account.source).toEqual(FIXTURE_SOURCE);
+    expect(detail.account.total).toEqual(FIXTURE_TAXABLE_TOTAL);
+    expect(detail.history.map(p => [p.date, p.value.minor])).toEqual([
+      ['2026-12-01', '327577'],
+      ['2026-12-05', '34012'],
+      // A read again after B: A's holdings are current from then on.
+      ['2026-12-10', '327577'],
+    ]);
+  });
+
+  it('gives an unknown gain, not zero, when no holding has a known basis', () => {
+    // The taxable account holds only the bond fund (basis unknown) and cash.
+    const bondAndCash = FIXTURE_TAXABLE.filter(p =>
+      ['fx-bond', 'fx-usd'].includes(p.securityExternalId),
+    );
+    store.ingestBatch(
+      fixtureBrokerageBatch({
+        holdings: [{ sourceAccountId: 'fx-taxable', positions: bondAndCash }],
+      }),
+    );
+    expect(summary('fx-taxable')).toMatchObject({
+      total: dollars('36513'),
+      unrealizedGain: null,
+      knownBasis: 0,
+      unknownBasis: 1,
+    });
+    // Only that account is valued: the total's gain is unknown too.
+    expect(store.portfolioOverview({ now: friday }).totals).toMatchObject([
+      { unrealizedGain: null, knownBasis: 0, unknownBasis: 1 },
+    ]);
+
+    // With the IRA (two known) the total is partial: its known part, with
+    // both counts.
+    store.ingestBatch(
+      fixtureBrokerageBatch({
+        version: 2,
+        holdings: [
+          { sourceAccountId: 'fx-taxable', positions: bondAndCash },
+          { sourceAccountId: 'fx-ira', positions: FIXTURE_IRA },
+        ],
+      }),
+    );
+    expect(summary('fx-ira')).toMatchObject({ knownBasis: 2, unknownBasis: 0 });
+    expect(store.portfolioOverview({ now: friday }).totals).toMatchObject([
+      { unrealizedGain: dollars('55000'), knownBasis: 2, unknownBasis: 1 },
+    ]);
+  });
+
   it('values the fixture brokerage and reconciles it to the broker within a cent per holding', () => {
     store.ingestBatch(fixtureBrokerageBatch());
     const overview = store.portfolioOverview({ now: friday });
@@ -66,6 +223,7 @@ describe('portfolio overview', () => {
       unrealizedGain: dollars('30564'),
       holdings: 6,
       unknownValues: 0,
+      knownBasis: 3,
       unknownBasis: 1,
       stale: null,
       reconciliation: {
@@ -91,6 +249,7 @@ describe('portfolio overview', () => {
         unrealizedGain: dollars('85564'),
         accounts: 2,
         unknownValues: 0,
+        knownBasis: 5,
         unknownBasis: 1,
         unreconciled: 0,
         stale: 0,

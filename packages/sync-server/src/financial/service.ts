@@ -26,7 +26,7 @@ import type {
   StoredAccountBalance,
 } from './models';
 import { validateCurrency, validateMoney } from './money';
-import type { Security } from './portfolio/models';
+import type { HoldingSnapshot, Security } from './portfolio/models';
 import { portfolioTotals, summarizeAccount } from './portfolio/overview';
 import type { AccountInputs } from './portfolio/overview';
 import type { PortfolioRepository } from './portfolio/repository';
@@ -156,6 +156,30 @@ function latestBalances(balances: readonly StoredAccountBalance[]) {
   }
   return latest;
 }
+/**
+ * The broker total to check a holdings snapshot with: a balance from the
+ * snapshot's own connection when there is one, else from any; of those, the
+ * one whose as-of time is closest to when the holdings were last read.
+ */
+function brokerTotalFor(
+  balances: readonly StoredAccountBalance[],
+  snapshot: HoldingSnapshot | null,
+): AccountBalance | undefined {
+  if (!snapshot || balances.length === 0) return undefined;
+  const own = balances.filter(
+    b =>
+      b.source.provider === snapshot.source.provider &&
+      b.source.connectionId === snapshot.source.connectionId,
+  );
+  const read = Date.parse(snapshot.confirmedAt);
+  const distance = (b: StoredAccountBalance) =>
+    Math.abs(Date.parse(b.asOf) - read);
+  const [closest] = [...(own.length > 0 ? own : balances)].sort(
+    (a, b) => distance(a) - distance(b),
+  );
+  return { current: closest.current, asOf: closest.asOf };
+}
+
 export function createFinancialService(
   repository: FinancialRepository,
   portfolioRepository: PortfolioRepository,
@@ -506,14 +530,20 @@ export function createFinancialService(
   }
   // What valuing each investment account needs from the store.
   function portfolioInputs(accounts: FinancialAccount[]): AccountInputs[] {
-    const balances = latestBalances(repository.balances());
+    const balances = repository.balances();
     const collections = repository.accountCollections();
-    return accounts.map(acct => ({
-      account: acct,
-      snapshot: portfolio.reads.latestHoldings(acct.id),
-      broker: balances.get(acct.id),
-      collections: collections.get(acct.id) ?? [],
-    }));
+    return accounts.map(acct => {
+      const snapshot = portfolio.reads.latestHoldings(acct.id);
+      return {
+        account: acct,
+        snapshot,
+        broker: brokerTotalFor(
+          balances.filter(b => b.accountId === acct.id),
+          snapshot,
+        ),
+        collections: collections.get(acct.id) ?? [],
+      };
+    });
   }
   function ingestBatch(batch: SourceBatch): SourceIngestionSummary {
     const { source, version, observedAt } = batch;

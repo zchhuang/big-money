@@ -640,6 +640,9 @@ the account's exact total (3,275.755) once would give 3,275.76 instead of
 the broker's 3,275.77.
 
 **Holding value.** Quantity × the broker's price, in the account currency.
+A price is never negative: a stored one is refused (`invalid-financial-price`,
+rejecting that account's snapshot), and the Plaid adapter leaves a negative
+price out so the broker's value counts instead.
 With no price, or a price in another currency, the broker's own value for
 the position is used (`valueFrom: 'broker'`). With neither, the value is
 `null`: the account total leaves it out and counts it in `unknownValues`, so
@@ -652,12 +655,18 @@ line as well as in its total, once.
 **Unrealized gain** is value − cost basis for a long position whose basis is
 known. A `null` basis gives a `null` gain, counted in `unknownBasis`; a short
 position's gain is unknown until lots (W5.3). Cash has no gain and is not
-counted as unknown. **Weight** is the value over the account total, in
+counted as unknown. An account's or a currency total's `unrealizedGain` is
+the sum of the known gains, counted in `knownBasis`: `null` when
+`knownBasis` is 0 (unknown, never $0), and partial when both `knownBasis`
+and `unknownBasis` are above 0. **Weight** is the value over the account total, in
 percent to 2 decimals, rounded half away from zero from exact integers.
 
-**The value check** (`reconcileValue`), against the broker's account total:
-the latest `financial_account_balances` entry for the account (Plaid's
-`balances.current`).
+**The value check** (`reconcileValue`), against the broker's account total
+(Plaid's `balances.current`): of the account's `financial_account_balances`
+entries, one from the snapshot's own connection when there is one, else
+from any, the one closest to when the holdings were last read (`asOf`). If
+that total is more than a day from `asOf`, the check is `not-checked`
+(`broker-total-stale`, with `brokerAsOf`) rather than a false break.
 
 - `reconciled`: the account total is within one minor unit (a cent) per
   holding of the broker's total, **and** no holding's computed value is more
@@ -681,11 +690,18 @@ Market holidays are not known until W8.1's calendar, so a holiday can read
 as stale for a day. Each carries `lastSeenAt`, when that connection last
 returned the account.
 
-**Value history.** One point per day a changed snapshot was first read (the
-UTC date of `observedAt`); the value holds until the next point. Several
-snapshots on one day keep the last. Across sources (a relink), the snapshot
-read last wins. Because an identical re-read writes no snapshot, it adds no
-point.
+**Which snapshot is current** (`portfolio/selection.ts`), one rule for the
+overview and the history: each connection's current snapshot is the last it
+had read; across connections (a relink, or two feeding one account), the
+one read most recently, a snapshot counting as read from its `observedAt`
+through its `confirmedAt`. So the history always ends on the total the
+overview shows.
+
+**Value history.** One point per day the current snapshot changed, at each
+moment a snapshot was first or last read; the value holds until the next
+point. **Days are UTC dates**, not the user's local day; the screens label
+times in local time. Several changes in one day keep the last. Because an
+identical re-read writes no snapshot, it adds no point.
 
 **Routes** (POST, with the usual session, profile and budget checks):
 

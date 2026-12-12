@@ -715,7 +715,9 @@ two, L three or more.
   - _Re-reading a snapshot writes nothing:_ an identical re-read writes no
     snapshot and adds no value-history point; a changed price adds one.
   - _Missing basis is unknown:_ the read model gives `costBasis: null` and
-    `unrealizedGain: null`, counted in `unknownBasis`; shown on screen in M3.
+    `unrealizedGain: null`, counted in `unknownBasis`; an account or total
+    with no known basis has a `null` gain, never $0 (review fix); shown on
+    screen in M3.
   - _Tracking account balance equals the snapshot total:_ M2 built
     (`claude/w5-1-m2-tracking`): the plan's balance is the latest snapshot
     total, and the opening plus monthly rows add up to it
