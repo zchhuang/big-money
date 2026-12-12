@@ -9,7 +9,11 @@ import {
 import * as requests from '#server/post';
 import { loadPrefs, savePrefs } from '#server/prefs';
 import { getServer } from '#server/server-config';
-import type { LedgerPlan, TransferReviewEntry } from '#types/models';
+import type {
+  LedgerPlan,
+  RefundReviewEntry,
+  TransferReviewEntry,
+} from '#types/models';
 
 import { app } from './app';
 
@@ -1040,6 +1044,464 @@ describe('transfer review handlers', () => {
           decidedBy: 'automatic',
         },
       },
+    ]);
+  });
+});
+
+describe('refund review handlers', () => {
+  const review = app.handlers['financial-refunds-review'];
+  const decide = app.handlers['financial-refund-decide'];
+  const candidates = app.handlers['financial-refund-candidates'];
+  const pick = app.handlers['financial-refund-pick'];
+  const undo = app.handlers['financial-refund-undo'];
+
+  function side(id: string, account = 'acct-open') {
+    return {
+      canonicalId: id,
+      actualTransactionId: null,
+      importedId: `big-money:${id}`,
+      account,
+    };
+  }
+  function entry(
+    matchId: string,
+    purchase: string,
+    inflow: string,
+    patch: Partial<RefundReviewEntry> = {},
+  ): RefundReviewEntry {
+    return {
+      matchId,
+      revision: 1,
+      kind: 'refund',
+      status: 'proposed',
+      decidedBy: 'automatic',
+      signals: ['same-counterparty'],
+      share: 1,
+      unique: true,
+      purchase: side(purchase),
+      inflow: side(inflow),
+      appliedHere: false,
+      appliedAt: null,
+      ...patch,
+    };
+  }
+  async function bankRow(
+    id: string,
+    amount: number,
+    {
+      date = '2026-11-10',
+      payee = 'store',
+      category = null as string | null,
+      account = 'acct-open',
+    } = {},
+  ) {
+    return db.insertTransaction({
+      account,
+      date,
+      amount,
+      payee,
+      category,
+      imported_id: `big-money:${id}`,
+      imported_payee: 'FIXTURE STORE 123',
+    });
+  }
+  function server(routes: Record<string, (body: unknown) => unknown>) {
+    const config = getServer();
+    if (!config) throw new Error('no server configured in tests');
+    const calls: Array<{ path: string; body: unknown }> = [];
+    vi.spyOn(requests, 'post').mockImplementation(async (url, body) => {
+      const path = String(url).replace(config.FINANCIAL_SERVER, '');
+      calls.push({ path, body });
+      const route = routes[path];
+      if (!route) throw new PostError('not-found');
+      return route(body);
+    });
+    return calls;
+  }
+  const emptyPlan = () => ({
+    upserts: [],
+    deletions: [],
+    excluded: [],
+    transfers: [],
+    unlinks: [],
+  });
+
+  beforeEach(async () => {
+    await db.insertPayee({ id: 'store', name: 'Fixture Store' });
+    await db.insertPayee({ id: 'friend', name: 'Fixture Friend' });
+    await db.insertCategoryGroup({ id: 'group', name: 'Group' });
+    for (const id of ['clothing', 'dining']) {
+      await db.insertCategory({ id, name: id, cat_group: 'group' });
+    }
+  });
+
+  it('says for each match what the budget holds: a proposal, applied, or held and why', async () => {
+    await bankRow('p-buy', -8000, { date: '2026-11-01', category: 'clothing' });
+    await bankRow('p-back', 8000);
+    // Applied here: the inflow holds what the record says was applied.
+    await bankRow('a-buy', -2000, { date: '2026-11-01', category: 'dining' });
+    await bankRow('a-back', 2000, { category: 'dining' });
+    await db.update('preferences', {
+      id: 'refund-link-applied',
+      value: JSON.stringify({
+        revision: 1,
+        before: null,
+        applied: { category: 'dining' },
+      }),
+    });
+    // Automatic, but the inflow already has a category.
+    await bankRow('c-buy', -3000, { date: '2026-11-01', category: 'clothing' });
+    await bankRow('c-back', 3000, { category: 'dining' });
+    // Applied on another device; this copy has no record yet.
+    await bankRow('w-buy', -4000, { date: '2026-11-01', category: 'clothing' });
+    await bankRow('w-back', 4000);
+    // The purchase has no category to follow.
+    await bankRow('u-buy', -5000, { date: '2026-11-01' });
+    await bankRow('u-back', 5000);
+    // The user changed it after it was applied.
+    await bankRow('y-buy', -6000, { date: '2026-11-01', category: 'clothing' });
+    await bankRow('y-back', 6000, { category: 'dining' });
+    await db.update('preferences', {
+      id: 'refund-link-yours',
+      value: JSON.stringify({
+        revision: 1,
+        before: null,
+        applied: { category: 'clothing' },
+      }),
+    });
+    // Nothing holds it: the next sync applies it, so it is not listed.
+    await bankRow('n-buy', -7000, { date: '2026-11-01', category: 'clothing' });
+    await bankRow('n-back', 7000);
+    // Its inflow is not in the budget yet.
+    await bankRow('m-buy', -9000, { date: '2026-11-01', category: 'clothing' });
+    const linked = { status: 'linked' as const };
+    server({
+      '/refunds': () => [
+        entry('proposed', 'p-buy', 'p-back', {
+          kind: 'reimbursement',
+          share: 2,
+        }),
+        entry('applied', 'a-buy', 'a-back', linked),
+        entry('categorized', 'c-buy', 'c-back', linked),
+        entry('waiting', 'w-buy', 'w-back', {
+          ...linked,
+          appliedHere: true,
+          appliedAt: '2026-11-11T00:00:00.000Z',
+        }),
+        entry('uncategorized', 'u-buy', 'u-back', linked),
+        entry('yours', 'y-buy', 'y-back', linked),
+        entry('next-sync', 'n-buy', 'n-back', linked),
+        entry('missing', 'm-buy', 'm-back'),
+      ],
+    });
+
+    const result = await review();
+
+    if (!('data' in result)) throw new Error(result.error);
+    expect(
+      result.data.map(item => [
+        item.entry.matchId,
+        item.state,
+        item.inflow.amount,
+      ]),
+    ).toEqual([
+      ['proposed', { kind: 'proposed' }, 8000],
+      ['applied', { kind: 'applied' }, 2000],
+      ['categorized', { kind: 'held', reason: 'categorized' }, 3000],
+      ['waiting', { kind: 'held', reason: 'applied-on-its-way' }, 4000],
+      [
+        'uncategorized',
+        { kind: 'held', reason: 'purchase-uncategorized' },
+        5000,
+      ],
+      ['yours', { kind: 'held', reason: 'categorized-by-you' }, 6000],
+    ]);
+    expect(result.data[0].purchase).toMatchObject({
+      date: '2026-11-01',
+      amount: -8000,
+      payee: 'Fixture Store',
+      category: 'clothing',
+    });
+  });
+
+  it('records a decision, then brings the budget to the new plan without refreshing banks', async () => {
+    const calls = server({
+      '/refunds/decide': () => ({ id: 'match', status: 'linked', revision: 2 }),
+      '/plan': emptyPlan,
+      '/acknowledge': () => null,
+    });
+
+    const result = await decide({
+      matchId: 'match',
+      revision: 1,
+      decision: { kind: 'link' },
+    });
+
+    expect(result).toEqual({
+      data: { revision: 2, applied: true, held: null },
+    });
+    // The budget follows the new plan; no bank is refreshed.
+    expect(calls.map(c => c.path)).toEqual(['/refunds/decide', '/plan']);
+    expect(calls[0].body).toEqual({
+      matchId: 'match',
+      revision: 1,
+      decision: { kind: 'link' },
+    });
+  });
+
+  it("returns the server's refusal of a decision, and does not sync", async () => {
+    const calls = server({
+      '/refunds/decide': () => {
+        throw new PostError('financial-refund-changed');
+      },
+    });
+
+    expect(
+      await decide({
+        matchId: 'match',
+        revision: 1,
+        decision: { kind: 'reject' },
+      }),
+    ).toEqual({ error: 'financial-refund-changed' });
+    expect(calls.map(c => c.path)).toEqual(['/refunds/decide']);
+  });
+
+  it('lists the purchases an inflow could pay back: bank outflows in the window, full and even shares first', async () => {
+    const inflow = await bankRow('back', 2500, {
+      date: '2026-11-20',
+      payee: 'friend',
+    });
+    await bankRow('half', -5000, { date: '2026-11-15' });
+    await bankRow('full', -2500, { date: '2026-11-01' });
+    await bankRow('partial', -9000, { date: '2026-11-18' });
+    await bankRow('older-full', -2500, { date: '2026-09-01' });
+    // Out of the running: smaller than the inflow, after it, past 90
+    // days, not a bank row, an opening balance, in a transfer.
+    await bankRow('smaller', -2000, { date: '2026-11-19' });
+    await bankRow('later', -2500, { date: '2026-11-21' });
+    await bankRow('too-old', -2500, { date: '2026-08-01' });
+    await db.insertTransaction({
+      account: 'acct-open',
+      date: '2026-11-19',
+      amount: -2500,
+    });
+    await db.insertTransaction({
+      account: 'acct-open',
+      date: '2026-11-19',
+      amount: -2500,
+      imported_id: 'big-money:opening:acct',
+    });
+    await db.insertAccount({ id: 'acct-savings', name: 'Savings' });
+    const moved = await bankRow('moved', -2500, { date: '2026-11-19' });
+    const other = await bankRow('moved-in', 2500, {
+      date: '2026-11-19',
+      account: 'acct-savings',
+    });
+    await db.updateTransaction({ id: moved, transfer_id: other });
+    // Pending at the bank, and in an off-budget account.
+    const pending = await bankRow('pending', -2500, { date: '2026-11-19' });
+    await db.updateTransaction({ id: pending, pending: true });
+    await db.insertAccount({ id: 'acct-off', name: 'Off', offbudget: 1 });
+    await bankRow('off-budget', -2500, {
+      date: '2026-11-19',
+      account: 'acct-off',
+    });
+    // Two equal purchases on one day list in a stable order.
+    await bankRow('tie-b', -2500, { date: '2026-11-05' });
+    await bankRow('tie-a', -2500, { date: '2026-11-05' });
+
+    const result = await candidates({ inflowId: inflow });
+
+    if (!('data' in result)) throw new Error(result.error);
+    expect(
+      result.data.map(c => [c.canonicalId, c.share, c.purchase.date]),
+    ).toEqual([
+      ['tie-a', 1, '2026-11-05'],
+      ['tie-b', 1, '2026-11-05'],
+      ['full', 1, '2026-11-01'],
+      ['older-full', 1, '2026-09-01'],
+      ['half', 2, '2026-11-15'],
+      ['partial', 0, '2026-11-18'],
+    ]);
+    expect(result.data[0].purchase.payee).toBe('Fixture Store');
+  });
+
+  it('offers nothing for a row that did not come from the bank', async () => {
+    const own = await db.insertTransaction({
+      account: 'acct-open',
+      date: '2026-11-20',
+      amount: 2500,
+    });
+    await bankRow('full', -2500, { date: '2026-11-01' });
+
+    expect(await candidates({ inflowId: own })).toEqual({
+      error: 'financial-refund-not-bank-row',
+    });
+  });
+
+  it('says when the budget holds a pick: the purchase has no category to give', async () => {
+    const inflow = await bankRow('back', 2500, { date: '2026-11-20' });
+    const purchase = await bankRow('full', -2500, { date: '2026-11-01' });
+    const row = (id: string, actual: string, amount: number, date: string) => ({
+      canonicalId: id,
+      actualTransactionId: actual,
+      transaction: {
+        account: 'acct-open',
+        date,
+        amount,
+        imported_id: `big-money:${id}`,
+        imported_payee: 'FIXTURE STORE 123',
+        pending: false,
+      },
+    });
+    server({
+      '/refunds/pick': () => ({ id: 'match-9', status: 'linked', revision: 1 }),
+      '/plan': () => ({
+        ...emptyPlan(),
+        upserts: [
+          row('back', inflow, 2500, '2026-11-20'),
+          row('full', purchase, -2500, '2026-11-01'),
+        ],
+        refunds: [
+          {
+            matchId: 'match-9',
+            revision: 1,
+            decidedBy: 'user',
+            purchase: { ...side('full'), actualTransactionId: purchase },
+            inflow: { ...side('back'), actualTransactionId: inflow },
+            appliedHere: false,
+            appliedAt: null,
+          },
+        ],
+      }),
+      '/acknowledge': () => null,
+    });
+
+    const result = await pick({ purchaseId: purchase, inflowId: inflow });
+
+    expect(result).toEqual({
+      data: {
+        matchId: 'match-9',
+        revision: 1,
+        applied: true,
+        held: 'purchase-uncategorized',
+        undo: [],
+      },
+    });
+  });
+
+  it('records a pick by the rows the server knows, then syncs', async () => {
+    const inflow = await bankRow('back', 2500, { date: '2026-11-20' });
+    const purchase = await bankRow('full', -2500, { date: '2026-11-01' });
+    const steps = [
+      { matchId: 'match-9', revision: 1, decision: { kind: 'reject' } },
+      {
+        matchId: 'match-3',
+        revision: 2,
+        decision: {
+          kind: 'restore',
+          status: 'proposed',
+          decidedBy: 'automatic',
+        },
+      },
+    ];
+    const calls = server({
+      '/refunds/pick': () => ({
+        id: 'match-9',
+        status: 'linked',
+        revision: 1,
+        undo: steps,
+      }),
+      '/plan': emptyPlan,
+      '/acknowledge': () => null,
+    });
+
+    const result = await pick({ purchaseId: purchase, inflowId: inflow });
+
+    expect(result).toEqual({
+      data: {
+        matchId: 'match-9',
+        revision: 1,
+        applied: true,
+        held: null,
+        undo: steps,
+      },
+    });
+    expect(calls[0]).toEqual({
+      path: '/refunds/pick',
+      body: { purchaseId: 'full', inflowId: 'back' },
+    });
+  });
+
+  it('takes a decision back in order, then syncs once', async () => {
+    const steps = [
+      { matchId: 'match-9', revision: 1, decision: { kind: 'reject' } },
+      {
+        matchId: 'match-3',
+        revision: 2,
+        decision: {
+          kind: 'restore',
+          status: 'proposed',
+          decidedBy: 'automatic',
+        },
+      },
+    ] as const;
+    const calls = server({
+      '/refunds/decide': () => ({ revision: 3 }),
+      '/plan': emptyPlan,
+      '/acknowledge': () => null,
+    });
+
+    const result = await undo({ steps: [...steps] });
+
+    expect(result).toEqual({
+      data: { applied: true, held: null, incomplete: null },
+    });
+    expect(calls.map(c => [c.path, c.body])).toEqual([
+      ['/refunds/decide', steps[0]],
+      ['/refunds/decide', steps[1]],
+      ['/plan', expect.anything()],
+    ]);
+  });
+
+  it('stops an Undo at the first step the server refuses', async () => {
+    const steps = [
+      { matchId: 'match-9', revision: 1, decision: { kind: 'reject' } },
+      { matchId: 'match-3', revision: 2, decision: { kind: 'reject' } },
+    ] as const;
+    // The first step refused: nothing changed, nothing to sync.
+    let calls = server({
+      '/refunds/decide': () => {
+        throw new PostError('financial-refund-changed');
+      },
+    });
+    expect(await undo({ steps: [...steps] })).toEqual({
+      error: 'financial-refund-changed',
+    });
+    expect(calls.map(c => c.path)).toEqual(['/refunds/decide']);
+
+    // A later step refused: what was undone is applied, and said.
+    vi.restoreAllMocks();
+    let n = 0;
+    calls = server({
+      '/refunds/decide': () => {
+        if (n++ === 0) return { revision: 2 };
+        throw new PostError('financial-refund-conflict');
+      },
+      '/plan': emptyPlan,
+      '/acknowledge': () => null,
+    });
+    expect(await undo({ steps: [...steps] })).toEqual({
+      data: {
+        applied: true,
+        held: null,
+        incomplete: 'financial-refund-conflict',
+      },
+    });
+    expect(calls.map(c => c.path)).toEqual([
+      '/refunds/decide',
+      '/refunds/decide',
+      '/plan',
     ]);
   });
 });

@@ -287,3 +287,15 @@ export type RefundReviewEntry = {
 
 /** The user's decision about a refund match; as for transfers. */
 export type RefundDecision = TransferDecision;
+
+/**
+ * One step of undoing a "Pays back…" pick: a decision on a match the pick
+ * changed, at the revision the pick left it at. The server returns them in
+ * the order they apply: the picked match first, then the matches it took
+ * the inflow from.
+ */
+export type RefundUndoStep = {
+  matchId: string;
+  revision: number;
+  decision: RefundDecision;
+};

@@ -20,6 +20,9 @@ import { useFormat } from '#hooks/useFormat';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 
+import { PaysBackPicker } from './PaysBackPicker';
+import { isBankRow } from './refundReviewModel';
+import { RefundReviewSection } from './RefundReviewSection';
 import { ReviewKeyLegend } from './ReviewKeyLegend';
 import { describeReviewOutcome, describeReviewProblem } from './reviewMessages';
 import {
@@ -31,6 +34,7 @@ import {
 import { ReviewQueueRow } from './ReviewQueueRow';
 import { ReviewSplitEditor } from './ReviewSplitEditor';
 import { TransferReviewSection } from './TransferReviewSection';
+import { useRefundReview } from './useRefundReview';
 import { useReviewQueue } from './useReviewQueue';
 
 function isTyping(target: EventTarget | null) {
@@ -56,11 +60,14 @@ export function ReviewQueuePage() {
   const { data: categories } = useCategories();
   const { data: accounts = [] } = useAccounts();
   const review = useReviewQueue();
+  const refunds = useRefundReview();
   const items = review.queue?.items ?? [];
 
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [splittingId, setSplittingId] = useState<string | null>(null);
+  const [payingBackId, setPayingBackId] = useState<string | null>(null);
+  const refundRegionRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const previousItems = useRef<ReviewQueueItem[]>([]);
 
@@ -76,6 +83,7 @@ export function ReviewQueuePage() {
       return kept.length === selection.size ? selection : new Set(kept);
     });
     setSplittingId(id => (id && ids.has(id) ? id : null));
+    setPayingBackId(id => (id && ids.has(id) ? id : null));
     previousItems.current = current;
   }, [queue]);
 
@@ -371,6 +379,15 @@ export function ReviewQueuePage() {
             )
           }
         />
+        <RefundReviewSection
+          review={refunds}
+          categoryName={categoryName}
+          formatDate={date => formatDate(date, dateFormat)}
+          format={money}
+          isNarrow={isNarrowWidth}
+          onChanged={() => void review.reload()}
+          regionRef={refundRegionRef}
+        />
         {header}
         {selectionBar}
         <Text
@@ -453,8 +470,46 @@ export function ReviewQueuePage() {
                 onChooseCategory={() => categorize([item])}
                 onAccept={() => accept([item])}
                 onDismiss={() => dismiss([item])}
-                onSplit={() => setSplittingId(item.id)}
+                onSplit={() => {
+                  setPayingBackId(null);
+                  setSplittingId(item.id);
+                }}
+                onPaysBack={
+                  refunds.isAvailable &&
+                  item.amount > 0 &&
+                  !item.parentId &&
+                  isBankRow(item.importedId)
+                    ? () => {
+                        setSplittingId(null);
+                        setPayingBackId(item.id);
+                      }
+                    : undefined
+                }
               >
+                {payingBackId === item.id && (
+                  <PaysBackPicker
+                    inflowId={item.id}
+                    amount={item.amount}
+                    formatDate={date => formatDate(date, dateFormat)}
+                    format={money}
+                    isNarrow={isNarrowWidth}
+                    isBusy={refunds.isBusy}
+                    onPick={purchaseId => {
+                      setPayingBackId(null);
+                      // The inflow takes the purchase's category, so it
+                      // leaves the queue. Focus goes to the message, with
+                      // its Undo, above the queue.
+                      void refunds
+                        .pick(purchaseId, item.id)
+                        .then(() => review.reload())
+                        .then(() => refundRegionRef.current?.focus());
+                    }}
+                    onCancel={() => {
+                      setPayingBackId(null);
+                      refocusList();
+                    }}
+                  />
+                )}
                 {splittingId === item.id && (
                   <ReviewSplitEditor
                     total={item.amount}

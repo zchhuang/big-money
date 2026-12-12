@@ -31,7 +31,13 @@ type ReviewQueueRowProps = {
   onAccept: () => void;
   onDismiss: () => void;
   onSplit: () => void;
-  /** The inline split editor, when this row is being split. */
+  /**
+   * "Pays back…": matches money in to the purchase it pays back. Absent
+   * where it does not apply (money out, a split's part, no financial
+   * server).
+   */
+  onPaysBack?: () => void;
+  /** The inline split editor or purchase picker, when one is open. */
   children?: ReactNode;
 };
 
@@ -56,6 +62,7 @@ export function ReviewQueueRow({
   onAccept,
   onDismiss,
   onSplit,
+  onPaysBack,
   children,
 }: ReviewQueueRowProps) {
   const { t } = useTranslation();
@@ -77,7 +84,7 @@ export function ReviewQueueRow({
     </FinancialText>
   );
 
-  const decision = suggestion ? (
+  const choice = suggestion ? (
     <View
       style={{
         flexDirection: 'row',
@@ -143,6 +150,40 @@ export function ReviewQueueRow({
       </Text>
     </Button>
   );
+
+  const paysBackButton = onPaysBack && (
+    <Button
+      variant="bare"
+      size={size}
+      isDisabled={isBusy}
+      onPress={onPaysBack}
+      aria-label={t('Pays back…: {{payee}}', {
+        payee,
+        interpolation: { escapeValue: false },
+      })}
+    >
+      <Trans>Pays back…</Trans>
+    </Button>
+  );
+  // On desktop it follows the category decision; on phone it sits with
+  // Split, the row's other way of saying where the money belongs.
+  const decision =
+    paysBackButton && !isNarrow ? (
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 4,
+          flexWrap: 'wrap',
+          minWidth: 0,
+        }}
+      >
+        {choice}
+        {paysBackButton}
+      </View>
+    ) : (
+      choice
+    );
 
   const splitButton = !item.parentId && (
     <Button variant="bare" size={size} isDisabled={isBusy} onPress={onSplit}>
@@ -240,7 +281,10 @@ export function ReviewQueueRow({
               }}
             >
               {decision}
-              {splitButton}
+              <View style={{ flexDirection: 'row', gap: 4, flexShrink: 0 }}>
+                {paysBackButton}
+                {splitButton}
+              </View>
             </View>
           </View>
         </View>
