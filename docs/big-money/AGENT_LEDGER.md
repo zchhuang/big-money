@@ -3308,6 +3308,7 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - `alerts/alerts.test.ts` (19) and `alerts/router.test.ts` (9) on real SQLite; loot-core `alerts.test.ts` (4).
   - Breaks, each red: keeping `unknown` keys out of the resolve set; ignoring a variant change; storing the payload unsealed; dropping the per-person join; marking by id without the profile; not calling `onAttemptEnd`; treating `healthy` as unknown.
   - Not shown red: the 30 s evaluation delay. The test runs with the delay, but setting it to 0 still passed, because the refresh's outcome is recorded within microseconds of `onAttemptEnd`. The delay stays as a margin, not as tested behavior.
-  - `yarn typecheck`, `yarn lint:fix` clean; `yarn test --no-cache` (see the PR).
+  - `yarn typecheck`, `yarn lint:fix` clean. The first `yarn test --no-cache` caught 4 sync-server files failing to load `#alerts/jobs` (lint had rewritten a relative import); `package.json` now maps `#alerts/*`. Rerun: `success: 10 … failed: 0`; sync-server alone 1737 of 1737.
+  - M3 plan amended for the owner's Tailscale-only server (coordinator, 2026-12-12): offline alert detail cached from the push, `channel.push_stopped` on 404/410, resubscribe on open, last delivery in Settings.
 - **Not exercised:** a live server with Plaid Sandbox (the inbox has no screen until M2; the jobs were run end to end in tests with a fixture connector).
 - **Remaining:** M2 (inbox screen), M3 (Web Push, after the owner answers), M4 (more sources, preferences), M5 (webhook), W10.4.
