@@ -69,6 +69,32 @@ describe('auth rate limiting', () => {
     });
   });
 
+  describe('with the e2e switch', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('lets every failed log-in through', async () => {
+      vi.stubEnv('BIG_MONEY_TEST_ONLY_DISABLE_RATE_LIMIT', '1');
+      for (let i = 0; i < 6; i++) {
+        const res = await request(app)
+          .post('/login')
+          .send({ password: 'wrong' });
+        expect(res.statusCode).not.toEqual(429);
+      }
+    });
+
+    it('still limits failed log-ins in production', async () => {
+      vi.stubEnv('BIG_MONEY_TEST_ONLY_DISABLE_RATE_LIMIT', '1');
+      vi.stubEnv('NODE_ENV', 'production');
+      for (let i = 0; i < 5; i++) {
+        await request(app).post('/login').send({ password: 'wrong' });
+      }
+      const res = await request(app).post('/login').send({ password: 'wrong' });
+      expect(res.statusCode).toEqual(429);
+    });
+  });
+
   it('should not rate limit non-auth endpoints', async () => {
     for (let i = 0; i < 6; i++) {
       await request(app).post('/login').send({ password: 'wrong' });

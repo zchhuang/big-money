@@ -389,6 +389,56 @@ describe('SharedWorker coordinator', () => {
       expect(group.leaderPort).toBe(follower);
     });
 
+    it('holds requests from the closing tab until the new leader connects', () => {
+      const leader = setupBudgetGroup(coordinator, 'budget-1');
+
+      const follower = connectTab(coordinator);
+      sendInit(follower);
+      sendMsg(follower, {
+        id: 'lb-f',
+        name: 'load-budget',
+        args: { id: 'budget-1' },
+      });
+      sendMsg(leader, { id: 'cb-leader', name: 'close-budget' });
+      follower.postMessage.mockClear();
+      leader.postMessage.mockClear();
+
+      // Back on the budget list, the tab asks for its budgets while the
+      // promoted follower's backend is still starting
+      sendMsg(leader, { id: 'req-list', name: 'get-budgets' });
+      expect(follower.postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: '__to-worker' }),
+      );
+
+      // The new leader restores the budget and connects
+      simulateWorkerConnect(follower);
+      sendMsg(follower, {
+        type: '__track-restore',
+        requestId: 'restore-1',
+        budgetId: 'budget-1',
+      });
+      sendMsg(follower, {
+        type: '__from-worker',
+        msg: { type: 'reply', id: 'restore-1', result: {} },
+      });
+
+      expect(follower.postMessage).toHaveBeenCalledWith({
+        type: '__to-worker',
+        msg: { id: 'req-list', name: 'get-budgets' },
+      });
+
+      // and the answer goes back to the tab that asked
+      sendMsg(follower, {
+        type: '__from-worker',
+        msg: { type: 'reply', id: 'req-list', result: ['budget-1'] },
+      });
+      expect(leader.postMessage).toHaveBeenCalledWith({
+        type: 'reply',
+        id: 'req-list',
+        result: ['budget-1'],
+      });
+    });
+
     it('leader with no followers forwards close to Worker', () => {
       const leader = setupBudgetGroup(coordinator, 'budget-1');
       leader.postMessage.mockClear();

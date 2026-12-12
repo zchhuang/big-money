@@ -1,3 +1,4 @@
+import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 /** The Log in and Sign up screens of a Big Money account server. */
@@ -70,12 +71,18 @@ export class AccountAuthPage {
 
   /** From an open budget: closes it and shows the budget list. */
   async switchFile() {
-    await this.page.getByTestId('budget-name').click({ button: 'right' });
-    await this.page
-      .getByRole('menu')
-      .getByRole('button', { name: 'Switch file' })
-      .click();
-    await this.page.getByText('Files', { exact: true }).waitFor();
+    const budgetList = this.page.getByText('Files', { exact: true });
+    // Right after a budget opens, a re-render can close the menu before the
+    // click lands; open it again until the list shows.
+    await expect(async () => {
+      if (await budgetList.isVisible()) return;
+      await this.page.getByTestId('budget-name').click({ button: 'right' });
+      await this.page
+        .getByRole('menu')
+        .getByRole('button', { name: 'Switch file' })
+        .click({ timeout: 2_000 });
+      await budgetList.waitFor({ timeout: 5_000 });
+    }).toPass({ timeout: 30_000 });
   }
 
   async logOut() {

@@ -3173,3 +3173,49 @@ and completed-task reports. Their checks are historical results, not new reruns.
     - the start date is locked while a preview is open.
   - Each fix has a test that fails without it. Six breaks, one per fix,
     each turned it red.
+
+### 2026-12-12 — Self-hosted PR 1a: the e2e suite runs against the server
+
+- **Workstream/branch:** self-hosted migration, PR 1a of 4 (the coordinator
+  split PR 1 so the e2e harness moves to the server while local mode still
+  exists); `claude/self-hosted-1a-e2e-server`.
+- **Changes:**
+  - Playwright starts two throwaway sync servers per run
+    (`e2e/server/start-server.mjs`: a temp data folder per server, removed
+    on exit, stale ones swept by pid). The `app` project shares one; the
+    `accounts` project gets an unclaimed one for `accounts-auth.test.ts`.
+  - `e2e/global-setup.ts` signs up one owner with a password generated at
+    runtime; tests sign in and open `/dev/demo`
+    (`ConfigurationPage.createTestFile`). No credentials are committed.
+  - `/dev/demo` (`DevDemo`, `devDemoRoute`): dev and e2e builds only. It
+    makes the demo, uploads it, turns sync on and only then shows it.
+  - Sync server: `BIG_MONEY_TEST_ONLY_DISABLE_RATE_LIMIT=1` turns off the
+    request limit and the failed-sign-in limits, never in production
+    (`util/rate-limit.ts`). Off by default.
+  - Bug found by the move: closing a budget in a tab while another tab had
+    it open left the first tab on "Connecting...": the SharedWorker
+    coordinator dropped its requests while the new leader's backend
+    started. The coordinator now holds them until a backend connects.
+  - Removed: the onboarding e2e and its import fixtures (local mode only).
+    Kept until PR 3: the Electron e2e's no-server page-model methods.
+  - CI builds the sync server in the e2e and VRT jobs; `--browser=chromium`
+    dropped (Playwright refuses it with projects).
+  - `/dev/demo` makes the demo with the backend before the app shows it,
+    so a visible budget is a finished, syncing demo (closing and reopening
+    it raced with tests). Snapshot names keep `-chromium-` with projects.
+- **Checks:**
+  - e2e build, 4 workers, no retries: 166 passed (both projects).
+  - `yarn typecheck`, `yarn lint:fix` clean; `yarn test --no-cache`:
+    lage success 10, failed 0.
+  - Fail-first: rate-limit suite (module missing), the e2e-switch login
+    case (red with the `skip` removed), `devDemoRoute` (module missing),
+    `dev-demo.test.ts` (red on the old bundle), and the coordinator case
+    (red before the fix).
+  - Production build served by a production server: `/dev/demo` lands on
+    `/`, makes no budget. VRT in docker: 37 tests' screenshots changed by
+    the server's title bar, regenerated scoped to their files; a full VRT
+    rerun passed except one Reports sign-in timeout, which passed alone.
+- **Remaining:** PR 1 (remove local mode, ConfigServer, `/dev/local`),
+  PR 2 (upload offer), PR 3 (Electron), PR 4 (`yarn start` runs the server,
+  hosting guide). The app checks GitHub for releases during e2e runs (403s
+  in the logs); unchanged here.

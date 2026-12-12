@@ -47,6 +47,14 @@ export function createCoordinator({
   const budgetGroups = new Map<string, BudgetGroup>();
   const portToBudget = new Map<CoordinatorPort, string>();
   const unassignedPorts = new Set<CoordinatorPort>();
+  // Requests from unassigned tabs while no backend is connected, such as a
+  // tab that just handed its budget to another tab whose backend is still
+  // starting. Sent on when a backend connects; the tab's client only queues
+  // requests before its first connect, so dropping them would hang it.
+  const heldMessages: Array<{
+    port: CoordinatorPort;
+    msg: Record<string, unknown>;
+  }> = [];
 
   // ── Console forwarding ─────────────────────────────────────────────────
 
@@ -113,6 +121,14 @@ export function createCoordinator({
     broadcastToAllInGroup(budgetId, connectMsg);
     for (const port of unassignedPorts) {
       port.postMessage(connectMsg);
+    }
+    releaseHeldMessages();
+  }
+
+  function releaseHeldMessages() {
+    const held = heldMessages.splice(0);
+    for (const { port, msg } of held) {
+      port.onmessage?.({ data: msg });
     }
   }
 
@@ -878,6 +894,10 @@ export function createCoordinator({
               targetGroup = g;
               break;
             }
+          }
+          if (!targetGroup && msg.id && budgetGroups.size > 0) {
+            heldMessages.push({ port, msg });
+            return;
           }
         }
 

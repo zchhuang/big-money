@@ -77,10 +77,10 @@ jobs:
           download-translations: 'false'
       - name: Build browser bundle
         # REACT_APP_NETLIFY=true flips isNonProductionEnvironment() on in the
-        # bundle so the "Create test file" button (used by every e2e beforeEach
-        # via ConfigurationPage.createTestFile()) is still rendered in a
+        # bundle so the dev and e2e route /dev/demo (used by every e2e
+        # beforeEach via ConfigurationPage.createTestFile()) exists in a
         # production build. Without it, e2e tests would time out waiting for
-        # a button that was tree-shaken out.
+        # a demo budget that was never made.
         # --skip-translations keeps VRT screenshots deterministic by rendering
         # source-code English instead of upstream Weblate en.json (which can
         # drift between snapshot capture and test runs).
@@ -126,6 +126,10 @@ jobs:
         with:
           name: desktop-client-build
           path: packages/desktop-client/build/
+      - name: Build sync server
+        # Every e2e run talks to a Big Money sync server that serves the web
+        # build (packages/desktop-client/e2e/server/start-server.mjs).
+        run: yarn workspace @actual-app/sync-server build
       - name: Run VRT Tests
         continue-on-error: true
         run: yarn vrt --update-snapshots --shard=${{ matrix.shard }}/3
