@@ -220,8 +220,9 @@ and keeps the user's category, payee and notes (see "Ledger Coordinator" in
 FINANCIAL_DATA.md). The mapping screen and pending-aware totals remain.
 
 **W2.2 slice 1 status (2026-12-12): balances and transfers between the
-user's own accounts are done on fixture evidence. A real Plaid sync is
-unverified, and the rest of W2.2 is not started.** Plan:
+user's own accounts are done on fixture evidence and a Plaid Sandbox sync.
+The user's own institutions are unverified, and the rest of W2.2 is not
+started.** Plan:
 `plans/w2-2-reconciliation.md` (D1–D4 chosen by the user on 2026-12-11, D5
 the recommended 5 days). Each mapped budget account gets a Starting Balance
 that follows the bank until reconciled. Each sync compares the budget with
@@ -238,7 +239,7 @@ Delivered (all merged to `main`):
 | #42 | Transfer matching on the server; links made in the budget the way "Make transfer" does; the user's own unlinks become rejections (L016)                     |
 | #45 | Transfers in the review queue: proposals, held links with their reason, recent automatic links, pairs inside one budget account (D4), and Undo              |
 
-Acceptance evidence (fixtures and a local server; no Plaid calls were made):
+Acceptance evidence (fixtures, a local server, and one Plaid Sandbox run):
 
 - **Balances reconcile or explain their difference.**
   - The Plaid adapter reads `balances.current`, negates cards and loans, and
@@ -269,18 +270,34 @@ Acceptance evidence (fixtures and a local server; no Plaid calls were made):
   - A link the user undoes in the budget is never made again (#42, #45).
 - **Checks.** Typecheck, lint, and `yarn test --no-cache` 10/10 on each
   merge.
+- **Plaid Sandbox run (2026-12-12).**
+  - Setup: a local server with the Sandbox keys, a throwaway account, and
+    one Sandbox Item seeded by token exchange (no hosted sign-in). It used
+    Plaid's custom Sandbox user: checking, savings and a card, with 8
+    invented transactions including a transfer to savings and a card
+    payment.
+  - Mapping the three accounts in Bank Sync and running a sync gave:
+    - 8 transactions and 3 Starting Balances;
+    - each account matching the bank (difference 0), card owed amount
+      included;
+    - both pairs linked automatically, and nothing else paired.
+  - Review showed the two links with the bank's descriptions, at desktop
+    and phone width.
+  - **Unlink** on the savings pair gave both rows back to the category
+    queue (4 → 6). The next sync did not link them again.
+  - Disconnect removed the Item. No bug was found.
+  - Screenshots are in `docs/pr-evidence/w2-2-sandbox/`.
 
 Not verified, or not done, for W2.2:
 
-- **Waiting on a real Plaid sync:**
-  - Balances written by a live sync: none of #36, #40, #42 or #45 ran one.
-    Whether `current` includes pending at the user's institutions, and how
-    old Plaid's cached balance is, are unchecked.
-  - Transfer detection on real descriptions and Plaid categories
+- **Waiting on the user's own institutions:**
+  - Whether `current` includes pending transactions, and how old Plaid's
+    cached balance is. Sandbox has no pending rows and returns the balance
+    it was given, so the Sandbox run below can't answer either.
+  - Transfer detection on real bank descriptions and Plaid categories
     (`transferHint`), and the 5-day window (D5) against real ACH timing.
-  - A Sandbox Item can be seeded by token exchange without the hosted
-    sign-in (as W1 did), so the Sandbox part needs no one. The user's own
-    institutions need their link.
+    Sandbox showed only 1-day gaps.
+  - These need the user's own link.
 - **Unverified on screen:**
   - **Categorize both** and **Delete both** (component tests only).
   - The balance check's "Waiting for another device".
