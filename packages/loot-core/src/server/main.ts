@@ -98,24 +98,19 @@ handlers['get-server-url'] = async function () {
 };
 
 handlers['set-server-url'] = async function ({ url, validate = true }) {
-  if (url == null) {
-    await asyncStorage.removeItem('user-token');
-  } else {
-    url = url.replace(/\/+$/, '');
+  url = url.replace(/\/+$/, '');
 
-    if (validate) {
-      // Validate the server is running
-      const result = await runHandler(handlers['subscribe-needs-bootstrap'], {
-        url,
-      });
-      if ('error' in result) {
-        return { error: result.error };
-      }
+  if (validate) {
+    // Validate the server is running
+    const result = await runHandler(handlers['subscribe-needs-bootstrap'], {
+      url,
+    });
+    if ('error' in result) {
+      return { error: result.error };
     }
   }
 
   await asyncStorage.setItem('server-url', url);
-  await asyncStorage.setItem('did-bootstrap', true);
   setServer(url);
   return {};
 };

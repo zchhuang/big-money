@@ -59,7 +59,8 @@ current suggestion.
 - **Interrupted changes** are finished or marked as conflicts (as `recover`
   does in the CLI) each time the queue loads.
 
-Feedback is kept per signed-in person (`local` in local mode) for each budget,
+Feedback is kept per signed-in person (`local` with no account, as in the Node
+API without a server) for each budget,
 in a file in the budget's folder on this device
 (`categorization/<scope hash>.json`, ARCHITECTURE_LEDGER L014). It is not part
 of the uploaded budget, so it does not sync and other devices do not see it,

@@ -226,11 +226,12 @@ sealed under user contexts. A migration moves existing rows to the owner of
 their budget and re-seals them, and fails without changing anything if the
 encryption key is missing or a budget has no owner.
 
-On the client, the server address is fixed at build time or taken from the page
-origin, and the app opens on Log in or Sign up. Local budget copies are tagged
-with the signed-in account (`accountUserId` in `metadata.json`), listed only to
-it, and refuse to open for another account. Budgeting without a server stays a
-developer tool for the dev build and Playwright.
+On the client, the server is the page origin on the web and fixed at build time
+in the desktop app, and the app opens on Log in or Sign up. Local budget copies
+are tagged with the signed-in account (`accountUserId` in `metadata.json`),
+listed only to it, and refuse to open for another account. There is no
+budgeting without a server (self-hosted PR 1): nobody is signed in until the
+app knows its server.
 
 A server that uses or once used OpenID refuses sign-up (`needs-operator`)
 instead of letting the first stranger become its admin. Only an active shared

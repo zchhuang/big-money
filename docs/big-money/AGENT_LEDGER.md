@@ -3367,3 +3367,41 @@ and completed-task reports. Their checks are historical results, not new reruns.
   backend reports `app-init-failure` (`coordinator.ts`, the
   `app-init-failure` branch), its group stays, and requests held for it
   wait until another backend connects.
+
+### 2026-12-12 — Self-hosted PR 1: no budgeting without a server
+
+- **Workstream/branch:** self-hosted migration, PR 1 of 4;
+  `claude/self-hosted-1-remove-local-mode`, from main 7c712fb2c.
+- **Decisions (coordinator):** remove the screens and modes only; the
+  internal `'no-server'` status and its branches go in PR 1b, with an unknown
+  server read as offline. The desktop e2e drops its local-mode tests now and
+  is rewritten against a server in PR 3. On the web the server is the page
+  origin; `REACT_APP_BIG_MONEY_SERVER_URL` stays for the desktop app; the Node
+  API and local budgets are untouched (PR 2 offers the upload).
+- **Changes:**
+  - Removed `ConfigServer`, `ServerURL`, `DevLocalMode` (`/dev/local`,
+    `/dev/server`), `WelcomeScreen` ("Try the demo"), and local mode
+    (`isLocalModeAllowed`, `shouldReturnToAccountServer`). Signed in, `/`
+    is always the account home; the budget list loses its local-mode Import
+    and Create test file buttons; the server menu loses Change server URL.
+  - loot-core: nobody is signed in while the app has no server
+    (`subscribe-get-user`); the old `did-bootstrap` flag no longer counts as
+    signed in, so a device left in local mode gets Log in.
+    `get-did-bootstrap` and the null server URL are gone.
+  - `useAccountServer` points any device whose stored server differs at the
+    account server, and shows the error screen when it does not answer.
+  - Desktop e2e: `onboarding.test` and `settings.test` deleted, with the
+    page-model methods and `bootstrap-page.ts`; `navigation-security` waits
+    for Log in or the error screen instead of `/config-server`, its security
+    assertions unchanged.
+  - Docs: desktop-client guide, USER_ACCOUNTS (decision 8, milestone 6),
+    ARCHITECTURE_LEDGER, CATEGORIZATION, the review-actual-pr skill.
+- **Checks:** fail-first `auth/app.test.ts` (a device with `did-bootstrap`
+  and no server was signed in) and `accountServer.test.ts` (the build URL
+  overrode the origin); typecheck and lint clean; `yarn test --no-cache`
+  lage success 10, failed 0; e2e 166 passed; full VRT in docker 165 passed,
+  1 skipped, no screenshot changed; by hand in Playwright's Chromium, the
+  removed routes land on Sign up signed out and on the budget signed in.
+  Desktop e2e not run: it needs native modules rebuilt for Electron.
+- **Remaining:** PR 1b (`'no-server'` status), PR 2 (upload offer), PR 3
+  (desktop app onto the server, desktop e2e run for real), PR 4.
