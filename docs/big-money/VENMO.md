@@ -62,7 +62,8 @@ A payment or a refund names NAME as its counterparty, always as a `person`:
 the mail does not say whether NAME is a business profile, so a payment to a
 shop is a `person` too, and its refund matches it. Funding legs, transfers
 and fees have no counterparty. Counterparties came with `PARSER_VERSION` 2,
-so mail read before is read again as an update, not a version conflict.
+and verified card funding legs with 3, so mail read before is read again as
+an update, not a version conflict.
 
 ## Rules
 
@@ -83,10 +84,14 @@ so mail read before is read again as an update, not a version conflict.
   recorded as a plain wallet debit, `unverified`, with a `funding-unstated`
   warning. It may have come from a bank and be counted twice, so it goes to
   review rather than being guessed.
-- **Card funding.** A card-funded payment's `:funding` leg is `unverified`,
-  with a `card-funding-unverified` warning. Venmo may add a card fee, so the
-  card charge need not equal +X. The leg goes to review rather than linking
-  to the card's charge on its own. The payment leg itself stays verified.
+- **Card funding.** A card-funded payment's `:funding` leg is verified, as a
+  bank-funded one is: it is what the wallet received, so the wallet nets 0.
+  A `card-funding-unverified` warning says the card's charge may be more
+  than +X, since Venmo may add a card fee. Transfer matching needs exact
+  amounts, so a charge with a fee stays apart from the leg and counts as
+  spending once, on the card (W2.2 slice 3 matches the fee). Until
+  `PARSER_VERSION` 3 the leg was `unverified`; it never reached the budget,
+  so the card's charge and the wallet's payment were both counted.
 - **The note is never read for fields.** The other person writes the note,
   and a line break in it could pose as a field the receipt lacks: an
   existing payment's Transaction ID, or a bank funding. So everything from

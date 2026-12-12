@@ -24,7 +24,7 @@ import { parseVenmoEmail } from './parse';
  * Bumped (below 100) whenever the parser or this adapter would read the same
  * email differently; it is folded into the batch version.
  */
-export const PARSER_VERSION = 2;
+export const PARSER_VERSION = 3;
 // 2 (2026-12-12): records name their counterparty.
 const PROVIDER = 'venmo';
 // Venmo's mail does not tell a business profile from a person, so every
@@ -169,8 +169,10 @@ function transactions(
       }
       // Paid from a bank or card: the money came in and went straight out,
       // so the wallet nets to zero and the bank's debit matches the leg in.
-      // A card may carry a fee Venmo adds on top, so a card's leg is not
-      // trusted to match the charge: it goes to review instead of linking.
+      // The leg is what the wallet received, so it is verified either way.
+      // A card may carry a fee Venmo adds on top, so the card's charge can
+      // be more than the leg: exact transfer matching then leaves the pair
+      // apart, and the warning says why (W2.2 slice 3 matches the fee).
       const isCard = event.funding.kind === 'card';
       if (isCard) {
         warnings.push({
@@ -180,7 +182,6 @@ function transactions(
       }
       const funding: SourceTransaction = {
         ...base,
-        verification: isCard ? 'unverified' : base.verification,
         externalId: `${externalId}:funding`,
         amount: money(event.cents, 1),
         description: `From ${describeAccount(event.funding)}`,

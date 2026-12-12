@@ -2792,3 +2792,21 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Decisions proposed:** six, each with a recommendation, from the
   Plaid veto to top-ups.
 - **Remaining:** the user's decisions, then milestones 1–5.
+
+## 2026-12-12 — W2.2 slice 3, milestone 1: wallets in fixtures (`claude/w2-2-wallets-m1`)
+
+- **Scope:** `plans/w2-2-wallets.md` milestone 1, decisions 1 and 2.
+- **Changes:**
+  - `financial/wallets.test.ts`: a Plaid-shaped bank and card
+    (`plaidSourceTransaction`) and invented Venmo receipts through
+    `runSourceIngestion`, checking what the budget plan counts as spending.
+  - `transfers/detect.ts`: wallet pairs (one side in a `wallet` account) get
+    a 7-day window, and a wallet's own transfer leg plus a description
+    naming the wallet outranks Plaid's `transferHint: false`.
+  - `venmo/source.ts`: a card-funded payment's funding leg is verified
+    (`PARSER_VERSION` 3); it had kept the card charge and the payment both
+    in the budget. The deviation from the plan is in its Surprises.
+  - `package.json`: a `#venmo/*` import mapping.
+- **Checks:** the Plaid-veto, 6-day and card cases failed first (no link,
+  no link, −8120 instead of −4120) and pass now; the plain bank, cash-out
+  and unstated cases passed before and after.

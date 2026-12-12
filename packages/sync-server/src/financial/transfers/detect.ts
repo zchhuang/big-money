@@ -1,6 +1,6 @@
 import type { FinancialTransaction } from '#financial/models';
 
-import { TRANSFER_WINDOW_DAYS } from './models';
+import { TRANSFER_WINDOW_DAYS, WALLET_TRANSFER_WINDOW_DAYS } from './models';
 import type {
   TransferEvidence,
   TransferMatch,
@@ -92,11 +92,18 @@ function saysTransfer(t: FinancialTransaction & { transferHint?: boolean }) {
 // marked as a transfer and a card charge of the same amount days later would
 // pair, and the charge would leave the spending. A source that says a side is
 // not a transfer (`transferHint: false`) rules the pair out of linking.
+//
+// A wallet's own transfer leg outranks the other side's "not a transfer" when
+// that side names the wallet (plans/w2-2-wallets.md, decision 1): a bank files
+// a Venmo debit under whatever it likes, but the wallet's receipt says where
+// the money went.
 function linksAlone(
   out: FinancialTransaction & { transferHint?: boolean },
   inflow: FinancialTransaction & { transferHint?: boolean },
   signals: readonly TransferSignal[],
+  namesWallet: boolean,
 ) {
+  if (namesWallet) return true;
   if (out.transferHint === false || inflow.transferHint === false) {
     return false;
   }
@@ -150,7 +157,33 @@ export function detectTransfers(
   // Rows in a linked refund match: a refund the budget has applied is not
   // proposed as a transfer.
   excluded: ReadonlySet<string> = new Set(),
+  // Wallet accounts (Venmo): a pair with one side in a wallet gets the
+  // wallet window, and its transfer leg can outrank the other side.
+  wallets: ReadonlySet<string> = new Set(),
 ): TransferDetection {
+  const isWalletPair = (
+    out: FinancialTransaction,
+    inflow: FinancialTransaction,
+  ) => wallets.has(out.accountId) !== wallets.has(inflow.accountId);
+  const windowOf = (out: FinancialTransaction, inflow: FinancialTransaction) =>
+    isWalletPair(out, inflow)
+      ? Math.max(windowDays, WALLET_TRANSFER_WINDOW_DAYS)
+      : windowDays;
+  // The wallet side calls itself a transfer, and the other side's description
+  // names the wallet account.
+  const namesWallet = (
+    out: FinancialTransaction & { transferHint?: boolean },
+    inflow: FinancialTransaction & { transferHint?: boolean },
+  ) => {
+    if (!isWalletPair(out, inflow)) return false;
+    const [wallet, other] = wallets.has(out.accountId)
+      ? [out, inflow]
+      : [inflow, out];
+    return (
+      wallet.transferHint === true &&
+      names(other.description, accountNames.get(wallet.accountId))
+    );
+  };
   const byId = new Map(transactions.map(t => [t.id, t]));
   const change: TransferMatchChange[] = [];
   const taken = new Set<string>();
@@ -170,7 +203,7 @@ export function detectTransfers(
       }
     } else if (match.status === 'linked' && match.decidedBy === 'user') {
       // The user confirmed it: kept while the pair still holds.
-      if (out && inflow && pairs(out, inflow, windowDays)) {
+      if (out && inflow && pairs(out, inflow, windowOf(out, inflow))) {
         taken.add(out.id);
         taken.add(inflow.id);
       } else {
@@ -210,7 +243,7 @@ export function detectTransfers(
     if (BigInt(out.amount.minor) >= 0n) continue;
     const key = `${out.amount.code}:${out.amount.scale}:${(-BigInt(out.amount.minor)).toString()}`;
     for (const inflow of inflows.get(key) ?? []) {
-      if (!pairs(out, inflow, windowDays)) continue;
+      if (!pairs(out, inflow, windowOf(out, inflow))) continue;
       if (rejected.has(pairKey(out.id, inflow.id))) continue;
       candidates.push({ out, inflow, gap: dateGap(out, inflow) });
       count.set(out.id, (count.get(out.id) ?? 0) + 1);
@@ -248,7 +281,7 @@ export function detectTransfers(
     };
     const status =
       unique &&
-      linksAlone(out, inflow, signals) &&
+      linksAlone(out, inflow, signals, namesWallet(out, inflow)) &&
       !userUnlinked.has(out.id) &&
       !userUnlinked.has(inflow.id)
         ? 'linked'

@@ -38,6 +38,12 @@ export function createTransferService(
         matches,
         undefined,
         excluded,
+        new Set(
+          financial
+            .accounts()
+            .filter(a => a.type === 'wallet')
+            .map(a => a.id),
+        ),
       );
       // Matches that stop being live go first, so a side they free can join
       // another match without two live matches holding it at once.

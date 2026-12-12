@@ -117,7 +117,7 @@ describe('venmoEmailSource', () => {
     );
     expect(saved.raw).toEqual({
       kind: 'payment_sent',
-      parser: 2,
+      parser: 3,
       messageId: 'msg-001',
       receivedAt: '2026-11-03T19:12:00-08:00',
       from: 'Venmo <venmo@venmo.com>',
@@ -439,7 +439,7 @@ describe('venmoEmailSource', () => {
     );
   });
 
-  it("sends a card-funded payment's funding leg to review, since Venmo may add a fee", () => {
+  it("counts a card-funded payment's funding leg in the wallet, and warns that the card's charge may carry a fee", () => {
     const { report } = ingest([fixtures.paymentSentFromCard]);
     expect(stored()).toMatchObject({
       'venmo:payment:4100000000000000110': {
@@ -448,7 +448,7 @@ describe('venmoEmailSource', () => {
       },
       'venmo:payment:4100000000000000110:funding': {
         minor: '4000',
-        verification: 'unverified',
+        verification: 'verified',
         transfer: true,
       },
     });

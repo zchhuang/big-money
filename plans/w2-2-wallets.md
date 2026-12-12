@@ -214,10 +214,22 @@ So the plain cases probably already work, and the gaps are these:
 ## Progress
 
 - [x] Decisions approved (2026-12-12, all six as recommended, by the coordinator for the user)
-- [ ] Milestone 1
+- [x] Milestone 1 (2026-12-12, fixture flow tests; decisions 1 and 2; verified card legs)
 - [ ] Milestone 2
 - [ ] Milestone 3
 - [ ] Milestone 4
 - [ ] Milestone 5
 
 ## Surprises
+
+- **A card-funded payment counted twice before any match** (milestone 1).
+  The plan said nothing changes for these until the user confirms a funding
+  match. But the card's `:funding` leg was `unverified`, so it never reached
+  the budget while the wallet's −X payment did: the card charge and the
+  payment both counted (−81.20 for a 40.00 payment with a 1.20 fee). The leg
+  is what the wallet received, so it is now verified (`PARSER_VERSION` 3,
+  with the warning kept); the wallet nets 0 and the card's charge counts
+  once. Milestone 2's funding match for a card now only links the charge
+  to the leg and records the fee; it no longer has to bring the wallet side
+  in. Unstated funding is unchanged: the bank row counts once, the wallet
+  payment waits.
