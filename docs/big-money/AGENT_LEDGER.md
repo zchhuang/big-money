@@ -2819,3 +2819,11 @@ and completed-task reports. Their checks are historical results, not new reruns.
   payment never linked to a Venmo-named debit of its amount; its funding
   leg kept out of the budget. Removing the wide-uniqueness check turns the
   two-wide-candidates test red.
+- **Second review (2026-12-12):** the wide tier counted only the pairs that
+  passed the "no nearer candidate" filter, so a 7-day pair could look
+  unique and link while one side also had a 6-day pair; it now counts
+  every wide pair. A 6–7 day automatic link was dissolved, and a nearer row
+  linked in its place unseen, when that row arrived; a matched wide pair
+  now stays a candidate, so the link becomes a proposal. Each has a pure
+  fail-first test in `transfers/detect.test.ts` (the second across three
+  runs), and reverting either half turns its test red.

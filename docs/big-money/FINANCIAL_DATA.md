@@ -806,8 +806,12 @@ currency and scale, amounts exactly opposite, at most 5 calendar days apart
 (`type: 'wallet'`, such as Venmo), whose bank side can post a week later,
 a pair 6 or 7 days apart (`WALLET_TRANSFER_WINDOW_DAYS`, W2.2 slice 3
 decision 2) also counts, but only when neither row has a candidate within 5
-days and the wide pair is the only one for both rows, so a weekly series of
-equal payments still pairs each with its own week. Pending transactions wait until they post. Two
+days and the wide pair is the only 6 or 7 day pair for both rows (counting
+every such pair, whatever its rows' nearer candidates), so a weekly series
+of equal payments still pairs each with its own week. A wide pair already
+matched (linked or proposed) stays a candidate: a nearer row that arrives
+later turns its link back into a proposal and leaves it in review, rather
+than linking the new row in its place. Pending transactions wait until they post. Two
 equal charges never pair. Each outflow takes the nearest candidate (an automatic
 link already on record first; proposals are ranked afresh), and each transaction is in at most one live match.
 

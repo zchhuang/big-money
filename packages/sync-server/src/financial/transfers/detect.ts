@@ -260,21 +260,29 @@ export function detectTransfers(
       count.set(inflow.id, (count.get(inflow.id) ?? 0) + 1);
     }
   }
-  const lonely = wide.filter(
-    c => !count.has(c.out.id) && !count.has(c.inflow.id),
-  );
+  // Every 6 or 7 day pair counts against uniqueness, including those whose
+  // side has a nearer candidate.
   const wideCount = new Map<string, number>();
-  for (const { out, inflow } of lonely) {
+  for (const { out, inflow } of wide) {
     wideCount.set(out.id, (wideCount.get(out.id) ?? 0) + 1);
     wideCount.set(inflow.id, (wideCount.get(inflow.id) ?? 0) + 1);
   }
-  for (const c of lonely) {
-    if (wideCount.get(c.out.id) !== 1 || wideCount.get(c.inflow.id) !== 1) {
-      continue;
-    }
+  const nearCount = new Map(count);
+  for (const c of wide) {
+    const ids = [c.out.id, c.inflow.id];
+    // A wide pair already matched stays a candidate, so a nearer row that
+    // arrives turns it back into a proposal, as for a near link, rather
+    // than taking its place unseen.
+    const status = reusable.get(pairKey(c.out.id, c.inflow.id))?.status;
+    const held = status === 'linked' || status === 'proposed';
+    const lonely = ids.every(
+      id => !nearCount.has(id) && wideCount.get(id) === 1,
+    );
+    if (!held && !lonely) continue;
     candidates.push(c);
-    count.set(c.out.id, 1);
-    count.set(c.inflow.id, 1);
+    for (const id of ids) {
+      count.set(id, (nearCount.get(id) ?? 0) + (wideCount.get(id) ?? 0));
+    }
   }
   // An automatic link goes first, so a later row that also fits turns it
   // back into a proposal rather than taking its place. Proposals are ranked
