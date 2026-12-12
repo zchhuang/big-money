@@ -328,13 +328,65 @@ AGENT_LEDGER entry, `docs/big-money/ALERTS.md` updated, and
   alerts" in Settings, the lock-screen policy, quiet hours.
 - Acceptance: on a phone with the Home Screen app, a fixture
   `connection.attention` alert arrives as a generic notification; tapping
-  it opens the inbox. A 410 disables the endpoint. A failure retries and is
+  it opens the alert's detail, also with the server unreachable. A 410 disables the endpoint. A failure retries and is
   logged with a code only.
 - Tests first: fan-out idempotent per (alert, endpoint); quiet hours move
   `runAt`; generic render contains no digits or names from the payload;
   `gone` endpoints receive nothing; VAPID private key never in logs or
   `/health`. Adapter tested against a local stub push service.
 - Needs: the server on HTTPS with a trusted cert (self-hosted migration).
+
+#### M3 requirements from the owner's network (coordinator, 2026-12-12)
+
+The server is reachable only over Tailscale, which is on only some of the
+time on the phone. Pushes still arrive (they come through Apple's push
+service, not the tailnet), but the server often cannot be reached when the
+person taps one. So:
+
+1. **Alert detail works offline.**
+   - Each push carries the alert's full detail (the inbox view of that one
+     alert: type, severity, payload, times). It is end-to-end encrypted in
+     transit (RFC 8291), so the generic lock-screen policy is unaffected:
+     the notification's own text is still generic unless the person opted in.
+   - The service worker's `push` handler writes that detail to IndexedDB
+     (`alerts-cache`, keyed by alert id, newest 200 kept, entries older than
+     30 days dropped) before showing the notification. At rest it is
+     protected only by the device's own encryption and the app's storage
+     sandbox; the settings screen says so.
+   - `notificationclick` opens `/inbox/:id`. That view reads the cached
+     detail first and renders it without the server, with a line saying
+     when it was received and that it may have changed since. When the
+     server answers, it replaces the cached copy with the live alert.
+   - Read state: tapping marks the cached copy read locally and queues the
+     id; the queue is sent to `POST /alerts/read` the next time the app
+     reaches the server, then cleared. A dismiss works the same way.
+   - **App shell offline: checked 2026-12-12.** `vite.config.mts` uses
+     VitePWA `generateSW` with `globPatterns` covering js, css, html, wasm
+     and fonts, and `navigateFallback: '/index.html'`, so the shell already
+     loads from the service worker cache with the server down, for any
+     route not in `navigateFallbackDenylist` (`/inbox/:id` is not). What
+     must change: `generateSW` has no `push` or `notificationclick` handler.
+     Add them with `workbox.importScripts: ['/alerts-sw.js']` (a small
+     hand-written worker script in `public/`), which keeps the generated
+     precache, rather than moving to `injectManifest`. The page must not
+     wait on a server call before it can render `/inbox/:id`; the M3 test
+     loads that route with the network blocked. Dev builds register no
+     service worker, so this is checked on a production build (`yarn
+     build:browser` served by the sync server).
+2. **Push that silently stops.**
+   - A subscription can rotate while the phone cannot reach the server
+     (`pushsubscriptionchange` cannot post the new endpoint). When a push
+     service answers 404 or 410, the endpoint is marked `gone` and no
+     longer used, and the server raises an inbox alert of a new type,
+     `channel.push_stopped` (severity `action`, one per endpoint, condition
+     kind): "Phone notifications stopped. Open the app on your phone to
+     turn them back on." It resolves when that device subscribes again.
+   - Whenever the app opens with notification permission granted, it gets
+     the current subscription (`pushManager.getSubscription()`, creating
+     one if missing) and posts it to the server. The server upserts by
+     endpoint, so this is idempotent and also repairs a rotation it missed.
+   - Settings shows, per device, when the last push was delivered (the push
+     service accepted it) and, if it stopped, since when.
 
 ### M4. More sources and preferences UI
 
