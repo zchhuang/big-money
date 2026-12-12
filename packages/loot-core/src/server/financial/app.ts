@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 
 import * as connection from '#platform/server/connection';
+import { logger } from '#platform/server/log';
 import { createApp } from '#server/app';
 import * as db from '#server/db';
 import { PostError } from '#server/errors';
@@ -10,14 +11,19 @@ import {
 } from '#server/financial-sync/bank-balance';
 import { applyLedgerPlan } from '#server/financial-sync/coordinator';
 import type { LedgerSyncResult } from '#server/financial-sync/coordinator';
+import { reviewTransfers } from '#server/financial-sync/transfers';
+import type { TransferReviewItem } from '#server/financial-sync/transfers';
 import { runMutator } from '#server/mutators';
 import { post } from '#server/post';
 import { batchMessages } from '#server/sync';
+import { batchUpdateTransactions } from '#server/transactions';
 import type {
   FinancialAccountEntity,
   FinancialAccountListEntity,
   LedgerAcknowledgement,
   LedgerPlan,
+  TransferDecision,
+  TransferReviewEntry,
 } from '#types/models';
 
 import { refreshBanks } from './bank-refresh';
@@ -44,6 +50,9 @@ export type FinancialHandlers = {
   'financial-account-unmap': typeof unmapFinancialAccount;
   'financial-sync': typeof syncFinancialLedger;
   'financial-balance-check': typeof getBankBalanceCheck;
+  'financial-transfers-review': typeof getTransferReview;
+  'financial-transfer-decide': typeof decideTransfer;
+  'financial-transfer-combine': typeof combineTransfer;
   'bank-connections-get': typeof getBankConnections;
   'bank-connection-link-scope': typeof getBankConnectionLinkScope;
   'bank-connection-link': typeof startBankConnectionLink;
@@ -200,10 +209,16 @@ export type FinancialSyncResult = {
  * the server's ledger plan. A failed refresh does not stop the budget update:
  * the plan reflects whatever the server already stored.
  */
-async function runSync(): Promise<FinancialResult<FinancialSyncResult>> {
+async function runSync({
+  refresh: shouldRefresh = true,
+}: { refresh?: boolean } = {}): Promise<FinancialResult<FinancialSyncResult>> {
   const current = await session();
   if ('error' in current) return current;
-  const refresh = await refreshBanks(current);
+  // After a decision in the review queue only the plan changed: no bank
+  // refresh, so the budget follows the click at once.
+  const refresh: BankRefresh = shouldRefresh
+    ? await refreshBanks(current)
+    : { configured: true, refreshed: 0, failed: [] };
 
   // Amounts are planned in the budget's currency; Big Money budgets are USD
   // until a currency setting exists.
@@ -258,17 +273,134 @@ let running: Promise<unknown> | null = null;
 
 // One sync at a time on this device: two overlapping runs would both see a
 // planned row as missing and both add it.
-async function syncFinancialLedger(): Promise<
-  FinancialResult<FinancialSyncResult>
-> {
+async function syncFinancialLedger(
+  options: { refresh?: boolean } = {},
+): Promise<FinancialResult<FinancialSyncResult>> {
   if (running) return { error: 'financial-sync-in-progress' };
-  const run = runSync();
+  const run = runSync(options);
   running = run;
   try {
     return await run;
   } finally {
     running = null;
   }
+}
+
+/**
+ * The review queue's transfers (W2.2 PR 4): the server's proposals and
+ * undecided links, as they stand in this budget.
+ */
+async function getTransferReview(): Promise<
+  FinancialResult<TransferReviewItem[]>
+> {
+  const entries = await request<TransferReviewEntry[]>('/transfers', {});
+  if ('error' in entries) return entries;
+  return { data: await reviewTransfers(entries.data) };
+}
+
+type DecideArgs = {
+  matchId: string;
+  revision: number;
+  decision: TransferDecision;
+};
+
+/**
+ * Records the user's decision on the server, then brings the budget to the
+ * new plan (links or unlinks the rows) without a bank refresh. The decision
+ * stands even when that sync cannot run now; the next one applies it.
+ */
+async function decideTransfer({
+  matchId,
+  revision,
+  decision,
+}: DecideArgs): Promise<
+  FinancialResult<{ revision: number; applied: boolean }>
+> {
+  const decided = await request<{ revision: number }>('/transfers/decide', {
+    matchId,
+    revision,
+    decision,
+  });
+  if ('error' in decided) return decided;
+  const synced = await syncFinancialLedger({ refresh: false });
+  return {
+    data: { revision: decided.data.revision, applied: 'data' in synced },
+  };
+}
+
+/**
+ * D4: two bank rows of a transfer within one budget account cannot be
+ * linked. The user gives both one category, or deletes both; the match is
+ * then decided (linked by the user, which the plan never lists within one
+ * account), so it leaves the review queue.
+ */
+async function combineTransfer({
+  matchId,
+  revision,
+  action,
+}: {
+  matchId: string;
+  revision: number;
+  action: { kind: 'categorize'; category: string } | { kind: 'delete' };
+}): Promise<FinancialResult<null>> {
+  // The rows come from the server's match and this budget, not the screen:
+  // both sides of this match, still in one account, neither reconciled nor
+  // split.
+  const entries = await request<TransferReviewEntry[]>('/transfers', {});
+  if ('error' in entries) return entries;
+  const entry = entries.data.find(e => e.matchId === matchId);
+  if (!entry) return { error: 'financial-transfer-not-found' };
+  if (entry.revision !== revision) {
+    return { error: 'financial-transfer-changed' };
+  }
+  const [item] = await reviewTransfers([entry]);
+  if (item?.state.kind !== 'same-account') {
+    return { error: 'financial-transfer-not-one-account' };
+  }
+  const rows = [item.out.id, item.in.id];
+  const decided = await request<{ revision: number }>('/transfers/decide', {
+    matchId,
+    revision,
+    decision: { kind: 'link' },
+  });
+  if ('error' in decided) return decided;
+  try {
+    await runMutator(() =>
+      batchMessages(async () => {
+        await batchUpdateTransactions(
+          action.kind === 'delete'
+            ? { deleted: rows.map(id => ({ id })) }
+            : {
+                updated: rows.map(id => ({ id, category: action.category })),
+              },
+        );
+      }),
+    );
+  } catch {
+    // The rows are as they were: put the match back too, so the pair stays
+    // in the review queue to try again.
+    const restored = await request('/transfers/decide', {
+      matchId,
+      revision: decided.data.revision,
+      decision: {
+        kind: 'restore',
+        status: entry.status,
+        decidedBy: entry.decidedBy,
+      },
+    });
+    if ('error' in restored) {
+      // The match stays decided while the rows are unchanged: it is out of
+      // the review queue until the user puts it back (Undo is not offered
+      // for a combine), so they are told.
+      logger.error('Transfer combine: could not restore the match', {
+        matchId,
+        error: restored.error,
+      });
+      return { error: 'financial-transfer-restore-failed' };
+    }
+    return { error: 'financial-transfer-combine-failed' };
+  }
+  return { data: null };
 }
 
 export const app = createApp<FinancialHandlers>();
@@ -281,6 +413,9 @@ app.method('financial-account-map-new', mapFinancialAccountToNew);
 app.method('financial-account-unmap', unmapFinancialAccount);
 app.method('financial-sync', syncFinancialLedger);
 app.method('financial-balance-check', getBankBalanceCheck);
+app.method('financial-transfers-review', getTransferReview);
+app.method('financial-transfer-decide', decideTransfer);
+app.method('financial-transfer-combine', combineTransfer);
 app.method('bank-connections-get', getBankConnections);
 app.method('bank-connection-link-scope', getBankConnectionLinkScope);
 app.method('bank-connection-link', startBankConnectionLink);

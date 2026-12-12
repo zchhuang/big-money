@@ -9,7 +9,7 @@ import {
 import * as requests from '#server/post';
 import { loadPrefs, savePrefs } from '#server/prefs';
 import { getServer } from '#server/server-config';
-import type { LedgerPlan } from '#types/models';
+import type { LedgerPlan, TransferReviewEntry } from '#types/models';
 
 import { app } from './app';
 
@@ -543,5 +543,501 @@ describe('financial sync handler', () => {
     vi.mocked(asyncStorage.getItem).mockResolvedValue(undefined);
     expect(await sync()).toEqual({ error: 'unauthorized' });
     expect(fake.calls).toEqual([]);
+  });
+});
+
+describe('transfer review handlers', () => {
+  const review = app.handlers['financial-transfers-review'];
+  const decide = app.handlers['financial-transfer-decide'];
+  const combine = app.handlers['financial-transfer-combine'];
+
+  function side(id: string, account: string) {
+    return {
+      canonicalId: id,
+      actualTransactionId: null,
+      importedId: `big-money:${id}`,
+      account,
+    };
+  }
+  function entry(
+    matchId: string,
+    out: [string, string],
+    inflow: [string, string],
+    patch: Partial<TransferReviewEntry> = {},
+  ): TransferReviewEntry {
+    return {
+      matchId,
+      revision: 1,
+      status: 'proposed',
+      decidedBy: 'automatic',
+      signals: [],
+      unique: true,
+      out: side(...out),
+      in: side(...inflow),
+      linkedHere: false,
+      linkedAt: null,
+      ...patch,
+    };
+  }
+  // The plan the server answers after a decision: the two rows, and the
+  // match listed as a transfer or an unlink.
+  function planOf(
+    rows: Array<[string, string, string, number]>,
+    listed: { transfers?: unknown[]; unlinks?: unknown[] },
+  ) {
+    return {
+      upserts: rows.map(([id, row, account, amount]) => ({
+        canonicalId: id,
+        actualTransactionId: row,
+        transaction: {
+          account,
+          date: '2026-11-10',
+          amount,
+          imported_id: `big-money:${id}`,
+          imported_payee: 'Fixture transfer',
+          pending: false,
+        },
+      })),
+      deletions: [],
+      excluded: [],
+      transfers: listed.transfers ?? [],
+      unlinks: listed.unlinks ?? [],
+    };
+  }
+  async function stateOf(id: string) {
+    return db.first<{ transfer_id: string | null; category: string | null }>(
+      'SELECT transfer_id, category FROM v_transactions_internal WHERE id = ?',
+      [id],
+    );
+  }
+  async function bankRow(id: string, account: string, amount: number) {
+    return db.insertTransaction({
+      account,
+      date: '2026-11-10',
+      amount,
+      imported_id: `big-money:${id}`,
+      imported_payee: 'Fixture transfer',
+    });
+  }
+  // A stand-in financial server: each route answers or throws its PostError.
+  function server(routes: Record<string, (body: unknown) => unknown>) {
+    const config = getServer();
+    if (!config) throw new Error('no server configured in tests');
+    const calls: Array<{ path: string; body: unknown }> = [];
+    vi.spyOn(requests, 'getJSON').mockImplementation(async url => {
+      calls.push({ path: String(url), body: undefined });
+      return [];
+    });
+    vi.spyOn(requests, 'post').mockImplementation(async (url, body) => {
+      calls.push({ path: String(url), body });
+      const route = routes[String(url).replace(config.FINANCIAL_SERVER, '')];
+      if (!route) throw new PostError('not-found');
+      return route(body);
+    });
+    return calls;
+  }
+
+  beforeEach(async () => {
+    await db.insertAccount({ id: 'acct-savings', name: 'Savings' });
+    await db.insertPayee({
+      id: 'to-open',
+      name: '',
+      transfer_acct: 'acct-open',
+    });
+    await db.insertPayee({
+      id: 'to-savings',
+      name: '',
+      transfer_acct: 'acct-savings',
+    });
+    await db.insertCategoryGroup({ id: 'group', name: 'Group' });
+    await db.insertCategory({
+      id: 'dining',
+      name: 'Dining',
+      cat_group: 'group',
+    });
+  });
+
+  it('says for each entry what the budget holds: a proposal, a link, a held link, one account', async () => {
+    await bankRow('p-out', 'acct-open', -100);
+    await bankRow('p-in', 'acct-savings', 100);
+    await bankRow('h-out', 'acct-open', -200);
+    const categorized = await bankRow('h-in', 'acct-savings', 200);
+    await db.updateTransaction({ id: categorized, category: 'dining' });
+    await bankRow('w-out', 'acct-open', -300);
+    await bankRow('w-in', 'acct-savings', 300);
+    await bankRow('s-out', 'acct-open', -400);
+    await bankRow('s-in', 'acct-open', 400);
+    // Within one account too, but a side is reconciled, or split: deleting
+    // or categorizing both would change what the user settled.
+    const reconciled = await bankRow('r-out', 'acct-open', -600);
+    await db.updateTransaction({ id: reconciled, reconciled: true });
+    await bankRow('r-in', 'acct-open', 600);
+    await bankRow('x-out', 'acct-open', -700);
+    const split = await bankRow('x-in', 'acct-open', 700);
+    await db.updateTransaction({ id: split, is_parent: true });
+    // Its inflow is not in the budget yet.
+    await bankRow('m-out', 'acct-open', -500);
+    server({
+      '/transfers': () => [
+        entry('proposed', ['p-out', 'acct-open'], ['p-in', 'acct-savings']),
+        entry('held', ['h-out', 'acct-open'], ['h-in', 'acct-savings'], {
+          status: 'linked',
+        }),
+        entry('waiting', ['w-out', 'acct-open'], ['w-in', 'acct-savings'], {
+          status: 'linked',
+          linkedHere: true,
+        }),
+        entry('one-account', ['s-out', 'acct-open'], ['s-in', 'acct-open']),
+        entry('one-reconciled', ['r-out', 'acct-open'], ['r-in', 'acct-open']),
+        entry('one-split', ['x-out', 'acct-open'], ['x-in', 'acct-open']),
+        entry('missing', ['m-out', 'acct-open'], ['m-in', 'acct-savings']),
+      ],
+    });
+
+    const result = await review();
+
+    if (!('data' in result)) throw new Error(result.error);
+    expect(
+      result.data.map(item => [item.entry.matchId, item.state, item.in.amount]),
+    ).toEqual([
+      ['proposed', { kind: 'proposed' }, 100],
+      ['held', { kind: 'held', reason: 'categorized' }, 200],
+      ['waiting', { kind: 'held', reason: 'link-on-its-way' }, 300],
+      ['one-account', { kind: 'same-account' }, 400],
+      ['one-reconciled', { kind: 'held', reason: 'reconciled' }, 600],
+      ['one-split', { kind: 'held', reason: 'split' }, 700],
+    ]);
+  });
+
+  it('records a decision, then links the rows from the new plan without refreshing banks', async () => {
+    const out = await bankRow('out', 'acct-open', -100);
+    const inflow = await bankRow('in', 'acct-savings', 100);
+    const linked = {
+      ...entry('match', ['out', 'acct-open'], ['in', 'acct-savings']),
+      status: 'linked',
+      decidedBy: 'user',
+      revision: 2,
+      linkedAt: null,
+    };
+    const calls = server({
+      '/transfers/decide': () => ({
+        id: 'match',
+        status: 'linked',
+        revision: 2,
+      }),
+      '/plan': () => ({
+        upserts: (
+          [
+            ['out', out, 'acct-open', -100],
+            ['in', inflow, 'acct-savings', 100],
+          ] as const
+        ).map(([id, row, account, amount]) => ({
+          canonicalId: id,
+          actualTransactionId: row,
+          transaction: {
+            account,
+            date: '2026-11-10',
+            amount,
+            imported_id: `big-money:${id}`,
+            imported_payee: 'Fixture transfer',
+            pending: false,
+          },
+        })),
+        deletions: [],
+        excluded: [],
+        transfers: [linked],
+        unlinks: [],
+      }),
+      '/acknowledge': () => null,
+    });
+
+    const result = await decide({
+      matchId: 'match',
+      revision: 1,
+      decision: { kind: 'link' },
+    });
+
+    expect(result).toEqual({ data: { revision: 2, applied: true } });
+    expect(calls.find(c => c.path.endsWith('/transfers/decide'))?.body).toEqual(
+      {
+        matchId: 'match',
+        revision: 1,
+        decision: { kind: 'link' },
+      },
+    );
+    expect(calls.some(c => c.path.includes('/items'))).toBe(false);
+    const row = await db.first<{ transfer_id: string | null }>(
+      'SELECT transfer_id FROM v_transactions_internal WHERE id = ?',
+      [out],
+    );
+    expect(row?.transfer_id).toBe(inflow);
+  });
+
+  it("returns the server's refusal and changes nothing in the budget", async () => {
+    await bankRow('out', 'acct-open', -100);
+    await bankRow('in', 'acct-open', 100);
+    const calls = server({
+      '/transfers': () => [
+        entry('match', ['out', 'acct-open'], ['in', 'acct-open']),
+      ],
+      '/transfers/decide': () => {
+        throw new PostError('financial-transfer-changed');
+      },
+    });
+
+    expect(
+      await decide({
+        matchId: 'match',
+        revision: 1,
+        decision: { kind: 'reject' },
+      }),
+    ).toEqual({ error: 'financial-transfer-changed' });
+    expect(
+      await combine({
+        matchId: 'match',
+        revision: 1,
+        action: { kind: 'delete' },
+      }),
+    ).toEqual({ error: 'financial-transfer-changed' });
+
+    expect(calls.some(c => c.path.endsWith('/plan'))).toBe(false);
+    expect(
+      await db.all(
+        'SELECT id FROM v_transactions_internal WHERE tombstone = 0',
+      ),
+    ).toHaveLength(2);
+  });
+
+  it.each([
+    [
+      'gives both rows one category',
+      { kind: 'categorize', category: 'dining' },
+    ],
+    ['deletes both rows', { kind: 'delete' }],
+  ] as const)(
+    'for a transfer within one budget account, %s and decides the match',
+    async (_case, action) => {
+      const out = await bankRow('out', 'acct-open', -100);
+      const inflow = await bankRow('in', 'acct-open', 100);
+      const calls = server({
+        '/transfers': () => [
+          entry('match', ['out', 'acct-open'], ['in', 'acct-open']),
+        ],
+        '/transfers/decide': () => ({ id: 'match', revision: 2 }),
+      });
+
+      expect(await combine({ matchId: 'match', revision: 1, action })).toEqual({
+        data: null,
+      });
+
+      expect(
+        calls.find(c => c.path.endsWith('/transfers/decide'))?.body,
+      ).toEqual({ matchId: 'match', revision: 1, decision: { kind: 'link' } });
+      const rows = await db.all<{ category: string | null; tombstone: number }>(
+        'SELECT category, tombstone FROM v_transactions_internal WHERE id IN (?, ?)',
+        [out, inflow],
+      );
+      expect(rows).toEqual(
+        action.kind === 'delete'
+          ? [
+              { category: null, tombstone: 1 },
+              { category: null, tombstone: 1 },
+            ]
+          : [
+              { category: 'dining', tombstone: 0 },
+              { category: 'dining', tombstone: 0 },
+            ],
+      );
+    },
+  );
+
+  it('undoes "Link anyway": unlinks the rows and gives back the category they had', async () => {
+    const out = await bankRow('out', 'acct-open', -100);
+    const inflow = await bankRow('in', 'acct-savings', 100);
+    await db.updateTransaction({ id: inflow, category: 'dining' });
+    const rows: Array<[string, string, string, number]> = [
+      ['out', out, 'acct-open', -100],
+      ['in', inflow, 'acct-savings', 100],
+    ];
+    const listed = (revision: number, decidedBy: string) => ({
+      ...entry('match', ['out', 'acct-open'], ['in', 'acct-savings']),
+      status: 'linked',
+      decidedBy,
+      revision,
+    });
+    let answer = planOf(rows, { transfers: [listed(2, 'user')] });
+    const calls = server({
+      '/transfers/decide': () => ({ id: 'match', revision: 2 }),
+      '/plan': () => answer,
+      '/acknowledge': () => null,
+    });
+    // "Link anyway" on the held automatic link.
+    await decide({ matchId: 'match', revision: 1, decision: { kind: 'link' } });
+    expect(await stateOf(inflow)).toEqual({ transfer_id: out, category: null });
+
+    // Undo: the server puts back the automatic link, at a new revision.
+    answer = planOf(rows, { transfers: [listed(3, 'automatic')] });
+    await decide({
+      matchId: 'match',
+      revision: 2,
+      decision: { kind: 'restore', status: 'linked', decidedBy: 'automatic' },
+    });
+
+    expect(await stateOf(inflow)).toEqual({
+      transfer_id: null,
+      category: 'dining',
+    });
+    expect(await stateOf(out)).toMatchObject({ transfer_id: null });
+    // Reported, so the server knows the budget holds no link at revision 3.
+    const reports = calls
+      .filter(c => c.path.endsWith('/acknowledge'))
+      .flatMap(c => (c.body as { transfers?: unknown[] }).transfers ?? []);
+    expect(reports).toContainEqual({
+      matchId: 'match',
+      revision: 3,
+      outcome: 'unlinked',
+    });
+    server({
+      '/transfers': () => [
+        entry('match', ['out', 'acct-open'], ['in', 'acct-savings'], {
+          status: 'linked',
+          revision: 3,
+        }),
+      ],
+    });
+    const result = await review();
+    if (!('data' in result)) throw new Error(result.error);
+    expect(result.data.map(item => item.state)).toEqual([
+      { kind: 'held', reason: 'categorized' },
+    ]);
+  });
+
+  it('keeps "Link anyway" through Undo when a side was reconciled since', async () => {
+    const out = await bankRow('out', 'acct-open', -100);
+    const inflow = await bankRow('in', 'acct-savings', 100);
+    await db.updateTransaction({ id: inflow, category: 'dining' });
+    const rows: Array<[string, string, string, number]> = [
+      ['out', out, 'acct-open', -100],
+      ['in', inflow, 'acct-savings', 100],
+    ];
+    const listed = (revision: number, decidedBy: string) => ({
+      ...entry('match', ['out', 'acct-open'], ['in', 'acct-savings']),
+      status: 'linked',
+      decidedBy,
+      revision,
+    });
+    let answer = planOf(rows, { transfers: [listed(2, 'user')] });
+    server({
+      '/transfers/decide': () => ({ id: 'match', revision: 2 }),
+      '/plan': () => answer,
+      '/acknowledge': () => null,
+    });
+    await decide({ matchId: 'match', revision: 1, decision: { kind: 'link' } });
+    await db.updateTransaction({ id: inflow, reconciled: true });
+
+    answer = planOf(rows, { transfers: [listed(3, 'automatic')] });
+    await decide({
+      matchId: 'match',
+      revision: 2,
+      decision: { kind: 'restore', status: 'linked', decidedBy: 'automatic' },
+    });
+
+    expect(await stateOf(inflow)).toEqual({ transfer_id: out, category: null });
+  });
+
+  it.each([
+    ['in two budget accounts', 'acct-savings', false],
+    ['with a reconciled side', 'acct-open', true],
+  ] as const)(
+    'does not combine a pair %s, whatever the screen asked',
+    async (_case, inAccount, reconcile) => {
+      const out = await bankRow('out', 'acct-open', -100);
+      await bankRow('in', inAccount, 100);
+      if (reconcile) {
+        await db.updateTransaction({ id: out, reconciled: true });
+      }
+      const calls = server({
+        '/transfers': () => [
+          entry('match', ['out', 'acct-open'], ['in', inAccount]),
+        ],
+        '/transfers/decide': () => ({ id: 'match', revision: 2 }),
+      });
+
+      expect(
+        await combine({
+          matchId: 'match',
+          revision: 1,
+          action: { kind: 'delete' },
+        }),
+      ).toEqual({ error: 'financial-transfer-not-one-account' });
+      expect(calls.some(c => c.path.endsWith('/transfers/decide'))).toBe(false);
+      expect(
+        await db.all(
+          'SELECT id FROM v_transactions_internal WHERE tombstone = 0',
+        ),
+      ).toHaveLength(2);
+    },
+  );
+
+  it('says so when the match cannot be put back after the budget change fails', async () => {
+    await bankRow('out', 'acct-open', -100);
+    await bankRow('in', 'acct-open', 100);
+    server({
+      '/transfers': () => [
+        entry('match', ['out', 'acct-open'], ['in', 'acct-open']),
+      ],
+      '/transfers/decide': body => {
+        if (
+          (body as { decision: { kind: string } }).decision.kind === 'restore'
+        ) {
+          throw new PostError('network-failure');
+        }
+        return { id: 'match', revision: 2 };
+      },
+    });
+    vi.spyOn(db, 'deleteTransaction').mockRejectedValue(new Error('disk full'));
+
+    expect(
+      await combine({
+        matchId: 'match',
+        revision: 1,
+        action: { kind: 'delete' },
+      }),
+    ).toEqual({ error: 'financial-transfer-restore-failed' });
+  });
+
+  it('puts the match back as it was when the budget change fails', async () => {
+    await bankRow('out', 'acct-open', -100);
+    await bankRow('in', 'acct-open', 100);
+    const calls = server({
+      '/transfers': () => [
+        entry('match', ['out', 'acct-open'], ['in', 'acct-open']),
+      ],
+      '/transfers/decide': () => ({ id: 'match', revision: 2 }),
+    });
+    vi.spyOn(db, 'deleteTransaction').mockRejectedValue(new Error('disk full'));
+
+    expect(
+      await combine({
+        matchId: 'match',
+        revision: 1,
+        action: { kind: 'delete' },
+      }),
+    ).toEqual({ error: 'financial-transfer-combine-failed' });
+
+    expect(
+      calls.filter(c => c.path.endsWith('/transfers/decide')).map(c => c.body),
+    ).toEqual([
+      { matchId: 'match', revision: 1, decision: { kind: 'link' } },
+      {
+        matchId: 'match',
+        revision: 2,
+        decision: {
+          kind: 'restore',
+          status: 'proposed',
+          decidedBy: 'automatic',
+        },
+      },
+    ]);
   });
 });

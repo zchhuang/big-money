@@ -4,10 +4,15 @@
 import { connectionHealth } from '#connectors/health';
 import type { ConnectionHealth } from '#connectors/health';
 import type { ConnectorAction } from '#connectors/models';
-import { REFRESH_EVERY_MS, REFRESH_JOB, refreshKey } from '#connectors/refresh';
+import {
+  actionMessages,
+  REFRESH_EVERY_MS,
+  REFRESH_JOB,
+  refreshKey,
+} from '#connectors/refresh';
 import type { Jobs, JobState, JobStatus } from '#jobs/index';
 
-import { backfillState } from './backfill';
+import { backfillStatus } from './backfill';
 
 export type ConnectionView = {
   provider: 'plaid';
@@ -33,29 +38,46 @@ export type HistoryView = {
   /** How far back history goes: the two years Plaid keeps. */
   target: string;
   state: 'incomplete' | 'loading' | 'complete' | 'failed';
+  /** Why a `failed` load stopped: a connector action, never provider text. */
+  reason: ConnectorAction | null;
 };
+
+const actionKeys = new Set<string>(Object.keys(actionMessages));
+function isAction(value: string | null): value is ConnectorAction {
+  return value !== null && actionKeys.has(value);
+}
 
 /** How far back an Item's activity reaches; null without investments. */
 export type HistoryLookup = (
   itemId: string,
 ) => { from: string | null; to: string | null; target: string } | null;
 
-function historyView(
+/** Exported for its test: how far history reaches, and why a load stopped. */
+export function historyView(
   reach: { from: string | null; to: string | null; target: string } | null,
-  job: JobState | null,
+  job: { state: JobState | null; reason: string | null } | null,
 ): HistoryView | null {
   if (!reach) return null;
   let state: HistoryView['state'];
-  if (job === 'queued' || job === 'running') {
+  if (job?.state === 'queued' || job?.state === 'running') {
     state = 'loading';
   } else if (reach.from !== null && reach.from <= reach.target) {
     state = 'complete';
-  } else if (job === 'failed' || job === 'dead') {
+  } else if (job?.state === 'failed' || job?.state === 'dead') {
     state = 'failed';
   } else {
     state = 'incomplete';
   }
-  return { ...reach, state };
+  let reason: ConnectorAction | null = null;
+  if (state === 'failed' && job) {
+    // Retries that ran out mean the provider kept failing, as for a refresh.
+    reason = isAction(job.reason)
+      ? job.reason
+      : job.state === 'dead'
+        ? 'wait'
+        : null;
+  }
+  return { ...reach, state, reason };
 }
 
 type StoredItem = { id: string; status: string; metadata: unknown };
@@ -114,6 +136,19 @@ export function plaidConnections(
           refreshKey(payload),
         )
       : noJobs;
+    const load = jobs ? backfillStatus(jobs, profileId, item.id) : null;
+    // A history load that found the login expired or the Item gone, after
+    // the refresh's last success, is what the row must ask for. Once a
+    // refresh works again, that advice is out of date.
+    const signIn =
+      load &&
+      (load.state === 'failed' || load.state === 'dead') &&
+      (load.reason === 'reauthorize' || load.reason === 'reconnect') &&
+      load.failedAt !== null
+        ? job.lastSuccessAt === null || load.failedAt > job.lastSuccessAt
+          ? load.reason
+          : 'stale'
+        : null;
     return {
       provider: 'plaid',
       connectionId: item.id,
@@ -124,13 +159,20 @@ export function plaidConnections(
       refreshEveryMs: jobs ? REFRESH_EVERY_MS : null,
       // A webhook or the consent expiry says the login stopped working, or
       // will soon.
-      health: connectionHealth(job, providerAction(item, now), {
-        now,
-        staleAfterMs: STALE_AFTER_MS,
-      }),
+      health: connectionHealth(
+        job,
+        (signIn !== 'stale' && signIn) || providerAction(item, now),
+        {
+          now,
+          staleAfterMs: STALE_AFTER_MS,
+        },
+      ),
       history: historyView(
         history(item.id),
-        jobs ? backfillState(jobs, profileId, item.id) : null,
+        load && {
+          state: load.state,
+          reason: signIn === 'stale' ? null : load.reason,
+        },
       ),
       investments: investments(item.id),
     };

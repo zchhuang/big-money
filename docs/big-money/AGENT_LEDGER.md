@@ -2172,6 +2172,89 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Checks:** `yarn lint:fix` clean.
 - **Remaining:** approval of the decisions, then milestones 1–3.
 
+## 2026-12-12 — W1.2: a failed history load says why (`claude/w1-2-history-failure`)
+
+- **Scope:** Bank Sync's history line (sync server, loot-core type, desktop
+  client).
+- **Changes:**
+  - `backfillStatus` replaces `backfillState`, returning the load's state and
+    its job error's action.
+  - `historyView` (exported for its test) adds `reason`: the action, only for
+    a `failed` load, and only when it is one of the connector's actions.
+  - The row shows "Loading investment history stopped." followed by a
+    sentence for each action.
+  - PLAID.md's stale polling limit is replaced by the slow poll from #44.
+- **Decisions:** only the action crosses to the client, never the job's code
+  or message, nor Plaid's text. An unknown action reads as plain "stopped".
+- **Checks:**
+  - Tests: a sign-in failure gives `reauthorize`; a later complete load
+    gives none; unknown actions and other states give none; each action's
+    sentence is shown.
+  - Mutations caught: no reason, a reason on every state, an unchecked
+    reason, no copy.
+  - Local Sandbox server: after a Sandbox login reset on the Tartan Item, a
+    history load failed with `reason: "reauthorize"`, and the row said so.
+    Screenshots are in `docs/pr-evidence/w1-history-failure/`.
+  - A fresh-context review found nothing must-fix. Its should-fixes are
+    fixed, each with a test that failed first:
+    - A load whose retries ran out (`dead`, no action) gives `wait`, as a
+      refresh's health does. Before, the most likely failure read as a bare
+      "stopped".
+    - A sign-in failure newer than the refresh's last success sets the
+      health to `action_needed`, so Reconnect shows and Load history hides.
+      A later successful refresh drops that reason.
+  - Nits fixed: JSDoc placement, and `reason` typed as
+    `BankConnectionAction`.
+- **Remaining:** our own stall guard reads as `configuration` ("The server
+  is not set up to load it."), which is loose for that case.
+
+## 2026-12-12 — W2.2 PR 4: transfers in the review queue (`claude/w2-2-transfer-review`)
+
+- **Scope:** PR 4 of `plans/w2-2-reconciliation.md` (design in its §9): a
+  Transfers section on `/review` with proposals, held links (including
+  "waiting for another device"), recent automatic links, D4 pairs inside one
+  budget account, and Undo for this visit's decisions.
+- **Changes:** server `transfers/projection.ts` `transferReview`, service
+  `review` and `decide`, routes `POST /financial/transfers` and
+  `/transfers/decide` (link, reject, restore; a stale revision is refused).
+  loot-core: `reviewTransfers` gives each entry its state from the budget's
+  rows; handlers `financial-transfers-review`, `financial-transfer-decide`
+  (applies the plan with no bank refresh) and `financial-transfer-combine`
+  (D4). desktop-client: `transferReviewModel`, `useTransferReview`,
+  `TransferReviewRow`, `TransferReviewSection`, `transferMessages`. Docs:
+  FINANCIAL_DATA.md (The review list), L016, ROADMAP, release note.
+- **Decisions made without asking:** transfers sit in the existing review
+  queue rather than a screen of their own; automatic links are shown for 30
+  days; Delete both asks first (confirm-delete); a combine has no Undo; links
+  made by hand between bank rows stay unrecorded.
+- **Checks:** recorded in the PR. Fail-first: dropping the 30-day filter,
+  deleting before the confirmation, and undoing with the old revision each
+  fail a UI test. Exercised on a throwaway local server with fixture bank
+  rows seeded through the store (no Plaid calls): link, then Undo, in the
+  real app. Screenshots in `docs/pr-evidence/transfer-review/`.
+- **Remaining:** recording hand-made links between bank rows; W2.2 card
+  settlements and the rest of the plan.
+- **Coordinator review of #45:** five findings and the nits, fixed with tests
+  that failed first.
+  - Undo after "Link anyway" left the rows linked with categories cleared.
+    The revision now goes up when the decider changes too, and an automatic
+    link whose record saved a category is undone, with categories back.
+  - Combine now reads the rows from the server's match. It refuses a pair no
+    longer in one account, or with a reconciled or split side, and restores
+    the match when the budget change fails.
+  - Inside one account, reconciled and split rows hold before Categorize
+    both and Delete both are offered.
+  - Combine clears Undo.
+  - Nits: the 30 days count from the link report (`linkedAt`); each button
+    is named with its transfer; focus moves to the next row; one live region
+    stays mounted; i18next plurals.
+- **Coordinator review 2 of #45:** the undo of "Link anyway" now reports
+  `unlinked`, and the server records it for a linked match. Without it, a
+  later "Not a transfer" was held as link-on-its-way forever. Combine
+  returns `financial-transfer-restore-failed`, logged, when putting the
+  match back fails. A pair reconciled since the link keeps it. Each has a
+  test that failed first.
+
 ## 2026-12-12 — W1.3 Venmo: email parser and source adapter (`claude/w1-3-venmo-parser`)
 
 - **Scope:** milestones 1–3 of `plans/w1-3-venmo-email.md`. Invented fixtures

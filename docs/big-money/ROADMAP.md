@@ -181,8 +181,6 @@ Not verified, or not done, for W1.2:
     consent).
   - Live Hosted Link and live webhooks, as for W1.1.
 - **Not done:**
-  - A failed history load does not say why; the job's error is not passed
-    through.
   - Investment accounts as off-budget tracking accounts, and everything
     after ingest, belong to W5.1 proper.
 
@@ -228,8 +226,9 @@ the difference between the budget and the bank. The account page shows
 that difference and offers an adjustment where the Starting Balance does not
 follow the bank (PR 2). Transfers between the user's own accounts are
 matched on the server and linked in the budget, with undo and the user's own
-unlinks respected (PR 3, 2026-12-12). The review list for proposed transfers
-remains (PR 4).
+unlinks respected (PR 3, 2026-12-12). The review queue lists proposed and
+held transfers and recent automatic links, with Link, Not a transfer, Unlink
+and Undo, and handles a pair inside one budget account (PR 4, 2026-12-12).
 
 **Owns:** provider-to-application mapping, canonical transactions/accounts,
 provenance, reconciliation, and Actual ledger projection.

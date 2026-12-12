@@ -249,6 +249,30 @@ function monthOf(date: string, language: string | undefined) {
   }
 }
 
+// Why a history load stopped, from the connector's action. Unknown or
+// missing actions say nothing more than that it stopped.
+function historyFailure(t: TFunction, reason: BankConnectionAction | null) {
+  switch (reason) {
+    case 'wait':
+      return t('Plaid could not be reached. Try again later.');
+    case 'reauthorize':
+    case 'reauthorize_soon':
+      return t('Sign in to this bank again, then load history.');
+    case 'reconnect':
+      return t('Connect this bank again.');
+    case 'user_input':
+      return t('Finish the step this bank asked for, then load history.');
+    case 'unsupported':
+      return t('This connection has no investment history to load.');
+    case 'fix_input':
+      return t("Plaid's investment history could not be read.");
+    case 'configuration':
+      return t('The server is not set up to load it.');
+    default:
+      return null;
+  }
+}
+
 /** The line about a connection's investment history. */
 export function historyStatus(
   t: TFunction,
@@ -278,8 +302,12 @@ export function historyStatus(
       return since
         ? t('Loading investment history · since {{since}}', { since })
         : t('Loading investment history');
-    case 'failed':
-      return t('Loading investment history stopped');
+    case 'failed': {
+      const why = historyFailure(t, history.reason);
+      return why
+        ? t('Loading investment history stopped. {{why}}', { why })
+        : t('Loading investment history stopped');
+    }
     default:
       return since
         ? t('Investment activity since {{since}}', { since })

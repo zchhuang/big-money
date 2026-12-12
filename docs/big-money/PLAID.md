@@ -429,15 +429,29 @@ L009) that the `connectors.refresh` background job runs.
     error, or an Item that lost investments, stops it.
   - Removing the Item cancels a queued or running load.
   - `GET /plaid/connections` gives each Item `history`:
-    `{from, target, state}`, where `state` is `incomplete`, `loading`,
-    `complete` or `failed`. It is null without investments. Bank Sync shows
-    "Investment activity since <month>", with **Load history** while it is
-    incomplete or failed, and polls while it loads. The button is hidden
-    while the bank needs the person to sign in again, and when the server
-    runs no background jobs.
-  - Known limit: the screen stops polling after 10 minutes, as for a
-    refresh. A load waiting out a long retry then shows "Loading" until
-    the page is opened again.
+    `{from, to, target, state, reason}`, where `state` is `incomplete`,
+    `loading`, `complete` or `failed`. It is null without investments.
+  - `reason` says why a `failed` load stopped, and is null otherwise. It is
+    only a connector action, checked against that fixed set:
+    - a sign-in or unsupported error gives its own action (`reauthorize`,
+      `reconnect`, `unsupported`, `configuration`);
+    - retries that ran out (an outage, `PRODUCT_NOT_READY` that never
+      cleared) give `wait`, as a refresh's health does;
+    - a stop of our own, such as a bad payload, gives null.
+      The job's code and message, and Plaid's own text, stay on the server.
+  - A load that found the login expired or the Item gone, after the
+    refresh's last success, sets the connection's health to `action_needed`
+    with that action. Bank Sync then shows Reconnect and hides
+    Load history. Once a later refresh succeeds, the sign-in reason is
+    dropped.
+  - Bank Sync shows "Investment activity since <month>", with
+    **Load history** while it is incomplete or failed. A failed load says
+    why, for example "Loading investment history stopped. Sign in to this
+    bank again, then load history."
+  - The button is hidden while the bank needs the person to sign in again,
+    and when the server runs no background jobs.
+  - The screen polls while a load runs. After 10 minutes it keeps checking,
+    once a minute, while a load is still running.
 - **Idempotency:** each step commits through the existing revision-checked
   store, and ingestion reads every stored record, so a rerun after a crash
   or a lost lease adds nothing twice. A failed ingestion does not stop the

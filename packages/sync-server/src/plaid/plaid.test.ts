@@ -12,7 +12,11 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAccountDb } from '#account-db';
-import { connectorRefreshJob, REFRESH_EVERY_MS } from '#connectors/refresh';
+import {
+  connectorRefreshJob,
+  enqueueRefresh,
+  REFRESH_EVERY_MS,
+} from '#connectors/refresh';
 import { applyFinancialSchema } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
 import { createJobs, RetryableJobError } from '#jobs/index';
@@ -24,6 +28,7 @@ import { historyTarget } from './activity-window';
 import { activityBackfillJob } from './backfill';
 import { readPlaidConfig } from './config';
 import type { PlaidConfig } from './config';
+import { historyView } from './connections';
 import { createPlaidRouter, createPlaidWebhookRouter } from './router';
 import { applyPlaidSchema, dropPlaidSchema } from './schema';
 import { createPlaidService } from './service';
@@ -2189,17 +2194,44 @@ describe('investment history load', () => {
       | { from: string; to: string; readAt: string }
       | undefined;
   }
-  function system() {
+  function system({ maxAttempts }: { maxAttempts?: number } = {}) {
     applyJobsSchema(db);
     const api = service(config);
+    const backfill = activityBackfillJob({ service: api, config });
     return {
       api,
       jobs: createJobs({
         db,
         pollMs: 5,
-        definitions: [activityBackfillJob({ service: api, config })],
+        definitions: [
+          maxAttempts
+            ? { ...backfill, maxAttempts, backoff: { baseMs: 0, maxMs: 0 } }
+            : backfill,
+          // A refresh that always succeeds, standing in for the bank.
+          connectorRefreshJob(() => ({
+            provider: 'plaid',
+            collect: async () => ({ collected: [], skipped: [] }),
+            classify: () => ({
+              code: 'TEST',
+              action: 'wait',
+              retryable: false,
+            }),
+          })),
+        ],
       }),
     };
+  }
+  async function health(server: express.Express) {
+    const result = await request(server)
+      .get('/connections')
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    return result.body.data.map(
+      (connection: { health: { state: string; action: string | null } }) => ({
+        state: connection.health.state,
+        action: connection.health.action,
+      }),
+    );
   }
   function app(jobs: ReturnType<typeof createJobs>, api: PlaidService) {
     return express()
@@ -2258,7 +2290,7 @@ describe('investment history load', () => {
     const server = app(jobs, api);
     const target = historyTarget(new Date());
     expect(await history(server)).toEqual([
-      { from: null, to: null, target, state: 'incomplete' },
+      { from: null, to: null, target, state: 'incomplete', reason: null },
     ]);
 
     const queued = await request(server)
@@ -2266,7 +2298,7 @@ describe('investment history load', () => {
       .set('x-actual-token', 'valid-token')
       .expect(200);
     expect(await history(server)).toEqual([
-      { from: null, to: null, target, state: 'loading' },
+      { from: null, to: null, target, state: 'loading', reason: null },
     ]);
     jobs.start();
     try {
@@ -2296,7 +2328,13 @@ describe('investment history load', () => {
         .map(entry => entry.id),
     ).toHaveLength(ranges.length);
     expect(await history(server)).toEqual([
-      { from: target, to: '2026-12-11', target, state: 'complete' },
+      {
+        from: target,
+        to: '2026-12-11',
+        target,
+        state: 'complete',
+        reason: null,
+      },
     ]);
     // A history load is not the daily read.
     expect(await api.refreshActivity(profileId, itemId)).not.toBeNull();
@@ -2356,13 +2394,55 @@ describe('investment history load', () => {
           to: null,
           target: historyTarget(new Date()),
           state: 'failed',
+          // Only the action, never the provider's own text.
+          reason: 'reauthorize',
         },
+      ]);
+      // The load found the expired login first: the row asks for it.
+      expect(await health(server)).toEqual([
+        { state: 'action_needed', action: 'reauthorize' },
+      ]);
+      // A refresh that works after it shows the login is fine again, so the
+      // sign-in advice goes, and the load can start again.
+      const refresh = enqueueRefresh(jobs, profileId, {
+        provider: 'plaid',
+        connectionId: itemId,
+      });
+      await jobs.waitFor(refresh.jobId, owner, { timeoutMs: 5000 });
+      expect(await health(server)).toEqual([
+        { state: 'healthy', action: null },
+      ]);
+      expect(await history(server)).toEqual([
+        expect.objectContaining({ state: 'failed', reason: null }),
       ]);
       const again = await request(server)
         .post(`/items/${itemId}/history`)
         .set('x-actual-token', 'valid-token')
         .expect(200);
       expect(again.body.data.joined).toBe(false);
+    } finally {
+      await jobs.stop();
+    }
+  });
+
+  it('says to try again later when Plaid kept failing until the load gave up', async () => {
+    answerReads(() => plaidError('PRODUCT_NOT_READY', 400, 'ITEM_ERROR'));
+    const { api, jobs } = system({ maxAttempts: 2 });
+    const server = app(jobs, api);
+    const queued = await request(server)
+      .post(`/items/${itemId}/history`)
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    jobs.start();
+    try {
+      await jobs.waitFor(queued.body.data.jobId, owner, { timeoutMs: 5000 });
+      expect(await history(server)).toEqual([
+        expect.objectContaining({ state: 'failed', reason: 'wait' }),
+      ]);
+      // Waiting is not a sign-in problem: the row stays as it was.
+      expect(await health(server)).toEqual([
+        { state: 'pending', action: null },
+      ]);
     } finally {
       await jobs.stop();
     }
@@ -2406,6 +2486,41 @@ describe('investment history load', () => {
       .set('x-actual-token', 'valid-token')
       .expect(200);
     expect(jobs.getJob(queued.body.data.jobId, owner)?.state).toBe('cancelled');
+  });
+});
+
+describe('the history line of a connection', () => {
+  const reach = { from: null, to: null, target: '2024-12-11' };
+  it.each([
+    ['failed', 'reauthorize', 'reauthorize'],
+    // Anything outside the connector's actions never reaches the screen.
+    ['failed', 'ITEM_LOGIN_REQUIRED', null],
+    // Stopped for a reason of our own (a bad payload, a removed owner).
+    ['failed', null, null],
+    // Retries ran out: the provider kept failing, so try again later.
+    ['dead', null, 'wait'],
+    ['dead', 'ITEM_LOGIN_REQUIRED', 'wait'],
+  ] as const)(
+    'gives a %s load with action %s the reason %s',
+    (state, reason, shown) => {
+      expect(historyView(reach, { state, reason })).toEqual({
+        ...reach,
+        state: 'failed',
+        reason: shown,
+      });
+    },
+  );
+
+  it('gives no reason to a load that is running or already reached its target', () => {
+    expect(
+      historyView(reach, { state: 'running', reason: 'wait' })?.reason,
+    ).toBeNull();
+    expect(
+      historyView(
+        { ...reach, from: reach.target, to: '2026-12-11' },
+        { state: 'failed', reason: 'wait' },
+      )?.reason,
+    ).toBeNull();
   });
 });
 
