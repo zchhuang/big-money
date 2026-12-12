@@ -972,14 +972,20 @@ describe('financial API mapping preview', () => {
     expect(store().account(account.id, fileId).actualAccountId).toBeNull();
     expect(store().projection(fileId, 'USD').upserts).toEqual([]);
 
-    await send(`/accounts/${account.id}/map`, body).expect(200);
+    await send(`/accounts/${account.id}/map`, {
+      ...body,
+      previewRevision: preview.body.data.revision,
+    }).expect(200);
     const plan = (await send('/plan', { budgetCurrency: 'USD' }).expect(200))
       .body.data;
     expect(rowsOf(preview.body.data.upserts)).toEqual(rowsOf(plan.upserts));
     expect(rowsOf(preview.body.data.upserts)).toHaveLength(2);
     expect(preview.body.data.openings).toEqual(plan.openings);
     expect(preview.body.data.openings).toHaveLength(1);
-    expect(preview.body.data.revision).toMatch(/^[0-9a-f]{16,}$/);
+    expect(preview.body.data.revision).toMatch(/^[0-9a-f]{64}$/);
+    // The opening carries the bank's balance; the balance itself is not
+    // part of what a mapping writes.
+    expect(preview.body.data).not.toHaveProperty('balance');
   });
 
   it('previews a move to another budget account without moving it', async () => {
@@ -1020,7 +1026,9 @@ describe('financial API mapping preview', () => {
       fileId,
     ]);
     const response = await send(`/accounts/${account.id}/preview`, body);
-    expect(response.status).toBeGreaterThanOrEqual(400);
+    // The shared middleware refuses it before the store opens.
+    expect(response.status).toBe(403);
+    expect(response.body.reason).toBe('file-access-denied');
     expect(opened).toEqual([]);
   });
 
@@ -1066,5 +1074,134 @@ describe('financial API mapping preview', () => {
       budgetCurrency: 'USD',
     }).expect(200);
     expect(first.body.data.revision).toBe(second.body.data.revision);
+  });
+
+  it('refuses a budget currency sent without a preview revision', async () => {
+    const account = seed();
+    const response = await send(`/accounts/${account.id}/map`, {
+      actualAccountId: 'actual-checking',
+      importStartDate: null,
+      budgetCurrency: 'USD',
+    }).expect(400);
+    expect(response.body.reason).toBe('invalid-preview-revision');
+    expect(store().account(account.id, fileId).actualAccountId).toBeNull();
+  });
+
+  it('shows the removals a mapping back still applies', async () => {
+    const account = seed();
+    store().mapAccount(account.id, fileId, 'actual-old', '2026-11-01');
+    const rent = store()
+      .transactions()
+      .find(t => t.externalId === 'rent');
+    store().acknowledgeLedger(fileId, {
+      transactions: [
+        { canonicalId: rent!.id, actualTransactionId: 'row-rent' },
+      ],
+      removals: [],
+    });
+    store().ingest(bank, [
+      observation(account.id, 'rent', '2026-11-03', '-120000', {
+        version: 3,
+        status: 'removed',
+      }),
+    ]);
+    store().unmapAccount(account.id, fileId);
+
+    const preview = await send(`/accounts/${account.id}/preview`, {
+      ...body,
+      actualAccountId: 'actual-new',
+    }).expect(200);
+    expect(
+      preview.body.data.deletions.map(
+        (d: { canonicalId: string }) => d.canonicalId,
+      ),
+    ).toEqual([rent!.id]);
+    await send(`/accounts/${account.id}/map`, {
+      ...body,
+      actualAccountId: 'actual-new',
+      previewRevision: preview.body.data.revision,
+    }).expect(200);
+    expect(
+      store()
+        .projection(fileId, 'USD')
+        .deletions.map(d => d.canonicalId),
+    ).toEqual([rent!.id]);
+  });
+
+  describe('moving to another budget account in one call', () => {
+    function moveBody(revision?: string) {
+      return revision
+        ? { ...body, moveFrom: 'actual-old', previewRevision: revision }
+        : {
+            actualAccountId: body.actualAccountId,
+            importStartDate: body.importStartDate,
+            moveFrom: 'actual-old',
+          };
+    }
+
+    it('moves with the revision the preview of the move gave', async () => {
+      const account = seed();
+      store().mapAccount(account.id, fileId, 'actual-old', '2026-11-01');
+      const preview = await send(
+        `/accounts/${account.id}/preview`,
+        body,
+      ).expect(200);
+      await send(
+        `/accounts/${account.id}/map`,
+        moveBody(preview.body.data.revision),
+      ).expect(200);
+      expect(store().account(account.id, fileId)).toMatchObject({
+        actualAccountId: 'actual-checking',
+        importStartDate: '2026-11-01',
+      });
+      // The real move plans what its preview showed.
+      const after = await send(`/accounts/${account.id}/preview`, body).expect(
+        200,
+      );
+      expect(after.body.data.revision).toBe(preview.body.data.revision);
+    });
+
+    it('keeps the old mapping when the rows changed since the preview', async () => {
+      const account = seed();
+      store().mapAccount(account.id, fileId, 'actual-old', '2026-11-01');
+      const preview = await send(
+        `/accounts/${account.id}/preview`,
+        body,
+      ).expect(200);
+      store().ingest(bank, [
+        observation(account.id, 'rent', '2026-11-03', '-125000', {
+          version: 3,
+        }),
+      ]);
+      const response = await send(
+        `/accounts/${account.id}/map`,
+        moveBody(preview.body.data.revision),
+      ).expect(409);
+      expect(response.body.reason).toBe('financial-preview-changed');
+      expect(store().account(account.id, fileId).actualAccountId).toBe(
+        'actual-old',
+      );
+    });
+
+    it.each([
+      ['mapped elsewhere', 'actual-other'],
+      ['not mapped', null],
+    ])(
+      'refuses a move from an account it is not mapped to (%s)',
+      async (_case, current) => {
+        const account = seed();
+        if (current) {
+          store().mapAccount(account.id, fileId, current, '2026-11-01');
+        }
+        const response = await send(
+          `/accounts/${account.id}/map`,
+          moveBody(),
+        ).expect(409);
+        expect(response.body.reason).toBe('financial-mapping-changed');
+        expect(store().account(account.id, fileId).actualAccountId).toBe(
+          current,
+        );
+      },
+    );
   });
 });

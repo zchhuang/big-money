@@ -38,12 +38,12 @@ a session (`X-ACTUAL-TOKEN`), a financial profile the person is a member of
 they can access that belongs to that profile; the store is opened only after
 these checks pass (see [PROFILES.md](PROFILES.md)). Responses are `no-store`.
 
-| Route                                  | Body                                                                                     | Returns                                |
-| -------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------- |
-| `POST /financial/accounts`             | `{}`                                                                                     | The profile's accounts                 |
-| `POST /financial/accounts/:id/preview` | `{actualAccountId, importStartDate, budgetCurrency}`                                     | What the mapping would plan; no change |
-| `POST /financial/accounts/:id/map`     | `{actualAccountId, importStartDate}`, and optionally `{previewRevision, budgetCurrency}` | The account after mapping              |
-| `POST /financial/accounts/:id/unmap`   | `{}`                                                                                     | The account after unmapping            |
+| Route                                  | Body                                                                                                | Returns                                |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `POST /financial/accounts`             | `{}`                                                                                                | The profile's accounts                 |
+| `POST /financial/accounts/:id/preview` | `{actualAccountId, importStartDate, budgetCurrency}`                                                | What the mapping would plan; no change |
+| `POST /financial/accounts/:id/map`     | `{actualAccountId, importStartDate}`, optionally `{previewRevision, budgetCurrency}` and `moveFrom` | The account after mapping              |
+| `POST /financial/accounts/:id/unmap`   | `{}`                                                                                                | The account after unmapping            |
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
@@ -61,20 +61,36 @@ answers 404, a budget of another profile 403 `budget-not-in-profile`, and a
 malformed body 400.
 
 **Preview** (since 2026-12-12, W2.3 slice 1). The preview shows what mapping
-an account would plan before anything is saved: the rows and opening this
-account would add to the budget's plan (`MappingPreview` in loot-core), the
-budget account's bank balance, and a `revision`.
+an account would plan before anything is saved, as `MappingPreview` in
+loot-core:
+
+- the rows and opening this account would add to the budget's plan;
+- the removals still to apply to its rows (a removal recorded before an
+  unmap still deletes on a mapping back);
+- the transfers between its rows and another mapped account's;
+- the wallet rows those transfers, or the target account, hold;
+- a `revision`.
+
+How it works:
 
 - The server makes the mapping, reads the real projection and rolls it back
   in one transaction, so the preview cannot drift from the plan.
-- A different Actual account is previewed as the move the app makes (unmap,
-  then map).
-- The revision hashes the rows and the opening without the Actual account's
-  ID, so a preview for an account the app has not created yet matches the
-  mapping that creates it.
+- A different Actual account is previewed as a move. The move itself is one
+  call: `/map` with `moveFrom`, the Actual account it fills now, unmaps and
+  maps in one transaction. It is refused with 409
+  `financial-mapping-changed` when the mapping is no longer `moveFrom`. The
+  app moves this way, so a refused move leaves the account importing where
+  it was.
+- The revision hashes all of these, without the Actual account's ID (so a
+  preview for an account the app has not created yet matches the mapping
+  that creates it) and without what only the budget's own syncing changes
+  (acknowledged rows, link reports).
+- The bank balance is not in the preview. The opening, which is hashed,
+  already carries it.
 - A mapping that sends `previewRevision` is refused with 409
-  `financial-preview-changed`, and nothing is saved, when a source changed
-  those rows since.
+  `financial-preview-changed`, and nothing is saved, when a source or a
+  decision changed any of these since. `budgetCurrency` without a
+  `previewRevision` is refused with 400.
 - loot-core's `financial-account-preview` makes the call (`actualAccountId`
   null for a new account). The overlap with rows already in the budget
   account, and the screen, are the next milestones (`plans/w2-3-history.md`).

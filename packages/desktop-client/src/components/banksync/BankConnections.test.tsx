@@ -1335,7 +1335,7 @@ describe('bank account mapping', () => {
     expect(calls('financial-account-unmap')).toEqual([]);
   });
 
-  it('unmaps before moving a bank account to another budget account', async () => {
+  it('moves a bank account to another budget account in one request', async () => {
     serveMapping([bankAccount('fa-1', 'Fixture checking', 'acct-checking')], {
       'financial-account-unmap': () => ({ data: {} }),
       'financial-account-map': () => ({ data: {} }),
@@ -1348,10 +1348,11 @@ describe('bank account mapping', () => {
         expect.objectContaining({
           id: 'fa-1',
           actualAccountId: 'acct-savings',
+          moveFrom: 'acct-checking',
         }),
       ]),
     );
-    expect(calls('financial-account-unmap')).toEqual([{ id: 'fa-1' }]);
+    expect(calls('financial-account-unmap')).toEqual([]);
   });
 
   it('stops importing a bank account without mapping it anywhere', async () => {
@@ -1496,7 +1497,7 @@ describe('bank account mapping', () => {
     );
   });
 
-  it('restores the mapping and frees the row when the new account request throws', async () => {
+  it('keeps the mapping and frees the row when the new account request throws', async () => {
     serveMapping(
       [
         {
@@ -1516,17 +1517,16 @@ describe('bank account mapping', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'That change could not be saved',
     );
-    expect(calls('financial-account-map')).toEqual([
-      {
-        id: 'fa-1',
-        actualAccountId: 'acct-checking',
-        importStartDate: '2026-10-01',
-      },
+    // The move is one request, which puts the mapping back itself.
+    expect(calls('financial-account-map-new')).toEqual([
+      expect.objectContaining({ id: 'fa-1', moveFrom: 'acct-checking' }),
     ]);
+    expect(calls('financial-account-unmap')).toEqual([]);
+    expect(calls('financial-account-map')).toEqual([]);
     expect(screen.queryByText('Saving…')).toBeNull();
   });
 
-  it('puts the previous mapping back when a move fails after unmapping', async () => {
+  it('keeps the previous mapping when a move is refused', async () => {
     serveMapping(
       [
         {
@@ -1550,25 +1550,23 @@ describe('bank account mapping', () => {
       'That budget account is closed',
     );
     expect(calls('financial-account-map')).toEqual([
-      expect.objectContaining({ actualAccountId: 'acct-savings' }),
-      {
-        id: 'fa-1',
-        actualAccountId: 'acct-checking',
-        importStartDate: '2026-10-01',
-      },
+      expect.objectContaining({
+        actualAccountId: 'acct-savings',
+        moveFrom: 'acct-checking',
+      }),
     ]);
+    expect(calls('financial-account-unmap')).toEqual([]);
   });
 
-  it('says so when a failed move cannot put the previous mapping back', async () => {
+  it('says so when another device changed the mapping first', async () => {
     serveMapping([bankAccount('fa-1', 'Fixture checking', 'acct-checking')], {
-      'financial-account-unmap': () => ({ data: {} }),
-      'financial-account-map': () => ({ error: 'network-failure' }),
+      'financial-account-map': () => ({ error: 'financial-mapping-changed' }),
     });
     renderSection();
     await openAccounts();
     await choose('Fixture checking', 'Savings');
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'this account is not importing',
+      'changed somewhere else',
     );
   });
 

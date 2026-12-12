@@ -16,7 +16,7 @@ export type MappingChoice =
   | { kind: 'new' };
 
 // A request that throws (the app's server failed, say) answers like one that
-// was refused, so a move still restores what it unmapped.
+// was refused.
 async function settled<T extends object>(
   request: Promise<T>,
 ): Promise<T | { error: string }> {
@@ -111,53 +111,46 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
     await load();
   }
 
-  // The change itself; returns the reason it failed, if it did.
+  // The change itself; returns the reason it failed, if it did. A move is
+  // one request (`moveFrom`), which the server makes atomically, so a
+  // refused move leaves the account importing where it was.
   async function apply(
     account: FinancialAccountEntity,
     choice: MappingChoice,
     importStartDate: string | null,
   ): Promise<string | null> {
     const current = account.actualAccountId;
-    const keeps = choice.kind === 'account' && choice.accountId === current;
-    if (current && !keeps) {
+    if (choice.kind === 'none') {
+      if (!current) return null;
       const result = await settled(
         send('financial-account-unmap', { id: account.id }),
       );
-      if ('error' in result) return result.error;
+      return 'error' in result ? result.error : null;
     }
-    if (choice.kind === 'none') return null;
+    const keeps = choice.kind === 'account' && choice.accountId === current;
+    const move = current && !keeps ? { moveFrom: current } : {};
     const result = await settled(
       choice.kind === 'account'
         ? send('financial-account-map', {
             id: account.id,
             actualAccountId: choice.accountId,
             importStartDate,
+            ...move,
           })
         : send('financial-account-map-new', {
             id: account.id,
             name: account.name,
             importStartDate,
+            ...move,
           }),
     );
-    if (!('error' in result)) {
-      if (choice.kind === 'new') {
-        await queryClient.invalidateQueries({
-          queryKey: accountQueries.lists(),
-        });
-      }
-      return null;
+    if ('error' in result) return result.error;
+    if (choice.kind === 'new') {
+      await queryClient.invalidateQueries({
+        queryKey: accountQueries.lists(),
+      });
     }
-    if (!current || keeps) return result.error;
-    // Unmapped but not mapped anew: put the previous mapping back, so a
-    // failed move does not silently stop the account importing.
-    const restored = await settled(
-      send('financial-account-map', {
-        id: account.id,
-        actualAccountId: current,
-        importStartDate: account.importStartDate,
-      }),
-    );
-    return 'error' in restored ? 'financial-mapping-lost' : result.error;
+    return null;
   }
 
   return { accounts, available, errors, saving, forConnection, choose, load };

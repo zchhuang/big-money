@@ -217,3 +217,10 @@ the user may revisit.
 
 - The projection needs the budget currency, so `/preview` takes
   `budgetCurrency`, and a map that sends `previewRevision` sends it too.
+- Review of M1 (coordinator, 2026-12-12):
+  - A mapping brings more than rows and an opening: removals still to
+    apply, transfers, and wallet rows. The preview and its revision cover
+    all three.
+  - The app used to move a mapping as unmap, then map. A refused map then
+    left the account unmapped. A move is now one atomic `/map` with
+    `moveFrom`.

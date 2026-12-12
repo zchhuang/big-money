@@ -238,12 +238,23 @@ describe('financial account mapping changes', () => {
     });
 
     it('is forgotten for both accounts when a bank account moves to another', async () => {
-      fakeServer();
+      const request = fakeServer();
       await mapAccount({
         id: 'canonical-checking',
         actualAccountId: 'acct-other',
         importStartDate: null,
+        moveFrom: 'acct-open',
       });
+      // One server call moves it.
+      expect(request).toHaveBeenCalledWith(
+        getServer()?.FINANCIAL_SERVER + '/accounts/canonical-checking/map',
+        {
+          actualAccountId: 'acct-other',
+          importStartDate: null,
+          moveFrom: 'acct-open',
+        },
+        expect.anything(),
+      );
 
       expect(await readBankBalanceCheck('acct-open')).toBeNull();
       expect(await readBankBalanceCheck('acct-other')).toBeNull();
@@ -350,6 +361,41 @@ describe('financial account mapping changes', () => {
     expect(
       request.mock.calls.map(([url]) => String(url).split('/').pop()),
     ).toEqual(['accounts', 'map', 'unmap']);
+  });
+
+  it('moves into a new budget account in one server call, and moves back when the account cannot be created', async () => {
+    const bodies: unknown[] = [];
+    vi.spyOn(requests, 'post').mockImplementation(async (url, body) => {
+      if (String(url).endsWith('/accounts')) {
+        return [{ ...serverAccount, importStartDate: '2026-10-01' }];
+      }
+      bodies.push(body);
+      return {
+        ...serverAccount,
+        actualAccountId: (body as { actualAccountId: string }).actualAccountId,
+      };
+    });
+    vi.spyOn(db, 'insertAccount').mockRejectedValue(new Error('disk full'));
+    await expect(
+      mapNew({
+        id: 'canonical-checking',
+        name: 'Fixture',
+        importStartDate: null,
+        moveFrom: 'acct-open',
+      }),
+    ).rejects.toThrow('disk full');
+    const [moved, back] = bodies as Array<{ actualAccountId: string }>;
+    expect(moved).toEqual({
+      actualAccountId: expect.any(String),
+      importStartDate: null,
+      moveFrom: 'acct-open',
+    });
+    expect(back).toEqual({
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-10-01',
+      moveFrom: moved.actualAccountId,
+    });
+    expect(bodies).toHaveLength(2);
   });
 
   it('refuses a blank name without calling the server', async () => {
