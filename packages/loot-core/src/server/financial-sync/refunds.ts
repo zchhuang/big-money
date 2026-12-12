@@ -372,28 +372,49 @@ function heldReason(
   return null;
 }
 
+/** One step of taking matches back before the bank rows are written. */
+type UndoStep =
+  /** Leave the match applied, and report why. */
+  | { kind: 'held'; matchId: string; reason: RefundHeldReason }
+  /** Give the inflow back what it had, forget the match, and report it. */
+  | {
+      kind: 'restore';
+      matchId: string;
+      inflow: BudgetRow;
+      before: string | null;
+      report: RefundReport;
+    }
+  /** Forget the match without touching the inflow, and report it. */
+  | { kind: 'forget'; matchId: string; report: RefundReport }
+  /** Only report it. */
+  | { kind: 'report'; report: RefundReport };
+
 /**
- * Before the bank rows are written: take back the matches the server no
- * longer stands by, and the mirrored splits whose inflow the bank has
- * changed. The sync holds a bank amount change on a split row, so a mirror
- * left in place would keep the inflow at its old amount for good; taken
- * away first, the bank's amount lands, and `applyRefunds` treats the match
- * as new (mirrored again when it is a full refund, else held).
+ * What `undoRefunds` will do, read from the budget and written nowhere:
+ * the matches the server no longer stands by, and the mirrored splits whose
+ * inflow the bank has changed. The held list reads it too, so a split the
+ * sync takes back before it writes is not shown as held.
  */
-export async function undoRefunds(
+export async function decideRefundUndos(
   plan: LedgerPlan,
   amountLands: ReadonlyMap<string, string>,
-) {
+): Promise<UndoStep[]> {
   const refunds = plan.refunds ?? [];
   const undos = plan.refundUndos ?? [];
-  const reports: RefundReport[] = [];
-  const result: Pick<RefundResult, 'unapplied' | 'held'> = {
-    unapplied: 0,
-    held: [],
-  };
+  const steps: UndoStep[] = [];
   const before = await readRows(
     [...refunds, ...undos].flatMap(e => [e.purchase, e.inflow]),
   );
+  // Inflows an earlier step restores. Done in place, as the sync once did,
+  // a restore removes the inflow's lines before the next record is read:
+  // a later record of lines on it no longer holds (it is forgotten, or
+  // left), so one inflow is restored once. A record of a category is read
+  // against the row as it was, as before.
+  const restored = new Set<string>();
+  async function holds(inflow: BudgetRow, applied: Applied) {
+    if (restored.has(inflow.id) && 'lines' in applied) return false;
+    return holdsApplied(inflow, applied);
+  }
 
   for (const undo of undos) {
     const record = await readRecord(undo.matchId);
@@ -405,26 +426,38 @@ export async function undoRefunds(
     if (record) {
       const inflow = rowOf(undo.inflow, before);
       // A category the user set since is theirs to keep.
-      const ours = !!inflow && (await holdsApplied(inflow, record.applied));
+      const ours = !!inflow && (await holds(inflow, record.applied));
       if (inflow && ours && inflow.reconciled) {
         // The user settled the row as it is, as for applying: held, and
         // listed again until they unreconcile it or change it themselves.
-        result.held.push({ matchId: undo.matchId, reason: 'reconciled' });
-        continue;
+        steps.push({
+          kind: 'held',
+          matchId: undo.matchId,
+          reason: 'reconciled',
+        });
+      } else if (inflow && ours) {
+        restored.add(inflow.id);
+        steps.push({
+          kind: 'restore',
+          matchId: undo.matchId,
+          inflow,
+          before: record.before,
+          report,
+        });
+      } else {
+        steps.push({ kind: 'forget', matchId: undo.matchId, report });
       }
-      if (inflow && ours) {
-        await restore(inflow, record.before);
-        result.unapplied++;
-      }
-      await writeRecord(undo.matchId, null);
-      reports.push(report);
     } else if (undo.appliedHere) {
       // A device of this budget applied it, and this copy has not received
       // that: reporting it undone now would leave it applied when it
       // arrives. The server lists it until a device that has it undoes it.
-      result.held.push({ matchId: undo.matchId, reason: 'applied-on-its-way' });
+      steps.push({
+        kind: 'held',
+        matchId: undo.matchId,
+        reason: 'applied-on-its-way',
+      });
     } else {
-      reports.push(report);
+      steps.push({ kind: 'report', report });
     }
   }
 
@@ -439,18 +472,54 @@ export async function undoRefunds(
       // sync holds anyway (a closed account, a reconciled row, a row it
       // cannot tie to the bank's) would take the mirror away every sync.
       amountLands.get(entry.inflow.canonicalId) !== inflow.id ||
-      !(await holdsApplied(inflow, record.applied))
+      !(await holds(inflow, record.applied))
     ) {
       continue;
     }
-    await restore(inflow, record.before);
-    await writeRecord(entry.matchId, null);
-    result.unapplied++;
-    reports.push({
+    restored.add(inflow.id);
+    steps.push({
+      kind: 'restore',
       matchId: entry.matchId,
-      revision: entry.revision,
-      outcome: 'unapplied',
+      inflow,
+      before: record.before,
+      report: {
+        matchId: entry.matchId,
+        revision: entry.revision,
+        outcome: 'unapplied',
+      },
     });
+  }
+  return steps;
+}
+
+/**
+ * Before the bank rows are written: take back the matches the server no
+ * longer stands by, and the mirrored splits whose inflow the bank has
+ * changed. The sync holds a bank amount change on a split row, so a mirror
+ * left in place would keep the inflow at its old amount for good; taken
+ * away first, the bank's amount lands, and `applyRefunds` treats the match
+ * as new (mirrored again when it is a full refund, else held).
+ */
+export async function undoRefunds(
+  plan: LedgerPlan,
+  amountLands: ReadonlyMap<string, string>,
+) {
+  const reports: RefundReport[] = [];
+  const result: Pick<RefundResult, 'unapplied' | 'held'> = {
+    unapplied: 0,
+    held: [],
+  };
+  for (const step of await decideRefundUndos(plan, amountLands)) {
+    if (step.kind === 'held') {
+      result.held.push({ matchId: step.matchId, reason: step.reason });
+      continue;
+    }
+    if (step.kind === 'restore') {
+      await restore(step.inflow, step.before);
+      result.unapplied++;
+    }
+    if (step.kind !== 'report') await writeRecord(step.matchId, null);
+    reports.push(step.report);
   }
   return { reports, result };
 }
