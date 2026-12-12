@@ -1270,7 +1270,7 @@ describe('bank account mapping', () => {
       account: 0,
       adds: 0,
       follows: 0,
-      amountChanges: 0,
+      amountsChanged: 0,
       pending: 0,
     },
     openingWaits: false,
@@ -1332,7 +1332,7 @@ describe('bank account mapping', () => {
     ).toEqual(['Fixture checking', 'Fixture partner checking', 'Fixture card']);
     expect(
       screen.getByText(
-        /Shares its budget account with Fixture partner checking/,
+        /Shares its budget account with Fixture partner checking \(Fixture Credit Union\)/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByText(/gets a Starting Balance/)).toBeInTheDocument();
@@ -1679,7 +1679,7 @@ describe('bank account mapping', () => {
         account: -6656,
         adds: -5856,
         follows: 0,
-        amountChanges: 0,
+        amountsChanged: 0,
         pending: 0,
       },
     };
@@ -1741,7 +1741,7 @@ describe('bank account mapping', () => {
           account: -4500,
           adds: -4500,
           follows: 0,
-          amountChanges: 0,
+          amountsChanged: 0,
           pending: 0,
         },
       });
@@ -1794,7 +1794,7 @@ describe('bank account mapping', () => {
             account: 50000,
             adds: 125,
             follows: 0,
-            amountChanges: 0,
+            amountsChanged: 0,
             pending: 0,
           },
         },
@@ -1838,7 +1838,7 @@ describe('bank account mapping', () => {
           account: -556,
           adds: -556,
           follows: 0,
-          amountChanges: 0,
+          amountsChanged: 0,
           pending: -1200,
         },
       };
@@ -1893,6 +1893,31 @@ describe('bank account mapping', () => {
           'This account is also filled from Fixture savings (Fixture Credit Union). If another device imported those transactions, the Starting Balance waits until this device has them.',
         ),
       ).toBeVisible();
+    });
+
+    it('says no wait for a Starting Balance already in the account, though another bank account fills it', async () => {
+      serveMapping(
+        [
+          bankAccount('fa-3', 'Fixture card', null),
+          bankAccount('fa-4', 'Fixture savings', 'acct-savings'),
+        ],
+        {
+          'financial-account-preview': () => ({
+            data: {
+              ...emptyPreview,
+              revision: 'r15',
+              summary: { ...emptyPreview.summary, opening: 250000 },
+              openingHere: true,
+            },
+          }),
+        },
+      );
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(within(shown).getByText('+2,500.00')).toBeVisible();
+      expect(within(shown).queryByText(/also filled from/)).toBeNull();
     });
 
     it('with another bank account filling it, says a Starting Balance may come and shows no difference', async () => {
@@ -1992,7 +2017,7 @@ describe('bank account mapping', () => {
         balances: {
           ...emptyPreview.balances,
           follows: -150,
-          amountChanges: -150,
+          amountsChanged: 2,
         },
       };
       serveOne(following);
@@ -2002,7 +2027,7 @@ describe('bank account mapping', () => {
       let shown = await panel();
       expect(within(shown).getByText('+2,500.00')).toBeVisible();
       const line =
-        "Transactions already linked here take the bank's amounts when it syncs: −1.50 in all.";
+        "2 transactions already linked here change to the bank's amounts when it syncs.";
       expect(within(shown).getByText(line)).toBeVisible();
       await userEvent.click(
         within(shown).getByRole('button', { name: 'Cancel' }),
@@ -2024,12 +2049,12 @@ describe('bank account mapping', () => {
         balances: {
           ...emptyPreview.balances,
           follows: -1200,
-          amountChanges: 0,
+          amountsChanged: 0,
         },
       });
       await choose('Fixture card', 'Savings');
       shown = await panel();
-      expect(within(shown).queryByText(/take the bank's amounts/)).toBeNull();
+      expect(within(shown).queryByText(/the bank's amounts/)).toBeNull();
     });
 
     it('says rows on another device are not in a new account', async () => {

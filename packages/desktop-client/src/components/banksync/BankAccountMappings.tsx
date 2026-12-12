@@ -15,22 +15,30 @@ import { BankAccountMappingRow } from './BankAccountMappingRow';
 import { accountCollection, collectionThrough } from './connectionStatus';
 import type { ConfirmedPreview, MappingChoice } from './useFinancialAccounts';
 
-/**
- * For each budget account, the other bank accounts filling it, each named
- * with its bank so two of the same name read apart.
- */
+type Institutions = Readonly<Record<string, string | null>>;
+
+/** A bank account's name with its bank, so two of the same name read apart. */
+function labelOf(
+  { name, connections }: FinancialAccountEntity,
+  institutions: Institutions,
+) {
+  const bank = connections
+    .map(c => institutions[c.connectionId])
+    .find(institution => institution);
+  return bank ? `${name} (${bank})` : name;
+}
+
+/** For each budget account, the other bank accounts filling it. */
 function filledFrom(
   accounts: readonly FinancialAccountEntity[],
   except: string,
-  institutions: Readonly<Record<string, string | null>>,
+  institutions: Institutions,
 ): Record<string, string[]> {
   const names: Record<string, string[]> = {};
-  for (const { id, name, actualAccountId, connections } of accounts) {
+  for (const account of accounts) {
+    const { id, actualAccountId } = account;
     if (id === except || actualAccountId === null) continue;
-    const bank = connections
-      .map(c => institutions[c.connectionId])
-      .find(institution => institution);
-    (names[actualAccountId] ??= []).push(bank ? `${name} (${bank})` : name);
+    (names[actualAccountId] ??= []).push(labelOf(account, institutions));
   }
   return names;
 }
@@ -44,7 +52,7 @@ type BankAccountMappingsProps = {
   /** Every bank account of the profile, to tell which share a budget account. */
   allAccounts: FinancialAccountEntity[];
   /** Each connection's bank, by connection ID. */
-  institutions: Readonly<Record<string, string | null>>;
+  institutions: Institutions;
   budgetAccounts: AccountEntity[];
   /** Bank accounts with a change in flight. */
   saving: string[];
@@ -138,7 +146,7 @@ export function BankAccountMappings({
                     account.actualAccountId !== null &&
                     other.actualAccountId === account.actualAccountId,
                 )
-                .map(other => other.name)}
+                .map(other => labelOf(other, institutions))}
               filledFrom={filledFrom(allAccounts, account.id, institutions)}
               isSaving={saving.includes(account.id)}
               error={errors[account.id] ?? null}

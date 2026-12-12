@@ -122,11 +122,15 @@ How it works:
   - rows already linked here take the bank's status as well as its amount,
     so `follows` and `pending` move each to the side the sync leaves it on;
     a reconciled row, and a split whose amount changes, stay as they are,
-    as the sync holds them (`locked`, `split`). `amountChanges` is the part
-    that changes amounts, without status moves or the opening;
-  - `openingHere`: the bank's opening is already a row of this account. An
-    opening whose acknowledged row is not on this device while a copy
-    holds its import ID waits (`duplicate-rows`);
+    as the sync holds them (`locked`, `split`), and so does a row whose
+    acknowledged row is missing while a copy holds its import ID
+    (`mapping-conflict`). `amountsChanged` counts the linked rows whose
+    amount changes, without status moves or the opening;
+  - `openingHere`: the bank's opening is already a row of this account and
+    the sync keeps it at the bank's figure (not reconciled, nor a split it
+    holds). An opening whose acknowledged row is not on this device waits,
+    whether a live copy holds its import ID (`duplicate-rows`) or only a
+    deleted one does (`missing-row`);
   - whether the budget account is on Actual's own bank sync, which would go
     on adding copies;
   - the overlaps: each planned row the sync would add (not yet written

@@ -3197,7 +3197,9 @@ and completed-task reports. Their checks are historical results, not new reruns.
     - Every "after import" figure equalled the account after the sync, and every re-sync changed nothing.
     - The Items, the accounts and the data were removed afterwards.
 - **Remaining:** slice 2 (the held list in Review). A real budget and link
-  are still unverified.
+  are still unverified. Follow-up: carry the account mask on the server's
+  financial account entities, so two bank accounts of the same name at the
+  same bank read apart on Bank Sync (today "Name (Institution)").
 - **Review fixes (coordinator, 2026-12-12):**
   - The sync reads own history after pass 1, so an opening lands in the run that merges a hand-entered row. Before, it waited a sync, and the balance check offered an adjustment of its amount in between. A test runs `applyLedgerPlan` once; it fails on the old order. The two-sync test it replaces passed either way.
   - Posted rows only on every side, with pending apart.
@@ -3216,9 +3218,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Six breaks, each red.
 - **Third review round (coordinator, 2026-12-12):**
   - Split parents whose amount changes stay out of `follows`, as the sync holds them.
-  - `amountChanges` (linked rows only, no status moves, no opening) drives the "take the bank's amounts" line.
+  - `amountsChanged` (linked rows only, no status moves, no opening) drives the "take the bank's amounts" line.
   - An opening whose acknowledged row is missing while a copy holds its import ID waits (`duplicate-rows`).
   - `openingHere` changes the "stays yours" sentence.
   - Sibling bank accounts: named with their bank (no mask reaches the client), a note when own rows stay, and no Difference.
   - A mixed coordinator test: one hand row merged, another kept, opening held `own-history`.
   - Nine breaks, each red.
+- **Fourth review round (coordinator, 2026-12-12):**
+  - `openingHere` is set only when the sync updates the opening (not reconciled, not a split it holds).
+  - An opening whose acknowledged row is missing waits even when only a deleted copy is here.
+  - A row in `mapping-conflict` is not followed.
+  - `amountsChanged` is now a count, so changes up and down do not cancel out.
+  - The "may wait" note is hidden when the opening is already here.
+  - The mapping row's own sibling note names banks too.
+  - Six breaks, each red.

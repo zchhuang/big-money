@@ -130,10 +130,10 @@ export type HistoryBalances = {
   /** Pending rows, in the account and among those the sync would add. */
   pending: number;
   /**
-   * How much the amounts of the transactions already linked here change,
-   * leaving out status moves and the opening.
+   * How many transactions already linked here change amount, leaving out
+   * status moves and the opening.
    */
-  amountChanges: number;
+  amountsChanged: number;
 };
 
 export type HistoryPreview = MappingPreview & {
@@ -152,7 +152,10 @@ export type HistoryPreview = MappingPreview & {
    * rows, or the opening, another device wrote.
    */
   openingWaits: boolean;
-  /** The bank's opening is already a row of this account. */
+  /**
+   * The bank's opening is already a row of this account, and the sync keeps
+   * it at the bank's figure (not reconciled, nor a split it holds).
+   */
   openingHere: boolean;
 };
 
@@ -235,19 +238,20 @@ export async function describeHistory(
   // (`locked`), and a split whose amount changes (`split`), as they are.
   let follows = 0;
   let pendingFollows = 0;
-  let amountChanges = 0;
+  let amountsChanged = 0;
   function follow(
     holder: Holder,
     planned: PlannedTransaction,
     isOpening = false,
-  ) {
-    if (holder.account !== account || holder.reconciled) return;
-    if (holder.is_parent && holder.amount !== planned.amount) return;
-    if (!isOpening) amountChanges += planned.amount - holder.amount;
+  ): boolean {
+    if (holder.account !== account || holder.reconciled) return false;
+    if (holder.is_parent && holder.amount !== planned.amount) return false;
+    if (!isOpening && planned.amount !== holder.amount) amountsChanged += 1;
     if (holder.pending) pendingFollows -= holder.amount;
     else follows -= holder.amount;
     if (planned.pending) pendingFollows += planned.amount;
     else follows += planned.amount;
+    return true;
   }
   // The sync's own test (`unsynced`): a row the server was told about that
   // is not here by its id, even when a copy holds its import ID.
@@ -268,7 +272,11 @@ export async function describeHistory(
     }
     // A row the user deleted stays deleted.
     if (holder.tombstone) continue;
-    follow(holder, transaction);
+    // A copy holding the import ID of a row acknowledged elsewhere: the
+    // sync changes nothing (`mapping-conflict`).
+    if (actualTransactionId === null || holder.id === actualTransactionId) {
+      follow(holder, transaction);
+    }
     sitting.set(holder.account, [
       ...(sitting.get(holder.account) ?? []),
       transaction,
@@ -335,18 +343,16 @@ export async function describeHistory(
     if (
       holder &&
       opening.actualTransactionId !== null &&
-      holder.id !== opening.actualTransactionId &&
-      !holder.tombstone
+      holder.id !== opening.actualTransactionId
     ) {
-      // The acknowledged row has not reached this device, but a copy
-      // holds its import ID: the sync holds the opening (`duplicate-rows`)
-      // until it arrives.
+      // The acknowledged row has not reached this device. A live copy
+      // holding its import ID holds the opening as `duplicate-rows`, a
+      // deleted one as `missing-row`: either way it waits for that row.
       openingWaits = true;
     } else if (holder && (holder.tombstone || holder.account !== account)) {
       openingAmount = null;
     } else if (holder) {
-      openingHere = true;
-      follow(holder, opening.transaction, true);
+      openingHere = follow(holder, opening.transaction, true);
     } else {
       // The sync holds it (`missing-row`) while another device's rows, or
       // the opening it wrote, have not reached this one.
@@ -376,7 +382,7 @@ export async function describeHistory(
       account: totals?.posted ?? 0,
       adds: sum(posted),
       follows,
-      amountChanges,
+      amountsChanged,
       pending:
         (totals?.pending ?? 0) + sum(adds) - sum(posted) + pendingFollows,
     },

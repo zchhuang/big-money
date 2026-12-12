@@ -156,7 +156,7 @@ export function MappingPreviewPanel({
             </Text>
           </Text>
         )}
-        {showsOpening && sharedWith.length > 0 && (
+        {showsOpening && sharedWith.length > 0 && !preview.openingHere && (
           <Text style={label}>
             <Trans>
               This account is also filled from{' '}
@@ -180,16 +180,12 @@ export function MappingPreviewPanel({
               </Trans>
             </Text>
           )}
-        {preview.balances.amountChanges !== 0 && (
+        {preview.balances.amountsChanged > 0 && (
           <Text style={label}>
-            <Trans>
-              Transactions already linked here take the bank's amounts when it
-              syncs:{' '}
-              {{
-                amount: signedAmount(preview.balances.amountChanges, format),
-              }}{' '}
-              in all.
-            </Trans>
+            {t(
+              "{{count}} transactions already linked here change to the bank's amounts when it syncs.",
+              { count: preview.balances.amountsChanged },
+            )}
           </Text>
         )}
         {preview.openingWaits && !imported.ownRemains && (

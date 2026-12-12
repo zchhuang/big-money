@@ -36,7 +36,7 @@ const balances = {
   account: -3000,
   adds: -3000,
   follows: 0,
-  amountChanges: 0,
+  amountsChanged: 0,
   pending: 0,
 };
 
