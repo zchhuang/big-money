@@ -213,7 +213,7 @@ describe('financial account history preview and adoption', () => {
   // After the map, /plan holds the previewed row for the account.
   // `lostResponse` maps (or, with 'not-applied', does not) and then loses
   // the answer; `accountsFail` makes reading the mappings fail, always or
-  // once a map was sent.
+  // once a map was sent; `mapped` is the mapping the server starts with.
   function fakeServer(
     mapResult: unknown = null,
     {
@@ -221,15 +221,20 @@ describe('financial account history preview and adoption', () => {
       mapGate = Promise.resolve(),
       lostResponse,
       accountsFail,
+      mapped,
     }: {
       unmapResult?: unknown;
       mapGate?: Promise<void>;
       lostResponse?: 'applied' | 'not-applied';
       accountsFail?: 'always' | 'after-map';
+      mapped?: { actualAccountId: string; importStartDate: string | null };
     } = {},
   ) {
     calls = [];
-    let mappedTo: string | null = null;
+    let mappedTo: string | null = mapped?.actualAccountId ?? null;
+    let startDate: string | null = mapped
+      ? mapped.importStartDate
+      : serverAccount.importStartDate;
     let mapSent = false;
     vi.spyOn(requests, 'post').mockImplementation(async (url, body) => {
       const path = String(url).slice(
@@ -243,7 +248,13 @@ describe('financial account history preview and adoption', () => {
         ) {
           throw new PostError('network-failure');
         }
-        return [{ ...serverAccount, actualAccountId: mappedTo }];
+        return [
+          {
+            ...serverAccount,
+            actualAccountId: mappedTo,
+            importStartDate: startDate,
+          },
+        ];
       }
       if (path.endsWith('/preview')) return preview;
       if (path === '/plan') {
@@ -258,7 +269,10 @@ describe('financial account history preview and adoption', () => {
       mapSent = true;
       if (mapResult instanceof Error) throw mapResult;
       if (lostResponse !== 'not-applied') {
-        mappedTo = (body as { actualAccountId: string }).actualAccountId;
+        ({ actualAccountId: mappedTo, importStartDate: startDate } = body as {
+          actualAccountId: string;
+          importStartDate: string | null;
+        });
       }
       if (lostResponse) throw new PostError('network-failure');
       return {
@@ -555,6 +569,25 @@ describe('financial account history preview and adoption', () => {
       }),
     ).toEqual({ error: 'network-failure' });
     expect(calls.some(([path]) => path.endsWith('/unmap'))).toBe(false);
+    expect(await importedIdOf(id)).toBe('ofx-1');
+  });
+
+  it('returns the lost answer when the server kept an older start date for the same account', async () => {
+    fakeServer(null, {
+      lostResponse: 'not-applied',
+      mapped: { actualAccountId: 'acct-open', importStartDate: '2026-11-10' },
+    });
+    const id = await fileRow();
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: '2026-11-01',
+        previewRevision: preview.revision,
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toEqual({ error: 'network-failure' });
+    expect(calls.map(([path]) => path).slice(-1)).toEqual(['/accounts']);
     expect(await importedIdOf(id)).toBe('ofx-1');
   });
 

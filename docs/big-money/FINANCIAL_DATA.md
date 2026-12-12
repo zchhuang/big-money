@@ -132,8 +132,10 @@ How it works:
   - It reads the current mapping first, and does not start when it cannot,
     since putting the mapping back needs it.
   - When the answer to the map is lost (`network-failure`), it reads the
-    mapping again. If the server made the map, the adoption goes on (or is
-    undone) as if the answer had come; if not, the error is returned. If
+    mapping again. If it holds the account and start date asked for, the
+    map was made and the adoption goes on (or is undone) as if the answer
+    had come; otherwise, the same account with its old start date
+    included, the error is returned. If
     the mapping cannot be read either, the error is
     `financial-adoption-not-undone`, since the map may have been made.
     Requests have no timeout (`post`), so a server that never answers keeps
@@ -168,6 +170,9 @@ How it works:
     "…into your split", and held rows with every reason and what the sync
     will do (added beside, or left out after a reconciled match).
   - An account on Actual's own bank sync gets a note to unlink it first.
+  - The preview takes focus when it opens, and focus returns to the
+    account's choice when it closes. The start date is locked while it is
+    open, since the preview is for one date.
   - "Start after them" moves the start date to the day after the last
     overlap and previews again.
   - A stale preview (`financial-preview-changed`, or

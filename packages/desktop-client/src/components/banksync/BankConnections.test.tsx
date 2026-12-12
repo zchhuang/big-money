@@ -1697,6 +1697,54 @@ describe('bank account mapping', () => {
       expect(calls('financial-account-map')).toEqual([]);
     });
 
+    it('can be used from the keyboard and read aloud', async () => {
+      let answer: (value: { data: unknown }) => void = () => undefined;
+      serveOne(withOverlaps, {
+        'financial-account-preview': () =>
+          new Promise(resolve => {
+            answer = resolve;
+          }),
+      });
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const checking = await screen.findByText(
+        'Checking what this would import…',
+      );
+      expect(checking).toHaveAttribute('role', 'status');
+      answer({ data: withOverlaps });
+      const shown = await panel();
+      // The preview takes focus, and the start date waits until it closes.
+      await waitFor(() => expect(shown).toHaveFocus());
+      const card = screen
+        .getAllByRole('listitem')
+        .find(element => element.getAttribute('aria-label') === 'Fixture card');
+      if (!card) throw new Error('No card row');
+      expect(
+        within(card).getByLabelText('Import transactions from'),
+      ).toBeDisabled();
+      // A disabled Import says why, without relying on the "?" mark.
+      expect(
+        within(shown).getByRole('button', { name: /^Import from/ }),
+      ).toHaveAccessibleDescription(
+        'Choose for each transaction marked "choose", then import.',
+      );
+      // Each overlap is read with its amount and outcome, not only its name.
+      const rows = within(shown).getAllByRole('listitem');
+      expect(rows[2]).not.toHaveAttribute('aria-label');
+      expect(rows[2]).toHaveTextContent(/−5\.56.*Will merge into your split/);
+      await userEvent.click(
+        within(shown).getByRole('button', { name: 'Cancel' }),
+      );
+      // Focus goes back to the account's choice.
+      await waitFor(() =>
+        expect(within(card).getAllByRole('button')[0]).toHaveFocus(),
+      );
+      expect(
+        within(card).getByLabelText('Import transactions from'),
+      ).toBeEnabled();
+    });
+
     it.each([
       ['kept', false, ['row-a', 'row-b2']],
       ['let go', true, ['row-b2']],

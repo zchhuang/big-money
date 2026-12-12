@@ -247,10 +247,16 @@ async function mapAndAdopt({
     mapped.error === 'network-failure'
   ) {
     // The answer was lost, perhaps after the server mapped. Ask what it
-    // holds, so an adoption is never left half done.
+    // holds, so an adoption is never left half done. Only the mapping asked
+    // for, account and start date, counts as made: the same account with
+    // its old start date means the map was not.
     const after = await readMapping(id);
     if ('error' in after) return { error: 'financial-adoption-not-undone' };
-    if (!after.data || after.data.actualAccountId !== actualAccountId) {
+    if (
+      !after.data ||
+      after.data.actualAccountId !== actualAccountId ||
+      (after.data.importStartDate ?? null) !== importStartDate
+    ) {
       return mapped;
     }
     mapped = { data: after.data };

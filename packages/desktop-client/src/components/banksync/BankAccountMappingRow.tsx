@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -154,8 +154,18 @@ export function BankAccountMappingRow({
     setPending({ choice, start, preview: result.data });
   }
 
+  // The account's choice, where focus returns when a preview closes.
+  const selectId = useId();
+  const [refocus, setRefocus] = useState(false);
+  useEffect(() => {
+    if (!refocus || isSaving) return;
+    setRefocus(false);
+    document.getElementById(selectId)?.focus();
+  }, [refocus, isSaving, selectId]);
+
   function closePreview() {
     previewRun.current++;
+    if (pending?.preview) setRefocus(true);
     setPending(null);
   }
 
@@ -270,6 +280,7 @@ export function BankAccountMappingRow({
           <Trans>Goes to</Trans>
         </Text>
         <Select
+          id={selectId}
           options={options}
           value={pending ? valueOf(pending.choice) : choiceValue(account)}
           disabled={isSaving}
@@ -306,7 +317,8 @@ export function BankAccountMappingRow({
           type="date"
           aria-label={t('Import transactions from')}
           value={isAllHistory ? '' : startDate}
-          disabled={isSaving || isAllHistory}
+          // The preview is for the date it was opened with.
+          disabled={isSaving || isAllHistory || pending !== null}
           onChangeValue={(value, event) => {
             setStartDate(value);
             setIsDateIncomplete(event.currentTarget.validity.badInput);
@@ -324,7 +336,7 @@ export function BankAccountMappingRow({
         >
           <Checkbox
             checked={isAllHistory}
-            disabled={isSaving}
+            disabled={isSaving || pending !== null}
             onChange={event => {
               setIsAllHistory(event.currentTarget.checked);
               setNeedsDate(false);
@@ -349,6 +361,7 @@ export function BankAccountMappingRow({
       )}
       {pending && !pending.preview && (
         <Text
+          role="status"
           style={{
             flexBasis: '100%',
             fontSize: 12,

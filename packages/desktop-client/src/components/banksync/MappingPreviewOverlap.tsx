@@ -89,7 +89,6 @@ export function MappingPreviewOverlap({
   return (
     <View
       role="listitem"
-      aria-label={`${transaction.date} ${transaction.imported_payee}`}
       style={{
         gap: 4,
         padding: '8px 0',

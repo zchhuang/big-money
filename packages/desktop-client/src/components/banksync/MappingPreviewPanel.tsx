@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -76,11 +76,19 @@ export function MappingPreviewPanel({
     whiteSpace: 'nowrap' as const,
   };
   const label = { fontSize: 12, color: theme.pageTextSubdued };
+  const hintId = useId();
+  // Focus comes here when the preview opens, so it is read first.
+  const region = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    region.current?.focus();
+  }, []);
   const buttonHeight = isNarrowWidth ? { minHeight: 40 } : {};
 
   return (
     <View
+      ref={region}
       role="region"
+      tabIndex={-1}
       aria-label={t('Preview of this import')}
       style={{
         flexBasis: '100%',
@@ -215,6 +223,7 @@ export function MappingPreviewPanel({
         <Button
           variant="primary"
           isDisabled={isSaving || undecided}
+          aria-describedby={undecided ? hintId : undefined}
           onPress={() => onImport(adoptions(overlaps, decisions))}
           style={buttonHeight}
         >
@@ -241,8 +250,10 @@ export function MappingPreviewPanel({
           <Trans>Cancel</Trans>
         </Button>
         {undecided && (
-          <Text style={{ fontSize: 12, color: theme.brand }}>
-            <Trans>Choose for each transaction marked ?, then import.</Trans>
+          <Text id={hintId} style={{ fontSize: 12, color: theme.brand }}>
+            <Trans>
+              Choose for each transaction marked "choose", then import.
+            </Trans>
           </Text>
         )}
       </View>

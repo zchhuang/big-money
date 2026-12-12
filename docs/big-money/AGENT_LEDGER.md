@@ -3160,3 +3160,16 @@ and completed-task reports. Their checks are historical results, not new reruns.
     `docs/pr-evidence/w2-3-preview/`.
 - **Remaining:** milestone 4 (Sandbox acceptance and ROADMAP evidence),
   then slice 2 (the held list).
+- **Review fixes (coordinator, 2026-12-12):**
+  - A lost map answer counts as applied only when the server holds the
+    account and the start date asked for. Before, the same account with
+    its old date read as applied, and the adoption went ahead against the
+    old date.
+  - Accessibility:
+    - "Checking…" is a status;
+    - focus moves to the preview and back to the account's choice;
+    - a disabled Import is described by its hint, which no longer relies on "?";
+    - overlap rows have no label overriding their text;
+    - the start date is locked while a preview is open.
+  - Each fix has a test that fails without it. Six breaks, one per fix,
+    each turned it red.
