@@ -191,9 +191,7 @@ export function AccountHeader({
   const searchInput = useRef<HTMLInputElement>(null);
   const reconcileRef = useRef(null);
   const splitsExpanded = useSplitsExpanded();
-  const syncServerStatus = useSyncServerStatus();
-  const isUsingServer = syncServerStatus !== 'no-server';
-  const isServerOffline = syncServerStatus === 'offline';
+  const isServerOffline = useSyncServerStatus() === 'offline';
   const [_, setExpandSplitsPref] = useLocalPref('expand-splits');
   const [showNetWorthChartPref, _setShowNetWorthChartPref] = useSyncedPref(
     `show-account-${accountId}-net-worth-chart`,
@@ -205,17 +203,16 @@ export function AccountHeader({
 
   const { data: financialAccounts = [] } = useQuery({
     ...financialQueries.accounts(),
-    enabled: isUsingServer,
   });
   const mappedIds = mappedAccountIds(financialAccounts);
   function isSyncable(candidate: AccountEntity) {
     return !!candidate.account_id || mappedIds.includes(candidate.id);
   }
 
-  let canSync = !!(account && isSyncable(account) && isUsingServer);
+  let canSync = !!(account && isSyncable(account));
   if (!account) {
     // All accounts - check for any syncable account
-    canSync = accounts.some(isSyncable) && isUsingServer;
+    canSync = accounts.some(isSyncable);
   }
 
   // Only show the ability to make linked transfers on multi-account views.

@@ -12,7 +12,6 @@ import { theme } from '@actual-app/components/theme';
 import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
 
-import { useSyncServerStatus } from '#hooks/useSyncServerStatus';
 import { useSyncStatus } from '#hooks/useSyncStatus';
 import type { SyncState } from '#hooks/useSyncStatus';
 
@@ -26,18 +25,12 @@ type SyncPresentation = {
 
 export function SyncStatusLine() {
   const { t } = useTranslation();
-  const serverStatus = useSyncServerStatus();
   const { isSyncing, syncState } = useSyncStatus();
 
   const presentations: Record<
-    'no-server' | 'syncing' | 'synced' | Exclude<SyncState, null>,
+    'syncing' | 'synced' | Exclude<SyncState, null>,
     SyncPresentation
   > = {
-    'no-server': {
-      Icon: SvgCloudUnknown,
-      color: theme.sidebarTextSubdued,
-      label: t('Local only'),
-    },
     syncing: {
       Icon: SvgCloudCheck,
       color: theme.sidebarTextSubdued,
@@ -70,12 +63,7 @@ export function SyncStatusLine() {
     },
   };
 
-  const statusKey =
-    serverStatus === 'no-server'
-      ? 'no-server'
-      : isSyncing
-        ? 'syncing'
-        : (syncState ?? 'synced');
+  const statusKey = isSyncing ? 'syncing' : (syncState ?? 'synced');
   const { Icon, color, label } = presentations[statusKey];
 
   return (

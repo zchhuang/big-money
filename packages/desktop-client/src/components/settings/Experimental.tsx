@@ -134,14 +134,12 @@ function ServerFeatureToggle({
 }: ServerFeatureToggleProps) {
   const [enabled, setEnabled] = useServerPref(prefName);
 
-  const syncServerStatus = useSyncServerStatus();
-  const isUsingServer = syncServerStatus !== 'no-server';
-  const isServerOffline = syncServerStatus === 'offline';
+  const isServerOffline = useSyncServerStatus() === 'offline';
   const { hasPermission } = useAuth();
   const loginMethod = useLoginMethod();
   const multiuserEnabled = useMultiuserEnabled();
 
-  if (!isUsingServer || isServerOffline) {
+  if (isServerOffline) {
     return null;
   }
 
@@ -184,7 +182,6 @@ export function ExperimentalFeatures() {
   const [, setGoalTemplatesUIPref] = useSyncedPref(
     'flags.goalTemplatesUIEnabled',
   );
-  const isUsingServer = useSyncServerStatus() !== 'no-server';
 
   const showServerPrefs =
     localStorage.getItem('devEnableServerPrefs') === 'true';
@@ -273,22 +270,18 @@ export function ExperimentalFeatures() {
       >
         <Trans>Monte Carlo Analysis Report</Trans>
       </FeatureToggle>
-      {isUsingServer && (
-        <FeatureToggle
-          flag="enableBanking"
-          feedbackLink="https://github.com/zchhuang/big-money/issues"
-        >
-          <Trans>Enable Banking sync (EU banks)</Trans>
-        </FeatureToggle>
-      )}
-      {isUsingServer && (
-        <FeatureToggle
-          flag="akahuBankSync"
-          feedbackLink="https://github.com/zchhuang/big-money/issues"
-        >
-          <Trans>Akahu Bank Sync (NZ banks)</Trans>
-        </FeatureToggle>
-      )}
+      <FeatureToggle
+        flag="enableBanking"
+        feedbackLink="https://github.com/zchhuang/big-money/issues"
+      >
+        <Trans>Enable Banking sync (EU banks)</Trans>
+      </FeatureToggle>
+      <FeatureToggle
+        flag="akahuBankSync"
+        feedbackLink="https://github.com/zchhuang/big-money/issues"
+      >
+        <Trans>Akahu Bank Sync (NZ banks)</Trans>
+      </FeatureToggle>
       {showServerPrefs && (
         <ServerFeatureToggle
           prefName="flags.plugins"
