@@ -949,11 +949,13 @@ facts from forecasts. Unavailable data is shown as unknown rather than zero.
 ### W10. Alerts and Notifications
 
 **Progress (2026-12-12):** planned in `plans/alerts.md` (approved by the
-coordinator). Milestone 1 is implemented on `claude/alerts-framework-35cda9`:
-the alert model and storage, evaluation as background jobs, the
-`connection.attention` source, the inbox routes and loot-core handlers (see
-[ALERTS.md](ALERTS.md)). The inbox screen, phone delivery, preferences and
-the other alert types remain.
+coordinator). Milestone 1 is on main (#83): the alert model and storage,
+evaluation as background jobs, the `connection.attention` source, the inbox
+routes and loot-core handlers (see [ALERTS.md](ALERTS.md)). Milestone 2, the
+inbox screen at `/inbox` with an unread count in the navigation, is on main
+(#88). Milestone 4 (large transactions, low balances, the daily summary and
+their settings) is planned in four PRs in `plans/alerts.md`; phone delivery
+(M3) waits on the owner's choice of channel.
 
 **Owns:** alert sources, the alert model and inbox, per-person preferences,
 delivery channels and their log. Other workstreams raise their alerts
