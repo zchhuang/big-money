@@ -89,7 +89,7 @@ describe('venmoEmailSource', () => {
         date: '2026-11-12',
       },
       'venmo:transfer:4100000000000000011': {
-        minor: '-5000',
+        minor: '-4912',
         status: 'posted',
         verification: 'verified',
         transfer: true,
@@ -311,7 +311,10 @@ describe('venmoEmailSource', () => {
     };
     ingest([initiated, completed]);
     expect(stored()).toMatchObject({
-      'venmo:transfer:4100000000000000011': { status: 'posted' },
+      'venmo:transfer:4100000000000000011': {
+        status: 'posted',
+        minor: '-4912',
+      },
       'venmo:transfer:4100000000000000011:fee': { minor: '-88' },
     });
   });
@@ -339,5 +342,53 @@ describe('venmoEmailSource', () => {
         observedAt: '2026-12-01T00:00:00Z',
       }),
     ).toThrow('invalid-venmo-cursor');
+  });
+
+  it('takes the instant fee out of the transfer, so the two legs make the amount', () => {
+    ingest([fixtures.instantTransfer]);
+    const records = stored();
+    expect(
+      BigInt(records['venmo:transfer:4100000000000000011'].minor) +
+        BigInt(records['venmo:transfer:4100000000000000011:fee'].minor),
+    ).toBe(-5000n);
+  });
+
+  it('lets no note overwrite a stored payment or invent a funding leg', () => {
+    ingest([fixtures.paymentSentFromBalance]);
+    ingest([fixtures.noteInjectsTransactionId, fixtures.noteInjectsFunding]);
+    const records = stored();
+    expect(records['venmo:payment:4100000000000000001']).toMatchObject({
+      minor: '-1250',
+      description: 'Test Person · Test dinner',
+    });
+    expect(records['email:msg-111']).toMatchObject({
+      minor: '100',
+      verification: 'unverified',
+    });
+    expect(records['venmo:payment:4100000000000000112']).toMatchObject({
+      minor: '-200',
+      verification: 'unverified',
+    });
+    expect(records['venmo:payment:4100000000000000112:funding']).toBe(
+      undefined,
+    );
+  });
+
+  it("sends a card-funded payment's funding leg to review, since Venmo may add a fee", () => {
+    const { report } = ingest([fixtures.paymentSentFromCard]);
+    expect(stored()).toMatchObject({
+      'venmo:payment:4100000000000000110': {
+        minor: '-4000',
+        verification: 'verified',
+      },
+      'venmo:payment:4100000000000000110:funding': {
+        minor: '4000',
+        verification: 'unverified',
+        transfer: true,
+      },
+    });
+    expect(report().warnings).toEqual([
+      { messageId: 'msg-110', reason: 'card-funding-unverified' },
+    ]);
   });
 });

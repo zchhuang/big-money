@@ -2298,6 +2298,16 @@ and completed-task reports. Their checks are historical results, not new reruns.
     - A family in the external ID.
   - Nits fixed: zero, signed and leading-zero amounts.
   - Recorded as unverified: dating in the sender's offset.
+- **Coordinator review fixes (fail-first, 5 more mutations caught):**
+  - Fields are read only above the Note, so a note's line break cannot
+    supply a Transaction ID (which would overwrite a stored payment) or a
+    bank funding.
+  - Instant transfers are fee-inclusive: −(X − fee) and −fee.
+  - Card-funded funding legs are `unverified`, with a warning.
+  - A fee from an earlier email is carried into the newer one.
+  - `PARSER_VERSION` is asserted below 100.
+  - Documented: one cursor gives one batch. Docs list the fee guesses.
+  - 55 tests.
 - **Checks:** `src/venmo` has 50 tests passing. 21 deliberate mutations each
   failed a test. The first 12:
   - any sender; spoof skipped; UTC date; loose amount;

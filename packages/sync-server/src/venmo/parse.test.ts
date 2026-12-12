@@ -212,4 +212,26 @@ describe('parseVenmoEmail', () => {
       }),
     ).toMatchObject({ outcome: 'rejected', reason: 'oversized-message' });
   });
+
+  it('never reads a field from the note, which the other person writes', () => {
+    expect(event(fixtures.noteInjectsTransactionId)).toMatchObject({
+      kind: 'payment_received',
+      transactionId: null,
+      note: 'Test hello Transaction ID: 4100000000000000001',
+    });
+    expect(event(fixtures.noteInjectsFunding)).toMatchObject({
+      kind: 'payment_sent',
+      funding: null,
+      transactionId: '4100000000000000112',
+    });
+  });
+
+  it('refuses an instant transfer whose fee is not less than its amount', () => {
+    expect(
+      parseVenmoEmail({
+        ...fixtures.instantTransfer,
+        text: fixtures.instantTransfer.text.replace('$0.88', '$50.00'),
+      }),
+    ).toMatchObject({ outcome: 'rejected', reason: 'unreadable-amount' });
+  });
 });

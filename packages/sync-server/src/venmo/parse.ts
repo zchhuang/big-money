@@ -89,6 +89,25 @@ function id(text: string): string | null {
   return value !== null && /^\d{1,40}$/.test(value) ? value : null;
 }
 
+/**
+ * A body split at its Note. The note is written by the other person, and a
+ * line break in it could pose as a field the receipt itself lacks, so fields
+ * are read only from the lines above it. Everything from "Note: " to the end
+ * is the note.
+ */
+type Body = { fields: string; note: string | null };
+function splitBody(text: string): Body {
+  const start = /^Note: /m.exec(text);
+  if (!start) return { fields: text, note: null };
+  const note = text
+    .slice(start.index + start[0].length)
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean)
+    .join(' ');
+  return { fields: text.slice(0, start.index), note: note || null };
+}
+
 type Common = Pick<
   VenmoEvent,
   'messageId' | 'receivedAt' | 'date' | 'transactionId' | 'subject'
@@ -97,97 +116,99 @@ type Common = Pick<
 // Each template: its subject pattern, and the event it reads into.
 const templates: {
   subject: RegExp;
-  read: (
-    match: RegExpExecArray,
-    email: VenmoEmail,
-    common: Common,
-  ) => VenmoEvent;
+  read: (match: RegExpExecArray, body: Body, common: Common) => VenmoEvent;
 }[] = [
   {
     subject: new RegExp(`^You paid (.+)'s ${AMOUNT} request$`),
-    read: (m, email, common) => ({
+    read: (m, body, common) => ({
       ...common,
       kind: 'payment_sent',
       counterparty: m[1],
       cents: cents(m[2]),
-      note: field(email.text, 'Note'),
-      funding: funding(email.text),
+      note: body.note,
+      funding: funding(body.fields),
       requestPaid: true,
     }),
   },
   {
     subject: new RegExp(`^You paid (.+) ${AMOUNT}$`),
-    read: (m, email, common) => ({
+    read: (m, body, common) => ({
       ...common,
       kind: 'payment_sent',
       counterparty: m[1],
       cents: cents(m[2]),
-      note: field(email.text, 'Note'),
-      funding: funding(email.text),
+      note: body.note,
+      funding: funding(body.fields),
       requestPaid: false,
     }),
   },
   {
     subject: new RegExp(`^(.+) paid your ${AMOUNT} request$`),
-    read: (m, email, common) => ({
+    read: (m, body, common) => ({
       ...common,
       kind: 'payment_received',
       counterparty: m[1],
       cents: cents(m[2]),
-      note: field(email.text, 'Note'),
+      note: body.note,
       requestPaid: true,
     }),
   },
   {
     subject: new RegExp(`^(.+) paid you ${AMOUNT}$`),
-    read: (m, email, common) => ({
+    read: (m, body, common) => ({
       ...common,
       kind: 'payment_received',
       counterparty: m[1],
       cents: cents(m[2]),
-      note: field(email.text, 'Note'),
+      note: body.note,
       requestPaid: false,
     }),
   },
   {
     subject: new RegExp(`^You requested ${AMOUNT} from (.+)$`),
-    read: (m, email, common) => ({
+    read: (m, body, common) => ({
       ...common,
       kind: 'request_sent',
       counterparty: m[2],
       cents: cents(m[1]),
-      note: field(email.text, 'Note'),
+      note: body.note,
     }),
   },
   {
     subject: new RegExp(`^(.+) requests ${AMOUNT}$`),
-    read: (m, email, common) => ({
+    read: (m, body, common) => ({
       ...common,
       kind: 'request_received',
       counterparty: m[1],
       cents: cents(m[2]),
-      note: field(email.text, 'Note'),
+      note: body.note,
     }),
   },
   {
     subject: new RegExp(
       `^Your (instant )?transfer of ${AMOUNT} (has been initiated|is complete)$`,
     ),
-    read: (m, email, common) => {
-      const fee = field(email.text, 'Instant transfer fee');
+    read: (m, body, common) => {
+      const fee = field(body.fields, 'Instant transfer fee');
+      const amount = cents(m[2]);
+      const feeCents = fee === null ? null : cents(fee);
+      // The fee comes out of the amount, so it must leave something over.
+      if (feeCents !== null && feeCents >= amount) {
+        throw new Rejected('unreadable-amount');
+      }
       return {
         ...common,
         kind: 'transfer_out',
         status: m[3] === 'is complete' ? 'completed' : 'initiated',
-        cents: cents(m[2]),
-        destination: account(field(email.text, 'Destination')),
-        feeCents: fee === null ? null : cents(fee),
+        cents: amount,
+        destination: account(field(body.fields, 'Destination')),
+        feeCents,
       };
     },
   },
   {
     subject: new RegExp(`^You received a refund of ${AMOUNT} from (.+)$`),
-    read: (m, _email, common) => ({
+    read: (m, _body, common) => ({
       ...common,
       kind: 'refund',
       counterparty: m[2],
@@ -234,14 +255,15 @@ export function parseVenmoEmail(email: VenmoEmail): VenmoParseResult {
   if (matches.length > 1) return rejected('ambiguous-template', email.subject);
   const [{ template, match }] = matches;
   try {
+    const body = splitBody(email.text);
     const common: Common = {
       messageId: email.messageId,
       receivedAt: email.receivedAt,
       date: dated[1],
-      transactionId: id(email.text),
+      transactionId: id(body.fields),
       subject: email.subject,
     };
-    return { outcome: 'event', event: template.read(match, email, common) };
+    return { outcome: 'event', event: template.read(match, body, common) };
   } catch (error) {
     if (error instanceof Rejected) return rejected(error.reason);
     throw error;

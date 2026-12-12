@@ -54,7 +54,7 @@ per connection: "Venmo" (`venmo-balance`, USD).
 | You paid NAME's $X request / NAME paid your $X request      | payment, `requestPaid`              | as for a payment                                                                                                                    |
 | NAME requests $X / You requested $X from NAME               | `request_received` / `request_sent` | none: a request moves no money. It is listed in `report().requests`                                                                 |
 | Your transfer of $X has been initiated / is complete        | `transfer_out`                      | −X with `transferHint`, pending then posted                                                                                         |
-| Your instant transfer of $X is complete (with a fee)        | `transfer_out` with fee             | −X, and −fee `:fee` "Instant transfer fee"                                                                                          |
+| Your instant transfer of $X is complete (with a fee)        | `transfer_out` with fee             | −(X − fee) with `transferHint`, and −fee `:fee` "Instant transfer fee": −X together, and the bank receives X − fee (unverified)     |
 | You received a refund of $X from NAME                       | `refund`                            | +X                                                                                                                                  |
 
 ## Rules
@@ -63,10 +63,9 @@ per connection: "Venmo" (`venmo-balance`, USD).
   "Transaction ID" or "Transfer ID". The family is `payment`, `transfer` or
   `refund`, so a refund that quotes its payment's ID stays a record of its
   own.
-  - Several emails about one record are merged leg by leg: each record
-    (the main one, `:funding`, `:fee`) comes from the newest email that gave
-    it. So "completed" replaces "initiated", and a fee only the earlier
-    email stated is kept.
+  - Several emails about one record make one event, from the newest email,
+    so "completed" replaces "initiated". A transfer keeps a fee an earlier
+    email stated when the newer one leaves it out.
   - "Newest" means the later `Date`, then completed over initiated, then the
     higher message ID, so the result never depends on the order mail
     arrives in.
@@ -77,6 +76,16 @@ per connection: "Venmo" (`venmo-balance`, USD).
   recorded as a plain wallet debit, `unverified`, with a `funding-unstated`
   warning. It may have come from a bank and be counted twice, so it goes to
   review rather than being guessed.
+- **Card funding.** A card-funded payment's `:funding` leg is `unverified`,
+  with a `card-funding-unverified` warning. Venmo may add a card fee, so the
+  card charge need not equal +X. The leg goes to review rather than linking
+  to the card's charge on its own. The payment leg itself stays verified.
+- **The note is never read for fields.** The other person writes the note,
+  and a line break in it could pose as a field the receipt lacks: an
+  existing payment's Transaction ID, or a bank funding. So everything from
+  the first `Note: ` line to the end is note text, and fields are read only
+  from the lines above it. This assumes the note comes last on the receipt,
+  which is unverified.
 - **Money and dates.**
   - Amounts are read exactly: `$1,234.56` becomes 123456 cents.
   - An amount in another currency is rejected as `unsupported-currency`,
@@ -110,9 +119,11 @@ per connection: "Venmo" (`venmo-balance`, USD).
   - An email whose subject two templates could read, for example a display
     name made of another template's words ("You paid Test paid you $5.00"):
     `ambiguous-template`.
-  - A labelled line (Transaction ID, Payment method, Note, and so on) seen
-    twice, or both a Transaction ID and a Transfer ID: `ambiguous-template`.
-    This stops a note with a line break from supplying its own ID.
+  - A labelled line (Transaction ID, Payment method, and so on) seen twice
+    above the note, or both a Transaction ID and a Transfer ID:
+    `ambiguous-template`.
+  - An instant transfer whose fee is not less than its amount:
+    `unreadable-amount`.
   - A zero amount, a signed amount, or leading zeros: `unreadable-amount`.
   - A subject over 300 characters or a body over 20,000:
     `oversized-message`. These are checked before any pattern runs.
@@ -125,7 +136,8 @@ per connection: "Venmo" (`venmo-balance`, USD).
 - `read` and `skipped`;
 - `rejected`, each with `messageId`, `reason`, and the `subject` for an
   unknown or ambiguous template, so a new template can be recognized;
-- `warnings`: `missing-transaction-id` and `funding-unstated`;
+- `warnings`: `missing-transaction-id`, `funding-unstated` and
+  `card-funding-unverified`;
 - `requests`.
 
 Rejections are also in the batch's `rejected`, so ingestion reports them.
@@ -138,10 +150,18 @@ Rejections are also in the batch's `rejected`, so ingestion reports them.
 - **Email is not complete history.** Deleted or filtered mail means missing
   records, and nothing shows the gap. Venmo's CSV statements could fill it
   later.
-- **A note can still add a labelled line the email lacked.** For example, a
-  "Payment method: Venmo balance" line in a note, on a receipt that has
-  none, hides a bank funding. A labelled line seen twice is refused, but a
-  single injected one is not. Real templates may allow anchoring fields to
-  their position.
+- **Where the note sits.** Fields are read only above the first `Note: `
+  line. If real receipts put fields after the note, those fields would be
+  lost (as note text), not misread.
+- **Fees (guesses).**
+  - An instant transfer is read as fee-inclusive: the wallet loses X and the
+    bank receives X − fee. If Venmo instead takes the fee on top, the wallet
+    would really lose X + fee.
+  - A card-funded payment may carry a fee of about 3%, so its funding leg
+    goes to review.
+  - Real mail, and the bank's own deposit and card charge, will settle both.
+- **Dates.** The date is the `Date` header's calendar day in its own offset.
+  If Venmo stamps mail in UTC, an evening payment in a US time zone lands on
+  the next day.
 - **No connector yet.** There is no Gmail transport, refresh job or Bank Sync
   row. They need the user's Gmail authorization.

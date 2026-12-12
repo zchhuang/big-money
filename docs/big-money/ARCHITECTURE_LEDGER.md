@@ -584,6 +584,10 @@ Fetching, decoding and authenticity checks (DKIM) belong to a later
   version) but never the body.
 - The parser trusts a message only when the transport says it passed DKIM
   (`authenticated`).
+- Fields are read only from the lines above the Note, which the other
+  person writes.
+- Instant transfers are read as fee-inclusive. Card-funded funding legs are
+  `unverified`, so they go to review rather than linking on their own.
 - The batch version comes from a non-decreasing mailbox cursor that the
   transport passes, times 100, plus the parser version. It never comes from
   `Date` headers.

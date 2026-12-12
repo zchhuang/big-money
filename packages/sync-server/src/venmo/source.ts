@@ -30,7 +30,11 @@ const USD = { code: 'USD', scale: 2 };
 
 export type VenmoWarning = {
   messageId: string;
-  reason: 'missing-transaction-id' | 'funding-unstated';
+  reason:
+    | 'missing-transaction-id'
+    | 'funding-unstated'
+    /** Venmo may charge a card fee, so the funding amount is unsure. */
+    | 'card-funding-unverified';
 };
 
 export type VenmoReport = {
@@ -43,7 +47,7 @@ export type VenmoReport = {
   rejected: {
     messageId: string;
     reason: VenmoRejectionReason;
-    /** Only for an unknown template, so a new one can be recognized. */
+    /** For an unknown or ambiguous template, so it can be recognized. */
     subject: string | null;
   }[];
   /** Recorded, but as unverified: they need a look. */
@@ -84,6 +88,17 @@ function family(event: VenmoEvent) {
 }
 
 /**
+ * The record an event belongs to. The family keeps a refund that quotes its
+ * payment's ID from replacing that payment; only a transfer's own emails
+ * share a record.
+ */
+function recordId(event: VenmoEvent) {
+  return event.transactionId
+    ? `venmo:${family(event)}:${event.transactionId}`
+    : `email:${event.messageId}`;
+}
+
+/**
  * Which of two emails about one record is newer: the later `Date`, then a
  * completed transfer over an initiated one, then the higher message ID, so
  * the choice never depends on the order mail arrives in.
@@ -106,11 +121,7 @@ function transactions(
   email: VenmoEmail,
 ): { records: SourceTransaction[]; warnings: VenmoWarning[] } {
   const warnings: VenmoWarning[] = [];
-  // The family keeps a refund that quotes its payment's ID from replacing
-  // that payment; only a transfer's own emails share a record.
-  const externalId = event.transactionId
-    ? `venmo:${family(event)}:${event.transactionId}`
-    : `email:${event.messageId}`;
+  const externalId = recordId(event);
   if (!event.transactionId) {
     warnings.push({
       messageId: event.messageId,
@@ -149,8 +160,18 @@ function transactions(
       }
       // Paid from a bank or card: the money came in and went straight out,
       // so the wallet nets to zero and the bank's debit matches the leg in.
+      // A card may carry a fee Venmo adds on top, so a card's leg is not
+      // trusted to match the charge: it goes to review instead of linking.
+      const isCard = event.funding.kind === 'card';
+      if (isCard) {
+        warnings.push({
+          messageId: event.messageId,
+          reason: 'card-funding-unverified',
+        });
+      }
       const funding: SourceTransaction = {
         ...base,
+        verification: isCard ? 'unverified' : base.verification,
         externalId: `${externalId}:funding`,
         amount: money(event.cents, 1),
         description: `From ${describeAccount(event.funding)}`,
@@ -192,7 +213,9 @@ function transactions(
       const transfer: SourceTransaction = {
         ...base,
         externalId,
-        amount: money(event.cents, -1),
+        // Fee-inclusive (unverified): the wallet loses the amount, and the
+        // bank receives the amount less the fee.
+        amount: money(event.cents - (event.feeCents ?? 0n), -1),
         description: event.destination
           ? `Transfer to ${describeAccount(event.destination)}`
           : 'Transfer to bank',
@@ -229,6 +252,11 @@ export type VenmoReadOptions = {
    * `historyId`). It must never decrease for a connection: the batch version
    * comes from it, not from `Date` headers, which a sender sets and which a
    * read of older mail would send backwards.
+   *
+   * One cursor is one batch: a cursor must always come with the same emails.
+   * Reading different mail at a cursor already used gives that batch's
+   * version to different content, which the financial service refuses as a
+   * version conflict.
    */
   cursor: number;
   /** When the mail was fetched. */
@@ -237,6 +265,13 @@ export type VenmoReadOptions = {
 
 /** Room for the parser version inside the batch version. */
 const PARSER_SLOTS = 100;
+if (
+  !Number.isInteger(PARSER_VERSION) ||
+  PARSER_VERSION < 1 ||
+  PARSER_VERSION >= PARSER_SLOTS
+) {
+  throw new Error('invalid-venmo-parser-version');
+}
 
 /**
  * A source for one mailbox's Venmo email. `report()` describes the latest
@@ -278,16 +313,17 @@ export function venmoEmailSource({
         requests: [],
       };
       const rejected: SourceRejection[] = [];
-      // Each record, and each event's warnings, from the newest email about
-      // it, so "completed" replaces "initiated" and a fee one email gave is
-      // kept when a later one leaves it out.
-      const records = new Map<
+      // One event per record: the newest email about it, so "completed"
+      // replaces "initiated". A transfer keeps a fee an earlier email gave
+      // when the newer one leaves it out.
+      const events = new Map<
         string,
-        { rank: Rank; record: SourceTransaction }
-      >();
-      const warnings = new Map<
-        string,
-        { rank: Rank; warnings: VenmoWarning[] }
+        {
+          rank: Rank;
+          event: VenmoEvent;
+          email: VenmoEmail;
+          feeCents: bigint | null;
+        }
       >();
       for (const email of emails) {
         const result = parseVenmoEmail(email);
@@ -316,25 +352,33 @@ export function venmoEmailSource({
           report.requests.push(event);
           continue;
         }
-        const made = transactions(event, email);
+        const key = recordId(event);
         const at = rank(event);
-        for (const record of made.records) {
-          const seen = records.get(record.externalId);
-          if (!seen || isNewer(at, seen.rank)) {
-            records.set(record.externalId, { rank: at, record });
-          }
-        }
-        const key = made.records[0].externalId;
-        const seen = warnings.get(key);
-        if (!seen || isNewer(at, seen.rank)) {
-          warnings.set(key, { rank: at, warnings: made.warnings });
+        const fee = event.kind === 'transfer_out' ? event.feeCents : null;
+        const seen = events.get(key);
+        if (!seen) {
+          events.set(key, { rank: at, event, email, feeCents: fee });
+        } else if (isNewer(at, seen.rank)) {
+          events.set(key, {
+            rank: at,
+            event,
+            email,
+            feeCents: fee ?? seen.feeCents,
+          });
+        } else if (seen.feeCents === null) {
+          seen.feeCents = fee;
         }
       }
-      for (const entry of warnings.values()) {
-        report.warnings.push(...entry.warnings);
+      const transactionsOut: SourceTransaction[] = [];
+      for (const { event, email, feeCents } of events.values()) {
+        const merged =
+          event.kind === 'transfer_out' ? { ...event, feeCents } : event;
+        const made = transactions(merged, email);
+        transactionsOut.push(...made.records);
+        report.warnings.push(...made.warnings);
       }
       latest = report;
-      if (records.size === 0 && rejected.length === 0) return [];
+      if (transactionsOut.length === 0 && rejected.length === 0) return [];
       const batch: SourceBatch = {
         source: { provider: PROVIDER, connectionId },
         version,
@@ -345,7 +389,7 @@ export function venmoEmailSource({
             definition: { name: 'Venmo', type: 'wallet', currency: USD },
           },
         ],
-        transactions: [...records.values()].map(entry => entry.record),
+        transactions: transactionsOut,
         coverage: { kind: 'partial', removed: [] },
         rejected,
       };

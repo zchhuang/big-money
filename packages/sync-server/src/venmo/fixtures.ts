@@ -31,9 +31,9 @@ export const paymentSentFromBalance = email(
   'You paid Test Person $12.50',
   [
     'You paid Test Person $12.50',
-    'Note: Test dinner',
     'Payment method: Venmo balance',
     'Transaction ID: 4100000000000000001',
+    'Note: Test dinner',
   ],
 );
 
@@ -43,9 +43,9 @@ export const paymentSentFromBank = email(
   'You paid Test Shop $1,234.56',
   [
     'You paid Test Shop $1,234.56',
-    'Note: Test order',
     'Payment method: Bank account ending in 1234',
     'Transaction ID: 4100000000000000002',
+    'Note: Test order',
   ],
 );
 
@@ -55,8 +55,8 @@ export const paymentSentFundingUnstated = email(
   'You paid Test Person $5.00',
   [
     'You paid Test Person $5.00',
-    'Note: Test coffee',
     'Transaction ID: 4100000000000000003',
+    'Note: Test coffee',
   ],
 );
 
@@ -66,8 +66,8 @@ export const paymentReceived = email(
   'Test Person paid you $20.00',
   [
     'Test Person paid you $20.00',
-    'Note: Test tickets',
     'Transaction ID: 4100000000000000004',
+    'Note: Test tickets',
   ],
 );
 
@@ -91,8 +91,8 @@ export const requestPaidByThem = email(
   'Test Person paid your $8.00 request',
   [
     'Test Person paid your $8.00 request',
-    'Note: Test parking',
     'Transaction ID: 4100000000000000007',
+    'Note: Test parking',
   ],
 );
 
@@ -102,9 +102,9 @@ export const requestPaidByYou = email(
   "You paid Test Person's $15.00 request",
   [
     "You paid Test Person's $15.00 request",
-    'Note: Test groceries',
     'Payment method: Venmo balance',
     'Transaction ID: 4100000000000000008',
+    'Note: Test groceries',
   ],
 );
 
@@ -158,8 +158,8 @@ export const paymentWithoutTransactionId = email(
   'You paid Test Person $3.00',
   [
     'You paid Test Person $3.00',
-    'Note: Test snack',
     'Payment method: Venmo balance',
+    'Note: Test snack',
   ],
 );
 
@@ -246,15 +246,54 @@ export const ambiguousName = email(
   ['Transaction ID: 4100000000000000108'],
 );
 
-/** A note with a line break that tries to supply its own Transaction ID. */
+/** A Transaction ID line given twice. */
 export const injectedTransactionId = email(
   'msg-109',
   '2026-11-03T09:00:00-08:00',
   'Test Person paid you $1.00',
   [
     'Test Person paid you $1.00',
-    'Note: Test hello',
     'Transaction ID: 4100000000000000001',
     'Transaction ID: 4100000000000000109',
+    'Note: Test hello',
+  ],
+);
+
+/** Paid by card: Venmo may add a fee, so the funding amount is unsure. */
+export const paymentSentFromCard = email(
+  'msg-110',
+  '2026-11-15T12:00:00-08:00',
+  'You paid Test Shop $40.00',
+  [
+    'You paid Test Shop $40.00',
+    'Payment method: Card ending in 5678',
+    'Transaction ID: 4100000000000000110',
+    'Note: Test lamp',
+  ],
+);
+
+/**
+ * The note is written by the other person. Each line break in it can look
+ * like a field the receipt itself lacks.
+ */
+export const noteInjectsTransactionId = email(
+  'msg-111',
+  '2026-11-16T12:00:00-08:00',
+  'Test Person paid you $1.00',
+  [
+    'Test Person paid you $1.00',
+    'Note: Test hello',
+    'Transaction ID: 4100000000000000001',
+  ],
+);
+export const noteInjectsFunding = email(
+  'msg-112',
+  '2026-11-16T12:05:00-08:00',
+  'You paid Test Person $2.00',
+  [
+    'You paid Test Person $2.00',
+    'Transaction ID: 4100000000000000112',
+    'Note: Test hello',
+    'Payment method: Bank account ending in 1234',
   ],
 );
