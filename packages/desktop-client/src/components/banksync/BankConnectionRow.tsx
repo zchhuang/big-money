@@ -48,7 +48,7 @@ type BankConnectionRowProps = {
   isAddingInvestments?: boolean;
   onDisconnect: () => void;
   /** How many of its bank accounts go to this budget; absent: none shown. */
-  accountSummary?: { total: number; inBudget: number };
+  accountSummary?: { total: number; inBudget: number; missing: number };
   /** Where its bank accounts go, shown under the row when opened. */
   accountsPanel?: ReactNode;
   /** Open the accounts at once, as after connecting a new bank. */
@@ -144,16 +144,36 @@ export function BankConnectionRow({
             onPress={() => setAccountsOpen(open => !open)}
             style={{
               alignSelf: 'flex-start',
+              justifyContent: 'flex-start',
               marginLeft: -6,
               fontSize: 12,
-              color: theme.pageTextSubdued,
+              color:
+                accountSummary.missing > 0
+                  ? theme.warningText
+                  : theme.pageTextSubdued,
             }}
           >
-            <span aria-hidden="true">{accountsOpen ? '▾ ' : '▸ '}</span>
-            {t('Accounts · {{inBudget}} of {{total}} in this budget', {
-              inBudget: accountSummary.inBudget,
-              total: accountSummary.total,
-            })}
+            {/* The arrow hangs, so a wrapped summary lines up under its text. */}
+            <span style={{ display: 'flex', textAlign: 'left' }}>
+              <span aria-hidden="true" style={{ whiteSpace: 'pre' }}>
+                {accountsOpen ? '▾ ' : '▸ '}
+              </span>
+              <span>
+                {accountSummary.missing > 0
+                  ? t(
+                      'Accounts · {{inBudget}} of {{total}} in this budget · {{missing}} not in the last refresh',
+                      {
+                        inBudget: accountSummary.inBudget,
+                        total: accountSummary.total,
+                        missing: accountSummary.missing,
+                      },
+                    )
+                  : t('Accounts · {{inBudget}} of {{total}} in this budget', {
+                      inBudget: accountSummary.inBudget,
+                      total: accountSummary.total,
+                    })}
+              </span>
+            </span>
           </Button>
         )}
       </View>

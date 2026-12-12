@@ -461,37 +461,7 @@ caller using the store directly must do itself.
 
 An observation carries stable external and account identities, version, receipt
 time, financial date, optional source datetime, money, description, status,
-verification, optional pending predecessor, optional transfer hint, optional
-counterparty, and original JSON source data.
-
-The **counterparty** (`{ name, kind, entityId? }`) is who the money went to or
-came from, as the source names them. `kind` is `merchant` or `person`.
-`entityId` is the source's stable ID for them, when it has one. It is left
-out when the source names nobody, and for money moving between the user's
-own accounts. W2.2 uses it to match a refund or repayment to the purchase it
-pays back (`plans/w2-2-refunds.md`). It never reaches budget rows.
-
-Every adapter names a counterparty the same way (`financial/counterparty.ts`):
-the name is trimmed with its runs of spaces collapsed, and a blank name
-means no counterparty, not a rejected row. Matching compares the entity ID
-when both rows have one, else the name ignoring case and runs of
-spaces. It never compares `kind`, which says only what the source
-knows.
-
-- **Plaid:** the recognized merchant (`merchant_name`, with
-  `merchant_entity_id` as `entityId`). Plaid names people only in free
-  text, so a row without a merchant has none, and a transfer or card
-  payment (`transferHint: true`) has none either.
-- **Venmo:** the other party of a payment or a refund, always a `person`:
-  the mail does not tell a business profile from a person, so a refund has
-  the same kind as the payment it pays back.
-
-Rows stored before counterparties get theirs from the stored Plaid record at
-the next ingestion after a refresh, as an ordinary update. A refresh raises
-the Item's revision, which is the batch version. An ingestion run without a
-refresh reads the same version with new content, so it reports those rows
-as `financial-source-version-conflict` rejections. They are held, not
-removed, until the next refresh.
+verification, optional pending predecessor, and original JSON source data.
 Adapters remain responsible for preserving pagination, source deletion events,
 and authoritative source versions. Removed observations retain the original
 account/date/money context and use status `removed`; an unknown deletion requires
@@ -600,6 +570,38 @@ still holds the budget first, then the lowest profile and account ID. The
 other accounts become unmapped. Their records and budget-row links stay, so
 their rows already in the budget stop following the bank until the same
 account is mapped there again.
+
+## When each account was last collected
+
+Since 2026-12-12 (architecture ledger L018), ingestion records when each
+connection last carried each account.
+
+- Each `financial_account_sources` row holds `seen_version` and `seen_at`,
+  from migration `1797250000000-financial-account-seen`.
+- `financial_source_versions` holds each connection's newest ingested batch
+  version.
+
+Rules:
+
+- A batch carries an account when it lists it in `accounts` or rejects it
+  (`rejected` with `kind: 'account'`). A carried account's `seen_version`
+  moves to the batch's version.
+- `seen_at` moves only when the account was read and registered. It is the
+  account's own `observedAt` when the source gives one (Plaid: when
+  `/accounts/get` last stored it), else the batch's. An unreadable account
+  keeps its last date and is not called missing.
+- An older batch arriving late changes nothing.
+
+`accountList` gives each account `collections`, one entry per connection:
+`{ provider, connectionId, seenAt, missing }`.
+
+- `missing` is true when that connection's newest batch did not carry the
+  account. A batch with no accounts at all marks every one of them.
+- Plaid builds each batch from the Item's stored accounts, which each
+  `/accounts/get` replaces. An account Plaid stops returning therefore drops
+  out of the next batch.
+- Rows from before the migration have no version. They give `seenAt: null`
+  and are not missing until a batch carries them.
 
 ## Bank balances and opening rows
 

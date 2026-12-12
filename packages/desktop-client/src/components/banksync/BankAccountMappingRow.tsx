@@ -6,6 +6,7 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { Input } from '@actual-app/components/input';
 import { Menu } from '@actual-app/components/menu';
 import { Select } from '@actual-app/components/select';
+import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
@@ -24,6 +25,8 @@ type BankAccountMappingRowProps = {
   account: FinancialAccountEntity;
   /** A line under the account kind, such as why it has no holdings. */
   note?: string | null;
+  /** When a refresh last brought it, or that the last one left it out. */
+  collected?: { text: string; isMissing: boolean } | null;
   /** The budget's open accounts it can go to. */
   budgetAccounts: AccountEntity[];
   /** Other bank accounts of this budget that fill the same budget account. */
@@ -63,6 +66,7 @@ function parseChoice(value: string): MappingChoice {
 export function BankAccountMappingRow({
   account,
   note = null,
+  collected = null,
   budgetAccounts,
   sharedWith,
   isSaving,
@@ -149,6 +153,20 @@ export function BankAccountMappingRow({
         {note && (
           <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
             {note}
+          </Text>
+        )}
+        {collected && (
+          <Text
+            style={{
+              ...styles.tnum,
+              fontFamily: 'var(--font-family-figure)',
+              fontSize: 12,
+              color: collected.isMissing
+                ? theme.warningText
+                : theme.pageTextSubdued,
+            }}
+          >
+            {collected.text}
           </Text>
         )}
       </View>

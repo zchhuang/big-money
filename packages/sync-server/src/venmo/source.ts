@@ -2,7 +2,6 @@
 // one wallet account's transactions in a SourceBatch. Normalizes only; it
 // never writes the ledger (sync-server AGENTS.md).
 
-import { counterpartyOf } from '#financial/counterparty';
 import type {
   Json,
   SourceAdapter,
@@ -24,15 +23,8 @@ import { parseVenmoEmail } from './parse';
  * Bumped (below 100) whenever the parser or this adapter would read the same
  * email differently; it is folded into the batch version.
  */
-export const PARSER_VERSION = 2;
-// 2 (2026-12-12): records name their counterparty.
+export const PARSER_VERSION = 1;
 const PROVIDER = 'venmo';
-// Venmo's mail does not tell a business profile from a person, so every
-// counterparty is a person: a refund has the same kind as its payment.
-function withCounterparty(name: string) {
-  const counterparty = counterpartyOf(name, 'person');
-  return counterparty ? { counterparty } : {};
-}
 const WALLET = 'venmo-balance';
 const USD = { code: 'USD', scale: 2 };
 
@@ -157,7 +149,6 @@ function transactions(
         externalId,
         amount: money(event.cents, -1),
         description: withNote(event.counterparty, event.note),
-        ...withCounterparty(event.counterparty),
         status: 'posted',
         // Without its funding source, a payment may have come from a bank
         // and be counted twice: it needs a look.
@@ -198,7 +189,6 @@ function transactions(
             externalId,
             amount: money(event.cents, 1),
             description: withNote(event.counterparty, event.note),
-            ...withCounterparty(event.counterparty),
             status: 'posted',
             raw: provenance(event, email),
           },
@@ -213,7 +203,6 @@ function transactions(
             externalId,
             amount: money(event.cents, 1),
             description: `Refund from ${event.counterparty}`,
-            ...withCounterparty(event.counterparty),
             status: 'posted',
             raw: provenance(event, email),
           },

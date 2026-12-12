@@ -7,11 +7,9 @@ import type {
   Transaction,
 } from 'plaid/legacy';
 
-import { counterpartyOf } from '#financial/counterparty';
 import type {
   AccountBalance,
   AccountDefinition,
-  Counterparty,
   Currency,
   Json,
   Money,
@@ -95,7 +93,6 @@ export type PlaidTransactionInput = Pick<
   | 'amount'
   | 'name'
   | 'merchant_name'
-  | 'merchant_entity_id'
   | 'iso_currency_code'
   | 'unofficial_currency_code'
   | 'pending'
@@ -114,24 +111,6 @@ function isTransferCategory(
       TRANSFER_DETAILED.has(category.detailed))
   );
 }
-// The merchant Plaid recognized. Plaid names people only in free text, so a
-// row without a merchant has no counterparty, and money moving between the
-// user's own accounts has none either (the merchant there is the bank).
-function merchantOf(
-  transaction: PlaidTransactionInput,
-): Counterparty | undefined {
-  if (
-    transaction.personal_finance_category &&
-    isTransferCategory(transaction.personal_finance_category)
-  ) {
-    return undefined;
-  }
-  return counterpartyOf(
-    transaction.merchant_name,
-    'merchant',
-    transaction.merchant_entity_id,
-  );
-}
 // Normalizes one Plaid transaction before its account and batch are known.
 export function plaidSourceTransaction(
   transaction: PlaidTransactionInput,
@@ -146,7 +125,6 @@ export function plaidSourceTransaction(
   const amount = decimalToMoney(String(transaction.amount), currency);
   amount.minor = (-BigInt(amount.minor)).toString();
   const raw: Json = JSON.parse(JSON.stringify(transaction));
-  const counterparty = merchantOf(transaction);
   return {
     externalId: transaction.transaction_id,
     sourceAccountId: transaction.account_id,
@@ -163,7 +141,6 @@ export function plaidSourceTransaction(
           ),
         }
       : {}),
-    ...(counterparty ? { counterparty } : {}),
     ...(transaction.pending_transaction_id
       ? { replacesExternalId: transaction.pending_transaction_id }
       : {}),

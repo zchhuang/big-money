@@ -72,17 +72,6 @@ function validateObservation(observation: Observation) {
   ) {
     throw new Error('invalid-financial-transfer-hint');
   }
-  if (observation.counterparty !== undefined) {
-    const { name, kind, entityId } = observation.counterparty;
-    if (
-      typeof name !== 'string' ||
-      name.trim() === '' ||
-      (kind !== 'merchant' && kind !== 'person') ||
-      (entityId !== undefined && (typeof entityId !== 'string' || !entityId))
-    ) {
-      throw new Error('invalid-financial-counterparty');
-    }
-  }
 }
 
 // Errors the service raises about the data it was given, as opposed to
@@ -436,6 +425,30 @@ export function createFinancialService(
           );
         }
       }
+      // When each account was last collected. An account the source sent
+      // but that could not be read still counts as returned, without a new
+      // date: a rejected record is never treated as gone.
+      for (const entry of batch.accounts) {
+        repository.markAccountSeen(
+          source,
+          entry.externalId,
+          version,
+          accounts.has(entry.externalId)
+            ? (entry.observedAt ?? observedAt)
+            : null,
+        );
+      }
+      for (const rejection of batch.rejected) {
+        if (rejection.kind === 'account') {
+          repository.markAccountSeen(
+            source,
+            rejection.externalId,
+            version,
+            null,
+          );
+        }
+      }
+      repository.recordSourceVersion(source, version);
       const outcomes: IngestionResult['outcome'][] = [];
       for (const transaction of batch.transactions) {
         const acct = accounts.get(transaction.sourceAccountId);
@@ -553,11 +566,16 @@ export function createFinancialService(
       if (fileId !== undefined) activeBudget(fileId);
       return repository.accounts(fileId ?? null);
     },
-    /** The accounts, each with whether its holdings come through. */
+    /**
+     * The accounts, each with whether its holdings come through and when it
+     * was last collected.
+     */
     accountList(fileId?: string): FinancialAccountListEntity[] {
       if (fileId !== undefined) activeBudget(fileId);
+      const collections = repository.accountCollections();
       return repository.accounts(fileId ?? null).map(account => ({
         ...account,
+        collections: collections.get(account.id) ?? [],
         holdings:
           account.type !== 'investment'
             ? null

@@ -1135,6 +1135,7 @@ describe('investment accounts without holdings', () => {
       importStartDate: null,
       connections: [{ provider: 'plaid', connectionId: 'conn-i' }],
       holdings,
+      collections: [],
     };
   }
   it('reads the accounts again once investments are added, so no stale note shows', async () => {
@@ -1230,6 +1231,7 @@ describe('bank account mapping', () => {
       actualAccountId,
       importStartDate: null as string | null,
       connections: [{ provider: 'plaid', connectionId }],
+      collections: [],
     };
   }
   const budget = [
@@ -1596,5 +1598,138 @@ describe('bank account mapping', () => {
     await waitFor(() =>
       expect(calls('financial-accounts-get').length).toBeGreaterThan(before),
     );
+  });
+});
+
+describe('when each account was last collected', () => {
+  function bankAccount(
+    id: string,
+    name: string,
+    collection: { seenAt: string | null; missing: boolean },
+    // The same account through another connection, listed under that one.
+    elsewhere?: { seenAt: string | null; missing: boolean },
+  ) {
+    return {
+      id,
+      name,
+      type: 'bank' as const,
+      currency: { code: 'USD', scale: 2 },
+      actualFileId: null,
+      actualAccountId: null,
+      importStartDate: null,
+      connections: [
+        { provider: 'plaid', connectionId: 'conn-a' },
+        ...(elsewhere ? [{ provider: 'plaid', connectionId: 'conn-b' }] : []),
+      ],
+      holdings: null,
+      collections: [
+        { provider: 'plaid', connectionId: 'conn-a', ...collection },
+        ...(elsewhere
+          ? [{ provider: 'plaid', connectionId: 'conn-b', ...elsewhere }]
+          : []),
+      ],
+    };
+  }
+  function ago(ms: number) {
+    return new Date(Date.now() - ms).toISOString();
+  }
+
+  it("shows each account's last collection, and calls out one the last refresh left out", async () => {
+    serve({
+      'bank-connections-get': () => ({
+        data: [connection('conn-a', 'Fixture Bank', {})],
+      }),
+      'financial-accounts-get': () => ({
+        data: [
+          bankAccount('fa-1', 'Fixture checking', {
+            seenAt: ago(2 * 3_600_000),
+            missing: false,
+          }),
+          bankAccount('fa-2', 'Fixture savings', {
+            seenAt: ago(3 * 86_400_000),
+            missing: true,
+          }),
+          bankAccount('fa-3', 'Fixture old card', {
+            seenAt: null,
+            missing: false,
+          }),
+        ],
+      }),
+    });
+    renderSection();
+    const summary = await screen.findByRole('button', {
+      name: /Accounts · .*1 not in the last refresh/,
+    });
+    await userEvent.click(summary);
+    const checking = await screen.findByRole('listitem', {
+      name: 'Fixture checking',
+    });
+    expect(within(checking).getByText('updated 2h ago')).toBeVisible();
+    const savings = screen.getByRole('listitem', { name: 'Fixture savings' });
+    expect(
+      within(savings).getByText('! not in the last refresh · last seen 3d ago'),
+    ).toBeVisible();
+    const old = screen.getByRole('listitem', { name: 'Fixture old card' });
+    expect(within(old).queryByText(/updated|last seen/)).toBeNull();
+  });
+
+  it('says nothing about refreshes in the summary when every account came through', async () => {
+    serve({
+      'bank-connections-get': () => ({
+        data: [connection('conn-a', 'Fixture Bank', {})],
+      }),
+      'financial-accounts-get': () => ({
+        data: [
+          bankAccount('fa-1', 'Fixture checking', {
+            seenAt: ago(60_000 * 5),
+            missing: false,
+          }),
+        ],
+      }),
+    });
+    renderSection();
+    const summary = await screen.findByRole('button', { name: /Accounts · / });
+    expect(summary).not.toHaveTextContent(/refresh/);
+    await userEvent.click(summary);
+    const checking = await screen.findByRole('listitem', {
+      name: 'Fixture checking',
+    });
+    expect(within(checking).getByText('updated 5m ago')).toBeVisible();
+  });
+
+  it("shows an account under each connection with that connection's own collection", async () => {
+    serve({
+      'bank-connections-get': () => ({
+        data: [
+          connection('conn-a', 'Fixture Bank', {}),
+          connection('conn-b', 'Fixture Aggregator', {}),
+        ],
+      }),
+      'financial-accounts-get': () => ({
+        data: [
+          bankAccount(
+            'fa-1',
+            'Fixture checking',
+            { seenAt: ago(3 * 86_400_000), missing: true },
+            { seenAt: ago(2 * 3_600_000), missing: false },
+          ),
+        ],
+      }),
+    });
+    renderSection();
+    const [underA, underB] = await screen.findAllByRole('button', {
+      name: /Accounts · /,
+    });
+    expect(underA).toHaveTextContent('1 not in the last refresh');
+    expect(underB).not.toHaveTextContent(/refresh/);
+    await userEvent.click(underA);
+    await userEvent.click(underB);
+    const [listedA, listedB] = await screen.findAllByRole('listitem', {
+      name: 'Fixture checking',
+    });
+    expect(
+      within(listedA).getByText('! not in the last refresh · last seen 3d ago'),
+    ).toBeVisible();
+    expect(within(listedB).getByText('updated 2h ago')).toBeVisible();
   });
 });

@@ -2,6 +2,7 @@ import type { BankConnectionHealth } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
 
 import {
+  accountCollection,
   connectionHint,
   connectionStatus,
   describeError,
@@ -146,5 +147,38 @@ describe('a stale connection whose login also expires soon', () => {
     };
     expect(connectionStatus(t, health, now).label).toBe('! login expires soon');
     expect(connectionHint(t, health)).toMatch(/expires soon/);
+  });
+});
+
+describe('accountCollection', () => {
+  const via = { provider: 'plaid', connectionId: 'item' };
+  it.each([
+    ['2026-12-09T11:59:30Z', false, 'updated just now'],
+    ['2026-12-09T11:56:00Z', false, 'updated 4m ago'],
+    [
+      '2026-12-09T11:59:30Z',
+      true,
+      '! not in the last refresh · last seen just now',
+    ],
+    [
+      '2026-12-06T12:00:00Z',
+      true,
+      '! not in the last refresh · last seen 3d ago',
+    ],
+  ] as const)(
+    'says when %s (missing: %s) was collected',
+    (seenAt, missing, text) => {
+      expect(accountCollection(t, { ...via, seenAt, missing }, now)).toEqual({
+        text,
+        isMissing: missing,
+      });
+    },
+  );
+
+  it('says nothing before a collection was recorded', () => {
+    expect(
+      accountCollection(t, { ...via, seenAt: null, missing: false }, now),
+    ).toBeNull();
+    expect(accountCollection(t, null, now)).toBeNull();
   });
 });

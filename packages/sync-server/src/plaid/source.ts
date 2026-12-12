@@ -86,7 +86,6 @@ function isStoredTransaction(value: unknown): value is PlaidTransactionInput {
     isNullableString(value.unofficial_currency_code) &&
     isOptionalString(value.datetime) &&
     isOptionalString(value.merchant_name) &&
-    isOptionalString(value.merchant_entity_id) &&
     isOptionalString(value.pending_transaction_id)
   );
 }
@@ -220,6 +219,9 @@ function readItem(
       externalId: stored.account_id,
       definition: plaidAccount(stored, currency),
       balance,
+      // When /accounts/get last returned it: every batch re-sends the
+      // stored accounts, whatever read started it.
+      observedAt: updatedAt,
     });
   }
   const transactions: SourceTransaction[] = [];

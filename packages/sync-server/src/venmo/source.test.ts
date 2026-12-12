@@ -117,7 +117,7 @@ describe('venmoEmailSource', () => {
     );
     expect(saved.raw).toEqual({
       kind: 'payment_sent',
-      parser: 2,
+      parser: 1,
       messageId: 'msg-001',
       receivedAt: '2026-11-03T19:12:00-08:00',
       from: 'Venmo <venmo@venmo.com>',
@@ -330,65 +330,6 @@ describe('venmoEmailSource', () => {
     expect(stored()).toMatchObject({
       'venmo:payment:4100000000000000001': { minor: '-1250' },
       'venmo:refund:4100000000000000001': { minor: '1250' },
-    });
-  });
-
-  it('reads mail again at the same cursor with a newer parser as an update, not a conflict', () => {
-    const inbox = [fixtures.paymentReceived];
-    // What parser version 1 stored: the payment without a counterparty, at
-    // version cursor * 100 + 1.
-    const { adapter } = venmoEmailSource({
-      connectionId: 'mailbox-1',
-      emails: inbox,
-      cursor: 7,
-      observedAt: '2026-12-01T00:00:00Z',
-    });
-    runSourceIngestion(store, {
-      read: () =>
-        adapter.read().map(batch => ({
-          ...batch,
-          version: 7 * 100 + 1,
-          transactions: batch.transactions.map(
-            ({ counterparty: _counterparty, ...rest }) => rest,
-          ),
-        })),
-    });
-    const { results } = ingest(inbox, 7);
-    expect(results).toMatchObject([{ status: 'ok', updated: 1, rejected: [] }]);
-    expect(store.transactions()[0].counterparty).toEqual({
-      name: 'Test Person',
-      kind: 'person',
-    });
-  });
-
-  it('names the other person of a payment, and the merchant of a refund', () => {
-    ingest([
-      fixtures.paymentSentFromBank,
-      fixtures.paymentReceived,
-      fixtures.refund,
-      fixtures.transferCompleted,
-    ]);
-    const counterparties = Object.fromEntries(
-      store.transactions().map(t => [t.externalId, t.counterparty ?? null]),
-    );
-    expect(counterparties).toEqual({
-      // Venmo's mail does not tell a business profile from a person.
-      'venmo:payment:4100000000000000002': {
-        name: 'Test Shop',
-        kind: 'person',
-      },
-      'venmo:payment:4100000000000000004': {
-        name: 'Test Person',
-        kind: 'person',
-      },
-      // The same kind as the payment it pays back.
-      'venmo:refund:4100000000000000012': {
-        name: 'Test Shop',
-        kind: 'person',
-      },
-      // Money moving between the user's own accounts has none.
-      'venmo:payment:4100000000000000002:funding': null,
-      'venmo:transfer:4100000000000000009': null,
     });
   });
 

@@ -393,124 +393,6 @@ describe('Plaid normalization', () => {
   );
 });
 
-describe('Plaid counterparty', () => {
-  function normalized(patch: Record<string, unknown>) {
-    return plaidSourceTransaction(
-      {
-        transaction_id: 'posted',
-        account_id: 'source-account',
-        date: '2026-11-11',
-        datetime: null,
-        amount: 12.99,
-        name: 'FIXTURE SHOP #12 RETURN',
-        merchant_name: null,
-        iso_currency_code: 'USD',
-        unofficial_currency_code: null,
-        pending: false,
-        pending_transaction_id: null,
-        ...patch,
-      },
-      { code: 'USD', scale: 2 },
-    );
-  }
-
-  it("names the merchant, with Plaid's entity ID when it has one", () => {
-    expect(
-      normalized({
-        merchant_name: 'Fixture Shop',
-        merchant_entity_id: 'entity-fixture-shop',
-      }).counterparty,
-    ).toEqual({
-      name: 'Fixture Shop',
-      kind: 'merchant',
-      entityId: 'entity-fixture-shop',
-    });
-    expect(normalized({ merchant_name: 'Fixture Shop' }).counterparty).toEqual({
-      name: 'Fixture Shop',
-      kind: 'merchant',
-    });
-  });
-
-  it("names no counterparty for money moving between the user's own accounts", () => {
-    expect(
-      normalized({
-        merchant_name: 'Fixture Bank',
-        personal_finance_category: {
-          primary: 'TRANSFER_OUT',
-          detailed: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
-        },
-      }).counterparty,
-    ).toBeUndefined();
-    expect(
-      normalized({
-        merchant_name: 'Fixture Card',
-        personal_finance_category: {
-          primary: 'LOAN_PAYMENTS',
-          detailed: 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT',
-        },
-      }).counterparty,
-    ).toBeUndefined();
-  });
-
-  it('collapses runs of spaces in the merchant name', () => {
-    expect(
-      normalized({ merchant_name: '  Fixture   Shop ' }).counterparty,
-    ).toEqual({ name: 'Fixture Shop', kind: 'merchant' });
-  });
-
-  it('refuses a stored row whose merchant entity is not a string', () => {
-    apply([
-      accountRecord('checking'),
-      transactionRecord('numbered', { merchant_entity_id: 7 }),
-    ]);
-    expect(run().rejected).toEqual([
-      {
-        kind: 'transaction',
-        externalId: 'numbered',
-        reason: 'malformed-record',
-      },
-    ]);
-  });
-
-  it('names no counterparty when Plaid names no merchant', () => {
-    expect(normalized({}).counterparty).toBeUndefined();
-    expect(
-      normalized({ merchant_name: null, merchant_entity_id: null })
-        .counterparty,
-    ).toBeUndefined();
-  });
-
-  it('gives a row stored before counterparties its merchant at the next refresh', () => {
-    apply([
-      accountRecord('checking'),
-      transactionRecord('return', {
-        amount: -40,
-        merchant_name: 'Fixture Shop',
-        merchant_entity_id: 'entity-fixture-shop',
-      }),
-    ]);
-    // What an older server stored: the same observation without one.
-    const [batch] = createPlaidSource(store, profileId, [itemId]).read();
-    createFinancialStore(db, createVault(key), profileId).ingestBatch({
-      ...batch,
-      transactions: batch.transactions.map(
-        ({ counterparty: _counterparty, ...rest }) => rest,
-      ),
-    });
-    expect(canonical()[0].counterparty).toBeUndefined();
-
-    // A refresh stores what Plaid sent again and raises the Item's revision.
-    apply([]);
-    const summary = run();
-    expect(summary).toMatchObject({ rejected: [] });
-    expect(canonical()[0].counterparty).toEqual({
-      name: 'Fixture Shop',
-      kind: 'merchant',
-      entityId: 'entity-fixture-shop',
-    });
-  });
-});
-
 describe('Plaid balances', () => {
   function balances(patch: Record<string, unknown>) {
     return {
@@ -592,5 +474,58 @@ describe('Plaid balances', () => {
       },
     ]);
     expect(saved()).toEqual({});
+  });
+});
+
+describe('Plaid source adapter and when each account was last collected', () => {
+  function collections() {
+    return Object.fromEntries(
+      createFinancialStore(db, createVault(key), profileId)
+        .accountList()
+        .map(account => [account.name, account.collections]),
+    );
+  }
+  function readAccounts(records: FinancialRecord[]) {
+    store.apply(
+      profileId,
+      itemId,
+      store.item(profileId, itemId).revision,
+      records,
+      [],
+      undefined,
+      ['account'],
+    );
+  }
+
+  it('flags only the account an accounts read stopped returning', () => {
+    readAccounts([accountRecord('checking'), accountRecord('savings')]);
+    run();
+    readAccounts([accountRecord('checking')]);
+    run();
+    const listed = collections();
+    expect(listed['Fixture checking']).toEqual([
+      expect.objectContaining({ connectionId: itemId, missing: false }),
+    ]);
+    expect(listed['Fixture savings']).toEqual([
+      expect.objectContaining({ connectionId: itemId, missing: true }),
+    ]);
+  });
+
+  it('keeps the date of the last accounts read when another read re-sends the accounts', () => {
+    readAccounts([accountRecord('checking')]);
+    // When the accounts read stored it, set apart from any later batch.
+    const fetched = '2026-11-01T00:00:00.000Z';
+    db.prepare(
+      "UPDATE plaid_records SET updated_at=? WHERE kind='account'",
+    ).run(fetched);
+    run();
+    const [before] = collections()['Fixture checking'];
+    expect(before.seenAt).toBe(fetched);
+    // A transactions read later re-sends the stored account in its batch.
+    apply([transactionRecord('coffee')]);
+    run();
+    expect(collections()['Fixture checking']).toEqual([
+      { ...before, missing: false },
+    ]);
   });
 });

@@ -33,16 +33,6 @@ export type StoredAccountBalance = AccountBalance & {
   accountId: string;
   source: Source;
 };
-/**
- * Who the money went to or came from, as the source names them. Used to
- * match a refund or repayment to the purchase it pays back.
- */
-export type Counterparty = {
-  name: string;
-  kind: 'merchant' | 'person';
-  /** The source's stable ID for the counterparty, when it has one. */
-  entityId?: string;
-};
 export type Observation = {
   externalId: string;
   accountId: string; // Canonical account ID, resolved before ingestion.
@@ -58,9 +48,6 @@ export type Observation = {
   // The source categorized it as a transfer between accounts or a card
   // payment. Left out when the source has no such category.
   transferHint?: boolean;
-  // Left out when the source names nobody, or the money moved between the
-  // user's own accounts.
-  counterparty?: Counterparty;
   replacesExternalId?: string;
   raw: Json;
 };
@@ -112,10 +99,14 @@ export type SourceBatch = {
   // `balance`: what the source says the account holds. `null` when the source
   // reports none now (a balance kept from earlier is forgotten); left out by
   // a source that does not report balances (a kept one stays).
+  // `observedAt`: when the source itself last fetched the account, if it
+  // differs from the batch's (Plaid re-sends stored accounts with each
+  // batch); defaults to the batch's.
   accounts: {
     externalId: string;
     definition: AccountDefinition;
     balance?: AccountBalance | null;
+    observedAt?: string;
   }[];
   transactions: SourceTransaction[];
   // `full`: transactions plus rejected transactions are everything the
