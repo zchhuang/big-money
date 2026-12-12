@@ -374,14 +374,33 @@ export function createFinancialRepository(
           version,
         );
     },
+    // `first_seen_at` is written on insert only: a later version of the
+    // same transaction never makes it new again.
     saveTransaction(value: FinancialTransaction) {
-      db.prepare(`INSERT INTO financial_transactions(profile_id,id,account_id,payload) VALUES (?,?,?,?)
+      db.prepare(`INSERT INTO financial_transactions(profile_id,id,account_id,payload,first_seen_at) VALUES (?,?,?,?,?)
         ON CONFLICT(profile_id,id) DO UPDATE SET payload=excluded.payload`).run(
         profileId,
         value.id,
         value.accountId,
         vault.seal(value, context('transaction', value.id)),
+        new Date().toISOString(),
       );
+    },
+    // Transactions that first arrived after `since`, oldest first.
+    transactionsFirstSeenSince(since: string) {
+      return db
+        .prepare<
+          unknown[],
+          { id: string; payload: string; firstSeenAt: string }
+        >(
+          `SELECT id,payload,first_seen_at AS firstSeenAt FROM financial_transactions
+           WHERE profile_id=? AND first_seen_at>? ORDER BY first_seen_at,id`,
+        )
+        .all(profileId, since)
+        .map(row => ({
+          value: open<FinancialTransaction>(row.payload, 'transaction', row.id),
+          firstSeenAt: row.firstSeenAt,
+        }));
     },
     insertObservation(
       source: Source,

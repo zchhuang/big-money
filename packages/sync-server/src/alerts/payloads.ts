@@ -65,8 +65,75 @@ function connectionAttention(
   return { provider, connectionId, institutionName, state, action, code };
 }
 
+function isCurrency(raw: unknown): raw is { code: string; scale: number } {
+  if (typeof raw !== 'object' || raw === null) return false;
+  const code = field(raw, 'code');
+  const scale = field(raw, 'scale');
+  return (
+    typeof code === 'string' &&
+    /^[A-Z]{3}$/.test(code) &&
+    typeof scale === 'number' &&
+    Number.isInteger(scale) &&
+    scale >= 0 &&
+    scale <= 8
+  );
+}
+
+function transactionLarge(raw: unknown): AlertPayloads['transaction.large'] {
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('alert-payload-invalid');
+  }
+  const strings = [
+    'provider',
+    'connectionId',
+    'accountId',
+    'accountName',
+    'transactionId',
+    'merchant',
+    'date',
+  ] as const;
+  const values = strings.map(name => field(raw, name));
+  const amount = field(raw, 'amount');
+  const pending = field(raw, 'pending');
+  const minor =
+    typeof amount === 'object' && amount !== null
+      ? field(amount, 'minor')
+      : undefined;
+  if (
+    !values.every(value => typeof value === 'string') ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(String(field(raw, 'date'))) ||
+    !isCurrency(amount) ||
+    typeof minor !== 'string' ||
+    !/^-?\d{1,30}$/.test(minor) ||
+    typeof pending !== 'boolean'
+  ) {
+    throw new Error('alert-payload-invalid');
+  }
+  const [
+    provider,
+    connectionId,
+    accountId,
+    accountName,
+    transactionId,
+    merchant,
+    date,
+  ] = values as string[];
+  return {
+    provider,
+    connectionId,
+    accountId,
+    accountName,
+    transactionId,
+    amount: { code: amount.code, scale: amount.scale, minor },
+    merchant,
+    date,
+    pending,
+  };
+}
+
 const parsers: { [T in AlertType]: (raw: unknown) => AlertPayloads[T] } = {
   'connection.attention': connectionAttention,
+  'transaction.large': transactionLarge,
 };
 
 export function isAlertType(value: unknown): value is AlertType {

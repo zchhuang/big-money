@@ -43,11 +43,35 @@ export const ALERT_TABLES = `
     );
 `;
 
+// For event types (W10 M4.1): when a source first saw each subject (a
+// connection) ready, so only what arrives after that can raise. A new or
+// re-linked connection's initial import never alerts. Identifiers only.
+export const ALERT_MARK_TABLES = `
+    CREATE TABLE IF NOT EXISTS alert_subject_marks (
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      type TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      marked_at INTEGER NOT NULL,
+      PRIMARY KEY(profile_id, type, subject)
+    );
+`;
+
+/** The current alert schema, for tests and fresh databases. */
 export function addAlertTables(db: Database.Database) {
   db.exec(ALERT_TABLES);
+  addAlertMarks(db);
+}
+
+export function addAlertMarks(db: Database.Database) {
+  db.exec(ALERT_MARK_TABLES);
+}
+
+export function dropAlertMarks(db: Database.Database) {
+  db.exec('DROP TABLE IF EXISTS alert_subject_marks;');
 }
 
 export function dropAlertTables(db: Database.Database) {
+  dropAlertMarks(db);
   db.exec(`
     DROP TABLE IF EXISTS alert_evaluations;
     DROP TABLE IF EXISTS alert_user_state;

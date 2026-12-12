@@ -4,6 +4,7 @@
 // member of the profile sees it; read and dismissed are per person.
 import type { ConnectionHealthState } from '#connectors/health';
 import type { ConnectorAction } from '#connectors/models';
+import type { Money } from '#financial/models';
 
 /**
  * - `info`: worth knowing.
@@ -29,14 +30,44 @@ export type ConnectionAttentionPayload = {
   code: string | null;
 };
 
+/**
+ * `transaction.large`: an outflow at or above the threshold arrived. What
+ * the inbox shows of the charge; never an account number or the bank's raw
+ * text beyond the description it already shows in the budget.
+ */
+export type TransactionLargePayload = {
+  provider: string;
+  connectionId: string;
+  accountId: string;
+  accountName: string;
+  transactionId: string;
+  /** Negative: an outflow, in the account's currency. */
+  amount: Money;
+  /** The merchant when the source names one, else the description. */
+  merchant: string;
+  /** The transaction's own calendar date (YYYY-MM-DD). */
+  date: string;
+  pending: boolean;
+};
+
 /** Every alert type and its payload. A new type is a new entry here. */
 export type AlertPayloads = {
   'connection.attention': ConnectionAttentionPayload;
+  'transaction.large': TransactionLargePayload;
 };
 
 export type AlertType = keyof AlertPayloads;
 
-export const ALERT_TYPES: readonly AlertType[] = ['connection.attention'];
+export const ALERT_TYPES: readonly AlertType[] = [
+  'connection.attention',
+  'transaction.large',
+];
+
+/**
+ * Condition types are open while their source reports them (a
+ * `SourceReport`). Event types happen once (an `EventReport`).
+ */
+export const EVENT_TYPES: readonly AlertType[] = ['transaction.large'];
 
 /** What a source says should be open. */
 export type AlertDraft<T extends AlertType = AlertType> = {
@@ -68,6 +99,33 @@ export type SourceReport<T extends AlertType = AlertType> = {
   raised: AlertDraft<T>[];
   unknown: string[];
 };
+
+/**
+ * One source's view of one event type for a profile. An event is raised
+ * once: a key that exists, open or resolved, is never raised again.
+ * - `current`: events that hold now. New keys open; an open one takes the
+ *   new payload (a pending charge that posted) without counting as new.
+ * - `ended`: keys whose fact went away (the charge was removed, or turned
+ *   out to be a transfer); an open alert resolves.
+ * - `gone`: keys with nothing left to show (the transaction no longer
+ *   exists); the alert is deleted.
+ * - `marked`: subjects (connections) the source saw ready for the first
+ *   time. Their mark is set to this evaluation's time; only what arrives
+ *   after it can raise.
+ * - `unmarked`: subjects that went away; their marks are deleted.
+ */
+export type EventReport<T extends AlertType = AlertType> = {
+  kind: 'event';
+  type: T;
+  current: AlertDraft<T>[];
+  ended: string[];
+  gone: string[];
+  marked: string[];
+  unmarked: string[];
+};
+
+/** How long an event alert stays open unless its fact ends sooner. */
+export const EVENT_OPEN_MS = 7 * 86_400_000;
 
 /** An alert as one member of its profile sees it. */
 export type AlertView = {

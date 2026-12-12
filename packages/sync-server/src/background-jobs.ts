@@ -30,9 +30,11 @@ import {
   createAlertStore,
   enqueueEvaluation,
   evaluateJob,
+  readLargeTransactions,
   scheduleSweep,
   sweepJob,
 } from './alerts/index';
+import { createFinancialStore } from './financial/store';
 import { createProfileService } from './profiles/service';
 
 /** Plaid's runtime, or null when it is off or its configuration is invalid. */
@@ -88,16 +90,27 @@ function registerAlertJobs(db: Database.Database, plaid: PlaidRuntime) {
   const vault = createVault(plaid.config.encryptionKey);
   const deps = {
     openAlerts: (profileId: string) => createAlertStore(db, vault, profileId),
-    // The same connection list and health Bank Sync shows.
-    readReports: (profileId: string) => [
-      connectionAttention(
-        plaidConnections(
-          plaid.service.list(profileId),
-          getServerJobs(),
-          profileId,
-        ),
-      ),
-    ],
+    readReports: (
+      profileId: string,
+      _signal: AbortSignal,
+      evaluatedAt: number,
+    ) => {
+      // The same connection list and health Bank Sync shows.
+      const connections = plaidConnections(
+        plaid.service.list(profileId),
+        getServerJobs(),
+        profileId,
+      );
+      return [
+        connectionAttention(connections),
+        readLargeTransactions({
+          financial: createFinancialStore(db, vault, profileId),
+          alerts: createAlertStore(db, vault, profileId),
+          connections,
+          evaluatedAt,
+        }),
+      ];
+    },
     watchedProfiles: () =>
       plaid.store.connections().current.map(c => c.profileId),
     housekeeping: createAlertHousekeeping(db),

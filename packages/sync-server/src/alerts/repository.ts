@@ -184,6 +184,31 @@ export function createAlertRepository(
         .map(row => ({ id: row.id, dedupeKey: row.dedupe_key }));
     },
 
+    /** When an event source first saw each subject ready (epoch ms). */
+    marks(type: AlertType): Map<string, number> {
+      return new Map(
+        db
+          .prepare<[string, string], { subject: string; marked_at: number }>(
+            `SELECT subject, marked_at FROM alert_subject_marks WHERE profile_id = ? AND type = ?`,
+          )
+          .all(profileId, type)
+          .map(row => [row.subject, row.marked_at]),
+      );
+    },
+
+    /** Sets a subject's mark once; a mark already set is kept. */
+    setMark(type: AlertType, subject: string, at: number) {
+      db.prepare(
+        `INSERT OR IGNORE INTO alert_subject_marks (profile_id, type, subject, marked_at) VALUES (?, ?, ?, ?)`,
+      ).run(profileId, type, subject, at);
+    },
+
+    removeMark(type: AlertType, subject: string) {
+      db.prepare(
+        `DELETE FROM alert_subject_marks WHERE profile_id = ? AND type = ? AND subject = ?`,
+      ).run(profileId, type, subject);
+    },
+
     resolve(id: string, now: number) {
       db.prepare(
         `UPDATE alerts SET state = 'resolved', resolved_at = ?
@@ -274,6 +299,25 @@ export function createAlertHousekeeping(db: Database.Database) {
             .run(before).changes;
         })
         .immediate();
+    },
+
+    /**
+     * Resolves open alerts of the given event types that opened before
+     * `openedBefore`: an event stays in Needs you for a week at most.
+     */
+    expireEvents(
+      types: readonly AlertType[],
+      openedBefore: number,
+      now: number,
+    ): number {
+      if (types.length === 0) return 0;
+      return db
+        .prepare(
+          `UPDATE alerts SET state = 'resolved', resolved_at = ?
+           WHERE state = 'open' AND opened_at < ?
+             AND type IN (SELECT value FROM json_each(?))`,
+        )
+        .run(now, openedBefore, JSON.stringify(types)).changes;
     },
 
     /** Profiles that have open alerts. */

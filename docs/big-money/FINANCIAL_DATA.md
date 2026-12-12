@@ -340,7 +340,8 @@ ID.
 
 Financial payloads, names, descriptions, and original source documents are
 encrypted with context binding. Source IDs, file/account/transaction IDs, versions,
-content digests, and ledger mappings are indexed metadata and remain plaintext.
+content digests, ledger mappings, and when each transaction first arrived
+(`first_seen_at`, below) are indexed metadata and remain plaintext.
 This is server-side encryption, separate from end-to-end budget synchronization.
 Data stays on the server until a client explicitly requests/applies a projection.
 Existing budget exports do not include these new server records; full backup
@@ -785,6 +786,29 @@ still holds the budget first, then the lowest profile and account ID. The
 other accounts become unmapped. Their records and budget-row links stay, so
 their rows already in the budget stop following the bank until the same
 account is mapped there again.
+
+## When a transaction first arrived
+
+Since 2026-12-12 (architecture ledger L025, W10 M4.1), each
+`financial_transactions` row holds `first_seen_at`, the server's time when
+that canonical transaction was created, from migration
+`1797500000000-financial-first-seen`.
+
+- It is written on insert and never updated. A later version of the same
+  transaction (pending then posted under a new provider id, an amount or
+  status change, a removal) keeps it, because it is the same canonical row.
+- Rows stored before the migration get the time it ran, so they are history
+  and never new.
+- `transactionsFirstSeenSince(since)` returns a profile's transactions that
+  first arrived after `since`, oldest first, so alerts open only those
+  payloads. `transactionsById(ids)` reads the given ones, this profile's only.
+
+It stays unsealed for the same reason ids and versions do: the query needs
+it. What it reveals is when activity reached the server, which the
+observations' versions already show in sequence; never what the activity was
+(amount, merchant, account name and date stay sealed). It is the server's
+arrival time, not the transaction's date: a bank's backfill of last year
+arrives today.
 
 ## When each account was last collected
 

@@ -867,6 +867,26 @@ export function createFinancialService(
     transactions(): FinancialTransaction[] {
       return repository.transactions().map(record => record.value);
     },
+    /**
+     * Transactions that first arrived after `since` (an ISO time), with when
+     * they did: for alerts on what is new. A later version of a transaction
+     * (pending then posted) does not make it new again.
+     */
+    transactionsFirstSeenSince(
+      since: string,
+    ): { value: FinancialTransaction; firstSeenAt: string }[] {
+      if (Number.isNaN(Date.parse(since))) {
+        throw new Error('invalid-financial-time');
+      }
+      return repository.transactionsFirstSeenSince(since);
+    },
+    /** This profile's transactions among `ids`; others are left out. */
+    transactionsById(ids: readonly string[]): FinancialTransaction[] {
+      return [...new Set(ids)].flatMap(id => {
+        const record = repository.transactionRecord(id);
+        return record ? [record.value] : [];
+      });
+    },
     // The latest balance each source reported for each account.
     balances() {
       return repository.balances();

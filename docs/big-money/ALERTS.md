@@ -10,24 +10,28 @@ their phone. The plan, with the delivery comparison and the milestones, is
 **Status (2026-12-12):** milestones 1 and 2 are implemented: the model,
 storage, evaluation jobs, the `connection.attention` source, the inbox
 routes and loot-core handlers (M1), and the inbox screen with an unread
-count in the navigation (M2). There is no phone delivery (M3) and there are
-no preferences (M4).
+count in the navigation (M2). M4.1 adds event alerts and
+`transaction.large`, with a fixed 500.00 USD threshold. There is no phone
+delivery (M3), and there are no preferences, `balance.low` or
+`summary.daily` yet (M4.2–M4.4).
 
 ## Where it lives
 
 `packages/sync-server/src/alerts/`:
 
-| File                              | Owns                                                                     |
-| --------------------------------- | ------------------------------------------------------------------------ |
-| `models.ts`                       | Alert types, severities, drafts, source reports, the inbox view          |
-| `schema.ts`, migration `…-alerts` | `alerts`, `alert_user_state`, `alert_evaluations`                        |
-| `payloads.ts`                     | Reading a stored payload back into its type; refuses what does not match |
-| `repository.ts`                   | Profile-scoped SQL, payloads sealed; the sweep's cross-profile purge     |
-| `service.ts`                      | Raise, resolve, remove, list, mark read, dismiss                         |
-| `sources/connection-attention.ts` | Pure: connection health to alerts                                        |
-| `jobs.ts`                         | `alerts.evaluate`, `alerts.sweep`, `enqueueEvaluation`, `scheduleSweep`  |
-| `router.ts`                       | `/alerts` routes                                                         |
-| `index.ts`                        | `createAlertStore(db, vault, profileId)` and the public exports          |
+| File                                                        | Owns                                                                      |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `models.ts`                                                 | Alert types, severities, drafts, source and event reports, the inbox view |
+| `schema.ts`, migrations `…-alerts`, `…-alert-subject-marks` | `alerts`, `alert_user_state`, `alert_evaluations`, `alert_subject_marks`  |
+| `payloads.ts`                                               | Reading a stored payload back into its type; refuses what does not match  |
+| `repository.ts`                                             | Profile-scoped SQL, payloads sealed; the sweep's cross-profile purge      |
+| `service.ts`                                                | Raise, resolve, remove, list, mark read, dismiss; events (`applyEvents`)  |
+| `sources/connection-attention.ts`                           | Pure: connection health to alerts                                         |
+| `sources/transaction-large.ts`                              | Pure: new large outflows to event alerts                                  |
+| `readers.ts`                                                | Gathers an event source's facts from the financial store and marks        |
+| `jobs.ts`                                                   | `alerts.evaluate`, `alerts.sweep`, `enqueueEvaluation`, `scheduleSweep`   |
+| `router.ts`                                                 | `/alerts` routes                                                          |
+| `index.ts`                                                  | `createAlertStore(db, vault, profileId)` and the public exports           |
 
 loot-core calls the routes from `server/financial/alerts.ts`
 (`alerts-get`, `alerts-mark-read`, `alerts-dismiss`); the types are
@@ -95,6 +99,64 @@ Every other open alert of that type resolves. An alert whose subject is gone
 state: there is nothing left to fix or to look at. Switching Plaid between
 Sandbox and Production does the same to the other environment's alerts,
 since its connections are no longer listed.
+
+### Events
+
+An **event** type (`EVENT_TYPES`; so far `transaction.large`) reports an
+`EventReport` instead, applied by `applyEvents` with the same stale-run
+guard:
+
+- `current`: events that hold now. A new key opens, and is unread. A key
+  that already exists is never raised again. An open alert takes the new
+  payload (a pending charge that posted) without counting as changed, so
+  read stays read; a resolved alert stays resolved.
+- `ended`: its fact went away, and an open alert resolves.
+- `gone`: nothing is left to show, and the alert is deleted.
+- `marked` and `unmarked`: subjects (connections) the source saw ready for
+  the first time, and those that went away. A mark is the time of the
+  evaluation that set it (`alert_subject_marks`); only what arrives after
+  it can raise.
+- The hourly sweep resolves events open for more than 7 days
+  (`EVENT_OPEN_MS`), so Needs you does not fill with history. Retention
+  after that is the same 30 days.
+
+### `transaction.large`
+
+An outflow at or above the threshold arrived. The threshold is a fixed
+500.00 USD until settings (M4.2); amounts in other currencies are not
+judged.
+
+A transaction raises when all of these hold:
+
+- it arrived (`first_seen_at`, see FINANCIAL_DATA's "When a transaction
+  first arrived") after its connection's mark. A connection is marked at
+  the first evaluation that sees it collected once (`lastSuccessAt`), so a
+  new link's initial import, and a re-link's (a new Item, the old rows
+  imported again), never alert;
+- its own date is within 3 days of its arrival, so history loaded later
+  never alerts;
+- it is in a `bank`, `credit_card` or `wallet` account, it is not
+  `removed`, and it is not a transfer between the person's own accounts
+  (in a proposed or linked transfer match, or one the bank itself calls a
+  transfer or card payment).
+
+The key is `txn:<canonical id>`, so pending then posted is one alert. It
+**ends** when the charge is removed (a reversed authorization) or turns out
+to be a transfer (the other side arrived and matched), and is **gone** when
+the transaction no longer exists. A charge already alerted on is not
+re-judged against new arrival rules: it stays open, with its newest
+payload, until one of these, or the 7 days.
+
+The payload is the account id and name, the canonical transaction id, the
+exact amount (`Money`, negative), the merchant when the source names one
+(else the description, at most 100 characters), the date, and whether it is
+pending. The inbox shows the merchant, the amount in its own currency in
+Mono, the account and "still pending", with Dismiss and no "Open Bank
+Sync".
+
+Each evaluation reads what arrived since its previous one, less 10 minutes
+of overlap (a batch's rows become visible when it commits), and opens only
+those payloads and its open alerts'.
 
 ### `connection.attention`
 
@@ -208,6 +270,19 @@ Alerts:
   resolves it, an evaluation already running when the refresh ends is run
   again after it, the sweep queues one evaluation per profile, including a
   profile with only open alerts, and it purges expired alerts.
+- `alerts/readers.test.ts` (real SQLite, the real financial store, a fake
+  clock): `transaction.large` alerting once with its payload; nothing for an
+  inflow, a smaller outflow, a bank-named transfer, a loan account or
+  another currency; pending then posted as one alert that stays read; a
+  removed pending charge and a later transfer match resolving it; nothing
+  for history loaded later; nothing for a connection added later or a
+  re-link's import, then alerts on both; the 7-day expiry; a resolved event
+  never raised again; refused report kinds and payloads; and the evaluation
+  job applying event reports.
+- `financial/first-seen.test.ts`: `first_seen_at` set on insert and kept
+  through pending then posted; reads since a time; another profile's rows
+  neither listed nor read; the migration dating existing rows and going
+  down and up.
 - `alerts/router.test.ts`: the list for the signed-in person only, marks
   stored for that person, another profile's id not marked, bad ids, no
   session, and alerts off.
@@ -232,6 +307,7 @@ Alerts:
 
 - Phone delivery, the delivery log, quiet hours and the lock-screen policy
   (M3, waiting on the owner's answers in `plans/alerts.md`).
-- `transaction.large`, `balance.low`, `summary.daily`, and preferences (M4).
+- Settings (thresholds, on and off), `balance.low` and `summary.daily`
+  (M4.2–M4.4).
 - Budget-side alerts (overspent categories, held-back bank changes) and
   W4's bill alerts (W10.4).

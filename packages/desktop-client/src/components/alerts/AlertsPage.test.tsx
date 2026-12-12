@@ -35,11 +35,14 @@ function ago(ms: number) {
   return new Date(Date.now() - ms).toISOString();
 }
 
+type ConnectionAlert = Extract<AlertEntity, { type: 'connection.attention' }>;
+type LargeAlert = Extract<AlertEntity, { type: 'transaction.large' }>;
+
 function alert(
   id: string,
-  payload: Partial<AlertEntity['payload']>,
-  patch: Partial<AlertEntity> = {},
-): AlertEntity {
+  payload: Partial<ConnectionAlert['payload']>,
+  patch: Partial<Omit<ConnectionAlert, 'type' | 'payload'>> = {},
+): ConnectionAlert {
   return {
     id,
     type: 'connection.attention',
@@ -57,6 +60,38 @@ function alert(
     openedAt: ago(3 * HOUR),
     lastSeenAt: ago(HOUR),
     changedAt: ago(3 * HOUR),
+    resolvedAt: null,
+    isRead: false,
+    isDismissed: false,
+    ...patch,
+  };
+}
+
+function largeAlert(
+  id: string,
+  payload: Partial<LargeAlert['payload']> = {},
+  patch: Partial<Omit<LargeAlert, 'type' | 'payload'>> = {},
+): LargeAlert {
+  return {
+    id,
+    type: 'transaction.large',
+    severity: 'info',
+    state: 'open',
+    payload: {
+      provider: 'plaid',
+      connectionId: 'item-1',
+      accountId: 'acct-1',
+      accountName: 'Fixture Checking',
+      transactionId: `txn-${id}`,
+      amount: { code: 'USD', scale: 2, minor: '-64999' },
+      merchant: `Fixture Furniture ${id}`,
+      date: '2026-12-10',
+      pending: false,
+      ...payload,
+    },
+    openedAt: ago(2 * HOUR),
+    lastSeenAt: ago(HOUR),
+    changedAt: ago(2 * HOUR),
     resolvedAt: null,
     isRead: false,
     isDismissed: false,
@@ -298,6 +333,37 @@ describe('AlertsPage', () => {
     const row = await rowIn('Needs you', 'Fixture a');
     expect(within(row).getByRole('button', { name: 'Dismiss' })).toBeEnabled();
     gate.release?.();
+  });
+
+  it('shows a large charge with its amount and account, and only Dismiss', async () => {
+    alerts = [
+      largeAlert('a'),
+      largeAlert('b', {
+        pending: true,
+        amount: { code: 'EUR', scale: 2, minor: '-120050' },
+      }),
+    ];
+    renderPage();
+    const posted = await rowIn('Needs you', 'Fixture Furniture a');
+    expect(within(posted).getByText('$649.99')).toBeInTheDocument();
+    expect(
+      within(posted).getByText('A large charge on Fixture Checking.'),
+    ).toBeInTheDocument();
+    expect(within(posted).getByText('2h ago')).toBeInTheDocument();
+    expect(
+      within(posted).queryByRole('button', { name: 'Open Bank Sync' }),
+    ).toBeNull();
+    expect(
+      within(posted).getByRole('button', { name: 'Dismiss' }),
+    ).toBeInTheDocument();
+
+    const pending = await rowIn('Needs you', 'Fixture Furniture b');
+    expect(within(pending).getByText('€1,200.50')).toBeInTheDocument();
+    expect(
+      within(pending).getByText(
+        'A large charge on Fixture Checking, still pending.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('lists resolved alerts apart, without actions', async () => {

@@ -546,6 +546,23 @@ decision: everything below lands in the inbox. Push, per-type channels,
 quiet hours and the lock-screen switch arrive with M3, which reads these
 same settings.
 
+**Progress (2026-12-12):** M4.1 is implemented on
+`claude/alerts-m4-1-large-transactions`. It refines two points of this
+plan:
+
+- **Marks per connection.** Decision 2's watermark is kept per connection
+  (`alert_subject_marks`), set at the first evaluation that sees the
+  connection collected once. A per-profile watermark alone would alert on
+  a connection added later, through its own initial import; the
+  coordinator's re-link test needs the same.
+- **Transfers the bank names.** Decision 4 also excludes a transaction the
+  bank itself calls a transfer or card payment (`transferHint`), even
+  unmatched. Paying a card that is not linked is still money between the
+  person's own accounts.
+
+Contract: ALERTS.md (Events, `transaction.large`); decision: architecture
+ledger L025.
+
 **What the code has today (checked 2026-12-12):**
 
 - **No "first seen" time outside the sealed payload.**
