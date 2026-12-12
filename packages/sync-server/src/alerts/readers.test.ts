@@ -11,7 +11,11 @@ import { createVault } from '#plaid/vault';
 import { addPerson, createOwnerTables } from '#profiles/testing';
 
 import { evaluateJob } from './jobs';
-import type { AlertView } from './models';
+import type {
+  AlertView,
+  LargeBatchPayload,
+  LargeTransactionPayload,
+} from './models';
 import { readLargeTransactions } from './readers';
 import { addAlertTables } from './schema';
 import type { ConnectionFacts } from './sources/connection-attention';
@@ -30,11 +34,14 @@ const PROFILE = 'profile-a';
 let db: Database.Database;
 let now = T0;
 let version = 0;
+/** When each connection was linked: the first time a test lists it. */
+let linkTimes: Map<string, string>;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   at(T0);
   version = 0;
+  linkTimes = new Map();
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
   createOwnerTables(db);
@@ -110,6 +117,9 @@ function charge(
 }
 
 function connection(connectionId: string, collected: boolean): ConnectionFacts {
+  if (!linkTimes.has(`plaid:${connectionId}`)) {
+    linkTimes.set(`plaid:${connectionId}`, new Date(now).toISOString());
+  }
   const health: ConnectionHealth = {
     state: collected ? 'healthy' : 'pending',
     action: null,
@@ -134,6 +144,7 @@ function evaluate(...connections: ConnectionFacts[]) {
     financial: financial(),
     alerts: alerts(),
     connections,
+    linkedAt: linkTimes,
     evaluatedAt,
   });
   return alerts().applyEvents(report, evaluatedAt, Date.now());
@@ -145,12 +156,25 @@ function inbox(): AlertView[] {
     .alerts.filter(alert => alert.type === 'transaction.large');
 }
 
-function payloadOf(alert: AlertView) {
-  if (alert.type !== 'transaction.large') throw new Error('not large');
-  return alert.payload as Extract<
-    AlertView['payload'],
-    { transactionId: string }
-  >;
+function kindOf(alert: AlertView) {
+  const { payload } = alert;
+  return 'kind' in payload ? payload.kind : null;
+}
+
+function payloadOf(alert: AlertView): LargeTransactionPayload {
+  const { payload } = alert;
+  if (!('kind' in payload) || payload.kind !== 'transaction') {
+    throw new Error('not one large transaction');
+  }
+  return payload;
+}
+
+function batchOf(alert: AlertView): LargeBatchPayload {
+  const { payload } = alert;
+  if (!('kind' in payload) || payload.kind !== 'batch') {
+    throw new Error('not a batch');
+  }
+  return payload;
 }
 
 /** A connection linked and collected once, its initial import history. */
@@ -183,6 +207,7 @@ describe('transaction.large', () => {
     expect(alert.state).toBe('open');
     expect(alert.severity).toBe('info');
     expect(payloadOf(alert)).toEqual({
+      kind: 'transaction',
       provider: 'plaid',
       connectionId: 'item-1',
       accountId: checking.id,
@@ -233,6 +258,10 @@ describe('transaction.large', () => {
     evaluate(connection('item-1', true));
     const [pending] = inbox();
     expect(payloadOf(pending).pending).toBe(true);
+    // Pending or posted is sealed: the plain columns say neither.
+    expect(
+      db.prepare('SELECT variant FROM alerts WHERE id = ?').get(pending.id),
+    ).toEqual({ variant: 'event' });
     alerts().markRead('user-a', [pending.id], now);
 
     later(DAY);
@@ -329,6 +358,120 @@ describe('transaction.large', () => {
     expect(inbox()).toHaveLength(2);
   });
 
+  it('starts no cutoff on a first refresh that found nothing, so the import that follows raises nothing', () => {
+    const checking = account('item-1', 'acct-checking', 'Fixture Checking');
+    // The bank is still preparing the import: the refresh works, empty.
+    evaluate(connection('item-1', true));
+    expect(alerts().marks('transaction.large').size).toBe(0);
+    later(3_600_000);
+    // The import arrives: 30 days, recent large charges among it.
+    charge('item-1', checking, 'import-1', '-90000');
+    charge('item-1', checking, 'import-2', '-75000', {
+      date: day(now - DAY),
+    });
+    evaluate(connection('item-1', true));
+    later(60_000);
+    evaluate(connection('item-1', true));
+    expect(inbox()).toEqual([]);
+    expect([...alerts().marks('transaction.large').keys()]).toEqual([
+      'plaid:item-1',
+    ]);
+
+    later(3_600_000);
+    charge('item-1', checking, 'after-1', '-90000');
+    evaluate(connection('item-1', true));
+    expect(inbox().map(alert => payloadOf(alert).merchant)).toEqual([
+      'Fixture purchase after-1',
+    ]);
+  });
+
+  it('starts the cutoff a week after linking when the connection delivered nothing', () => {
+    const quiet = account('item-1', 'acct-quiet', 'Fixture Quiet');
+    evaluate(connection('item-1', true));
+    later(6 * DAY);
+    evaluate(connection('item-1', true));
+    expect(alerts().marks('transaction.large').size).toBe(0);
+    later(DAY);
+    evaluate(connection('item-1', true));
+    expect(alerts().marks('transaction.large').size).toBe(1);
+
+    later(3_600_000);
+    charge('item-1', quiet, 'first-ever', '-90000');
+    evaluate(connection('item-1', true));
+    expect(inbox()).toHaveLength(1);
+  });
+
+  it('raises the five largest one by one and the rest as one batch, once', () => {
+    const checking = linked();
+    later(3_600_000);
+    const amounts = [
+      '-51000',
+      '-52000',
+      '-90000',
+      '-53000',
+      '-80000',
+      '-70000',
+      '-60000',
+    ];
+    const ids = amounts.map((minor, i) =>
+      charge('item-1', checking, `pile-${i}`, minor),
+    );
+    evaluate(connection('item-1', true));
+    // Read again inside the overlap window: nothing more.
+    later(60_000);
+    evaluate(connection('item-1', true));
+
+    const singles = inbox().filter(alert => kindOf(alert) === 'transaction');
+    expect(singles.map(alert => payloadOf(alert).amount.minor).sort()).toEqual([
+      '-53000',
+      '-60000',
+      '-70000',
+      '-80000',
+      '-90000',
+    ]);
+    const batches = inbox().filter(alert => kindOf(alert) === 'batch');
+    expect(batches).toHaveLength(1);
+    expect(batchOf(batches[0])).toEqual({
+      kind: 'batch',
+      provider: 'plaid',
+      connectionId: 'item-1',
+      institutionName: 'Fixture Credit Union',
+      transactionIds: [ids[1], ids[0]],
+    });
+  });
+
+  // Known limit (ALERTS.md): a bank that drops a pending charge and posts
+  // it as a new transaction, without saying which pending one it replaces,
+  // gives two alerts: the first resolves, the second opens.
+  it.fails('keeps one alert when a posted charge replaces a pending one without saying so', () => {
+    const checking = linked();
+    later(3_600_000);
+    charge('item-1', checking, 'hold-2', '-60000', { status: 'pending' });
+    evaluate(connection('item-1', true));
+    later(DAY);
+    charge('item-1', checking, 'hold-2', '-60000', { status: 'removed' });
+    charge('item-1', checking, 'posted-2', '-60000');
+    evaluate(connection('item-1', true));
+    expect(inbox()).toHaveLength(1);
+  });
+
+  // Known limit (ALERTS.md): a small hold that posts large (a $1 card check
+  // that posts at $800) keeps its first arrival, so it is not new again.
+  it.fails('alerts when a small pending hold posts as a large charge', () => {
+    const checking = linked();
+    later(3_600_000);
+    charge('item-1', checking, 'small-hold', '-100', { status: 'pending' });
+    evaluate(connection('item-1', true));
+    later(3_600_000);
+    evaluate(connection('item-1', true));
+    later(DAY);
+    charge('item-1', checking, 'grown', '-80000', {
+      replacesExternalId: 'small-hold',
+    });
+    evaluate(connection('item-1', true));
+    expect(inbox()).toHaveLength(1);
+  });
+
   it('leaves an event open for a week, then resolves it in the sweep', () => {
     const checking = linked();
     later(3_600_000);
@@ -369,6 +512,7 @@ describe('transaction.large', () => {
       severity: 'info' as const,
       variant: 'posted',
       payload: {
+        kind: 'transaction' as const,
         provider: 'plaid',
         connectionId: 'item-1',
         accountId: 'acct',
@@ -430,6 +574,7 @@ describe('transaction.large', () => {
           financial: createFinancialStore(db, vault, profileId),
           alerts: createAlertStore(db, vault, profileId),
           connections: [connection('item-1', true)],
+          linkedAt: linkTimes,
           evaluatedAt,
         }),
       ],

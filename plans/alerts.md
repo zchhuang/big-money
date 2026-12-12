@@ -560,6 +560,18 @@ this plan, both approved and recorded in decisions 2 and 4:
   unmatched. Paying a card that is not linked is still money between the
   person's own accounts.
 
+Review of #98 (coordinator, 2026-12-12), as built:
+
+- **First import.** The cutoff waits for transactions delivered, or 7
+  days after linking, not only a refresh that worked.
+- **At most 5 at once** per connection per evaluation; the rest are one
+  batch alert.
+- **Neutral variant;** pending or posted is sealed. The plain key is
+  documented, and replaced by an HMAC in M4.2.
+- **Known limits, documented with strict expected-failure tests:** a
+  posted charge that replaces a pending one without naming it gives two
+  alerts; a small hold that posts large does not alert.
+
 Contract: ALERTS.md (Events, `transaction.large`); decision: architecture
 ledger L025.
 
@@ -615,7 +627,9 @@ ledger L025.
    - **Cutoffs per connection (approved by the coordinator, 2026-12-12,
      on #98).** Each connection has its own cutoff
      (`alert_subject_marks`), started by the first evaluation that sees
-     its first finished refresh (`lastSuccessAt`). Only transactions
+     its initial import in: a refresh that worked, and transactions
+     delivered or 7 days since linking (review of #98: a first refresh can
+     work and find nothing while the bank prepares the import). Only transactions
      first seen after their connection's cutoff are judged. So a bank
      linked later, or a re-link (a new Item, old rows imported again),
      never alerts on its initial import, which one per-profile watermark
@@ -693,6 +707,9 @@ Never account numbers or provider text.
 - **M4.2, settings and `balance.low`** (server):
   - the two settings tables, the routes and handlers, the
     `transaction.large` threshold read from settings, and `balance.low`.
+  - From the review of #98: `transaction.large` keys become an HMAC of the
+    canonical id, keyed per profile from the vault, with open alerts found
+    by their sealed payloads (L025 records the leak until then).
   - Acceptance: a watched account below its threshold alerts and resolves
     above it; an account with no balance stays as it is; turning a type off
     resolves its alerts; another profile's settings cannot be read or set.

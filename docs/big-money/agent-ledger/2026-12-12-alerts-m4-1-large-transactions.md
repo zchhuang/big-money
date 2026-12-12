@@ -25,6 +25,18 @@
   checked the open PRs. #93 (W2.3 replace) adds no migration and no ledger
   number. #92's migration is 1797340000000. This branch takes
   1797500000000, 1797500000100 and L025.
+- **Review fixes (coordinator's review at 1fc6abd9f):**
+  - **First import:** a connection's cutoff waits for transactions
+    delivered (the financial service's `connectionsWithTransactions`) or 7
+    days after linking, because a bank's first refresh can work and return
+    nothing. Plaid's update status was not used: the Item metadata it would
+    live in is replaced when investments are added.
+  - **Cap:** at most 5 alerts per connection per evaluation, and one batch
+    alert for the rest.
+  - **Variant:** a neutral `event`; the plain key is documented in L025,
+    with an HMAC planned for M4.2.
+  - **Known limits:** two documented limits with strict `it.fails` tests.
+  - **Merchant:** an empty merchant shows as "Large transaction".
 - **Checks:** see the PR. Every new test was red under a deliberate break
   before the final run:
   - no connection mark (11 red);
@@ -36,7 +48,9 @@
   - an update counted as changed;
   - `first_seen_at` overwritten on update;
   - "Open Bank Sync" on a charge;
-  - a minus sign kept in the amount.
+  - a minus sign kept in the amount;
+  - after the review: readiness on a first success (2 red), no 7-day
+    fallback, no cap, batch coverage ignored, and no merchant fallback.
 - **Remaining:** M4.2 (settings, thresholds, `balance.low`), M4.3 (the
   settings screen), M4.4 (`summary.daily`). M3 waits on the owner's Bark
   decision.

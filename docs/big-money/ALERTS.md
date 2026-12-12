@@ -131,9 +131,12 @@ A transaction raises when all of these hold:
 - it arrived (`first_seen_at`, see FINANCIAL_DATA's "When a transaction
   first arrived") after its connection's cutoff. **Cutoffs are per
   connection**, not per profile: each starts at the first evaluation that
-  sees the connection's first finished refresh (`lastSuccessAt`). A new
-  link's initial import, and a re-link's (a new Item, the old rows
-  imported again), never alert;
+  sees the connection's initial import in, which is a refresh that worked
+  (`lastSuccessAt`) and either transactions delivered from it or 7 days
+  since it was linked (`READY_WITHOUT_TRANSACTIONS_MS`). A first refresh
+  that worked but found nothing, while the bank prepares the import,
+  starts nothing. A new link's initial import, and a re-link's (a new
+  Item, the old rows imported again), never alert;
 - its own date is within 3 days of its arrival, so history loaded later
   never alerts;
 - it is in a `bank`, `credit_card` or `wallet` account, it is not
@@ -160,6 +163,32 @@ Sync".
 Each evaluation reads what arrived since its previous one, less 10 minutes
 of overlap (a batch's rows become visible when it commits), and opens only
 those payloads and its open alerts'.
+
+**At most 5 at once per connection.** In one evaluation, a connection's
+five largest new large transactions are raised one by one, and the rest
+become **one batch alert** (`kind: 'batch'`, key
+`batch:<connection>:<evaluatedAt>`, the covered transaction ids sealed in
+its payload). A covered transaction is never raised on its own later. A
+batch stays open until the 7-day sweep. The inbox words it as "N more large
+transactions", from that bank. This keeps a re-delivery from flooding a
+phone once M3 exists.
+
+**What the plain columns show.** Pending or posted lives only in the
+sealed payload; the variant is a neutral `event`. The `dedupe_key` is
+still `txn:<canonical id>`, so the database shows which canonical
+transactions were large outflows, and when. M4.2 replaces it with an HMAC
+of the id, keyed per profile from the vault (architecture ledger L025).
+
+**Known limits** (each has a strict expected-failure test in
+`readers.test.ts`, which turns red when it is fixed):
+
+- A bank that drops a pending charge and posts it as a new transaction
+  without naming the pending one (no `pending_transaction_id`) gives two
+  alerts: the pending one resolves (removed) and the posted one opens.
+- A small hold that posts large (a $1 card check posted at $800) keeps its
+  first arrival, so it is not new again and does not alert. Inside the
+  10-minute overlap it can, by chance.
+- An empty merchant shows as "Large transaction".
 
 ### `connection.attention`
 

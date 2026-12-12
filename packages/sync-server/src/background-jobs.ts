@@ -26,6 +26,7 @@ import { createVault } from '#plaid/vault';
 
 import {
   connectionAttention,
+  connectionKey,
   createAlertHousekeeping,
   createAlertStore,
   enqueueEvaluation,
@@ -96,17 +97,20 @@ function registerAlertJobs(db: Database.Database, plaid: PlaidRuntime) {
       evaluatedAt: number,
     ) => {
       // The same connection list and health Bank Sync shows.
-      const connections = plaidConnections(
-        plaid.service.list(profileId),
-        getServerJobs(),
-        profileId,
-      );
+      const items = plaid.service.list(profileId);
+      const connections = plaidConnections(items, getServerJobs(), profileId);
       return [
         connectionAttention(connections),
         readLargeTransactions({
           financial: createFinancialStore(db, vault, profileId),
           alerts: createAlertStore(db, vault, profileId),
           connections,
+          linkedAt: new Map(
+            items.map(item => [
+              connectionKey('plaid', item.id),
+              item.createdAt,
+            ]),
+          ),
           evaluatedAt,
         }),
       ];

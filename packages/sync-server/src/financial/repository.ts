@@ -386,6 +386,15 @@ export function createFinancialRepository(
         new Date().toISOString(),
       );
     },
+    // Connections that have delivered at least one transaction.
+    connectionsWithTransactions() {
+      return db
+        .prepare<unknown[], { provider: string; connectionId: string }>(
+          `SELECT DISTINCT provider, connection_id AS connectionId
+           FROM financial_transaction_sources WHERE profile_id=?`,
+        )
+        .all(profileId);
+    },
     // Transactions that first arrived after `since`, oldest first.
     transactionsFirstSeenSince(since: string) {
       return db

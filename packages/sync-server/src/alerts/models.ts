@@ -35,7 +35,9 @@ export type ConnectionAttentionPayload = {
  * the inbox shows of the charge; never an account number or the bank's raw
  * text beyond the description it already shows in the budget.
  */
-export type TransactionLargePayload = {
+/** One large transaction. */
+export type LargeTransactionPayload = {
+  kind: 'transaction';
   provider: string;
   connectionId: string;
   accountId: string;
@@ -49,6 +51,23 @@ export type TransactionLargePayload = {
   date: string;
   pending: boolean;
 };
+
+/**
+ * More large transactions arrived from one connection in one evaluation
+ * than are raised one by one (`LARGE_PER_EVALUATION`): the rest, together.
+ */
+export type LargeBatchPayload = {
+  kind: 'batch';
+  provider: string;
+  connectionId: string;
+  institutionName: string | null;
+  /** The transactions this alert stands for, so none is raised later. */
+  transactionIds: string[];
+};
+
+export type TransactionLargePayload =
+  | LargeTransactionPayload
+  | LargeBatchPayload;
 
 /** Every alert type and its payload. A new type is a new entry here. */
 export type AlertPayloads = {

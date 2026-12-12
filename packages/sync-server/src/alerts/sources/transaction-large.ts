@@ -21,16 +21,37 @@ export const DEFAULT_THRESHOLD: Money = {
 };
 const WATCHED_ACCOUNTS = new Set(['bank', 'credit_card', 'wallet']);
 const MERCHANT_MAX = 100;
+/**
+ * At most this many large transactions from one connection are raised one
+ * by one in one evaluation; the rest are one batch alert, so a bank that
+ * delivers a pile at once (or again) cannot flood the inbox or a phone.
+ */
+export const LARGE_PER_EVALUATION = 5;
 
 export type LargeTransactionFacts = {
-  /** The profile's connections, and whether each has collected once. */
-  connections: { provider: string; connectionId: string; isReady: boolean }[];
+  /** When this evaluation began (epoch ms); names a batch alert. */
+  evaluatedAt: number;
+  /**
+   * The profile's connections, and whether each has finished its initial
+   * import (decided by the reader).
+   */
+  connections: {
+    provider: string;
+    connectionId: string;
+    institutionName: string | null;
+    isReady: boolean;
+  }[];
   /** When this source first saw each connection ready (epoch ms). */
   marks: ReadonlyMap<string, number>;
   /** Transactions that arrived since the last evaluation, roughly. */
   arrived: { value: FinancialTransaction; firstSeenAt: string }[];
   /** Keys of this type's open alerts. */
   open: readonly string[];
+  /**
+   * Transactions a batch alert already stands for (open, or opened in the
+   * window `arrived` covers): never raised one by one.
+   */
+  covered: ReadonlySet<string>;
   /** The transactions open alerts are about; a missing one is gone. */
   current: ReadonlyMap<string, FinancialTransaction>;
   /** Transactions in a proposed or linked transfer match. */
@@ -41,6 +62,10 @@ export type LargeTransactionFacts = {
 
 export function transactionKey(transactionId: string) {
   return `txn:${transactionId}`;
+}
+
+function batchKey(subject: string, evaluatedAt: number) {
+  return `batch:${subject}:${evaluatedAt}`;
 }
 
 function idOf(key: string) {
@@ -88,8 +113,10 @@ function draftFor(
     type: TYPE,
     dedupeKey: transactionKey(value.id),
     severity: 'info',
-    variant: pending ? 'pending' : 'posted',
+    // Pending or posted lives in the sealed payload, not in a plain column.
+    variant: 'event',
     payload: {
+      kind: 'transaction',
       provider: value.source.provider,
       connectionId: value.source.connectionId,
       accountId: value.accountId,
@@ -126,6 +153,12 @@ function isNew(
   return value.date >= earliest;
 }
 
+type Fresh = {
+  draft: AlertDraft<'transaction.large'>;
+  value: FinancialTransaction;
+  outflow: bigint;
+};
+
 export function largeTransactions(
   facts: LargeTransactionFacts,
 ): EventReport<'transaction.large'> {
@@ -142,6 +175,8 @@ export function largeTransactions(
   const ended: string[] = [];
   const gone: string[] = [];
   for (const key of facts.open) {
+    // A batch stands as raised until the sweep resolves it.
+    if (key.startsWith('batch:')) continue;
     const id = idOf(key);
     const value = id === null ? undefined : facts.current.get(id);
     if (!value) {
@@ -152,11 +187,63 @@ export function largeTransactions(
     if (draft) current.set(key, draft);
     else ended.push(key);
   }
+  // New large transactions, per connection, largest first.
+  const fresh = new Map<string, Fresh[]>();
   for (const { value, firstSeenAt } of facts.arrived) {
     const key = transactionKey(value.id);
-    if (current.has(key) || !isNew(value, firstSeenAt, facts.marks)) continue;
+    if (
+      current.has(key) ||
+      facts.covered.has(value.id) ||
+      !isNew(value, firstSeenAt, facts.marks)
+    ) {
+      continue;
+    }
     const draft = draftFor(value, facts);
-    if (draft) current.set(key, draft);
+    if (!draft) continue;
+    const subject = connectionKey(
+      value.source.provider,
+      value.source.connectionId,
+    );
+    fresh.set(subject, [
+      ...(fresh.get(subject) ?? []),
+      { draft, value, outflow: -BigInt(value.amount.minor) },
+    ]);
+  }
+  const names = new Map(
+    facts.connections.map(c => [
+      connectionKey(c.provider, c.connectionId),
+      c.institutionName,
+    ]),
+  );
+  for (const [subject, list] of fresh) {
+    // Every one is in the threshold's currency, so minor units compare
+    // once scaled; the same currency always has the same scale.
+    list.sort((a, b) =>
+      a.outflow !== b.outflow
+        ? a.outflow > b.outflow
+          ? -1
+          : 1
+        : a.value.id.localeCompare(b.value.id),
+    );
+    for (const { draft } of list.slice(0, LARGE_PER_EVALUATION)) {
+      current.set(draft.dedupeKey, draft);
+    }
+    const rest = list.slice(LARGE_PER_EVALUATION);
+    const first = rest[0]?.value;
+    if (!first) continue;
+    current.set(batchKey(subject, facts.evaluatedAt), {
+      type: TYPE,
+      dedupeKey: batchKey(subject, facts.evaluatedAt),
+      severity: 'info',
+      variant: 'event',
+      payload: {
+        kind: 'batch',
+        provider: first.source.provider,
+        connectionId: first.source.connectionId,
+        institutionName: names.get(subject) ?? null,
+        transactionIds: rest.map(item => item.value.id),
+      },
+    });
   }
   return {
     kind: 'event',

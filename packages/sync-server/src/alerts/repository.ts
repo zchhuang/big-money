@@ -184,6 +184,21 @@ export function createAlertRepository(
         .map(row => ({ id: row.id, dedupeKey: row.dedupe_key }));
     },
 
+    /**
+     * Alerts of a type that are open or opened at `openedSince` or later,
+     * payloads opened. A row that cannot be opened is left out.
+     */
+    openOrSince(type: AlertType, openedSince: number): AlertRow[] {
+      return db
+        .prepare<[string, string, number], StoredRow>(
+          `SELECT ${COLUMNS} FROM alerts
+           WHERE profile_id = ? AND type = ? AND (state = 'open' OR opened_at >= ?)`,
+        )
+        .all(profileId, type, openedSince)
+        .map(row => toRow(row, openOrUndefined))
+        .filter(row => row.payload !== undefined);
+    },
+
     /** When an event source first saw each subject ready (epoch ms). */
     marks(type: AlertType): Map<string, number> {
       return new Map(

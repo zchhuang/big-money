@@ -30,18 +30,33 @@ export type ConnectionAttentionAlert = {
  */
 export type TransactionLargeAlert = {
   type: 'transaction.large';
-  payload: {
-    provider: string;
-    connectionId: string;
-    accountId: string;
-    accountName: string;
-    transactionId: string;
-    amount: { code: string; scale: number; minor: string };
-    merchant: string;
-    /** The transaction's own date, YYYY-MM-DD. */
-    date: string;
-    pending: boolean;
-  };
+  payload: LargeTransactionPayload | LargeBatchPayload;
+};
+
+export type LargeTransactionPayload = {
+  kind: 'transaction';
+  provider: string;
+  connectionId: string;
+  accountId: string;
+  accountName: string;
+  transactionId: string;
+  amount: { code: string; scale: number; minor: string };
+  merchant: string;
+  /** The transaction's own date, YYYY-MM-DD. */
+  date: string;
+  pending: boolean;
+};
+
+/**
+ * More large transactions arrived from one connection at once than are
+ * raised one by one: the rest, as one alert.
+ */
+export type LargeBatchPayload = {
+  kind: 'batch';
+  provider: string;
+  connectionId: string;
+  institutionName: string | null;
+  transactionIds: string[];
 };
 
 export type AlertEntity = (ConnectionAttentionAlert | TransactionLargeAlert) & {

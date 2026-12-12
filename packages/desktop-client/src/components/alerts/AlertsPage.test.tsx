@@ -67,9 +67,11 @@ function alert(
   };
 }
 
+type OneLarge = Extract<LargeAlert['payload'], { kind: 'transaction' }>;
+
 function largeAlert(
   id: string,
-  payload: Partial<LargeAlert['payload']> = {},
+  payload: Partial<OneLarge> = {},
   patch: Partial<Omit<LargeAlert, 'type' | 'payload'>> = {},
 ): LargeAlert {
   return {
@@ -78,6 +80,7 @@ function largeAlert(
     severity: 'info',
     state: 'open',
     payload: {
+      kind: 'transaction',
       provider: 'plaid',
       connectionId: 'item-1',
       accountId: 'acct-1',
@@ -364,6 +367,35 @@ describe('AlertsPage', () => {
         'A large charge on Fixture Checking, still pending.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('names a charge with no merchant, and words a batch of the rest', async () => {
+    alerts = [
+      largeAlert('a', { merchant: '  ' }),
+      {
+        ...largeAlert('b'),
+        payload: {
+          kind: 'batch',
+          provider: 'plaid',
+          connectionId: 'item-1',
+          institutionName: 'Fixture Credit Union',
+          transactionIds: ['txn-1', 'txn-2', 'txn-3'],
+        },
+      },
+    ];
+    renderPage();
+    const unnamed = await rowIn('Needs you', 'Large transaction');
+    expect(within(unnamed).getByText('$649.99')).toBeInTheDocument();
+    const batch = await rowIn('Needs you', '3 more large transactions');
+    expect(
+      within(batch).getByText(
+        'They arrived together from Fixture Credit Union. Check them in your accounts.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(batch).getByText('3 more')).toBeInTheDocument();
+    expect(
+      within(batch).queryByRole('button', { name: 'Open Bank Sync' }),
+    ).toBeNull();
   });
 
   it('lists resolved alerts apart, without actions', async () => {

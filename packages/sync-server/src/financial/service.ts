@@ -981,6 +981,17 @@ export function createFinancialService(
       }
       return repository.transactionsFirstSeenSince(since);
     },
+    /**
+     * Connections that have delivered at least one transaction: a bank's
+     * first sync can succeed with nothing while its import is still
+     * being prepared.
+     */
+    connectionsWithTransactions(): {
+      provider: string;
+      connectionId: string;
+    }[] {
+      return repository.connectionsWithTransactions();
+    },
     /** This profile's transactions among `ids`; others are left out. */
     transactionsById(ids: readonly string[]): FinancialTransaction[] {
       return [...new Set(ids)].flatMap(id => {

@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import type {
   AlertDraft,
   AlertList,
+  AlertPayloads,
+  AlertState,
   AlertType,
   AlertView,
   ApplyResult,
@@ -238,6 +240,30 @@ export function createAlertService(repository: AlertRepository) {
     /** Keys of this type's open alerts, for an event source to recheck. */
     openKeys(type: AlertType): string[] {
       return repository.openKeys(type).map(row => row.dedupeKey);
+    },
+
+    /**
+     * Payloads of this type's alerts that are open or opened since
+     * `openedSince`: what event sources need to recognize their own alerts.
+     * One that cannot be read is left out.
+     */
+    eventsSince<T extends AlertType>(
+      type: T,
+      openedSince: number,
+    ): { key: string; state: AlertState; payload: AlertPayloads[T] }[] {
+      return repository.openOrSince(type, openedSince).flatMap(row => {
+        try {
+          return [
+            {
+              key: row.dedupeKey,
+              state: row.state,
+              payload: parseAlertPayload(type, row.payload),
+            },
+          ];
+        } catch {
+          return [];
+        }
+      });
     },
 
     /** When this type was last evaluated, if ever. */

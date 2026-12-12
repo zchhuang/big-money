@@ -923,10 +923,23 @@ arrived), [ALERTS.md](ALERTS.md) (events, `transaction.large`).
   its fact goes away (the charge is removed, or matched as a transfer
   between the person's own accounts), or after 7 days, from the sweep.
 - **What counts as new.** A source judges a connection's transactions only
-  if they arrived after that connection's first evaluated collection, and
-  only if dated within 3 days of their arrival. A new link's or a re-link's
-  initial import, and loaded history, therefore never alert. The mark per
-  connection is alerts' own state (`alert_subject_marks`).
+  if they arrived after that connection's cutoff, and only if dated within
+  3 days of their arrival. The cutoff starts at the first evaluation after
+  the connection's initial import is in: a refresh worked **and** it has
+  delivered transactions (the financial service's
+  `connectionsWithTransactions()`), or it was linked 7 days ago. A first
+  refresh that worked but found nothing (the bank still preparing the
+  import) starts nothing. A new link's or a re-link's initial import, and
+  loaded history, therefore never alert. The cutoff per connection is
+  alerts' own state (`alert_subject_marks`).
+- **What the plain alert columns still show (to fix in M4.2).** A
+  `transaction.large` row's `type`, `dedupe_key` (`txn:<canonical id>`)
+  and times are plain, so someone who can read the database learns which
+  canonical transactions were large outflows and when they arrived or
+  resolved; amounts, merchants and accounts stay sealed. Pending or posted
+  is sealed (the variant is a neutral `event`). M4.2 replaces the key with
+  an HMAC of the canonical id, keyed per profile from the vault, and finds
+  open alerts by their sealed payloads.
 
 Rejected:
 

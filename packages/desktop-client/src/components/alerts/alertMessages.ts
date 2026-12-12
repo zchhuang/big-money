@@ -1,6 +1,7 @@
 import type {
   AlertEntity,
   BankConnectionHealth,
+  LargeTransactionPayload,
 } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
 
@@ -40,7 +41,7 @@ function healthOf(alert: ConnectionAlert): BankConnectionHealth {
 
 /** An exact amount in its own currency, as money out (no minus sign). */
 export function formatOutflow(
-  amount: LargeAlert['payload']['amount'],
+  amount: LargeTransactionPayload['amount'],
   language: string,
 ) {
   const minor = BigInt(amount.minor);
@@ -62,22 +63,47 @@ export function formatOutflow(
   }
 }
 
+function largeText(
+  t: TFunction,
+  payload: LargeAlert['payload'],
+  language: string,
+): Pick<AlertText, 'title' | 'hint'> & { label: string } {
+  if (payload.kind === 'batch') {
+    const count = payload.transactionIds.length;
+    return {
+      title: t('{{count}} more large transactions', { count }),
+      label: t('{{count}} more', { count }),
+      hint: payload.institutionName
+        ? t(
+            'They arrived together from {{institution}}. Check them in your accounts.',
+            { institution: payload.institutionName },
+          )
+        : t('They arrived together. Check them in your accounts.'),
+    };
+  }
+  const { merchant, accountName, pending, amount } = payload;
+  return {
+    title: merchant.trim() || t('Large transaction'),
+    label: formatOutflow(amount, language),
+    hint: pending
+      ? t('A large charge on {{account}}, still pending.', {
+          account: accountName,
+        })
+      : t('A large charge on {{account}}.', { account: accountName }),
+  };
+}
+
 function describeLarge(
   t: TFunction,
   alert: LargeAlert,
   now: number,
   language: string,
 ): AlertText {
-  const { merchant, accountName, pending, amount } = alert.payload;
-  const label = formatOutflow(amount, language);
+  const { title, label, hint } = largeText(t, alert.payload, language);
   return {
-    title: merchant,
+    title,
     status: { label, tone: alert.state === 'open' ? 'attention' : 'quiet' },
-    hint: pending
-      ? t('A large charge on {{account}}, still pending.', {
-          account: accountName,
-        })
-      : t('A large charge on {{account}}.', { account: accountName }),
+    hint,
     when:
       alert.state === 'resolved' && alert.resolvedAt
         ? t('resolved {{age}} ago', {

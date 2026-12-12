@@ -79,10 +79,38 @@ function isCurrency(raw: unknown): raw is { code: string; scale: number } {
   );
 }
 
+function largeBatch(raw: object): AlertPayloads['transaction.large'] {
+  const provider = field(raw, 'provider');
+  const connectionId = field(raw, 'connectionId');
+  const institutionName = field(raw, 'institutionName');
+  const ids = field(raw, 'transactionIds');
+  if (
+    typeof provider !== 'string' ||
+    typeof connectionId !== 'string' ||
+    (institutionName !== null && typeof institutionName !== 'string') ||
+    !Array.isArray(ids) ||
+    ids.length === 0 ||
+    !ids.every(id => typeof id === 'string')
+  ) {
+    throw new Error('alert-payload-invalid');
+  }
+  return {
+    kind: 'batch',
+    provider,
+    connectionId,
+    institutionName:
+      typeof institutionName === 'string' ? institutionName : null,
+    transactionIds: ids.map(String),
+  };
+}
+
 function transactionLarge(raw: unknown): AlertPayloads['transaction.large'] {
   if (typeof raw !== 'object' || raw === null) {
     throw new Error('alert-payload-invalid');
   }
+  const kind = field(raw, 'kind');
+  if (kind === 'batch') return largeBatch(raw);
+  if (kind !== 'transaction') throw new Error('alert-payload-invalid');
   const strings = [
     'provider',
     'connectionId',
@@ -119,6 +147,7 @@ function transactionLarge(raw: unknown): AlertPayloads['transaction.large'] {
     date,
   ] = values as string[];
   return {
+    kind: 'transaction',
     provider,
     connectionId,
     accountId,
