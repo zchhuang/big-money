@@ -239,6 +239,7 @@ server, not a connector). Never logged, never in `/health`.
 | ntfy, self-hosted               | Run and expose another service; install the ntfy app; subscribe to a topic                    | Instant only via ntfy.sh's upstream relay (forwards a poll trigger, not the text) | Full, via its own connection     | Free                         | Plain text on your ntfy server; no end-to-end encryption                                                                      |
 | ntfy.sh                         | Install the app, pick a hard-to-guess topic (reserved topics are paid)                        | Yes                                                                               | Yes                              | Free / paid tiers            | ntfy.sh operator sees full text; anyone who guesses the topic can read it                                                     |
 | Pushover                        | Account + app; paste user key and an app token into Settings                                  | Yes                                                                               | Yes                              | ~US$5 per platform, one-time | Pushover sees full text, as do Apple/Google push services                                                                     |
+| **Bark** (hosted `api.day.app`) | Install Bark (App Store), set an encryption key in it, paste its push URL into Big Money      | Yes, any iOS 15+ phone; no Home Screen install, no HTTPS on our server            | No (iOS only)                    | Free                         | With Bark's AES-GCM on: Bark's server and Apple see the device key, an opaque id, timing and size; the text only on the phone |
 | Email                           | SMTP credentials (or a relay)                                                                 | Yes                                                                               | Yes                              | Free–cheap                   | Mail provider stores it indefinitely; slow and easily filtered. Fine for a digest, poor for "now"                             |
 | Generic webhook (Apprise-style) | Paste a URL (Apprise API, Home Assistant, n8n, ntfy, Pushover, Telegram, …)                   | Depends on target                                                                 | Depends on target                | Depends                      | Whatever the target and its relays see                                                                                        |
 
@@ -388,6 +389,153 @@ person taps one. So:
    - Settings shows, per device, when the last push was delivered (the push
      service accepted it) and, if it stopped, since when.
 
+### M3 Bark spike (2026-12-12): proposed change to M3
+
+The owner uses an **iPhone**, its Tailscale is often off, and they asked to
+explore [Bark](https://github.com/Finb/Bark). Read from Bark's docs
+(bark.day.app) and the source of the app and of bark-server (both MIT).
+Nothing was installed on the phone. **Status: proposed; the coordinator
+brings it to the owner.**
+
+**How Bark delivers.**
+
+- The phone app registers its APNs token with a Bark server
+  (`POST /register`) and gets back a device key. The app shows the full push
+  URL (`https://api.day.app/<key>`) to copy.
+- A sender calls `POST <server>/push` (JSON). It can send `device_key`,
+  `title`, `body`, `level`, `group`, `url`, `icon`, `sound`, `isArchive`,
+  `id`, `ciphertext` and `iv`. The server relays to APNs with Bark's own
+  certificate, which is built into the server.
+- The server answers `{code, message}`:
+  - 200 is sent;
+  - 400 "failed to get device token" is an unknown key;
+  - 500 "push failed: …" is an APNs refusal.
+- **Self-hosted bark-server** (Docker `finab/bark-server`) uses the same
+  built-in APNs key, but the phone must reach it to register. The app
+  re-registers on launch and when the token changes, so with Tailscale
+  often off a tailnet-only Bark server would lose registrations.
+- **Hosted `api.day.app`** is reached by both sides over the public
+  internet, so Tailscale does not matter. It is free, with no account. Its
+  rules are an abuse ban (for example more than 1000 errors in 5 minutes)
+  and guidance to self-host above 200 requests per second.
+- Our server only needs outbound HTTPS to `api.day.app`. It already has
+  outbound access for Plaid.
+
+**Encryption.**
+
+- Bark's end-to-end mode is AES with a 16/24/32-character ASCII key that
+  is set in the app. We would use AES-256-GCM: a 12-character IV sent per
+  push, and the ciphertext is the base64 of the ciphertext plus its tag.
+- The app's notification extension decrypts the message and replaces the
+  whole message with the decrypted fields. So `title`, `body`, `level`,
+  `url`, `group` and `isArchive` all go inside the ciphertext, and `level`
+  and `url` still apply. That is from the source, not the docs: confirm on
+  the phone.
+- Only `device_key`, `iv` and `id` stay in clear. `id` is the APNs collapse
+  id, so it must be opaque: the alert occurrence's random UUID.
+- With encryption on, Bark's server, its request log (it logs every request
+  body) and Apple see the device key, the IV, the UUID, the ciphertext's
+  size and the timing. With it off, they see all the text.
+- The key is generated by Big Money (32 random characters), shown once to
+  be typed or pasted into Bark, and stored sealed with the endpoint (vault,
+  per user). It never goes in the repo, the logs, `/health` or the
+  delivery log.
+
+**Tapping a notification.**
+
+- `url` opens through a Universal Link or Safari, not the Home Screen app.
+  It needs the server, so with Tailscale off a tap on
+  `https://<server>/inbox/<id>` fails to load.
+- Bark keeps its own history (`isArchive`), stored decrypted in its app
+  container. That history works offline. With the generic text it holds
+  only "A bank connection needs you", which is fine for financial alerts.
+- So with Bark, the detail behind a tap needs the server. Offline detail
+  (M3 requirement 1) is only Bark's history. The detailed lock-screen
+  opt-in would put the specifics there, and on the lock screen too.
+
+**Interruption levels.**
+
+| Severity | Bark `level`    | Notes                                         |
+| -------- | --------------- | --------------------------------------------- |
+| action   | `timeSensitive` | Comes through Focus                           |
+| warning  | `active`        |                                               |
+| info     | `passive`       | Digest, no sound                              |
+| (none)   | `critical`      | Never used: it would ring through silent mode |
+
+Quiet hours stay on our side. A delivery due in quiet hours gets
+`runAt` = the end of quiet hours (Q4: nothing breaks through), so
+`timeSensitive` only matters outside quiet hours, against the phone's own
+Focus modes.
+
+**Fit with the framework.**
+
+- `channels/bark.ts` is a channel adapter beside `webpush`.
+  - Endpoint config, sealed: the server (default `https://api.day.app`),
+    the device key and the AES key.
+  - One `alerts.deliver` job per (occurrence, endpoint).
+  - `id` = the occurrence, so a changed alert replaces its notification
+    instead of stacking. `group` is a constant.
+- Classifying the server's answers:
+  - 200: `sent`;
+  - 400 "failed to get device token", or 500 with BadDeviceToken,
+    Unregistered or 410: `gone`. The endpoint is disabled and
+    `channel.push_stopped` is raised, as for Web Push;
+  - 5xx, 405, 429 or a network error: retryable, with the framework's
+    backoff;
+  - anything else: a permanent failure with our code only.
+- Settings has "Send a test" and shows the last delivery.
+- **Tests:** a fake bark-server on localhost checks what it receives:
+  - only `device_key`, `iv`, `id` and `ciphertext` on the wire;
+  - no name, code, digits or URL in clear;
+  - the message decrypts exactly as the app does;
+  - a new IV on every push;
+  - the wrong key fails;
+  - each class of failure;
+  - quiet hours move `runAt`;
+  - the key is never in logs.
+
+  No test in CI calls `api.day.app`. A prototype of the adapter and its
+  fake-server test passed (4 tests, kept out of the repo). Whether it works
+  with the real app is checked once on the owner's phone.
+
+**Recommendation: Bark first, on hosted `api.day.app`, with end-to-end
+encryption on and the generic text. Web Push becomes a later, optional
+channel.**
+
+- With an iPhone and Tailscale often off, Bark works with no HTTPS
+  certificate on our server and no Home Screen install. Registration and
+  delivery never touch the tailnet.
+- Web Push would need a trusted HTTPS certificate on a server the phone
+  can reach to subscribe and resubscribe, and its subscriptions stop
+  silently while the phone cannot reach the server.
+- The costs of Bark:
+  - Bark's operator and Apple see metadata (device key, timing, size);
+  - Bark's history holds the generic text;
+  - a tap shows detail only when the server is reachable.
+
+  The offline cached detail in M3 requirement 1 moves to the Web Push
+  milestone.
+
+**Owner setup (free, about 5 minutes):**
+
+1. Install Bark from the App Store and allow notifications, including
+   time-sensitive ones.
+2. In Big Money: Settings → Phone alerts → Bark, then press "Make a key".
+   Copy the 32-character key it shows once.
+3. In Bark: Settings → Encryption. Choose AES-256 and GCM, then paste the
+   key. The IV can be left empty, because each push sends its own.
+4. In Bark's home screen, copy the push URL (`https://api.day.app/<key>`)
+   and paste it into Big Money.
+5. In Big Money, press "Send a test". The phone shows "Big Money — test".
+
+**M3 changes if adopted:**
+
+- The channel is `bark` (Web Push moves to a later milestone).
+- Acceptance: a fixture `connection.attention` alert arrives on the phone
+  as a generic, time-sensitive notification, decrypted by Bark. A reset
+  Bark key raises `channel.push_stopped`. Quiet hours hold a delivery.
+- M3 no longer needs HTTPS.
+
 ### M4. More sources and preferences UI
 
 - Change: `transaction.large`, `balance.low`, `summary.daily` (digest job),
@@ -419,6 +567,9 @@ with M1.
 1. **Phone channel.** Web Push to the Home Screen app, or would you rather
    use an app you already have (ntfy, Pushover)?
    _Recommended:_ Web Push first; the webhook (M5) for anything else.
+   _Owner (2026-12-12):_ iPhone; wants to explore Bark. _Revised
+   recommendation:_ Bark on `api.day.app` with encryption on (see "M3 Bark
+   spike"); Web Push later.
 2. **Lock-screen detail.** Generic by default, amounts only if you switch
    them on?
    _Recommended:_ yes, generic by default.

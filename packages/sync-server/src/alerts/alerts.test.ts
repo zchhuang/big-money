@@ -291,6 +291,20 @@ describe('raising and resolving', () => {
     expect(alerts.apply(report(), T0 + 20).removed).toEqual([kept]);
   });
 
+  it('is not frozen by a stored evaluation time in the future (a clock that jumped back)', () => {
+    const alerts = store();
+    // Applied while the clock ran an hour fast.
+    alerts.apply(report(facts('a', {})), T0 + 3_600_000, T0 + 3_600_000);
+    // The clock is right again: a newer evaluation reads an earlier time.
+    expect(
+      alerts.apply(report(facts('a', loginExpired)), T0, T0 + 10).surfaced,
+    ).toHaveLength(1);
+    // Its time is now the stored one, so the usual guard is back.
+    expect(
+      alerts.apply(report(facts('a', {})), T0 - 5, T0 + 20).resolved,
+    ).toEqual([]);
+  });
+
   it('ignores an evaluation older than the last one applied', () => {
     const alerts = store();
     const [id] = alerts.apply(
@@ -298,7 +312,7 @@ describe('raising and resolving', () => {
       T0 + 10,
     ).surfaced;
     // A slow run that read health before the alert was raised.
-    expect(alerts.apply(report(facts('a', {})), T0 + 5)).toEqual({
+    expect(alerts.apply(report(facts('a', {})), T0 + 5, T0 + 100)).toEqual({
       removed: [],
       surfaced: [],
       resolved: [],
@@ -308,14 +322,16 @@ describe('raising and resolving', () => {
       state: 'open',
     });
     // And one that read it before it was fixed cannot reopen it.
-    alerts.apply(report(facts('a', {})), T0 + 20);
+    alerts.apply(report(facts('a', {})), T0 + 20, T0 + 100);
     expect(
-      alerts.apply(report(facts('a', loginExpired)), T0 + 15).surfaced,
+      alerts.apply(report(facts('a', loginExpired)), T0 + 15, T0 + 100)
+        .surfaced,
     ).toEqual([]);
     expect(alerts.list('ana', T0 + 21).alerts[0].state).toBe('resolved');
     // The same time again is the same evaluation: still applied.
     expect(
-      alerts.apply(report(facts('a', loginExpired)), T0 + 20).surfaced,
+      alerts.apply(report(facts('a', loginExpired)), T0 + 20, T0 + 100)
+        .surfaced,
     ).toEqual([id]);
   });
 
@@ -531,6 +547,8 @@ describe('alert jobs', () => {
       onOutcome?: () => void;
       // Runs after evaluation read health, before it applies the report.
       beforeApply?: () => Promise<void>;
+      // Evaluations report nothing, so they change no alert.
+      silent?: boolean;
     } = {},
   ) {
     applyJobsSchema(db);
@@ -564,6 +582,7 @@ describe('alert jobs', () => {
         evaluateJob({
           openAlerts: profileId => createAlertStore(db, vault, profileId),
           readReports: async profileId => {
+            if (hooks.silent) return [];
             const health = connectionHealth(
               system.status(
                 { kind: 'profile', id: profileId },
@@ -720,8 +739,15 @@ describe('alert jobs', () => {
       now - 31 * day,
     );
     alerts.apply(report(facts('old', {}), facts('recent', {})), now - day);
+    // 'other': resolved inside the window, so it stays too.
+    const others = createAlertStore(db, vault, 'other');
+    const [otherRecent] = others.apply(
+      report(facts('x', loginExpired)),
+      now - 3 * day,
+    ).surfaced;
+    others.apply(report(facts('x', {})), now - 2 * day);
 
-    const system = start(null);
+    const system = start(null, { silent: true });
     system.start();
     const { jobId } = system.enqueue(SWEEP_JOB, {
       owner: { kind: 'system' },
@@ -735,6 +761,9 @@ describe('alert jobs', () => {
     expect(
       db.prepare("SELECT id FROM alerts WHERE profile_id = 'shared'").all(),
     ).toEqual([{ id: recent }]);
+    expect(
+      db.prepare("SELECT id FROM alerts WHERE profile_id = 'other'").all(),
+    ).toEqual([{ id: otherRecent }]);
     expect(db.prepare('SELECT alert_id FROM alert_user_state').all()).toEqual([
       { alert_id: recent },
     ]);

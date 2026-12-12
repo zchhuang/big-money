@@ -88,11 +88,24 @@ registerJob({
 });
 ```
 
-A definition may add `afterOutcome({jobId, owner, outcome})`. It is called on
-the worker once an attempt's result is recorded, so whatever it queues sees
-that result. It is not called for a result that was dropped (the run lost its
-lease) or during shutdown. It must be quick; a throw is logged and ignored.
-`connectors.refresh` uses it to queue alert evaluation ([ALERTS.md](ALERTS.md)).
+A definition may add `afterOutcome({jobId, owner, outcome})`. The worker calls
+it once an attempt's result is recorded, so whatever it queues sees that
+result. It must be quick. A throw, or a rejection if it returns a promise, is
+logged and ignored.
+
+It runs **at most once** per attempt, outside the transaction that records
+the result. It is skipped in these cases:
+
+- the run lost its lease and its result was dropped;
+- recording the result threw;
+- the lease ran out and `recoverExpired` took the job back;
+- the worker is stopping, including a run that ends inside the shutdown
+  grace period;
+- the process died between recording and the hook.
+
+Use it for follow-ups that a schedule also covers, never for work that must
+happen. `connectors.refresh` uses it to queue alert evaluation, and the
+hourly alert sweep is the backstop ([ALERTS.md](ALERTS.md)).
 
 Register at import time, before `app.ts` starts the server. A module that is
 off (Plaid without `PLAID_ENABLED`) registers nothing.
@@ -234,8 +247,9 @@ downtime catch-up, invalid cron, `retryAfterMs`, permanent errors, error
 redaction, timeouts, a handler ignoring its timeout, cancellation, an
 enqueue after a cancel, shutdown, schedules across a restart, a broken
 schedule beside a healthy one, invalid run times,
-owner scoping, `waitFor`, `afterOutcome` firing only after the result is
-recorded, and the disabled state. `runtime.test.ts` covers the
+owner scoping, `waitFor`, `afterOutcome` (fired only after the result is
+recorded; not while stopping; an async hook's rejection caught), and the
+disabled state. `runtime.test.ts` covers the
 server registry.
 
 ## Not Yet

@@ -77,7 +77,7 @@ export function evaluateJob(deps: AlertJobDeps): JobDefinition<EmptyPayload> {
       const reports = await deps.readReports(owner.id, signal);
       signal.throwIfAborted();
       const alerts = deps.openAlerts(owner.id);
-      for (const report of reports) alerts.apply(report, evaluatedAt);
+      for (const report of reports) alerts.apply(report, evaluatedAt, now());
     },
   };
 }

@@ -63,10 +63,16 @@ export function createAlertService(repository: AlertRepository) {
      * source read it (`evaluatedAt`). Idempotent: applying the same report
      * again changes only `lastSeenAt`, so overlapping evaluations never raise
      * twice. A report older than the last one applied for the type changes
-     * nothing, so a slow evaluation cannot undo a newer one.
+     * nothing, so a slow evaluation cannot undo a newer one. `now` is the
+     * time it is applied: a stored time later than that came from a clock
+     * that has since jumped back, and is ignored, so it cannot freeze
+     * evaluation until the clock catches up.
      */
-    apply(report: SourceReport, evaluatedAt: number): ApplyResult {
-      const now = evaluatedAt;
+    apply(
+      report: SourceReport,
+      evaluatedAt: number,
+      now: number = evaluatedAt,
+    ): ApplyResult {
       const type: AlertType = report.type;
       for (const draft of report.raised) {
         if (
@@ -83,7 +89,8 @@ export function createAlertService(repository: AlertRepository) {
         const removed: string[] = [];
         const surfaced: string[] = [];
         const resolved: string[] = [];
-        const last = repository.evaluatedAt(type);
+        const stored = repository.evaluatedAt(type);
+        const last = stored !== null && stored <= now ? stored : null;
         if (last !== null && evaluatedAt < last) {
           return { removed, surfaced, resolved };
         }
@@ -110,9 +117,9 @@ export function createAlertService(repository: AlertRepository) {
               state: 'open',
               variant: draft.variant,
               payload: draft.payload,
-              openedAt: now,
-              lastSeenAt: now,
-              changedAt: now,
+              openedAt: evaluatedAt,
+              lastSeenAt: evaluatedAt,
+              changedAt: evaluatedAt,
               resolvedAt: null,
             });
             surfaced.push(id);
@@ -126,16 +133,16 @@ export function createAlertService(repository: AlertRepository) {
             state: 'open',
             variant: draft.variant,
             payload: draft.payload,
-            openedAt: reopened ? now : existing.openedAt,
-            lastSeenAt: now,
-            changedAt: changed ? now : existing.changedAt,
+            openedAt: reopened ? evaluatedAt : existing.openedAt,
+            lastSeenAt: evaluatedAt,
+            changedAt: changed ? evaluatedAt : existing.changedAt,
             resolvedAt: null,
           });
           if (changed) surfaced.push(existing.id);
         }
         for (const open of repository.openKeys(type)) {
           if (keep.has(open.dedupeKey)) continue;
-          repository.resolve(open.id, now);
+          repository.resolve(open.id, evaluatedAt);
           resolved.push(open.id);
         }
         return { removed, surfaced, resolved };
