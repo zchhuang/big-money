@@ -1,4 +1,3 @@
-import { createPayee } from '#server/accounts/payees';
 import * as db from '#server/db';
 import type {
   LedgerAcknowledgement,
@@ -7,6 +6,9 @@ import type {
   LedgerPlanTransferSide,
   LedgerPlanUnlink,
 } from '#types/models';
+
+import { readLinkRecord, restoreBankRow, writeLinkRecord } from './link-record';
+import type { LinkRecord } from './link-record';
 
 // Transfers between the user's own accounts in the budget
 // (docs/big-money/FINANCIAL_DATA.md, Transfers). The server matches the two
@@ -18,16 +20,19 @@ import type {
 // made by hand stays as the user made it.
 //
 // Writes go straight to the rows, as Actual's own transfer code does, never
-// through its transfer hooks: those delete the other row when a transfer is
-// undone, which is right for a row Actual created but would delete a bank
-// row here.
+// through its transfer hooks. Those hooks, when the user undoes or deletes
+// one side, keep a bank row on the other side and give it back its payee and
+// category (`link-record.ts`) rather than delete it.
 
 export type TransferReport = NonNullable<
   LedgerAcknowledgement['transfers']
 >[number];
 
 export type TransferHeldReason =
-  /** Another device linked them; this copy has not received it yet. */
+  /**
+   * Another device linked them; this copy has not received it yet. Held for
+   * `LINK_WAIT_MS` from the link's report, then linked here.
+   */
   | 'link-on-its-way'
   /** A row is not in the budget, or the user deleted it. */
   | 'row-missing'
@@ -54,6 +59,7 @@ type TransferRow = {
   imported_id: string | null;
   imported_payee: string | null;
   transfer_id: string | null;
+  payee: string | null;
   category: string | null;
   reconciled: boolean;
   tombstone: boolean;
@@ -75,7 +81,7 @@ async function readRows(sides: readonly LedgerPlanTransferSide[]) {
     for (let i = 0; i < values.length; i += CHUNK) {
       const chunk = values.slice(i, i + CHUNK);
       const rows = await db.all<RowQuery>(
-        `SELECT id, account, imported_id, imported_payee, transfer_id, category,
+        `SELECT id, account, imported_id, imported_payee, transfer_id, payee, category,
                 reconciled, tombstone, is_parent
            FROM v_transactions_internal
           WHERE is_child = 0 AND ${column} IN (${chunk.map(() => '?').join(',')})`,
@@ -129,48 +135,26 @@ function areLinked({ out, in: inflow }: Pair) {
   );
 }
 
-// Which revision of a match this budget linked, kept in the budget as a
-// synced preference written in the same change as the link. It reaches
-// another device together with the link, survives a sync reset and a backup,
-// and tells a link of this revision from an older one. Rows this budget never
-// linked (a transfer the user made by hand) have none, and are left alone.
-const LINK_PREFIX = 'transfer-link-';
-async function linkedRevision(matchId: string): Promise<number | null> {
-  const pref = await db.first<{ value: string | null }>(
-    'SELECT value FROM preferences WHERE id = ?',
-    [LINK_PREFIX + matchId],
+// How long a device waits for a link another device of the budget reported
+// before making it itself: that device may never sync its changes (it was
+// lost, or a backup from before the link was restored). Linking twice writes
+// the same values, so the late arrival changes nothing.
+export const LINK_WAIT_MS = 2 * 24 * 60 * 60 * 1000;
+function waiting(entry: LedgerPlanTransfer | LedgerPlanUnlink) {
+  return (
+    entry.linkedHere &&
+    entry.linkedAt !== null &&
+    Date.now() - Date.parse(entry.linkedAt) < LINK_WAIT_MS
   );
-  const revision = Number(pref?.value);
-  return pref?.value != null && Number.isSafeInteger(revision)
-    ? revision
-    : null;
-}
-async function recordLink(matchId: string, revision: number | null) {
-  // CRDT rows cannot be deleted; a null value reads as never linked.
-  await db.update('preferences', {
-    id: LINK_PREFIX + matchId,
-    value: revision === null ? null : String(revision),
-  });
 }
 
-async function descriptionPayee(row: TransferRow) {
-  return row.imported_payee ? createPayee(row.imported_payee) : null;
-}
-
-// Puts both rows back as plain bank rows: no transfer, the bank's
-// description as payee, no category.
-async function cut(rows: TransferRow[]) {
-  for (const row of rows) {
-    await db.updateTransaction({
-      id: row.id,
-      transfer_id: null,
-      payee: await descriptionPayee(row),
-      category: null,
-    });
-  }
-}
-
-async function link(out: TransferRow, inflow: TransferRow) {
+// Links the two rows and records what they were before, in one change.
+async function link(
+  matchId: string,
+  revision: number,
+  out: TransferRow,
+  inflow: TransferRow,
+) {
   async function transferPayee(account: string) {
     return (
       await db.first<{ id: string }>(
@@ -199,6 +183,12 @@ async function link(out: TransferRow, inflow: TransferRow) {
       ...(clearCategory ? { category: null } : {}),
     });
   }
+  await writeLinkRecord(matchId, {
+    revision,
+    rows: Object.fromEntries(
+      [out, inflow].map(r => [r.id, { payee: r.payee, category: r.category }]),
+    ),
+  });
 }
 
 function sides(plan: LedgerPlan) {
@@ -210,43 +200,30 @@ function sides(plan: LedgerPlan) {
 
 /**
  * Undoes what this budget linked for a match: each live row still pointing at
- * the other loses the link, and a bank row Actual deleted when the user
- * changed the other row's payee comes back, if the bank still has it. Only
- * the rows that point at each other are touched; a row the user has since
- * put in another transfer keeps it.
+ * the other gets back its payee and category from before. A row the user has
+ * since put in another transfer, or deleted, is left as it is. Returns
+ * whether a link was undone.
  */
-async function undo(pair: Pair, planned: ReadonlySet<string>) {
+async function undo(pair: Pair, record: LinkRecord) {
   const { out, in: inflow } = pair;
-  if (!out || !inflow) return;
-  const deleted = [out, inflow].filter(r => r.tombstone);
-  // Deleting a linked row deletes both, so one deleted row of two is
-  // Actual's doing, not the user's.
-  if (deleted.length === 1 && planned.has(deleted[0].imported_id ?? '')) {
-    const [row] = deleted;
-    await db.updateTransaction({
-      id: row.id,
-      tombstone: false,
-      transfer_id: null,
-      payee: await descriptionPayee(row),
-      category: null,
-    });
-  }
+  if (!out || !inflow) return false;
+  let undone = false;
   for (const [row, other] of [
     [out, inflow],
     [inflow, out],
   ]) {
     if (!row.tombstone && row.transfer_id === other.id) {
-      await cut([row]);
+      await restoreBankRow(row, record.rows[row.id]);
+      undone = true;
     }
   }
+  return undone;
 }
 
 /**
  * Before the bank rows are written: undo links that no longer stand, and
- * notice links the user undid. Run first, so a row about to be deleted is no
- * longer linked (deleting a linked row deletes the other) and a bank row
- * that Actual deleted when the user undid the link is back for the sync.
- * Returns the matches it settled, which `linkTransfers` leaves alone.
+ * notice links the user undid. Returns the matches it settled, which
+ * `linkTransfers` leaves alone.
  */
 export async function undoTransfers(plan: LedgerPlan) {
   const reports: TransferReport[] = [];
@@ -255,7 +232,6 @@ export async function undoTransfers(plan: LedgerPlan) {
   let unlinked = 0;
   let undoneByUser = 0;
   const rows = await readRows(sides(plan));
-  const planned = new Set(plan.upserts.map(u => u.transaction.imported_id));
 
   for (const unlink of plan.unlinks ?? []) {
     const report = {
@@ -263,16 +239,12 @@ export async function undoTransfers(plan: LedgerPlan) {
       revision: unlink.revision,
       outcome: 'unlinked' as const,
     };
-    if ((await linkedRevision(unlink.matchId)) !== null) {
-      const pair = pairOf(unlink, rows);
-      const wasLinked =
-        pair.out?.transfer_id === pair.in?.id ||
-        pair.in?.transfer_id === pair.out?.id;
-      await undo(pair, planned);
-      await recordLink(unlink.matchId, null);
-      if (wasLinked) unlinked++;
+    const record = await readLinkRecord(unlink.matchId);
+    if (record) {
+      if (await undo(pairOf(unlink, rows), record)) unlinked++;
+      await writeLinkRecord(unlink.matchId, null);
       reports.push(report);
-    } else if (unlink.linkedHere) {
+    } else if (waiting(unlink)) {
       // A device of this budget linked it, and this copy has not received
       // the link: undoing nothing now would leave it linked when it arrives.
       held.push({ matchId: unlink.matchId, reason: 'link-on-its-way' });
@@ -284,18 +256,14 @@ export async function undoTransfers(plan: LedgerPlan) {
   }
 
   for (const transfer of plan.transfers ?? []) {
-    if ((await linkedRevision(transfer.matchId)) !== transfer.revision) {
-      continue;
-    }
+    const record = await readLinkRecord(transfer.matchId);
+    if (record?.revision !== transfer.revision) continue;
     const pair = pairOf(transfer, rows);
-    const { out, in: inflow } = pair;
-    if (areLinked(pair) || !out || !inflow) continue;
-    // Both deleted: the user deleted the transfer, and the sync holds the
-    // rows as deleted by the user.
-    if (out.tombstone && inflow.tombstone) continue;
-    // The user undid the link this budget made.
-    await undo(pair, planned);
-    await recordLink(transfer.matchId, null);
+    if (areLinked(pair) || !pair.out || !pair.in) continue;
+    // The user undid the link this budget made, or deleted a side (Actual's
+    // hooks kept the other bank row and gave back its payee and category).
+    await undo(pair, record);
+    await writeLinkRecord(transfer.matchId, null);
     undoneByUser++;
     settled.add(transfer.matchId);
     reports.push({
@@ -328,24 +296,31 @@ export async function linkTransfers(
       revision: transfer.revision,
       outcome: 'linked' as const,
     };
-    const recorded = await linkedRevision(transfer.matchId);
+    const record = await readLinkRecord(transfer.matchId);
     if (areLinked(pair)) {
-      if (recorded !== transfer.revision) {
-        await recordLink(transfer.matchId, transfer.revision);
+      if (record?.revision !== transfer.revision) {
+        await writeLinkRecord(transfer.matchId, {
+          revision: transfer.revision,
+          rows: record?.rows ?? {},
+        });
       }
       if (!transfer.linkedHere) reports.push(report);
       continue;
     }
     const reason =
-      transfer.linkedHere && recorded !== transfer.revision
+      record?.revision !== transfer.revision && waiting(transfer)
         ? 'link-on-its-way'
         : heldReason(transfer, pair);
     if (reason) {
       held.push({ matchId: transfer.matchId, reason });
       continue;
     }
-    await link(pair.out as TransferRow, pair.in as TransferRow);
-    await recordLink(transfer.matchId, transfer.revision);
+    await link(
+      transfer.matchId,
+      transfer.revision,
+      pair.out as TransferRow,
+      pair.in as TransferRow,
+    );
     linked++;
     reports.push(report);
   }
@@ -389,44 +364,4 @@ export async function linkedToBankRows(ids: readonly string[]) {
     for (const { id } of rows) found.add(id);
   }
   return found;
-}
-
-/**
- * Before deleting bank rows: a row linked as a transfer with another bank row
- * is unlinked first, so Actual does not delete the other with it.
- */
-export async function detachBeforeDelete(ids: readonly string[]) {
-  if (ids.length === 0) return;
-  const deleting = new Set(ids);
-  const partners: TransferRow[] = [];
-  const leaving: string[] = [];
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const chunk = ids.slice(i, i + CHUNK);
-    const rows = await db.all<RowQuery & { deleting_id: string }>(
-      `SELECT p.id, p.account, p.imported_id, p.imported_payee, p.transfer_id,
-              p.category, p.reconciled, p.tombstone, p.is_parent,
-              t.id AS deleting_id
-         FROM v_transactions_internal t
-         JOIN v_transactions_internal p ON p.id = t.transfer_id
-        WHERE t.id IN (${chunk.map(() => '?').join(',')})
-          AND p.tombstone = 0 AND p.imported_id LIKE 'big-money:%'`,
-      chunk,
-    );
-    for (const { deleting_id, ...row } of rows) {
-      if (deleting.has(row.id)) continue;
-      // Actual reads the link from the row it deletes, so that side is cut
-      // too.
-      leaving.push(deleting_id);
-      partners.push({
-        ...row,
-        reconciled: row.reconciled === 1,
-        tombstone: false,
-        is_parent: row.is_parent === 1,
-      });
-    }
-  }
-  for (const id of leaving) {
-    await db.updateTransaction({ id, transfer_id: null });
-  }
-  if (partners.length > 0) await cut(partners);
 }

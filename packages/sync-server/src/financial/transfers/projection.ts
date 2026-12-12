@@ -71,6 +71,7 @@ export function transferPlan(
         decidedBy: match.decidedBy === 'user' ? 'user' : 'automatic',
         linkedHere:
           here?.state === 'linked' && here.revision === match.revision,
+        linkedAt: here?.state === 'linked' ? here.reportedAt : null,
       });
     } else if (
       !(here?.state === 'unlinked' && here.revision === match.revision)
@@ -84,6 +85,7 @@ export function transferPlan(
         out,
         in: inflow,
         linkedHere: here?.state === 'linked',
+        linkedAt: here?.state === 'linked' ? here.reportedAt : null,
       });
     }
   }

@@ -23,6 +23,8 @@ export type TransferApplied = {
   matchId: string;
   state: 'linked' | 'unlinked';
   revision: number;
+  /** When the budget reported it (ISO 8601). */
+  reportedAt: string;
 };
 
 // SQL, encryption and profile scoping for transfer matches. The transfer
@@ -102,27 +104,34 @@ export function createTransferRepository(
               match_id: string;
               state: TransferApplied['state'];
               revision: number;
+              reported_at: string;
             }
           >(
-            'SELECT match_id,state,revision FROM financial_transfer_applied WHERE file_id=? AND profile_id=?',
+            'SELECT match_id,state,revision,reported_at FROM financial_transfer_applied WHERE file_id=? AND profile_id=?',
           )
           .all(fileId, profileId)
           .map(row => [
             row.match_id,
-            { matchId: row.match_id, state: row.state, revision: row.revision },
+            {
+              matchId: row.match_id,
+              state: row.state,
+              revision: row.revision,
+              reportedAt: row.reported_at,
+            },
           ]),
       );
     },
     setApplied(fileId: string, applied: TransferApplied) {
       db.prepare(
-        `INSERT INTO financial_transfer_applied(file_id,profile_id,match_id,state,revision) VALUES (?,?,?,?,?)
-         ON CONFLICT(file_id,profile_id,match_id) DO UPDATE SET state=excluded.state,revision=excluded.revision`,
+        `INSERT INTO financial_transfer_applied(file_id,profile_id,match_id,state,revision,reported_at) VALUES (?,?,?,?,?,?)
+         ON CONFLICT(file_id,profile_id,match_id) DO UPDATE SET state=excluded.state,revision=excluded.revision,reported_at=excluded.reported_at`,
       ).run(
         fileId,
         profileId,
         applied.matchId,
         applied.state,
         applied.revision,
+        applied.reportedAt,
       );
     },
   };

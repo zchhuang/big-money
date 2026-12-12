@@ -96,9 +96,12 @@ export type LedgerPlanTransfer = {
   decidedBy: 'automatic' | 'user';
   /**
    * A device of this budget reported the link at this revision. A device
-   * whose copy lacks it has not synced with that one, and waits.
+   * whose copy lacks it has not synced with that one, and waits, though
+   * not past a time limit counted from `linkedAt`.
    */
   linkedHere: boolean;
+  /** When the budget's last link report reached the server (ISO 8601). */
+  linkedAt: string | null;
 };
 
 /**
@@ -113,6 +116,8 @@ export type LedgerPlanUnlink = {
   in: LedgerPlanTransferSide;
   /** A device of this budget reported the match linked at some revision. */
   linkedHere: boolean;
+  /** When that report reached the server (ISO 8601), else null. */
+  linkedAt: string | null;
 };
 
 export type LedgerPlan = {

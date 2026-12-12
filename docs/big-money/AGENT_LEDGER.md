@@ -1983,10 +1983,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
   `transfers` and `unlinks`, and the acknowledgement `transfers` reports. The
   Plaid adapter passes Plaid's transfer and card-payment categories as
   `transferHint`. In loot-core, `financial-sync/transfers.ts` undoes links
-  that no longer stand, notices links the user undid (bringing back the bank
-  row Actual deletes then), links new ones as "Make transfer" does, and
-  unlinks a bank row before deleting its partner. Docs: FINANCIAL_DATA.md
-  (Transfers), ARCHITECTURE_LEDGER L016, ROADMAP, release note.
+  that no longer stand, notices links the user undid, and links new ones as
+  "Make transfer" does; `link-record.ts` keeps each link's record; Actual's
+  transfer hooks keep bank rows. Docs: FINANCIAL_DATA.md (Transfers),
+  ARCHITECTURE_LEDGER L016, ROADMAP, release note.
 - **Decisions:** writes skip Actual's transfer hooks (they delete the other
   row); each link the budget makes is recorded as a synced preference
   (`transfer-link-<match>`, the revision), so a device that is behind waits
@@ -1998,8 +1998,20 @@ and completed-task reports. Their checks are historical results, not new reruns.
   cleared a transfer the user had made with another row; an unlink never
   restored the bank row Actual deleted; and the first design read Actual's
   change history, which a sync reset empties and which ignores revisions.
+- **Coordinator review:** six findings and four nits, all fixed except where
+  noted, with tests that failed before: a signal on one side linked a
+  repayment with a card charge (both sides or the other account's name now,
+  and `transferHint: false` vetoes); automatic links are checked again; a row
+  the user unlinked is only proposed; the wait for another device's link ends
+  after two days; Actual's hooks keep a bank row when one side is undone,
+  deleted or moved, and unlinking gives back the payee and category from
+  before. Nits: phantom unlink counts fixed; a report for a vanished match is
+  skipped; detection cost noted. Link records cannot be deleted (synced
+  preferences have no tombstone), so an undone one is set to null.
+- **Mistake caught:** the first review commit (e4866c892) cut the doc from
+  the wrong "Known limits:", deleting the Transfers section and the opening
+  balance limits from FINANCIAL_DATA.md; both are restored.
 - **Checks:** recorded in the PR. Mutation checks: the scoping test fails
-  without the budget check; the coordinator tests fail with the history check
-  forced either way.
+  without the budget check.
 - **Remaining:** the review list for proposed transfers, rejecting and
   linking by hand, and D4 (PR 4).

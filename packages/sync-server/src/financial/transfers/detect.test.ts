@@ -61,7 +61,9 @@ describe('detectTransfers', () => {
     const out = tx('checking', '-50000', '2026-11-10', {
       description: 'Online transfer to savings',
     });
-    const inflow = tx('savings', '50000', '2026-11-12');
+    const inflow = tx('savings', '50000', '2026-11-12', {
+      description: 'Transfer from checking',
+    });
     expect(detectTransfers([out, inflow], names, [])).toEqual({
       create: [
         {
@@ -81,7 +83,12 @@ describe('detectTransfers', () => {
   });
 
   it.each([
-    ['the source category', { transferHint: true }, {}, ['source-category']],
+    [
+      'the source category on both sides',
+      { transferHint: true },
+      { transferHint: true },
+      ['source-category'],
+    ],
     [
       "the other account's name",
       { description: 'To FIXTURE SAVINGS' },
@@ -193,9 +200,9 @@ describe('detectTransfers', () => {
       description: 'Transfer',
     });
     const rejectedIn = tx('savings', '1000', '2026-11-10');
-    const other = tx('card', '1000', '2026-11-12');
+    const other = tx('card', '1000', '2026-11-12', { description: 'Payment' });
     const result = detectTransfers([out, rejectedIn, other], names, [
-      match(out, rejectedIn, 'rejected', { decidedBy: 'user' }),
+      match(out, rejectedIn, 'rejected', { decidedBy: 'source-changed' }),
     ]);
     expect(result.create).toEqual([
       expect.objectContaining({
@@ -206,15 +213,103 @@ describe('detectTransfers', () => {
     expect(result.change).toEqual([]);
   });
 
-  it('keeps a linked match while its sides still pair, even when a new candidate arrives', () => {
+  it('keeps a link the user confirmed while its sides still pair, even when a new candidate arrives', () => {
     const out = tx('checking', '-1000', '2026-11-10');
     const inflow = tx('savings', '1000', '2026-11-10');
     const rival = tx('card', '1000', '2026-11-10');
     expect(
       detectTransfers([out, inflow, rival], names, [
-        match(out, inflow, 'linked'),
+        match(out, inflow, 'linked', { decidedBy: 'user' }),
       ]),
     ).toEqual({ create: [], change: [] });
+  });
+
+  it('turns an automatic link back into a proposal when another row also fits', () => {
+    const out = tx('checking', '-1000', '2026-11-10', {
+      description: 'Transfer',
+    });
+    const inflow = tx('savings', '1000', '2026-11-12', {
+      description: 'Transfer',
+    });
+    // Posts later and nearer in date: it must not take the link's place.
+    const rival = tx('card', '1000', '2026-11-10', { description: 'Payment' });
+    const linked = match(out, inflow, 'linked');
+    expect(detectTransfers([out, inflow, rival], names, [linked])).toEqual({
+      create: [],
+      change: [
+        {
+          id: linked.id,
+          status: 'proposed',
+          decidedBy: 'automatic',
+          evidence: {
+            amount: out.amount,
+            dateGapDays: 2,
+            signals: ['description'],
+            unique: false,
+          },
+        },
+      ],
+    });
+  });
+
+  it("only proposes a friend's repayment marked as a transfer and a card charge of the same amount", () => {
+    // Plaid: TRANSFER_IN on the repayment, a dining category on the charge.
+    const charge = tx('card', '-4500', '2026-11-12', {
+      description: 'Fixture Bistro',
+      transferHint: false,
+    } as Partial<FinancialTransaction>);
+    const repayment = tx('checking', '4500', '2026-11-10', {
+      description: 'Zelle payment from a friend',
+      transferHint: true,
+    } as Partial<FinancialTransaction>);
+    expect(detectTransfers([charge, repayment], names, []).create).toEqual([
+      expect.objectContaining({ status: 'proposed' }),
+    ]);
+  });
+
+  it.each([
+    ['one side says transfer', { description: 'Payment' }, {}],
+    [
+      'a source says a side is no transfer',
+      { transferHint: true },
+      { description: 'Transfer', transferHint: false },
+    ],
+  ])('only proposes a unique pair when %s', (_case, outPatch, inPatch) => {
+    const out = tx(
+      'checking',
+      '-1000',
+      '2026-11-10',
+      outPatch as Partial<FinancialTransaction>,
+    );
+    const inflow = tx(
+      'savings',
+      '1000',
+      '2026-11-10',
+      inPatch as Partial<FinancialTransaction>,
+    );
+    expect(detectTransfers([out, inflow], names, []).create).toEqual([
+      expect.objectContaining({ status: 'proposed' }),
+    ]);
+  });
+
+  it('only proposes a row the user unlinked, when it pairs with another', () => {
+    const out = tx('checking', '-1000', '2026-11-10', {
+      description: 'Transfer',
+    });
+    const undone = tx('savings', '1000', '2026-11-10', {
+      description: 'Transfer',
+    });
+    const other = tx('card', '1000', '2026-11-11', { description: 'Payment' });
+    expect(
+      detectTransfers([out, undone, other], names, [
+        match(out, undone, 'rejected', { decidedBy: 'user' }),
+      ]).create,
+    ).toEqual([
+      expect.objectContaining({
+        inTransactionId: other.id,
+        status: 'proposed',
+      }),
+    ]);
   });
 
   it.each([
@@ -242,7 +337,9 @@ describe('detectTransfers', () => {
     const out = tx('checking', '-1000', '2026-11-10', {
       description: 'Transfer',
     });
-    const inflow = tx('savings', '1000', '2026-11-10');
+    const inflow = tx('savings', '1000', '2026-11-10', {
+      description: 'Transfer',
+    });
     const gone = tx('card', '-700', '2026-11-10');
     const goneIn = tx('savings', '700', '2026-11-10', { status: 'removed' });
     const proposal = match(out, inflow, 'proposed');
@@ -262,7 +359,9 @@ describe('detectTransfers', () => {
     const out = tx('checking', '-1000', '2026-11-10', {
       description: 'Transfer',
     });
-    const inflow = tx('savings', '1000', '2026-11-10');
+    const inflow = tx('savings', '1000', '2026-11-10', {
+      description: 'Transfer',
+    });
     const dissolved = match(out, inflow, 'dissolved');
     expect(detectTransfers([out, inflow], names, [dissolved]).change).toEqual([
       expect.objectContaining({ id: dissolved.id, status: 'linked' }),

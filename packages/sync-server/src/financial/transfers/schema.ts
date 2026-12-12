@@ -34,6 +34,7 @@ export const TRANSFER_TABLES = `
       match_id TEXT NOT NULL,
       state TEXT NOT NULL CHECK(state IN ('linked','unlinked')),
       revision INTEGER NOT NULL,
+      reported_at TEXT NOT NULL,
       PRIMARY KEY(file_id, profile_id, match_id),
       FOREIGN KEY(profile_id, match_id) REFERENCES financial_transfer_matches(profile_id, id) ON DELETE CASCADE
     );

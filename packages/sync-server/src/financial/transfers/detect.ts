@@ -82,6 +82,29 @@ function names(description: string, accountName: string | undefined) {
     description.toLowerCase().includes(name)
   );
 }
+// What one side says about itself: the source calls it a transfer, or its
+// description does.
+function saysTransfer(t: FinancialTransaction & { transferHint?: boolean }) {
+  return t.transferHint === true || DESCRIPTION_SIGNAL.test(t.description);
+}
+// Enough to link without asking: each side says it is a transfer, or one
+// names the other account. One side alone is not enough: a friend's repayment
+// marked as a transfer and a card charge of the same amount days later would
+// pair, and the charge would leave the spending. A source that says a side is
+// not a transfer (`transferHint: false`) rules the pair out of linking.
+function linksAlone(
+  out: FinancialTransaction & { transferHint?: boolean },
+  inflow: FinancialTransaction & { transferHint?: boolean },
+  signals: readonly TransferSignal[],
+) {
+  if (out.transferHint === false || inflow.transferHint === false) {
+    return false;
+  }
+  return (
+    signals.includes('account-name') ||
+    (saysTransfer(out) && saysTransfer(inflow))
+  );
+}
 function signalsOf(
   out: FinancialTransaction & { transferHint?: boolean },
   inflow: FinancialTransaction & { transferHint?: boolean },
@@ -130,13 +153,20 @@ export function detectTransfers(
   const taken = new Set<string>();
   const rejected = new Set<string>();
   const reusable = new Map<string, TransferMatch>();
+  // Rows of a link the user undid: proposed from now on, never linked alone.
+  const userUnlinked = new Set<string>();
 
   for (const match of matches) {
     const out = byId.get(match.outTransactionId);
     const inflow = byId.get(match.inTransactionId);
     if (match.status === 'rejected') {
       rejected.add(pairKey(match.outTransactionId, match.inTransactionId));
-    } else if (match.status === 'linked') {
+      if (match.decidedBy === 'user') {
+        userUnlinked.add(match.outTransactionId);
+        userUnlinked.add(match.inTransactionId);
+      }
+    } else if (match.status === 'linked' && match.decidedBy === 'user') {
+      // The user confirmed it: kept while the pair still holds.
       if (out && inflow && pairs(out, inflow, windowDays)) {
         taken.add(out.id);
         taken.add(inflow.id);
@@ -149,6 +179,8 @@ export function detectTransfers(
         });
       }
     } else {
+      // An automatic link is found again like a proposal, so it falls back
+      // to proposed when it stops being the only pairing.
       reusable.set(
         pairKey(match.outTransactionId, match.inTransactionId),
         match,
@@ -180,8 +212,13 @@ export function detectTransfers(
       count.set(inflow.id, (count.get(inflow.id) ?? 0) + 1);
     }
   }
+  // A pairing already on record goes first, so a later row that also fits
+  // turns it back into a proposal rather than taking its place.
+  const known = (c: (typeof candidates)[number]) =>
+    reusable.has(pairKey(c.out.id, c.inflow.id)) ? 0 : 1;
   candidates.sort(
     (a, b) =>
+      known(a) - known(b) ||
       a.gap - b.gap ||
       (a.out.date < b.out.date ? -1 : a.out.date > b.out.date ? 1 : 0) ||
       (a.out.id < b.out.id ? -1 : a.out.id > b.out.id ? 1 : 0) ||
@@ -203,7 +240,13 @@ export function detectTransfers(
       signals,
       unique,
     };
-    const status = unique && signals.length > 0 ? 'linked' : 'proposed';
+    const status =
+      unique &&
+      linksAlone(out, inflow, signals) &&
+      !userUnlinked.has(out.id) &&
+      !userUnlinked.has(inflow.id)
+        ? 'linked'
+        : 'proposed';
     const key = pairKey(out.id, inflow.id);
     const existing = reusable.get(key);
     if (!existing) {

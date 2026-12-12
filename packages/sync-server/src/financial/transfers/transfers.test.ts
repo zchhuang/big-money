@@ -127,6 +127,7 @@ function seed({ oneBudgetAccount = false } = {}) {
     observation({ id: savings.id, externalId: 'savings' }, 'in', {
       date: '2026-11-12',
       amount: { code: 'USD', scale: 2, minor: '50000' },
+      description: 'Transfer from checking',
     }),
     observation({ id: checking.id, externalId: 'checking' }, 'coffee', {
       amount: { code: 'USD', scale: 2, minor: '-450' },
@@ -184,15 +185,19 @@ describe('transfer matching', () => {
           },
           decidedBy: 'automatic',
           linkedHere: false,
+          linkedAt: null,
         },
       ],
       unlinks: [],
     });
 
+    const before = Date.now();
     await report(match.id, 1, 'linked').expect(200);
-    expect((await plan()).transfers).toEqual([
-      expect.objectContaining({ matchId: match.id, linkedHere: true }),
-    ]);
+    const [listed] = (await plan()).transfers;
+    expect(listed).toMatchObject({ matchId: match.id, linkedHere: true });
+    expect(Date.parse(listed.linkedAt ?? '')).toBeGreaterThanOrEqual(
+      before - 1000,
+    );
     // Another budget of the profile, where the accounts are not mapped,
     // gets nothing.
     expect(await plan(otherFileId)).toMatchObject({
@@ -305,11 +310,11 @@ describe('transfer matching', () => {
       'financial-transaction-not-in-budget',
     ],
     [
-      "another profile's budget",
+      "another profile's budget, where the match does not exist",
       () => userFileId,
       'valid-token-user',
-      404,
-      'financial-transfer-not-found',
+      200,
+      undefined,
     ],
   ])(
     'refuses a report from %s and changes nothing',
@@ -334,6 +339,7 @@ describe('transfer matching', () => {
         }),
         observation({ id: b.id, externalId: 'b' }, 'y', {
           amount: { code: 'USD', scale: 2, minor: '50000' },
+          description: 'Transfer',
         }),
       ]);
       expect(theirs.transferMatches()).toHaveLength(1);
@@ -374,6 +380,23 @@ describe('transfer matching', () => {
     expect((await plan()).transfers[0].linkedHere).toBe(false);
   });
 
+  it('skips a report for a match that is gone and records the rest', async () => {
+    const ids = seed();
+    const [match] = store().transferMatches();
+    await send('/acknowledge', {
+      transactions: [{ canonicalId: ids.out, actualTransactionId: 'row-1' }],
+      removals: [],
+      transfers: [
+        { matchId: 'gone-match', revision: 1, outcome: 'linked' },
+        { matchId: match.id, revision: 1, outcome: 'linked' },
+      ],
+    }).expect(200);
+    expect((await plan()).transfers[0]).toMatchObject({
+      linkedHere: true,
+      out: { actualTransactionId: 'row-1' },
+    });
+  });
+
   it('records nothing of a report whose other entries are refused', async () => {
     const ids = seed();
     const [match] = store().transferMatches();
@@ -382,9 +405,9 @@ describe('transfer matching', () => {
       removals: [],
       transfers: [
         { matchId: match.id, revision: 1, outcome: 'linked' },
-        { matchId: 'unknown-match', revision: 1, outcome: 'linked' },
+        { matchId: match.id, revision: 1, outcome: 'deleted' },
       ],
-    }).expect(404);
+    }).expect(400);
     const current = await plan();
     expect(current.transfers[0]).toMatchObject({
       linkedHere: false,

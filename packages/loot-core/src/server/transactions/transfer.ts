@@ -1,5 +1,6 @@
 // @ts-strict-ignore
 import * as db from '#server/db';
+import { isBankRow, restoreBankRow } from '#server/financial-sync/link-record';
 
 import { runRules } from './transaction-rules';
 
@@ -100,7 +101,11 @@ export async function removeTransfer(transaction) {
   // (in & out) transfer transactions at the same time -
   // transfer transaction will not be found.
   if (transferTrans) {
-    if (transferTrans.is_child) {
+    if (isBankRow(transferTrans)) {
+      // Big Money: a bank row stays, as its bank still has it; it gets back
+      // the payee and category it had before the link.
+      await restoreBankRow(transferTrans);
+    } else if (transferTrans.is_child) {
       // If it's a child transaction, we don't delete it because that
       // would invalidate the whole split transaction. Instead of turn
       // it into a normal transaction
@@ -119,6 +124,22 @@ export async function removeTransfer(transaction) {
 
 export async function updateTransfer(transaction, transferredAccount) {
   const payee = await getPayee(transaction.account);
+
+  // Big Money: a bank row on the other side follows its own bank. It is not
+  // moved to another account, nor given this row's amount or notes.
+  const other = await db.getTransaction(transaction.transfer_id);
+  if (other && isBankRow(other)) {
+    if (other.account === transferredAccount) {
+      await db.updateTransaction({ id: other.id, payee: payee.id });
+      return;
+    }
+    await restoreBankRow(other);
+    await db.updateTransaction({ id: transaction.id, transfer_id: null });
+    return addTransfer(
+      { ...transaction, transfer_id: null },
+      transferredAccount,
+    );
+  }
 
   await db.updateTransaction({
     id: transaction.transfer_id,

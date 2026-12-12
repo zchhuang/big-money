@@ -677,12 +677,159 @@ and bank balance, however often the button is pressed.
 
 Known limits:
 
+- Plaid balances are cached and can be older than the transactions. Without
+  Plaid's own update time, `asOf` is when the record was last stored, which
+  can be later than the balance, so a fresh opening can be off until Plaid's
+  cache catches up (it then follows).
+- Two devices that both write an opening before either acknowledgement
+  reaches the server end up with two rows; the next sync holds them as
+  `duplicate-rows`, as for bank rows written at the same moment.
+- Plaid's balance can already include a posted transaction that
+  `/transactions/sync` has not delivered. Until it arrives, the opening
+  absorbs it, and reconciling the account in that window freezes the opening
+  at that amount; the transaction then shows as a difference.
+- A Starting Balance the user edits by hand (amount or date) without
+  reconciling is put back to the bank's figure at the next sync (D1). The
+  account page says so.
+- After the bank account is mapped to another budget account, its opening
+  stays in the old account and keeps following, like its bank rows (L012),
+  and the new account gets none. `coordinator.test.ts` covers this.
+- A transfer the user makes from a bank row to another mapped account puts a
+  counterpart row without a Big Money import ID there, which counts as the
+  user's own history if that account has no opening yet.
+- Removing a connection keeps its accounts' last balances. While such an
+  account stays mapped, its opening and bank balance use that balance, and
+  only its aging `asOf` shows it is stale.
+- A following opening absorbs a transaction the bank never reported until the
+  account is reconciled; after that such a gap shows as a difference.
+- A hand-entered row in a new account before its first opening is written
+  counts as the user's own history, so no opening is added there.
+
+## Transfers
+
+Money moving between two of the user's own accounts arrives as two bank
+transactions: an outflow in one account and an inflow in the other. The
+server matches them (`financial/transfers/`); the coordinator links the two
+rows as one Actual transfer.
+
+**Matching** runs at the end of every ingestion, over the whole profile, in a
+pure function (`transfers/detect.ts`). It reads all of the profile's
+transactions and matches each time, so its cost grows with the profile's
+history; a window on the dates read is the remedy when that shows. A pair is
+two verified, posted transactions in two different financial accounts, same
+currency and scale, amounts exactly opposite, at most 5 calendar days apart
+(`TRANSFER_WINDOW_DAYS`, D5). Pending transactions wait until they post. Two
+equal charges never pair. Each outflow takes the nearest candidate (a pairing
+already on record first), and each transaction is in at most one live match.
+
+A pair is **linked** without asking only when all of these hold:
+
+- it is unique: neither side has another candidate;
+- something besides the amount says both sides are a transfer: each side's
+  source category (`transferHint`: Plaid's `TRANSFER_IN`, `TRANSFER_OUT` and
+  credit-card payment) or description ("transfer", "xfer", "payment") says
+  so, or one side's description names the other account. One side alone is
+  not enough: a friend's repayment marked as a transfer and a card charge of
+  the same amount days later would pair, and the charge would leave the
+  spending;
+- no source says a side is not a transfer (`transferHint: false`);
+- neither row was in a link the user undid.
+
+Anything else is **proposed** for review (D3), which PR 4 of
+`plans/w2-2-reconciliation.md` adds. Evidence (amount, date gap, signals,
+uniqueness) is sealed with the match.
+
+Statuses: `proposed`, `linked`, `rejected` (the user said no; the pair is
+never matched again) and `dissolved` (the transactions no longer pair: a side
+was removed, its amount or date changed, or a proposal lost its candidate;
+the pair may match again). An automatic link is checked again at each
+ingestion and goes back to proposed when it stops qualifying, for example
+when a second candidate posts later. A link the user confirmed stays while
+its sides still pair. The revision goes up with each change of status.
+
+Storage: `financial_transfer_matches` (one row per pair; unique indexes keep a
+transaction in one live match) and `financial_transfer_applied` (what each
+budget last reported doing with a match, at which revision, and when),
+migration `1797240000000-financial-transfers`.
+
+**In the plan:**
+
+- `transfers`: each linked match whose two transactions are both planned for
+  this budget, in two different budget accounts. Two bank accounts that feed
+  one budget account cannot hold a transfer (D4); the match is kept for the
+  review list. `linkedHere` says a device of this budget reported the link at
+  this revision; `linkedAt` is when the last such report arrived.
+- `unlinks`: every other match of the budget's accounts, until the budget
+  reports it undone at its revision. It is listed even where no link was
+  reported, because a device may have linked it and lost the report; only
+  the budget can tell.
+
+**The link record.** Each link the budget makes is recorded in the budget as
+a synced preference, `transfer-link-<match>`. It holds the match's revision
+and each row's payee and category from before the link. It is written in the
+same change as the link, so it reaches other devices with the link, survives
+a sync reset and a backup, and tells a link of this revision from an older
+one (`financial-sync/link-record.ts`). An undone link sets it to null:
+synced preferences cannot be deleted. The coordinator undoes only links it
+recorded, so a transfer the user made by hand stays as they made it.
+
+**In the budget** (`financial-sync/transfers.ts`, inside the sync's
+mutation):
+
+1. Before any bank row changes:
+   - **Unlinks.** For each unlink this budget recorded, the rows that still
+     point at each other lose the transfer and get back their payee and
+     category from before. The record is cleared and the unlink is reported
+     `unlinked`.
+   - **Links the user undid.** A transfer recorded at its current revision
+     whose rows no longer point at each other was undone by the user (a new
+     payee on one row, or a deleted side). The rest is undone, the record
+     cleared, and `unlinked-by-user` reported; the server rejects the match,
+     and detection never links either row on its own again.
+2. The bank rows are written as before. Updates to a row linked to another
+   bank row skip Actual's transfer hooks, which would copy the change (amount,
+   payee, notes) onto the other bank row.
+3. After the writes: each transfer is linked the way "Make transfer" does,
+   and recorded.
+   - Each row gets the other account's transfer payee and `transfer_id`. The
+     category is cleared when both accounts are on budget or both are off
+     budget.
+   - Not linked, and reported in `transfers.held`:
+     - a reconciled or split row (`reconciled`, `split`);
+     - a missing or deleted row (`row-missing`);
+     - a row already in another transfer (`linked-elsewhere`);
+     - for an automatic match, a row with a category (`categorized`, D3).
+
+**Actual's transfer hooks** (`transactions/transfer.ts`) never delete or move
+a bank row (`imported_id` starting `big-money:`). When the user undoes a
+transfer, or deletes one side, a bank row on the other side stays, unlinked,
+with its payee and category from before the link (else the bank description
+and no category). When the user makes one side a transfer to a third
+account, the bank row stays in its own account; it never takes the other
+row's amount or notes. Otherwise the bank check of its account would show a
+difference.
+
+The coordinator's own writes go straight to the rows. The report
+(`transfers` in the acknowledgement: `linked`, `unlinked`,
+`unlinked-by-user`, with the revision) is recorded with the rest of the
+acknowledgement or not at all. A report for an older revision changes
+nothing, and one for a match that no longer exists (a side the bank removed
+for good) is skipped. Both sides must be in the reporting budget.
+
+**Several devices.** A transfer or unlink that a device of this budget
+reported linked, but that this copy has no record of at the current
+revision, is held as `link-on-its-way`: its link has not arrived here yet.
+The wait ends after `LINK_WAIT_MS` (2 days) from the report. That device may
+never sync its changes (it was lost, or a backup from before the link was
+restored). This device then links the transfer itself, which writes the same
+values a late arrival would, or reports the unlink with nothing to undo.
+
+Known limits:
+
 - Links a user makes by hand between two bank rows are not recorded on the
-  server; the review list (PR 4) records them. A bank removal of one side
-  unlinks the other row first, whoever made the link.
-- A device that linked a transfer and reported it, but never synced its
-  budget changes (lost before it could), leaves the other devices holding the
-  transfer as `link-on-its-way` until the match changes.
+  server; the review list (PR 4) records them.
+- One synced preference per match that was ever linked stays in the budget
+  (set to null once undone).
 
 ## Ledger Coordinator
 

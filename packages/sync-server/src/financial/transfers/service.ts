@@ -88,18 +88,27 @@ export function createTransferService(
       for (const { matchId, revision, outcome } of reports) {
         identifier(matchId);
         const match = transfers.match(matchId);
-        if (!match) throw new Error('financial-transfer-not-found');
+        // Gone with a side the bank removed for good (or never this
+        // profile's): nothing to record, and the rest of the batch stands.
+        if (!match) continue;
         requireInBudget(match.outTransactionId);
         requireInBudget(match.inTransactionId);
         if (match.revision !== revision) continue;
         const isLinked = match.status === 'linked';
+        const reportedAt = new Date().toISOString();
         if (outcome === 'linked' && isLinked) {
-          transfers.setApplied(fileId, { matchId, state: 'linked', revision });
+          transfers.setApplied(fileId, {
+            matchId,
+            state: 'linked',
+            revision,
+            reportedAt,
+          });
         } else if (outcome === 'unlinked' && !isLinked) {
           transfers.setApplied(fileId, {
             matchId,
             state: 'unlinked',
             revision,
+            reportedAt,
           });
         } else if (outcome === 'unlinked-by-user' && isLinked) {
           // The user undid the link in the budget: never link it again.
@@ -114,6 +123,7 @@ export function createTransferService(
             matchId,
             state: 'unlinked',
             revision: revision + 1,
+            reportedAt,
           });
         }
       }

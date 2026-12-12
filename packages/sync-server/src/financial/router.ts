@@ -28,7 +28,6 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-transaction-already-mapped': 409,
   'financial-transaction-not-removed': 409,
   'financial-transaction-not-in-budget': 404,
-  'financial-transfer-not-found': 404,
 };
 // The server's limit per acknowledgement; the app sends larger ones in
 // batches.
