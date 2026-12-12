@@ -1639,6 +1639,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Checks:** Plaid tests written first and failing (5), then passing.
   Dropping consented products from the connector fails the brokerage-Link
   test.
+- **Review:** a fresh-context review found nothing blocking.
+  - Should-fix 1: the manual snapshot and investment-activity routes accepted
+    a consented product, so a call would start billing that the refresh never
+    used. Fixed: they refuse with 409 `plaid-product-not-initialized` when
+    the Item's metadata lacks the product (`plaid/item-products.ts`, shared
+    with the connector).
+  - Should-fix 2: update mode with a `product` is refused (400), and the
+    update-mode test asserts no product fields.
+  - Nits fixed: config entries are trimmed, and the explicit-overlap and
+    `/status` tests were added. Disabling the guard fails four tests.
+- **Commits:** e6b535876 (rebased to 592b7b2a3), plus the review fixes.
 - **Remaining:** the user's own `.env.plaid` still lists both as optional (old
   behavior) until edited. "Add investments" (W1.2 PR 4) is documented, not
   built.

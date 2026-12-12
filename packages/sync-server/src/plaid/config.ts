@@ -53,9 +53,10 @@ export function readPlaidConfig(env = process.env): PlaidConfig | null {
       ...new Set(
         value
           .split(',')
+          .map(name => name.trim())
           .filter(Boolean)
           .map(name => {
-            const product = itemProducts.find(p => p === name.trim());
+            const product = itemProducts.find(p => p === name);
             if (!product) throw new Error('Unsupported Plaid Link product');
             return product;
           }),

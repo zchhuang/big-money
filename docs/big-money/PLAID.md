@@ -192,6 +192,13 @@ therefore never calls holdings or liabilities on its own, even with consent.
 A brokerage Link (`{"product":"investments"}`) initializes Investments, so its
 refresh reads holdings.
 
+The manual routes refuse the same calls. `POST /items/:id/snapshot/investments`
+or `/snapshot/liabilities`, and `/investment-transactions`, answer 409
+`plaid-product-not-initialized` when the Item was not initialized with that
+product, before any Plaid request. Update mode (`POST /link` with an
+`itemId`) only re-authorizes: adding a `product` to it is refused with 400
+`invalid-product`.
+
 **Adding Investments to an existing Item.** The plan's "Add investments" action
 (PR 4) works like this:
 
@@ -220,8 +227,10 @@ default:
 A product listed as optional is left out of the default consent list. A product
 listed both as optional and in an explicit `PLAID_CONSENTED_PRODUCTS` is a
 configuration error. Items linked before the change keep what they were
-initialized with. `GET /plaid/status` reports `consentedProducts` beside
-`optionalProducts`.
+initialized with. Emptying both lists does not stop billing for an Item
+already initialized with Investments or Liabilities: the refresh stops reading
+the product, but Plaid bills it until the Item is removed. `GET /plaid/status`
+reports `consentedProducts` beside `optionalProducts`.
 There are no checking-only account filters: account types/subtypes, currencies,
 and nullable/unknown fields are preserved from Plaid.
 

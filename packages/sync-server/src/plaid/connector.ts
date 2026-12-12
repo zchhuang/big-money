@@ -10,6 +10,7 @@ import { COLLECTION_CONFLICT, INGESTION_FAILED } from '#connectors/models';
 import type { SourceIngestionResult } from '#financial/models';
 
 import type { PlaidConfig } from './config';
+import { itemProducts } from './item-products';
 import type { PlaidService } from './service';
 import { plaidErrorCode, plaidErrorType } from './service';
 
@@ -61,28 +62,6 @@ class IngestionFailed extends Error {
     super('plaid-ingestion-failed');
     this.name = 'IngestionFailed';
   }
-}
-
-/** The Item's products, or null when its metadata has none recorded. */
-function itemProducts(metadata: unknown): Set<string> | null {
-  if (typeof metadata !== 'object' || metadata === null) return null;
-  const found = new Set<string>();
-  let recorded = false;
-  // `products` and `billed_products` are what the Item was initialized
-  // with. A product that is only consented would be billed when first used.
-  const fields: unknown[] = [
-    'products' in metadata ? metadata.products : undefined,
-    'billed_products' in metadata ? metadata.billed_products : undefined,
-  ];
-  for (const value of fields) {
-    if (Array.isArray(value)) {
-      recorded = true;
-      for (const product of value) {
-        if (typeof product === 'string') found.add(product);
-      }
-    }
-  }
-  return recorded ? found : null;
 }
 
 export function createPlaidConnector({

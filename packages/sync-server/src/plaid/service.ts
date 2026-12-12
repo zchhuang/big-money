@@ -4,6 +4,7 @@ import type { LinkTokenCreateRequest } from 'plaid/legacy';
 
 import type { PlaidClient } from './client';
 import type { PlaidConfig } from './config';
+import { itemProducts } from './item-products';
 import type { PlaidIngestion } from './source';
 import type { FinancialRecord, PlaidStore, RecordKind } from './store';
 
@@ -72,6 +73,18 @@ export function createPlaidService(
       ].some(p => p === product)
     ) {
       throw new Error('plaid-product-not-configured');
+    }
+  }
+  // A subscription product (Investments, Liabilities) on an Item that only
+  // consented to it would be added, and billed, by its first call. That is a
+  // deliberate "Add investments" step, not a side effect of reading.
+  function requireInitialized(
+    profileId: string,
+    itemId: string,
+    product: 'investments' | 'liabilities',
+  ) {
+    if (!itemProducts(store.metadata(profileId, itemId))?.has(product)) {
+      throw new Error('plaid-product-not-initialized');
     }
   }
   // A signal stops a refresh before its next request and before it commits,
@@ -175,6 +188,9 @@ export function createPlaidService(
   }
   return {
     async createLink(profileId: string, itemId?: string, product?: string) {
+      // Update mode re-authorizes an Item. Asking it for a product needs
+      // consent handling of its own (W1.2 "Add investments").
+      if (itemId && product) throw new Error('invalid-product');
       if (product) requireProduct(product);
       const products = product
         ? [
@@ -336,6 +352,9 @@ export function createPlaidService(
       signal?: AbortSignal,
     ) {
       requireProduct(product);
+      if (product === 'investments' || product === 'liabilities') {
+        requireInitialized(profileId, itemId, product);
+      }
       return exclusive(itemId, async () => {
         signal?.throwIfAborted();
         const row = store.item(profileId, itemId);
@@ -437,6 +456,7 @@ export function createPlaidService(
       endDate: string,
     ) {
       requireProduct('investments');
+      requireInitialized(profileId, itemId, 'investments');
       return exclusive(itemId, async () => {
         const row = store.item(profileId, itemId);
         const access_token = store.token(profileId, itemId);
