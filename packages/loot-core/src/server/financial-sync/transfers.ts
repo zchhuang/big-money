@@ -455,14 +455,9 @@ function show(row: TransferRow): TransferReviewRow {
     category: row.category,
   };
 }
-// The fee in Actual's hundredths. The server only proposes a funding match
-// in the budget's currency, at a scale Actual can hold.
-function minorToHundredths(money: { scale: number; minor: string }) {
-  const minor = Number(money.minor);
-  return money.scale <= 2
-    ? minor * 10 ** (2 - money.scale)
-    : Math.round(minor / 10 ** (money.scale - 2));
-}
+// The card fee bound, as the server's (financial/transfers/detect.ts): at
+// most this percent of the payment, plus a cent.
+const CARD_FEE_PERCENT = 3;
 
 export async function reviewTransfers(
   entries: readonly TransferReviewEntry[],
@@ -471,11 +466,23 @@ export async function reviewTransfers(
   const items: TransferReviewItem[] = [];
   for (const entry of entries) {
     if (entry.funding) {
-      // A funding match waits for the user while it is proposed; its
-      // wallet side is the payment the server reports.
+      // A funding match waits for the user while it is proposed (the
+      // server lists no other); its wallet side is the payment the server
+      // reports.
       const out = rowOf(entry.out, rows);
-      if (!out || out.tombstone || entry.status !== 'proposed') continue;
-      const { kind, fee, wallet } = entry.funding;
+      if (!out || out.tombstone) continue;
+      const { kind, wallet } = entry.funding;
+      // A card's fee is the charge as the budget has it less the payment,
+      // which is what the link writes: a bank amendment can reach the
+      // budget before the server detects again. Past the bound there is no
+      // match to show.
+      const fee = kind === 'card' ? Math.abs(out.amount) - wallet.amount : 0;
+      if (
+        kind === 'card' &&
+        (fee <= 0 || fee * 100 > wallet.amount * CARD_FEE_PERCENT + 100)
+      ) {
+        continue;
+      }
       items.push({
         entry,
         state: { kind: 'proposed' },
@@ -488,7 +495,7 @@ export async function reviewTransfers(
           description: wallet.description,
           category: null,
         },
-        funding: { kind, fee: minorToHundredths(fee) },
+        funding: { kind, fee },
       });
       continue;
     }

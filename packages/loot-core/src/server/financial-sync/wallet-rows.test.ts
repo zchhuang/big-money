@@ -810,6 +810,27 @@ describe('wallet rows in applyLedgerPlan', () => {
       ]);
     });
 
+    // The bank amended the charge, and the server has not detected again:
+    // the fee is the charge as the budget has it less the payment, as the
+    // link would write it, and past the card bound there is no match to show.
+    it.each([
+      // 3% of 40.00 plus a cent is 1.21.
+      { charge: -4121, shown: [{ kind: 'card', fee: 121 }] },
+      { charge: -4300, shown: [] },
+    ])(
+      'shows the fee from the budget charge after an amendment ($charge)',
+      async ({ charge: amount, shown }) => {
+        const s = server();
+        s.state.linked = false;
+        await s.sync();
+        const charge = await row('big-money:charge');
+        await db.updateTransaction({ id: charge.id, amount });
+
+        const items = await reviewTransfers([proposal(s)]);
+        expect(items.map(item => item.funding)).toEqual(shown);
+      },
+    );
+
     it('leaves out a funding match whose charge is not in the budget yet', async () => {
       const s = server();
       expect(await reviewTransfers([proposal(s)])).toEqual([]);

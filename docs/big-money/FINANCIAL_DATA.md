@@ -1071,7 +1071,10 @@ is proposed, with `funding.wallet`: the payment as the source reported it
 (for a card, the payment the leg funds, not the leg). Its in-side is the
 leg the link would write, which is not in the budget yet. The budget
 (`reviewTransfers`) shows it once the charge is in the budget: the card
-or bank charge, the wallet payment, and the fee in hundredths. The
+or bank charge, the wallet payment, and the fee. A card's fee is the
+charge as the budget has it less the payment, which is what Link writes,
+so a bank amendment that reaches the budget before the server detects
+again shows the new fee; past the card bound the row is not shown. The
 Transfers section shows it as "? funds a <wallet> payment", with the fee
 first in the description line, the charge as the amount, and **Link** and
 **Not a match**. Both go through `/transfers/decide` like any transfer,
@@ -1087,6 +1090,10 @@ list: unlinking is done in the account, by unlinking the transfer.
 - A device that was lost, with rows it wrote and never synced, cannot be
   reconciled: the next device writes the rows again under the same IDs,
   which the sync merges if the lost device ever comes back.
+- A row the sync deleted stays in the marker's `syncDeleted` until the
+  rows are written again. If the user brings such a row back with
+  Actual's undo and then deletes it again with redo, it still counts as
+  the sync's deletion, so the next write under that link brings it back.
 
 ## Refunds and repayments
 

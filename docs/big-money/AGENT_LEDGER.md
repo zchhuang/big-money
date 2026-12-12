@@ -2942,3 +2942,10 @@ and completed-task reports. Their checks are historical results, not new reruns.
   case only; the unstated case is covered by tests.
 - **Remaining:** milestone 5 (Sandbox and invented-mail acceptance,
   ROADMAP evidence).
+- **Review fix (coordinator, 2026-12-12):** the review row's card fee is
+  now the budget's charge less the payment, re-checked against the card
+  bound (the row is left out past it), as the link writes it; it was the
+  server's recorded fee, stale after an amendment. Fail-first: both cases
+  of the new test failed on the old code. The undo/redo `syncDeleted`
+  corner is noted with the accepted trade-offs. Not done: the fee in the
+  mono face (it sits inside the one-line description text).
