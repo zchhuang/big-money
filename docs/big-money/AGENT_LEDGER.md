@@ -2154,3 +2154,20 @@ and completed-task reports. Their checks are historical results, not new reruns.
   merged PRs' recorded checks.
 - **Remaining:** real Fidelity validation (needs the user); a failed history
   load still does not say why.
+
+## 2026-12-12 — W1.3 Venmo: design-first plan (`claude/w1-3-venmo-plan`)
+
+- **Scope:** `plans/w1-3-venmo-email.md` only; no code.
+- **Changes:** a plan for the Venmo email parser and source adapter, built
+  and tested on invented fixture emails, with no Gmail access or real mail.
+- **Decisions proposed (awaiting approval):**
+  - a pure parser in `src/venmo/`, with the Gmail transport separate;
+  - decoded messages as input;
+  - an exact sender match;
+  - an email-to-observation mapping in which a bank-funded payment nets to
+    zero in the wallet, with a transfer leg;
+  - Venmo's transaction ID as the identity;
+  - provenance without bodies, exact USD amounts, partial coverage, and
+    unknown templates rejected.
+- **Checks:** `yarn lint:fix` clean.
+- **Remaining:** approval of the decisions, then milestones 1–3.
