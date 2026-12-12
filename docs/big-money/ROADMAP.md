@@ -546,6 +546,10 @@ provenance, reconciliation, and Actual ledger projection.
   distinguish two observations of one payment from two independent payments.
 - **W2.3 — Reliable history:** import/backfill previews, source replacement,
   deduplication, balance checks, replayable migrations, and discrepancy review.
+  Planned (2026-12-12, approved by the coordinator): slice 1, a preview
+  before history is written, which adopts rows the budget already has
+  (`plans/w2-3-history.md`); then the W2 gate replay test, the held list in
+  Review, source replacement, and reprocessing with balance history.
 
 **Done when:** fixtures covering a bank, card, Venmo, and PayPal can be imported
 and replayed without duplicated spending; pending-to-posted updates and removals
