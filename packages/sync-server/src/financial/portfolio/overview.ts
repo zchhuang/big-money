@@ -69,6 +69,7 @@ export function summarizeAccount(
         unrealizedGain: null,
         holdings: 0,
         unknownValues: 0,
+        knownBasis: 0,
         unknownBasis: 0,
         stale: null,
         reconciliation: { status: 'not-checked', reason: 'no-holdings' },
@@ -94,11 +95,13 @@ export function summarizeAccount(
       unrealizedGain: valued.unrealizedGain,
       holdings: snapshot.positions.length,
       unknownValues: valued.unknownValues,
+      knownBasis: valued.knownBasis,
       unknownBasis: valued.unknownBasis,
       stale: staleness(snapshot, valued.priceAsOf, collections, now),
       reconciliation: reconcileValue(
         {
           total: valued.total,
+          asOf: snapshot.confirmedAt,
           holdings: snapshot.positions.length,
           unknownValues: valued.unknownValues,
           holdingBreaks: valued.holdingBreaks,
@@ -122,6 +125,7 @@ export function portfolioTotals(
       gain: bigint;
       accounts: number;
       unknownValues: number;
+      knownBasis: number;
       unknownBasis: number;
       unreconciled: number;
       stale: number;
@@ -137,6 +141,7 @@ export function portfolioTotals(
       gain: 0n,
       accounts: 0,
       unknownValues: 0,
+      knownBasis: 0,
       unknownBasis: 0,
       unreconciled: 0,
       stale: 0,
@@ -147,6 +152,7 @@ export function portfolioTotals(
     entry.gain += BigInt(account.unrealizedGain?.minor ?? '0');
     entry.accounts++;
     entry.unknownValues += account.unknownValues;
+    entry.knownBasis += account.knownBasis;
     entry.unknownBasis += account.unknownBasis;
     if (account.reconciliation.status === 'unreconciled') entry.unreconciled++;
     if (account.stale) entry.stale++;
@@ -162,9 +168,11 @@ export function portfolioTotals(
         currency: entry.currency,
         total: at(entry.total),
         cash: at(entry.cash),
-        unrealizedGain: at(entry.gain),
+        // As for an account: no known gain is unknown, not zero.
+        unrealizedGain: entry.knownBasis === 0 ? null : at(entry.gain),
         accounts: entry.accounts,
         unknownValues: entry.unknownValues,
+        knownBasis: entry.knownBasis,
         unknownBasis: entry.unknownBasis,
         unreconciled: entry.unreconciled,
         stale: entry.stale,

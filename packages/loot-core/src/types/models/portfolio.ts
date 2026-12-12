@@ -74,6 +74,15 @@ export type PortfolioReconciliation =
         | 'currency-mismatch'
         | 'values-unknown'
         | 'no-holdings';
+    }
+  | {
+      status: 'not-checked';
+      /**
+       * The broker's total is more than a day from the holdings' `asOf`,
+       * so a difference would mean nothing.
+       */
+      reason: 'broker-total-stale';
+      brokerAsOf: string;
     };
 
 /**
@@ -107,11 +116,16 @@ export type PortfolioAccountSummary = {
   total: PortfolioMoney | null;
   /** Settled cash plus money market and sweep funds; part of `total`. */
   cash: PortfolioMoney | null;
-  /** Sum of the known gains; partial when `unknownBasis` > 0. */
+  /**
+   * Sum of the known gains: null when no holding's gain is known (never
+   * zero), partial when both `knownBasis` and `unknownBasis` are above 0.
+   */
   unrealizedGain: PortfolioMoney | null;
   holdings: number;
   /** Holdings with neither a price nor a broker value. */
   unknownValues: number;
+  /** Non-cash holdings whose gain is known. */
+  knownBasis: number;
   /** Non-cash holdings whose gain is unknown. */
   unknownBasis: number;
   stale: PortfolioStale | null;
@@ -123,10 +137,12 @@ export type PortfolioTotals = {
   currency: { code: string; scale: number };
   total: PortfolioMoney;
   cash: PortfolioMoney;
-  unrealizedGain: PortfolioMoney;
+  /** As an account's: null when no gain is known, partial when some are. */
+  unrealizedGain: PortfolioMoney | null;
   /** Valued accounts in the sum. */
   accounts: number;
   unknownValues: number;
+  knownBasis: number;
   unknownBasis: number;
   unreconciled: number;
   stale: number;
@@ -139,10 +155,11 @@ export type PortfolioOverview = {
 };
 
 /**
- * The account's value on each day a changed snapshot was first read. The
- * value holds until the next point.
+ * The account's value on each day its current snapshot changed (see
+ * FINANCIAL_DATA.md, Value history). The value holds until the next point.
  */
 export type PortfolioValuePoint = {
+  /** YYYY-MM-DD, a UTC date: not the user's local day. */
   date: string;
   value: PortfolioMoney;
   unknownValues: number;

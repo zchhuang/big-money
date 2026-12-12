@@ -82,6 +82,15 @@ describe('exact quantities and prices', () => {
     );
   });
 
+  it('refuses a negative stored price', () => {
+    expect(() => validatePrice({ code: 'USD', units: '-1', scale: 0 })).toThrow(
+      'invalid-financial-price',
+    );
+    expect(() =>
+      validatePrice({ code: 'USD', units: '0', scale: 0 }),
+    ).not.toThrow();
+  });
+
   it('refuses a stored price with too many decimals', () => {
     expect(() => validatePrice({ code: 'USD', units: '1', scale: 19 })).toThrow(
       'invalid-financial-price',

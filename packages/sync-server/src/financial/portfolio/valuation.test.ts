@@ -66,7 +66,13 @@ describe('reconcileValue', () => {
   it('reconciles within one cent per holding', () => {
     expect(
       reconcileValue(
-        { total, holdings: 3, unknownValues: 0, holdingBreaks: 0 },
+        {
+          total,
+          asOf: brokerAsOf,
+          holdings: 3,
+          unknownValues: 0,
+          holdingBreaks: 0,
+        },
         { current: { ...usd, minor: '10003' }, asOf: brokerAsOf },
       ),
     ).toEqual({
@@ -82,7 +88,13 @@ describe('reconcileValue', () => {
   it('is unreconciled past the tolerance, with the difference', () => {
     expect(
       reconcileValue(
-        { total, holdings: 3, unknownValues: 0, holdingBreaks: 0 },
+        {
+          total,
+          asOf: brokerAsOf,
+          holdings: 3,
+          unknownValues: 0,
+          holdingBreaks: 0,
+        },
         { current: { ...usd, minor: '10004' }, asOf: brokerAsOf },
       ),
     ).toMatchObject({
@@ -94,14 +106,26 @@ describe('reconcileValue', () => {
   it("is unreconciled when a holding is off the broker's own value", () => {
     expect(
       reconcileValue(
-        { total, holdings: 3, unknownValues: 0, holdingBreaks: 1 },
+        {
+          total,
+          asOf: brokerAsOf,
+          holdings: 3,
+          unknownValues: 0,
+          holdingBreaks: 1,
+        },
         { current: total, asOf: brokerAsOf },
       ),
     ).toMatchObject({ status: 'unreconciled', holdingBreaks: 1 });
   });
 
   it('is not checked without a broker total, another currency, or unknown values', () => {
-    const valued = { total, holdings: 3, unknownValues: 0, holdingBreaks: 0 };
+    const valued = {
+      total,
+      asOf: brokerAsOf,
+      holdings: 3,
+      unknownValues: 0,
+      holdingBreaks: 0,
+    };
     expect(reconcileValue(valued, undefined)).toEqual({
       status: 'not-checked',
       reason: 'no-broker-total',
@@ -118,6 +142,27 @@ describe('reconcileValue', () => {
         { current: total, asOf: brokerAsOf },
       ),
     ).toEqual({ status: 'not-checked', reason: 'values-unknown' });
+  });
+
+  it('is not checked against a broker total more than a day from the holdings', () => {
+    const valued = {
+      total,
+      asOf: brokerAsOf,
+      holdings: 3,
+      unknownValues: 0,
+      holdingBreaks: 0,
+    };
+    const dayAndASecond = '2026-12-10T11:59:59Z';
+    expect(
+      reconcileValue(valued, { current: total, asOf: dayAndASecond }),
+    ).toEqual({
+      status: 'not-checked',
+      reason: 'broker-total-stale',
+      brokerAsOf: dayAndASecond,
+    });
+    expect(
+      reconcileValue(valued, { current: total, asOf: '2026-12-12T12:00:00Z' }),
+    ).toMatchObject({ status: 'reconciled' });
   });
 });
 

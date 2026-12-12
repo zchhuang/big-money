@@ -12,6 +12,7 @@ import type {
   Quantity,
   Security,
 } from './models';
+import { snapshotChanges } from './selection';
 
 // Pure valuation of holdings snapshots (W5.1; W5 plan, section 4). Every
 // money figure is exact integer arithmetic. The order is fixed: each
@@ -101,8 +102,11 @@ export type SnapshotValuation = {
   holdings: PortfolioHolding[];
   total: Money;
   cash: Money;
-  unrealizedGain: Money;
+  /** Null when no holding's gain is known; partial when `unknownBasis` > 0. */
+  unrealizedGain: Money | null;
   unknownValues: number;
+  /** Non-cash holdings whose gain is known. */
+  knownBasis: number;
   unknownBasis: number;
   holdingBreaks: number;
   priceAsOf: string | null;
@@ -118,6 +122,7 @@ export function valueSnapshot(
   let cash = 0n;
   let gain = 0n;
   let unknownValues = 0;
+  let knownBasis = 0;
   let unknownBasis = 0;
   let holdingBreaks = 0;
   let priceAsOf: string | null = null;
@@ -163,6 +168,7 @@ export function valueSnapshot(
       ) {
         unrealizedGain = value - BigInt(position.costBasis.minor);
         gain += unrealizedGain;
+        knownBasis++;
       } else {
         unknownBasis++;
       }
@@ -216,8 +222,10 @@ export function valueSnapshot(
     holdings,
     total: money(currency, total),
     cash: money(currency, cash),
-    unrealizedGain: money(currency, gain),
+    // No known gain is an unknown gain, never zero.
+    unrealizedGain: knownBasis === 0 ? null : money(currency, gain),
     unknownValues,
+    knownBasis,
     unknownBasis,
     holdingBreaks,
     priceAsOf,
@@ -229,30 +237,34 @@ function calendarDate(timestamp: string) {
 }
 
 /**
- * The account's value on each day a changed snapshot was first read (the
- * UTC date of `observedAt`); the value holds until the next point. Several
- * reads in one day keep the latest. Across sources (a relink), whichever
- * snapshot was read last counts.
+ * The account's value on each day its current snapshot changed: the
+ * snapshot `currentSnapshot` picks at each moment one was first or last
+ * read (selection.ts), so the last point is always the snapshot the
+ * overview shows. Days are UTC. Several changes in one day keep the last;
+ * a day that ends on the previous point's snapshot adds no point.
  */
 export function valueHistory(
   snapshots: readonly HoldingSnapshot[],
   securities: ReadonlyMap<string, Security>,
   currency: Currency,
 ): PortfolioValuePoint[] {
-  const ordered = [...snapshots].sort(
-    (a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt),
-  );
-  const byDate = new Map<string, PortfolioValuePoint>();
-  for (const snapshot of ordered) {
+  const byDate = new Map<string, HoldingSnapshot>();
+  for (const { at, snapshot } of snapshotChanges(snapshots)) {
+    byDate.set(calendarDate(at), snapshot);
+  }
+  const points: PortfolioValuePoint[] = [];
+  let previous: HoldingSnapshot | null = null;
+  for (const [date, snapshot] of byDate) {
+    if (snapshot === previous) continue;
+    previous = snapshot;
     const valued = valueSnapshot(snapshot.positions, securities, currency);
-    const date = calendarDate(snapshot.observedAt);
-    byDate.set(date, {
+    points.push({
       date,
       value: valued.total,
       unknownValues: valued.unknownValues,
     });
   }
-  return [...byDate.values()];
+  return points;
 }
 
 /**

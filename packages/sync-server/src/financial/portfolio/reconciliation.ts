@@ -8,12 +8,18 @@ import type { AccountBalance, Money } from '#financial/models';
 
 type Valued = {
   total: Money;
+  /** When the holdings were last read. */
+  asOf: string;
   holdings: number;
   unknownValues: number;
   holdingBreaks: number;
 };
 
+/** How far the broker's total may be from the holdings it is checked with. */
+export const BROKER_TOTAL_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 /**
+ * Not checked when the broker's total is more than a day from the holdings.
  * Reconciled when the account's total is within one minor unit (a cent) per
  * holding of the broker's account total, and no holding's value is more
  * than one minor unit off the broker's own value for it.
@@ -23,6 +29,16 @@ export function reconcileValue(
   broker: AccountBalance | undefined,
 ): PortfolioReconciliation {
   if (!broker) return { status: 'not-checked', reason: 'no-broker-total' };
+  if (
+    Math.abs(Date.parse(broker.asOf) - Date.parse(valued.asOf)) >
+    BROKER_TOTAL_WINDOW_MS
+  ) {
+    return {
+      status: 'not-checked',
+      reason: 'broker-total-stale',
+      brokerAsOf: broker.asOf,
+    };
+  }
   const { total } = valued;
   if (
     broker.current.code !== total.code ||
