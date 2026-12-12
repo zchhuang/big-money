@@ -3036,6 +3036,36 @@ and completed-task reports. Their checks are historical results, not new reruns.
   the screen, Sandbox acceptance). No release note yet: nothing a user sees
   changes until milestone 3.
 
+## 2026-12-12 — W2.3 slice 1, milestone 2: budget preview and adoption (`claude/w2-3-preview-m2`, stacked on M1)
+
+- **Scope:** `plans/w2-3-history.md` milestone 2, with the coordinator's
+  two conditions added to the plan.
+- **Changes:**
+  - `loot-core/src/server/financial-sync/history-preview.ts`:
+    - `summarize` (by month, pending, opening);
+    - `findOverlaps`, which uses Actual's own `matchTransactions` for
+      `merges` and a ±7-day, same-amount search of other sources' rows for
+      `adopt` and `choose`; reconciled or split rows are `held`;
+    - `isOnActualBankSync`;
+    - `adoptRows`, which checks each row again before setting its import
+      ID.
+  - `financial-account-preview` returns the summary, overlaps and the
+    bank-sync flag. `financial-account-map` takes `previewRevision` and
+    `adopt`, adopts in one mutation after the server map, and puts the
+    mapping back if that fails. `map-new` forwards `previewRevision`.
+- **Decisions:**
+  - A fourth kind, `held`, for reconciled or split rows.
+  - A split entered by hand stays `merges`, since Actual's import merges
+    into it today. This is reported to the coordinator as an open question.
+- **Checks:**
+  - The handler tests were written first: 5 red before the wiring.
+  - `history-preview.ts` was written before its tests, so each rule was
+    proven by mutation: 7 mutations, each red.
+  - The handler mutations (no undo, revision not sent, no overlaps) each
+    turned a test red.
+- **Remaining:** milestone 3 (the screen), milestone 4 (Sandbox
+  acceptance).
+
 ## 2026-12-12 — W2.3 slice 1, M1 review fixes (`claude/w2-3-preview-m1`)
 
 - **Scope:** the coordinator's two should-fixes and four nits on #72.
@@ -3060,3 +3090,42 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Fail-first: router 8 red, loot-core 2 red, UI 4 red.
   - Mutations, each red, then reverted: no deletions (1), links and wallet
     rows unhashed (1), the move ignoring the current mapping (2).
+
+## 2026-12-12 — W2.3 slice 1, M2 restacked on the fixed M1 (`claude/w2-3-preview-m2`)
+
+- **Changes:**
+  - Merged `claude/w2-3-preview-m1` with its review fixes.
+  - The map handlers now carry both `previewRevision` and `moveFrom`
+    (`mapBody`). A failed adoption after a move moves back to `moveFrom`
+    with its old start date.
+  - `MappingPreview` fixtures carry `deletions`, `transfers` and
+    `walletRows` instead of `balance`.
+  - The coordinator decided a hand-entered split stays `merges`. M3 shows
+    it as "Will merge into your split".
+- **Checks:** a new test for the move-back after a failed adoption; the
+  mutation that drops it turns it red.
+
+## 2026-12-12 — W2.3 slice 1, M2 review fixes (`claude/w2-3-preview-m2`)
+
+- **Scope:** the coordinator's must-fix, three should-fixes and three nits
+  on #73.
+- **Changes:**
+  - Overlaps in an account on Actual's own bank sync are all `held`
+    (`actual-bank-sync`), and `adoptRows` refuses such an account.
+  - The adoption holds the sync lock from the map to the last write, and is
+    all or none: any pair that no longer fits undoes the map
+    (`financial-adoption-changed`).
+  - A failed undo returns `financial-adoption-not-undone`.
+  - Transfer rows are `held` (`transfer`) and never adopted.
+  - `adoptRows` checks each ID against this account's plan, read after the
+    map, and the ±7-day window; `Adoption` no longer carries an amount.
+  - Overlaps use only `plannedAdds`, the rows the sync would add.
+  - FINANCIAL_DATA says re-importing an adopted file row adds a copy; the
+    plan lists what M3 must explain.
+- **Checks:**
+  - Fail-first: history-preview 5 red, handler 7 red.
+  - Twelve mutations, each red, then reverted: bank sync not held, adoption
+    ignoring bank sync, transfer rows eligible, transfers adopted, no window,
+    no plan check, not all or none, written rows kept in the adds, no lock
+    check, no lock held, skipped not a failure, undo failure ignored. Plus
+    overlaps from all upserts (1 red).

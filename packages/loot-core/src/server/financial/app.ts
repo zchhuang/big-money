@@ -12,6 +12,17 @@ import {
 import { applyLedgerPlan } from '#server/financial-sync/coordinator';
 import type { LedgerSyncResult } from '#server/financial-sync/coordinator';
 import {
+  adoptRows,
+  findOverlaps,
+  isOnActualBankSync,
+  plannedAdds,
+  summarize,
+} from '#server/financial-sync/history-preview';
+import type {
+  Adoption,
+  HistoryPreview,
+} from '#server/financial-sync/history-preview';
+import {
   refundCandidates,
   reviewRefunds,
 } from '#server/financial-sync/refunds';
@@ -128,42 +139,148 @@ async function forgetChecks(accounts: Array<string | null>) {
 }
 
 /**
+ * The body of a map request: with a confirmed preview, its revision; with
+ * `moveFrom`, a move the server makes in one transaction.
+ */
+function mapBody(
+  actualAccountId: string,
+  importStartDate: string | null,
+  previewRevision: string | undefined,
+  moveFrom: string | undefined,
+) {
+  return {
+    actualAccountId,
+    importStartDate,
+    ...(previewRevision === undefined
+      ? {}
+      : { previewRevision, budgetCurrency: 'USD' }),
+    ...(moveFrom === undefined ? {} : { moveFrom }),
+  };
+}
+
+/**
  * Maps a bank account to a budget account. `moveFrom`, the budget account it
  * fills now, makes it a move: the server unmaps and maps in one transaction,
- * so a refused move leaves the old mapping in place.
+ * so a refused move leaves the old mapping in place. With a confirmed
+ * preview (W2.3), the server refuses if what it showed changed since, and
+ * the rows the user chose to keep are then adopted in one mutation: each
+ * gets the bank transaction's import ID, so the next sync updates it instead
+ * of adding a copy.
+ *
+ * An adoption holds the sync lock from the map to the last write, so no sync
+ * adds the bank's rows in between. It is all or none: if any chosen row no
+ * longer fits (`financial-adoption-changed`) or the writes fail
+ * (`financial-adoption-failed`), the mapping is put back as it was, and
+ * `financial-adoption-not-undone` says that could not be done.
  */
-async function mapFinancialAccount({
-  id,
-  actualAccountId,
-  importStartDate,
-  moveFrom,
-}: {
+async function mapFinancialAccount(args: MapArgs): Promise<
+  FinancialResult<
+    FinancialAccountEntity & {
+      adoption?: { adopted: string[]; skipped: string[] };
+    }
+  >
+> {
+  if (!args.adopt?.length) return mapAndAdopt(args);
+  if (running) return { error: 'financial-sync-in-progress' };
+  const run = mapAndAdopt(args);
+  running = run;
+  try {
+    return await run;
+  } finally {
+    running = null;
+  }
+}
+
+type MapArgs = {
   id: FinancialAccountEntity['id'];
   actualAccountId: string;
   importStartDate: string | null;
+  previewRevision?: string;
+  adopt?: Adoption[];
   moveFrom?: string;
-}): Promise<FinancialResult<FinancialAccountEntity>> {
+};
+
+async function mapAndAdopt({
+  id,
+  actualAccountId,
+  importStartDate,
+  previewRevision,
+  adopt = [],
+  moveFrom,
+}: MapArgs): Promise<
+  FinancialResult<
+    FinancialAccountEntity & {
+      adoption?: { adopted: string[]; skipped: string[] };
+    }
+  >
+> {
   // The server cannot see the budget, so the local account is checked here.
   const account = await db.getAccount(actualAccountId);
   if (!account || account.tombstone) return { error: 'account-not-found' };
   if (account.closed) return { error: 'account-closed' };
-  const before = await mappedAccount(id);
+  const before = await currentMapping(id);
   const mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
-    moveFrom === undefined
-      ? { actualAccountId, importStartDate }
-      : { actualAccountId, importStartDate, moveFrom },
+    mapBody(actualAccountId, importStartDate, previewRevision, moveFrom),
   );
-  if ('data' in mapped) await forgetChecks([before, actualAccountId]);
-  return mapped;
+  if ('error' in mapped) return mapped;
+  await forgetChecks([before?.actualAccountId ?? null, actualAccountId]);
+  if (adopt.length === 0) return mapped;
+
+  // Back to the mapping before, when the adoption does not go through.
+  async function undo(error: string): Promise<{ error: string }> {
+    let undone;
+    if (moveFrom !== undefined) {
+      undone = await request<FinancialAccountEntity>(
+        `/accounts/${encodeURIComponent(id)}/map`,
+        {
+          actualAccountId: moveFrom,
+          importStartDate: before?.importStartDate ?? null,
+          moveFrom: actualAccountId,
+        },
+      );
+    } else if (before?.actualAccountId === actualAccountId) {
+      undone = await request<FinancialAccountEntity>(
+        `/accounts/${encodeURIComponent(id)}/map`,
+        { actualAccountId, importStartDate: before.importStartDate },
+      );
+    } else {
+      undone = await requestUnmap(id);
+    }
+    if ('error' in undone) {
+      logger.warn('The mapping could not be undone', undone.error);
+      return { error: 'financial-adoption-not-undone' };
+    }
+    return { error };
+  }
+
+  // The plan as the server makes it now that the account is mapped: the
+  // rows the adoption may give import IDs to.
+  const plan = await request<LedgerPlan>('/plan', { budgetCurrency: 'USD' });
+  if ('error' in plan) return undo('financial-adoption-failed');
+  const planned = plan.data.upserts.map(u => u.transaction);
+  let adoption = { adopted: [] as string[], skipped: [] as string[] };
+  try {
+    await runMutator(() =>
+      batchMessages(async () => {
+        adoption = await adoptRows(actualAccountId, adopt, planned);
+      }),
+    );
+  } catch (error) {
+    logger.warn('Adopting rows failed; undoing the mapping', error);
+    return undo('financial-adoption-failed');
+  }
+  if (adoption.skipped.length > 0) return undo('financial-adoption-changed');
+  return { data: { ...mapped.data, adoption } };
 }
 
 /**
  * What mapping a bank account would plan for it, before anything is saved
  * (W2.3, plans/w2-3-history.md): its rows, its opening, and a revision the
- * mapping can send back. `actualAccountId` null previews a new budget
- * account, under an ID no account here has; the revision does not depend on
- * it. The overlap with rows already in the account is the next milestone.
+ * mapping can send back, with a summary by month, the overlap with rows
+ * already in the account, and whether that account is on Actual's own bank
+ * sync. `actualAccountId` null previews a new budget account, under an ID no
+ * account here has; the revision does not depend on it. Writes nothing.
  */
 async function previewFinancialAccount({
   id,
@@ -173,13 +290,13 @@ async function previewFinancialAccount({
   id: FinancialAccountEntity['id'];
   actualAccountId: string | null;
   importStartDate: string | null;
-}): Promise<FinancialResult<MappingPreview>> {
+}): Promise<FinancialResult<HistoryPreview>> {
   if (actualAccountId !== null) {
     const account = await db.getAccount(actualAccountId);
     if (!account || account.tombstone) return { error: 'account-not-found' };
     if (account.closed) return { error: 'account-closed' };
   }
-  return request<MappingPreview>(
+  const preview = await request<MappingPreview>(
     `/accounts/${encodeURIComponent(id)}/preview`,
     {
       actualAccountId: actualAccountId ?? uuidv4(),
@@ -187,6 +304,19 @@ async function previewFinancialAccount({
       budgetCurrency: 'USD',
     },
   );
+  if ('error' in preview) return preview;
+  // Read only: the summary, and what is already in the account.
+  return {
+    data: {
+      ...preview.data,
+      summary: summarize(preview.data),
+      overlaps: await findOverlaps(
+        actualAccountId,
+        await plannedAdds(preview.data.upserts),
+      ),
+      bankSync: await isOnActualBankSync(actualAccountId),
+    },
+  };
 }
 
 /**
@@ -205,11 +335,13 @@ async function mapFinancialAccountToNew({
   id,
   name,
   importStartDate,
+  previewRevision,
   moveFrom,
 }: {
   id: FinancialAccountEntity['id'];
   name: string;
   importStartDate: string | null;
+  previewRevision?: string;
   /** The budget account it fills now: a move, in one server call. */
   moveFrom?: string;
 }): Promise<FinancialResult<FinancialAccountEntity>> {
@@ -219,9 +351,7 @@ async function mapFinancialAccountToNew({
   const before = await currentMapping(id);
   const mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
-    moveFrom === undefined
-      ? { actualAccountId, importStartDate }
-      : { actualAccountId, importStartDate, moveFrom },
+    mapBody(actualAccountId, importStartDate, previewRevision, moveFrom),
   );
   if ('error' in mapped) return mapped;
   // Investments and loans are tracked off budget, as Actual suggests for

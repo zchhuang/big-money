@@ -156,6 +156,13 @@ the user may revisit.
   - a row changed between preview and map is not adopted;
   - a failed adoption undoes the mapping;
   - the preview writes nothing.
+- Conditions (coordinator, 2026-12-12), each with a fail-first test:
+  - An adopted row keeps the user's payee, category, notes, cleared state
+    and splits. The first sync after adoption does only what the bank-row
+    rules already allow (D1): it updates amount and date until the row is
+    reconciled, and never touches a reconciled row.
+  - A split or reconciled overlap row is listed as `choose` or `held`,
+    never adopted by default.
 - Verification: `yarn workspace @actual-app/core exec vitest run
   src/server/financial src/server/financial-sync`, fail-first.
 
@@ -209,14 +216,38 @@ the user may revisit.
 
 - [x] Decisions approved (2026-12-12, all four as recommended, by the coordinator; the user may revisit)
 - [x] Milestone 1 (2026-12-12): `/preview`, its rollback-based service call and revision, the map's revision check, and loot-core's thin `financial-account-preview` handler (the sync-server guide wants each route shipped with its caller)
-- [ ] Milestone 2
-- [ ] Milestone 3
+- [x] Milestone 2 (2026-12-12): `financial-sync/history-preview.ts` (summary by month, overlap kinds `merges`/`adopt`/`choose`/`held`, `adoptRows`), the preview handler's summary and overlaps and bank-sync flag, and `previewRevision` and `adopt` on the map handlers, with the mapping undone if adoption fails
+- [ ] Milestone 3. From the review of M2 (coordinator, 2026-12-12), the screen must:
+  - tell the user to turn off Actual's bank sync for the account first, when its overlaps are held as `actual-bank-sync`;
+  - explain `financial-adoption-changed` (a chosen row changed: nothing was adopted and the mapping was put back), `financial-adoption-failed`, and `financial-adoption-not-undone` (the account stays mapped with nothing adopted), and `financial-sync-in-progress`.
 - [ ] Milestone 4
 
 ## Surprises
 
 - The projection needs the budget currency, so `/preview` takes
   `budgetCurrency`, and a map that sends `previewRevision` sends it too.
+- A fourth kind, `held`, is needed: a row that fits but is reconciled or
+  split. Rows of another source that are reconciled or split are never
+  adoptable, and `adoptRows` refuses them even if asked. A planned row that
+  Actual's import would merge into a reconciled row is `held` too, because
+  that import skips it and the bank's row does not reach the budget.
+- Review of M2 (coordinator, 2026-12-12):
+  - Actual's own bank sync re-reads 90 days on each run, so an adopted row
+    either gets a copy from it or loses its import ID to it. Overlaps in
+    such an account are `held` (`actual-bank-sync`), and `adoptRows`
+    refuses the account.
+  - A sync between the map and the adoption would add the bank's rows the
+    user had chosen to keep. Adoption holds the sync lock, and is all or
+    none: a pair that no longer fits undoes the map.
+  - A failed undo is reported (`financial-adoption-not-undone`).
+  - Transfer rows are `held` (`transfer`), never adopted.
+  - `adoptRows` checks the ID against this account's plan after the map,
+    and the date window. Overlaps use only the rows the sync would add.
+- A split entered by hand, with no import ID, is still `merges`. Actual's
+  import merges into it today (W2.2), and the sync then holds the bank's
+  amount changes as `split`. The preview reports what will happen. The
+  coordinator decided (2026-12-12) to keep it: the alternative adds a
+  duplicate. M3 shows it as "Will merge into your split".
 - Review of M1 (coordinator, 2026-12-12):
   - A mapping brings more than rows and an opening: removals still to
     apply, transfers, and wallet rows. The preview and its revision cover

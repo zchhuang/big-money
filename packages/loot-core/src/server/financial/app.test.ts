@@ -81,7 +81,9 @@ describe('financial account handlers', () => {
     const preview = {
       upserts: [],
       openings: [],
-      balance: null,
+      deletions: [],
+      transfers: [],
+      walletRows: [],
       revision: 'ab',
     };
     const request = vi.spyOn(requests, 'post').mockResolvedValue(preview);
@@ -91,7 +93,14 @@ describe('financial account handlers', () => {
         actualAccountId: 'acct-open',
         importStartDate: '2026-11-01',
       }),
-    ).toEqual({ data: preview });
+    ).toEqual({
+      data: {
+        ...preview,
+        summary: { rows: 0, pending: 0, months: [], opening: null },
+        overlaps: [],
+        bankSync: false,
+      },
+    });
     expect(request).toHaveBeenCalledWith(
       getServer()?.FINANCIAL_SERVER + '/accounts/canonical%2Fchecking/preview',
       {
@@ -107,7 +116,14 @@ describe('financial account handlers', () => {
   });
 
   it('previews a new budget account under an ID no account here has', async () => {
-    const request = vi.spyOn(requests, 'post').mockResolvedValue({});
+    const request = vi.spyOn(requests, 'post').mockResolvedValue({
+      upserts: [],
+      openings: [],
+      deletions: [],
+      transfers: [],
+      walletRows: [],
+      revision: 'ab',
+    });
     await previewAccount({
       id: 'canonical-checking',
       actualAccountId: null,
@@ -158,6 +174,342 @@ describe('financial account handlers', () => {
         importStartDate: null,
       }),
     ).toEqual({ error: 'financial-account-already-mapped' });
+  });
+});
+
+// W2.3 slice 1, milestone 2 (plans/w2-3-history.md).
+describe('financial account history preview and adoption', () => {
+  const previewAccount = app.handlers['financial-account-preview'];
+  const mapAccount = app.handlers['financial-account-map'];
+  const planned = {
+    account: 'acct-open',
+    date: '2026-11-06',
+    amount: -4500,
+    imported_id: 'big-money:b',
+    imported_payee: 'Bank b',
+    pending: false,
+  };
+  const preview = {
+    upserts: [
+      { canonicalId: 'b', actualTransactionId: null, transaction: planned },
+    ],
+    openings: [],
+    deletions: [],
+    transfers: [],
+    walletRows: [],
+    revision: 'f'.repeat(64),
+  };
+  // A promise the test settles when it chooses.
+  function gate() {
+    const opener: { open?: () => void } = {};
+    const mapGate = new Promise<void>(resolve => {
+      opener.open = resolve;
+    });
+    return { mapGate, open: () => opener.open?.() };
+  }
+  let calls: Array<[string, unknown]>;
+  // The server: the bank account is not mapped until /map; /map answers
+  // `mapResult` (an account, or a PostError to throw), after `mapGate`.
+  // After the map, /plan holds the previewed row for the account.
+  function fakeServer(
+    mapResult: unknown = null,
+    {
+      unmapResult = null,
+      mapGate = Promise.resolve(),
+    }: { unmapResult?: unknown; mapGate?: Promise<void> } = {},
+  ) {
+    calls = [];
+    vi.spyOn(requests, 'post').mockImplementation(async (url, body) => {
+      const path = String(url).slice(
+        String(getServer()?.FINANCIAL_SERVER).length,
+      );
+      calls.push([path, body]);
+      if (path === '/accounts') {
+        return [{ ...serverAccount, actualAccountId: null }];
+      }
+      if (path.endsWith('/preview')) return preview;
+      if (path === '/plan') {
+        return { upserts: preview.upserts, deletions: [], excluded: [] };
+      }
+      if (path.endsWith('/unmap')) {
+        if (unmapResult instanceof Error) throw unmapResult;
+        return { ...serverAccount, actualAccountId: null };
+      }
+      await mapGate;
+      if (mapResult instanceof Error) throw mapResult;
+      return {
+        ...serverAccount,
+        actualAccountId: (body as { actualAccountId: string }).actualAccountId,
+      };
+    });
+  }
+  async function fileRow() {
+    return db.insertTransaction({
+      account: 'acct-open',
+      date: '2026-11-05',
+      amount: -4500,
+      imported_id: 'ofx-1',
+      notes: 'mine',
+    });
+  }
+  async function importedIdOf(id: string) {
+    return (
+      await db.first<{ imported_id: string | null }>(
+        'SELECT imported_id FROM v_transactions_internal WHERE id = ?',
+        [id],
+      )
+    )?.imported_id;
+  }
+
+  it('previews the rows, their months and the overlap with rows already in the account', async () => {
+    fakeServer();
+    const id = await fileRow();
+    const result = await previewAccount({
+      id: 'canonical-checking',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+    });
+    expect(result).toEqual({
+      data: {
+        ...preview,
+        summary: {
+          rows: 1,
+          pending: 0,
+          months: [{ month: '2026-11', rows: 1, inflow: 0, outflow: -4500 }],
+          opening: null,
+        },
+        overlaps: [
+          {
+            kind: 'adopt',
+            transaction: planned,
+            rows: [
+              {
+                id,
+                date: '2026-11-05',
+                amount: -4500,
+                payee: null,
+                importedId: 'ofx-1',
+              },
+            ],
+          },
+        ],
+        bankSync: false,
+      },
+    });
+    expect(await importedIdOf(id)).toBe('ofx-1');
+  });
+
+  it('shows no overlap for a planned row the budget already holds in another account', async () => {
+    fakeServer();
+    await fileRow();
+    await db.insertAccount({ id: 'acct-moved', name: 'Moved' });
+    await db.insertTransaction({
+      account: 'acct-moved',
+      date: '2026-11-06',
+      amount: -4500,
+      imported_id: 'big-money:b',
+    });
+    expect(
+      await previewAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+      }),
+    ).toMatchObject({ data: { overlaps: [] } });
+  });
+
+  it("says when the budget account is on Actual's own bank sync", async () => {
+    fakeServer();
+    db.runQuery(
+      "UPDATE accounts SET account_sync_source = 'simpleFin' WHERE id = ?",
+      ['acct-open'],
+    );
+    const result = await previewAccount({
+      id: 'canonical-checking',
+      actualAccountId: 'acct-open',
+      importStartDate: null,
+    });
+    expect(result).toMatchObject({ data: { bankSync: true } });
+  });
+
+  it('maps with the preview revision, then adopts the chosen rows', async () => {
+    fakeServer();
+    const id = await fileRow();
+    const result = await mapAccount({
+      id: 'canonical-checking',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      adopt: [{ importedId: 'big-money:b', rowId: id }],
+    });
+    expect(result).toMatchObject({
+      data: {
+        actualAccountId: 'acct-open',
+        adoption: { adopted: ['big-money:b'], skipped: [] },
+      },
+    });
+    expect(calls.find(([path]) => path.endsWith('/map'))?.[1]).toEqual({
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      budgetCurrency: 'USD',
+    });
+    expect(await importedIdOf(id)).toBe('big-money:b');
+  });
+
+  it('adopts nothing when the server refuses a changed preview', async () => {
+    fakeServer(new PostError('financial-preview-changed'));
+    const id = await fileRow();
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toEqual({ error: 'financial-preview-changed' });
+    expect(await importedIdOf(id)).toBe('ofx-1');
+  });
+
+  it('moves back when the adoption after a move cannot be written', async () => {
+    fakeServer();
+    await db.insertAccount({ id: 'acct-before', name: 'Before' });
+    const id = await fileRow();
+    vi.spyOn(db, 'updateTransaction').mockRejectedValue(new Error('disk'));
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        moveFrom: 'acct-before',
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toEqual({ error: 'financial-adoption-failed' });
+    const maps = calls.filter(([path]) => path.endsWith('/map'));
+    expect(maps.map(([, body]) => body)).toEqual([
+      {
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        budgetCurrency: 'USD',
+        moveFrom: 'acct-before',
+      },
+      // Back where it was, with the start date it had.
+      {
+        actualAccountId: 'acct-before',
+        importStartDate: '2026-11-01',
+        moveFrom: 'acct-open',
+      },
+    ]);
+    expect(calls.some(([path]) => path.endsWith('/unmap'))).toBe(false);
+  });
+
+  it('undoes the mapping when the adoption cannot be written', async () => {
+    fakeServer();
+    const id = await fileRow();
+    vi.spyOn(db, 'updateTransaction').mockRejectedValue(new Error('disk'));
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toEqual({ error: 'financial-adoption-failed' });
+    expect(calls.map(([path]) => path)).toEqual([
+      '/accounts',
+      '/accounts/canonical-checking/map',
+      '/plan',
+      '/accounts/canonical-checking/unmap',
+    ]);
+    expect(await importedIdOf(id)).toBe('ofx-1');
+  });
+
+  it('undoes the mapping when a chosen row changed since the preview, and says so', async () => {
+    fakeServer();
+    const id = await fileRow();
+    await db.updateTransaction({ id, amount: -4700 });
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toEqual({ error: 'financial-adoption-changed' });
+    expect(calls.map(([path]) => path).slice(-1)).toEqual([
+      '/accounts/canonical-checking/unmap',
+    ]);
+    expect(await importedIdOf(id)).toBe('ofx-1');
+  });
+
+  it('says so when the mapping cannot be undone after a failed adoption', async () => {
+    fakeServer(null, { unmapResult: new PostError('network-failure') });
+    const id = await fileRow();
+    await db.updateTransaction({ id, amount: -4700 });
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toEqual({ error: 'financial-adoption-not-undone' });
+    expect(await importedIdOf(id)).toBe('ofx-1');
+  });
+
+  it('holds the sync off from the map until the adoption is written', async () => {
+    const { mapGate, open } = gate();
+    fakeServer(null, { mapGate });
+    const id = await fileRow();
+    const mapping = mapAccount({
+      id: 'canonical-checking',
+      actualAccountId: 'acct-open',
+      importStartDate: null,
+      previewRevision: preview.revision,
+      adopt: [{ importedId: 'big-money:b', rowId: id }],
+    });
+    await vi.waitFor(() =>
+      expect(calls.some(([path]) => path.endsWith('/map'))).toBe(true),
+    );
+    expect(await app.handlers['financial-sync']()).toEqual({
+      error: 'financial-sync-in-progress',
+    });
+    open();
+    expect(await mapping).toMatchObject({
+      data: { adoption: { adopted: ['big-money:b'], skipped: [] } },
+    });
+    expect(await importedIdOf(id)).toBe('big-money:b');
+  });
+
+  it('does not map to adopt while a sync runs', async () => {
+    const { mapGate, open } = gate();
+    fakeServer(null, { mapGate });
+    const id = await fileRow();
+    // The sync waits at the bank refresh, holding the lock.
+    vi.spyOn(requests, 'getJSON').mockImplementation(async () => {
+      await mapGate;
+      return [];
+    });
+    const syncing = app.handlers['financial-sync']();
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        adopt: [{ importedId: 'big-money:b', rowId: id }],
+      }),
+    ).toEqual({ error: 'financial-sync-in-progress' });
+    open();
+    await syncing;
+    expect(calls.some(([path]) => path.endsWith('/map'))).toBe(false);
+    expect(await importedIdOf(id)).toBe('ofx-1');
   });
 });
 
