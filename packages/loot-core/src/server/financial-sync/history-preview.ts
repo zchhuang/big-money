@@ -78,21 +78,65 @@ export type HistorySummary = {
     inflow: number;
     outflow: number;
   }>;
-  /** The opening row's amount, when the bank reports a balance. */
+  /**
+   * The opening row's amount, when the bank reports a balance and the sync
+   * would write or update it here: null when it already sits in another
+   * account (a move) or the user deleted it. It is written only while the
+   * account holds no rows of the user's own (`ownRowsOutside`, and the
+   * overlap rows the user's choices leave).
+   */
   opening: number | null;
 };
 
+/** Planned rows already in the budget, by the account they sit in. */
+export type HistoryAlready = {
+  /** Null for rows another device wrote that this one has not synced. */
+  account: string | null;
+  name: string | null;
+  rows: number;
+};
+
+/**
+ * A row of the user's own in this account that fits a bank transaction
+ * already in the budget in another account: the sync leaves both.
+ */
+export type HistoryAlsoHere = {
+  transaction: PlannedTransaction;
+  account: string;
+  name: string | null;
+  rows: OverlapRow[];
+};
+
+/** In hundredths. */
+export type HistoryBalances = {
+  /** What the bank reports, or null when it reports no balance. */
+  bank: number | null;
+  /** The budget account's balance now. */
+  account: number;
+  /** The rows the sync would add, before the user's choices. */
+  adds: number;
+};
+
 export type HistoryPreview = MappingPreview & {
+  /** The rows the sync would add, and the opening. */
   summary: HistorySummary;
   overlaps: Overlap[];
   /** The budget account follows Actual's own bank sync, which adds copies. */
   bankSync: boolean;
+  already: HistoryAlready[];
+  alsoHere: HistoryAlsoHere[];
+  /** Rows of the user's own in the account that meet no bank transaction. */
+  ownRowsOutside: number;
+  balances: HistoryBalances;
 };
 
-export function summarize(preview: MappingPreview): HistorySummary {
+export function summarize(
+  transactions: readonly PlannedTransaction[],
+  opening: number | null,
+): HistorySummary {
   const months = new Map<string, HistorySummary['months'][number]>();
   let pending = 0;
-  for (const { transaction } of preview.upserts) {
+  for (const transaction of transactions) {
     if (transaction.pending) pending++;
     const month = monthFromDate(transaction.date);
     const entry = months.get(month) ?? {
@@ -107,10 +151,155 @@ export function summarize(preview: MappingPreview): HistorySummary {
     months.set(month, entry);
   }
   return {
-    rows: preview.upserts.length,
+    rows: transactions.length,
     pending,
     months: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)),
-    opening: preview.openings[0]?.transaction.amount ?? null,
+    opening,
+  };
+}
+
+type Holder = { id: string; account: string; tombstone: 0 | 1 | null };
+
+/** The budget row that holds a planned row, live or deleted, if any. */
+async function holderOf(
+  actualTransactionId: string | null,
+  importedId: string,
+): Promise<Holder | null> {
+  if (actualTransactionId !== null) {
+    const linked = await db.first<Holder>(
+      'SELECT id, account, tombstone FROM v_transactions_internal WHERE id = ?',
+      [actualTransactionId],
+    );
+    if (linked) return linked;
+  }
+  return db.first<Holder>(
+    `SELECT id, account, tombstone FROM v_transactions_internal
+      WHERE imported_id = ? ORDER BY tombstone LIMIT 1`,
+    [importedId],
+  );
+}
+
+// A live row of the user's own: not one the sync wrote.
+const OWN_ROW = `tombstone = 0 AND is_child = 0
+  AND (imported_id IS NULL OR imported_id NOT LIKE 'big-money:%')`;
+
+/**
+ * What a mapping would do to a budget account, beyond the server's plan:
+ * the rows it adds and where the others already sit, the overlaps, and the
+ * figures the screen needs to say whether the opening is written. Reads
+ * only. `account` null is a new account, which holds nothing.
+ */
+export async function describeHistory(
+  account: string | null,
+  preview: MappingPreview,
+): Promise<Omit<HistoryPreview, keyof MappingPreview>> {
+  const adds: PlannedTransaction[] = [];
+  const sitting = new Map<string | null, PlannedTransaction[]>();
+  for (const { actualTransactionId, transaction } of preview.upserts) {
+    const holder = await holderOf(actualTransactionId, transaction.imported_id);
+    if (!holder) {
+      // Written by another device that this one has not synced with.
+      if (actualTransactionId !== null) {
+        sitting.set(null, [...(sitting.get(null) ?? []), transaction]);
+      } else {
+        adds.push(transaction);
+      }
+      continue;
+    }
+    // A row the user deleted stays deleted.
+    if (holder.tombstone) continue;
+    sitting.set(holder.account, [
+      ...(sitting.get(holder.account) ?? []),
+      transaction,
+    ]);
+  }
+  const nameOf = async (id: string | null) =>
+    id === null ? null : ((await db.getAccount(id))?.name ?? null);
+
+  const already: HistoryAlready[] = [];
+  const alsoHere: HistoryAlsoHere[] = [];
+  for (const [where, transactions] of sitting) {
+    const name = await nameOf(where);
+    already.push({ account: where, name, rows: transactions.length });
+    if (account === null || where === null || where === account) continue;
+    for (const transaction of transactions) {
+      const rows = await db.all<CandidateQuery>(
+        `SELECT t.id, t.date, t.amount, t.imported_id, t.reconciled,
+                t.is_parent, t.transfer_id, p.name AS payee_name
+           FROM v_transactions_internal t
+           LEFT JOIN payees p ON p.id = t.payee
+          WHERE t.account = ? AND t.amount = ? AND t.date >= ? AND t.date <= ?
+            AND t.tombstone = 0 AND t.is_child = 0
+            AND (t.imported_id IS NULL OR t.imported_id NOT LIKE 'big-money:%')`,
+        [
+          account,
+          transaction.amount,
+          db.toDateRepr(subDays(transaction.date, MATCH_WINDOW_DAYS)),
+          db.toDateRepr(addDays(transaction.date, MATCH_WINDOW_DAYS)),
+        ],
+      );
+      if (rows.length > 0) {
+        alsoHere.push({
+          transaction,
+          account: where,
+          name,
+          rows: rows.map(toRow),
+        });
+      }
+    }
+  }
+
+  const overlaps = await findOverlaps(account, adds);
+  const inOverlaps = new Set(overlaps.flatMap(o => o.rows.map(r => r.id)));
+  const own =
+    account === null
+      ? []
+      : await db.all<{ id: string }>(
+          `SELECT id FROM v_transactions_internal WHERE account = ? AND ${OWN_ROW}`,
+          [account],
+        );
+  const balance =
+    account === null
+      ? null
+      : await db.first<{ total: number | null }>(
+          `SELECT SUM(amount) AS total FROM v_transactions_internal
+            WHERE account = ? AND tombstone = 0 AND is_child = 0`,
+          [account],
+        );
+
+  const opening = preview.openings.at(0);
+  let openingAmount: number | null = opening?.transaction.amount ?? null;
+  if (opening) {
+    const holder = await holderOf(
+      opening.actualTransactionId,
+      opening.transaction.imported_id,
+    );
+    if (holder && (holder.tombstone || holder.account !== account)) {
+      openingAmount = null;
+    }
+  }
+  const sum = (transactions: readonly PlannedTransaction[]) =>
+    transactions.reduce((total, t) => total + t.amount, 0);
+  return {
+    summary: summarize(adds, openingAmount),
+    overlaps,
+    bankSync: await isOnActualBankSync(account),
+    already,
+    alsoHere,
+    ownRowsOutside: own.filter(row => !inOverlaps.has(row.id)).length,
+    balances: {
+      // The opening is the bank's balance less the posted rows from the
+      // start date.
+      bank:
+        opening === undefined
+          ? null
+          : opening.transaction.amount +
+            sum(
+              preview.upserts.map(u => u.transaction).filter(t => !t.pending),
+            ),
+      account: balance?.total ?? 0,
+      adds: sum(adds),
+    },
   };
 }
 

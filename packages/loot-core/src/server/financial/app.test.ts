@@ -99,6 +99,10 @@ describe('financial account handlers', () => {
         summary: { rows: 0, pending: 0, months: [], opening: null },
         overlaps: [],
         bankSync: false,
+        already: [],
+        alsoHere: [],
+        ownRowsOutside: 0,
+        balances: { bank: null, account: 0, adds: 0 },
       },
     });
     expect(request).toHaveBeenCalledWith(
@@ -333,6 +337,12 @@ describe('financial account history preview and adoption', () => {
           },
         ],
         bankSync: false,
+        already: [],
+        alsoHere: [],
+        // The file row is the overlap, so nothing of the user's own is
+        // outside it.
+        ownRowsOutside: 0,
+        balances: { bank: null, account: -4500, adds: -4500 },
       },
     });
     expect(await importedIdOf(id)).toBe('ofx-1');

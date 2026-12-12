@@ -3173,3 +3173,28 @@ and completed-task reports. Their checks are historical results, not new reruns.
     - the start date is locked while a preview is open.
   - Each fix has a test that fails without it. Six breaks, one per fix,
     each turned it red.
+
+## 2026-12-12 — W2.3 slice 1, milestone 4: Sandbox acceptance and two preview fixes (`claude/w2-3-acceptance-m4`)
+
+- **Scope:** `plans/w2-3-history.md` milestone 4, and the fixes the run
+  called for (coordinator, 2026-12-12).
+- **Findings:** the preview promised a Starting Balance that the sync does
+  not write while rows of the user's own stay (`own-history`), and a move
+  counted rows that stay in the old account.
+- **Changes:**
+  - `describeHistory` in history-preview.ts:
+    - the summary covers only the rows to add;
+    - `already` says where the other rows sit, and `alsoHere` lists the user's rows whose bank copy is elsewhere;
+    - `ownRowsOutside` counts the user's rows that meet no bank transaction;
+    - `balances` gives the bank's balance (opening plus posted rows), the account's balance, and the adds;
+    - the opening is null when its row is in another account or deleted.
+  - Panel: `afterImport` follows the person's ticks. The Starting Balance shows only when nothing of their own stays; otherwise the panel shows the bank's balance, the balance after import and the difference. A move says where rows stay and lists the user's rows that meet them.
+- **Checks:**
+  - Fail-first: core 4 (+1 for pending), UI 3.
+  - Twelve breaks, each red. Three survived at first and got tests: a deleted row counted as staying, own rows outside ignored, a left-out row counted as added.
+  - Sandbox, run on main's build and again on the fixed one.
+    - Setup: one Item; invented budget rows; a stub SimpleFIN link through `simplefin-accounts-link` for the bank-sync case.
+    - Every "after import" figure equalled the account after the sync, and every re-sync changed nothing.
+    - The Items, the accounts and the data were removed afterwards.
+- **Remaining:** slice 2 (the held list in Review). A real budget and link
+  are still unverified.

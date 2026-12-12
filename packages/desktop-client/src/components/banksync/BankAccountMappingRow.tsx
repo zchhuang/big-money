@@ -375,6 +375,9 @@ export function BankAccountMappingRow({
         <MappingPreviewPanel
           key={pending.preview.revision}
           preview={pending.preview}
+          accountId={
+            pending.choice.kind === 'account' ? pending.choice.accountId : null
+          }
           importStartDate={pending.start}
           isSaving={isSaving}
           onImport={adopt => void importPreviewed(adopt)}

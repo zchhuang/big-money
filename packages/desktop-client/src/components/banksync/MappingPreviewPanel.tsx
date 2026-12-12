@@ -17,6 +17,7 @@ import { useFormat } from '#hooks/useFormat';
 
 import {
   adoptions,
+  afterImport,
   initialDecisions,
   isUndecided,
   startAfter,
@@ -26,6 +27,8 @@ import { MappingPreviewOverlap } from './MappingPreviewOverlap';
 
 type MappingPreviewPanelProps = {
   preview: HistoryPreview;
+  /** The budget account previewed; null for a new one. */
+  accountId: string | null;
   /** The start date previewed; null for all history. */
   importStartDate: string | null;
   isSaving: boolean;
@@ -42,6 +45,7 @@ type MappingPreviewPanelProps = {
  */
 export function MappingPreviewPanel({
   preview,
+  accountId,
   importStartDate,
   isSaving,
   onImport,
@@ -63,6 +67,11 @@ export function MappingPreviewPanel({
     initialDecisions(overlaps),
   );
   const undecided = isUndecided(overlaps, decisions);
+  // The opening is written only when nothing of the user's own stays;
+  // otherwise the account keeps its own, and the screen shows the balances.
+  const imported = afterImport(preview, overlaps, decisions);
+  const { bank } = preview.balances;
+  const showsOpening = !imported.ownRemains && summary.opening !== null;
   const after = startAfter(overlaps);
   const monthName = new Intl.DateTimeFormat(i18n.language, {
     month: 'short',
@@ -115,7 +124,27 @@ export function MappingPreviewPanel({
           {summary.pending > 0 &&
             ` · ${t('{{count}} pending', { count: summary.pending })}`}
         </Text>
-        {summary.opening !== null && (
+        {preview.already.map(already => (
+          <Text key={already.account ?? 'elsewhere'} style={label}>
+            {already.account === accountId
+              ? t('{{count}} already in this account', {
+                  count: already.rows,
+                })
+              : already.name !== null
+                ? t(
+                    '{{count}} transactions stay in {{account}}, where they are.',
+                    {
+                      count: already.rows,
+                      account: already.name,
+                    },
+                  )
+                : t(
+                    '{{count}} transactions are already in this budget on another device.',
+                    { count: already.rows },
+                  )}
+          </Text>
+        ))}
+        {showsOpening && summary.opening !== null && (
           <Text style={label}>
             <Trans>Starting balance</Trans>{' '}
             <Text style={{ ...figure, color: theme.pageText }}>
@@ -124,6 +153,45 @@ export function MappingPreviewPanel({
           </Text>
         )}
       </View>
+
+      {!showsOpening && bank !== null && (
+        <View style={{ gap: 4 }}>
+          <View
+            role="group"
+            aria-label={t('Balances')}
+            style={{ gap: 2, maxWidth: 360 }}
+          >
+            {[
+              { name: t("The bank's balance"), value: bank },
+              { name: t('This account after import'), value: imported.account },
+              { name: t('Difference'), value: imported.account - bank },
+            ].map(({ name, value }) => (
+              <View
+                key={name}
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <Text style={label}>{name}</Text>
+                <Text
+                  style={{ ...figure, fontSize: 13, color: theme.pageText }}
+                >
+                  {signedAmount(value, format)}
+                </Text>
+              </View>
+            ))}
+          </View>
+          {imported.ownRemains && (
+            <Text style={label}>
+              <Trans>
+                Transactions of your own stay in this account, so its starting
+                balance stays yours.
+              </Trans>
+            </Text>
+          )}
+        </View>
+      )}
 
       {preview.bankSync && (
         <Text role="note" style={{ fontSize: 13, color: theme.warningText }}>
@@ -179,6 +247,51 @@ export function MappingPreviewPanel({
             ))}
           </tbody>
         </table>
+      )}
+
+      {preview.alsoHere.length > 0 && (
+        <View style={{ gap: 6 }}>
+          <Text
+            style={{ fontSize: 13, fontWeight: 600, color: theme.pageText }}
+          >
+            <Trans>Yours here, with the bank's copy in another account</Trans>
+          </Text>
+          <View
+            role="list"
+            aria-label={t(
+              "Yours here, with the bank's copy in another account",
+            )}
+            style={{ gap: 4 }}
+          >
+            {preview.alsoHere.flatMap(({ transaction, name, rows }) =>
+              rows.map(row => (
+                <View
+                  key={`${transaction.imported_id}:${row.id}`}
+                  role="listitem"
+                  style={{ gap: 2, fontSize: 13 }}
+                >
+                  <Text style={{ color: theme.pageText }}>
+                    <Text style={{ ...figure, ...label }}>{row.date}</Text>{' '}
+                    {row.payee ?? t('No payee')}{' '}
+                    <Text style={figure}>
+                      {signedAmount(row.amount, format)}
+                    </Text>
+                  </Text>
+                  <Text style={label}>
+                    {t(
+                      "The bank's copy, {{date}} {{amount}}, is in {{account}}. Both stay.",
+                      {
+                        date: transaction.date,
+                        amount: signedAmount(transaction.amount, format),
+                        account: name ?? t('another account'),
+                      },
+                    )}
+                  </Text>
+                </View>
+              )),
+            )}
+          </View>
+        </View>
       )}
 
       {overlaps.length > 0 && (

@@ -94,7 +94,21 @@ How it works:
 - loot-core's `financial-account-preview` makes the call (`actualAccountId`
   null for a new account) and adds what only the budget can see
   (`financial-sync/history-preview.ts`), reading only:
-  - a summary: rows, pending rows, and in and out by month, and the opening;
+  - a summary of the rows the sync would add (not those already in the
+    budget): rows, pending rows, and in and out by month, and the opening.
+    The opening is null when its row already sits in another account (a
+    move) or the user deleted it (since 2026-12-12, M4);
+  - `already`: the planned rows already in the budget, by the account they
+    sit in. On a move they stay there and are linked again, so they are not
+    counted as added;
+  - `alsoHere`: rows of the user's own in the target account whose bank
+    transaction is already in the budget in another account. The sync
+    leaves both;
+  - `ownRowsOutside`: rows of the user's own (not written by the sync) in
+    the target account that meet no planned row;
+  - `balances`: the bank's balance (the opening plus the posted planned
+    rows; null with no opening), the account's balance now, and the sum of
+    the rows the sync would add;
   - whether the budget account is on Actual's own bank sync, which would go
     on adding copies;
   - the overlaps: each planned row the sync would add (not yet written
@@ -163,8 +177,16 @@ How it works:
   mapped one, opens the preview under the row. Nothing is saved until the
   person imports from it; a later start date only keeps rows out, so it
   saves at once.
-  - It shows the rows and the money in and out by month, pending rows, the
-    Starting Balance, and each overlap, oldest first: a unique pair ticked
+  - It shows the rows it adds and the money in and out by month, pending
+    rows, and where the rows already in the budget stay. It states the
+    Starting Balance only when nothing of the user's own would stay after
+    their choices: the sync writes no opening into an account with rows of
+    its own (held `own-history`). Otherwise it shows the bank's balance,
+    the account's balance after the import and the difference, and says
+    the starting balance stays theirs. Both follow the person's ticks.
+  - On a move it lists the user's rows whose bank copy sits in the old
+    account, so they see why the totals differ.
+  - Each overlap, oldest first: a unique pair ticked
     to keep, a choice between several (Import stays disabled until it is
     made, "None of these" included), "Will merge into your transaction" or
     "…into your split", and held rows with every reason and what the sync

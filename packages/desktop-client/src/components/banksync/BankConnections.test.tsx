@@ -1262,6 +1262,10 @@ describe('bank account mapping', () => {
     summary: { rows: 0, pending: 0, months: [], opening: null },
     overlaps: [],
     bankSync: false,
+    already: [],
+    alsoHere: [],
+    ownRowsOutside: 0,
+    balances: { bank: null, account: 0, adds: 0 },
   };
   // Confirms the preview the last choice opened.
   async function importPreviewed() {
@@ -1657,6 +1661,8 @@ describe('bank account mapping', () => {
         opening: 120000,
       },
       overlaps,
+      // The bank's balance is the opening plus its rows.
+      balances: { bank: 114144, account: -6656, adds: -5856 },
     };
     function serveOne(
       preview: unknown,
@@ -1687,7 +1693,10 @@ describe('bank account mapping', () => {
         },
       ]);
       expect(within(shown).getByText(/3 transactions from/)).toBeVisible();
-      expect(within(shown).getByText('+1,200.00')).toBeVisible();
+      // A choice still open leaves rows of the user's own, so the starting
+      // balance stays theirs and the screen shows the balances instead.
+      expect(within(shown).queryByText(/Starting balance/)).toBeNull();
+      expect(within(shown).getByText('+1,141.44')).toBeVisible();
       await userEvent.click(
         within(shown).getByRole('button', { name: 'Cancel' }),
       );
@@ -1695,6 +1704,89 @@ describe('bank account mapping', () => {
         screen.queryByRole('region', { name: 'Preview of this import' }),
       ).toBeNull();
       expect(calls('financial-account-map')).toEqual([]);
+    });
+
+    it("states the starting balance only while nothing of the user's own would stay", async () => {
+      serveOne({
+        ...emptyPreview,
+        revision: 'r3',
+        summary: {
+          rows: 1,
+          pending: 0,
+          months: [{ month: '2026-11', rows: 1, inflow: 0, outflow: -4500 }],
+          opening: 154500,
+        },
+        overlaps: [overlaps[0]],
+        balances: { bank: 150000, account: -4500, adds: -4500 },
+      });
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      // The unique pair is kept, so the account holds only the bank's rows.
+      expect(within(shown).getByText(/Starting balance/)).toBeVisible();
+      expect(within(shown).getByText('+1,545.00')).toBeVisible();
+      await userEvent.click(within(shown).getByRole('checkbox'));
+      // Letting it go leaves the user's row, and the bank's is added beside.
+      expect(within(shown).queryByText(/Starting balance/)).toBeNull();
+      const figures = within(shown).getByRole('group', { name: 'Balances' });
+      expect(figures).toHaveTextContent("The bank's balance+1,500.00");
+      expect(figures).toHaveTextContent('This account after import−90.00');
+      expect(figures).toHaveTextContent('Difference−1,590.00');
+      expect(
+        within(shown).getByText(
+          'Transactions of your own stay in this account, so its starting balance stays yours.',
+        ),
+      ).toBeVisible();
+      await userEvent.click(within(shown).getByRole('checkbox'));
+      expect(within(shown).getByText('+1,545.00')).toBeVisible();
+    });
+
+    it('on a move, says where the transactions already in the budget stay, and which of yours meet them', async () => {
+      serveOne(
+        {
+          ...emptyPreview,
+          revision: 'r4',
+          summary: {
+            rows: 1,
+            pending: 0,
+            months: [{ month: '2026-12', rows: 1, inflow: 125, outflow: 0 }],
+            opening: null,
+          },
+          already: [{ account: 'acct-checking', name: 'Checking', rows: 3 }],
+          alsoHere: [
+            {
+              transaction: planned('s1', '2026-10-20', 50000),
+              account: 'acct-checking',
+              name: 'Checking',
+              rows: [yours('row-s', '2026-10-21', 50000)],
+            },
+          ],
+          ownRowsOutside: 1,
+          balances: { bank: 500000, account: 50000, adds: 125 },
+        },
+        {},
+        bankAccount('fa-3', 'Fixture card', 'acct-checking'),
+      );
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(within(shown).getByText(/1 transactions? from/)).toBeVisible();
+      expect(
+        within(shown).getByText(
+          '3 transactions stay in Checking, where they are.',
+        ),
+      ).toBeVisible();
+      const note = within(shown).getByRole('list', {
+        name: "Yours here, with the bank's copy in another account",
+      });
+      expect(note).toHaveTextContent('Yours row-s');
+      expect(note).toHaveTextContent('in Checking');
+      expect(within(shown).queryByText(/Starting balance/)).toBeNull();
+      const figures = within(shown).getByRole('group', { name: 'Balances' });
+      expect(figures).toHaveTextContent('This account after import+501.25');
+      expect(figures).toHaveTextContent('Difference−4,498.75');
     });
 
     it('can be used from the keyboard and read aloud', async () => {

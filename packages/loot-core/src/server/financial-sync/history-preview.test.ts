@@ -8,6 +8,7 @@ import type {
 import { applyLedgerPlan } from './coordinator';
 import {
   adoptRows,
+  describeHistory,
   findOverlaps,
   plannedAdds,
   summarize,
@@ -302,32 +303,17 @@ describe('findOverlaps', () => {
 });
 
 describe('summarize', () => {
-  it('totals the planned rows by month, with the pending ones and the opening', () => {
-    const transaction = (date: string, amount: number, pending = false) => ({
-      canonicalId: date,
-      actualTransactionId: null,
-      transaction: planned(date, date, amount, { pending }),
-    });
+  it('totals the rows by month, with the pending ones and the opening', () => {
     expect(
-      summarize({
-        upserts: [
-          transaction('2026-11-03', -120000),
-          transaction('2026-10-20', 200000),
-          transaction('2026-11-20', -450, true),
-          transaction('2026-10-02', -500),
+      summarize(
+        [
+          planned('a', '2026-11-03', -120000),
+          planned('b', '2026-10-20', 200000),
+          planned('c', '2026-11-20', -450, { pending: true }),
+          planned('d', '2026-10-02', -500),
         ],
-        openings: [
-          {
-            financialAccountId: 'fa',
-            actualTransactionId: null,
-            transaction: planned('opening', '2026-10-02', 70950),
-          },
-        ],
-        deletions: [],
-        transfers: [],
-        walletRows: [],
-        revision: 'r',
-      }),
+        70950,
+      ),
     ).toEqual({
       rows: 4,
       pending: 1,
@@ -336,6 +322,161 @@ describe('summarize', () => {
         { month: '2026-11', rows: 2, inflow: 0, outflow: -120450 },
       ],
       opening: 70950,
+    });
+  });
+});
+
+describe('describeHistory', () => {
+  function previewOf(
+    upserts: Array<[string, string, number, string | null, boolean?]>,
+    opening: [number, string | null] | null,
+  ) {
+    return {
+      upserts: upserts.map(
+        ([id, date, amount, actualTransactionId, pending = false]) => ({
+          canonicalId: id,
+          actualTransactionId,
+          transaction: planned(id, date, amount, { pending }),
+        }),
+      ),
+      openings:
+        opening === null
+          ? []
+          : [
+              {
+                financialAccountId: 'fa',
+                actualTransactionId: opening[1],
+                transaction: planned('opening:fa', '2026-10-01', opening[0]),
+              },
+            ],
+      deletions: [],
+      transfers: [],
+      walletRows: [],
+      revision: 'r',
+    };
+  }
+
+  it("counts the account's own rows outside the overlaps, and the bank's balance and the account's", async () => {
+    // Merges with the bank's b; c is new; the old row is the user's own.
+    const hand = await row({ date: '2026-11-05', amount: -4500 });
+    await row({ date: '2026-08-01', amount: 20000, notes: 'Starting Balance' });
+    const described = await describeHistory(
+      'checking',
+      previewOf(
+        [
+          ['b', '2026-11-05', -4500, null],
+          ['c', '2026-11-10', -1000, null],
+          ['p', '2026-11-12', -700, null, true],
+        ],
+        [100000, null],
+      ),
+    );
+    expect(described.overlaps.map(o => [o.kind, o.rows[0].id])).toEqual([
+      ['merges', hand],
+    ]);
+    expect(described.ownRowsOutside).toBe(1);
+    expect(described.summary).toMatchObject({
+      rows: 3,
+      pending: 1,
+      opening: 100000,
+    });
+    expect(described.balances).toEqual({
+      // The opening is the bank's balance less the posted rows from the
+      // start date; a pending row is not in the bank's balance.
+      bank: 100000 - 4500 - 1000,
+      account: 20000 - 4500,
+      adds: -4500 - 1000 - 700,
+    });
+    expect(described.already).toEqual([]);
+    expect(described.alsoHere).toEqual([]);
+  });
+
+  it('on a move, counts only the rows it adds, says where the others stay, and lists the rows here whose bank copy is there', async () => {
+    await db.insertAccount({ id: 'old', name: 'Old savings' });
+    const inOld = async (id: string, date: string, amount: number) => {
+      const added = await row({ date, amount, imported_id: `big-money:${id}` });
+      await db.updateTransaction({ id: added, account: 'old' });
+      return added;
+    };
+    const b1 = await inOld('b1', '2026-10-20', 50000);
+    await inOld('b2', '2026-11-17', 50000);
+    const opening = await inOld('opening:fa', '2026-10-01', 399875);
+    // The user's own note of the first transfer, in the new account.
+    const mine = await row({
+      date: '2026-10-21',
+      amount: 50000,
+      imported_id: 'ofx-1',
+    });
+    const described = await describeHistory(
+      'checking',
+      previewOf(
+        [
+          ['b1', '2026-10-20', 50000, b1],
+          ['b2', '2026-11-17', 50000, null],
+          ['b3', '2026-12-09', 125, null],
+        ],
+        [399875, opening],
+      ),
+    );
+    expect(described.summary).toMatchObject({ rows: 1, opening: null });
+    expect(described.already).toEqual([
+      { account: 'old', name: 'Old savings', rows: 2 },
+    ]);
+    expect(
+      described.alsoHere.map(h => [
+        h.transaction.imported_id,
+        h.name,
+        h.rows.map(r => r.id),
+      ]),
+    ).toEqual([['big-money:b1', 'Old savings', [mine]]]);
+    expect(described.overlaps).toEqual([]);
+    expect(described.ownRowsOutside).toBe(1);
+    expect(described.balances).toEqual({
+      bank: 399875 + 50000 + 50000 + 125,
+      account: 50000,
+      adds: 125,
+    });
+  });
+
+  it('keeps the opening when it is already in this account, and drops one the user deleted', async () => {
+    const here = await row({
+      date: '2026-10-01',
+      amount: 1000,
+      imported_id: 'big-money:opening:fa',
+    });
+    const kept = await describeHistory(
+      'checking',
+      previewOf([['b', '2026-11-05', -10, null]], [2000, here]),
+    );
+    expect(kept.summary.opening).toBe(2000);
+    expect(kept.already).toEqual([]);
+    await db.deleteTransaction({ id: here });
+    // A bank row the user deleted is neither added nor said to stay.
+    const gone = await row({
+      date: '2026-11-05',
+      amount: -10,
+      imported_id: 'big-money:b',
+    });
+    await db.deleteTransaction({ id: gone });
+    const deleted = await describeHistory(
+      'checking',
+      previewOf([['b', '2026-11-05', -10, null]], [2000, here]),
+    );
+    expect(deleted.summary).toMatchObject({ rows: 0, opening: null });
+    expect(deleted.already).toEqual([]);
+  });
+
+  it('describes a new account as empty', async () => {
+    const described = await describeHistory(
+      null,
+      previewOf([['b', '2026-11-05', -10, null]], [2000, null]),
+    );
+    expect(described).toMatchObject({
+      ownRowsOutside: 0,
+      already: [],
+      alsoHere: [],
+      balances: { bank: 1990, account: 0, adds: -10 },
+      summary: { rows: 1, opening: 2000 },
     });
   });
 });

@@ -1,6 +1,7 @@
 import type {
   Adoption,
   HeldReason,
+  HistoryPreview,
   Overlap,
 } from '@actual-app/core/server/financial-sync/history-preview';
 import * as monthUtils from '@actual-app/core/shared/months';
@@ -82,6 +83,47 @@ export function outcomeOf(overlap: Overlap): Outcome {
     return row.split ? 'merge-split' : 'merge';
   }
   return 'beside';
+}
+
+/**
+ * The account after the import, given the person's choices:
+ * - `ownRemains`: a row of the user's own stays, so the sync keeps the
+ *   account's own starting balance and writes no opening;
+ * - `account`: its balance in hundredths, without that opening.
+ * A kept or merged row takes the bank's transaction; any other bank
+ * transaction is added, except one Actual's import leaves out.
+ */
+export function afterImport(
+  preview: Pick<HistoryPreview, 'ownRowsOutside' | 'balances'>,
+  overlaps: readonly Overlap[],
+  decisions: Decisions,
+): { ownRemains: boolean; account: number } {
+  const rows = new Set<string>();
+  const taken = new Set<string>();
+  let notAdded = 0;
+  overlaps.forEach((overlap, index) => {
+    for (const row of overlap.rows) rows.add(row.id);
+    if (overlap.kind === 'adopt' || overlap.kind === 'choose') {
+      const kept = decisions[index];
+      if (kept) {
+        taken.add(kept);
+        notAdded += overlap.transaction.amount;
+      }
+      return;
+    }
+    const outcome = outcomeOf(overlap);
+    if (outcome === 'merge' || outcome === 'merge-split') {
+      taken.add(overlap.rows[0].id);
+      notAdded += overlap.transaction.amount;
+    } else if (outcome === 'left-out') {
+      notAdded += overlap.transaction.amount;
+    }
+  });
+  return {
+    ownRemains:
+      preview.ownRowsOutside > 0 || [...rows].some(id => !taken.has(id)),
+    account: preview.balances.account + preview.balances.adds - notAdded,
+  };
 }
 
 /** Whether the target account follows Actual's own bank sync. */
