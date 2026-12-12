@@ -376,13 +376,91 @@ Not verified, or not done, for W2.2:
 - **Not done in this slice:**
   - A link the user makes by hand between two bank rows is not recorded on
     the server, so the pair can still be listed as a proposal.
-  - The rest of W2.2 is not started: wallet funding and withdrawals,
-    refunds, split purchases, reimbursements, card settlements beyond a
-    payment between two linked accounts, and matching two sources'
-    observations of one payment.
+  - Refunds and reimbursements are slice 2, below. Not started: wallet
+    funding and withdrawals, split purchases shared with others, card
+    settlements beyond a payment between two linked accounts, and matching
+    two sources' observations of one payment.
   - Balance history is not kept.
   - W2's own gate (bank, card, Venmo and PayPal fixtures replayed without
     duplicated spending) waits on W1.3 and W2.3.
+
+**W2.2 slice 2 status (2026-12-12): refunds and repayments net out in the
+purchase's category, on fixture evidence and a Plaid Sandbox run with
+invented Venmo mail. The user's own institutions are unverified.** Plan:
+`plans/w2-2-refunds.md` (decisions 1–7 chosen by the user, shares capped at
+½ to ⅙ by the coordinator). The server matches an inflow to the purchase it
+pays back; the budget gives the inflow the purchase's category, so the
+purchase nets out where it was spent. Matches can be reviewed, picked by
+hand with **Pays back…**, and undone.
+
+Delivered (all merged to `main`):
+
+| PR  | What it delivered                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| #54 | A counterparty on each observation (Plaid merchant or counterparty, Venmo person), for matching                                                        |
+| #55 | Refund and repayment matching on the server: full unique same-merchant refunds linked, the rest proposed; decisions, picks and a purchase's cap (L020) |
+| #58 | Matches applied in the budget: the purchase's category on the inflow, a split purchase mirrored onto a full refund, Undo giving the category back      |
+| #60 | The Refunds and repayments review section, **Pays back…** on money in, and Undo of decisions and picks                                                 |
+
+Acceptance evidence (fixtures, a local server, and one Plaid Sandbox run):
+
+- **A refund nets out in the purchase's category.**
+  - Detection tests (#55): only the full, unique, same-merchant refund in the
+    same account is linked without asking; partial and cross-account
+    refunds, and two same-amount purchases at one merchant, are proposed.
+  - Coordinator tests on a real test budget (#58): the inflow takes the
+    purchase's category, follows a recategorized purchase, mirrors a split
+    purchase, and gives its own category back on Undo; held cases
+    (reconciled, off-budget, split, transfer) change nothing.
+- **A repayment is proposed and nets out once matched.**
+  - Only a person paying back the purchase or an even share of it (½ to ⅙)
+    within 60 days is proposed, never linked (#55).
+- **Review, manual correction and Undo.**
+  - A decision on an old list is refused; Undo restores what the match
+    was; Undo of a pick restores what the pick replaced (#60).
+  - On a throwaway local server with fixture rows (#60): Match, Unmatch,
+    a refused pick, a held pick, and Undo.
+- **Checks.** Typecheck, lint, and `yarn test --no-cache` 10/10 on each
+  merge.
+- **Plaid Sandbox run with invented Venmo mail (2026-12-12).**
+  - Setup: a local server with the Sandbox keys, a throwaway account, and
+    one Sandbox Item seeded by token exchange, as in #51. It used Plaid's
+    custom Sandbox user with a checking account and a card: SANDBOX
+    OUTFITTERS −84.50 and its refund +84.50, SANDBOX BISTRO −120.00,
+    SANDBOX GROCER −63.20. Two invented Venmo emails went through the
+    Venmo source: a request to "Test Person B" for 60.00, and their
+    payment of it.
+  - The three accounts were mapped and synced: 7 rows. The purchases were
+    categorized (OUTFITTERS General; BISTRO, GROCER and coffee Food).
+  - The Venmo payment was proposed as half of the dinner. **Match** gave it
+    Food: Food spent went from 187.70 to 127.70.
+  - The refund was not proposed: Sandbox gave neither OUTFITTERS row a
+    merchant, so the refund had no counterparty to match on (by design, an
+    inflow without one waits for **Pays back…**). **Pays back…** listed the
+    purchase first as "all"; picking it gave the refund General, and
+    General spent went from 84.50 to 0.00.
+  - Another sync changed nothing. Disconnect removed the Item. No bug was
+    found.
+  - Screenshots are in `docs/pr-evidence/w2-2-refund-sandbox/`.
+
+Not verified, or not done, for slice 2:
+
+- **Waiting on the user's own institutions:**
+  - Whether real refunds carry the same merchant as their purchase. Sandbox
+    enriched some custom rows with a merchant ("Sand Box" for BISTRO and
+    GROCER) on a later read and left others without one, so an automatic
+    refund link was not seen outside fixtures.
+  - Venmo mail from the user's own Gmail (W1.3 has no fetching yet).
+- **Unverified on screen:**
+  - An automatic refund link and its Unmatch with Sandbox data (fixture
+    rows only, #60).
+  - Held matches on reconciled, off-budget or split rows (tests only).
+- **Not done in this slice:**
+  - Reading the Venmo request that a payment settles (decision 4's request
+    evidence); repayments are found by person and share.
+  - Partial refunds of a split purchase stay held.
+  - "Pays back…" can list a purchase already paid back in full; the server
+    refuses the pick.
 
 **Owns:** provider-to-application mapping, canonical transactions/accounts,
 provenance, reconciliation, and Actual ledger projection.

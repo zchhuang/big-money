@@ -2734,3 +2734,31 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Each fix's test failed first; dropping the replaced matches from the
     server's steps fails the server test.
 - **Remaining:** milestone 5 (Sandbox and Venmo fixture acceptance).
+
+## 2026-12-12 — W2.2 slice 2, milestone 5: acceptance (`claude/w2-2-refund-acceptance`)
+
+- **Scope:** milestone 5 of `plans/w2-2-refunds.md`: a Plaid Sandbox run of
+  refunds and repayments, with invented Venmo mail, recorded in ROADMAP.md.
+  Docs and screenshots only: the run found no bug.
+- **How:**
+  - A throwaway local server with the Sandbox keys from the server's env
+    file, loaded without printing them, started from the shell (the
+    browser pane's server process may not read that file). The data
+    directory and test account were in the session scratchpad, deleted
+    afterwards.
+  - One Item seeded by token exchange with Plaid's custom Sandbox user, as
+    in #51, and two invented Venmo emails (a request and its payment) run
+    through `venmoEmailSource`, by a temporary uncommitted test file.
+  - The app was driven in Playwright's Chromium through a local proxy in
+    front of this worktree's servers, since another worktree's web server
+    held port 3001.
+- **Results:**
+  - The Venmo payment was proposed as half of the dinner; **Match** took
+    Food spent from 187.70 to 127.70.
+  - Sandbox left the refund and its purchase without a merchant, so the
+    refund was not proposed; **Pays back…** listed the purchase first, and
+    the pick took General from 84.50 to 0.00.
+  - Another sync changed nothing; Disconnect removed the Item.
+  - Screenshots: `docs/pr-evidence/w2-2-refund-sandbox/`.
+- **Remaining:** an automatic refund link on real merchant data, and Venmo
+  request evidence, wait on the user's institutions and W1.3's Gmail fetch.
