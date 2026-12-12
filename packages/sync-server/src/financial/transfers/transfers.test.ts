@@ -462,6 +462,7 @@ describe('the transfer review', () => {
           account: 'actual-savings',
         },
         linkedHere: false,
+        linkedAt: null,
       },
     ]);
     expect(await review(otherFileId)).toEqual([]);
@@ -488,6 +489,40 @@ describe('the transfer review', () => {
     ]);
     // Decided: it leaves the review.
     expect(await review()).toEqual([]);
+  });
+
+  it('gives an automatic link the user confirms a new revision, so a second device cannot decide it again', async () => {
+    seed();
+    const [match] = store().transferMatches();
+
+    // "Link anyway": the status stays linked, the decider changes.
+    const response = await decide(match.id, 1, { kind: 'link' }).expect(200);
+    expect(response.body.data).toMatchObject({
+      status: 'linked',
+      decidedBy: 'user',
+      revision: 2,
+    });
+    // Another device, still showing revision 1, is told the list is old.
+    const stale = await decide(match.id, 1, { kind: 'reject' }).expect(409);
+    expect(stale.body.reason).toBe('financial-transfer-changed');
+    expect(store().transferMatches()[0]).toMatchObject({
+      status: 'linked',
+      decidedBy: 'user',
+      revision: 2,
+    });
+  });
+
+  it('says when the budget reported an automatic link, for its 30 days in the list', async () => {
+    seed();
+    const [match] = store().transferMatches();
+    const before = Date.now();
+    await report(match.id, 1, 'linked').expect(200);
+
+    const [entry] = await review();
+    expect(entry).toMatchObject({ matchId: match.id, linkedHere: true });
+    expect(Date.parse(entry.linkedAt ?? '')).toBeGreaterThanOrEqual(
+      before - 1000,
+    );
   });
 
   it('rejects a link for good, and Undo puts it back as it was', async () => {

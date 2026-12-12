@@ -139,6 +139,10 @@ export function transferReview(
       linkedHere:
         applied.get(match.id)?.state === 'linked' &&
         applied.get(match.id)?.revision === match.revision,
+      linkedAt:
+        applied.get(match.id)?.state === 'linked'
+          ? (applied.get(match.id)?.reportedAt ?? null)
+          : null,
     });
   }
   return review;

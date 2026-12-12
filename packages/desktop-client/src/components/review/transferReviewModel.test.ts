@@ -6,6 +6,7 @@ function item(
   matchId: string,
   state: TransferReviewItem['state'],
   date: string,
+  linkedAt: string | null = null,
 ): TransferReviewItem {
   const row = (id: string, account: string, amount: number) => ({
     id,
@@ -35,7 +36,8 @@ function item(
         importedId: `big-money:${matchId}-in`,
         account: 'savings',
       },
-      linkedHere: false,
+      linkedHere: linkedAt !== null,
+      linkedAt,
     },
     state,
     out: row(`${matchId}-out`, 'checking', -100),
@@ -69,6 +71,18 @@ describe('visibleTransfers', () => {
       'waiting',
       'linked',
     ]);
+  });
+
+  it('counts the 30 days from when the budget linked it, not from the bank date', () => {
+    const items = [
+      // Two-year-old history, linked today.
+      item('history', { kind: 'linked' }, '2024-12-20', '2026-12-12T09:00:00Z'),
+      // Recent rows, linked over a month ago.
+      item('stale', { kind: 'linked' }, '2026-12-10', '2026-11-01T09:00:00Z'),
+    ];
+    expect(
+      visibleTransfers(items, '2026-12-12').map(i => i.entry.matchId),
+    ).toEqual(['history']);
   });
 
   it('keeps automatic links 30 days and every other row however old', () => {

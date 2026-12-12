@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -41,23 +42,36 @@ export function TransferReviewSection({
   const { t } = useTranslation();
   const review = useTransferReview();
   const items = visibleTransfers(review.items ?? [], monthUtils.currentDay());
-  if (!review.isAvailable || items.length === 0) {
-    // A decision's message stays readable after the last row leaves.
-    return review.notice ? (
-      <Text
-        role="status"
-        style={{ fontSize: 13, color: theme.pageTextSubdued }}
-      >
-        {describeTransferNotice(t, review.notice)}
-      </Text>
-    ) : null;
-  }
+  const listRef = useRef<HTMLDivElement>(null);
+  const regionRef = useRef<HTMLDivElement>(null);
+  // Where focus goes once a decision is done: the row now at the place of
+  // the one acted on (the next one), else the message.
+  const focusAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (review.isBusy || focusAt.current === null) return;
+    const index = focusAt.current;
+    focusAt.current = null;
+    const rows = listRef.current?.querySelectorAll('[role="listitem"]') ?? [];
+    const row = rows[Math.min(index, rows.length - 1)];
+    (row?.querySelector('button') ?? regionRef.current)?.focus();
+  }, [review.isBusy, review.items]);
+
+  // A budget the financial server does not serve has nothing to show.
+  if (!review.isAvailable && !review.notice) return null;
+  const hasRows = items.length > 0;
   const waiting = items.filter(needsDecision).length;
   const size = isNarrow ? 'large' : undefined;
 
+  function acting(item: TransferReviewItem, action: () => Promise<void>) {
+    focusAt.current = items.indexOf(item);
+    void action();
+  }
   function categorizeBoth(item: TransferReviewItem) {
     chooseCategory(
-      category => void review.combine(item, { kind: 'categorize', category }),
+      category =>
+        acting(item, () =>
+          review.combine(item, { kind: 'categorize', category }),
+        ),
       t('Category for both'),
     );
   }
@@ -66,93 +80,109 @@ export function TransferReviewSection({
       t(
         'Delete both transactions? The bank still has them, so they will not come back at the next sync.',
       ),
-      () => void review.combine(item, { kind: 'delete' }),
+      () => acting(item, () => review.combine(item, { kind: 'delete' })),
     );
   }
 
+  // One live region, mounted for as long as the section is, so a message
+  // is announced even when its decision empties the list.
+  const region = (
+    <View
+      innerRef={regionRef}
+      tabIndex={-1}
+      role="status"
+      aria-live="polite"
+      data-region="transfers"
+      style={{
+        fontSize: 13,
+        minHeight: hasRows ? 18 : undefined,
+        outline: 'none',
+        color:
+          review.notice?.kind === 'problem'
+            ? theme.errorText
+            : theme.pageTextSubdued,
+      }}
+    >
+      {review.notice ? describeTransferNotice(t, review.notice) : ''}
+    </View>
+  );
+
   return (
     // Spaced like the review queue below it, with room between the two.
-    <View style={{ gap: 8, marginBottom: 18 }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          padding: isNarrow ? '12px 0 0' : '4px 0 0',
-        }}
-      >
-        <View style={{ gap: 2 }}>
-          <Text
-            style={{ fontSize: 15, fontWeight: 600, color: theme.pageText }}
-          >
-            <Trans>Transfers</Trans>
-          </Text>
-          <Text
-            style={{
-              ...styles.tnum,
-              fontSize: 12,
-              color: theme.pageTextSubdued,
-            }}
-          >
-            {waiting === 0
-              ? t('Nothing to decide')
-              : waiting === 1
-                ? t('1 needs a decision')
-                : t('{{count}} need a decision', { count: waiting })}
-          </Text>
+    <View style={{ gap: 8, marginBottom: hasRows ? 18 : 10 }}>
+      {hasRows && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            padding: isNarrow ? '12px 0 0' : '4px 0 0',
+          }}
+        >
+          <View style={{ gap: 2 }}>
+            <Text
+              style={{ fontSize: 15, fontWeight: 600, color: theme.pageText }}
+            >
+              <Trans>Transfers</Trans>
+            </Text>
+            <Text
+              style={{
+                ...styles.tnum,
+                fontSize: 12,
+                color: theme.pageTextSubdued,
+              }}
+            >
+              {waiting === 0
+                ? t('Nothing to decide')
+                : t('{{count}} need a decision', {
+                    count: waiting,
+                    defaultValue_one: '{{count}} needs a decision',
+                  })}
+            </Text>
+          </View>
+          {review.canUndo && (
+            <Button
+              variant="normal"
+              size={size}
+              isDisabled={review.isBusy}
+              onPress={() => void review.undo()}
+            >
+              <Trans>Undo</Trans>
+            </Button>
+          )}
         </View>
-        {review.canUndo && (
-          <Button
-            variant="normal"
-            size={size}
-            isDisabled={review.isBusy}
-            onPress={() => void review.undo()}
-          >
-            <Trans>Undo</Trans>
-          </Button>
-        )}
-      </View>
-      <Text
-        role="status"
-        aria-live="polite"
-        style={{
-          fontSize: 13,
-          minHeight: 18,
-          color:
-            review.notice?.kind === 'problem'
-              ? theme.errorText
-              : theme.pageTextSubdued,
-        }}
-      >
-        {review.notice ? describeTransferNotice(t, review.notice) : ''}
-      </Text>
-      <View
-        role="list"
-        aria-label={t('Transfers between your accounts')}
-        style={{
-          border: `1px solid ${theme.tableBorder}`,
-          borderRadius: 6,
-          overflow: 'hidden',
-          backgroundColor: theme.tableBackground,
-        }}
-      >
-        {items.map(item => (
-          <TransferReviewRow
-            key={item.entry.matchId}
-            item={item}
-            accountName={accountName}
-            dateText={formatDate(item.in.date)}
-            isNarrow={isNarrow}
-            isBusy={review.isBusy}
-            format={format}
-            onLink={() => void review.decide(item, 'link')}
-            onReject={() => void review.decide(item, 'reject')}
-            onCategorizeBoth={() => categorizeBoth(item)}
-            onDeleteBoth={() => deleteBoth(item)}
-          />
-        ))}
-      </View>
+      )}
+      {region}
+      {hasRows && (
+        <View
+          innerRef={listRef}
+          role="list"
+          aria-label={t('Transfers between your accounts')}
+          style={{
+            border: `1px solid ${theme.tableBorder}`,
+            borderRadius: 6,
+            overflow: 'hidden',
+            backgroundColor: theme.tableBackground,
+          }}
+        >
+          {items.map(item => (
+            <TransferReviewRow
+              key={item.entry.matchId}
+              item={item}
+              accountName={accountName}
+              dateText={formatDate(item.in.date)}
+              isNarrow={isNarrow}
+              isBusy={review.isBusy}
+              format={format}
+              onLink={() => acting(item, () => review.decide(item, 'link'))}
+              onReject={() => acting(item, () => review.decide(item, 'reject'))}
+              onCategorizeBoth={() => categorizeBoth(item)}
+              onDeleteBoth={() => deleteBoth(item)}
+            />
+          ))}
+        </View>
+      )}
     </View>
   );
 }

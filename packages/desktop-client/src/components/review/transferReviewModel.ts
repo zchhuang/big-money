@@ -29,8 +29,13 @@ export function visibleTransfers(
   today: string,
 ): TransferReviewItem[] {
   const oldest = monthUtils.subDays(today, RECENT_LINK_DAYS);
+  // From when the budget linked it: a history load brings links of rows
+  // years old. Before the link is reported, the bank date stands in.
+  function linkedOn(item: TransferReviewItem) {
+    return item.entry.linkedAt?.slice(0, 10) ?? item.in.date;
+  }
   return items
-    .filter(item => item.state.kind !== 'linked' || item.in.date >= oldest)
+    .filter(item => item.state.kind !== 'linked' || linkedOn(item) >= oldest)
     .sort(
       (a, b) =>
         rank(a) - rank(b) ||

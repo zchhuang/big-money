@@ -132,10 +132,12 @@ export function useTransferReview() {
         const result = await send('financial-transfer-combine', {
           matchId: item.entry.matchId,
           revision: item.entry.revision,
-          rows: [item.out.id, item.in.id],
           action,
         });
         if ('error' in result) return { kind: 'problem', error: result.error };
+        // Categorize both and Delete both have no Undo; an earlier decision
+        // left on the stack would look like theirs.
+        setUndoStack([]);
         return {
           kind: 'outcome',
           outcome: action.kind === 'delete' ? 'deleted' : 'categorized',

@@ -178,8 +178,12 @@ export function createTransferService(
       } else {
         throw new Error('financial-transfer-decision-not-allowed');
       }
+      // Any change of status or decider is a new revision: a device still
+      // showing the old one cannot decide again on top of it.
       const next =
-        status === match.status && decision.kind !== 'restore'
+        status === match.status &&
+        decidedBy === match.decidedBy &&
+        decision.kind !== 'restore'
           ? match.revision
           : match.revision + 1;
       try {

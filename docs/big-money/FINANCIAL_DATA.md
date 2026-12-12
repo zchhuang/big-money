@@ -847,10 +847,13 @@ what the user can decide about transfers in the open budget:
 | A link held for another reason            | the reason, dimmed                   | Not a transfer                               |
 | A link from another device not here yet   | `waiting for another device`, dimmed | none: it arrives with the next sync          |
 | A pair inside one budget account (D4)     | `? within one account` (Bullion)     | Categorize both, Delete both, Not a transfer |
+| The same, with a side reconciled or split | the reason, dimmed                   | Not a transfer                               |
 | An automatic link from the last 30 days   | `linked automatically`, dimmed       | Unlink                                       |
 
 Rows needing a decision come first, then held links, then recent links, each
-newest first. A link the user confirmed is not listed. The section is hidden
+newest first. The 30 days count from when the budget reported the link
+(`linkedAt`), not the bank date, since a history load links rows years old.
+A link the user confirmed is not listed. The section is hidden
 when the financial server does not serve the budget.
 
 **The routes.** `POST /financial/transfers` (`{}`) returns the budget's
@@ -859,7 +862,9 @@ user has not confirmed, whose two sides are both mapped to this budget
 (pairs inside one budget account included). `POST /financial/transfers/decide`
 takes `{matchId, revision, decision}`, where the decision is `{kind: 'link'}`,
 `{kind: 'reject'}`, or `{kind: 'restore', status, decidedBy}` for Undo. The
-user decides (`decidedBy: 'user'`) and the revision goes up. A revision that
+user decides (`decidedBy: 'user'`). The revision goes up whenever the status
+or the decider changes, so "Link anyway" on an automatic link is a new
+revision too. A revision that
 is no longer current is refused with 409 `financial-transfer-changed`, so a
 decision made on an old list never lands; Undo is refused (409
 `financial-transfer-decision-not-allowed`) unless the user made the last
@@ -870,10 +875,20 @@ joined another match. A match outside the budget answers 404.
 decision and then applies the plan with no bank refresh, so the budget links
 or unlinks at once. When that apply holds the change (for example a side is
 reconciled), the screen says it lands at the next sync.
-`financial-transfer-combine` handles D4: it decides the match `link` on the
-server (which takes it out of the plan's unlinks and the list) and then gives
-both rows one category or deletes both, asking first. Undo reaches the
-decisions of this visit, newest first; a combine has no Undo.
+`financial-transfer-combine` handles D4. It takes the rows from the server's
+match and this budget, not from the screen, and refuses unless both are
+still in one account and neither is reconciled or split. It decides the
+match `link` on the server (which takes it out of the plan's unlinks and the
+list), then gives both rows one category or deletes both, asking first. If
+that budget change fails, it restores the match as it was, so the pair stays
+listed. Undo reaches the decisions of this visit, newest first; a combine has
+no Undo and clears it.
+
+**Undoing "Link anyway".** Undo puts back the automatic link at a new
+revision. The rows are still linked, with the record of the user's link,
+whose saved rows have a category. An automatic link over a category waits
+for review, so `linkTransfers` undoes it: the rows get back their payee and
+category, the record is cleared, and the link is held as `categorized`.
 
 Known limits:
 

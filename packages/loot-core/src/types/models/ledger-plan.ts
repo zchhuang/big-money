@@ -193,6 +193,8 @@ export type TransferReviewEntry = {
   in: LedgerPlanTransferSide;
   /** A device of this budget reported the link at this revision. */
   linkedHere: boolean;
+  /** When a device of this budget last reported the link, if it did. */
+  linkedAt: string | null;
 };
 
 /**

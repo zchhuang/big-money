@@ -42,6 +42,12 @@ export function describeTransferNotice(
         );
       case 'financial-transfer-not-found':
         return t('This transfer is gone: the bank removed one side.');
+      case 'financial-transfer-not-one-account':
+        return t(
+          'These transactions are no longer both in one account, or one is reconciled or split. Nothing changed.',
+        );
+      case 'financial-transfer-combine-failed':
+        return t('The transactions could not be changed. Nothing changed.');
       default:
         return t('The transfer could not be changed. Try again.');
     }

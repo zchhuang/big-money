@@ -58,6 +58,21 @@ export function TransferReviewRow({
     ),
   ].join(' · ');
 
+  // Each button says which transfer it acts on, for a screen reader moving
+  // between buttons.
+  const subject = t('{{accounts}}, {{amount}}', {
+    accounts: from === to ? from : `${from} → ${to}`,
+    amount: format(Math.abs(item.in.amount)),
+    interpolation: { escapeValue: false },
+  });
+  function named(action: string) {
+    return t('{{action}}: {{subject}}', {
+      action,
+      subject,
+      interpolation: { escapeValue: false },
+    });
+  }
+
   let prompt: string;
   if (state.kind === 'proposed') prompt = t('? transfer');
   else if (state.kind === 'same-account') prompt = t('? within one account');
@@ -77,7 +92,13 @@ export function TransferReviewRow({
   );
 
   const reject = (
-    <Button variant="bare" size={size} isDisabled={isBusy} onPress={onReject}>
+    <Button
+      aria-label={named(t('Not a transfer'))}
+      variant="bare"
+      size={size}
+      isDisabled={isBusy}
+      onPress={onReject}
+    >
       <Trans>Not a transfer</Trans>
     </Button>
   );
@@ -86,6 +107,7 @@ export function TransferReviewRow({
     actions = (
       <>
         <Button
+          aria-label={named(t('Link'))}
           variant="normal"
           size={size}
           isDisabled={isBusy}
@@ -100,6 +122,7 @@ export function TransferReviewRow({
     actions = (
       <>
         <Button
+          aria-label={named(t('Categorize both'))}
           variant="normal"
           size={size}
           isDisabled={isBusy}
@@ -108,6 +131,7 @@ export function TransferReviewRow({
           <Trans>Categorize both</Trans>
         </Button>
         <Button
+          aria-label={named(t('Delete both'))}
           variant="bare"
           size={size}
           isDisabled={isBusy}
@@ -122,6 +146,7 @@ export function TransferReviewRow({
     actions = (
       <>
         <Button
+          aria-label={named(t('Link anyway'))}
           variant="normal"
           size={size}
           isDisabled={isBusy}
@@ -136,7 +161,13 @@ export function TransferReviewRow({
     actions = reject;
   } else if (state.kind === 'linked') {
     actions = (
-      <Button variant="bare" size={size} isDisabled={isBusy} onPress={onReject}>
+      <Button
+        aria-label={named(t('Unlink'))}
+        variant="bare"
+        size={size}
+        isDisabled={isBusy}
+        onPress={onReject}
+      >
         <Trans>Unlink</Trans>
       </Button>
     );

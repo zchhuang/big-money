@@ -50,6 +50,7 @@ function transfer(
       out: side(`${matchId}-out`, 'checking'),
       in: side(`${matchId}-in`, inAccount),
       linkedHere: false,
+      linkedAt: null,
     },
     state,
     out: {
@@ -76,6 +77,8 @@ function serve(
   review: unknown,
   overrides: Record<string, (args: unknown) => unknown> = {},
 ) {
+  // A list, or a function giving the list for each load.
+  const listOf = typeof review === 'function' ? review : () => review;
   const calls: Calls = [];
   vi.mocked(send).mockImplementation((async (name: string, args?: unknown) => {
     calls.push({ name, args });
@@ -84,7 +87,7 @@ function serve(
       case 'categorization-queue':
         return { items: [], undo: null };
       case 'financial-transfers-review':
-        return review;
+        return listOf();
       case 'financial-transfer-decide':
         return { data: { revision: 4, applied: true } };
       case 'financial-transfer-combine':
@@ -170,7 +173,7 @@ describe('Transfers in the review queue', () => {
     ).toBeInTheDocument();
     expect(within(proposed).getByText('500.00')).toBeInTheDocument();
     expect(
-      within(proposed).getByRole('button', { name: 'Link' }),
+      within(proposed).getByRole('button', { name: /^Link:/ }),
     ).toBeInTheDocument();
 
     const waiting = await rowOf('waiting for another device');
@@ -178,7 +181,7 @@ describe('Transfers in the review queue', () => {
 
     const linked = await rowOf('linked automatically');
     expect(
-      within(linked).getByRole('button', { name: 'Unlink' }),
+      within(linked).getByRole('button', { name: /^Unlink:/ }),
     ).toBeInTheDocument();
     expect(screen.queryByText('99.00')).not.toBeInTheDocument();
   });
@@ -188,7 +191,7 @@ describe('Transfers in the review queue', () => {
     renderPage();
 
     await userEvent.click(
-      within(await rowOf('? transfer')).getByRole('button', { name: 'Link' }),
+      within(await rowOf('? transfer')).getByRole('button', { name: /^Link:/ }),
     );
     expect(
       await screen.findByText('Linked as a transfer.'),
@@ -225,7 +228,7 @@ describe('Transfers in the review queue', () => {
 
     await userEvent.click(
       within(await rowOf('linked automatically')).getByRole('button', {
-        name: 'Unlink',
+        name: /^Unlink:/,
       }),
     );
     expect(
@@ -252,7 +255,7 @@ describe('Transfers in the review queue', () => {
 
     await userEvent.click(
       within(await rowOf('? transfer')).getByRole('button', {
-        name: 'Not a transfer',
+        name: /^Not a transfer:/,
       }),
     );
     expect(
@@ -275,7 +278,7 @@ describe('Transfers in the review queue', () => {
 
     await userEvent.click(
       within(await rowOf('? within one account')).getByRole('button', {
-        name: 'Delete both',
+        name: /^Delete both:/,
       }),
     );
     expect(calls.map(c => c.name)).not.toContain('financial-transfer-combine');
@@ -289,10 +292,113 @@ describe('Transfers in the review queue', () => {
         args: {
           matchId: 'one',
           revision: 3,
-          rows: ['one-out', 'one-in'],
           action: { kind: 'delete' },
         },
       }),
     );
+  });
+
+  it('names each button with the transfer it acts on', async () => {
+    serve({ data: [transfer('proposed', { kind: 'proposed' })] });
+    renderPage();
+
+    expect(
+      await screen.findByRole('button', {
+        name: 'Link: Fixture checking → Fixture savings, 500.00',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: 'Not a transfer: Fixture checking → Fixture savings, 500.00',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('moves focus to the next transfer when one leaves the list', async () => {
+    let decided = false;
+    const first = transfer('first', { kind: 'proposed' });
+    const second = transfer('second', { kind: 'proposed' }, { amount: 7000 });
+    serve(() => ({ data: decided ? [second] : [first, second] }), {
+      'financial-transfer-decide': () => {
+        decided = true;
+        return { data: { revision: 4, applied: true } };
+      },
+    });
+    renderPage();
+
+    await userEvent.click(
+      await screen.findByRole('button', {
+        name: 'Link: Fixture checking → Fixture savings, 500.00',
+      }),
+    );
+
+    const next = await screen.findByRole('button', {
+      name: 'Link: Fixture checking → Fixture savings, 70.00',
+    });
+    await waitFor(() => expect(next).toHaveFocus());
+  });
+
+  it('keeps the same live region when the last transfer leaves', async () => {
+    let decided = false;
+    serve(
+      () => ({
+        data: decided ? [] : [transfer('proposed', { kind: 'proposed' })],
+      }),
+      {
+        'financial-transfer-decide': () => {
+          decided = true;
+          return { data: { revision: 4, applied: true } };
+        },
+      },
+    );
+    renderPage();
+    await rowOf('? transfer');
+    const region = screen
+      .getAllByRole('status')
+      .find(r => r.dataset.region === 'transfers');
+    if (!region) throw new Error('no live region');
+
+    await userEvent.click(screen.getByRole('button', { name: /^Link:/ }));
+
+    await waitFor(() =>
+      expect(region).toHaveTextContent('Linked as a transfer.'),
+    );
+    expect(region).toBeInTheDocument();
+  });
+
+  it('clears Undo after deleting both, so it cannot reverse an earlier decision', async () => {
+    const calls = serve({
+      data: [
+        transfer('proposed', { kind: 'proposed' }),
+        transfer('one', { kind: 'same-account' }, { inAccount: 'checking' }),
+      ],
+    });
+    const store = renderPage();
+
+    await userEvent.click(
+      within(await rowOf('? transfer')).getByRole('button', {
+        name: /^Link:/,
+      }),
+    );
+    expect(
+      await screen.findByRole('button', { name: 'Undo' }),
+    ).toBeInTheDocument();
+
+    await userEvent.click(
+      within(await rowOf('? within one account')).getByRole('button', {
+        name: /^Delete both:/,
+      }),
+    );
+    const modal = store.getState().modals.modalStack.at(-1);
+    if (modal?.name !== 'confirm-delete') throw new Error('no confirmation');
+    modal.options.onConfirm();
+
+    expect(
+      await screen.findByText('Both transactions are deleted.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Undo' }),
+    ).not.toBeInTheDocument();
+    expect(calls.map(c => c.name)).not.toContain('financial-transfer-restore');
   });
 });

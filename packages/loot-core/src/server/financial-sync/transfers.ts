@@ -303,6 +303,21 @@ export async function linkTransfers(
       outcome: 'linked' as const,
     };
     const record = await readLinkRecord(transfer.matchId);
+    if (
+      areLinked(pair) &&
+      record &&
+      record.revision !== transfer.revision &&
+      transfer.decidedBy === 'automatic' &&
+      Object.values(record.rows).some(row => row.category)
+    ) {
+      // The user linked it over a category ("Link anyway") and then took
+      // that back: an automatic link with a category waits for review, so
+      // the rows get back what they had.
+      await undo(pair, record);
+      await writeLinkRecord(transfer.matchId, null);
+      held.push({ matchId: transfer.matchId, reason: 'categorized' });
+      continue;
+    }
     if (areLinked(pair)) {
       if (record?.revision !== transfer.revision) {
         await writeLinkRecord(transfer.matchId, {
@@ -414,7 +429,14 @@ export async function reviewTransfers(
     if (!out || !inflow || out.tombstone || inflow.tombstone) continue;
     let state: TransferReviewState;
     if (out.account === inflow.account) {
-      state = { kind: 'same-account' };
+      // Deleting or categorizing both would change a row the user settled
+      // (reconciled) or a split's parent: those hold first.
+      state =
+        out.reconciled || inflow.reconciled
+          ? { kind: 'held', reason: 'reconciled' }
+          : out.is_parent || inflow.is_parent
+            ? { kind: 'held', reason: 'split' }
+            : { kind: 'same-account' };
     } else if (entry.status === 'proposed') {
       state = { kind: 'proposed' };
     } else if (areLinked(pair)) {

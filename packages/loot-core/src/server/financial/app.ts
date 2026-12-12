@@ -336,31 +336,59 @@ async function decideTransfer({
 async function combineTransfer({
   matchId,
   revision,
-  rows,
   action,
 }: {
   matchId: string;
   revision: number;
-  rows: [string, string];
   action: { kind: 'categorize'; category: string } | { kind: 'delete' };
 }): Promise<FinancialResult<null>> {
-  const decided = await request<unknown>('/transfers/decide', {
+  // The rows come from the server's match and this budget, not the screen:
+  // both sides of this match, still in one account, neither reconciled nor
+  // split.
+  const entries = await request<TransferReviewEntry[]>('/transfers', {});
+  if ('error' in entries) return entries;
+  const entry = entries.data.find(e => e.matchId === matchId);
+  if (!entry) return { error: 'financial-transfer-not-found' };
+  if (entry.revision !== revision) {
+    return { error: 'financial-transfer-changed' };
+  }
+  const [item] = await reviewTransfers([entry]);
+  if (item?.state.kind !== 'same-account') {
+    return { error: 'financial-transfer-not-one-account' };
+  }
+  const rows = [item.out.id, item.in.id];
+  const decided = await request<{ revision: number }>('/transfers/decide', {
     matchId,
     revision,
     decision: { kind: 'link' },
   });
   if ('error' in decided) return decided;
-  await runMutator(() =>
-    batchMessages(async () => {
-      await batchUpdateTransactions(
-        action.kind === 'delete'
-          ? { deleted: rows.map(id => ({ id })) }
-          : {
-              updated: rows.map(id => ({ id, category: action.category })),
-            },
-      );
-    }),
-  );
+  try {
+    await runMutator(() =>
+      batchMessages(async () => {
+        await batchUpdateTransactions(
+          action.kind === 'delete'
+            ? { deleted: rows.map(id => ({ id })) }
+            : {
+                updated: rows.map(id => ({ id, category: action.category })),
+              },
+        );
+      }),
+    );
+  } catch {
+    // The rows are as they were: put the match back too, so the pair stays
+    // in the review queue to try again.
+    await request('/transfers/decide', {
+      matchId,
+      revision: decided.data.revision,
+      decision: {
+        kind: 'restore',
+        status: entry.status,
+        decidedBy: entry.decidedBy,
+      },
+    });
+    return { error: 'financial-transfer-combine-failed' };
+  }
   return { data: null };
 }
 

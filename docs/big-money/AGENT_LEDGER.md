@@ -2181,3 +2181,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
   real app. Screenshots in `docs/pr-evidence/transfer-review/`.
 - **Remaining:** recording hand-made links between bank rows; W2.2 card
   settlements and the rest of the plan.
+- **Coordinator review of #45:** five findings and the nits, fixed with tests
+  that failed first.
+  - Undo after "Link anyway" left the rows linked with categories cleared.
+    The revision now goes up when the decider changes too, and an automatic
+    link whose record saved a category is undone, with categories back.
+  - Combine now reads the rows from the server's match. It refuses a pair no
+    longer in one account, or with a reconciled or split side, and restores
+    the match when the budget change fails.
+  - Inside one account, reconciled and split rows hold before Categorize
+    both and Delete both are offered.
+  - Combine clears Undo.
+  - Nits: the 30 days count from the link report (`linkedAt`); each button
+    is named with its transfer; focus moves to the next row; one live region
+    stays mounted; i18next plurals.
