@@ -65,6 +65,47 @@ with the configured environment; an already-running server does not reload keys.
 Each worktree has its own ignored `.env.plaid` and local storage. Coordinate the
 server port when running more than one checkout.
 
+### Investments coverage check (W1.2)
+
+`plaid:check-investments` links a disposable Sandbox Item with Investments at
+First Platypus Bank (`ins_109508`), reads holdings and up to two years of
+investment activity, prints a coverage report and removes the Item. Like
+`plaid:check`, it refuses Production before any request and starts no billed
+product. Sandbox is free.
+
+```sh
+node --env-file=.env.plaid .yarn/releases/yarn-4.17.1.cjs workspace @actual-app/sync-server plaid:check-investments
+node --env-file=.env.plaid .yarn/releases/yarn-4.17.1.cjs workspace @actual-app/sync-server plaid:check-investments --user <Sandbox Studio username>
+```
+
+The report holds only counts, booleans and dates, so it is safe to paste.
+
+- **Per account** (sorted by type, never named): holdings, how many have a
+  cost basis, tax lots or a vested quantity, short positions, and activity
+  count with its first and last date.
+- **Securities by type:** with a close price, ticker or FIGI, plus cash
+  equivalents, options and fixed income.
+- **Activity:** total, window, months of history, counts by type and subtype,
+  whether history was still loading (`PRODUCT_NOT_READY` on all five tries,
+  with a growing wait), and Plaid's fallback-Item flag.
+
+It never prints an identifier, name, ticker, quantity or amount.
+
+Sandbox result (2026-12-11, default user):
+
+- Investments returned a 401(k) and an IRA among 14 accounts. All 13
+  holdings had a cost basis, 3 had tax lots, 1 a vested quantity, and 1 a
+  short position.
+- 13 securities: none with a close price or FIGI, 11 with tickers.
+- 1,169 activity rows over 24 months, of types buy, sell, cash and fee
+  (subtypes include contribution, dividend, interest and account fee).
+- History was ready at once. Sandbox dates one row a day past the request's
+  end date.
+
+The same report on a real Fidelity Item is the W1.2 validation evidence. It
+needs the user's Production access and their billing decision first (W1.2
+plan, decision D3), so this command does not run against Production yet.
+
 Use `user_good` / `pass_good` when the Sandbox Link flow asks for test bank
 credentials. Sandbox does not require your real bank login. Sources:
 [Plaid Quickstart](https://plaid.com/docs/quickstart/) and
