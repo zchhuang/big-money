@@ -49,7 +49,7 @@ export function describeAlert(
     return {
       title,
       status: { label: t('resolved'), tone: 'ok' },
-      hint: t('This connection is working again, or was removed.'),
+      hint: t('This connection is working again.'),
       when: t('resolved {{age}} ago', {
         age: formatAge(t, alert.resolvedAt, now),
       }),

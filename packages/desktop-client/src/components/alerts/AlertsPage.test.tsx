@@ -228,6 +228,10 @@ describe('AlertsPage', () => {
     const row = await rowIn('Resolved', 'Fixture done');
     expect(within(row).getByText('resolved')).toBeInTheDocument();
     expect(within(row).getByText('resolved 2d ago')).toBeInTheDocument();
+    // A removed connection's alerts are deleted, so resolved means fixed.
+    expect(
+      within(row).getByText('This connection is working again.'),
+    ).toBeInTheDocument();
     expect(within(row).queryByRole('button')).toBeNull();
     expect(
       screen.getByText('Nothing needs you right now.'),

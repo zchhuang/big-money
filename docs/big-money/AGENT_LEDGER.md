@@ -3472,5 +3472,9 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Checks:**
   - `AlertsPage.test.tsx` (13) and `navigationModel.test.ts` (2).
   - Breaks, each red: own wording instead of Bank Sync's (4 red); never marking read; an error read as an empty inbox; a dismissed alert left in Needs you; actions on resolved rows.
-- **Not done:** screenshots. The browser pane needed an approval on the computer that nobody answered while the owner was on Remote Control; the PR lists them as unverified until taken.
-- **Remaining:** screenshots (Normal and Late, 1280 and 375), then M3 after the owner's Q1 and Q2.
+- **M1's review fixes merged in** (normal merge of `claude/alerts-framework-35cda9`, both ledger entries kept). A resolved row now says "This connection is working again." without "or was removed", because a removed connection's alerts are deleted. The test asserting it was red before the change.
+- **Screenshots:** taken headless with the repo's Playwright, from a scratchpad script (not committed), against a dev server on a throwaway data folder, with the demo budget.
+  - "Before" is from origin/main c04312d11 (the nav and the phone More page; `/inbox` does not exist there).
+  - "After" is from this branch, with three fixture alerts from a temporary stand-in in loot-core's `getAlerts`, which was reverted before committing.
+  - Saved in `docs/pr-evidence/alerts-inbox/`: 1280×800 and 375×812, Normal and Late.
+- **Remaining:** M3 after the owner's Q1 and Q2.
