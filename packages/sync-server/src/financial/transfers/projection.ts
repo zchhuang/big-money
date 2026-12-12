@@ -3,6 +3,7 @@ import type {
   LedgerPlanTransfer,
   LedgerPlanTransferSide,
   LedgerPlanUnlink,
+  LedgerPlanWalletRow,
   TransferReviewEntry,
 } from '@actual-app/core/types/models';
 
@@ -10,6 +11,7 @@ import type {
   FinancialAccount,
   StoredFinancialTransaction,
 } from '#financial/models';
+import { actualAmount } from '#financial/money';
 
 import type { TransferMatch } from './models';
 import type { TransferApplied } from './repository';
@@ -28,7 +30,11 @@ export function transferPlan(
   applied: ReadonlyMap<string, TransferApplied>,
   entries: readonly StoredFinancialTransaction[],
   accounts: ReadonlyMap<string, FinancialAccount>,
-): { transfers: LedgerPlanTransfer[]; unlinks: LedgerPlanUnlink[] } {
+): {
+  transfers: LedgerPlanTransfer[];
+  unlinks: LedgerPlanUnlink[];
+  walletRows: LedgerPlanWalletRow[];
+} {
   const planned = new Map(plan.upserts.map(u => [u.canonicalId, u]));
   const stored = new Map(entries.map(e => [e.value.id, e]));
   function plannedSide(id: string): LedgerPlanTransferSide | null {
@@ -56,14 +62,92 @@ export function transferPlan(
       : null;
   }
 
+  // A funding match's in-side in the budget is the leg the match derives,
+  // never the source's own row (plans/w2-2-wallets.md, milestone 2).
+  function derivedLeg(match: TransferMatch): LedgerPlanTransferSide | null {
+    const entry = stored.get(match.inTransactionId);
+    const account = entry && accounts.get(entry.value.accountId);
+    return entry && account?.actualAccountId
+      ? {
+          canonicalId: match.inTransactionId,
+          actualTransactionId: null,
+          importedId: `big-money:funding:${match.id}`,
+          account: account.actualAccountId,
+        }
+      : null;
+  }
+  // The rows a linked funding match adds to the wallet: the leg the charge
+  // links to (the charge's amount), the card's fee, and for unstated funding
+  // the payment itself. Null when an amount cannot be written exactly.
+  function derivedRows(
+    match: TransferMatch,
+    out: LedgerPlanTransferSide,
+    leg: LedgerPlanTransferSide,
+  ): LedgerPlanWalletRow[] | null {
+    const funding = match.evidence.funding;
+    const wallet = stored.get(match.inTransactionId)?.value;
+    const charge = stored.get(match.outTransactionId)?.value;
+    if (!funding || !wallet || !charge) return null;
+    const row = (
+      kind: LedgerPlanWalletRow['kind'],
+      amount: number,
+      payee: string,
+    ): LedgerPlanWalletRow => {
+      const importedId = `big-money:${kind}:${match.id}`;
+      return {
+        matchId: match.id,
+        revision: match.revision,
+        kind,
+        importedId,
+        transaction: {
+          account: leg.account,
+          date: wallet.date,
+          amount,
+          imported_id: importedId,
+          imported_payee: payee,
+          pending: false,
+        },
+      };
+    };
+    try {
+      // From the rows as they are now, never the fee on record, so the
+      // wallet's rows always add up to the payment.
+      const chargeAmount = -actualAmount(charge.amount);
+      const walletAmount = actualAmount(wallet.amount);
+      if (funding.kind === 'card') {
+        const fee = chargeAmount - walletAmount;
+        // 0 < fee <= 3% of the payment, plus a cent (detection's bound).
+        if (fee <= 0 || fee * 100 > walletAmount * 3 + 100) return null;
+        return [
+          row('funding', chargeAmount, wallet.description),
+          row('fee', -fee, 'Card fee'),
+        ];
+      }
+      if (chargeAmount !== -walletAmount) return null;
+      return [
+        row('funding', chargeAmount, `From ${charge.description}`),
+        row('payment', walletAmount, wallet.description),
+      ];
+    } catch {
+      return null;
+    }
+  }
+
   const transfers: LedgerPlanTransfer[] = [];
   const unlinks: LedgerPlanUnlink[] = [];
+  const walletRows: LedgerPlanWalletRow[] = [];
   for (const match of matches) {
     const here = applied.get(match.id);
+    const funding = match.evidence.funding;
     if (match.status === 'linked') {
       const out = plannedSide(match.outTransactionId);
-      const inflow = plannedSide(match.inTransactionId);
+      const inflow = funding
+        ? derivedLeg(match)
+        : plannedSide(match.inTransactionId);
       if (!out || !inflow || out.account === inflow.account) continue;
+      const derived = funding ? derivedRows(match, out, inflow) : [];
+      if (!derived) continue;
+      walletRows.push(...derived);
       transfers.push({
         matchId: match.id,
         revision: match.revision,
@@ -73,12 +157,15 @@ export function transferPlan(
         linkedHere:
           here?.state === 'linked' && here.revision === match.revision,
         linkedAt: here?.state === 'linked' ? here.reportedAt : null,
+        ...(funding ? { funding } : {}),
       });
     } else if (
       !(here?.state === 'unlinked' && here.revision === match.revision)
     ) {
       const out = storedSide(match.outTransactionId);
-      const inflow = storedSide(match.inTransactionId);
+      const inflow = funding
+        ? derivedLeg(match)
+        : storedSide(match.inTransactionId);
       if (!out || !inflow || out.account === inflow.account) continue;
       unlinks.push({
         matchId: match.id,
@@ -87,10 +174,11 @@ export function transferPlan(
         in: inflow,
         linkedHere: here?.state === 'linked',
         linkedAt: here?.state === 'linked' ? here.reportedAt : null,
+        ...(funding ? { funding } : {}),
       });
     }
   }
-  return { transfers, unlinks };
+  return { transfers, unlinks, walletRows };
 }
 
 /**
@@ -120,6 +208,9 @@ export function transferReview(
   }
   const review: TransferReviewEntry[] = [];
   for (const match of matches) {
+    // Funding matches join the review list with milestone 4, which shows
+    // the fee, the card and the wallet.
+    if (match.evidence.funding) continue;
     const listed =
       match.status === 'proposed' ||
       (match.status === 'linked' && match.decidedBy !== 'user');

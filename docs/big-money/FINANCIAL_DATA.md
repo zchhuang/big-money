@@ -994,6 +994,35 @@ Known limits:
 - One synced preference per match that was ever linked stays in the budget
   (set to null once undone).
 
+### Funding matches (wallets)
+
+A **funding match** pairs a card or bank outflow that names a wallet
+account with a wallet row the source could not settle on its own
+(`plans/w2-2-wallets.md`, W2.2 slice 3; L022). It is a transfer match with
+`funding` in its evidence, found after ordinary transfers, from the rows
+they left, within 7 days:
+
+- **card**: the wallet row is a card-funded payment's `unverified` funding
+  leg (+X, `transferHint`) whose payment is verified (a receipt with no
+  transaction ID leaves the payment unverified, and gets no card match),
+  and the card's charge is X plus a fee with 0 < fee ≤ 3% of X + 1¢
+  (`CARD_FEE_PERCENT`). The fee is always the charge less X as the rows
+  now are: an amended row updates it, and one past the bound dissolves the
+  match;
+- **unstated**: the wallet row is an `unverified` payment (−X) with no
+  funding leg, and the bank row is exactly −X.
+
+A funding match is always **proposed**, never linked without the user.
+While it is linked, the plan's `walletRows` lists the rows it derives in
+the wallet (`big-money:funding:<match>` at the charge's amount, which the
+transfer's in-side names; `big-money:fee:<match>` for a card's fee;
+`big-money:payment:<match>` for an unstated payment), and the transfer and
+unlink entries carry `funding`. The source's own unverified row is never
+written, and reading the sources again changes none of the derived rows.
+The budget deletes a derived row the list no longer names. A user's link
+stays while the pair still qualifies; a rejected pair is never proposed
+again. Funding matches join the review list with milestone 4.
+
 ## Refunds and repayments
 
 A refund from a shop, or a friend paying back their share of a dinner, is an

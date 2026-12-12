@@ -28,8 +28,13 @@ const USD = { code: 'USD', scale: 2 };
 const BUDGET = 'budget-wallets';
 let db: Database.Database;
 let store: ReturnType<typeof createFinancialStore>;
+// Each sync reads both sources again, at a higher version.
+let syncs = 0;
+const mapped = new Set<string>();
 
 beforeEach(() => {
+  syncs = 0;
+  mapped.clear();
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
   createOwnerTables(db);
@@ -84,7 +89,7 @@ function bank(rows: BankRow[]): SourceAdapter {
     read: () => [
       {
         source: { provider: 'plaid', connectionId: 'item-wallets' },
-        version: 1,
+        version: syncs,
         observedAt: '2026-11-20T00:00:00Z',
         accounts: [
           {
@@ -110,11 +115,12 @@ function venmo(emails: VenmoEmail[]): SourceAdapter {
   return venmoEmailSource({
     connectionId: 'mailbox-wallets',
     emails,
-    cursor: 1,
+    cursor: syncs,
     observedAt: '2026-11-20T00:00:00Z',
   }).adapter;
 }
 function ingest(rows: BankRow[], emails: VenmoEmail[]) {
+  syncs++;
   for (const result of [
     ...runSourceIngestion(store, bank(rows)),
     ...runSourceIngestion(store, venmo(emails)),
@@ -122,7 +128,9 @@ function ingest(rows: BankRow[], emails: VenmoEmail[]) {
     expect(result).toMatchObject({ status: 'ok' });
   }
   for (const account of store.accounts()) {
+    if (mapped.has(account.id)) continue;
     store.mapAccount(account.id, BUDGET, `actual-${account.id}`, null);
+    mapped.add(account.id);
   }
   return store.projection(BUDGET, 'USD');
 }
@@ -132,9 +140,18 @@ function outsideTransfers(plan: ReturnType<typeof ingest>) {
   const transferRows = new Set(
     (plan.transfers ?? []).flatMap(t => [t.out.canonicalId, t.in.canonicalId]),
   );
-  return plan.upserts
-    .filter(u => !transferRows.has(u.canonicalId))
-    .map(u => u.transaction.amount);
+  const transferImports = new Set(
+    (plan.transfers ?? []).flatMap(t => [t.out.importedId, t.in.importedId]),
+  );
+  return [
+    ...plan.upserts
+      .filter(u => !transferRows.has(u.canonicalId))
+      .map(u => u.transaction.amount),
+    // Rows a linked funding match adds to the wallet (milestone 2).
+    ...(plan.walletRows ?? [])
+      .filter(w => !transferImports.has(w.importedId))
+      .map(w => w.transaction.amount),
+  ];
 }
 /**
  * What categories count as spent: the outflows outside transfers. An inflow
@@ -173,6 +190,52 @@ function linkedTransfers(plan: ReturnType<typeof ingest>) {
     names.get(t.in.account),
     t.decidedBy,
   ]);
+}
+
+function cardCharge(amount: number, name = 'VENMO'): BankRow {
+  return {
+    id: 'card-venmo-1',
+    account: 'card',
+    date: '2026-11-16',
+    amount,
+    name,
+    category: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
+  };
+}
+function unstatedDebit(name = 'VENMO PAYMENT 1234'): BankRow {
+  return {
+    id: 'bank-venmo-3',
+    account: 'checking',
+    date: '2026-11-06',
+    amount: 5,
+    name,
+    category: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
+  };
+}
+function venmoAccountId() {
+  const wallet = store.accounts().find(a => a.type === 'wallet');
+  expect(wallet).toBeDefined();
+  return wallet?.id;
+}
+/** The one funding match on record. */
+function fundingMatch() {
+  const found = store.transferMatches().filter(m => m.evidence.funding);
+  expect(found).toHaveLength(1);
+  return found[0];
+}
+function decide(
+  match: { id: string; revision: number },
+  decision: Parameters<typeof store.decideTransfer>[3],
+) {
+  store.decideTransfer(BUDGET, match.id, match.revision, decision);
+  return store.projection(BUDGET, 'USD');
+}
+function link(match: { id: string; revision: number }) {
+  return decide(match, { kind: 'link' });
+}
+/** The derived wallet rows, by kind and amount. */
+function walletRows(plan: ReturnType<typeof ingest>) {
+  return (plan.walletRows ?? []).map(w => [w.kind, w.transaction.amount]);
 }
 
 describe('money between a bank and a Venmo wallet', () => {
@@ -353,24 +416,11 @@ describe('money between a bank and a Venmo wallet', () => {
     expect(received(plan)).toBe(0);
   });
 
-  // Milestone 2's funding match links the charge to the wallet. Until then
-  // the card charge (41.20) and the payment (40.00) are both outflows a
-  // category sees: this must fail until it does.
-  it.fails('counts a card-funded Venmo payment once in categories', () => {
-    const plan = ingest(
-      [
-        {
-          id: 'card-venmo-1',
-          account: 'card',
-          date: '2026-11-16',
-          amount: 41.2,
-          name: 'VENMO',
-          category: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
-        },
-      ],
-      [receipts.paymentSentFromCard],
-    );
+  it('counts a card-funded Venmo payment once in categories, once the user matches it', () => {
+    ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
+    const plan = link(fundingMatch());
     expect(spent(plan)).toBe(-4120);
+    expect(received(plan)).toBe(0);
   });
 
   // A guard: a card's funding leg never links on its own, even to a debit
@@ -452,5 +502,182 @@ describe('money between a bank and a Venmo wallet', () => {
     expect(
       store.transactions().find(t => t.id === link.in.canonicalId)?.date,
     ).toBe('2026-11-08');
+  });
+});
+
+describe('funding matches (milestone 2)', () => {
+  it('proposes, never links, a card charge with a fee for a card-funded payment', () => {
+    const plan = ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
+    const match = fundingMatch();
+    expect(match).toMatchObject({ status: 'proposed', decidedBy: 'automatic' });
+    expect(match.evidence.funding).toEqual({
+      kind: 'card',
+      fee: { code: 'USD', scale: 2, minor: '120' },
+    });
+    // Nothing changes in the budget until the user matches it.
+    expect(linkedTransfers(plan)).toEqual([]);
+    expect(walletRows(plan)).toEqual([]);
+  });
+
+  it('links the card charge to a funding leg of the same amount, and adds the fee to the wallet', () => {
+    ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
+    const match = fundingMatch();
+    const plan = link(match);
+    expect(linkedTransfers(plan)).toEqual([['Fixture Card', 'Venmo', 'user']]);
+    const [transfer] = plan.transfers ?? [];
+    expect(transfer.in.importedId).toBe(`big-money:funding:${match.id}`);
+    expect(transfer.funding).toEqual({
+      kind: 'card',
+      fee: { code: 'USD', scale: 2, minor: '120' },
+    });
+    expect(walletRows(plan)).toEqual([
+      ['funding', 4120],
+      ['fee', -120],
+    ]);
+    // The source's own unverified leg is never written.
+    const leg = store
+      .transactions()
+      .find(t => t.externalId.endsWith(':funding'));
+    expect(plan.upserts.map(u => u.canonicalId)).not.toContain(leg?.id);
+  });
+
+  it.each([
+    ['no fee', 40, false, 'VENMO'],
+    ['3% and a cent', 41.21, true, 'VENMO'],
+    ['more than 3% and a cent', 41.22, false, 'VENMO'],
+    ['a charge that does not name Venmo', 41.2, false, 'TEST SHOP'],
+  ])('matches a card charge with %s', (_name, amount, matched, name) => {
+    ingest([cardCharge(amount, name)], [receipts.paymentSentFromCard]);
+    expect(
+      store.transferMatches().filter(m => m.evidence.funding),
+    ).toHaveLength(matched ? 1 : 0);
+  });
+
+  it('proposes a Venmo debit for a payment that does not say how it was paid, and adds the payment once matched', () => {
+    ingest([unstatedDebit()], [receipts.paymentSentFundingUnstated]);
+    const match = fundingMatch();
+    expect(match).toMatchObject({ status: 'proposed' });
+    expect(match.evidence.funding).toEqual({
+      kind: 'unstated',
+      fee: { code: 'USD', scale: 2, minor: '0' },
+    });
+    const plan = link(match);
+    expect(linkedTransfers(plan)).toEqual([
+      ['Fixture Checking', 'Venmo', 'user'],
+    ]);
+    expect(walletRows(plan)).toEqual([
+      ['funding', 500],
+      ['payment', -500],
+    ]);
+    // Once: the payment, not the bank's debit too.
+    expect(spent(plan)).toBe(-500);
+    expect(received(plan)).toBe(0);
+  });
+
+  it('does not propose a debit that does not name Venmo for an unstated payment', () => {
+    ingest(
+      [unstatedDebit('TEST COFFEE')],
+      [receipts.paymentSentFundingUnstated],
+    );
+    expect(store.transferMatches().filter(m => m.evidence.funding)).toEqual([]);
+  });
+
+  it('keeps the derived rows as they are when the sources are read again', () => {
+    ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
+    const before = link(fundingMatch());
+    const after = ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
+    expect(after.walletRows).toEqual(before.walletRows);
+    expect(after.transfers).toEqual(before.transfers);
+    expect(store.transferMatches()).toHaveLength(1);
+  });
+
+  it('takes the derived rows away on Undo, and puts them back on redo', () => {
+    ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
+    const proposed = fundingMatch();
+    link(proposed);
+    const linked = fundingMatch();
+    const undone = decide(linked, {
+      kind: 'restore',
+      status: 'proposed',
+      decidedBy: 'automatic',
+    });
+    expect(walletRows(undone)).toEqual([]);
+    expect(undone.transfers).toEqual([]);
+    // The budget is told to undo a link it may have made, on the derived leg.
+    expect(undone.unlinks?.map(u => u.in.importedId)).toEqual([
+      `big-money:funding:${proposed.id}`,
+    ]);
+    const relinked = link(fundingMatch());
+    expect(walletRows(relinked)).toEqual([
+      ['funding', 4120],
+      ['fee', -120],
+    ]);
+  });
+
+  it('never proposes a match the user rejected again', () => {
+    ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
+    const plan = decide(fundingMatch(), { kind: 'reject' });
+    expect(walletRows(plan)).toEqual([]);
+    const again = ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
+    expect(fundingMatch()).toMatchObject({ status: 'rejected' });
+    expect(walletRows(again)).toEqual([]);
+  });
+
+  it('dissolves a linked match when the card charge disappears, and takes its rows away', () => {
+    ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
+    link(fundingMatch());
+    const plan = ingest([], [receipts.paymentSentFromCard]);
+    expect(fundingMatch()).toMatchObject({ status: 'dissolved' });
+    expect(walletRows(plan)).toEqual([]);
+    expect(plan.transfers).toEqual([]);
+  });
+
+  it('does not propose a card match for a receipt with no transaction ID, whose payment is unverified', () => {
+    // Without the ID every row of the receipt is unverified, the payment
+    // too: linking would write the charge and the fee but no payment.
+    const noId = {
+      ...receipts.paymentSentFromCard,
+      text: receipts.paymentSentFromCard.text
+        .split('\n')
+        .filter(line => !line.startsWith('Transaction ID'))
+        .join('\n'),
+    };
+    ingest([cardCharge(41.2)], [noId]);
+    expect(store.transferMatches().filter(m => m.evidence.funding)).toEqual([]);
+  });
+
+  it('follows an amended card charge: a new fee within the bound, then a charge too far over the payment dissolves the match', () => {
+    ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
+    link(fundingMatch());
+    // The wallet's rows: the derived ones plus the payment itself.
+    const walletNet = (plan: ReturnType<typeof ingest>) =>
+      (plan.walletRows ?? []).reduce(
+        (sum, w) => sum + w.transaction.amount,
+        0,
+      ) +
+      plan.upserts
+        .filter(u => u.transaction.account === 'actual-' + venmoAccountId())
+        .reduce((sum, u) => sum + u.transaction.amount, 0);
+
+    const amended = ingest([cardCharge(41.1)], [receipts.paymentSentFromCard]);
+    expect(fundingMatch()).toMatchObject({
+      status: 'linked',
+      evidence: {
+        funding: { kind: 'card', fee: { code: 'USD', scale: 2, minor: '110' } },
+      },
+    });
+    expect(walletRows(amended)).toEqual([
+      ['funding', 4110],
+      ['fee', -110],
+    ]);
+    expect(walletNet(amended)).toBe(0);
+    expect(spent(amended)).toBe(-4110);
+
+    const tooFar = ingest([cardCharge(45)], [receipts.paymentSentFromCard]);
+    expect(fundingMatch()).toMatchObject({
+      status: 'dissolved',
+      decidedBy: 'source-changed',
+    });
+    expect(walletRows(tooFar)).toEqual([]);
   });
 });

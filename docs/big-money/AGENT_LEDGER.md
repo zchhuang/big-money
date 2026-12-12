@@ -2827,3 +2827,36 @@ and completed-task reports. Their checks are historical results, not new reruns.
   now stays a candidate, so the link becomes a proposal. Each has a pure
   fail-first test in `transfers/detect.test.ts` (the second across three
   runs), and reverting either half turns its test red.
+
+## 2026-12-12 — W2.2 slice 3, milestone 2: funding matches on the server (`claude/w2-2-wallets-m2`)
+
+- **Scope:** `plans/w2-2-wallets.md` milestone 2, with the coordinator's
+  mechanism (derived wallet rows) and conditions. Server only; the budget
+  writes nothing new until milestone 3.
+- **Changes:**
+  - `transfers/detect.ts`: funding matches after ordinary transfers, card
+    (0 < fee ≤ 3% + 1¢) and unstated (exact), naming the wallet, within 7
+    days; always proposed; a user's link stays while its pair qualifies.
+  - `transfers/models.ts`: `TransferFunding` in the sealed evidence; no
+    migration.
+  - `transfers/projection.ts`: `walletRows` (funding leg, fee, unstated
+    payment) while linked; the transfer's and unlink's in-side is the
+    derived leg; funding matches stay out of the review list for now.
+  - `loot-core` types: `LedgerPlanWalletRow`, `LedgerPlanFunding`,
+    `walletRows`, and `funding` on transfers and unlinks.
+  - L022 in ARCHITECTURE_LEDGER; FINANCIAL_DATA, Funding matches.
+- **Checks:** nine funding tests failed first, then passed, including the
+  card case once linked (it was the strict expected failure in milestone
+  1). Replacing the funding-aware "still pairs" check with the plain one
+  turns the re-ingestion test red.
+- **Review (2026-12-12):** a card match needed a verified payment: a
+  receipt with no transaction ID left the payment unverified, so linking
+  would have written the charge and the fee but no payment. And a linked
+  match kept the fee on record when a row was amended. Now a card match
+  needs the leg's payment verified; a kept match refreshes its fee (or
+  dissolves past the bound), and the projection derives the fee from the
+  rows. Fail-first tests in `wallets.test.ts` (the amendment across
+  syncs) and a pure `transfers/projection.test.ts`; disabling each guard
+  turns its test red.
+- **Remaining:** milestone 3 writes and deletes the rows in the budget;
+  milestone 4 lists the proposals for review.

@@ -86,6 +86,34 @@ export type LedgerPlanTransferSide = {
  * Two bank rows in two different budget accounts to link as one transfer, the
  * way "Make transfer" does. Listed while the server holds the match linked.
  */
+/**
+ * A transfer that funds a wallet payment (W2.2 slice 3): `card`, a card
+ * charge with a fee; `unstated`, a bank debit for a payment whose receipt
+ * did not say how it was paid. Its in-side is the derived funding leg
+ * (`walletRows`), never the source's own leg. `fee` is in the charge's
+ * currency, `0` for unstated.
+ */
+export type LedgerPlanFunding = {
+  kind: 'card' | 'unstated';
+  fee: { code: string; scale: number; minor: string };
+};
+
+/**
+ * A wallet row a linked funding match adds to the budget, owned by the match
+ * and found by `importedId` (`big-money:funding:<match>`,
+ * `big-money:fee:<match>`, `big-money:payment:<match>`). Listed exactly while
+ * the match is linked: a derived row of this kind that the list no longer
+ * names is deleted. Re-reading the source never changes one.
+ */
+export type LedgerPlanWalletRow = {
+  matchId: string;
+  revision: number;
+  /** `funding`: the leg the charge links to; `fee`; `payment`: unstated. */
+  kind: 'funding' | 'fee' | 'payment';
+  importedId: string;
+  transaction: PlannedTransaction;
+};
+
 export type LedgerPlanTransfer = {
   matchId: string;
   /** Changes with the match's status; sent back with the report. */
@@ -102,6 +130,8 @@ export type LedgerPlanTransfer = {
   linkedHere: boolean;
   /** When the budget's last link report reached the server (ISO 8601). */
   linkedAt: string | null;
+  /** Present for a funding match; its in-side is a derived wallet row. */
+  funding?: LedgerPlanFunding;
 };
 
 /**
@@ -118,6 +148,8 @@ export type LedgerPlanUnlink = {
   linkedHere: boolean;
   /** When that report reached the server (ISO 8601), else null. */
   linkedAt: string | null;
+  /** Present for a funding match; its in-side is a derived wallet row. */
+  funding?: LedgerPlanFunding;
 };
 
 /**
@@ -187,6 +219,8 @@ export type LedgerPlan = {
   /** Missing from servers older than refund matching. */
   refunds?: LedgerPlanRefund[];
   refundUndos?: LedgerPlanRefundUndo[];
+  /** Missing from servers older than funding matches (W2.2 slice 3). */
+  walletRows?: LedgerPlanWalletRow[];
 };
 
 /**

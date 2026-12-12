@@ -18,13 +18,40 @@ export type TransferSignal =
   /** A description names the other account. */
   | 'account-name';
 
+/**
+ * A funding match (plans/w2-2-wallets.md): the out-side is a card or bank
+ * row naming the wallet; the in-side is the source's unverified card
+ * funding leg (`card`), or a wallet payment that did not say how it was paid
+ * (`unstated`). Always proposed; never linked without the user.
+ */
+export type TransferFunding = {
+  kind: 'card' | 'unstated';
+  /** What the card charge is over the payment; zero for unstated. */
+  fee: Money;
+};
+/** A card fee is more than 0 and at most 3% of the payment, plus a cent. */
+export const CARD_FEE_PERCENT = 3n;
+
 export type TransferEvidence = {
-  /** The outflow's amount; the inflow is its exact opposite. */
+  /**
+   * The outflow's amount. For a transfer the inflow is its exact opposite;
+   * for a funding match it is the charge, and the wallet row is the
+   * payment (the charge less `funding.fee` for a card).
+   */
   amount: Money;
   dateGapDays: number;
+  /**
+   * What says it is a transfer. A funding match always has
+   * `account-name`: the charge names the wallet, which detection requires.
+   */
   signals: TransferSignal[];
-  /** Neither side has another candidate in the window. */
+  /**
+   * Neither side has another candidate: in the window, for a transfer; among
+   * funding candidates, for a funding match, which is proposed either way.
+   */
   unique: boolean;
+  /** Present for a funding match only; the fee follows amended rows. */
+  funding?: TransferFunding;
 };
 
 /**
