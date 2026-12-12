@@ -20,6 +20,8 @@ import type {
   SyncDecision,
 } from './models';
 import { checkBalances, decideOpenings } from './openings';
+import { applyRefunds, undoRefunds } from './refunds';
+import type { RefundResult } from './refunds';
 import { linkedToBankRows, linkTransfers, undoTransfers } from './transfers';
 import type { TransferResult } from './transfers';
 
@@ -47,6 +49,8 @@ export type LedgerSyncResult = {
   balances: BalanceCheck[];
   /** Transfers between the user's own accounts linked and unlinked. */
   transfers: TransferResult;
+  /** Refunds and repayments given their purchase's category, and undone. */
+  refunds: RefundResult;
 };
 
 // SQLite limits bound parameters per statement.
@@ -107,6 +111,24 @@ export async function readBudgetRows(plan: LedgerPlan): Promise<BudgetRow[]> {
   await select('imported_id', importedIds);
   await select('id', ids);
   return [...found.values()];
+}
+
+/**
+ * The rows whose bank amount change this sync would write if they were not
+ * split, by canonical ID: the sync's own decision, so a mirror is only
+ * taken away for an amount that will land.
+ */
+function amountsThatLand(
+  plan: LedgerPlan,
+  rows: readonly BudgetRow[],
+  openAccounts: ReadonlySet<string>,
+) {
+  const unsplit = rows.map(r => ({ ...r, is_parent: false }));
+  return new Map(
+    decideSync(plan, unsplit, openAccounts)
+      .updates.filter(u => u.changes.amount !== undefined)
+      .map(u => [u.canonicalId, u.id]),
+  );
 }
 
 async function readOpenAccounts(): Promise<Set<string>> {
@@ -271,11 +293,19 @@ export async function applyLedgerPlan(
     balances,
     undone,
     linked,
+    refunds,
+    refundsUndone,
   } = await runMutator(async () => {
     const openAccounts = await readOpenAccounts();
     // Transfers that no longer stand are undone before any bank row
     // changes (see transfers.ts).
     const undone = await undoTransfers(plan);
+    // So are refunds, and mirrors the bank's amount no longer fits (see
+    // refunds.ts).
+    const refundsUndone = await undoRefunds(
+      plan,
+      amountsThatLand(plan, await readBudgetRows(plan), openAccounts),
+    );
 
     // Pass 1: add what the budget does not have. Whether an account has
     // rows of its own is read before any bank row is added.
@@ -314,6 +344,8 @@ export async function applyLedgerPlan(
     });
     // With every bank row in place, link the transfers between them.
     const linked = await linkTransfers(plan, undone.settled);
+    // Then give refunds their purchase's category (see refunds.ts).
+    const refunds = await applyRefunds(plan);
 
     // The balance check reads the budget after every write.
     const planBalances = plan.balances ?? [];
@@ -345,6 +377,8 @@ export async function applyLedgerPlan(
       balances,
       undone,
       linked,
+      refunds,
+      refundsUndone,
     };
   });
 
@@ -370,6 +404,10 @@ export async function applyLedgerPlan(
       kind: 'transfer' as const,
       report,
     })),
+    ...[...refundsUndone.reports, ...refunds.reports].map(report => ({
+      kind: 'refund' as const,
+      report,
+    })),
   ];
   const batch = Math.max(1, acknowledgementBatch);
   for (let start = 0; start < entries.length; start += batch) {
@@ -393,6 +431,9 @@ export async function applyLedgerPlan(
       } else if (entry.kind === 'transfer') {
         // Only sent when there is one, like openings.
         (acknowledgement.transfers ??= []).push(entry.report);
+      } else if (entry.kind === 'refund') {
+        // Only sent when there is one, like openings.
+        (acknowledgement.refunds ??= []).push(entry.report);
       } else {
         acknowledgement.removals.push(entry.canonicalId);
       }
@@ -427,6 +468,11 @@ export async function applyLedgerPlan(
       unlinked: undone.unlinked,
       undoneByUser: undone.undoneByUser,
       held: [...undone.held, ...linked.held],
+    },
+    refunds: {
+      ...refunds.result,
+      unapplied: refundsUndone.result.unapplied + refunds.result.unapplied,
+      held: [...refundsUndone.result.held, ...refunds.result.held],
     },
   };
 }

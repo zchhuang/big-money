@@ -256,7 +256,7 @@ if they stay small.
 - [x] Decisions approved (2026-12-12)
 - [x] Milestone 1 (2026-12-12, PR #54)
 - [x] Milestone 2 (2026-12-12, server matching)
-- [ ] Milestone 3
+- [x] Milestone 3 (2026-12-12, applying in the budget)
 - [ ] Milestone 4
 - [ ] Milestone 5
 
@@ -271,3 +271,11 @@ if they stay small.
   refund stays linked when a later inflow or another purchase appears, and
   user decisions can never take a purchase's linked total over its amount.
   A purchase revised down takes back the user's newest links first.
+- **Held matches are not reported** (milestone 3). The plan named
+  `applied`/`held`/`unlinked` reports; the server takes `applied` and
+  `unapplied`, and a held match is simply listed again at the next sync.
+  The sync result lists what is held, for the review list (milestone 4).
+- **The split mirror is exact for full refunds.** A partial refund of a
+  split purchase stays held as decided, so Distribute rounding only changes
+  amounts once partial mirrors are allowed. `mirrorLines` is pinned to
+  Distribute's results now, so that change needs no new rounding.

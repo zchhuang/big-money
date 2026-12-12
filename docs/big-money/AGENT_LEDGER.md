@@ -2552,3 +2552,46 @@ and completed-task reports. Their checks are historical results, not new reruns.
     removed-Item test red.
 - **Remaining:** no release note. The #56 note already covers flagged
   accounts.
+
+## 2026-12-12 — W2.2 slice 2, milestone 3: refunds in the budget (`claude/w2-2-refund-apply`)
+
+- **Scope:** milestone 3 of `plans/w2-2-refunds.md`: the budget applies the
+  server's refund matches. Built on milestone 2 (#55).
+- **Changes:**
+  - `loot-core/src/server/financial-sync/refunds.ts`, run by the
+    coordinator after transfers. It applies the purchase's category to the
+    inflow, mirrors a split purchase onto a full refund (`mirrorLines`,
+    rounding like split Distribute), follows a recategorized purchase, and
+    holds what it should not touch.
+  - Undo gives the category back. Reports go in the acknowledgement's
+    `refunds`; the sync result gains `refunds`.
+  - A synced `refund-link-<match>` record per match.
+  - FINANCIAL_DATA.md (In the budget; the sticky link as a deliberate
+    difference from transfers, confirmed by the coordinator), L020 status,
+    the plan's Progress and Surprises, and a release note.
+- **Checks:** results in the PR.
+  - The coordinator tests failed first (9).
+  - Reversing the leftover cents' order fails 6 rounding tests; dropping
+    the hand-edit check fails its test.
+- **Review fixes (coordinator, 2026-12-12):**
+  - Mirrored line ids derive from the match and its lines, so two devices
+    applying one split converge instead of doubling it. Lines taken away
+    and applied again come back as the same rows.
+  - Undos, and mirrors whose bank amount changed, run before the bank rows
+    are written (`undoRefunds`). A new match on the same inflow sees the
+    undo, and the bank's new amount lands instead of being held on the
+    split.
+  - `off-budget` hold; following stops on an off-budget or transfer
+    inflow; a reconciled inflow's undo is held; a user match turning
+    automatic over the inflow's category is undone and held `categorized`.
+  - The test budget's ids come from a counter, so the two-device test has
+    the second budget draw other ids first.
+- **Second review (coordinator, 2026-12-12):**
+  - Line ids are `refund-<match>-<n>`, not a hash of the lines: devices
+    that saw different versions of the purchase still write the same rows.
+    Lines past the record's end are removed before following; written-over
+    lines keep notes, revived ones are reset.
+  - A mirror is taken away for a bank amount only when `decideSync`, run on
+    the rows as if unsplit, would write it; a closed account no longer
+    churns the mirror every sync.
+- **Remaining:** milestones 4–5.

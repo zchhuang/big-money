@@ -670,8 +670,11 @@ Rejected:
 ### L020 — Refunds are matched on the server and applied in the budget
 
 **Status:** Server side implemented on `claude/w2-2-refund-matching`
-(2026-12-12), milestone 2 of `plans/w2-2-refunds.md` (decisions 2–5, 7). The
-budget side is milestone 3.
+(2026-12-12), milestone 2 of `plans/w2-2-refunds.md` (decisions 2–5, 7).
+Budget side implemented on `claude/w2-2-refund-apply` (2026-12-12),
+milestone 3: `loot-core/src/server/financial-sync/refunds.ts`, run by the
+coordinator after transfers, with a synced `refund-link-<match>` record per
+match like a transfer's link record. The review list is milestone 4.
 
 `financial/refunds/` owns its tables (`financial_refund_matches`,
 `financial_refund_applied`) and follows the transfer module's shape: a pure
