@@ -59,6 +59,8 @@ export type SyncedPrefs = Partial<
     | `csv-out-value-${string}`
     | `csv-has-header-${string}`
     | `custom-sync-mappings-${string}`
+    // Big Money: the bank balance an account was last compared with (JSON).
+    | `bank-balance-${string}`
     | `sync-import-pending-${string}`
     | `sync-reimport-deleted-${string}`
     | `sync-import-notes-${string}`

@@ -1,0 +1,132 @@
+import type { BankBalanceCheck } from '@actual-app/core/server/financial-sync/models';
+import type { TFunction } from 'i18next';
+
+export type BankBalanceTone = 'ok' | 'attention' | 'quiet';
+
+export type BankBalanceDescription = {
+  tone: BankBalanceTone;
+  status: string;
+  detail: string;
+  /**
+   * The amount an adjustment adds to bring the account to the bank's
+   * balance; null when none is offered.
+   */
+  adjustment: number | null;
+  /** Why the Starting Balance moves on its own; null when it does not. */
+  openingNote: string | null;
+};
+
+type Formatters = {
+  /** An amount, signed, in the budget's currency. */
+  amount: (value: number) => string;
+  /** The bank balance's as-of time. */
+  date: (iso: string) => string;
+};
+
+function unavailableDetail(
+  t: TFunction,
+  reason: BankBalanceCheck['unavailable'][number]['reason'] | undefined,
+) {
+  switch (reason) {
+    case 'currency-mismatch':
+      return t('The bank reports this account in another currency.');
+    case 'amount-not-representable':
+      return t('The bank reported a balance with more than two decimals.');
+    case 'not-a-cash-account':
+      return t('Investment accounts are not compared with the bank yet.');
+    default:
+      return t('The bank did not report a balance at the last sync.');
+  }
+}
+
+/** What the account page says about the account against its bank. */
+export function describeBankBalanceCheck(
+  t: TFunction,
+  check: BankBalanceCheck,
+  format: Formatters,
+): BankBalanceDescription {
+  const openingNote = check.openingFollows
+    ? t(
+        'The Starting Balance follows the bank until you reconcile this account. A change you make to it by hand is put back at the next bank sync. Reconciling while a posted transaction is still on its way to the budget keeps that amount in the Starting Balance.',
+      )
+    : null;
+  const pending =
+    check.pending !== 0
+      ? ' ' +
+        t('{{amount}} pending is not counted.', {
+          amount: format.amount(check.pending),
+        })
+      : '';
+
+  if (check.bankBalance === null || check.difference === null) {
+    return {
+      tone: 'quiet',
+      status: t('Bank balance not available'),
+      // Several bank accounts can feed one account; each reason once.
+      detail:
+        check.unavailable.length === 0
+          ? unavailableDetail(t, undefined)
+          : [
+              ...new Set(
+                check.unavailable.map(({ reason }) =>
+                  unavailableDetail(t, reason),
+                ),
+              ),
+            ].join(' '),
+      adjustment: null,
+      openingNote,
+    };
+  }
+  const asOf = check.asOf ? format.date(check.asOf) : null;
+  const bank = format.amount(check.bankBalance);
+  if (check.difference === 0) {
+    return {
+      tone: 'ok',
+      status: t('Matches the bank'),
+      detail:
+        (asOf
+          ? t('Bank balance {{bank}} as of {{asOf}}.', { bank, asOf })
+          : t('Bank balance {{bank}}.', { bank })) + pending,
+      adjustment: null,
+      openingNote,
+    };
+  }
+  const budget = format.amount(check.budgetBalance);
+  if (check.openingWaiting) {
+    return {
+      tone: 'quiet',
+      status: t('Waiting for another device'),
+      detail: t(
+        'Another device set the Starting Balance of this account. The difference of {{difference}} goes away when its changes reach this device.',
+        { difference: format.amount(Math.abs(check.difference)) },
+      ),
+      adjustment: null,
+      openingNote,
+    };
+  }
+  return {
+    tone: 'attention',
+    status: t('Differs from the bank by {{difference}}', {
+      difference: format.amount(Math.abs(check.difference)),
+    }),
+    detail:
+      (asOf
+        ? t('{{budget}} here, {{bank}} at the bank as of {{asOf}}.', {
+            budget,
+            bank,
+            asOf,
+          })
+        : t('{{budget}} here, {{bank}} at the bank.', { budget, bank })) +
+      (check.openingFollows
+        ? ' ' +
+          t(
+            'The difference is in transactions here that the bank does not have.',
+          )
+        : '') +
+      pending,
+    // A following Starting Balance already holds the bank's figure; an
+    // adjustment on top would be counted twice once it moves again.
+    adjustment: check.openingFollows ? null : -check.difference,
+    openingNote,
+  };
+}
