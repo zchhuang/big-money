@@ -1,3 +1,5 @@
+import { v4 as uuidv4 } from 'uuid';
+
 import * as db from '#server/db';
 import type {
   LedgerAcknowledgement,
@@ -7,7 +9,7 @@ import type {
 } from '#types/models';
 
 import { applyLedgerPlan } from './coordinator';
-import { mirrorLines } from './refunds';
+import { APPLY_WAIT_MS, mirrorLines } from './refunds';
 
 // Refunds and repayments against a real test budget
 // (docs/big-money/FINANCIAL_DATA.md, Refunds and repayments). Only the server
@@ -43,6 +45,8 @@ function server({ inflow = 8000 } = {}) {
   const rowIds = new Map<string, string>();
   const sent: LedgerAcknowledgement[] = [];
   const state = {
+    // What the bank says the inflow is now.
+    inflow,
     refunds: [] as LedgerPlanRefund[],
     refundUndos: [] as LedgerPlanRefundUndo[],
   };
@@ -93,7 +97,7 @@ function server({ inflow = 8000 } = {}) {
           transaction: {
             account: 'card',
             date: id === 'bought' ? '2026-11-01' : '2026-11-05',
-            amount: id === 'bought' ? -8000 : inflow,
+            amount: id === 'bought' ? -8000 : state.inflow,
             imported_id: `big-money:${id}`,
             imported_payee: 'Fixture Shop',
             pending: false,
@@ -135,6 +139,41 @@ async function seeded(options?: { inflow?: number }) {
   });
   s.sent.length = 0;
   return s;
+}
+
+// The purchase split 50.00 clothing, 20.00 gifts, 10.00 household.
+async function splitPurchase() {
+  const bought = await row('bought');
+  await db.updateTransaction({
+    id: bought.id,
+    is_parent: true,
+    category: null,
+  });
+  for (const [n, category, amount] of [
+    [3, 'clothing', -5000],
+    [2, 'gifts', -2000],
+    [1, 'household', -1000],
+  ] as const) {
+    await db.insertTransaction({
+      id: `bought-${n}`,
+      account: 'card',
+      date: '2026-11-01',
+      amount,
+      category,
+      is_child: true,
+      parent_id: bought.id,
+      sort_order: n,
+    });
+  }
+}
+async function lineIds(parentId: string) {
+  return (
+    await db.all<{ id: string }>(
+      `SELECT id FROM v_transactions_internal
+        WHERE parent_id = ? AND tombstone = 0 ORDER BY id`,
+      [parentId],
+    )
+  ).map(r => r.id);
 }
 
 describe('refunds in applyLedgerPlan', () => {
@@ -354,6 +393,212 @@ describe('refunds in applyLedgerPlan', () => {
       { matchId: 'match-1', reason: 'split-partial' },
     ]);
     expect(await row('back')).toMatchObject({ is_parent: 0, category: null });
+  });
+
+  it('writes the same split lines on every device, so two devices applying it at once converge', async () => {
+    async function apply(otherRows: number) {
+      await global.emptyDatabase()();
+      // The device's own rows took other ids before.
+      for (let i = 0; i < otherRows; i++) uuidv4();
+      await db.insertAccount({ id: 'card', name: 'Card' });
+      await db.insertCategoryGroup({ id: 'group', name: 'Group' });
+      for (const id of ['clothing', 'gifts', 'household']) {
+        await db.insertCategory({ id, name: id, cat_group: 'group' });
+      }
+      const s = server();
+      await s.sync();
+      await splitPurchase();
+      s.state.refunds = [s.refund()];
+      await s.sync();
+      return lineIds((await row('back')).id);
+    }
+    const first = await apply(0);
+    const second = await apply(5);
+    expect(first).toHaveLength(3);
+    expect(second).toEqual(first);
+  });
+
+  it('follows a changed split, and can change it back', async () => {
+    const s = server();
+    await s.sync();
+    await splitPurchase();
+    s.state.refunds = [s.refund()];
+    await s.sync();
+    s.state.refunds = [s.refund({ appliedHere: true })];
+    await db.updateTransaction({ id: 'bought-2', category: 'household' });
+    await s.sync();
+    const back = await row('back');
+    expect((await lines(back.id)).map(l => l.category)).toEqual([
+      'clothing',
+      'household',
+      'household',
+    ]);
+    await db.updateTransaction({ id: 'bought-2', category: 'gifts' });
+    const result = await s.sync();
+    expect(result.refunds.followed).toBe(1);
+    expect(await lines(back.id)).toEqual([
+      { category: 'clothing', amount: 5000 },
+      { category: 'gifts', amount: 2000 },
+      { category: 'household', amount: 1000 },
+    ]);
+  });
+
+  it('applies a match another device reported once the wait is over, and holds it until then', async () => {
+    const s = await seeded();
+    s.state.refunds = [
+      s.refund({ appliedHere: true, appliedAt: new Date().toISOString() }),
+    ];
+    const waiting = await s.sync();
+    expect(waiting.refunds.held).toEqual([
+      { matchId: 'match-1', reason: 'applied-on-its-way' },
+    ]);
+    expect(await row('back')).toMatchObject({ category: null });
+
+    s.state.refunds = [
+      s.refund({
+        appliedHere: true,
+        appliedAt: new Date(Date.now() - APPLY_WAIT_MS - 1000).toISOString(),
+      }),
+    ];
+    const late = await s.sync();
+    expect(late.refunds.applied).toBe(1);
+    expect(await row('back')).toMatchObject({ category: 'clothing' });
+  });
+
+  it('applies a new match on an inflow whose old match it undid in the same sync', async () => {
+    const s = await seeded();
+    s.state.refunds = [s.refund()];
+    await s.sync();
+    await db.updateTransaction({
+      id: (await row('bought')).id,
+      category: 'gifts',
+    });
+    s.state.refunds = [s.refund({ matchId: 'match-2' })];
+    s.state.refundUndos = [s.undo()];
+
+    const result = await s.sync();
+
+    expect(result.refunds).toMatchObject({
+      applied: 1,
+      unapplied: 1,
+      held: [],
+    });
+    expect(await row('back')).toMatchObject({ category: 'gifts' });
+    // Undoing the new one gives back the inflow's own (no) category.
+    s.state.refunds = [];
+    s.state.refundUndos = [s.undo({ matchId: 'match-2' })];
+    await s.sync();
+    expect(await row('back')).toMatchObject({ category: null });
+  });
+
+  it('holds an inflow in an off-budget account', async () => {
+    await db.update('accounts', { id: 'card', offbudget: 1 });
+    const s = await seeded();
+    s.state.refunds = [s.refund()];
+
+    const result = await s.sync();
+
+    expect(result.refunds.held).toEqual([
+      { matchId: 'match-1', reason: 'off-budget' },
+    ]);
+    expect(await row('back')).toMatchObject({ category: null, is_parent: 0 });
+  });
+
+  it('stops following an inflow the user then put in a transfer', async () => {
+    const s = await seeded();
+    s.state.refunds = [s.refund()];
+    await s.sync();
+    await db.updateTransaction({
+      id: (await row('back')).id,
+      transfer_id: (await row('bought')).id,
+    });
+    await db.updateTransaction({
+      id: (await row('bought')).id,
+      category: 'gifts',
+    });
+    s.state.refunds = [s.refund({ appliedHere: true })];
+
+    const result = await s.sync();
+
+    expect(result.refunds.held).toEqual([
+      { matchId: 'match-1', reason: 'linked-elsewhere' },
+    ]);
+    expect(await row('back')).toMatchObject({ category: 'clothing' });
+  });
+
+  it('takes the mirror away when the bank changes the inflow to a partial refund, and mirrors it again when it is full', async () => {
+    const s = server();
+    await s.sync();
+    await splitPurchase();
+    s.state.refunds = [s.refund()];
+    await s.sync();
+    s.state.refunds = [s.refund({ appliedHere: true })];
+    s.state.inflow = 3000;
+
+    const partial = await s.sync();
+
+    const back = await row('back');
+    expect(back).toMatchObject({ amount: 3000, is_parent: 0, category: null });
+    expect(await lines(back.id)).toEqual([]);
+    expect(partial.refunds.held).toEqual([
+      { matchId: 'match-1', reason: 'split-partial' },
+    ]);
+    expect(s.reports().at(-1)).toEqual({
+      matchId: 'match-1',
+      revision: 1,
+      outcome: 'unapplied',
+    });
+
+    s.state.inflow = 8000;
+    s.state.refunds = [s.refund({ appliedHere: false })];
+    await s.sync();
+    expect((await lines(back.id)).map(l => l.amount)).toEqual([
+      5000, 2000, 1000,
+    ]);
+  });
+
+  it('holds an undo while the inflow is reconciled', async () => {
+    const s = await seeded();
+    s.state.refunds = [s.refund()];
+    await s.sync();
+    await db.updateTransaction({
+      id: (await row('back')).id,
+      reconciled: true,
+    });
+    s.state.refunds = [];
+    s.state.refundUndos = [s.undo()];
+    s.sent.length = 0;
+
+    const result = await s.sync();
+
+    expect(result.refunds.held).toEqual([
+      { matchId: 'match-1', reason: 'reconciled' },
+    ]);
+    expect(await row('back')).toMatchObject({ category: 'clothing' });
+    expect(s.reports()).toEqual([]);
+  });
+
+  it('undoes a match the user made over a category once it becomes automatic, and holds it for review', async () => {
+    const s = await seeded();
+    await db.updateTransaction({
+      id: (await row('back')).id,
+      category: 'dining',
+    });
+    s.state.refunds = [s.refund({ decidedBy: 'user' })];
+    await s.sync();
+    expect(await row('back')).toMatchObject({ category: 'clothing' });
+    s.sent.length = 0;
+    s.state.refunds = [s.refund({ revision: 2, appliedHere: true })];
+
+    const result = await s.sync();
+
+    expect(await row('back')).toMatchObject({ category: 'dining' });
+    expect(result.refunds.held).toEqual([
+      { matchId: 'match-1', reason: 'categorized' },
+    ]);
+    expect(s.reports()).toEqual([
+      { matchId: 'match-1', revision: 2, outcome: 'unapplied' },
+    ]);
   });
 });
 

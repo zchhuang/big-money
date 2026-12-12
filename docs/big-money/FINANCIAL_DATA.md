@@ -1059,8 +1059,9 @@ when the inflow is more than what the purchase's links leave, and 409
 inflow is not an inflow paying back an outflow, or a row is in a live
 transfer.
 
-**In the budget** (`financial-sync/refunds.ts`, inside the sync's mutation,
-after transfers are linked):
+**In the budget** (`financial-sync/refunds.ts`, inside the sync's mutation:
+`undoRefunds` before the bank rows are written, `applyRefunds` after
+transfers are linked):
 
 - **Applying.** A listed refund gives the inflow the purchase's category. A
   full refund of a split purchase becomes a split mirroring it, line by
@@ -1068,6 +1069,9 @@ after transfers are linked):
   split Distribute (each floored to the cent, the leftover cents one at a
   time to the lines in order); for a full refund they are the purchase's
   lines exactly. No bank row is added or deleted, and no amount changes.
+  A mirrored line's id comes from the match and the lines it mirrors, so
+  two devices applying the same split write the same rows and the sync
+  merges them, rather than doubling the split.
 - **The refund record.** A synced preference per match,
   `refund-link-<match>`, written in the same change: the revision, the
   inflow's category before, and what was applied. It tells a hand edit
@@ -1075,10 +1079,21 @@ after transfers are linked):
 - **Following.** While the inflow holds what was applied, it follows the
   purchase: a recategorized purchase, or a changed split, is applied again.
   Once the user changes the inflow by hand it is theirs, held as
-  `categorized-by-you`, and an undo leaves it alone.
+  `categorized-by-you`, and an undo leaves it alone. Following stops, held,
+  when the inflow has since gone off budget or into a transfer; a reconciled
+  inflow keeps what it has.
+- **A changed bank amount.** The sync holds a bank amount change on a split
+  row, so before the bank rows are written a mirror whose inflow the bank
+  has changed is taken away (reported `unapplied`). The new amount lands,
+  and the match is applied as a new one: mirrored again when it is a full
+  refund, otherwise held `split-partial`.
+- **A user match that becomes automatic** at a new revision, over a
+  category the inflow had, gives the inflow back that category and is held
+  `categorized`, as for transfers.
 - **Held:**
   - `row-missing`;
   - `reconciled` (the inflow);
+  - `off-budget` (nothing nets out there, and it never becomes a split);
   - `linked-elsewhere` or `split` (the inflow is a transfer or a split
     already);
   - `purchase-uncategorized`;
@@ -1087,10 +1102,13 @@ after transfers are linked):
     match the user made is applied over it, and Undo gives it back);
   - `applied-on-its-way` (another device applied it and this copy has not
     received that yet; up to two days, as for transfers).
-- **Undo.** Each `refundUndos` entry gives the inflow back its category
-  (and takes away a mirrored split) when it still holds what was applied,
-  then clears the record and reports `unapplied`. An entry with nothing of
-  this budget's applied is reported at once.
+- **Undo** runs before the bank rows are written, so a new match on the
+  same inflow sees it undone. Each `refundUndos` entry gives the inflow
+  back its category (and takes away a mirrored split) when it still holds
+  what was applied, then clears the record and reports `unapplied`. A
+  reconciled inflow is held instead, as for applying: the user settled it
+  as it is, and the server lists the undo until it is unreconciled. An
+  entry with nothing of this budget's applied is reported at once.
 - **Reports.** `applied` when the budget first applies a match at a
   revision, and `unapplied` after an undo. A held match is not reported;
   the plan lists it again at the next sync. The sync result counts

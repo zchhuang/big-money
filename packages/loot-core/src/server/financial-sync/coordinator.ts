@@ -20,7 +20,7 @@ import type {
   SyncDecision,
 } from './models';
 import { checkBalances, decideOpenings } from './openings';
-import { applyRefunds } from './refunds';
+import { applyRefunds, undoRefunds } from './refunds';
 import type { RefundResult } from './refunds';
 import { linkedToBankRows, linkTransfers, undoTransfers } from './transfers';
 import type { TransferResult } from './transfers';
@@ -276,11 +276,15 @@ export async function applyLedgerPlan(
     undone,
     linked,
     refunds,
+    refundsUndone,
   } = await runMutator(async () => {
     const openAccounts = await readOpenAccounts();
     // Transfers that no longer stand are undone before any bank row
     // changes (see transfers.ts).
     const undone = await undoTransfers(plan);
+    // So are refunds, and mirrors the bank's amount no longer fits (see
+    // refunds.ts).
+    const refundsUndone = await undoRefunds(plan);
 
     // Pass 1: add what the budget does not have. Whether an account has
     // rows of its own is read before any bank row is added.
@@ -353,6 +357,7 @@ export async function applyLedgerPlan(
       undone,
       linked,
       refunds,
+      refundsUndone,
     };
   });
 
@@ -378,7 +383,10 @@ export async function applyLedgerPlan(
       kind: 'transfer' as const,
       report,
     })),
-    ...refunds.reports.map(report => ({ kind: 'refund' as const, report })),
+    ...[...refundsUndone.reports, ...refunds.reports].map(report => ({
+      kind: 'refund' as const,
+      report,
+    })),
   ];
   const batch = Math.max(1, acknowledgementBatch);
   for (let start = 0; start < entries.length; start += batch) {
@@ -440,6 +448,10 @@ export async function applyLedgerPlan(
       undoneByUser: undone.undoneByUser,
       held: [...undone.held, ...linked.held],
     },
-    refunds: refunds.result,
+    refunds: {
+      ...refunds.result,
+      unapplied: refundsUndone.result.unapplied + refunds.result.unapplied,
+      held: [...refundsUndone.result.held, ...refunds.result.held],
+    },
   };
 }

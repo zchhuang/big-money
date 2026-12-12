@@ -1,5 +1,3 @@
-import { v4 as uuidv4 } from 'uuid';
-
 import * as db from '#server/db';
 import { fromDateRepr } from '#server/models';
 import type {
@@ -33,6 +31,8 @@ export type RefundHeldReason =
   | 'row-missing'
   /** The inflow is reconciled; its category is the user's. */
   | 'reconciled'
+  /** The inflow is in an off-budget account: nothing nets out there. */
+  | 'off-budget'
   /** The inflow is split, or is one side of a transfer. */
   | 'split'
   | 'linked-elsewhere'
@@ -110,11 +110,13 @@ type BudgetRow = {
   reconciled: boolean;
   tombstone: boolean;
   is_parent: boolean;
+  offbudget: boolean;
 };
 type RowQuery = Omit<
   BudgetRow,
-  'cleared' | 'reconciled' | 'tombstone' | 'is_parent'
+  'cleared' | 'reconciled' | 'tombstone' | 'is_parent' | 'offbudget'
 > & {
+  offbudget: 0 | 1 | null;
   cleared: 0 | 1 | null;
   reconciled: 0 | 1 | null;
   tombstone: 0 | 1 | null;
@@ -130,10 +132,12 @@ async function readRows(sides: readonly LedgerPlanTransferSide[]) {
     for (let i = 0; i < values.length; i += CHUNK) {
       const chunk = values.slice(i, i + CHUNK);
       const rows = await db.all<RowQuery>(
-        `SELECT id, account, imported_id, payee, category, transfer_id, date,
-                amount, cleared, reconciled, tombstone, is_parent
-           FROM v_transactions_internal
-          WHERE is_child = 0 AND ${column} IN (${chunk.map(() => '?').join(',')})`,
+        `SELECT t.id, t.account, t.imported_id, t.payee, t.category,
+                t.transfer_id, t.date, t.amount, t.cleared, t.reconciled,
+                t.tombstone, t.is_parent, a.offbudget
+           FROM v_transactions_internal t
+           LEFT JOIN accounts a ON a.id = t.account
+          WHERE t.is_child = 0 AND t.${column} IN (${chunk.map(() => '?').join(',')})`,
         chunk,
       );
       for (const row of rows) {
@@ -143,6 +147,7 @@ async function readRows(sides: readonly LedgerPlanTransferSide[]) {
           reconciled: row.reconciled === 1,
           tombstone: row.tombstone === 1,
           is_parent: row.is_parent === 1,
+          offbudget: row.offbudget === 1,
         });
       }
     }
@@ -235,6 +240,30 @@ async function targetOf(
   return { lines: mirrorLines(lines, inflow.amount) };
 }
 
+// A short stable hash (cyrb53), so the same lines get the same ids.
+function hashOf(text: string) {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
+  h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
+  h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+/**
+ * A mirrored line's id, from the match and the lines it mirrors: two
+ * devices applying the same split write the same rows, which the sync
+ * merges, instead of each adding its own (a doubled split).
+ */
+function lineId(matchId: string, lines: readonly Line[], index: number) {
+  return `refund-${matchId}-${hashOf(JSON.stringify(lines))}-${index}`;
+}
+
 async function removeLines(inflow: BudgetRow) {
   const children = await db.all<{ id: string }>(
     'SELECT id FROM v_transactions_internal WHERE parent_id = ? AND tombstone = 0',
@@ -242,7 +271,7 @@ async function removeLines(inflow: BudgetRow) {
   );
   for (const child of children) await db.deleteTransaction(child);
 }
-async function write(inflow: BudgetRow, target: Applied) {
+async function write(matchId: string, inflow: BudgetRow, target: Applied) {
   if (inflow.is_parent) await removeLines(inflow);
   if ('category' in target) {
     await db.updateTransaction({
@@ -258,8 +287,9 @@ async function write(inflow: BudgetRow, target: Applied) {
     category: null,
   });
   for (const [i, line] of target.lines.entries()) {
-    await db.insertTransaction({
-      id: uuidv4(),
+    const id = lineId(matchId, target.lines, i);
+    const fields = {
+      id,
       account: inflow.account,
       date: fromDateRepr(inflow.date),
       amount: line.amount,
@@ -270,7 +300,18 @@ async function write(inflow: BudgetRow, target: Applied) {
       parent_id: inflow.id,
       // The budget shows lines by sort order, highest first.
       sort_order: target.lines.length - i,
-    });
+    };
+    // These lines were applied before and taken away since (a split that
+    // changed and changed back): the same rows come back.
+    const existing = await db.first<{ id: string }>(
+      'SELECT id FROM transactions WHERE id = ?',
+      [id],
+    );
+    if (existing) {
+      await db.updateTransaction({ ...fields, tombstone: false });
+    } else {
+      await db.insertTransaction(fields);
+    }
   }
 }
 async function restore(inflow: BudgetRow, before: string | null) {
@@ -296,6 +337,7 @@ function heldReason(
 ): RefundHeldReason | null {
   if (!purchase || !inflow) return 'row-missing';
   if (inflow.reconciled) return 'reconciled';
+  if (inflow.offbudget) return 'off-budget';
   if (inflow.transfer_id) return 'linked-elsewhere';
   if (inflow.is_parent) return 'split';
   if (entry.decidedBy === 'automatic' && inflow.category) return 'categorized';
@@ -303,21 +345,22 @@ function heldReason(
 }
 
 /**
- * After the bank rows are written: give each listed inflow its purchase's
- * category, keep applied ones following the purchase, and take back the
- * matches the server no longer stands by. Returns what to report.
+ * Before the bank rows are written: take back the matches the server no
+ * longer stands by, and the mirrored splits whose inflow the bank has
+ * changed. The sync holds a bank amount change on a split row, so a mirror
+ * left in place would keep the inflow at its old amount for good; taken
+ * away first, the bank's amount lands, and `applyRefunds` treats the match
+ * as new (mirrored again when it is a full refund, else held).
  */
-export async function applyRefunds(plan: LedgerPlan) {
+export async function undoRefunds(plan: LedgerPlan) {
   const refunds = plan.refunds ?? [];
   const undos = plan.refundUndos ?? [];
   const reports: RefundReport[] = [];
-  const result: RefundResult = {
-    applied: 0,
-    followed: 0,
+  const result: Pick<RefundResult, 'unapplied' | 'held'> = {
     unapplied: 0,
     held: [],
   };
-  const rows = await readRows(
+  const before = await readRows(
     [...refunds, ...undos].flatMap(e => [e.purchase, e.inflow]),
   );
 
@@ -329,9 +372,16 @@ export async function applyRefunds(plan: LedgerPlan) {
       outcome: 'unapplied' as const,
     };
     if (record) {
-      const inflow = rowOf(undo.inflow, rows);
+      const inflow = rowOf(undo.inflow, before);
       // A category the user set since is theirs to keep.
-      if (inflow && (await holdsApplied(inflow, record.applied))) {
+      const ours = !!inflow && (await holdsApplied(inflow, record.applied));
+      if (inflow && ours && inflow.reconciled) {
+        // The user settled the row as it is, as for applying: held, and
+        // listed again until they unreconcile it or change it themselves.
+        result.held.push({ matchId: undo.matchId, reason: 'reconciled' });
+        continue;
+      }
+      if (inflow && ours) {
         await restore(inflow, record.before);
         result.unapplied++;
       }
@@ -347,6 +397,51 @@ export async function applyRefunds(plan: LedgerPlan) {
     }
   }
 
+  const bankAmount = new Map(
+    plan.upserts.map(u => [u.canonicalId, u.transaction.amount]),
+  );
+  for (const entry of refunds) {
+    const record = await readRecord(entry.matchId);
+    const inflow = rowOf(entry.inflow, before);
+    const amount = bankAmount.get(entry.inflow.canonicalId);
+    if (
+      !record ||
+      !inflow ||
+      !('lines' in record.applied) ||
+      amount === undefined ||
+      amount === inflow.amount ||
+      inflow.reconciled ||
+      !(await holdsApplied(inflow, record.applied))
+    ) {
+      continue;
+    }
+    await restore(inflow, record.before);
+    await writeRecord(entry.matchId, null);
+    result.unapplied++;
+    reports.push({
+      matchId: entry.matchId,
+      revision: entry.revision,
+      outcome: 'unapplied',
+    });
+  }
+  return { reports, result };
+}
+
+/**
+ * After the bank rows are written: give each listed inflow its purchase's
+ * category, and keep applied ones following the purchase. Returns what to
+ * report.
+ */
+export async function applyRefunds(plan: LedgerPlan) {
+  const refunds = plan.refunds ?? [];
+  const reports: RefundReport[] = [];
+  const result: RefundResult = {
+    applied: 0,
+    followed: 0,
+    unapplied: 0,
+    held: [],
+  };
+  const rows = await readRows(refunds.flatMap(e => [e.purchase, e.inflow]));
   for (const entry of refunds) {
     const purchase = rowOf(entry.purchase, rows);
     const inflow = rowOf(entry.inflow, rows);
@@ -355,13 +450,38 @@ export async function applyRefunds(plan: LedgerPlan) {
       revision: entry.revision,
       outcome: 'applied' as const,
     };
+    const held = (reason: RefundHeldReason) =>
+      result.held.push({ matchId: entry.matchId, reason });
     const record = await readRecord(entry.matchId);
     if (record && purchase && inflow) {
       if (!(await holdsApplied(inflow, record.applied))) {
-        result.held.push({
-          matchId: entry.matchId,
-          reason: 'categorized-by-you',
-        });
+        held('categorized-by-you');
+        continue;
+      }
+      if (
+        record.revision !== entry.revision &&
+        entry.decidedBy === 'automatic' &&
+        record.before !== null &&
+        !inflow.reconciled
+      ) {
+        // The user matched it over a category of theirs, then took that
+        // back: an automatic match over a category waits for review, as a
+        // transfer's does, so the inflow gets its category back.
+        await restore(inflow, record.before);
+        await writeRecord(entry.matchId, null);
+        result.unapplied++;
+        reports.push({ ...report, outcome: 'unapplied' });
+        held('categorized');
+        continue;
+      }
+      // What holds a new match holds following too. A reconciled inflow
+      // keeps what it has and is not followed.
+      if (inflow.offbudget) {
+        held('off-budget');
+        continue;
+      }
+      if (inflow.transfer_id) {
+        held('linked-elsewhere');
         continue;
       }
       const target = inflow.reconciled
@@ -369,7 +489,7 @@ export async function applyRefunds(plan: LedgerPlan) {
         : await targetOf(purchase, inflow);
       let applied = record.applied;
       if (typeof target === 'object' && !sameApplied(target, applied)) {
-        await write(inflow, target);
+        await write(entry.matchId, inflow, target);
         applied = target;
         result.followed++;
       }
@@ -390,18 +510,15 @@ export async function applyRefunds(plan: LedgerPlan) {
         ? 'applied-on-its-way'
         : heldReason(entry, purchase, inflow);
     if (reason || !purchase || !inflow) {
-      result.held.push({
-        matchId: entry.matchId,
-        reason: reason ?? 'row-missing',
-      });
+      held(reason ?? 'row-missing');
       continue;
     }
     const target = await targetOf(purchase, inflow);
     if (typeof target === 'string') {
-      result.held.push({ matchId: entry.matchId, reason: target });
+      held(target);
       continue;
     }
-    await write(inflow, target);
+    await write(entry.matchId, inflow, target);
     await writeRecord(entry.matchId, {
       revision: entry.revision,
       before: inflow.category,

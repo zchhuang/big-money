@@ -2544,4 +2544,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - The coordinator tests failed first (9).
   - Reversing the leftover cents' order fails 6 rounding tests; dropping
     the hand-edit check fails its test.
+- **Review fixes (coordinator, 2026-12-12):**
+  - Mirrored line ids derive from the match and its lines, so two devices
+    applying one split converge instead of doubling it. Lines taken away
+    and applied again come back as the same rows.
+  - Undos, and mirrors whose bank amount changed, run before the bank rows
+    are written (`undoRefunds`). A new match on the same inflow sees the
+    undo, and the bank's new amount lands instead of being held on the
+    split.
+  - `off-budget` hold; following stops on an off-budget or transfer
+    inflow; a reconciled inflow's undo is held; a user match turning
+    automatic over the inflow's category is undone and held `categorized`.
+  - The test budget's ids come from a counter, so the two-device test has
+    the second budget draw other ids first.
 - **Remaining:** milestones 4–5.
