@@ -17,6 +17,7 @@ import {
 } from '#server/financial-sync/refunds';
 import type {
   RefundCandidate,
+  RefundHeldReason,
   RefundReviewItem,
 } from '#server/financial-sync/refunds';
 import { reviewTransfers } from '#server/financial-sync/transfers';
@@ -324,7 +325,13 @@ async function decideRefund({
   matchId: string;
   revision: number;
   decision: RefundDecision;
-}): Promise<FinancialResult<{ revision: number; applied: boolean }>> {
+}): Promise<
+  FinancialResult<{
+    revision: number;
+    applied: boolean;
+    held: RefundHeldReason | null;
+  }>
+> {
   const decided = await request<{ revision: number }>('/refunds/decide', {
     matchId,
     revision,
@@ -333,8 +340,26 @@ async function decideRefund({
   if ('error' in decided) return decided;
   const synced = await syncFinancialLedger({ refresh: false });
   return {
-    data: { revision: decided.data.revision, applied: 'data' in synced },
+    data: {
+      revision: decided.data.revision,
+      applied: 'data' in synced,
+      held: refundHeld(synced, matchId),
+    },
   };
+}
+
+// Why the budget did not apply a match after its sync, if it held it: the
+// review shows a user's match only while it waits for them, so the message
+// says it instead.
+function refundHeld(
+  synced: FinancialResult<FinancialSyncResult>,
+  matchId: string,
+): RefundHeldReason | null {
+  if (!('data' in synced)) return null;
+  return (
+    synced.data.ledger.refunds.held.find(h => h.matchId === matchId)?.reason ??
+    null
+  );
 }
 
 /** "Pays back…": the purchases a bank inflow could pay back. */
@@ -359,7 +384,12 @@ async function pickRefund({
   purchaseId: string;
   inflowId: string;
 }): Promise<
-  FinancialResult<{ matchId: string; revision: number; applied: boolean }>
+  FinancialResult<{
+    matchId: string;
+    revision: number;
+    applied: boolean;
+    held: RefundHeldReason | null;
+  }>
 > {
   const ids = await db.all<{ id: string; imported_id: string | null }>(
     `SELECT id, imported_id FROM v_transactions_internal
@@ -387,6 +417,7 @@ async function pickRefund({
       matchId: picked.data.id,
       revision: picked.data.revision,
       applied: 'data' in synced,
+      held: refundHeld(synced, picked.data.id),
     },
   };
 }

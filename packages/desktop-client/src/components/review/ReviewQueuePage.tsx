@@ -66,6 +66,7 @@ export function ReviewQueuePage() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [splittingId, setSplittingId] = useState<string | null>(null);
   const [payingBackId, setPayingBackId] = useState<string | null>(null);
+  const refundRegionRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const previousItems = useRef<ReviewQueueItem[]>([]);
 
@@ -384,6 +385,7 @@ export function ReviewQueuePage() {
           format={money}
           isNarrow={isNarrowWidth}
           onChanged={() => void review.reload()}
+          regionRef={refundRegionRef}
         />
         {header}
         {selectionBar}
@@ -491,11 +493,12 @@ export function ReviewQueuePage() {
                     onPick={purchaseId => {
                       setPayingBackId(null);
                       // The inflow takes the purchase's category, so it
-                      // leaves the queue.
+                      // leaves the queue. Focus goes to the message, with
+                      // its Undo, above the queue.
                       void refunds
                         .pick(purchaseId, item.id)
-                        .then(() => review.reload());
-                      refocusList();
+                        .then(() => review.reload())
+                        .then(() => refundRegionRef.current?.focus());
                     }}
                     onCancel={() => {
                       setPayingBackId(null);

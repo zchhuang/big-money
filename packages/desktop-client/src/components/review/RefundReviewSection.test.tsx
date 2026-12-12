@@ -275,9 +275,7 @@ describe('Refunds and repayments in the review queue', () => {
       }),
     );
     expect(
-      await screen.findByText(
-        "Matched. The refund now has its purchase's category.",
-      ),
+      await screen.findByText("Matched. It now has its purchase's category."),
     ).toBeInTheDocument();
     expect(calls).toContainEqual({
       name: 'financial-refund-decide',
@@ -320,9 +318,7 @@ describe('Refunds and repayments in the review queue', () => {
       }),
     );
     expect(
-      await screen.findByText(
-        'Unmatched. The refund has its own category back.',
-      ),
+      await screen.findByText('Unmatched. It has its own category back.'),
     ).toBeInTheDocument();
     expect(calls).toContainEqual({
       name: 'financial-refund-decide',
@@ -420,6 +416,12 @@ describe('Pays back… in the category queue', () => {
       name: 'financial-refund-pick',
       args: { purchaseId: 'row-Dinner', inflowId: 't-back' },
     });
+    // Focus goes to the message, which has the Undo beside it.
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe(
+        "Matched. It now has its purchase's category.",
+      ),
+    );
     // The queue reloads: categorized, the inflow leaves it.
     await waitFor(() =>
       expect(
@@ -436,6 +438,39 @@ describe('Pays back… in the category queue', () => {
     // Its own category back, the inflow is in the queue again.
     expect(
       await screen.findByRole('button', { name: 'Pays back…: Fixture Friend' }),
+    ).toBeInTheDocument();
+  });
+
+  it('says when the budget holds the match instead of giving the category', async () => {
+    serve(
+      { data: [] },
+      {
+        'categorization-queue': () => ({ items: [inflow], undo: null }),
+        'financial-refund-candidates': () => ({
+          data: [candidate('Dinner', 2, -5000)],
+        }),
+        'financial-refund-pick': () => ({
+          data: {
+            matchId: 'picked',
+            revision: 1,
+            applied: true,
+            held: 'purchase-uncategorized',
+          },
+        }),
+      },
+    );
+    renderPage();
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Pays back…: Fixture Friend' }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Match: Fixture Dinner' }),
+    );
+    expect(
+      await screen.findByText(
+        'Matched. Its category stays as it is for now: the purchase has no category.',
+      ),
     ).toBeInTheDocument();
   });
 

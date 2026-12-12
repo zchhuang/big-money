@@ -80,18 +80,30 @@ export function describeRefundNotice(
         return t('The match could not be changed. Try again.');
     }
   }
+  if (notice.held) {
+    const reason = describeRefundHeld(t, notice.held);
+    if (notice.outcome === 'matched' || notice.outcome === 'picked') {
+      return t('Matched. Its category stays as it is for now: {{reason}}.', {
+        reason,
+        interpolation: { escapeValue: false },
+      });
+    }
+    return t('Done. The budget keeps it as it is for now: {{reason}}.', {
+      reason,
+      interpolation: { escapeValue: false },
+    });
+  }
   const later = notice.applied
     ? ''
     : ' ' + t('Your budget changes at the next sync.');
   switch (notice.outcome) {
     case 'matched':
-      return t("Matched. The refund now has its purchase's category.") + later;
     case 'picked':
       return t("Matched. It now has its purchase's category.") + later;
     case 'rejected':
-      return t('Marked as not a refund.') + later;
+      return t('Marked as not a match.') + later;
     case 'unmatched':
-      return t('Unmatched. The refund has its own category back.') + later;
+      return t('Unmatched. It has its own category back.') + later;
     case 'undone':
       return t('Undone.') + later;
     default:

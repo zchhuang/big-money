@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { listen, send } from '@actual-app/core/platform/client/connection';
-import type { RefundReviewItem } from '@actual-app/core/server/financial-sync/refunds';
+import type {
+  RefundHeldReason,
+  RefundReviewItem,
+} from '@actual-app/core/server/financial-sync/refunds';
 import type { RefundDecision } from '@actual-app/core/types/models';
 
 export type RefundOutcome =
@@ -12,7 +15,13 @@ export type RefundOutcome =
   | 'undone';
 
 export type RefundNotice =
-  | { kind: 'outcome'; outcome: RefundOutcome; applied: boolean }
+  | {
+      kind: 'outcome';
+      outcome: RefundOutcome;
+      applied: boolean;
+      /** Why the budget left the category as it was, if it held it. */
+      held?: RefundHeldReason | null;
+    }
   | { kind: 'problem'; error: string };
 
 type UndoEntry = {
@@ -113,7 +122,12 @@ export function useRefundReview() {
             : item.state.kind === 'applied'
               ? 'unmatched'
               : 'rejected';
-        return { kind: 'outcome', outcome, applied: result.data.applied };
+        return {
+          kind: 'outcome',
+          outcome,
+          applied: result.data.applied,
+          held: result.data.held,
+        };
       });
     },
     /** "Pays back…": the user matches a bank inflow to a purchase. */
@@ -137,6 +151,7 @@ export function useRefundReview() {
           kind: 'outcome',
           outcome: 'picked',
           applied: result.data.applied,
+          held: result.data.held,
         };
       });
     },
@@ -151,6 +166,7 @@ export function useRefundReview() {
           kind: 'outcome',
           outcome: 'undone',
           applied: result.data.applied,
+          held: result.data.held,
         };
       });
     },

@@ -1236,7 +1236,9 @@ describe('refund review handlers', () => {
       decision: { kind: 'link' },
     });
 
-    expect(result).toEqual({ data: { revision: 2, applied: true } });
+    expect(result).toEqual({
+      data: { revision: 2, applied: true, held: null },
+    });
     // The budget follows the new plan; no bank is refreshed.
     expect(calls.map(c => c.path)).toEqual(['/refunds/decide', '/plan']);
     expect(calls[0].body).toEqual({
@@ -1323,6 +1325,56 @@ describe('refund review handlers', () => {
     });
   });
 
+  it('says when the budget holds a pick: the purchase has no category to give', async () => {
+    const inflow = await bankRow('back', 2500, { date: '2026-11-20' });
+    const purchase = await bankRow('full', -2500, { date: '2026-11-01' });
+    const row = (id: string, actual: string, amount: number, date: string) => ({
+      canonicalId: id,
+      actualTransactionId: actual,
+      transaction: {
+        account: 'acct-open',
+        date,
+        amount,
+        imported_id: `big-money:${id}`,
+        imported_payee: 'FIXTURE STORE 123',
+        pending: false,
+      },
+    });
+    server({
+      '/refunds/pick': () => ({ id: 'match-9', status: 'linked', revision: 1 }),
+      '/plan': () => ({
+        ...emptyPlan(),
+        upserts: [
+          row('back', inflow, 2500, '2026-11-20'),
+          row('full', purchase, -2500, '2026-11-01'),
+        ],
+        refunds: [
+          {
+            matchId: 'match-9',
+            revision: 1,
+            decidedBy: 'user',
+            purchase: { ...side('full'), actualTransactionId: purchase },
+            inflow: { ...side('back'), actualTransactionId: inflow },
+            appliedHere: false,
+            appliedAt: null,
+          },
+        ],
+      }),
+      '/acknowledge': () => null,
+    });
+
+    const result = await pick({ purchaseId: purchase, inflowId: inflow });
+
+    expect(result).toEqual({
+      data: {
+        matchId: 'match-9',
+        revision: 1,
+        applied: true,
+        held: 'purchase-uncategorized',
+      },
+    });
+  });
+
   it('records a pick by the rows the server knows, then syncs', async () => {
     const inflow = await bankRow('back', 2500, { date: '2026-11-20' });
     const purchase = await bankRow('full', -2500, { date: '2026-11-01' });
@@ -1335,7 +1387,7 @@ describe('refund review handlers', () => {
     const result = await pick({ purchaseId: purchase, inflowId: inflow });
 
     expect(result).toEqual({
-      data: { matchId: 'match-9', revision: 1, applied: true },
+      data: { matchId: 'match-9', revision: 1, applied: true, held: null },
     });
     expect(calls[0]).toEqual({
       path: '/refunds/pick',

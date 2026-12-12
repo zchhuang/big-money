@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type { RefObject } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -23,6 +24,8 @@ type RefundReviewSectionProps = {
   isNarrow: boolean;
   /** After a decision or Undo: the inflow's category changed. */
   onChanged: () => void;
+  /** The message, for the page to move focus to after a pick. */
+  regionRef?: RefObject<HTMLDivElement | null>;
 };
 
 /**
@@ -40,11 +43,13 @@ export function RefundReviewSection({
   format,
   isNarrow,
   onChanged,
+  regionRef: givenRegionRef,
 }: RefundReviewSectionProps) {
   const { t } = useTranslation();
   const items = visibleRefunds(review.items ?? [], monthUtils.currentDay());
   const listRef = useRef<HTMLDivElement>(null);
-  const regionRef = useRef<HTMLDivElement>(null);
+  const ownRegionRef = useRef<HTMLDivElement>(null);
+  const regionRef = givenRegionRef ?? ownRegionRef;
   // Where focus goes once a decision is done: the row now at the place of
   // the one acted on (the next one), else the message.
   const focusAt = useRef<number | null>(null);
@@ -55,7 +60,7 @@ export function RefundReviewSection({
     const rows = listRef.current?.querySelectorAll('[role="listitem"]') ?? [];
     const row = rows[Math.min(index, rows.length - 1)];
     (row?.querySelector('button') ?? regionRef.current)?.focus();
-  }, [review.isBusy, review.items]);
+  }, [review.isBusy, review.items, regionRef]);
 
   if (!review.isAvailable && !review.notice) return null;
   const hasRows = items.length > 0;
