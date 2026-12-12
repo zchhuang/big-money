@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   coveredAfterRead,
   isActivityWindow,
+  removalRange,
   trailingRead,
 } from './activity-window';
 
@@ -85,5 +86,34 @@ describe('isActivityWindow', () => {
     [null, false],
   ])('%j is a window: %s', (value, want) => {
     expect(isActivityWindow(value)).toBe(want);
+  });
+});
+
+describe('removalRange', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  it.each([
+    [
+      'the trailing read',
+      ['2026-11-11', '2026-12-11'],
+      { from: '2026-11-13', to: '2026-12-11' },
+    ],
+    [
+      'a read from months back',
+      ['2026-06-01', '2026-12-11'],
+      { from: '2026-11-13', to: '2026-12-11' },
+    ],
+    [
+      'a recent read',
+      ['2026-12-01', '2026-12-11'],
+      { from: '2026-12-03', to: '2026-12-11' },
+    ],
+    [
+      'a read past today',
+      ['2026-12-01', '2099-01-01'],
+      { from: '2026-12-03', to: '2026-12-11' },
+    ],
+    ['an old read', ['2026-01-01', '2026-01-31'], null],
+  ])('for %s', (_, [from, to], want) => {
+    expect(removalRange({ from, to }, now)).toEqual(want);
   });
 });

@@ -398,23 +398,57 @@ describe('Plaid connector collect', () => {
       ]);
     });
 
-    it('collects the other products before an activity read that fails', async () => {
+    it.each([
+      [
+        'a rate limit',
+        () => plaidError('RATE_LIMIT_EXCEEDED', 429, 'RATE_LIMIT_EXCEEDED'),
+      ],
+      [
+        'a Plaid outage',
+        () => plaidError('INTERNAL_SERVER_ERROR', 500, 'API_ERROR'),
+      ],
+      [
+        'a request Plaid refuses',
+        () => plaidError('INVALID_FIELD', 400, 'INVALID_REQUEST'),
+      ],
+      [
+        'pages that do not add up',
+        () => new Error('plaid-pagination-unstable'),
+      ],
+    ])(
+      'skips activity after %s, so the run succeeds without repeating the rest',
+      async (_, failure) => {
+        applyFinancialSchema(db);
+        seed(['investments', 'liabilities']);
+        const { plaid } = connector();
+        respond = path => {
+          if (path === '/investments/transactions/get') throw failure();
+          return defaults(path);
+        };
+        expect(await plaid.collect(itemId, signal)).toMatchObject({
+          skipped: [{ product: 'investment_activity', reason: 'failed' }],
+        });
+        expect(paths).toEqual([
+          '/accounts/get',
+          '/investments/holdings/get',
+          '/liabilities/get',
+          '/investments/transactions/get',
+        ]);
+      },
+    );
+
+    it('fails the run when the activity read needs the person to sign in again', async () => {
       applyFinancialSchema(db);
-      seed(['investments', 'liabilities']);
+      seed(['investments']);
       const { plaid } = connector();
       respond = path => {
         if (path === '/investments/transactions/get') {
-          throw plaidError('INVALID_FIELD', 400, 'INVALID_REQUEST');
+          throw plaidError('ITEM_LOGIN_REQUIRED');
         }
         return defaults(path);
       };
-      await expect(plaid.collect(itemId, signal)).rejects.toThrow();
-      expect(paths).toEqual([
-        '/accounts/get',
-        '/investments/holdings/get',
-        '/liabilities/get',
-        '/investments/transactions/get',
-      ]);
+      const error = await plaid.collect(itemId, signal).catch(e => e);
+      expect(plaid.classify(error)).toMatchObject({ action: 'reauthorize' });
     });
 
     it('skips activity that is not ready yet and reads it on the next run', async () => {

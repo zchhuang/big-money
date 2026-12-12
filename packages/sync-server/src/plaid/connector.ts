@@ -122,8 +122,16 @@ export function createPlaidConnector({
         outcome.skipped.push({ product, reason: 'not_ready' });
         return;
       }
-      if (!code || !productUnavailable.has(code)) throw error;
-      outcome.skipped.push({ product, reason: 'not_supported' });
+      if (code && productUnavailable.has(code)) {
+        outcome.skipped.push({ product, reason: 'not_supported' });
+        return;
+      }
+      // A cancelled run, or an Item the person must repair, fails the run.
+      // Anything else (rate limits, outages, pages that shifted) waits for
+      // the next scheduled refresh: the daily read stays due, and retrying
+      // the job would repeat every other product's reads.
+      if (signal.aborted || (code && permanent[code])) throw error;
+      outcome.skipped.push({ product, reason: 'failed' });
     }
   }
   return {

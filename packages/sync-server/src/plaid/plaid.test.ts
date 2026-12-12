@@ -1047,9 +1047,16 @@ describe('portfolio ingestion after investment reads', () => {
     return store.records(profileId, itemId, 'activity_window', 10, 0);
   }
 
+  function today(date: string) {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${date}T12:00:00Z`));
+  }
+  afterEach(() => vi.useRealTimers());
+
   it('keeps the activity of each read date as Plaid last returned it, and flags what left', async () => {
+    today('2026-12-11');
     const api = service();
-    answer(trade('act-a', '2026-11-20'), trade('act-b', '2026-12-01'));
+    answer(trade('act-a', '2026-11-20'), trade('act-b', '2026-12-05'));
     await api.investmentTransactions(
       profileId,
       itemId,
@@ -1078,6 +1085,87 @@ describe('portfolio ingestion after investment reads', () => {
       ['Fixture trade act-a', false],
       ['Fixture trade act-b', true],
     ]);
+  });
+
+  it.each([
+    // Plaid no longer serves history this old, or re-dated the record to
+    // before the read: absence there does not mean removal.
+    ['months before today', '2026-07-01', false],
+    ['a day after the start of the read', '2026-11-12', false],
+    ['three days after the start of the read', '2026-11-14', true],
+  ])('treats a record left out %s as removed: %s', async (_, date, removed) => {
+    today('2026-12-11');
+    const api = service();
+    answer(trade('act-old', date), trade('act-new', '2026-12-05'));
+    await api.investmentTransactions(
+      profileId,
+      itemId,
+      '2026-06-01',
+      '2026-12-11',
+    );
+    answer(trade('act-new', '2026-12-05'));
+    // A refresh after months broken starts where the covered span ended.
+    const start = date < '2026-11-11' ? '2026-06-01' : '2026-11-11';
+    const result = await api.investmentTransactions(
+      profileId,
+      itemId,
+      start,
+      '2026-12-11',
+    );
+    expect(storedTrades()).toEqual(
+      removed ? ['act-new'] : ['act-new', 'act-old'],
+    );
+    expect(result.ingestion).toMatchObject({
+      portfolio: { activity: { missing: removed ? 1 : 0 } },
+    });
+  });
+
+  it('removes nothing on a re-read of old history', async () => {
+    today('2026-12-11');
+    const api = service();
+    answer(trade('act-old', '2026-01-15'));
+    await api.investmentTransactions(
+      profileId,
+      itemId,
+      '2026-01-01',
+      '2026-01-31',
+    );
+    answer();
+    await api.investmentTransactions(
+      profileId,
+      itemId,
+      '2026-01-01',
+      '2026-01-31',
+    );
+    expect(storedTrades()).toEqual(['act-old']);
+  });
+
+  it('reads and covers no dates past today from the manual route', async () => {
+    today('2026-12-11');
+    answer();
+    await service().investmentTransactions(
+      profileId,
+      itemId,
+      '2026-11-01',
+      '2099-01-01',
+    );
+    expect(calls.at(-1)?.body).toMatchObject({ end_date: '2026-12-11' });
+    expect(covered()).toEqual([
+      expect.objectContaining({ from: '2026-11-01', to: '2026-12-11' }),
+    ]);
+  });
+
+  it('makes one daily read when two refreshes ask at once', async () => {
+    answer();
+    const api = service();
+    const results = await Promise.all([
+      api.refreshActivity(profileId, itemId),
+      api.refreshActivity(profileId, itemId),
+    ]);
+    expect(results.filter(result => result !== null)).toHaveLength(1);
+    expect(
+      calls.filter(call => call.path === '/investments/transactions/get'),
+    ).toHaveLength(1);
   });
 
   it.each([

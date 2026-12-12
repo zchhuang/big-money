@@ -260,8 +260,11 @@ The same batch carries the Item's investment data (see Portfolio):
 - **Activity:** the window the activity reads covered (Plaid's
   `activity_window` record), with the stored investment transactions dated
   in it.
-  - Within the window the stored rows are what Plaid last returned, because
-    each read replaces the rows of its own dates.
+  - Within the window the stored rows are what Plaid last returned, except
+    that Plaid's absence counts as removal only in the last 30 days, past a
+    2-day margin inside the read's start (PLAID.md). Older history that
+    ages out of an institution, or a record re-dated across the read's
+    start, is never flagged.
   - Rows outside the window are not sent, nor are rows stored before a
     window was recorded. With no window recorded (an Item read before
     W1.2 PR 3) there is no activity part until the next refresh records one.

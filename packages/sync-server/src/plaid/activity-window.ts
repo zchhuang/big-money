@@ -8,6 +8,9 @@ const DAY_MS = 86_400_000;
 // The refresh re-reads the last month, and Plaid keeps two years.
 const TRAILING_DAYS = 30;
 const HISTORY_DAYS = 730;
+// A record Plaid re-dates by a day or two can fall just before a read's
+// start; absence that close to the start is not taken as removal.
+const REMOVAL_MARGIN_DAYS = 2;
 // "Once a day", with slack for a refresh that runs a little early.
 const REREAD_AFTER_MS = 20 * 60 * 60_000;
 
@@ -65,8 +68,28 @@ export function trailingRead(stored: ActivityWindow | null, now: Date) {
   if (stored && now.getTime() - Date.parse(stored.readAt) < REREAD_AFTER_MS) {
     return null;
   }
-  const today = now.toISOString().slice(0, 10);
+  const today = calendarToday(now);
   const trailing = shift(today, -TRAILING_DAYS);
   const from = stored ? earlier(trailing, stored.to) : trailing;
   return { from: later(from, shift(today, -HISTORY_DAYS)), to: today };
+}
+
+export function calendarToday(now: Date) {
+  return now.toISOString().slice(0, 10);
+}
+
+/**
+ * The dates within a read where a stored record Plaid did not return counts
+ * as removed, or null for none. Only recent dates: the trailing month, past
+ * a margin inside the read's start. Older history can age out of what an
+ * institution serves, and absence there says nothing about removal.
+ */
+export function removalRange(read: { from: string; to: string }, now: Date) {
+  const today = calendarToday(now);
+  const from = shift(
+    later(read.from, shift(today, -TRAILING_DAYS)),
+    REMOVAL_MARGIN_DAYS,
+  );
+  const to = earlier(read.to, today);
+  return from <= to ? { from, to } : null;
 }

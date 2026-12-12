@@ -1926,6 +1926,15 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - A malformed row dated outside the window is not sent.
   - `activity-window.test.ts` unit-tests the window arithmetic.
   - The re-dated-record limit is documented in PLAID.md.
+- **Coordinator fixes.** Each has a test that failed first, and a mutation
+  of each fails one:
+  - Absence counts as removal only in the last 30 days, 2 days past the
+    read's start, so aged-out history and re-dated records are not flagged.
+  - A failed activity read is skipped as `failed` instead of failing the
+    job, unless it is a cancel or a repair error.
+  - The manual end date is clamped to today. Plaid Sandbox accepts a future
+    `end_date`, checked with a throwaway probe that printed codes only.
+  - The daily decision is made inside the Item's lock.
 - **Remaining:**
   - PR 3b: backfill job, "Load history", progress.
   - PR 4: unsupported accounts, "Add investments".

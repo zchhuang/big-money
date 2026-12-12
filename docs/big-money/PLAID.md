@@ -307,18 +307,21 @@ Snapshots replace holdings, liabilities, Auth, or Identity records.
   as `INGESTION_FAILED`.
 
 An investment activity read (`/investment-transactions`, or the refresh)
-makes the stored activity of its dates what Plaid returned. A stored record
-it left out is removed from this store, and the financial module keeps it,
-flagged as missing (FINANCIAL_DATA.md, Portfolio). The read takes an abort
-signal and commits nothing once cancelled. Plaid pages by offset, so a list
+stores what Plaid returned for its dates. A stored record it left out counts
+as removed only for recent dates: the last 30 days, from 2 days past the
+read's start. There it is removed from this store, and the financial module
+keeps it, flagged as missing (FINANCIAL_DATA.md, Portfolio). Older history
+can age out of what an institution serves, and a record Plaid re-dates by a
+day or two can fall just before the read, so absence there is not taken as
+removal. A read ends no later than today; the dates past today are not read
+or covered. Plaid Sandbox accepts a future `end_date`, so a UTC "today" ahead
+of the institution's date is safe. The read takes an abort signal and commits
+nothing once cancelled. Plaid pages by offset, so a list
 that changes during the read could skip a record and make it look gone: the
 read fails (`plaid-pagination-unstable`) and stores nothing unless every page
 reported the same total and the read returned exactly that many records.
 
-Known limit: a record Plaid re-dates to before the start of the read that
-next covers its old date is removed here and flagged missing. The daily read
-never reaches back that far, so the flag stays until a read covering its new
-date (the history backfill, W1.2 PR 3b) brings it back. No amounts are rounded or converted into Actual
+No amounts are rounded or converted into Actual
 ledger units here. Plaid's amount signs and investment quantities differ from
 Actual's cash ledger, so ledger projection/import is a separate next step.
 
@@ -374,8 +377,15 @@ L009) that the `connectors.refresh` background job runs.
 - **Investment activity:** read after the other products, when holdings
   were collected (not when they were skipped), at most once a day (20 hours
   since the last daily read). A read through the manual route does not count
-  as the daily read. Not due is reported as skipped `not_due`. A failing
-  activity read fails the run only after the other products are collected.
+  as the daily read. Not due is reported as skipped `not_due`.
+  - The daily decision is made inside the Item's lock, so two refreshes make
+    one read.
+  - A failed activity read is skipped as `failed`, and the read stays due for
+    the next scheduled refresh. This covers rate limits, Plaid outages,
+    refused requests and pages that shifted. Retrying the job would repeat
+    every other product's reads.
+  - Only a cancelled run, or an error the person must repair (sign in
+    again), fails the run, and only after the other products are collected.
   - The read runs to today from 30 days back, or from where the covered span
     ends if that is earlier, so the span stays one window. It never starts
     past Plaid's two years.

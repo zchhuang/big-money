@@ -3,8 +3,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { LinkTokenCreateRequest } from 'plaid/legacy';
 
 import {
+  calendarToday,
   coveredAfterRead,
   isActivityWindow,
+  removalRange,
   trailingRead,
 } from './activity-window';
 import type { PlaidClient } from './client';
@@ -119,19 +121,23 @@ export function createPlaidService(
   // becomes what Plaid returned: a stored record it left out is removed from
   // this mirror (the financial module keeps it, flagged as missing). The
   // range joins the covered window.
-  async function investmentTransactions(
+  // Runs inside `exclusive` for the Item.
+  async function readActivity(
     profileId: string,
     itemId: string,
     startDate: string,
-    endDate: string,
-    signal?: AbortSignal,
+    requestedEnd: string,
+    signal: AbortSignal | undefined,
     // Only the refresh's daily read counts as the daily read.
-    trailing = false,
+    trailing: boolean,
   ) {
-    requireProduct('investments');
-    requireInitialized(profileId, itemId, 'investments');
-    return exclusive(itemId, async () => {
+    {
       signal?.throwIfAborted();
+      const now = new Date();
+      // Dates past today hold nothing yet, so no read covers them.
+      const today = calendarToday(now);
+      const endDate = requestedEnd < today ? requestedEnd : today;
+      if (startDate > endDate) throw new Error('invalid-date-range');
       const row = store.item(profileId, itemId);
       const access_token = store.token(profileId, itemId);
       const records: FinancialRecord[] = [];
@@ -180,15 +186,17 @@ export function createPlaidService(
         throw new Error('plaid-pagination-unstable');
       }
       signal?.throwIfAborted();
+      const removal = removalRange({ from: startDate, to: endDate }, now);
       const removed = store
         .entries(profileId, itemId, 'investment_transaction')
         .filter(({ id, value }) => {
           const date = (value as { date?: unknown } | null)?.date;
           return (
+            removal !== null &&
             !returned.has(id) &&
             typeof date === 'string' &&
-            date >= startDate &&
-            date <= endDate
+            date >= removal.from &&
+            date <= removal.to
           );
         })
         .map(({ id }) => ({ kind: 'investment_transaction' as const, id }));
@@ -197,7 +205,7 @@ export function createPlaidService(
         stored,
         { from: startDate, to: endDate },
         trailing
-          ? new Date().toISOString()
+          ? now.toISOString()
           : (stored?.readAt ?? new Date(0).toISOString()),
       );
       store.apply(
@@ -211,7 +219,20 @@ export function createPlaidService(
         updated: records.length,
         ingestion: ingest(profileId, itemId),
       };
-    });
+    }
+  }
+  async function investmentTransactions(
+    profileId: string,
+    itemId: string,
+    startDate: string,
+    endDate: string,
+    signal?: AbortSignal,
+  ) {
+    requireProduct('investments');
+    requireInitialized(profileId, itemId, 'investments');
+    return exclusive(itemId, () =>
+      readActivity(profileId, itemId, startDate, endDate, signal, false),
+    );
   }
   // A signal stops a refresh before its next request and before it commits,
   // so a cancelled or timed-out job never writes.
@@ -617,16 +638,19 @@ export function createPlaidService(
     ) {
       requireProduct('investments');
       requireInitialized(profileId, itemId, 'investments');
-      const read = trailingRead(coveredWindow(profileId, itemId), new Date());
-      if (!read) return null;
-      return investmentTransactions(
-        profileId,
-        itemId,
-        read.from,
-        read.to,
-        signal,
-        true,
-      );
+      // Decided inside the Item's lock, so two refreshes make one read.
+      return exclusive(itemId, async () => {
+        const read = trailingRead(coveredWindow(profileId, itemId), new Date());
+        if (!read) return null;
+        return readActivity(
+          profileId,
+          itemId,
+          read.from,
+          read.to,
+          signal,
+          true,
+        );
+      });
     },
     remove(profileId: string, itemId: string) {
       return exclusive(itemId, async () => {
