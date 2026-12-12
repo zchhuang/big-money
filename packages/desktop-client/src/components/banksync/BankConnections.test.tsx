@@ -14,6 +14,7 @@ import {
 import { BankConnections } from './BankConnections';
 import { readPendingBankLink, writePendingBankLink } from './pendingBankLink';
 import {
+  HISTORY_POLL_MS,
   LINK_MAX_FAILURES,
   LINK_POLL_MS,
   LIST_POLL_LIMIT_MS,
@@ -40,6 +41,7 @@ function connection(
     institution: { id: null, name },
     refreshEveryMs,
     history,
+    investments: null,
     health: {
       state: 'healthy',
       action: null,
@@ -671,6 +673,8 @@ describe('investment history', () => {
     );
   }
   const target = '2024-12-11';
+  // The server's today: two years after the target.
+  const today = '2026-12-11';
 
   it('loads history on request and shows it loading until it is complete', async () => {
     let state: 'incomplete' | 'loading' | 'complete' = 'incomplete';
@@ -679,6 +683,7 @@ describe('investment history', () => {
         data: [
           brokerage({
             from: state === 'complete' ? target : '2026-11-11',
+            to: today,
             target,
             state,
           }),
@@ -697,7 +702,9 @@ describe('investment history', () => {
       ),
     ).toBeVisible();
     await userEvent.click(
-      row('Fixture Brokerage').getByRole('button', { name: 'Load history' }),
+      row('Fixture Brokerage').getByRole('button', {
+        name: 'Load history for Fixture Brokerage',
+      }),
     );
     expect(send).toHaveBeenCalledWith('bank-connection-load-history', {
       connectionId: 'conn-i',
@@ -708,7 +715,9 @@ describe('investment history', () => {
       ),
     ).toBeVisible();
     expect(
-      row('Fixture Brokerage').queryByRole('button', { name: 'Load history' }),
+      row('Fixture Brokerage').queryByRole('button', {
+        name: 'Load history for Fixture Brokerage',
+      }),
     ).toBeNull();
 
     state = 'complete';
@@ -721,14 +730,16 @@ describe('investment history', () => {
       ),
     ).toBeVisible();
     expect(
-      row('Fixture Brokerage').queryByRole('button', { name: 'Load history' }),
+      row('Fixture Brokerage').queryByRole('button', {
+        name: 'Load history for Fixture Brokerage',
+      }),
     ).toBeNull();
   }, 15_000);
 
   it('says a load stopped and offers it again', async () => {
     serve({
       'bank-connections-get': () => ({
-        data: [brokerage({ from: null, target, state: 'failed' })],
+        data: [brokerage({ from: null, to: null, target, state: 'failed' })],
       }),
     });
     renderSection();
@@ -739,14 +750,18 @@ describe('investment history', () => {
       ),
     ).toBeVisible();
     expect(
-      row('Fixture Brokerage').getByRole('button', { name: 'Load history' }),
+      row('Fixture Brokerage').getByRole('button', {
+        name: 'Load history for Fixture Brokerage',
+      }),
     ).toBeVisible();
   });
 
   it('explains a refused load', async () => {
     serve({
       'bank-connections-get': () => ({
-        data: [brokerage({ from: null, target, state: 'incomplete' })],
+        data: [
+          brokerage({ from: null, to: null, target, state: 'incomplete' }),
+        ],
       }),
       'bank-connection-load-history': () => ({ error: 'jobs-not-running' }),
     });
@@ -754,7 +769,7 @@ describe('investment history', () => {
     await screen.findByText('Fixture Brokerage');
     await userEvent.click(
       await row('Fixture Brokerage').findByRole('button', {
-        name: 'Load history',
+        name: 'Load history for Fixture Brokerage',
       }),
     );
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -767,6 +782,7 @@ describe('investment history', () => {
       'the server runs no background jobs',
       connection('conn-i', 'Fixture Brokerage', {}, null, {
         from: null,
+        to: null,
         target,
         state: 'incomplete',
       }),
@@ -778,20 +794,22 @@ describe('investment history', () => {
         'Fixture Brokerage',
         { state: 'action_needed', action: 'reauthorize' },
         6 * 3_600_000,
-        { from: null, target, state: 'failed' },
+        { from: null, to: null, target, state: 'failed' },
       ),
     ],
   ])('offers no Load history when %s', async (_, entity) => {
     serve({ 'bank-connections-get': () => ({ data: [entity] }) });
     renderSection();
     await screen.findByText('Fixture Brokerage');
-    expect(screen.queryByRole('button', { name: 'Load history' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Load history/ })).toBeNull();
   });
 
   it('explains a load refused for a connection without investments', async () => {
     serve({
       'bank-connections-get': () => ({
-        data: [brokerage({ from: null, target, state: 'incomplete' })],
+        data: [
+          brokerage({ from: null, to: null, target, state: 'incomplete' }),
+        ],
       }),
       'bank-connection-load-history': () => ({
         error: 'plaid-product-not-initialized',
@@ -801,7 +819,7 @@ describe('investment history', () => {
     await screen.findByText('Fixture Brokerage');
     await userEvent.click(
       await row('Fixture Brokerage').findByRole('button', {
-        name: 'Load history',
+        name: 'Load history for Fixture Brokerage',
       }),
     );
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -809,13 +827,357 @@ describe('investment history', () => {
     );
   });
 
+  it('says a failed load stopped, even when the latest days lag behind', async () => {
+    serve({
+      'bank-connections-get': () => ({
+        data: [
+          brokerage({
+            from: '2026-06-01',
+            to: '2026-10-15',
+            target,
+            state: 'failed',
+          }),
+        ],
+      }),
+    });
+    renderSection();
+    await screen.findByText('Fixture Brokerage');
+    expect(await row('Fixture Brokerage').findByText(/stopped/)).toBeVisible();
+  });
+
+  it('shows the span read when the latest days lag behind', async () => {
+    serve({
+      'bank-connections-get': () => ({
+        data: [
+          brokerage({
+            from: target,
+            to: '2026-10-15',
+            target,
+            state: 'complete',
+          }),
+        ],
+      }),
+    });
+    renderSection();
+    await screen.findByText('Fixture Brokerage');
+    const line = await row('Fixture Brokerage').findByText(
+      'Investment activity Dec 2024 – Oct 2026',
+    );
+    expect(line).toHaveAttribute('aria-live', 'polite');
+  });
+
+  it('keeps checking, more slowly, on a load that outlasts the poll limit', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serve({
+      'bank-connections-get': () => ({
+        data: [brokerage({ from: null, to: null, target, state: 'loading' })],
+      }),
+    });
+    renderSection();
+    await screen.findByText('Fixture Brokerage');
+    const reads = () =>
+      vi
+        .mocked(send)
+        .mock.calls.filter(([name]) => name === 'bank-connections-get').length;
+    await act(() => vi.advanceTimersByTimeAsync(LIST_POLL_LIMIT_MS + 1_000));
+    const settled = reads();
+    await act(() => vi.advanceTimersByTimeAsync(LIST_POLL_MS * 4));
+    expect(reads()).toBe(settled);
+    await act(() => vi.advanceTimersByTimeAsync(HISTORY_POLL_MS));
+    expect(reads()).toBeGreaterThan(settled);
+  });
+
   it('offers no history for a connection without investments', async () => {
     serve({ 'bank-connections-get': () => ({ data: [healthy] }) });
     renderSection();
     await screen.findByText('Fixture Credit Union');
-    expect(screen.queryByRole('button', { name: 'Load history' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Load history/ })).toBeNull();
     expect(screen.queryByText(/Investment activity/)).toBeNull();
   });
+});
+
+describe('adding investments', () => {
+  const addable = {
+    ...connection('conn-i', 'Fixture Brokerage', {}),
+    investments: 'can_add' as const,
+  };
+  function addButton() {
+    return row('Fixture Brokerage').findByRole('button', {
+      name: 'Add investments for Fixture Brokerage',
+    });
+  }
+
+  it('adds investments to a connection that has an investment account', async () => {
+    let added = false;
+    serve({
+      'bank-connections-get': () => ({
+        data: [added ? { ...addable, investments: 'collected' } : addable],
+      }),
+      'bank-connection-add-investments': () => {
+        added = true;
+        return { data: { status: 'added' } };
+      },
+    });
+    renderSection();
+    await screen.findByText('Fixture Brokerage');
+    await userEvent.click(await addButton());
+    expect(send).toHaveBeenCalledWith('bank-connection-add-investments', {
+      connectionId: 'conn-i',
+    });
+    await waitFor(() =>
+      expect(
+        row('Fixture Brokerage').queryByRole('button', {
+          name: /^Add investments/,
+        }),
+      ).toBeNull(),
+    );
+  });
+
+  it('asks for consent in update mode, then adds investments once it is given', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let consented = false;
+    serve({
+      'bank-connections-get': () => ({ data: [addable] }),
+      'bank-connection-add-investments': () =>
+        consented
+          ? { data: { status: 'added' } }
+          : { error: 'plaid-consent-required' },
+      'bank-connection-link': () => started,
+      'bank-connection-link-complete': () => {
+        consented = true;
+        return { data: { connectionId: 'conn-i' } };
+      },
+    });
+    renderSection();
+    await screen.findByText('Fixture Brokerage');
+    await userEvent.click(await addButton());
+    expect(
+      await row('Fixture Brokerage').findByText(
+        'Plaid needs your permission to read investments for this connection.',
+      ),
+    ).toBeVisible();
+    expect(window.open).not.toHaveBeenCalled();
+    await userEvent.click(
+      row('Fixture Brokerage').getByRole('button', {
+        name: 'Allow investments for Fixture Brokerage',
+      }),
+    );
+    expect(send).toHaveBeenCalledWith('bank-connection-link', {
+      connectionId: 'conn-i',
+      product: 'investments',
+    });
+    expect(stored()).toMatchObject({ product: 'investments' });
+    await poll();
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(send)
+          .mock.calls.filter(
+            ([name]) => name === 'bank-connection-add-investments',
+          ),
+      ).toHaveLength(2),
+    );
+  });
+
+  it('adds investments once a consent sign-in finishes after a reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    writePendingBankLink(SCOPE, {
+      sessionId: 'session-1',
+      url: 'https://link.fixture.test/s',
+      deadline: Date.now() + 60_000,
+      connectionId: 'conn-i',
+      product: 'investments',
+    });
+    serve({
+      'bank-connections-get': () => ({ data: [addable] }),
+      'bank-connection-add-investments': () => ({ data: { status: 'added' } }),
+      'bank-connection-link-complete': () => ({
+        data: { connectionId: 'conn-i' },
+      }),
+    });
+    renderSection();
+    await screen.findByText('Fixture Brokerage');
+    await poll();
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith('bank-connection-add-investments', {
+        connectionId: 'conn-i',
+      }),
+    );
+  });
+
+  it('keeps one connection busy while another one finishes adding', async () => {
+    const other = {
+      ...connection('conn-j', 'Fixture Credit Union', {}),
+      investments: 'can_add' as const,
+    };
+    const finish: Record<string, () => void> = {};
+    serve({
+      'bank-connections-get': () => ({ data: [addable, other] }),
+      'bank-connection-add-investments': args =>
+        new Promise(resolve => {
+          const id =
+            typeof args === 'object' && args !== null && 'connectionId' in args
+              ? String(args.connectionId)
+              : '';
+          finish[id] = () =>
+            resolve({ data: { status: 'added', holdings: 'stored' } });
+        }),
+    });
+    renderSection();
+    await screen.findByText('Fixture Credit Union');
+    await userEvent.click(await addButton());
+    await userEvent.click(
+      await row('Fixture Credit Union').findByRole('button', {
+        name: 'Add investments for Fixture Credit Union',
+      }),
+    );
+    await act(async () => finish['conn-j']());
+    await waitFor(() =>
+      expect(
+        row('Fixture Credit Union').getByRole('button', {
+          name: 'Add investments for Fixture Credit Union',
+        }),
+      ).toBeEnabled(),
+    );
+    expect(
+      row('Fixture Brokerage').getByRole('button', {
+        name: 'Add investments for Fixture Brokerage',
+      }),
+    ).toBeDisabled();
+    await act(async () => finish['conn-i']());
+  });
+
+  it('says when the bank has no investments to add', async () => {
+    serve({
+      'bank-connections-get': () => ({ data: [addable] }),
+      'bank-connection-add-investments': () => ({
+        error: 'plaid-product-not-supported',
+      }),
+    });
+    renderSection();
+    await screen.findByText('Fixture Brokerage');
+    await userEvent.click(await addButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'does not offer investments for this connection',
+    );
+  });
+
+  it('offers no Add investments while the bank needs a new sign-in', async () => {
+    serve({
+      'bank-connections-get': () => ({
+        data: [
+          {
+            ...addable,
+            health: {
+              ...addable.health,
+              state: 'action_needed',
+              action: 'reauthorize',
+            },
+          },
+        ],
+      }),
+    });
+    renderSection();
+    await screen.findByText('Fixture Brokerage');
+    expect(
+      screen.queryByRole('button', { name: /^Add investments/ }),
+    ).toBeNull();
+  });
+});
+
+describe('investment accounts without holdings', () => {
+  function investmentAccount(
+    id: string,
+    name: string,
+    holdings: 'tracked' | 'missing',
+  ) {
+    return {
+      id,
+      name,
+      type: 'investment' as const,
+      currency: { code: 'USD', scale: 2 },
+      actualFileId: null,
+      actualAccountId: null,
+      importStartDate: null,
+      connections: [{ provider: 'plaid', connectionId: 'conn-i' }],
+      holdings,
+    };
+  }
+  it('reads the accounts again once investments are added, so no stale note shows', async () => {
+    let added = false;
+    serve({
+      'bank-connections-get': () => ({
+        data: [
+          {
+            ...connection('conn-i', 'Fixture Brokerage', {}),
+            investments: added ? 'collected' : 'can_add',
+          },
+        ],
+      }),
+      'bank-connection-add-investments': () => {
+        added = true;
+        return { data: { status: 'added' } };
+      },
+      'financial-accounts-get': () => ({
+        data: [
+          investmentAccount(
+            'fa-1',
+            'Fixture IRA',
+            added ? 'tracked' : 'missing',
+          ),
+        ],
+      }),
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Accounts · / }),
+    );
+    const ira = await screen.findByRole('listitem', { name: 'Fixture IRA' });
+    expect(
+      within(ira).getByText(/Add investments to bring them in/),
+    ).toBeVisible();
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Add investments for Fixture Brokerage',
+      }),
+    );
+    await waitFor(() => expect(within(ira).queryByText(/Holdings/)).toBeNull());
+  });
+
+  it.each([
+    ['collected', "Holdings don't come through this connection"],
+    [
+      'can_add',
+      'Holdings are not collected yet. Add investments to bring them in.',
+    ],
+  ] as const)(
+    'says why an account has no holdings when the connection investments are %s',
+    async (investments, note) => {
+      serve({
+        'bank-connections-get': () => ({
+          data: [
+            { ...connection('conn-i', 'Fixture Brokerage', {}), investments },
+          ],
+        }),
+        'financial-accounts-get': () => ({
+          data: [
+            investmentAccount('fa-1', 'Fixture IRA', 'missing'),
+            investmentAccount('fa-2', 'Fixture brokerage', 'tracked'),
+          ],
+        }),
+      });
+      renderSection();
+      await userEvent.click(
+        await screen.findByRole('button', { name: /Accounts · / }),
+      );
+      const ira = await screen.findByRole('listitem', { name: 'Fixture IRA' });
+      expect(within(ira).getByText(note)).toBeVisible();
+      const tracked = screen.getByRole('listitem', {
+        name: 'Fixture brokerage',
+      });
+      expect(within(tracked).queryByText(/Holdings/)).toBeNull();
+    },
+  );
 });
 
 describe('bank account mapping', () => {

@@ -122,6 +122,23 @@ describe('bank connection handlers', () => {
       {},
       headers,
     );
+    await app.handlers['bank-connection-add-investments']({
+      connectionId: 'a/b',
+    });
+    expect(post).toHaveBeenCalledWith(
+      plaidUrl('/items/a%2Fb/investments'),
+      {},
+      headers,
+    );
+    await app.handlers['bank-connection-link']({
+      connectionId: 'a/b',
+      product: 'investments',
+    });
+    expect(post).toHaveBeenCalledWith(
+      plaidUrl('/link'),
+      { itemId: 'a/b', product: 'investments' },
+      headers,
+    );
     await app.handlers['bank-connection-remove']({ connectionId: 'a/b' });
     expect(del).toHaveBeenCalledWith(plaidUrl('/items/a%2Fb'), {}, headers);
   });

@@ -2062,3 +2062,78 @@ and completed-task reports. Their checks are historical results, not new reruns.
   without the budget check.
 - **Remaining:** the review list for proposed transfers, rejecting and
   linking by hand, and D4 (PR 4).
+
+## 2026-12-12 — W1.2 PR 4: unsupported accounts and Add investments (`claude/w1-2-unsupported-investments`)
+
+- **Scope:** Bank Sync's connections and accounts panel (sync server,
+  loot-core, desktop client), plus the review nits from #43.
+- **Changes:**
+  - `service.addInvestments` makes one holdings read, then re-reads and
+    stores the Item under its lock. Plaid's consent and unsupported codes
+    become `plaid-consent-required` and `plaid-product-not-supported`.
+  - `service.investmentsState` returns `collected`, `can_add` (the Item has
+    an investment account) or null.
+  - Route `POST /plaid/items/:id/investments` queues a refresh. Update mode
+    takes a `product` and asks consent for only that one.
+  - `GET /plaid/connections` adds `investments` and `history.to`.
+  - `/financial/accounts` adds `holdings` (`tracked`, `missing` or null).
+  - loot-core handler `bank-connection-add-investments`; `bank-connection-link`
+    takes `product`.
+  - The row has **Add investments** and, on consent, **Allow investments**.
+    That opens update mode, and the app adds again once Link completes. The
+    pending link keeps the product.
+  - The accounts panel says why an investment account has no holdings.
+  - #43 nits:
+    - A history load past the 10-minute poll limit is read every 60 s.
+    - The line shows a span when `to` lags more than three days.
+    - Load history has an accessible name per connection, and the line is a
+      polite live region.
+    - The cancel test is renamed.
+- **Decisions:**
+  - Add investments is its own route, so the guard still keeps every other
+    read from starting the product's billing.
+  - `can_add` needs an investment account on the Item, so the button is not
+    offered to a checking-only bank.
+  - The accounts list reloads when a connection's `investments` changes, so
+    a stale note does not show.
+- **Checks:**
+  - Tests were written first and failed.
+  - These mutations each fail a test: no re-add after consent, consent shown
+    as an error, no slow poll, no holdings note, Add shown during sign-in, no
+    Item re-read, `can_add` without an investment account, consent code
+    unmapped, update mode without consent, holdings never missing.
+  - Sandbox probe (codes only, Items removed): a holdings read on a
+    Transactions-only Item added Investments to `products`.
+  - Local Sandbox server, throwaway account, seeded Transactions-only Item:
+    Add investments brought the 401k's holdings and started activity.
+    Screenshots are in `docs/pr-evidence/w1-add-investments/`.
+  - A fresh-context review found nothing must-fix. Its should-fixes are
+    fixed, each with a test that failed first:
+    - Adding investments keeps the Item's status (a new `saveMetadata`, not
+      `saveItem`).
+    - The product is recorded even if `/item/get` fails after the holdings
+      read.
+    - `holdings` checks for a snapshot with one scoped query, opening none.
+    - A failed load says it stopped instead of a span.
+    - The profile-scoping test now forces a shared account id.
+    - A consent link resumed after a reload adds investments.
+  - Nits fixed: Add is disabled while in flight, and Allow has a name per
+    connection. The consent line is a live region, and a type guard replaces
+    a cast. An Item that already collects reads nothing.
+  - Coordinator review of #44, each fix with a test that failed first and a
+    mutation it catches:
+    - A holdings read that fails after Plaid added the product now asks
+      `/item/get`. If that lists Investments, they are recorded and the
+      route answers `holdings: 'pending'`.
+    - The already-added check runs inside the Item lock (`readSnapshot` is
+      the unlocked body of `takeSnapshot`).
+    - The in-flight Add state is kept per connection.
+    - Left out: keeping the consent prompt across reloads, and remembering
+      `plaid-product-not-supported`. Either costs at most one more click,
+      and neither starts billing.
+- **Remaining:**
+  - The consent branch runs only against fixtures, because Sandbox does not
+    enforce consent.
+  - A failed history load still does not say why.
+  - The client works out the server's today from the 730-day target; a
+    server-sent flag would be sturdier if the window changes.

@@ -87,6 +87,8 @@ function failure(error: unknown, res: Response) {
   if (
     message === 'plaid-item-needs-new-link' ||
     message === 'plaid-product-not-initialized' ||
+    message === 'plaid-consent-required' ||
+    message === 'plaid-product-not-supported' ||
     message === 'plaid-token-unreadable'
   ) {
     res.status(409).send({ status: 'error', reason: message });
@@ -216,8 +218,12 @@ export function createPlaidRouter(
   route('get', '/items', (_req, service, profileId) => service.list(profileId));
   // The Connections screen: each Item with its institution and health.
   route('get', '/connections', (_req, service, profileId) =>
-    plaidConnections(service.list(profileId), resolveJobs(), profileId, id =>
-      service.activityHistory(profileId, id),
+    plaidConnections(
+      service.list(profileId),
+      resolveJobs(),
+      profileId,
+      id => service.activityHistory(profileId, id),
+      id => service.investmentsState(profileId, id),
     ),
   );
   // "Refresh now": queues the same job the schedule runs, or joins it.
@@ -239,6 +245,21 @@ export function createPlaidRouter(
     const jobs = resolveJobs();
     if (!jobs) throw new Error('jobs-not-running');
     return enqueueBackfill(jobs, profileId, itemId);
+  });
+  // "Add investments": the first holdings read adds the product to the
+  // Item, then a refresh collects the rest.
+  route('post', '/items/:id/investments', async (req, service, profileId) => {
+    const itemId = String(req.params.id);
+    const result = await service.addInvestments(profileId, itemId);
+    const jobs = resolveJobs();
+    if (jobs) {
+      scheduleQuietly(() =>
+        enqueueRefresh(jobs, profileId, plaidPayload(itemId), {
+          rerunIfRunning: true,
+        }),
+      );
+    }
+    return result;
   });
   route('post', '/link', (req, service, profileId) => {
     const itemId: unknown = req.body?.itemId;

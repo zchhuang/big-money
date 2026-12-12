@@ -12,6 +12,8 @@ export type PendingBankLink = {
   connectionId?: string;
   /** A new connection that replaces this dead one once it succeeds. */
   replaces?: string;
+  /** Consent for this product; adding it runs again once given. */
+  product?: 'investments';
 };
 
 function storageKey(scope: string) {
@@ -45,6 +47,9 @@ export function readPendingBankLink(scope: string): PendingBankLink | null {
       deadline,
       connectionId: optionalText(value, 'connectionId'),
       replaces: optionalText(value, 'replaces'),
+      ...(optionalText(value, 'product') === 'investments'
+        ? { product: 'investments' as const }
+        : {}),
     };
   } catch {
     // Unreadable storage holds no wait worth resuming.

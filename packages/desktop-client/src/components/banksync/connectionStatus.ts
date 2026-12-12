@@ -179,6 +179,8 @@ export function describeError(t: TFunction, reason: string): string {
       return t('That bank sign-in is no longer available. Start again.');
     case 'plaid-product-not-initialized':
       return t('This connection has no investment accounts to load.');
+    case 'plaid-product-not-supported':
+      return t('This bank does not offer investments for this connection.');
     case 'jobs-not-running':
       return t(
         'This server does not refresh connections in the background, so Refresh now and Load history are unavailable.',
@@ -229,6 +231,8 @@ export function describeError(t: TFunction, reason: string): string {
   }
 }
 
+const DAY_MS = 86_400_000;
+
 // A calendar date as month and year, in the person's language.
 function monthOf(date: string, language: string | undefined) {
   const options = {
@@ -252,6 +256,23 @@ export function historyStatus(
   language?: string,
 ): string {
   const since = history.from && monthOf(history.from, language);
+  // The latest days read lag more than a few days behind the server's
+  // today (the target is two years before it): say the span instead.
+  const serverToday = Date.parse(`${history.target}T00:00:00Z`) + 730 * DAY_MS;
+  const lagDays = history.to
+    ? (serverToday - Date.parse(`${history.to}T00:00:00Z`)) / DAY_MS
+    : 0;
+  if (
+    (history.state === 'complete' || history.state === 'incomplete') &&
+    since &&
+    history.to &&
+    lagDays > 3
+  ) {
+    return t('Investment activity {{since}} – {{until}}', {
+      since,
+      until: monthOf(history.to, language),
+    });
+  }
   switch (history.state) {
     case 'loading':
       return since

@@ -198,29 +198,49 @@ or `/snapshot/liabilities`, and `/investment-transactions`, answer 409
 product, before any Plaid request. `/snapshot/auth` and `/snapshot/identity`
 are guarded the same way, so a server that only asks consent for Auth or
 Identity never starts their per-call fee from a read. Update mode (`POST /link` with an
-`itemId`) only re-authorizes: adding a `product` to it is refused with 400
-`invalid-product`.
+`itemId`) re-authorizes. With a `product` from the server's allowlist it also
+asks consent for that one product (`additional_consented_products`, and no
+`products`); a product the server does not collect is refused with 400
+`plaid-product-not-configured`.
 
-**Adding Investments to an existing Item.** The plan's "Add investments" action
-(PR 4) works like this:
+**Adding Investments to an existing Item.** `GET /connections` gives each
+connection `investments`: `collected` when the Item has the product, `can_add`
+when it does not but one of its accounts is an investment account, otherwise
+null (also null when the server does not collect Investments). Bank Sync shows
+**Add investments** for `can_add`, and `POST /items/:id/investments` does it:
 
-- **Consented at Link** (any default Link from this change on): Plaid adds
-  the product, and starts its billing, on the first call to its endpoint. No
-  update mode is needed. The existing routes cannot do this:
-  `snapshot('investments')` and `/investment-transactions` answer 409
-  `plaid-product-not-initialized` for such an Item, on purpose. PR 4 needs
-  its own explicit path that:
-  1. calls the product endpoint once, after the user asks;
-  2. re-reads the Item (`/item/get`) and stores its metadata, so `products`
-     or `billed_products` list the product and the guard and the refresh
-     accept it.
-- **Not consented** (linked before this change with Investments neither
-  optional nor consented, or a user who declined): the call fails. The user
-  grants consent in update mode, through a Link token for the Item that lists
-  the product in `additional_consented_products`.
+1. One `/investments/holdings/get` call, after the person asks. Plaid adds
+   the product, and starts its billing, on that first call. Its holdings are
+   stored like any snapshot.
+2. Under the Item lock, `/item/get` again, and the metadata is stored, so
+   `products` lists Investments and the guard and the refresh accept it.
+3. A refresh is queued, which reads activity and the rest.
 
-Both are Plaid's documented behavior, read 2026-12-11; neither has been run
-yet.
+All three run under one Item lock, including the check that the Item already
+collects Investments, so two adds at once read holdings once. If the holdings
+read fails for another reason (a timeout after Plaid answered,
+`PRODUCT_NOT_READY`, a failed store), the route asks `/item/get`. If that lists
+Investments, they are recorded and the answer is
+`{ status: 'added', holdings: 'pending' }`: the refresh reads the holdings.
+Otherwise the error stands and nothing is recorded.
+
+The other routes keep refusing an Item without the product
+(`plaid-product-not-initialized`), so nothing else starts the billing.
+Failures answer 409 and change nothing:
+
+- `plaid-consent-required` (Plaid's `ADDITIONAL_CONSENT_REQUIRED`): the Item
+  was linked without consent for Investments. The row asks for it with
+  **Allow investments**, which opens update mode with
+  `product: 'investments'`. Once Link completes, the app calls add again.
+- `plaid-product-not-supported` (`NO_INVESTMENT_ACCOUNTS`,
+  `PRODUCTS_NOT_SUPPORTED`): the bank offers no investments here.
+
+On Sandbox (2026-12-12, `ins_109508` and `ins_109511`, Items created with
+Transactions only): `/investments/holdings/get` succeeded, after which the
+Item listed Investments in `products` and `billed_products`, and an
+update-mode Link token with `additional_consented_products` was accepted.
+Sandbox does not enforce consent, so the consent branch is tested with
+fixtures only.
 
 **Migration for an existing `.env.plaid`.** A file made from the old example
 sets `PLAID_OPTIONAL_PRODUCTS=investments,liabilities` explicitly, which keeps

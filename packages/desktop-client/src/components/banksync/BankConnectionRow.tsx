@@ -41,6 +41,11 @@ type BankConnectionRowProps = {
   onReconnect: () => void;
   onRefresh: () => void;
   onLoadHistory: () => void;
+  onAddInvestments: () => void;
+  onAllowInvestments: () => void;
+  /** Plaid needs the person's consent before investments can be added. */
+  needsInvestmentsConsent?: boolean;
+  isAddingInvestments?: boolean;
   onDisconnect: () => void;
   /** How many of its bank accounts go to this budget; absent: none shown. */
   accountSummary?: { total: number; inBudget: number };
@@ -58,6 +63,10 @@ export function BankConnectionRow({
   onReconnect,
   onRefresh,
   onLoadHistory,
+  onAddInvestments,
+  onAllowInvestments,
+  needsInvestmentsConsent = false,
+  isAddingInvestments = false,
   onDisconnect,
   accountSummary,
   accountsPanel,
@@ -80,6 +89,8 @@ export function BankConnectionRow({
     (history?.state === 'incomplete' || history?.state === 'failed') &&
     connection.refreshEveryMs !== null &&
     !needsSignIn(health.action);
+  const canAddInvestments =
+    connection.investments === 'can_add' && !needsSignIn(health.action);
   const status = connectionStatus(t, health, now);
   const hint = connectionHint(t, health);
   const name = institution.name ?? t('Bank connection');
@@ -106,8 +117,23 @@ export function BankConnectionRow({
           {hint ?? refreshSchedule(t, connection.refreshEveryMs)}
         </Text>
         {historyLine && (
-          <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+          <Text
+            aria-live="polite"
+            style={{ fontSize: 12, color: theme.pageTextSubdued }}
+          >
             {historyLine}
+          </Text>
+        )}
+        {canAddInvestments && needsInvestmentsConsent && (
+          <Text
+            role="status"
+            aria-live="polite"
+            style={{ fontSize: 12, color: theme.warningText }}
+          >
+            <Trans>
+              Plaid needs your permission to read investments for this
+              connection.
+            </Trans>
           </Text>
         )}
         {accountSummary && (
@@ -195,8 +221,35 @@ export function BankConnectionRow({
                 <Trans>Reconnect</Trans>
               </Button>
             )}
+            {canAddInvestments &&
+              (needsInvestmentsConsent ? (
+                <Button
+                  size={size}
+                  variant="normal"
+                  isDisabled={isLinking}
+                  aria-label={t('Allow investments for {{name}}', { name })}
+                  onPress={onAllowInvestments}
+                >
+                  <Trans>Allow investments</Trans>
+                </Button>
+              ) : (
+                <Button
+                  size={size}
+                  variant="bare"
+                  aria-label={t('Add investments for {{name}}', { name })}
+                  isDisabled={isAddingInvestments}
+                  onPress={onAddInvestments}
+                >
+                  <Trans>Add investments</Trans>
+                </Button>
+              ))}
             {canLoadHistory && (
-              <Button size={size} variant="bare" onPress={onLoadHistory}>
+              <Button
+                size={size}
+                variant="bare"
+                aria-label={t('Load history for {{name}}', { name })}
+                onPress={onLoadHistory}
+              >
                 <Trans>Load history</Trans>
               </Button>
             )}

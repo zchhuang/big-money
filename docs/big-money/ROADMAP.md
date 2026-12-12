@@ -150,7 +150,14 @@ become budget rows.
     with a **Load history** button.
   - On a local Sandbox server, the button loaded Nov 2026 back to Dec 2024 in
     about 5 seconds, and the row showed loading, then complete.
-- **Next:** unsupported-account behavior (part 4).
+- **Unsupported accounts and Add investments, part 4
+  (`claude/w1-2-unsupported-investments`):**
+  - Bank Sync says why an investment account has no holdings, and offers
+    **Add investments** on a connection linked without them. If Plaid wants
+    consent first, **Allow investments** opens update mode for it.
+  - On a local Sandbox server, Add investments on a Transactions-only Item
+    brought its holdings and started its activity in one click.
+- **Next:** validate the user's own Fidelity accounts (needs the user).
 - **Billing (decided 2026-12-11):** Investments and Liabilities are requested
   through `additional_consented_products`, and investment activity calls are
   approved. The change is in its own PR (`claude/w1-2-consented-products`).

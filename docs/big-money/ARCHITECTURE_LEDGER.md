@@ -401,8 +401,11 @@ from a re-read window is flagged, never deleted. The history load is
 `claude/w1-2-history-backfill`: the `plaid.activity-backfill` job (owner: the
 profile, key: the Item) extends the covered window back two years, and the
 window is its only progress state. `GET /plaid/connections` reports it as
-`history`. See [FINANCIAL_DATA.md](FINANCIAL_DATA.md#portfolio) and
-[PLAID.md](PLAID.md).
+`history`. Adding Investments to an Item is
+`claude/w1-2-unsupported-investments`: `POST /plaid/items/:id/investments` is
+the one path that starts the product on an existing Item, and
+`/financial/accounts` reports each investment account's `holdings`. See
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#portfolio) and [PLAID.md](PLAID.md).
 
 Decision (coordinator, W1.2 plan D1, 2026-12-11): W1.2 builds the ingest half
 of W5.1 in `financial/portfolio/`, following the approved W5 plan.
