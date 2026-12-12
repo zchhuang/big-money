@@ -2762,3 +2762,17 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Screenshots: `docs/pr-evidence/w2-2-refund-sandbox/`.
 - **Remaining:** an automatic refund link on real merchant data, and Venmo
   request evidence, wait on the user's institutions and W1.3's Gmail fetch.
+
+## 2026-12-12 — W2.2 slice 3 plan: wallet funding and withdrawals (`claude/w2-2-wallets-plan`)
+
+- **Scope:** `plans/w2-2-wallets.md`, design first, for the user's decisions.
+  Docs only.
+- **Found in the code (not run):** the Venmo source already splits funding
+  legs and fees, and slice 1's transfer matching probably links bank-funded
+  payments and cash-outs. Gaps: Plaid's `transferHint: false` blocks
+  linking; card-funded payments count twice (their funding leg is
+  unverified, so it never reaches the budget); payments with no stated
+  funding are left out; bank posting can exceed the 5-day window.
+- **Decisions proposed:** six, each with a recommendation, from the
+  Plaid veto to top-ups.
+- **Remaining:** the user's decisions, then milestones 1–5.
