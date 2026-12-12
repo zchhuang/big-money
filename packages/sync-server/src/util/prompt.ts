@@ -20,7 +20,7 @@ export async function promptPassword() {
   return password;
 }
 
-async function askForPassword(prompt: string) {
+export async function askForPassword(prompt: string) {
   let dataListener: (key: Buffer) => void = () => null;
   let endListener: () => void = () => null;
 

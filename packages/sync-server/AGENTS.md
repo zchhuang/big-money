@@ -20,6 +20,7 @@ is to convert them.
 | `src/gmail/`      | Gmail message decoding: a pure decoder of `format=full` message resources (headers, charsets, HTML to text) and Gmail's own DKIM verdict; no mailbox access, no sender knowledge | [GMAIL.md](../../docs/big-money/GMAIL.md)                               |
 | `src/profiles/`   | Financial profiles and membership: who owns bank data, which budgets a profile holds                                                                                             | [PROFILES.md](../../docs/big-money/PROFILES.md)                         |
 | `src/alerts/`     | Alerts (W10): sources evaluated as jobs, a profile's alerts and each member's read state, the `/alerts` inbox routes; reads other modules only through their own functions       | [ALERTS.md](../../docs/big-money/ALERTS.md)                             |
+| `src/backups/`    | Whole-server backups: online SQLite snapshot, age-encrypted archive to public keys, local folder target, verified restore; never holds a private key or the vault key            | [BACKUP.md](../../docs/big-money/BACKUP.md)                             |
 | `migrations/`     | Schema for these modules, in Actual's server account database                                                                                                                    | [Architecture ledger](../../docs/big-money/ARCHITECTURE_LEDGER.md)      |
 
 Both modules follow the
