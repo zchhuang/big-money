@@ -1265,7 +1265,8 @@ describe('bank account mapping', () => {
     already: [],
     alsoHere: [],
     ownRowsOutside: 0,
-    balances: { bank: null, account: 0, adds: 0 },
+    balances: { bank: null, account: 0, adds: 0, follows: 0, pending: 0 },
+    openingWaits: false,
   };
   // Confirms the preview the last choice opened.
   async function importPreviewed() {
@@ -1662,7 +1663,13 @@ describe('bank account mapping', () => {
       },
       overlaps,
       // The bank's balance is the opening plus its rows.
-      balances: { bank: 114144, account: -6656, adds: -5856 },
+      balances: {
+        bank: 114144,
+        account: -6656,
+        adds: -5856,
+        follows: 0,
+        pending: 0,
+      },
     };
     function serveOne(
       preview: unknown,
@@ -1717,7 +1724,13 @@ describe('bank account mapping', () => {
           opening: 154500,
         },
         overlaps: [overlaps[0]],
-        balances: { bank: 150000, account: -4500, adds: -4500 },
+        balances: {
+          bank: 150000,
+          account: -4500,
+          adds: -4500,
+          follows: 0,
+          pending: 0,
+        },
       });
       renderSection();
       await openAccounts();
@@ -1763,7 +1776,13 @@ describe('bank account mapping', () => {
             },
           ],
           ownRowsOutside: 1,
-          balances: { bank: 500000, account: 50000, adds: 125 },
+          balances: {
+            bank: 500000,
+            account: 50000,
+            adds: 125,
+            follows: 0,
+            pending: 0,
+          },
         },
         {},
         bankAccount('fa-3', 'Fixture card', 'acct-checking'),
@@ -1787,6 +1806,71 @@ describe('bank account mapping', () => {
       const figures = within(shown).getByRole('group', { name: 'Balances' });
       expect(figures).toHaveTextContent('This account after import+501.25');
       expect(figures).toHaveTextContent('Difference−4,498.75');
+    });
+
+    it('says when the opening comes a sync later, or waits for another device, and keeps pending apart', async () => {
+      const merging = {
+        ...emptyPreview,
+        revision: 'r5',
+        summary: {
+          rows: 1,
+          pending: 0,
+          months: [{ month: '2026-11', rows: 1, inflow: 0, outflow: -556 }],
+          opening: 100556,
+        },
+        overlaps: [overlaps[2]],
+        balances: {
+          bank: 100000,
+          account: -556,
+          adds: -556,
+          follows: 0,
+          pending: -1200,
+        },
+      };
+      serveOne(merging);
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      let shown = await panel();
+      expect(within(shown).getByText('+1,005.56')).toBeVisible();
+      expect(
+        within(shown).getByText(
+          "Added at the second bank sync: the first gives your merged transactions the bank's IDs.",
+        ),
+      ).toBeVisible();
+      await userEvent.click(
+        within(shown).getByRole('button', { name: 'Cancel' }),
+      );
+
+      serveOne({ ...merging, revision: 'r6', openingWaits: true });
+      await choose('Fixture card', 'Savings');
+      shown = await panel();
+      expect(within(shown).queryByText(/Starting balance/)).toBeNull();
+      expect(
+        within(shown).getByText(
+          'The Starting Balance waits until this device has the transactions another device imported.',
+        ),
+      ).toBeVisible();
+      const figures = within(shown).getByRole('group', { name: 'Balances' });
+      expect(figures).toHaveTextContent('Pending, in neither−12.00');
+    });
+
+    it('says rows on another device are not in a new account', async () => {
+      serveOne({
+        ...emptyPreview,
+        revision: 'r7',
+        already: [{ account: null, name: null, rows: 2 }],
+      });
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'New account: Fixture card');
+      const shown = await panel();
+      expect(
+        within(shown).getByText(
+          '2 transactions are already in this budget on another device.',
+        ),
+      ).toBeVisible();
+      expect(within(shown).queryByText(/already in this account/)).toBeNull();
     });
 
     it('can be used from the keyboard and read aloud', async () => {

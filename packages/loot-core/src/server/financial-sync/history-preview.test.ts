@@ -360,6 +360,12 @@ describe('describeHistory', () => {
     // Merges with the bank's b; c is new; the old row is the user's own.
     const hand = await row({ date: '2026-11-05', amount: -4500 });
     await row({ date: '2026-08-01', amount: 20000, notes: 'Starting Balance' });
+    const pendingMine = await row({
+      date: '2026-11-11',
+      amount: -300,
+      imported_id: 'ofx-pending',
+    });
+    await db.updateTransaction({ id: pendingMine, pending: true });
     const described = await describeHistory(
       'checking',
       previewOf(
@@ -374,7 +380,7 @@ describe('describeHistory', () => {
     expect(described.overlaps.map(o => [o.kind, o.rows[0].id])).toEqual([
       ['merges', hand],
     ]);
-    expect(described.ownRowsOutside).toBe(1);
+    expect(described.ownRowsOutside).toBe(2);
     expect(described.summary).toMatchObject({
       rows: 3,
       pending: 1,
@@ -384,9 +390,13 @@ describe('describeHistory', () => {
       // The opening is the bank's balance less the posted rows from the
       // start date; a pending row is not in the bank's balance.
       bank: 100000 - 4500 - 1000,
+      // Posted only on every side, as the balance check compares them.
       account: 20000 - 4500,
-      adds: -4500 - 1000 - 700,
+      adds: -4500 - 1000,
+      follows: 0,
+      pending: -300 - 700,
     });
+    expect(described.openingWaits).toBe(false);
     expect(described.already).toEqual([]);
     expect(described.alsoHere).toEqual([]);
   });
@@ -435,6 +445,8 @@ describe('describeHistory', () => {
       bank: 399875 + 50000 + 50000 + 125,
       account: 50000,
       adds: 125,
+      follows: 0,
+      pending: 0,
     });
   });
 
@@ -475,9 +487,106 @@ describe('describeHistory', () => {
       ownRowsOutside: 0,
       already: [],
       alsoHere: [],
-      balances: { bank: 1990, account: 0, adds: -10 },
+      balances: { bank: 1990, account: 0, adds: -10, follows: 0, pending: 0 },
       summary: { rows: 1, opening: 2000 },
+      openingWaits: false,
     });
+  });
+
+  it('says the opening waits when another device wrote rows or the opening this one has not synced', async () => {
+    const unsyncedRow = await describeHistory(
+      'checking',
+      previewOf(
+        [['b', '2026-11-05', -10, 'row-on-another-device']],
+        [2000, null],
+      ),
+    );
+    expect(unsyncedRow.openingWaits).toBe(true);
+    const unsyncedOpening = await describeHistory(
+      'checking',
+      previewOf([['b', '2026-11-05', -10, null]], [2000, 'opening-elsewhere']),
+    );
+    expect(unsyncedOpening.openingWaits).toBe(true);
+  });
+
+  it('never states an opening of zero, which the sync does not write', async () => {
+    const described = await describeHistory(
+      'checking',
+      previewOf([['b', '2026-11-05', -2000, null]], [0, null]),
+    );
+    expect(described.summary.opening).toBeNull();
+  });
+
+  it("counts what rows already linked here, and the opening, change when they follow the bank's amounts", async () => {
+    // The user changed the amount; the sync brings it back to the bank's.
+    const linked = await row({
+      date: '2026-11-05',
+      amount: -900,
+      imported_id: 'big-money:b',
+    });
+    const reconciled = await row({
+      date: '2026-11-06',
+      amount: -500,
+      imported_id: 'big-money:r',
+      reconciled: true,
+    });
+    const opening = await row({
+      date: '2026-10-01',
+      amount: 1000,
+      imported_id: 'big-money:opening:fa',
+    });
+    const described = await describeHistory(
+      'checking',
+      previewOf(
+        [
+          ['b', '2026-11-05', -1000, linked],
+          ['r', '2026-11-06', -700, reconciled],
+        ],
+        [3000, opening],
+      ),
+    );
+    // A reconciled row keeps its amount.
+    expect(described.balances.follows).toBe(-1000 + 900 + (3000 - 1000));
+    expect(described.already).toEqual([
+      { account: 'checking', name: 'Checking', rows: 2 },
+    ]);
+  });
+});
+
+describe('the opening after a merge', () => {
+  it('is held at the sync that merges a hand-entered row, and written at the next one', async () => {
+    await row({ date: '2026-11-05', amount: -4500 });
+    const plan: LedgerPlan = {
+      upserts: [
+        {
+          canonicalId: 'b',
+          actualTransactionId: null,
+          transaction: planned('b', '2026-11-05', -4500),
+        },
+      ],
+      deletions: [],
+      excluded: [],
+      openings: [
+        {
+          financialAccountId: 'fa',
+          actualTransactionId: null,
+          transaction: planned('opening:fa', '2026-10-01', 100000),
+        },
+      ],
+    };
+    const openingRows = () =>
+      db.all<{ amount: number }>(
+        `SELECT amount FROM v_transactions_internal
+          WHERE imported_id = 'big-money:opening:fa' AND tombstone = 0`,
+      );
+    await applyLedgerPlan(plan, async () => undefined);
+    // The hand row was the user's when this sync read the account.
+    expect(await openingRows()).toEqual([]);
+    expect(
+      (await stored()).filter(r => !r.tombstone).map(r => r.imported_id),
+    ).toEqual(['big-money:b']);
+    await applyLedgerPlan(plan, async () => undefined);
+    expect(await openingRows()).toEqual([{ amount: 100000 }]);
   });
 });
 

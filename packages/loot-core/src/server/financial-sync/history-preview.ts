@@ -1,5 +1,6 @@
 import { matchTransactions } from '#server/accounts/sync';
 import * as db from '#server/db';
+import { readTotals } from '#server/financial-sync/bank-balance';
 import { addDays, monthFromDate, subDays } from '#shared/months';
 import type {
   LedgerPlan,
@@ -107,14 +108,25 @@ export type HistoryAlsoHere = {
   rows: OverlapRow[];
 };
 
-/** In hundredths. */
+/**
+ * In hundredths, posted rows only on every side, as the balance check
+ * compares them.
+ */
 export type HistoryBalances = {
   /** What the bank reports, or null when it reports no balance. */
   bank: number | null;
-  /** The budget account's balance now. */
+  /** The budget account's posted balance now. */
   account: number;
-  /** The rows the sync would add, before the user's choices. */
+  /** The posted rows the sync would add, before the user's choices. */
   adds: number;
+  /**
+   * How much the rows already linked in this account, and its opening,
+   * change when the sync brings them to the bank's amounts (a reconciled
+   * row keeps its own).
+   */
+  follows: number;
+  /** Pending rows, in the account and among those the sync would add. */
+  pending: number;
 };
 
 export type HistoryPreview = MappingPreview & {
@@ -128,6 +140,11 @@ export type HistoryPreview = MappingPreview & {
   /** Rows of the user's own in the account that meet no bank transaction. */
   ownRowsOutside: number;
   balances: HistoryBalances;
+  /**
+   * The sync holds the opening (`missing-row`) until this device has the
+   * rows, or the opening, another device wrote.
+   */
+  openingWaits: boolean;
 };
 
 export function summarize(
@@ -158,7 +175,14 @@ export function summarize(
   };
 }
 
-type Holder = { id: string; account: string; tombstone: 0 | 1 | null };
+type Holder = {
+  id: string;
+  account: string;
+  amount: number;
+  reconciled: 0 | 1 | null;
+  tombstone: 0 | 1 | null;
+};
+const HOLDER = 'id, account, amount, reconciled, tombstone';
 
 /** The budget row that holds a planned row, live or deleted, if any. */
 async function holderOf(
@@ -167,13 +191,13 @@ async function holderOf(
 ): Promise<Holder | null> {
   if (actualTransactionId !== null) {
     const linked = await db.first<Holder>(
-      'SELECT id, account, tombstone FROM v_transactions_internal WHERE id = ?',
+      `SELECT ${HOLDER} FROM v_transactions_internal WHERE id = ?`,
       [actualTransactionId],
     );
     if (linked) return linked;
   }
   return db.first<Holder>(
-    `SELECT id, account, tombstone FROM v_transactions_internal
+    `SELECT ${HOLDER} FROM v_transactions_internal
       WHERE imported_id = ? ORDER BY tombstone LIMIT 1`,
     [importedId],
   );
@@ -195,6 +219,12 @@ export async function describeHistory(
 ): Promise<Omit<HistoryPreview, keyof MappingPreview>> {
   const adds: PlannedTransaction[] = [];
   const sitting = new Map<string | null, PlannedTransaction[]>();
+  // A row the bank changes: posted, linked here and not reconciled.
+  const follow = (holder: Holder, planned: number, pending = false) =>
+    holder.account === account && !holder.reconciled && !pending
+      ? planned - holder.amount
+      : 0;
+  let follows = 0;
   for (const { actualTransactionId, transaction } of preview.upserts) {
     const holder = await holderOf(actualTransactionId, transaction.imported_id);
     if (!holder) {
@@ -208,6 +238,7 @@ export async function describeHistory(
     }
     // A row the user deleted stays deleted.
     if (holder.tombstone) continue;
+    follows += follow(holder, transaction.amount, transaction.pending);
     sitting.set(holder.account, [
       ...(sitting.get(holder.account) ?? []),
       transaction,
@@ -258,17 +289,13 @@ export async function describeHistory(
           `SELECT id FROM v_transactions_internal WHERE account = ? AND ${OWN_ROW}`,
           [account],
         );
-  const balance =
-    account === null
-      ? null
-      : await db.first<{ total: number | null }>(
-          `SELECT SUM(amount) AS total FROM v_transactions_internal
-            WHERE account = ? AND tombstone = 0 AND is_child = 0`,
-          [account],
-        );
+  const totals =
+    account === null ? undefined : (await readTotals([account])).get(account);
 
   const opening = preview.openings.at(0);
-  let openingAmount: number | null = opening?.transaction.amount ?? null;
+  // The sync writes no opening of zero.
+  let openingAmount: number | null = opening?.transaction.amount || null;
+  let openingWaits = false;
   if (opening) {
     const holder = await holderOf(
       opening.actualTransactionId,
@@ -276,10 +303,17 @@ export async function describeHistory(
     );
     if (holder && (holder.tombstone || holder.account !== account)) {
       openingAmount = null;
+    } else if (holder) {
+      follows += follow(holder, opening.transaction.amount);
+    } else {
+      // The sync holds it (`missing-row`) while another device's rows, or
+      // the opening it wrote, have not reached this one.
+      openingWaits = opening.actualTransactionId !== null || sitting.has(null);
     }
   }
   const sum = (transactions: readonly PlannedTransaction[]) =>
     transactions.reduce((total, t) => total + t.amount, 0);
+  const posted = adds.filter(t => !t.pending);
   return {
     summary: summarize(adds, openingAmount),
     overlaps,
@@ -297,9 +331,12 @@ export async function describeHistory(
             sum(
               preview.upserts.map(u => u.transaction).filter(t => !t.pending),
             ),
-      account: balance?.total ?? 0,
-      adds: sum(adds),
+      account: totals?.posted ?? 0,
+      adds: sum(posted),
+      follows,
+      pending: (totals?.pending ?? 0) + sum(adds) - sum(posted),
     },
+    openingWaits,
   };
 }
 

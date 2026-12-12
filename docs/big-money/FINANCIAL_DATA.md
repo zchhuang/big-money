@@ -97,7 +97,8 @@ How it works:
   - a summary of the rows the sync would add (not those already in the
     budget): rows, pending rows, and in and out by month, and the opening.
     The opening is null when its row already sits in another account (a
-    move) or the user deleted it (since 2026-12-12, M4);
+    move), the user deleted it, or it is zero, which the sync does not
+    write (since 2026-12-12, M4);
   - `already`: the planned rows already in the budget, by the account they
     sit in. On a move they stay there and are linked again, so they are not
     counted as added;
@@ -106,9 +107,15 @@ How it works:
     leaves both;
   - `ownRowsOutside`: rows of the user's own (not written by the sync) in
     the target account that meet no planned row;
-  - `balances`: the bank's balance (the opening plus the posted planned
-    rows; null with no opening), the account's balance now, and the sum of
-    the rows the sync would add;
+  - `balances`, posted rows only on every side, as the balance check
+    compares them: the bank's balance (the opening plus the posted planned
+    rows; null with no opening), the account's balance now, the posted rows
+    the sync would add, how much the rows already linked in the account
+    and its opening change when they follow the bank's amounts (`follows`;
+    a reconciled row keeps its own), and the pending rows apart;
+  - `openingWaits`: the sync holds the opening (`missing-row`) because
+    another device wrote rows of this account, or the opening, that this
+    one has not synced;
   - whether the budget account is on Actual's own bank sync, which would go
     on adding copies;
   - the overlaps: each planned row the sync would add (not yet written
@@ -181,7 +188,10 @@ How it works:
     rows, and where the rows already in the budget stay. It states the
     Starting Balance only when nothing of the user's own would stay after
     their choices: the sync writes no opening into an account with rows of
-    its own (held `own-history`). Otherwise it shows the bank's balance,
+    its own (held `own-history`). The sync reads that before a hand-entered
+    row merges and takes the bank's ID, so with a merge the first sync
+    holds the opening and the next one writes it; the screen says so. When
+    the opening waits for another device, it says that instead. Otherwise it shows the bank's balance,
     the account's balance after the import and the difference, and says
     the starting balance stays theirs. Both follow the person's ticks.
   - On a move it lists the user's rows whose bank copy sits in the old

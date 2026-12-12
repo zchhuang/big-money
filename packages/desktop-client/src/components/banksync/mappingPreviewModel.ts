@@ -89,7 +89,11 @@ export function outcomeOf(overlap: Overlap): Outcome {
  * The account after the import, given the person's choices:
  * - `ownRemains`: a row of the user's own stays, so the sync keeps the
  *   account's own starting balance and writes no opening;
- * - `account`: its balance in hundredths, without that opening.
+ * - `merged`: a hand-entered row merges. The sync reads the account before
+ *   the merge gives it the bank's ID, so it writes the opening one sync
+ *   later;
+ * - `account`: its posted balance, in hundredths, without that opening;
+ * - `pending`: its pending rows, apart, as the balance check keeps them.
  * A kept or merged row takes the bank's transaction; any other bank
  * transaction is added, except one Actual's import leaves out.
  */
@@ -97,32 +101,42 @@ export function afterImport(
   preview: Pick<HistoryPreview, 'ownRowsOutside' | 'balances'>,
   overlaps: readonly Overlap[],
   decisions: Decisions,
-): { ownRemains: boolean; account: number } {
+): { ownRemains: boolean; merged: boolean; account: number; pending: number } {
   const rows = new Set<string>();
   const taken = new Set<string>();
-  let notAdded = 0;
+  let merged = false;
+  let posted = 0;
+  let pending = 0;
+  function notAdded({ transaction }: Overlap) {
+    if (transaction.pending) pending += transaction.amount;
+    else posted += transaction.amount;
+  }
   overlaps.forEach((overlap, index) => {
     for (const row of overlap.rows) rows.add(row.id);
     if (overlap.kind === 'adopt' || overlap.kind === 'choose') {
       const kept = decisions[index];
       if (kept) {
         taken.add(kept);
-        notAdded += overlap.transaction.amount;
+        notAdded(overlap);
       }
       return;
     }
     const outcome = outcomeOf(overlap);
     if (outcome === 'merge' || outcome === 'merge-split') {
       taken.add(overlap.rows[0].id);
-      notAdded += overlap.transaction.amount;
+      merged = true;
+      notAdded(overlap);
     } else if (outcome === 'left-out') {
-      notAdded += overlap.transaction.amount;
+      notAdded(overlap);
     }
   });
+  const { balances } = preview;
   return {
     ownRemains:
       preview.ownRowsOutside > 0 || [...rows].some(id => !taken.has(id)),
-    account: preview.balances.account + preview.balances.adds - notAdded,
+    merged,
+    account: balances.account + balances.adds + balances.follows - posted,
+    pending: balances.pending - pending,
   };
 }
 

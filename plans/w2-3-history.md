@@ -243,6 +243,11 @@ the user may revisit.
   unchosen candidate, a reconciled row, a transfer they entered), the
   account keeps its own starting balance, and the preview now shows the
   difference instead of promising an opening.
+- M4 review: a merged hand-entered row is still the user's when the sync
+  reads the account, so the opening comes one sync later, not never (a test
+  runs both syncs). The preview says so rather than holding it back. Whether
+  the sync should count a row merged in the same run as the bank's is a
+  separate proposal, not changed here.
 - M4: a move leaves rows already in the budget in the old account (as
   designed since 2026-12-09); the preview had counted them as imported.
 - M3: "Import anyway" is not a button of its own. Unticking a pair, or

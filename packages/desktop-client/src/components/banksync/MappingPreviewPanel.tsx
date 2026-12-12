@@ -71,7 +71,8 @@ export function MappingPreviewPanel({
   // otherwise the account keeps its own, and the screen shows the balances.
   const imported = afterImport(preview, overlaps, decisions);
   const { bank } = preview.balances;
-  const showsOpening = !imported.ownRemains && summary.opening !== null;
+  const showsOpening =
+    !imported.ownRemains && !preview.openingWaits && summary.opening !== null;
   const after = startAfter(overlaps);
   const monthName = new Intl.DateTimeFormat(i18n.language, {
     month: 'short',
@@ -126,7 +127,7 @@ export function MappingPreviewPanel({
         </Text>
         {preview.already.map(already => (
           <Text key={already.account ?? 'elsewhere'} style={label}>
-            {already.account === accountId
+            {already.account !== null && already.account === accountId
               ? t('{{count}} already in this account', {
                   count: already.rows,
                 })
@@ -152,6 +153,22 @@ export function MappingPreviewPanel({
             </Text>
           </Text>
         )}
+        {showsOpening && imported.merged && (
+          <Text style={label}>
+            <Trans>
+              Added at the second bank sync: the first gives your merged
+              transactions the bank's IDs.
+            </Trans>
+          </Text>
+        )}
+        {preview.openingWaits && !imported.ownRemains && (
+          <Text style={label}>
+            <Trans>
+              The Starting Balance waits until this device has the transactions
+              another device imported.
+            </Trans>
+          </Text>
+        )}
       </View>
 
       {!showsOpening && bank !== null && (
@@ -165,6 +182,9 @@ export function MappingPreviewPanel({
               { name: t("The bank's balance"), value: bank },
               { name: t('This account after import'), value: imported.account },
               { name: t('Difference'), value: imported.account - bank },
+              ...(imported.pending !== 0
+                ? [{ name: t('Pending, in neither'), value: imported.pending }]
+                : []),
             ].map(({ name, value }) => (
               <View
                 key={name}

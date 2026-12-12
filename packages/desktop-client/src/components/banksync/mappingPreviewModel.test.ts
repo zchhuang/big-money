@@ -7,6 +7,7 @@ function overlap(
   amount: number,
   rows: Array<[string, string | null]>,
   reasons?: Overlap['reasons'],
+  pending = false,
 ): Overlap {
   return {
     kind,
@@ -17,7 +18,7 @@ function overlap(
       amount,
       imported_id: `big-money:${rows[0][0]}`,
       imported_payee: 'Bank',
-      pending: false,
+      pending,
     },
     rows: rows.map(([id, importedId]) => ({
       id,
@@ -29,10 +30,34 @@ function overlap(
     })),
   };
 }
-const balances = { bank: 100000, account: -3000, adds: -3000 };
+const balances = {
+  bank: 100000,
+  account: -3000,
+  adds: -3000,
+  follows: 0,
+  pending: 0,
+};
 
 describe('afterImport', () => {
-  it("writes the opening when every row of the user's own takes a bank transaction", () => {
+  it("writes the opening at the first sync when every row of the user's own is kept", () => {
+    const overlaps = [overlap('adopt', -2000, [['file', 'ofx-1']])];
+    expect(
+      afterImport(
+        { ownRowsOutside: 0, balances },
+        overlaps,
+        initialDecisions(overlaps),
+      ),
+    ).toEqual({
+      ownRemains: false,
+      merged: false,
+      account: -3000 - 3000 + 2000,
+      pending: 0,
+    });
+  });
+
+  it('writes it one sync later when a hand-entered row merges', () => {
+    // The sync reads the account before the merge gives the row the bank's
+    // ID, so the first holds the opening and the next writes it.
     const overlaps = [
       overlap('merges', -1000, [['hand', null]]),
       overlap('adopt', -2000, [['file', 'ofx-1']]),
@@ -43,7 +68,28 @@ describe('afterImport', () => {
         overlaps,
         initialDecisions(overlaps),
       ),
-    ).toEqual({ ownRemains: false, account: -3000 });
+    ).toEqual({
+      ownRemains: false,
+      merged: true,
+      account: -3000 - 3000 + 1000 + 2000,
+      pending: 0,
+    });
+  });
+
+  it('keeps pending rows apart, and counts rows that follow the bank', () => {
+    const overlaps = [
+      overlap('adopt', -2000, [['file', 'ofx-1']], undefined, true),
+    ];
+    expect(
+      afterImport(
+        {
+          ownRowsOutside: 0,
+          balances: { ...balances, follows: -150, pending: -2500 },
+        },
+        overlaps,
+        initialDecisions(overlaps),
+      ),
+    ).toMatchObject({ account: -3000 - 3000 - 150, pending: -2500 + 2000 });
   });
 
   it("keeps the starting balance the user's when a row of theirs meets no bank transaction", () => {
@@ -56,7 +102,7 @@ describe('afterImport', () => {
     const overlaps = [overlap('adopt', -2000, [['file', 'ofx-1']])];
     expect(
       afterImport({ ownRowsOutside: 0, balances }, overlaps, { 0: null }),
-    ).toEqual({ ownRemains: true, account: -3000 - 3000 });
+    ).toMatchObject({ ownRemains: true, account: -3000 - 3000 });
   });
 
   it("leaves out a bank transaction Actual merges into a reconciled row, which stays the user's", () => {
@@ -69,7 +115,7 @@ describe('afterImport', () => {
         overlaps,
         initialDecisions(overlaps),
       ),
-    ).toEqual({ ownRemains: true, account: -3000 - 3000 + 2000 });
+    ).toMatchObject({ ownRemains: true, account: -3000 - 3000 + 2000 });
   });
 
   it("keeps the rows not chosen in a choice the user's", () => {
@@ -81,6 +127,6 @@ describe('afterImport', () => {
     ];
     expect(
       afterImport({ ownRowsOutside: 0, balances }, overlaps, { 0: 'second' }),
-    ).toEqual({ ownRemains: true, account: -3000 - 3000 + 800 });
+    ).toMatchObject({ ownRemains: true, account: -3000 - 3000 + 800 });
   });
 });

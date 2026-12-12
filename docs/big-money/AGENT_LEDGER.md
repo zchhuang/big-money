@@ -3198,3 +3198,12 @@ and completed-task reports. Their checks are historical results, not new reruns.
     - The Items, the accounts and the data were removed afterwards.
 - **Remaining:** slice 2 (the held list in Review). A real budget and link
   are still unverified.
+- **Review fixes (coordinator, 2026-12-12):**
+  - A merged hand-entered row delays the opening by one sync (the sync reads own history before the merge). A test runs both syncs to show it. The preview says "Added at the second bank sync".
+  - Posted rows only on every side, with pending apart.
+  - `openingWaits` covers the opening the sync holds as `missing-row`.
+  - Rows from another device are no longer called "already in this account" for a new account.
+  - No zero opening.
+  - Rows already linked here, and their opening, fold their move to the bank's amounts into "after import" (`follows`).
+  - Closed targets: the preview refuses them (`account-closed`), so none is promised.
+  - Ten breaks, each red.
