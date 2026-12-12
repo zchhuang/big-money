@@ -239,16 +239,42 @@ export function detectTransfers(
     gap: number;
   }> = [];
   const count = new Map<string, number>();
+  // A wallet pair 6 or 7 days apart (decision 2) counts only when neither
+  // side has a candidate within the usual window and the wide pair is the
+  // only one for both: otherwise a weekly series of equal payments would
+  // give every row two candidates and nothing would link.
+  const wide: typeof candidates = [];
   for (const out of free) {
     if (BigInt(out.amount.minor) >= 0n) continue;
     const key = `${out.amount.code}:${out.amount.scale}:${(-BigInt(out.amount.minor)).toString()}`;
     for (const inflow of inflows.get(key) ?? []) {
       if (!pairs(out, inflow, windowOf(out, inflow))) continue;
       if (rejected.has(pairKey(out.id, inflow.id))) continue;
-      candidates.push({ out, inflow, gap: dateGap(out, inflow) });
+      const gap = dateGap(out, inflow);
+      if (gap > windowDays) {
+        wide.push({ out, inflow, gap });
+        continue;
+      }
+      candidates.push({ out, inflow, gap });
       count.set(out.id, (count.get(out.id) ?? 0) + 1);
       count.set(inflow.id, (count.get(inflow.id) ?? 0) + 1);
     }
+  }
+  const lonely = wide.filter(
+    c => !count.has(c.out.id) && !count.has(c.inflow.id),
+  );
+  const wideCount = new Map<string, number>();
+  for (const { out, inflow } of lonely) {
+    wideCount.set(out.id, (wideCount.get(out.id) ?? 0) + 1);
+    wideCount.set(inflow.id, (wideCount.get(inflow.id) ?? 0) + 1);
+  }
+  for (const c of lonely) {
+    if (wideCount.get(c.out.id) !== 1 || wideCount.get(c.inflow.id) !== 1) {
+      continue;
+    }
+    candidates.push(c);
+    count.set(c.out.id, 1);
+    count.set(c.inflow.id, 1);
   }
   // An automatic link goes first, so a later row that also fits turns it
   // back into a proposal rather than taking its place. Proposals are ranked

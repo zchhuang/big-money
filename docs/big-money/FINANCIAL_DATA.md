@@ -802,9 +802,12 @@ transactions and matches each time, so its cost grows with the profile's
 history; a window on the dates read is the remedy when that shows. A pair is
 two verified, posted transactions in two different financial accounts, same
 currency and scale, amounts exactly opposite, at most 5 calendar days apart
-(`TRANSFER_WINDOW_DAYS`, D5), or 7 when exactly one side is in a wallet
-account (`type: 'wallet'`, such as Venmo), whose bank side can post a week
-later (`WALLET_TRANSFER_WINDOW_DAYS`, W2.2 slice 3 decision 2). Pending transactions wait until they post. Two
+(`TRANSFER_WINDOW_DAYS`, D5). When exactly one side is in a wallet account
+(`type: 'wallet'`, such as Venmo), whose bank side can post a week later,
+a pair 6 or 7 days apart (`WALLET_TRANSFER_WINDOW_DAYS`, W2.2 slice 3
+decision 2) also counts, but only when neither row has a candidate within 5
+days and the wide pair is the only one for both rows, so a weekly series of
+equal payments still pairs each with its own week. Pending transactions wait until they post. Two
 equal charges never pair. Each outflow takes the nearest candidate (an automatic
 link already on record first; proposals are ranked afresh), and each transaction is in at most one live match.
 

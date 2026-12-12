@@ -136,18 +136,35 @@ function outsideTransfers(plan: ReturnType<typeof ingest>) {
     .filter(u => !transferRows.has(u.canonicalId))
     .map(u => u.transaction.amount);
 }
-/** Net money in (positive) or out of the user's accounts, all told. */
-function netFlow(plan: ReturnType<typeof ingest>) {
-  return outsideTransfers(plan).reduce((sum, amount) => sum + amount, 0);
-}
 /**
- * What categories count as spent: the outflows outside transfers. An
- * uncategorized inflow (a funding leg left unlinked) does not offset it.
+ * What categories count as spent: the outflows outside transfers. An inflow
+ * left unlinked (a funding leg) does not offset it; it is income instead.
  */
 function spent(plan: ReturnType<typeof ingest>) {
   return outsideTransfers(plan)
     .filter(amount => amount < 0)
     .reduce((sum, amount) => sum + amount, 0);
+}
+/** Money in outside transfers: what To Budget would count as income. */
+function received(plan: ReturnType<typeof ingest>) {
+  return outsideTransfers(plan)
+    .filter(amount => amount > 0)
+    .reduce((sum, amount) => sum + amount, 0);
+}
+// A bank-funded Venmo payment of 40.00 on each date, as an invented receipt.
+function weeklyPayments(dates: string[]) {
+  return dates.map((date, i) => ({
+    ...receipts.paymentSentFromBank,
+    messageId: `msg-weekly-${i}`,
+    receivedAt: `${date}T08:30:00-08:00`,
+    subject: 'You paid Test Shop $40.00',
+    text: [
+      'You paid Test Shop $40.00',
+      'Payment method: Bank account ending in 1234',
+      `Transaction ID: 41000000000000005${i}0`,
+      'Note: Test weekly',
+    ].join('\n'),
+  }));
 }
 function linkedTransfers(plan: ReturnType<typeof ingest>) {
   const names = new Map(store.accounts().map(a => [`actual-${a.id}`, a.name]));
@@ -177,6 +194,7 @@ describe('money between a bank and a Venmo wallet', () => {
       ['Fixture Checking', 'Venmo', 'automatic'],
     ]);
     expect(spent(plan)).toBe(-123456);
+    expect(received(plan)).toBe(0);
   });
 
   it("links a bank's Venmo debit even when Plaid files it as something else (decision 1)", () => {
@@ -197,6 +215,7 @@ describe('money between a bank and a Venmo wallet', () => {
       ['Fixture Checking', 'Venmo', 'automatic'],
     ]);
     expect(spent(plan)).toBe(-123456);
+    expect(received(plan)).toBe(0);
   });
 
   it('links a Venmo debit that posts a week after the payment (decision 2)', () => {
@@ -217,6 +236,7 @@ describe('money between a bank and a Venmo wallet', () => {
       ['Fixture Checking', 'Venmo', 'automatic'],
     ]);
     expect(spent(plan)).toBe(-123456);
+    expect(received(plan)).toBe(0);
   });
 
   it('keeps a Venmo debit 8 days away apart', () => {
@@ -271,6 +291,7 @@ describe('money between a bank and a Venmo wallet', () => {
       ['Venmo', 'Fixture Checking', 'automatic'],
     ]);
     expect(spent(plan)).toBe(0);
+    expect(received(plan)).toBe(0);
   });
 
   it("counts an instant cash-out's fee as the only spending", () => {
@@ -291,6 +312,7 @@ describe('money between a bank and a Venmo wallet', () => {
       ['Venmo', 'Fixture Checking', 'automatic'],
     ]);
     expect(spent(plan)).toBe(-88);
+    expect(received(plan)).toBe(0);
   });
 
   it('counts a payment with no stated funding once, on the bank', () => {
@@ -308,9 +330,10 @@ describe('money between a bank and a Venmo wallet', () => {
       [receipts.paymentSentFundingUnstated],
     );
     expect(spent(plan)).toBe(-500);
+    expect(received(plan)).toBe(0);
   });
 
-  it("keeps a card-funded Venmo payment's net to the card charge, fee included", () => {
+  it("keeps a card-funded payment's funding leg out of the budget until it is matched", () => {
     const plan = ingest(
       [
         {
@@ -324,13 +347,15 @@ describe('money between a bank and a Venmo wallet', () => {
       ],
       [receipts.paymentSentFromCard],
     );
-    // The wallet nets 0, so all told the user is out the card charge.
-    expect(netFlow(plan)).toBe(-4120);
+    // The leg is unverified: no income appears. The card charge and the
+    // payment are both outflows until milestone 2 links them (below).
+    expect(linkedTransfers(plan)).toEqual([]);
+    expect(received(plan)).toBe(0);
   });
 
-  // Milestone 2's funding match links the charge to the funding leg. Until
-  // then the card charge and the payment are both outflows a category sees,
-  // and the funding leg sits uncategorized: this must fail until it does.
+  // Milestone 2's funding match links the charge to the wallet. Until then
+  // the card charge (41.20) and the payment (40.00) are both outflows a
+  // category sees: this must fail until it does.
   it.fails('counts a card-funded Venmo payment once in categories', () => {
     const plan = ingest(
       [
@@ -346,5 +371,86 @@ describe('money between a bank and a Venmo wallet', () => {
       [receipts.paymentSentFromCard],
     );
     expect(spent(plan)).toBe(-4120);
+  });
+
+  // A guard: a card's funding leg never links on its own, even to a debit
+  // that names Venmo and has its exact amount (a Venmo card bill, a "VENMO *"
+  // checkout, a receipt that never arrived).
+  it('never links a card-funded payment to a Venmo-named debit of its amount', () => {
+    const plan = ingest(
+      [
+        {
+          id: 'bank-venmo-shop',
+          account: 'checking',
+          date: '2026-11-16',
+          amount: 40,
+          name: 'VENMO *TEST MERCHANT',
+          category: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
+        },
+      ],
+      [receipts.paymentSentFromCard],
+    );
+    expect(linkedTransfers(plan)).toEqual([]);
+  });
+
+  it('links each of a weekly series of equal Venmo payments to its own debit', () => {
+    const dates = ['2026-11-02', '2026-11-09', '2026-11-16'];
+    const plan = ingest(
+      dates.map((date, i) => ({
+        id: `bank-weekly-${i}`,
+        account: 'checking' as const,
+        date: `2026-11-${String(3 + 7 * i).padStart(2, '0')}`,
+        amount: 40,
+        name: 'VENMO PAYMENT 1234',
+        category: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
+      })),
+      weeklyPayments(dates),
+    );
+    expect(linkedTransfers(plan)).toEqual(
+      dates.map(() => ['Fixture Checking', 'Venmo', 'automatic']),
+    );
+    expect(spent(plan)).toBe(-12000);
+  });
+
+  it('leaves a debit with two payments 6 and 7 days before it to review', () => {
+    const plan = ingest(
+      [
+        {
+          id: 'bank-weekly-1',
+          account: 'checking',
+          date: '2026-11-09',
+          amount: 40,
+          name: 'VENMO PAYMENT 1234',
+          category: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
+        },
+      ],
+      weeklyPayments(['2026-11-02', '2026-11-03']),
+    );
+    expect(linkedTransfers(plan)).toEqual([]);
+  });
+
+  it('uses days 6 and 7 only when neither side has a nearer candidate', () => {
+    // A debit 6 days after one payment, and 1 day after another of the same
+    // amount: the near pair links, and the far payment stays apart.
+    const plan = ingest(
+      [
+        {
+          id: 'bank-weekly-1',
+          account: 'checking',
+          date: '2026-11-09',
+          amount: 40,
+          name: 'VENMO PAYMENT 1234',
+          category: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
+        },
+      ],
+      weeklyPayments(['2026-11-03', '2026-11-08']),
+    );
+    expect(linkedTransfers(plan)).toEqual([
+      ['Fixture Checking', 'Venmo', 'automatic'],
+    ]);
+    const [link] = plan.transfers ?? [];
+    expect(
+      store.transactions().find(t => t.id === link.in.canonicalId)?.date,
+    ).toBe('2026-11-08');
   });
 });

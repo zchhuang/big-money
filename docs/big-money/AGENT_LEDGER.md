@@ -2799,16 +2799,23 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Changes:**
   - `financial/wallets.test.ts`: a Plaid-shaped bank and card
     (`plaidSourceTransaction`) and invented Venmo receipts through
-    `runSourceIngestion`, checking what the budget plan counts as spending.
-  - `transfers/detect.ts`: wallet pairs (one side in a `wallet` account) get
-    a 7-day window, and a wallet's own transfer leg plus a description
-    naming the wallet outranks Plaid's `transferHint: false`.
-  - `venmo/source.ts`: a card-funded payment's funding leg is verified
-    (`PARSER_VERSION` 3), so the wallet nets 0 and the money all told is
-    the card charge. Categories still see the charge and the payment until
-    milestone 2 links them; a strict expected-failure test holds that. The
-    deviation from the plan is in its Surprises.
+    `runSourceIngestion`. Each test checks the linked accounts and, apart,
+    the outflows a category sees and the inflows To Budget would count.
+  - `transfers/detect.ts`: a wallet's own transfer leg plus a description
+    naming the wallet outranks Plaid's `transferHint: false`; wallet pairs
+    6–7 days apart count only when neither row has a candidate within 5
+    days and the wide pair is unique.
   - `package.json`: a `#venmo/*` import mapping.
-- **Checks:** the Plaid-veto, 6-day and card cases failed first (no link,
-  no link, −8120 instead of −4120) and pass now; the plain bank, cash-out
-  and unstated cases passed before and after.
+- **Reverted in review:** making a card-funded payment's funding leg
+  verified. It left an unlinked +X in the wallet (income), so only the net
+  looked right. The leg stays unverified; the card case still counts twice
+  in categories until milestone 2, held by a strict expected-failure test.
+  A flat 7-day window was replaced by the tiered one after review showed
+  it broke weekly series.
+- **Checks:** fail-first: the Plaid-veto and 6-day cases (no link), and
+  the weekly series and near-versus-far cases under the flat window (no
+  link). Guards, passing before and after: a debit 8 days away; a debit
+  not naming Venmo with Plaid's non-transfer category; a card-funded
+  payment never linked to a Venmo-named debit of its amount; its funding
+  leg kept out of the budget. Removing the wide-uniqueness check turns the
+  two-wide-candidates test red.
