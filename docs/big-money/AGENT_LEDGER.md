@@ -2352,6 +2352,22 @@ and completed-task reports. Their checks are historical results, not new reruns.
     need the user's own institutions.
   - The on-screen gaps listed in ROADMAP are unchanged.
 
+## 2026-12-12 — W2.2 slice 2 plan: refunds and reimbursements (`claude/w2-2-refunds-plan`)
+
+- **Scope:** a design-first plan, `plans/w2-2-refunds.md`, status draft. No
+  code. It waits for the user's decisions before any building.
+- **Proposal:**
+  - A server match pairs an inflow with the purchase it pays back, and the
+    budget gives the inflow the purchase's category. Nothing else in the
+    budget changes.
+  - Only a full, unique, same-merchant refund is linked without asking.
+    Partial refunds and reimbursements are proposed, or picked with
+    "Pays back…".
+  - A `counterparty` field is added to observations.
+  - Matches get their own tables in `financial/refunds/`, mirroring
+    transfers.
+- **Remaining:** the seven decisions, then five milestones (one PR each).
+
 ## 2026-12-12 — W1.4 PayPal: research and design-first plan (`claude/w1-4-paypal-plan`)
 
 - **Scope:** `plans/w1-4-paypal.md`, plus the ROADMAP evidence line. No code,
