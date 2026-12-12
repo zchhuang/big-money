@@ -3266,6 +3266,33 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - `decideRefundUndos` restores an inflow once: a later record of lines on an inflow it restores no longer holds, as when restores ran in place. A two-record test passes on 337d3a7e2's `refunds.ts`, fails on the refactor without the rule, and fails when the rule is removed.
   - The list does not undo transfers before deciding which amounts land. This is recorded as a known difference (FINANCIAL_DATA, the plan): it writes only columns that decision does not read.
 
+## 2026-12-12 — W2.3 slice 2, M2: the held list in Review
+
+- **Scope/branch:** `claude/w2-3-held-review`, from main a4181652c (#79).
+- **Changes:**
+  - `HeldReviewSection`, `HeldReviewRow`, `useHeldReview` and `heldMessages.ts` in `components/review/`, mounted after Refunds and repayments.
+  - The section says when the list was read and that it is what bank sync would leave alone as the bank last reported it. Each row gives the reason, what ends it, both versions, and "Show transaction": a filtered account on a wide screen, the transaction on a phone.
+  - An unreadable list shows a problem with "Try again", never an empty list. Hidden when nothing is held and for a budget the server does not serve.
+  - The page now uses the router, so the three Review page tests render inside a `MemoryRouter`.
+  - Release note: now a feature, describing the section.
+- **Checks:**
+  - `HeldReviewSection.test.tsx` (7, real page and router): every reason's sentence for a change, a removal and an opening; both versions; no "Show transaction" without a row; where it lands on each width; the problem and "Try again"; hidden when empty, not served, or not synced.
+  - Eight breaks each turn a test red.
+  - Exercised on the demo budget with a temporary, uncommitted stand-in for the handler, which built invented held rows from demo transactions. "Show transaction" opened the filtered account at 1280 and the transaction at 375. Screenshots in `docs/pr-evidence/w2-3-held-review/`.
+- **Remaining:** M3 (the sync warning's link and count, the balance check's line, Sandbox run, ROADMAP).
+- **Review fixes (coordinator, 2026-12-12):**
+  - Sentences:
+    - A transaction held as `mapping-conflict` with no row: a different copy was deleted here, and the row bank sync wrote has not arrived.
+    - An opening held as `missing-row` or `mapping-conflict`: it waits for rows for the account that another device wrote, which covers the `unsynced` path too.
+    - An opening held as `duplicate-rows`: either two copies, or one copy while the recorded one has not arrived.
+    - `account-unavailable` with no row: closed or deleted, with mapping elsewhere as the other way out.
+    - Holds that wait on another device end "once this budget syncs", never "sync again".
+  - A reconciled row says when its account hides reconciled transactions (wide screens only).
+  - Errors: `local` (the budget's own failure), `network-failure`, and an error the server answered with each get their own sentence.
+  - The "checked at" time carries the date when the list was not read today.
+  - The three other Review suites answer the held list with an empty one.
+  - Tests: every sentence branch (21 kinds and reasons, plus an unknown reason), both error kinds, the date, and the hidden-reconciled note. Ten breaks, each red.
+
 ## 2026-12-12 — One backup per change when the old-folder merge keeps failing (`claude/electron-backup-once`)
 
 - **Scope:** a bug in the desktop app's copy of the old Actual data folder,
