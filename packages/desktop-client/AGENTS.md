@@ -43,7 +43,7 @@ For any UI design, restyle, or review, follow
   `running-vrts` skill; never update snapshots on the host.
 
 ```bash
-yarn workspace @actual-app/web run playwright test accounts.test.ts --browser=chromium
+yarn workspace @actual-app/web run playwright test accounts.test.ts
 yarn workspace @actual-app/web e2e
 ```
 
@@ -52,8 +52,13 @@ The app opens on Log in or Sign up, which need the sync server: run
 account home (`components/manager/AccountHome.tsx`) makes the first budget
 ("My budget"), opens a single budget, or lists several; any other visit to it
 shows the list. `yarn start` alone (port 3001) has no server and shows an
-error. For demo data, open `/dev/local` in a dev build: it switches to
-budgeting without a server (`isLocalModeAllowed`), with the welcome screen and
-"Try the demo"; `/dev/server` switches back and signs you out. Playwright runs
-against a dev or test build get local mode on their own, so most e2e tests start there. The accounts e2e
-test (`e2e/accounts-auth.test.ts`) explains how to run it against a server.
+error. For demo data, sign in and open `/dev/demo` (dev and e2e builds only):
+it makes the demo budget, saves it on the server and opens it. `/dev/local`
+still switches a dev build to budgeting without a server (`isLocalModeAllowed`),
+with the welcome screen; it is being removed.
+
+Every e2e run starts its own sync servers on temporary data, signs up one
+owner, and has each test sign in and open `/dev/demo`
+(`ConfigurationPage.createTestFile()`); `e2e/accounts-auth.test.ts` gets an
+unclaimed server of its own. [README.md](README.md#e2e-tests) has the details,
+including VRT runs in docker.

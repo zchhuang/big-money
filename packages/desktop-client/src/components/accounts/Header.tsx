@@ -343,12 +343,11 @@ export function AccountHeader({
           />
         </View>
         {account && reconcileAmount == null && (
-          <View style={{ marginTop: 10, maxWidth: 720 }}>
-            <BankBalanceCheck
-              accountId={account.id}
-              onAdjust={onCreateReconciliationTransaction}
-            />
-          </View>
+          <BankBalanceCheck
+            accountId={account.id}
+            onAdjust={onCreateReconciliationTransaction}
+            style={{ marginTop: 10, maxWidth: 720 }}
+          />
         )}
         <SpaceBetween gap={10} style={{ marginTop: 12 }}>
           {canSync && (

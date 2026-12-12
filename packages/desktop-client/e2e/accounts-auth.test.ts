@@ -1,8 +1,7 @@
-// Needs a fresh Big Money sync server that serves this build, for example:
-//   E2E_ACCOUNT_SERVER=1 E2E_START_URL=https://<host>:5106 yarn e2e accounts-auth
-// The first sign-up claims the server, so start each run with an empty data
-// directory. The default e2e run has no server (the app falls back to local
-// mode), so this file is skipped there.
+// Runs in the `accounts` project against a server of its own that no one has
+// signed up on yet (playwright.config.ts): its first sign-up claims it. With
+// E2E_START_URL, point E2E_ACCOUNTS_START_URL at a fresh server, or this file
+// is skipped.
 import type { BrowserContext, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
@@ -12,8 +11,8 @@ const PASSWORD = 'correct-horse-battery';
 
 test.describe('Accounts', () => {
   test.skip(
-    !process.env.E2E_ACCOUNT_SERVER,
-    'Needs a fresh Big Money account server; set E2E_ACCOUNT_SERVER and E2E_START_URL',
+    ({ baseURL }) => !baseURL,
+    'Needs a fresh Big Money server; set E2E_ACCOUNTS_START_URL',
   );
 
   let context: BrowserContext;

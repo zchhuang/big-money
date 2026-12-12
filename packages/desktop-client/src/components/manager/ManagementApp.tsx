@@ -24,6 +24,8 @@ import { loggedIn } from '#users/usersSlice';
 import { AccountHome } from './AccountHome';
 import { BudgetFileSelection } from './BudgetFileSelection';
 import { ConfigServer } from './ConfigServer';
+import { DevDemo } from './DevDemo';
+import { devDemoRoute } from './devDemoRoute';
 import { DevLocalMode } from './DevLocalMode';
 import { ServerURL } from './ServerURL';
 import {
@@ -156,6 +158,7 @@ export function ManagementApp() {
 
                 <Route path="/change-password" element={<ChangePassword />} />
                 <Route path="/invite" element={<InviteSomeone />} />
+                {devDemoRoute(<DevDemo />)}
                 {isDevBuild && (
                   <Route path="/dev/local" element={<DevLocalMode enable />} />
                 )}
@@ -205,6 +208,9 @@ export function ManagementApp() {
               <Route path="/login" element={<Login />} />
               <Route path="/signup" element={<SignUp />} />
               <Route path="/error" element={<Error />} />
+              {/* Signed in, the budget list is still loading: wait for it
+                  instead of leaving `/dev/demo`. */}
+              {userData && devDemoRoute(null)}
               {localModeAllowed && (
                 <Route path="/config-server" element={<ConfigServer />} />
               )}

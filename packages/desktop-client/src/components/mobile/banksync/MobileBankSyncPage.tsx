@@ -111,9 +111,7 @@ export function MobileBankSyncPage() {
       }
       padding={0}
     >
-      <View style={{ padding: '15px 15px 0', flexShrink: 0 }}>
-        <BankConnections />
-      </View>
+      <BankConnections style={{ padding: '15px 15px 0', flexShrink: 0 }} />
       <View style={{ padding: 15, flexShrink: 0 }}>
         <BuiltInProviders
           providers={providers}

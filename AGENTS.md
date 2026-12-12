@@ -97,8 +97,8 @@ yarn start:desktop      # Electron app
 ```
 
 Requires Node.js >=22 and Yarn ^4.9.1. If `yarn` is not on PATH, use
-`node .yarn/releases/yarn-4.17.1.cjs <command>`. For demo data open `/dev/local`
-(dev builds only), then **"Try the demo"**; see the desktop-client guide.
+`node .yarn/releases/yarn-4.17.1.cjs <command>`. For demo data, sign in on
+`yarn start:server-dev` (localhost:5006) and open `/dev/demo` (dev builds).
 
 ## Definition of Done
 

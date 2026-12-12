@@ -65,8 +65,13 @@ test.describe('Command bar', () => {
 
     // Navigate to schedule page
     await page.keyboard.press('ControlOrMeta+k');
+    // Budget, Review, Reports, then Schedules
     await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown'); // Select second suggestion - Schedules
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(
+      page.getByRole('option', { name: 'Schedules', selected: true }),
+    ).toBeVisible();
     await expect(page).toMatchThemeScreenshots();
 
     await page.keyboard.press('Enter');
