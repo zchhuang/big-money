@@ -2172,6 +2172,42 @@ and completed-task reports. Their checks are historical results, not new reruns.
 - **Checks:** `yarn lint:fix` clean.
 - **Remaining:** approval of the decisions, then milestones 1–3.
 
+## 2026-12-12 — W1.2: a failed history load says why (`claude/w1-2-history-failure`)
+
+- **Scope:** Bank Sync's history line (sync server, loot-core type, desktop
+  client).
+- **Changes:**
+  - `backfillStatus` replaces `backfillState`, returning the load's state and
+    its job error's action.
+  - `historyView` (exported for its test) adds `reason`: the action, only for
+    a `failed` load, and only when it is one of the connector's actions.
+  - The row shows "Loading investment history stopped." followed by a
+    sentence for each action.
+  - PLAID.md's stale polling limit is replaced by the slow poll from #44.
+- **Decisions:** only the action crosses to the client, never the job's code
+  or message, nor Plaid's text. An unknown action reads as plain "stopped".
+- **Checks:**
+  - Tests: a sign-in failure gives `reauthorize`; a later complete load
+    gives none; unknown actions and other states give none; each action's
+    sentence is shown.
+  - Mutations caught: no reason, a reason on every state, an unchecked
+    reason, no copy.
+  - Local Sandbox server: after a Sandbox login reset on the Tartan Item, a
+    history load failed with `reason: "reauthorize"`, and the row said so.
+    Screenshots are in `docs/pr-evidence/w1-history-failure/`.
+  - A fresh-context review found nothing must-fix. Its should-fixes are
+    fixed, each with a test that failed first:
+    - A load whose retries ran out (`dead`, no action) gives `wait`, as a
+      refresh's health does. Before, the most likely failure read as a bare
+      "stopped".
+    - A sign-in failure newer than the refresh's last success sets the
+      health to `action_needed`, so Reconnect shows and Load history hides.
+      A later successful refresh drops that reason.
+  - Nits fixed: JSDoc placement, and `reason` typed as
+    `BankConnectionAction`.
+- **Remaining:** our own stall guard reads as `configuration` ("The server
+  is not set up to load it."), which is loose for that case.
+
 ## 2026-12-12 — W2.2 PR 4: transfers in the review queue (`claude/w2-2-transfer-review`)
 
 - **Scope:** PR 4 of `plans/w2-2-reconciliation.md` (design in its §9): a

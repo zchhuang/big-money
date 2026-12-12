@@ -55,6 +55,12 @@ export type BankConnectionHistory = {
   /** How far back it can go: the two years Plaid keeps. */
   target: string;
   state: 'incomplete' | 'loading' | 'complete' | 'failed';
+  /**
+   * Why a `failed` load stopped, as the connector's action (`wait`,
+   * `reauthorize`, `unsupported`, ...); null otherwise or when unknown. Never
+   * the provider's own text.
+   */
+  reason: BankConnectionAction | null;
 };
 
 /**
