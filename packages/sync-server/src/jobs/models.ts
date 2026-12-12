@@ -63,6 +63,21 @@ export type JobDefinition<P> = {
   /** Attempts before a retryable failure becomes `dead`. */
   maxAttempts?: number;
   backoff?: { baseMs: number; maxMs: number };
+  /**
+   * Called at most once, after an attempt's result is recorded, on this
+   * worker only. Skipped when the result was dropped or not recorded, while
+   * the worker is stopping, or if the process dies first; only follow-ups
+   * that a schedule also covers belong here (JOBS.md). Must be quick; a
+   * throw or a rejected promise is logged and ignored.
+   */
+  afterOutcome?: (event: AttemptOutcome) => void;
+};
+
+/** What `afterOutcome` is told about a recorded attempt. */
+export type AttemptOutcome = {
+  jobId: string;
+  owner: JobOwner;
+  outcome: RunOutcome;
 };
 
 export type EnqueueInput = {
