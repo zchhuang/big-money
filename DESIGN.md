@@ -96,10 +96,10 @@ Where the code differs from this document, this document is the target:
 
 - **Wordmark.** The code ships `$knowthywealth` and an open-K icon (see
   [BRAND.md](BRAND.md)). The cursor monogram in section 3 is not built.
-- **Stat Strip and the Review Queue** (section 5) are not built. **Source
-  Health** is built for bank connections on Bank Sync
-  (`components/banksync/BankConnections.tsx`); the phone alert above the review
-  queue is not.
+- **Stat Strip** (section 5) is not built. **The Review Queue** is built
+  (`components/review/`, route `/review`). **Source Health** is built for bank
+  connections on Bank Sync (`components/banksync/BankConnections.tsx`); the
+  phone alert above the review queue is not.
 - `.impeccable/design.json` was generated from the earlier implementation
   write-up, not from this file. Regenerate it before relying on it.
 
@@ -341,6 +341,15 @@ payee in Chalk, category in Chalk Dim, amount right-aligned in Mono and colored
 by the money tokens. A row that needs a decision shows its prompt in Bullion
 (for example `? needs category`). The queue header carries the count and the
 view's single primary button.
+
+As built: the keyboard cursor is a 1px inset Bullion ring on the row (it never
+shifts text); selected rows take the selection tint. A suggestion shows its
+category in Chalk with its source in Label Chalk Dim and Normal "Accept" and
+Bare "Dismiss" buttons, so Bullion stays on the rows still needing a choice.
+A split opens inline under its row, not in a modal. On desktop the key legend
+sits under the queue, keys in Mono on 1px Line chips. On phone each row is
+two lines plus its decision, checkboxes have 40px targets, and the selection
+bar floats above the tab bar (a transient surface: border plus shadow).
 
 ## 6. Do's and Don'ts
 

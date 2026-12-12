@@ -1746,6 +1746,36 @@ and completed-task reports. Their checks are historical results, not new reruns.
   per the coordinator), activity refresh and backfill (PR 3), unsupported
   accounts (PR 4).
 
+## 2026-12-11 — W3.1 Review Queue in the app (`claude/kind-swirles-cbe3a3`)
+
+- **Scope:** bring the CLI review queue into the app, useful without AI:
+  keyboard-first categorize, bulk edit, splits, correction suggestions, undo.
+- **Changes and decisions:**
+  - The review engine moved from the CLI to
+    `loot-core/src/shared/categorization/` (pure SHA-256 so CLI fingerprints
+    stay valid); the CLI re-exports it (L014).
+  - `loot-core/src/server/categorization/` adds an app ledger over on-budget
+    uncategorized transactions, per-person feedback stored in the budget folder
+    (not uploaded), and `categorization-*` handlers. Batches and splits undo as
+    one; the review queue has its own undo, not the app's undo stack.
+  - Explicit choices always win: approving with a category records no
+    suggestion, and a category set elsewhere is never replaced.
+  - `/review` screen in `desktop-client/src/components/review/`, in the top bar
+    and the phone More page; phone keeps the tab bar on `/review`.
+- **Checks:** recorded in the PR (typecheck, lint, `yarn test`, demo-budget run
+  at desktop and phone widths).
+- **Remaining:** local-model suggestions in the app, shared or synced
+  feedback, a Titlebar link to `/review`, real-model accuracy testing.
+- **Coordinator review fixes:**
+  - Undo and Cmd+Z reach only batches made on this visit to the page.
+  - The start-page fallback skips Review, so no existing start page changes.
+  - Approving a row categorized elsewhere reports `already-categorized`.
+  - Split parts must share the sign of the whole.
+  - Queue keys act only while the list itself has focus.
+  - An explicit pick never credits a suggestion.
+  - Tests now cover closed accounts, transfers and split parents.
+  - The cross-device last-writer-wins limit is documented.
+
 ## 2026-12-11 — W1.2 PR 2b: Plaid portfolio adapter (`claude/w1-2-plaid-portfolio`)
 
 - **Scope:** the Plaid half of the W5.1 ingest. It builds on #38.

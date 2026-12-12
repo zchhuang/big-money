@@ -188,8 +188,17 @@ have explicit currency/precision rules and exclude incomplete/unverified data.
 **Delivery evidence (2026-11-12):** the first CLI slice provides the review queue,
 correction-based suggestions, optional local inference, approval/rejection/undo,
 and journal recovery. See [CATEGORIZATION.md](CATEGORIZATION.md) for the interface,
-validation commands, and remaining integration work. Real-model accuracy testing,
-the W7 interface, and profile/shared-feedback integration remain open; W3 is not
+validation commands, and remaining integration work.
+
+**W3.1 status (2026-12-11): delivered, pending review.** The app's Review
+screen lists uncategorized transactions with keyboard-first categorizing, bulk
+edits, splits, accepting or dismissing correction suggestions, and undo, on
+desktop and phone. It runs the CLI's engine, now shared through loot-core
+(ARCHITECTURE_LEDGER L014), with feedback per signed-in person. Explicit choices
+win over suggestions and are never overwritten. Evidence: loot-core engine and
+service tests on a real budget database, screen tests, and a run on the demo
+budget (recorded in the PR). Real-model accuracy testing, local-model
+suggestions in the app, and shared or synced feedback remain open; W3 is not
 fully complete.
 
 **Owns:** category suggestions, merchant cleanup, deterministic rules, feedback,

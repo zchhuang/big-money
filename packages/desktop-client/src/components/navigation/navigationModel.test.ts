@@ -8,6 +8,7 @@ import { getNavigationModel } from './navigationModel';
 const t = ((key: string) => key) as unknown as TFunction;
 const titles = {
   budget: 'Budget',
+  review: 'Review',
   reports: 'Reports',
   schedules: 'Schedules',
   payees: 'Payees',
@@ -18,6 +19,7 @@ const titles = {
 
 const availableItems: SidebarMenuItem[] = [
   { id: 'budget', hidden: false },
+  { id: 'review', hidden: false },
   { id: 'reports', hidden: false },
   { id: 'schedules', hidden: false },
   { id: 'payees', hidden: true },
@@ -36,6 +38,7 @@ describe('getNavigationModel', () => {
   it('puts the menu items, Accounts and Settings in the desktop top bar', () => {
     expect(model.desktop.map(link => link.path)).toEqual([
       '/budget',
+      '/review',
       '/reports',
       '/schedules',
       '/accounts',
@@ -49,6 +52,7 @@ describe('getNavigationModel', () => {
 
     expect(morePaths).toEqual([
       '/transactions/new',
+      '/review',
       '/schedules',
       '/settings/payees',
       '/settings/rules',

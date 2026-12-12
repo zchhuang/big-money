@@ -12,6 +12,7 @@ export function useNavigationModel(): NavigationModel {
   const itemDetails = useSidebarMenuItemDetails();
   const titles = {
     budget: itemDetails.budget.title,
+    review: itemDetails.review.title,
     reports: itemDetails.reports.title,
     schedules: itemDetails.schedules.title,
     payees: itemDetails.payees.title,
