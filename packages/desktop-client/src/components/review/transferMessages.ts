@@ -72,6 +72,10 @@ export function describeTransferNotice(
       return t('Both transactions are deleted.');
     case 'undone':
       return t('Undone.') + later;
+    case 'matched':
+      return t('Matched.') + later;
+    case 'kept-apart':
+      return t('Kept apart.') + later;
     default:
       return '';
   }

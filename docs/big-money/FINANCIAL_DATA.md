@@ -1023,9 +1023,11 @@ In the budget (`financial-sync/wallet-rows.ts`), each derived row has a
 row ID taken from its match (`wallet-<match>-funding|fee|payment`), as a
 refund's lines do. Two devices that write it write the same row, which
 the sync merges. A synced preference, `wallet-rows-<match>`, records the
-link revision at which the sync last wrote the rows (cleared when it
-deletes them). Synced preferences cannot be deleted, so a dissolved
-match's marker stays. Each sync runs these steps in one mutation:
+link revision at which the sync last wrote the rows, and the rows the
+sync itself deleted since then. A match that leaves the plan for a sync
+and comes back under the same link therefore gets back the rows the sync
+deleted, while a row the user deleted stays deleted. Synced preferences
+cannot be deleted, so a dissolved match's marker stays. Each sync runs these steps in one mutation:
 
 1. After the transfers and refunds that no longer stand are undone, and
    before any bank row is written, delete every derived row the list no
@@ -1051,7 +1053,8 @@ match's marker stays. Each sync runs these steps in one mutation:
 3. If the link will be made, write each listed row. A row the user deleted
    under this link stays deleted (`deleted-by-user`). One the sync
    deleted, or deleted under an earlier link, is written again as the same
-   row.
+   row, whole: a split the user made and then deleted comes back as one
+   row (`is_parent` cleared), and its lines stay deleted.
 4. Bring each listed row the budget has to the plan's amount and date,
    without Actual's transfer hooks, so the charge follows its own bank. A
    reconciled or split row is never changed (`locked`, `split`).
@@ -1061,7 +1064,36 @@ Derived rows count as bank rows to Actual's transfer hooks, so deleting
 either side of the link keeps the other. A sync that stops before its
 report finds the rows by import ID on the next run. A user's link
 stays while the pair still qualifies; a rejected pair is never proposed
-again. Funding matches join the review list with milestone 4.
+again.
+
+**In the review queue.** `transferReview` lists a funding match while it
+is proposed, with `funding.wallet`: the payment as the source reported it
+(for a card, the payment the leg funds, not the leg). Its in-side is the
+leg the link would write, which is not in the budget yet. The budget
+(`reviewTransfers`) shows it once the charge is in the budget: the card
+or bank charge, the wallet payment, and the fee. A card's fee is the
+charge as the budget has it less the payment, which is what Link writes,
+so a bank amendment that reaches the budget before the server detects
+again shows the new fee; past the card bound the row is not shown. The
+Transfers section shows it as "? funds a <wallet> payment", with the fee
+first in the description line, the charge as the amount, and **Link** and
+**Not a match**. Both go through `/transfers/decide` like any transfer,
+and **Undo** restores the proposal. A linked funding match leaves the
+list: unlinking is done in the account, by unlinking the transfer.
+
+**Accepted trade-offs** (coordinator, 2026-12-12):
+
+- The marker is one synced preference, so two devices that change it
+  before syncing keep the last write whole. The worst case is a row
+  written again that one device's sync had deleted, or one held as the
+  user's deletion that the other's sync made.
+- A device that was lost, with rows it wrote and never synced, cannot be
+  reconciled: the next device writes the rows again under the same IDs,
+  which the sync merges if the lost device ever comes back.
+- A row the sync deleted stays in the marker's `syncDeleted` until the
+  rows are written again. If the user brings such a row back with
+  Actual's undo and then deletes it again with redo, it still counts as
+  the sync's deletion, so the next write under that link brings it back.
 
 ## Refunds and repayments
 

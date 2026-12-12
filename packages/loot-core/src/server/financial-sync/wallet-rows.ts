@@ -61,13 +61,27 @@ export function walletRowId(
 
 // What the sync itself did to a match's derived rows, kept as a synced
 // preference so it reaches every device with the rows: the link revision at
-// which it last wrote them (null once it deleted them; a row deleted while
-// that link stands is the user's, and stays deleted until the next link),
+// which it last wrote them and the rows it has deleted since (a row deleted
+// while that link stands, and not by the sync, is the user's, and stays
+// deleted until the next link, even if the match leaves the plan for a
+// sync and returns under it),
 // and the revision at which it took a still-linked match apart because the
 // match left the plan. Synced preferences cannot be deleted, so the marker
 // of a dissolved match stays, a few bytes.
 const PREFIX = 'wallet-rows-';
-type Marker = { writtenAt: number | null; vanishedAt: number | null };
+type Marker = {
+  writtenAt: number | null;
+  vanishedAt: number | null;
+  /** Row IDs the sync deleted since it last wrote them. */
+  syncDeleted: string[];
+};
+function deletedByUser(row: Row, marker: Marker, revision: number) {
+  return (
+    row.tombstone &&
+    marker.writtenAt === revision &&
+    !marker.syncDeleted.includes(row.id)
+  );
+}
 
 async function readMarker(matchId: string): Promise<Marker> {
   const pref = await db.first<{ value: string | null }>(
@@ -80,9 +94,12 @@ async function readMarker(matchId: string): Promise<Marker> {
     return {
       writtenAt: revision(value?.writtenAt),
       vanishedAt: revision(value?.vanishedAt),
+      syncDeleted: Array.isArray(value?.syncDeleted)
+        ? value.syncDeleted.filter((id): id is string => typeof id === 'string')
+        : [],
     };
   } catch {
-    return { writtenAt: null, vanishedAt: null };
+    return { writtenAt: null, vanishedAt: null, syncDeleted: [] };
   }
 }
 async function writeMarker(matchId: string, marker: Marker) {
@@ -182,7 +199,7 @@ export async function removeWalletRows(plan: LedgerPlan) {
     }
     // Without Actual's transfer hooks: the bank row was handled above.
     await db.deleteTransaction({ id: row.id });
-    marker.writtenAt = null;
+    marker.syncDeleted = [...new Set([...marker.syncDeleted, row.id])];
     await writeMarker(matchId, marker);
     removed++;
   }
@@ -239,7 +256,7 @@ async function holdOf(
     return 'link-on-its-way';
   }
   // The user deleted the leg while this link stood.
-  if (leg?.tombstone && marker.writtenAt === transfer.revision) {
+  if (leg && deletedByUser(leg, marker, transfer.revision)) {
     return 'row-missing';
   }
   // As transfers.ts would hold the link: the charge must be here, and it
@@ -317,7 +334,7 @@ export async function writeWalletRows(
       }
       if (row.tombstone) {
         // Deleted by the user while this link stands: it stays deleted.
-        if (marker.writtenAt === transfer.revision) {
+        if (deletedByUser(row, marker, transfer.revision)) {
           held.push({ matchId, importedId, reason: 'deleted-by-user' });
           continue;
         }
@@ -329,6 +346,8 @@ export async function writeWalletRows(
           category: null,
           notes: null,
           reconciled: false,
+          // A split's lines stay deleted: the row comes back whole.
+          is_parent: false,
           tombstone: false,
         });
         added++;
@@ -353,8 +372,16 @@ export async function writeWalletRows(
       });
       updated++;
     }
-    if (marker.writtenAt !== transfer.revision) {
-      await writeMarker(matchId, { ...marker, writtenAt: transfer.revision });
+    // Every listed row is now written (or the user's to keep deleted).
+    if (
+      marker.writtenAt !== transfer.revision ||
+      marker.syncDeleted.length > 0
+    ) {
+      await writeMarker(matchId, {
+        ...marker,
+        writtenAt: transfer.revision,
+        syncDeleted: [],
+      });
     }
   }
   return { added, updated, held, holds, resumed };

@@ -7,7 +7,7 @@ import type {
 } from '#types/models';
 
 import { applyLedgerPlan } from './coordinator';
-import { LINK_WAIT_MS } from './transfers';
+import { LINK_WAIT_MS, reviewTransfers } from './transfers';
 
 // The rows a linked funding match adds to a wallet (W2.2 slice 3, milestone
 // 3), against a real test budget. Only the server is stood in for: it serves
@@ -702,5 +702,138 @@ describe('wallet rows in applyLedgerPlan', () => {
     expect(s.reports()).toEqual([
       { matchId: 'match-1', revision: 2, outcome: 'linked' },
     ]);
+  });
+
+  it('keeps a fee the user deleted deleted when the match leaves the plan for a sync and comes back under the same link', async () => {
+    const s = server();
+    await s.sync();
+    await db.deleteTransaction({ id: (await row('big-money:fee:match-1')).id });
+    await s.sync();
+    // The match drops out of the plan for one sync, then returns unchanged.
+    s.state.linked = false;
+    await s.sync();
+    s.state.linked = true;
+
+    const result = await s.sync();
+
+    expect(
+      (await live()).filter(r => r.imported_id === 'big-money:fee:match-1'),
+    ).toEqual([]);
+    const charge = await row('big-money:charge');
+    expect((await row('big-money:funding:match-1')).transfer_id).toBe(
+      charge.id,
+    );
+    expect(result.walletRows.held).toEqual([
+      {
+        matchId: 'match-1',
+        importedId: 'big-money:fee:match-1',
+        reason: 'deleted-by-user',
+      },
+    ]);
+  });
+
+  it('brings back a fee the user split and then deleted as a plain row under a new link', async () => {
+    const s = server();
+    await s.sync();
+    const fee = await row('big-money:fee:match-1');
+    await db.updateTransaction({ id: fee.id, is_parent: true });
+    await db.deleteTransaction({ id: fee.id });
+    s.state.revision = 3;
+    s.state.linked = false;
+    s.state.unlinks = [s.unlink()];
+    await s.sync();
+    s.state.revision = 4;
+    s.state.linked = true;
+    s.state.unlinks = [];
+    s.state.charge = -4110;
+
+    const result = await s.sync();
+
+    const back = await db.first<{ amount: number; is_parent: number }>(
+      'SELECT amount, is_parent FROM v_transactions_internal WHERE id = ?',
+      ['wallet-match-1-fee'],
+    );
+    expect(back).toEqual({ amount: -110, is_parent: 0 });
+    expect(result.walletRows.held).toEqual([]);
+  });
+
+  describe('in the review queue', () => {
+    function proposal(s: ReturnType<typeof server>) {
+      const { funding, ...transfer } = s.transfer();
+      return {
+        ...transfer,
+        status: 'proposed' as const,
+        decidedBy: 'automatic' as const,
+        signals: ['account-name' as const],
+        unique: true,
+        linkedHere: false,
+        linkedAt: null,
+        funding: funding && {
+          ...funding,
+          wallet: {
+            date: '2026-11-15',
+            amount: 4000,
+            description: 'Test Shop',
+          },
+        },
+      };
+    }
+
+    it('shows a proposed card match: the charge, the wallet payment and the fee', async () => {
+      const s = server();
+      s.state.linked = false;
+      await s.sync();
+      const charge = await row('big-money:charge');
+
+      expect(await reviewTransfers([proposal(s)])).toEqual([
+        {
+          entry: proposal(s),
+          state: { kind: 'proposed' },
+          out: {
+            id: charge.id,
+            account: 'card',
+            date: '2026-11-16',
+            amount: -4120,
+            description: 'Venmo',
+            category: null,
+          },
+          in: {
+            id: 'big-money:funding:match-1',
+            account: 'venmo',
+            date: '2026-11-15',
+            amount: 4000,
+            description: 'Test Shop',
+            category: null,
+          },
+          funding: { kind: 'card', fee: 120 },
+        },
+      ]);
+    });
+
+    // The bank amended the charge, and the server has not detected again:
+    // the fee is the charge as the budget has it less the payment, as the
+    // link would write it, and past the card bound there is no match to show.
+    it.each([
+      // 3% of 40.00 plus a cent is 1.21.
+      { charge: -4121, shown: [{ kind: 'card', fee: 121 }] },
+      { charge: -4300, shown: [] },
+    ])(
+      'shows the fee from the budget charge after an amendment ($charge)',
+      async ({ charge: amount, shown }) => {
+        const s = server();
+        s.state.linked = false;
+        await s.sync();
+        const charge = await row('big-money:charge');
+        await db.updateTransaction({ id: charge.id, amount });
+
+        const items = await reviewTransfers([proposal(s)]);
+        expect(items.map(item => item.funding)).toEqual(shown);
+      },
+    );
+
+    it('leaves out a funding match whose charge is not in the budget yet', async () => {
+      const s = server();
+      expect(await reviewTransfers([proposal(s)])).toEqual([]);
+    });
   });
 });

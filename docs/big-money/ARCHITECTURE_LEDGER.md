@@ -757,7 +757,8 @@ Rejected:
 with the coordinator's conditions). The budget side is implemented on
 `claude/w2-2-wallets-m3` (milestone 3,
 `loot-core/src/server/financial-sync/wallet-rows.ts`). The review queue
-is milestone 4.
+lists proposed funding matches on `claude/w2-2-wallets-m4` (milestone 4:
+`TransferReviewEntry.funding`, `TransferReviewItem.funding`).
 
 A wallet payment whose funding the source could not settle (a card-funded
 payment's unverified `:funding` leg; a payment that did not say how it was

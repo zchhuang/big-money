@@ -72,6 +72,46 @@ function transfer(
   };
 }
 
+// A card charge that funded a wallet payment, with the card's fee
+// (W2.2 slice 3, milestone 4). The wallet side is the payment as the source
+// has it: not a budget row until the match is linked.
+function funding(matchId: string): TransferReviewItem {
+  const base = transfer(matchId, { kind: 'proposed' }, { inAccount: 'venmo' });
+  return {
+    ...base,
+    entry: {
+      ...base.entry,
+      out: { ...base.entry.out, account: 'card' },
+      in: {
+        canonicalId: `${matchId}-leg`,
+        actualTransactionId: null,
+        importedId: `big-money:funding:${matchId}`,
+        account: 'venmo',
+      },
+      funding: {
+        kind: 'card',
+        fee: { code: 'USD', scale: 2, minor: '120' },
+        wallet: { date: today, amount: 4000, description: 'Test Shop' },
+      },
+    },
+    out: {
+      ...base.out,
+      account: 'card',
+      amount: -4120,
+      description: 'VENMO',
+    },
+    in: {
+      id: `big-money:funding:${matchId}`,
+      account: 'venmo',
+      date: today,
+      amount: 4000,
+      description: 'Test Shop',
+      category: null,
+    },
+    funding: { kind: 'card', fee: 120 },
+  };
+}
+
 type Calls = { name: string; args: unknown }[];
 function serve(
   review: unknown,
@@ -107,6 +147,8 @@ function renderPage() {
   queryClient.setQueryData(accountQueries.lists(), [
     { id: 'checking', name: 'Fixture checking' } as AccountEntity,
     { id: 'savings', name: 'Fixture savings' } as AccountEntity,
+    { id: 'card', name: 'Fixture card' } as AccountEntity,
+    { id: 'venmo', name: 'Fixture wallet' } as AccountEntity,
   ]);
   render(
     <TestProviders store={store} queryClient={queryClient}>
@@ -184,6 +226,80 @@ describe('Transfers in the review queue', () => {
       within(linked).getByRole('button', { name: /^Unlink:/ }),
     ).toBeInTheDocument();
     expect(screen.queryByText('99.00')).not.toBeInTheDocument();
+  });
+
+  it('shows a wallet payment a card paid for: the charge, the payment and the fee', async () => {
+    serve({ data: [funding('fund')] });
+    renderPage();
+
+    const row = await rowOf('? funds a Fixture wallet payment');
+    expect(
+      within(row).getByText('Fixture card → Fixture wallet'),
+    ).toBeInTheDocument();
+    expect(
+      within(row).getByText('fee 1.20 · VENMO · Test Shop'),
+    ).toBeInTheDocument();
+    // The card's charge: the payment and its fee.
+    expect(within(row).getByText('41.20')).toBeInTheDocument();
+    expect(
+      within(row).getByRole('button', { name: /^Link:/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(row).getByRole('button', { name: /^Not a match:/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(row).queryByRole('button', { name: /^Not a transfer:/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('links a wallet payment to its card charge, then Undo puts it back to decide', async () => {
+    const calls = serve({ data: [funding('fund')] });
+    renderPage();
+
+    await userEvent.click(
+      within(await rowOf('? funds a Fixture wallet payment')).getByRole(
+        'button',
+        { name: /^Link:/ },
+      ),
+    );
+    expect(await screen.findByText('Matched.')).toBeInTheDocument();
+    expect(calls).toContainEqual({
+      name: 'financial-transfer-decide',
+      args: { matchId: 'fund', revision: 3, decision: { kind: 'link' } },
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        name: 'financial-transfer-decide',
+        args: {
+          matchId: 'fund',
+          revision: 4,
+          decision: {
+            kind: 'restore',
+            status: 'proposed',
+            decidedBy: 'automatic',
+          },
+        },
+      }),
+    );
+  });
+
+  it('says a wallet payment is not paid by that charge', async () => {
+    const calls = serve({ data: [funding('fund')] });
+    renderPage();
+
+    await userEvent.click(
+      within(await rowOf('? funds a Fixture wallet payment')).getByRole(
+        'button',
+        { name: /^Not a match:/ },
+      ),
+    );
+    expect(await screen.findByText('Kept apart.')).toBeInTheDocument();
+    expect(calls).toContainEqual({
+      name: 'financial-transfer-decide',
+      args: { matchId: 'fund', revision: 3, decision: { kind: 'reject' } },
+    });
   });
 
   it('links a proposal, then Undo puts back what it was', async () => {

@@ -431,7 +431,13 @@ export type TransferReviewItem = {
   entry: TransferReviewEntry;
   state: TransferReviewState;
   out: TransferReviewRow;
+  /**
+   * For a funding match, the wallet payment as the source has it: not a
+   * budget row (its `id` is the leg's import ID) until the match is linked.
+   */
   in: TransferReviewRow;
+  /** A funding match: what kind, and the card's fee in hundredths. */
+  funding?: { kind: 'card' | 'unstated'; fee: number };
 };
 
 /**
@@ -439,12 +445,60 @@ export type TransferReviewItem = {
  * rows in this budget. An entry whose rows are not here yet (the next sync
  * adds them) is left out.
  */
+function show(row: TransferRow): TransferReviewRow {
+  return {
+    id: row.id,
+    account: row.account,
+    date: fromDateRepr(row.date),
+    amount: row.amount,
+    description: row.imported_payee,
+    category: row.category,
+  };
+}
+// The card fee bound, as the server's (financial/transfers/detect.ts): at
+// most this percent of the payment, plus a cent.
+const CARD_FEE_PERCENT = 3;
+
 export async function reviewTransfers(
   entries: readonly TransferReviewEntry[],
 ): Promise<TransferReviewItem[]> {
   const rows = await readRows(entries.flatMap(e => [e.out, e.in]));
   const items: TransferReviewItem[] = [];
   for (const entry of entries) {
+    if (entry.funding) {
+      // A funding match waits for the user while it is proposed (the
+      // server lists no other); its wallet side is the payment the server
+      // reports.
+      const out = rowOf(entry.out, rows);
+      if (!out || out.tombstone) continue;
+      const { kind, wallet } = entry.funding;
+      // A card's fee is the charge as the budget has it less the payment,
+      // which is what the link writes: a bank amendment can reach the
+      // budget before the server detects again. Past the bound there is no
+      // match to show.
+      const fee = kind === 'card' ? Math.abs(out.amount) - wallet.amount : 0;
+      if (
+        kind === 'card' &&
+        (fee <= 0 || fee * 100 > wallet.amount * CARD_FEE_PERCENT + 100)
+      ) {
+        continue;
+      }
+      items.push({
+        entry,
+        state: { kind: 'proposed' },
+        out: show(out),
+        in: {
+          id: entry.in.importedId,
+          account: entry.in.account,
+          date: wallet.date,
+          amount: wallet.amount,
+          description: wallet.description,
+          category: null,
+        },
+        funding: { kind, fee },
+      });
+      continue;
+    }
     const pair = pairOf(entry, rows);
     const { out, in: inflow } = pair;
     if (!out || !inflow || out.tombstone || inflow.tombstone) continue;
@@ -472,14 +526,6 @@ export async function reviewTransfers(
       if (!reason) continue;
       state = { kind: 'held', reason };
     }
-    const show = (row: TransferRow): TransferReviewRow => ({
-      id: row.id,
-      account: row.account,
-      date: fromDateRepr(row.date),
-      amount: row.amount,
-      description: row.imported_payee,
-      category: row.category,
-    });
     items.push({ entry, state, out: show(out), in: show(inflow) });
   }
   return items;

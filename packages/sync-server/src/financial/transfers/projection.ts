@@ -194,6 +194,56 @@ export function transferReview(
   accounts: ReadonlyMap<string, FinancialAccount>,
 ): TransferReviewEntry[] {
   const stored = new Map(entries.map(e => [e.value.id, e]));
+  const byExternalId = new Map(
+    entries.map(e => [`${e.value.accountId}:${e.value.externalId}`, e.value]),
+  );
+  // The charge as the budget has it, the leg the link would write, and the
+  // wallet payment as the source reported it (its row is not the budget's
+  // until the match is linked). Null when a side is not in this budget.
+  function fundingEntry(
+    match: TransferMatch,
+    funding: NonNullable<TransferMatch['evidence']['funding']>,
+  ): TransferReviewEntry | null {
+    const out = side(match.outTransactionId);
+    const inflow = stored.get(match.inTransactionId)?.value;
+    // A card match pairs the payment's funding leg: show the payment it
+    // funds. An unstated match pairs the payment itself.
+    const wallet =
+      inflow && funding.kind === 'card'
+        ? byExternalId.get(
+            `${inflow.accountId}:${inflow.externalId.replace(/:funding$/, '')}`,
+          )
+        : inflow;
+    const walletAccount = wallet && accounts.get(wallet.accountId);
+    if (!out || !wallet || !walletAccount?.actualAccountId) return null;
+    let amount: number;
+    try {
+      amount = Math.abs(actualAmount(wallet.amount));
+    } catch {
+      return null;
+    }
+    return {
+      matchId: match.id,
+      revision: match.revision,
+      status: 'proposed',
+      decidedBy: match.decidedBy,
+      signals: match.evidence.signals,
+      unique: match.evidence.unique,
+      out,
+      in: {
+        canonicalId: match.inTransactionId,
+        actualTransactionId: null,
+        importedId: `big-money:funding:${match.id}`,
+        account: walletAccount.actualAccountId,
+      },
+      linkedHere: false,
+      linkedAt: null,
+      funding: {
+        ...funding,
+        wallet: { date: wallet.date, amount, description: wallet.description },
+      },
+    };
+  }
   function side(id: string): LedgerPlanTransferSide | null {
     const entry = stored.get(id);
     const account = entry && accounts.get(entry.value.accountId);
@@ -208,9 +258,14 @@ export function transferReview(
   }
   const review: TransferReviewEntry[] = [];
   for (const match of matches) {
-    // Funding matches join the review list with milestone 4, which shows
-    // the fee, the card and the wallet.
-    if (match.evidence.funding) continue;
+    const funding = match.evidence.funding;
+    if (funding) {
+      // A funding match waits for the user while proposed; once linked it
+      // is the user's own (milestone 4).
+      const entry = match.status === 'proposed' && fundingEntry(match, funding);
+      if (entry) review.push(entry);
+      continue;
+    }
     const listed =
       match.status === 'proposed' ||
       (match.status === 'linked' && match.decidedBy !== 'user');

@@ -506,6 +506,48 @@ describe('money between a bank and a Venmo wallet', () => {
 });
 
 describe('funding matches (milestone 2)', () => {
+  it('lists a proposed unstated match for review with the payment itself and no fee', () => {
+    ingest([unstatedDebit()], [receipts.paymentSentFundingUnstated]);
+    expect(store.transferReview(BUDGET)).toEqual([
+      expect.objectContaining({
+        funding: {
+          kind: 'unstated',
+          fee: { code: 'USD', scale: 2, minor: '0' },
+          wallet: expect.objectContaining({ amount: 500 }),
+        },
+      }),
+    ]);
+  });
+
+  it('lists a proposed card match for review with the fee and the wallet payment, and not once the user links it', () => {
+    ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
+    const match = fundingMatch();
+    expect(store.transferReview(BUDGET)).toEqual([
+      expect.objectContaining({
+        matchId: match.id,
+        status: 'proposed',
+        out: expect.objectContaining({
+          importedId: `big-money:${match.outTransactionId}`,
+        }),
+        in: expect.objectContaining({
+          importedId: `big-money:funding:${match.id}`,
+          actualTransactionId: null,
+        }),
+        funding: {
+          kind: 'card',
+          fee: { code: 'USD', scale: 2, minor: '120' },
+          wallet: {
+            date: '2026-11-15',
+            amount: 4000,
+            description: expect.stringContaining('Test Shop'),
+          },
+        },
+      }),
+    ]);
+    link(match);
+    expect(store.transferReview(BUDGET)).toEqual([]);
+  });
+
   it('proposes, never links, a card charge with a fee for a card-funded payment', () => {
     const plan = ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
     const match = fundingMatch();
