@@ -76,8 +76,6 @@ export function describeHeld(t: TFunction, row: HeldRow): HeldSentence {
             ),
             ends: elsewhere(t),
           };
-    case 'on-budget':
-      return onBudget(t);
     case 'value-incomplete':
       return valueIncomplete(t);
     default:
@@ -130,8 +128,6 @@ function describeRemoval(t: TFunction, row: HeldRow): HeldSentence {
         ),
         ends: t('Reopen the account to let the removal in, or delete it.'),
       };
-    case 'on-budget':
-      return onBudget(t);
     case 'value-incomplete':
       return valueIncomplete(t);
     default:
@@ -190,8 +186,6 @@ function describeOpening(t: TFunction, row: HeldRow): HeldSentence {
         ),
         ends: syncs(t),
       };
-    case 'on-budget':
-      return onBudget(t);
     case 'value-incomplete':
       return valueIncomplete(t);
     default:
@@ -247,8 +241,6 @@ function describeValuation(t: TFunction, row: HeldRow): HeldSentence {
         ),
         ends: syncs(t),
       };
-    case 'on-budget':
-      return onBudget(t);
     case 'value-incomplete':
       return valueIncomplete(t);
     default:
@@ -264,19 +256,6 @@ function valueIncomplete(t: TFunction): HeldSentence {
       'A holding in this investment account had no price this month, so its change in market value is not known. Bank sync does not record it.',
     ),
     ends: t('It is recorded once the price arrives, at a later sync.'),
-  };
-}
-
-// An investment account's value in an on-budget account would count as
-// income, so bank sync writes none of it there (W5.1).
-function onBudget(t: TFunction): HeldSentence {
-  return {
-    why: t(
-      'This is an investment account, and its budget account is on budget, where its value would count as income. Bank sync leaves it out.',
-    ),
-    ends: t(
-      'In Bank Sync, map the investment account to an off-budget account.',
-    ),
   };
 }
 

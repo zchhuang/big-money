@@ -377,8 +377,7 @@ describe('an investment account mapped to an on-budget account', () => {
       bankBalance: null,
       difference: null,
     });
-    expect(
-      (await readHeld(b.plan())).map(h => [h.kind, h.key, h.reason]),
-    ).toEqual([['opening', 'opening:brk', 'on-budget']]);
+    // Not listed in Review: the sync's own warning says to fix the mapping.
+    expect(await readHeld(b.plan())).toEqual([]);
   });
 });

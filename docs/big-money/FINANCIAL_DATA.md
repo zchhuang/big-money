@@ -707,7 +707,10 @@ last point is what the overview shows.
 **Value history.** One point per day the current snapshot changed, at each
 moment a snapshot was first or last read; the value holds until the next
 point. **Days are UTC dates**, not the user's local day; the screens label
-times in local time. Several changes in one day keep the last. An identical
+times in local time. Several changes in one day keep the last with every
+holding valued, else the last (see Tracking accounts, Unknown values); so
+the last point is the overview's snapshot unless that read is incomplete
+and an earlier one that day was not. An identical
 re-read writes no snapshot: it adds no point while its snapshot is already
 current, and adds one only when it makes its connection's snapshot current
 again over another connection's (a relink read again).
@@ -753,11 +756,17 @@ value history (`portfolio/tracking.ts`, pure):
   1 January) closes January, not December. The server does not know the
   budget's time zone; this matches the history the screens show.
 - **Unknown values** (a holding with no price, or one in another currency):
-  such a point is not a market value, so it never closes a month. A month
-  with none other is planned `incomplete` and held `value-incomplete`: not
-  written or changed, and listed in Review. The next month's change is from
-  the last complete close, so a price that arrives later is not a market
-  move. While the latest point has unknown values the balance is
+  such a read is not a market value. A day's point is its last read with
+  every holding valued, if any, else its last read (marked by
+  `unknownValues`), so a later incomplete read never replaces a complete
+  one that day. A month's close is its last complete point. A past month
+  with no complete point is planned at 0, never held: its change is in the
+  next complete month's. Only the latest month, while it has no complete
+  point, is planned `incomplete` and held `value-incomplete` (listed in
+  Review) until a complete read arrives. Each change is from the previous
+  close by this rule, so the rows always add up to the latest complete
+  close (`tracking.test.ts` checks this after every read of random
+  sequences). While the latest point has unknown values the balance is
   unavailable (`value-incomplete`); with no complete point at all there are
   no rows.
 - **Balance:** the latest complete total, as of the snapshot's
@@ -804,10 +813,11 @@ refuses an investment account without `offBudget: true`. A mapping made
 before this check, or an account moved on budget later, is held at sync:
 the opening is held `on-budget`, once per account, no month is written or
 decided, and the account's balance is unavailable (`on-budget`), so no
-adjustment adds the value as income. Bank sync warns once per such account
-and leaves it out of the held count; Review lists the opening (kind
-`opening`). Months held for other reasons are listed as kind `valuation`,
-key `valuation:<account>:<YYYY-MM>`.
+adjustment adds the value as income. Bank sync warns once per such account,
+saying to map it off budget in Bank Sync; Review does not list it (the fix
+is the mapping, not a row), so the held count, which is Review's, leaves it
+out too. Months held for other reasons are listed as kind `valuation`, key
+`valuation:<account>:<YYYY-MM>`.
 
 ## Connector Sequence
 

@@ -260,6 +260,136 @@ describe('tracking account plan', () => {
     expect(known.balances?.[0].bankBalance).toBe(327577 - 313);
   });
 
+  it('keeps a complete read over a later incomplete one the same day, so a month is never counted twice', () => {
+    // December closes at the first read; January 31 reads 101.75 at
+    // 10:00, then the price is missing at 20:00; February reads 102.25.
+    readAgain(
+      2,
+      '2027-01-31T10:00:00Z',
+      repriced('10175', '2027-01-31', '127188'),
+    );
+    readAgain(3, '2027-01-31T20:00:00Z', unpriced());
+    const january = plan();
+    // January keeps the 10:00 read: +6.25 (12.5 × 0.50), not held.
+    expect(
+      january.valuations?.map(v => [
+        v.month,
+        v.transaction.amount,
+        v.incomplete,
+      ]),
+    ).toEqual([
+      ['2026-12', 0, undefined],
+      ['2027-01', 625, undefined],
+    ]);
+    expect(january.balances?.[0].bankBalance).toBe(327577 + 625);
+    readAgain(
+      4,
+      '2027-02-03T12:00:00Z',
+      repriced('10225', '2027-02-03', '127813'),
+    );
+    // February is measured from January's close: +6.25 again, not +12.50.
+    const { valuations, balances } = plan();
+    expect(valuations?.map(v => [v.month, v.transaction.amount])).toEqual([
+      ['2026-12', 0],
+      ['2027-01', 625],
+      ['2027-02', 625],
+    ]);
+    expect(balances?.[0].bankBalance).toBe(327577 + 1250);
+  });
+
+  it('writes a past month with no complete read as 0, its change folded into the next', () => {
+    readAgain(2, '2027-01-05T12:00:00Z', unpriced());
+    readAgain(
+      3,
+      '2027-02-03T12:00:00Z',
+      repriced('10225', '2027-02-03', '127813'),
+    );
+    expect(
+      plan().valuations?.map(v => [
+        v.month,
+        v.transaction.amount,
+        v.incomplete,
+      ]),
+    ).toEqual([
+      ['2026-12', 0, undefined],
+      // Never held once it is past: there is no price left to wait for.
+      ['2027-01', 0, undefined],
+      // 12.5 × (102.25 − 101.25), from December's close.
+      ['2027-02', 1250, undefined],
+    ]);
+  });
+
+  it('adds up to the last complete read, after every read, over random reads', () => {
+    // A seeded generator, so a failure can be replayed.
+    for (const seed of [1, 7, 42, 1234, 99991]) {
+      db.close();
+      db = new Database(':memory:');
+      db.pragma('foreign_keys = ON');
+      createOwnerTables(db);
+      addPerson(db, 'user-a', 'profile-a', ['budget-a']);
+      applyFinancialSchema(db);
+      store = createFinancialStore(db, vault, 'profile-a');
+      store.ingestBatch(fixtureBrokerageBatch());
+      store.mapAccount(taxable(), 'budget-a', 'actual-brokerage', null, {
+        offBudget: true,
+      });
+      let state = seed;
+      const random = () => {
+        state = (state * 1103515245 + 12345) % 2 ** 31;
+        return state / 2 ** 31;
+      };
+      // The budget as bank sync leaves it: the opening and each month's row,
+      // with an incomplete month's row left as it is.
+      const budget = new Map<string, number>();
+      let opening = 0;
+      let lastComplete = 327577;
+      let at = Date.parse('2026-12-11T13:00:00Z');
+      for (let version = 2; version < 40; version++) {
+        // Sometimes the same day, sometimes days later.
+        at +=
+          random() < 0.4 ? 3 * 3600_000 : Math.ceil(random() * 9) * 86_400_000;
+        const observedAt = new Date(at).toISOString();
+        if (random() < 0.35) {
+          readAgain(version, observedAt, unpriced());
+        } else {
+          const units = String(9500 + Math.floor(random() * 1000));
+          readAgain(
+            version,
+            observedAt,
+            repriced(
+              units,
+              observedAt.slice(0, 10),
+              String(Math.round(Number(units) * 12.5)),
+            ),
+          );
+          const { total } = store.portfolioAccount(taxable()).account;
+          if (!total) throw new Error('a complete read has a total');
+          lastComplete = Number(total.minor);
+        }
+        const { openings, valuations, balances } = plan();
+        opening = openings?.[0].transaction.amount ?? opening;
+        for (const v of valuations ?? []) {
+          if (!v.incomplete) budget.set(v.month, v.transaction.amount);
+        }
+        const written =
+          opening + [...budget.values()].reduce((a, b) => a + b, 0);
+        expect([seed, version, written]).toEqual([seed, version, lastComplete]);
+        const { bankBalance } = balances?.[0] ?? {};
+        if (bankBalance !== null) {
+          expect([seed, version, bankBalance]).toEqual([
+            seed,
+            version,
+            lastComplete,
+          ]);
+        }
+        // Only the latest month is ever held.
+        expect(
+          (valuations ?? []).slice(0, -1).filter(v => v.incomplete),
+        ).toEqual([]);
+      }
+    }
+  });
+
   it('has no rows, and an unknown balance, when no read valued every holding', () => {
     const other = createFinancialStore(db, vault, 'profile-b');
     other.ingestBatch(

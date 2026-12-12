@@ -4,7 +4,8 @@ import type { HeldListReason } from '#types/models';
 // conflicts the user can act on. Not the user's own choices
 // (`deleted-by-user`, `own-history`), and not `not-imported`, which only
 // Actual's import knows. The sync warning counts these, so its count is the
-// list's.
+// list's. Not `on-budget` either: an investment account on budget is about
+// the mapping, not a row, so it has a warning of its own (W5.1).
 const LISTED: ReadonlySet<string> = new Set<HeldListReason>([
   'locked',
   'split',
@@ -12,8 +13,6 @@ const LISTED: ReadonlySet<string> = new Set<HeldListReason>([
   'duplicate-rows',
   'mapping-conflict',
   'account-unavailable',
-  // An investment account's rows in an on-budget account (W5.1).
-  'on-budget',
   // A month of an investment account with a holding not valued (W5.1).
   'value-incomplete',
 ]);

@@ -147,7 +147,6 @@ describe('financialSyncNotifications', () => {
         sticky: true,
         message:
           '2 investment accounts are mapped to on-budget accounts, so their value was left out. In Bank Sync, map them to off-budget accounts.',
-        button: { title: 'Review', action: openReview },
       },
     ]);
   });

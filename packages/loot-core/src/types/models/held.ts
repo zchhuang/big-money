@@ -11,8 +11,6 @@ export type HeldListReason =
   | 'duplicate-rows'
   | 'mapping-conflict'
   | 'account-unavailable'
-  /** An investment account's value rows go only to an off-budget account. */
-  | 'on-budget'
   /**
    * No read in the month valued every holding, so the month's change in
    * market value is unknown and is not written (W5.1).

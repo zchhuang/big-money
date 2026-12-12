@@ -6,12 +6,13 @@ import type { PortfolioValuePoint } from '@actual-app/core/types/models';
 export type TrackingMonth = {
   month: string;
   date: string;
-  /** The change in hundredths' minor units; 0 for an incomplete month. */
+  /** The change in minor units; 0 for a month with no complete point. */
   minor: bigint;
   /**
-   * No point in the month has every holding valued: its change is unknown,
-   * so the month is held (`value-incomplete`) rather than written as a
-   * market move.
+   * The latest month, while no point in it has every holding valued: its
+   * change is unknown, so it is held (`value-incomplete`) until one does.
+   * An earlier such month is written as 0, never held: its change is in
+   * the next month's.
    */
   incomplete: boolean;
 };
@@ -21,9 +22,10 @@ export type TrackingRows = {
   opening: { date: string; minor: bigint };
   /**
    * Every month from the opening's with a point, oldest first: its last
-   * complete value less the previous month's (the first month: less the
-   * opening), dated on that point. A month with no change has a row of 0,
-   * so a row written earlier is set back to 0.
+   * complete value less the previous month's close (the first month: less
+   * the opening), dated on that point. A month with no change, or a past
+   * month with no complete point, has a row of 0, so a row written earlier
+   * is set back to 0. The rows always add up to `latest`.
    */
   months: TrackingMonth[];
   /** The latest complete value: the opening plus every month. */
@@ -52,6 +54,7 @@ export function trackingRows(
   }
   const months: TrackingMonth[] = [];
   let previous = BigInt(first.value.minor);
+  const latestMonth = [...byMonth.keys()].at(-1);
   for (const [month, inMonth] of byMonth) {
     const close = inMonth.filter(isComplete).at(-1);
     if (!close) {
@@ -59,7 +62,7 @@ export function trackingRows(
         month,
         date: inMonth[inMonth.length - 1].date,
         minor: 0n,
-        incomplete: true,
+        incomplete: month === latestMonth,
       });
       continue;
     }
