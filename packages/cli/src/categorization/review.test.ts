@@ -217,7 +217,7 @@ describe('review and correction workflow', () => {
   });
   it('keeps rejection across restarts and does not reject another transaction version', async () => {
     await review(model()).suggest({ limit: 1 });
-    review().reject('one');
+    await review().reject('one');
     const local = model();
     await review(local).suggest({ limit: 3 });
     expect(local.suggest).toHaveBeenCalledTimes(2);
