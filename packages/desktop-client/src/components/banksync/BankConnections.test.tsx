@@ -1995,13 +1995,20 @@ describe('bank account mapping', () => {
         summary: { ...emptyPreview.summary, opening: 1000 },
         openingHere: true,
         openingHeld: true,
+        balances: { ...emptyPreview.balances, bank: 3000, account: 1000 },
       };
       serveOne(held);
       renderSection();
       await openAccounts();
       await choose('Fixture card', 'Savings');
       let shown = await panel();
-      expect(within(shown).getByText('+10.00')).toBeVisible();
+      expect(within(shown).getByText(/Starting balance/)).toHaveTextContent(
+        'Starting balance +10.00',
+      );
+      // The account ends 20.00 off the bank: the figures say so.
+      expect(
+        within(shown).getByRole('group', { name: 'Balances' }),
+      ).toHaveTextContent('Difference−20.00');
       const stays =
         'The Starting Balance already here is reconciled or split, so the sync leaves it at its amount.';
       expect(within(shown).getByText(stays)).toBeVisible();

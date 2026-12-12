@@ -130,7 +130,8 @@ How it works:
     account. `openingHeld`: the bank changed it but the sync holds it where
     it is, reconciled (`locked`) or a split whose amount changes (`split`);
     the summary's opening is then the row's own amount, and the screen says
-    it stays. A row the bank has not changed is never held, reconciled or
+    it stays and shows the balances, since the account can end off the
+    bank. A row the bank has not changed is never held, reconciled or
     not, as `decideBankChange` leaves it alone first. An opening whose
     acknowledged row is not on this device waits,
     whether a live copy holds its import ID (`duplicate-rows`) or only a

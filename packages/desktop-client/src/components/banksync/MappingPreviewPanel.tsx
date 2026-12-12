@@ -210,7 +210,9 @@ export function MappingPreviewPanel({
         )}
       </View>
 
-      {!showsOpening && bank !== null && (
+      {/* A held opening stays at its own amount, so the account can end
+          off the bank: the figures say by how much. */}
+      {(!showsOpening || preview.openingHeld) && bank !== null && (
         <View style={{ gap: 4 }}>
           <View
             role="group"

@@ -674,6 +674,20 @@ describe('describeHistory', () => {
     },
   );
 
+  it('holds a reconciled opening whose only change is its date', async () => {
+    const opening = await row({
+      date: '2026-09-01',
+      amount: 3000,
+      imported_id: 'big-money:opening:fa',
+      reconciled: true,
+    });
+    const described = await describeHistory(
+      'checking',
+      previewOf([], [3000, opening]),
+    );
+    expect(described).toMatchObject({ openingHere: true, openingHeld: true });
+  });
+
   it('says a reconciled opening the bank has not changed is here and not held', async () => {
     const opening = await row({
       date: '2026-10-01',

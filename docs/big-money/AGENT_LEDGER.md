@@ -3238,3 +3238,6 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - A held opening shows its own amount, and says it stays.
   - "1 transaction … changes" uses `defaultValue_one`.
   - Six breaks, each red.
+- **Sixth review round (coordinator, 2026-12-12):**
+  - A held opening also shows the Balances group, so the difference from the bank is visible before the sync's balance check flags it.
+  - A test for a reconciled opening whose only change is its date; it fails without the date check.
