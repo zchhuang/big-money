@@ -2907,3 +2907,38 @@ and completed-task reports. Their checks are historical results, not new reruns.
     red.
 - **Remaining:** milestone 4 (the review queue, so a user can link a
   funding match; its release note); milestone 5 (Sandbox acceptance).
+
+## 2026-12-12 — W2.2 slice 3, milestone 4: funding matches in the review queue (`claude/w2-2-wallets-m4`)
+
+- **Scope:** `plans/w2-2-wallets.md` milestone 4, opening with the two
+  fixes from the milestone 3 review.
+- **Fixes (wallet-rows.ts):**
+  - A row brought back from deletion clears `is_parent`: a fee the user
+    split and then deleted came back as a parent with no live lines, and
+    the match was held `split` forever. Its lines stay deleted.
+  - A match that left the plan for a sync no longer clears `writtenAt`.
+    The marker lists the rows the sync deleted (`syncDeleted`), so a
+    return under the same link writes those again and honours the user's
+    own deletions.
+  - The two accepted trade-offs (whole-value marker, lost-device
+    reconcile) are in FINANCIAL_DATA.
+- **Review queue:**
+  - Server: `transferReview` lists a proposed funding match with
+    `funding.wallet` (the payment as the source has it; for a card, the
+    payment the leg funds). Its in-side is the leg the link would write.
+  - loot-core: `reviewTransfers` shows it once the charge is in the
+    budget, with the fee in hundredths (`TransferReviewItem.funding`).
+  - UI: the Transfers section shows "? funds a <wallet> payment", the fee
+    first in the description line, the charge as the amount, Link and
+    Not a match (notices "Matched." and "Kept apart."); Undo as for any
+    transfer. No new colors.
+- **Checks:** results in the PR. The two fix tests, the server card test,
+  the loot-core card test and the three UI tests failed first. Exercised
+  on a throwaway local server with fixture rows: Link wrote the card fee
+  row in the wallet, Undo put the proposal back. Before and after
+  screenshots at 1280 and 375 (`docs/pr-evidence/w2-2-wallet-review/`).
+- **Notes:** the fixture's unstated match lost its bank debit to an older
+  fixture refund row of the same amount, so the screenshots show the card
+  case only; the unstated case is covered by tests.
+- **Remaining:** milestone 5 (Sandbox and invented-mail acceptance,
+  ROADMAP evidence).

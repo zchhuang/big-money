@@ -223,7 +223,7 @@ So the plain cases probably already work, and the gaps are these:
 - [x] Milestone 1 (2026-12-12, fixture flow tests; decisions 1 and 2)
 - [x] Milestone 2 (2026-12-12, server: funding matches and `walletRows`; L022)
 - [x] Milestone 3 (2026-12-12, budget: `financial-sync/wallet-rows.ts`; loot-core tests on a test budget)
-- [ ] Milestone 4
+- [x] Milestone 4 (2026-12-12, the review queue lists proposed funding matches; two wallet-row fixes)
 - [ ] Milestone 5
 
 ## Surprises

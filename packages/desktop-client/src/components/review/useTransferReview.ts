@@ -10,7 +10,10 @@ export type TransferOutcome =
   | 'unlinked'
   | 'categorized'
   | 'deleted'
-  | 'undone';
+  | 'undone'
+  /** A funding match linked, or kept apart (W2.2 slice 3). */
+  | 'matched'
+  | 'kept-apart';
 
 export type TransferNotice =
   | { kind: 'outcome'; outcome: TransferOutcome; applied: boolean }
@@ -123,8 +126,11 @@ export function useTransferReview() {
             },
           },
         ]);
-        const outcome: TransferOutcome =
-          kind === 'link'
+        const outcome: TransferOutcome = item.funding
+          ? kind === 'link'
+            ? 'matched'
+            : 'kept-apart'
+          : kind === 'link'
             ? 'linked'
             : item.state.kind === 'linked'
               ? 'unlinked'

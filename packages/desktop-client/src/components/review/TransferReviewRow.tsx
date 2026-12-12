@@ -50,19 +50,27 @@ export function TransferReviewRow({
   const { state } = item;
   const from = accountName(item.out.account);
   const to = accountName(item.in.account);
+  // A funding match (a card or bank paying a wallet payment) names the fee
+  // the card added, when there is one: first, so a narrow row keeps it.
+  const fee =
+    item.funding && item.funding.fee > 0
+      ? t('fee {{fee}}', { fee: format(item.funding.fee) })
+      : null;
   const descriptions = [
     ...new Set(
-      [item.out.description, item.in.description].filter(
+      [fee, item.out.description, item.in.description].filter(
         (d): d is string => !!d,
       ),
     ),
   ].join(' · ');
+  // What moved: for a funding match the charge (the payment and its fee).
+  const moved = Math.abs(item.funding ? item.out.amount : item.in.amount);
 
   // Each button says which transfer it acts on, for a screen reader moving
   // between buttons.
   const subject = t('{{accounts}}, {{amount}}', {
     accounts: from === to ? from : `${from} → ${to}`,
-    amount: format(Math.abs(item.in.amount)),
+    amount: format(moved),
     interpolation: { escapeValue: false },
   });
   function named(action: string) {
@@ -74,10 +82,20 @@ export function TransferReviewRow({
   }
 
   let prompt: string;
-  if (state.kind === 'proposed') prompt = t('? transfer');
-  else if (state.kind === 'same-account') prompt = t('? within one account');
-  else if (state.kind === 'held') prompt = describeHeldReason(t, state.reason);
-  else prompt = t('linked automatically');
+  if (item.funding) {
+    prompt = t('? funds a {{wallet}} payment', {
+      wallet: to,
+      interpolation: { escapeValue: false },
+    });
+  } else if (state.kind === 'proposed') {
+    prompt = t('? transfer');
+  } else if (state.kind === 'same-account') {
+    prompt = t('? within one account');
+  } else if (state.kind === 'held') {
+    prompt = describeHeldReason(t, state.reason);
+  } else {
+    prompt = t('linked automatically');
+  }
 
   const promptText = (
     <Text
@@ -91,7 +109,17 @@ export function TransferReviewRow({
     </Text>
   );
 
-  const reject = (
+  const reject = item.funding ? (
+    <Button
+      aria-label={named(t('Not a match'))}
+      variant="bare"
+      size={size}
+      isDisabled={isBusy}
+      onPress={onReject}
+    >
+      <Trans>Not a match</Trans>
+    </Button>
+  ) : (
     <Button
       aria-label={named(t('Not a transfer'))}
       variant="bare"
@@ -231,7 +259,7 @@ export function TransferReviewRow({
         color: theme.tableText,
       }}
     >
-      {format(Math.abs(item.in.amount))}
+      {format(moved)}
     </FinancialText>
   );
 

@@ -281,6 +281,20 @@ export type TransferReviewEntry = {
   linkedHere: boolean;
   /** When a device of this budget last reported the link, if it did. */
   linkedAt: string | null;
+  /**
+   * A funding match (W2.2 slice 3): `out` is the card charge or bank debit,
+   * `in` the funding leg the link would write in the wallet (not in the
+   * budget until then), and `wallet` the payment as the source has it.
+   */
+  funding?: LedgerPlanFunding & {
+    wallet: {
+      /** YYYY-MM-DD. */
+      date: string;
+      /** The payment's size in hundredths, positive. */
+      amount: number;
+      description: string;
+    };
+  };
 };
 
 /**
