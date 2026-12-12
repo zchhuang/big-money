@@ -268,6 +268,12 @@ backup, and the vault key to open sealed bank data inside it.
 - **Review (2026-12-12):** a failed `--replace` could lose both copies;
   restoring under a running server lost its writes; anyone with the public
   key could plant a backup. Fixed by staging every fallible step before the
-  swap with rollback, a server lock file, and a backup history the restore
+  swap with rollback, a server lock, and a backup history the restore
   checks (`--allow-unknown` and a typed confirmation otherwise). Archives are
   listed and checked against the manifest before anything is extracted.
+- **Second review (2026-12-12):** a pid-file lock is not something the OS
+  releases, so it can go stale or be outrun by a restart; replaced with an
+  exclusive SQLite lock held by an open connection. Two processes taking it
+  at the same instant can both be refused with no busy wait, so the lock
+  waits 250 ms. Renaming the data folder fails on a mount point, so restore
+  swaps its contents instead.

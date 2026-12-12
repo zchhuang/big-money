@@ -87,8 +87,6 @@ export type RestoreReport = {
 
 /** The history file a server keeps of the backups it made. */
 export const BACKUP_HISTORY = 'backup-history.log';
-/** The lock file a running server holds in its data directory. */
-export const SERVER_LOCK = '.server.lock';
 
 export const BACKUP_ERRORS = {
   'no-recipients':
@@ -125,7 +123,7 @@ export const BACKUP_ERRORS = {
   'restore-declined':
     'Not restored: you did not confirm the backup. Nothing was changed.',
   'server-running':
-    'A server is running on the target folder. Stop the server first. If it is stopped and this persists, delete the lock file.',
+    'A server, or another restore, is using the target folder. Stop the server first.',
   'restore-failed':
     'The restore could not be finished. Nothing was changed in the target folder.',
   'restore-rollback-failed':

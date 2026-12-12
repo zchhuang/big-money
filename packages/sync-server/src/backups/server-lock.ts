@@ -1,117 +1,80 @@
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { hostname } from 'node:os';
 import { join } from 'node:path';
 
-import { isMissing } from './local-target';
-import { SERVER_LOCK } from './models';
+import Database from 'better-sqlite3';
 
-// A running server holds `<dataDir>/.server.lock` (its pid and machine), so
-// a restore can refuse to replace a data folder a server is writing to.
+// One process at a time may own a data folder: the running server, or a
+// restore replacing it. Ownership is an exclusive SQLite lock on
+// `<dataDir>/.server.lock.sqlite`, held by an open connection for as long as
+// the owner runs. The operating system drops the lock however the process
+// ends (exit, a signal, a crash, power loss), so there is no stale lock to
+// clean up and no process id to trust. SQLite locks are not reliable on
+// network file systems, so the data folder must be on a local disk.
+//
+// No relative imports: tests run this file directly in child processes.
 
-type Lock = { pid: number; host: string; startedAt: string };
+export const SERVER_LOCK_FILE = '.server.lock.sqlite';
 
-function readLock(path: string): Lock | null {
-  let text: string;
+const CONTENTION_WAIT_MS = 250;
+
+export type ServerLock = {
+  /** Gives the folder up. Also happens when the process ends in any way. */
+  release(): void;
+};
+
+function isBusy(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    'code' in error &&
+    typeof error.code === 'string' &&
+    error.code.startsWith('SQLITE_BUSY')
+  );
+}
+
+/** Takes the lock now, or returns null when another process holds it. */
+export function tryAcquireServerLock(dataDir: string): ServerLock | null {
+  // A short busy wait rides out another process that is only trying to
+  // take the lock at the same moment; a holder keeps it far longer.
+  const db = new Database(join(dataDir, SERVER_LOCK_FILE), {
+    timeout: CONTENTION_WAIT_MS,
+  });
   try {
-    text = readFileSync(path, 'utf8');
+    // In exclusive locking mode a connection keeps the exclusive lock its
+    // first write takes, until it closes.
+    db.pragma('locking_mode = EXCLUSIVE');
+    db.exec(
+      'BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS holder (pid INTEGER); DELETE FROM holder; COMMIT;',
+    );
+    db.prepare('INSERT INTO holder (pid) VALUES (?)').run(process.pid);
   } catch (error) {
-    if (isMissing(error)) return null;
+    db.close();
+    if (isBusy(error)) return null;
     throw error;
   }
-  try {
-    const lock: unknown = JSON.parse(text);
-    if (
-      typeof lock === 'object' &&
-      lock !== null &&
-      'pid' in lock &&
-      typeof lock.pid === 'number' &&
-      'host' in lock &&
-      typeof lock.host === 'string'
-    ) {
-      return {
-        pid: lock.pid,
-        host: lock.host,
-        startedAt:
-          'startedAt' in lock && typeof lock.startedAt === 'string'
-            ? lock.startedAt
-            : '',
-      };
-    }
-  } catch {
-    // An unreadable lock is treated as held by an unknown process.
-  }
-  return { pid: -1, host: '', startedAt: '' };
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    // EPERM: the process exists but belongs to someone else.
-    return error instanceof Error && 'code' in error && error.code === 'EPERM';
-  }
+  return {
+    release() {
+      if (db.open) db.close();
+    },
+  };
 }
 
 /**
- * Whether a server may be running on `dataDir`. A lock from another machine
- * (another container) cannot be checked, so it counts as running.
- */
-export function serverMayBeRunning(dataDir: string): boolean {
-  const lock = readLock(join(dataDir, SERVER_LOCK));
-  if (!lock) return false;
-  if (lock.host !== hostname()) return true;
-  return lock.pid !== process.pid && isAlive(lock.pid);
-}
-
-/**
- * Takes the lock for this process. A live process on this machine holding it
- * is given `waitMs` to exit (the desktop app restarts its server by stopping
- * it and starting another), then refused. A lock left by a dead process, or
- * by another machine (a recreated container), is taken over. Returns a
- * release function, which also runs when the process exits normally.
+ * Takes the lock, retrying for up to `waitMs` while another process holds
+ * it: the desktop app starts a new server as soon as it stops the old one,
+ * which may take a few seconds to hand its jobs back.
  */
 export async function acquireServerLock(
   dataDir: string,
-  { waitMs = 5000 } = {},
-): Promise<() => void> {
-  const path = join(dataDir, SERVER_LOCK);
+  { waitMs = 30_000, retryMs = 200 } = {},
+): Promise<ServerLock> {
   const deadline = Date.now() + waitMs;
   for (;;) {
-    const held = readLock(path);
-    const heldByOther =
-      held !== null &&
-      held.host === hostname() &&
-      held.pid !== process.pid &&
-      isAlive(held.pid);
-    if (!heldByOther) break;
+    const lock = tryAcquireServerLock(dataDir);
+    if (lock) return lock;
     if (Date.now() >= deadline) {
       throw new Error(
-        `Another server (process ${held.pid}) is running on this data folder.`,
+        `Another Big Money server, or a restore, is using the data folder ${dataDir}. Stop it first.`,
       );
     }
-    await new Promise(resolve => setTimeout(resolve, 200));
+    await new Promise(resolve => setTimeout(resolve, retryMs));
   }
-  writeFileSync(
-    path,
-    JSON.stringify({
-      pid: process.pid,
-      host: hostname(),
-      startedAt: new Date().toISOString(),
-    }),
-    { mode: 0o600 },
-  );
-  const release = () => {
-    process.removeListener('exit', release);
-    const current = readLock(path);
-    if (current?.pid === process.pid && current.host === hostname()) {
-      try {
-        unlinkSync(path);
-      } catch {
-        // Already gone.
-      }
-    }
-  };
-  process.on('exit', release);
-  return release;
 }

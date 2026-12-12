@@ -34,11 +34,11 @@ import {
   BACKUP_NAME_PATTERN,
   BackupError,
   defaultLayout,
-  SERVER_LOCK,
 } from './models';
 import type { BackupErrorCode, BackupResult } from './models';
 import { restoreBackup } from './restore';
 import type { RestoreFileOps } from './restore';
+import { SERVER_LOCK_FILE, tryAcquireServerLock } from './server-lock';
 import { createBackup } from './service';
 
 // The W8.2 restore drill: a seeded server with sealed Plaid tokens and
@@ -311,6 +311,7 @@ describe('restore drill', () => {
     expect(mode(dataDir)).toBe(0o700);
     expect(readdirSync(dataDir).sort()).toEqual([
       '.migrate',
+      SERVER_LOCK_FILE,
       'server-files',
       'user-files',
     ]);
@@ -465,7 +466,10 @@ describe('restore refuses', () => {
       ...restoreOptions(archive),
       replace: true,
     });
-    expect(report.movedAside).toMatch(/data\.before-restore-\d{8}T\d{9}Z$/);
+    // Inside the folder, so it works when the folder is a mount point.
+    expect(report.movedAside).toMatch(
+      new RegExp(`^${dataDir}/\\.before-restore-\\d{8}T\\d{9}Z$`),
+    );
     expect(readFileSync(join(report.movedAside!, 'keep-me'), 'utf8')).toBe(
       'old data',
     );
@@ -590,6 +594,37 @@ describe('restore trusts only backups this server recorded', () => {
     expect(readFileSync(join(dataDir, BACKUP_HISTORY), 'utf8')).toBe(history);
   });
 
+  it('knows a backup whose upload went through but was never confirmed', async () => {
+    // The connection drops after the target stored the archive: the server
+    // never hears back, but the backup is its own.
+    const local = createLocalTarget(backupsDir);
+    let stored = '';
+    useServer(dataDir);
+    await expect(
+      createBackup({
+        accountDb: (await accountDb()).db,
+        layout: defaultLayout(dataDir),
+        recipients: [recipient],
+        target: {
+          ...local,
+          async put(name, body) {
+            await local.put(name, body);
+            stored = name;
+            throw new Error('connection reset');
+          },
+        },
+        appVersion: 'test',
+      }),
+    ).rejects.toThrow('connection reset');
+    (await accountDb()).close();
+    const report = await restoreBackup({
+      ...restoreOptions(join(backupsDir, stored)),
+      confirmUnknown: undefined,
+      replace: true,
+    });
+    expect(report.provenance).toBe('recorded');
+  });
+
   it('refuses a backup planted in the backup folder by someone holding the public key', async () => {
     // A valid archive and checksum file, re-encrypted to the public key.
     const content = join(root, 'forged');
@@ -646,20 +681,33 @@ describe('a failed --replace leaves the old data in place', () => {
     );
   }
 
-  function failRename(...calls: number[]): RestoreFileOps['rename'] {
-    let call = 0;
-    return async (from, to) => {
-      call += 1;
-      if (calls.includes(call)) return injected();
-      const { rename } = await import('node:fs/promises');
-      return rename(from, to);
-    };
+  type Move = { from: string; to: string };
+  const realRename: RestoreFileOps['rename'] = async (from, to) => {
+    const { rename } = await import('node:fs/promises');
+    return rename(from, to);
+  };
+
+  // Fails the renames `fails` picks; the rest happen.
+  function failRename(
+    fails: (move: Move) => boolean,
+  ): RestoreFileOps['rename'] {
+    return (from, to) =>
+      fails({ from, to }) ? injected() : realRename(from, to);
+  }
+  const intoAside = ({ to }: Move) => to.includes('/.before-restore-');
+  const outOfAside = ({ from }: Move) => from.includes('/.before-restore-');
+  const outOfStaging = ({ from }: Move) =>
+    from.includes('/.big-money-restore-');
+  // The second staged entry: one is already in place when this fails.
+  function secondOutOfStaging() {
+    let seen = 0;
+    return (move: Move) => outOfStaging(move) && ++seen === 2;
   }
 
   function leftovers() {
-    return readdirSync(root).filter(
+    return readdirSync(dataDir).filter(
       name =>
-        name.startsWith('data.before-restore-') ||
+        name.startsWith('.before-restore-') ||
         name.startsWith('.big-money-restore-'),
     );
   }
@@ -668,8 +716,15 @@ describe('a failed --replace leaves the old data in place', () => {
     ['removing the manifest', () => ({ rm: injected })],
     ['making the files private', () => ({ chmod: injected })],
     ['copying the backup history', () => ({ copyFile: injected })],
-    ['moving the old data aside', () => ({ rename: failRename(1) })],
-    ['moving the restore into place', () => ({ rename: failRename(2) })],
+    ['moving the old data aside', () => ({ rename: failRename(intoAside) })],
+    [
+      'moving the first restored entry into place',
+      () => ({ rename: failRename(outOfStaging) }),
+    ],
+    [
+      'moving a later restored entry into place',
+      () => ({ rename: failRename(secondOutOfStaging()) }),
+    ],
   ])('when %s fails', async (_step, fileOps) => {
     await expectCode(
       restoreBackup({
@@ -689,20 +744,46 @@ describe('a failed --replace leaves the old data in place', () => {
   });
 
   it('says where the old data is when it cannot be put back', async () => {
+    const failsInPlace = secondOutOfStaging();
     const failed = restoreBackup({
       ...restoreOptions(archive),
       replace: true,
-      fileOps: { rename: failRename(2, 3) },
+      fileOps: {
+        rename: failRename(move => failsInPlace(move) || outOfAside(move)),
+      },
     });
     await expectCode(failed, 'restore-rollback-failed');
     const [aside] = leftovers().filter(name =>
-      name.startsWith('data.before-restore-'),
+      name.startsWith('.before-restore-'),
     );
     expect(aside).toBeDefined();
-    await expect(failed).rejects.toThrow(`old data is in ${join(root, aside)}`);
-    expect(readFileSync(join(root, aside, 'newer-than-backup'), 'utf8')).toBe(
-      'old data',
+    await expect(failed).rejects.toThrow(
+      `old data is in ${join(dataDir, aside)}`,
     );
+    expect(
+      readFileSync(join(dataDir, aside, 'newer-than-backup'), 'utf8'),
+    ).toBe('old data');
+  });
+
+  it('works when the folder itself cannot be renamed, as a mount point', async () => {
+    // Docker's /data: renaming it, or onto it, fails with EBUSY.
+    const report = await restoreBackup({
+      ...restoreOptions(archive),
+      replace: true,
+      fileOps: {
+        rename: (from, to) =>
+          from === dataDir || to === dataDir
+            ? Promise.reject(
+                Object.assign(new Error('busy'), { code: 'EBUSY' }),
+              )
+            : realRename(from, to),
+      },
+    });
+    expect(report.movedAside?.startsWith(`${dataDir}/`)).toBe(true);
+    expect(existsSync(join(dataDir, 'newer-than-backup'))).toBe(false);
+    expect(
+      readFileSync(join(report.movedAside!, 'newer-than-backup'), 'utf8'),
+    ).toBe('old data');
   });
 });
 
@@ -715,21 +796,9 @@ describe('restore refuses a running server', () => {
     (await accountDb()).close();
   });
 
-  function lock(pid: number, host = hostname()) {
-    writeFileSync(
-      join(dataDir, SERVER_LOCK),
-      JSON.stringify({ pid, host, startedAt: '2026-12-12T00:00:00Z' }),
-    );
-  }
-
-  it.each<[string, () => void]>([
-    ['a live process on this machine', () => lock(process.ppid)],
-    [
-      'another machine, which it cannot check',
-      () => lock(process.pid, 'other-host'),
-    ],
-  ])('holding the lock: %s', async (_holder, holdLock) => {
-    holdLock();
+  it('while the server holds the data folder, and holds it while restoring', async () => {
+    const server = tryAcquireServerLock(dataDir);
+    expect(server).not.toBeNull();
     const before = readFileSync(
       join(dataDir, 'server-files', 'account.sqlite'),
     );
@@ -738,7 +807,7 @@ describe('restore refuses a running server', () => {
       replace: true,
     });
     await expectCode(refused, 'server-running');
-    await expect(refused).rejects.toThrow(join(dataDir, SERVER_LOCK));
+    await expect(refused).rejects.toThrow('Stop the server first');
     expect(
       readFileSync(join(dataDir, 'server-files', 'account.sqlite')),
     ).toEqual(before);
@@ -746,17 +815,29 @@ describe('restore refuses a running server', () => {
     await expect(
       restoreBackup({ ...restoreOptions(archive), dryRun: true }),
     ).resolves.toMatchObject({ dryRun: true });
-  });
 
-  it('restores over a lock left by a stopped server', async () => {
-    const { spawnSync } = await import('node:child_process');
-    const deadPid = spawnSync(process.execPath, ['-e', '']).pid;
-    lock(deadPid);
-    const report = await restoreBackup({
+    // Once the server stops, the restore runs, and a server cannot start
+    // while it does.
+    server?.release();
+    let startedDuringRestore: boolean | undefined;
+    await restoreBackup({
       ...restoreOptions(archive),
       replace: true,
+      fileOps: {
+        chmod: async (path, mode) => {
+          const lock = tryAcquireServerLock(dataDir);
+          startedDuringRestore = lock !== null;
+          lock?.release();
+          const { chmod } = await import('node:fs/promises');
+          return chmod(path, mode);
+        },
+      },
     });
-    expect(report.movedAside).not.toBeNull();
+    expect(startedDuringRestore).toBe(false);
+    // And gives the folder back.
+    const after = tryAcquireServerLock(dataDir);
+    expect(after).not.toBeNull();
+    after?.release();
   });
 });
 
@@ -890,7 +971,7 @@ describe('plaintext staging', () => {
     const staging = join(dataDir, '.backup-tmp');
     const old = join(staging, 'run-crashed');
     const recent = join(staging, 'run-still-going');
-    const restoreLeftover = join(root, '.big-money-restore-crashed');
+    const restoreLeftover = join(dataDir, '.big-money-restore-crashed');
     for (const dir of [old, recent, restoreLeftover]) {
       mkdirSync(dir, { recursive: true });
     }
@@ -901,8 +982,10 @@ describe('plaintext staging', () => {
     const backup = await backUp();
     expect(readdirSync(staging)).toEqual(['run-still-going']);
 
-    await wipe();
-    await restoreBackup(restoreOptions(join(backupsDir, backup.name)));
+    await restoreBackup({
+      ...restoreOptions(join(backupsDir, backup.name)),
+      replace: true,
+    });
     expect(existsSync(restoreLeftover)).toBe(false);
   });
 });

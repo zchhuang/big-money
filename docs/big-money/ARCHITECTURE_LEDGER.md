@@ -825,10 +825,14 @@ history lists unless the owner passes `--allow-unknown` and confirms the
 manifest's time and machine. Restore lists every archive entry before writing
 any (regular files on known paths, each once, exactly the manifest's files at
 its sizes), does every fallible step on a staged copy, and only then swaps it
-in, putting the old folder back if the swap fails. A running server holds
-`.server.lock` in its data folder (taken in `app.ts` before migrations);
-restore refuses a target whose lock is live or from another machine, and a
-second server refuses a held folder.
+in (old contents into `<target>/.before-restore-<time>/`, so a mount point
+works), putting everything back if the swap fails. A running server holds an
+exclusive SQLite lock on `<data>/.server.lock.sqlite` for its lifetime (taken
+in `app.ts` before migrations, waiting up to 30 s); the OS releases it when
+the process ends in any way. Restore holds the same lock for its whole run and
+refuses while a server holds it. The lock needs a local file system: the data
+folder must not be on NFS, SMB or iCloud, nor shared by two containers. The
+backup's hash is recorded before upload, so every uploaded backup is known.
 
 Rejected: a symmetric backup key (the server would hold it, so its disk
 would open every backup) and restic or borg (an external binary, still

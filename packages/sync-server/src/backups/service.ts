@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 
 import type Database from 'better-sqlite3';
 
@@ -17,6 +20,15 @@ import {
 import type { BackupManifest, BackupResult, ServerLayout } from './models';
 import { appliedMigrations, describeFile, snapshotServer } from './snapshot';
 import { removeStaleStaging } from './staging';
+
+async function sha256File(path: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) {
+    const bytes: Buffer = chunk;
+    hash.update(bytes);
+  }
+  return hash.digest('hex');
+}
 
 export function backupName(now: Date): string {
   const stamp = now.toISOString().replace(/[-:]/g, '').replace('.', '');
@@ -80,14 +92,22 @@ export async function createBackup({
       join(staging, 'archive.tar.gz'),
       recipients,
     );
+    // The ciphertext is written and hashed here first, and its hash recorded
+    // before upload: a backup in the target is then always one the history
+    // knows, even if the server stops right after uploading it.
+    const sealed = join(staging, 'archive.tar.gz.age');
+    await pipeline(ciphertext, createWriteStream(sealed, { mode: 0o600 }));
+    const sha256 = await sha256File(sealed);
     const name = backupName(now);
-    const { size, sha256 } = await target.put(name, ciphertext);
     // Restore trusts a backup only when this history lists it.
     await recordBackup(join(layout.dataDir, BACKUP_HISTORY), {
       sha256,
       name,
       createdAt: manifest.createdAt,
     });
+    const put = await target.put(name, createReadStream(sealed));
+    if (put.sha256 !== sha256) throw new Error('backup changed during upload');
+    const { size } = put;
     return { name, size, sha256, manifest };
   } finally {
     await rm(staging, { recursive: true, force: true });

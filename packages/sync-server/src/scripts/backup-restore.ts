@@ -4,7 +4,8 @@
 //   [--without-vault-key] [--allow-unknown]
 // The vault key comes from PLAID_ENCRYPTION_KEY. Without --identity, the
 // backup key is asked for and not echoed. Refuses while a server runs on the
-// target.
+// target. With --allow-unknown, an unrecorded backup needs "restore" typed,
+// or piped in (`echo restore | …`); the end of input counts as no.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -53,11 +54,18 @@ async function confirmUnknown(backup: UnknownBackup): Promise<boolean> {
     input: process.stdin,
     output: process.stdout,
   });
+  // The end of input (a closed or empty pipe) is a no.
+  const ended = new Promise<string>(resolve =>
+    prompt.once('close', () => resolve('')),
+  );
   try {
-    const answer = await prompt.question(
-      'Type "restore" if this is your backup: ',
-    );
+    const answer = await Promise.race([
+      prompt.question('Type "restore" if this is your backup: '),
+      ended,
+    ]);
     return answer.trim() === 'restore';
+  } catch {
+    return false;
   } finally {
     prompt.close();
   }

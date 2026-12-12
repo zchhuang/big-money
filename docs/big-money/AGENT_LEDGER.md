@@ -3514,3 +3514,28 @@ and completed-task reports. Their checks are historical results, not new reruns.
     swap (the old order); no running-server check; provenance ignored;
     `listArchive` without its type, path or duplicate check; no
     header-manifest check; the lock never refusing or never waiting.
+- **Second review fixes (coordinator, 2026-12-12, on b9863a9bf):**
+  - The pid-file lock is gone (not released on SIGTERM, trusted reused pids,
+    lost to a fast desktop restart). `server-lock.ts` now holds an exclusive
+    SQLite lock (`locking_mode=EXCLUSIVE` plus a write) on
+    `<data>/.server.lock.sqlite` through an open connection; the OS releases
+    it however the process ends. `app.ts` holds it for the server's lifetime,
+    retrying for 30 s, then exits with a clear message. A 250 ms busy wait
+    rides out two processes trying at the same moment (with none, both could
+    be refused). Restore takes the same lock and holds it for its whole run.
+  - Restore stages inside the target and swaps contents: old entries move to
+    `<target>/.before-restore-<time>/`, the target itself is never renamed
+    (Docker's `/data` mount point). A target restore created is removed if
+    the restore fails.
+  - `createBackup` writes and hashes the ciphertext, records it in the
+    history, then uploads, so an upload whose reply is lost is still known.
+  - `--allow-unknown`: the end of input is a no; BACKUP.md shows
+    `echo restore | … --allow-unknown` and says the data folder must be on a
+    local disk (not NFS, SMB or iCloud) and never shared by two containers.
+  - Checks: `server-lock.test.ts` 6 (child processes: SIGKILL and SIGTERM
+    free the lock at once, two starting together let one in, a stopping
+    holder is waited for, a stuck one gives a clear error) and
+    `backups.test.ts` 37 pass; the lock suite passed 10 runs in a row.
+    Mutations each turned tests red: a release that does nothing; restore
+    taking no lock or never releasing it; recording after upload (only the
+    lost-reply test); renaming the target folder itself.

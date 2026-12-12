@@ -11,12 +11,12 @@ backup are M2. An off-site S3-compatible target is M3.
 
 ## What a backup holds
 
-| In the backup                                                                                                                                    | Not in the backup                          |
-| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
-| `server-files/account.sqlite`: accounts, sessions, budgets list, profiles, Plaid connections, financial records, connector secrets, jobs, alerts | The **vault key** (`PLAID_ENCRYPTION_KEY`) |
-| `user-files/`: every budget file and its sync messages                                                                                           | `config.json` and `.env` files             |
-| `.migrate`: which migrations ran                                                                                                                 | The **backup private key**                 |
-|                                                                                                                                                  | `backup-history.log` and `.server.lock`    |
+| In the backup                                                                                                                                    | Not in the backup                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| `server-files/account.sqlite`: accounts, sessions, budgets list, profiles, Plaid connections, financial records, connector secrets, jobs, alerts | The **vault key** (`PLAID_ENCRYPTION_KEY`)     |
+| `user-files/`: every budget file and its sync messages                                                                                           | `config.json` and `.env` files                 |
+| `.migrate`: which migrations ran                                                                                                                 | The **backup private key**                     |
+|                                                                                                                                                  | `backup-history.log` and `.server.lock.sqlite` |
 
 Sealed values (Plaid tokens, connector secrets, financial payloads) stay
 sealed with the vault key inside the backup. Everything else in
@@ -24,7 +24,7 @@ sealed with the vault key inside the backup. Everything else in
 encryption, is plain, which is why the whole backup is encrypted.
 
 Plaintext staging (`<data folder>/.backup-tmp/`, and
-`.big-money-restore-*` beside a restore target) is private to you and removed
+`.big-money-restore-*` inside a restore target) is private to you and removed
 when each run ends; a run also removes any its kind left over an hour ago by
 a crash.
 
@@ -104,6 +104,11 @@ cd "$BACKUP_DIR" && shasum -a 256 -c big-money-*.sha256
 names (times), sizes, when they change, and the checksum. Never budget names,
 emails, amounts or keys.
 
+Each backup's checksum goes into the server's
+[backup history](#backups-you-did-not-make) before it is written to
+`BACKUP_DIR`, so a backup that reached the folder is always one the server
+knows, even if the server stopped right after writing it.
+
 ## Restore
 
 The runbook for a lost or broken server. Stop the server first.
@@ -169,18 +174,26 @@ and `ACTUAL_USER_FILES` say; it prints a note when they are set. Start the
 restored server with `ACTUAL_DATA_DIR` pointing at the folder and those two
 unset. (Backups do read a custom layout.)
 
-**Stop the server first.** A running server holds `<data folder>/.server.lock`
-with its process and machine. Restore refuses a target whose lock is held by
-a live process on this machine, or by another machine, which it cannot check
-(another Docker container, say). If the server is stopped and the refusal
-persists, the lock is left from that other machine: delete
-`.server.lock` and run the restore again. A dry run reads no lock. A second
-server started on a folder another live server holds also refuses to start
-(after waiting up to five seconds for a restarting one to stop).
+**Stop the server first.** A running server holds an exclusive SQLite lock
+on `<data folder>/.server.lock.sqlite` for as long as it runs. The operating
+system releases it however the server ends (stopped, killed or crashed), so
+there is never a stale lock to delete. Restore takes the same lock and holds
+it for its whole run: it refuses with "Stop the server first" while a server
+holds it, and a server cannot start while a restore runs. A dry run takes no
+lock. A server started on a held folder waits up to 30 seconds (the desktop
+app restarts its server at once while the old one finishes its jobs), then
+exits saying another server or a restore is using the folder.
 
-- `--replace`: restore over a folder that has data. The old folder is
-  **moved** to `<folder>.before-restore-<time>`, never deleted, and **never
-  pruned automatically**: remove it yourself once the restored server works.
+**Keep the data folder on a local disk.** SQLite's locks are unreliable on
+network or synced file systems (NFS, SMB, iCloud Drive), so two servers there
+could both think they own the folder. Never run two containers on one data
+volume either. The backup folder may be anywhere.
+
+- `--replace`: restore over a folder that has data. Its old contents are
+  **moved** into `<folder>/.before-restore-<time>/`, never deleted, and
+  **never pruned automatically**: remove it yourself once the restored server
+  works. The folder itself is never renamed, so this works when it is a mount
+  point (Docker's `/data`).
 - `--without-vault-key`: restore a backup with sealed data when the vault key
   is lost. Sealed bank data stays unreadable; you link banks again.
 - `--allow-unknown`: restore a backup this server's history does not record,
@@ -188,10 +201,12 @@ server started on a folder another live server holds also refuses to start
   history went with it.
 
 Each refusal prints what to do. Every step that can fail runs on a private
-copy beside `--to` first; the target is touched only by the final swap. If
-that swap fails, the old folder is moved back and the message says nothing
-changed. If moving it back fails too, the message says where your old data
-is (`<folder>.before-restore-<time>`) so you can move it back yourself.
+copy staged inside `--to` first (so every move stays on one disk); the old
+contents are touched only by the final swap. If that swap fails, everything
+is moved back and the message says nothing changed. If moving back fails too,
+the message says where your old data is (`<folder>/.before-restore-<time>/`)
+so you can move its contents back yourself. A folder the restore created is
+removed again if the restore fails.
 
 ### Backups you did not make
 
@@ -207,6 +222,9 @@ password hash and session when restored. So:
   configured for. A backup they do not list is refused, with the creation
   time and machine name its manifest claims, unless you pass
   `--allow-unknown`; then you are shown those again and must type `restore`.
+  To confirm from a script, pipe it in:
+  `echo restore | yarn workspace @actual-app/sync-server backup:restore … --allow-unknown`.
+  Anything else, or the end of input (a closed or empty pipe), is a no.
 - After losing the server, its history is gone, so every restore needs
   `--allow-unknown`. Before confirming, check that the time and machine match
   a backup you expect, and that the file came from your own disk. The
