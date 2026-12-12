@@ -94,7 +94,48 @@ How it works:
 - loot-core's `financial-account-preview` makes the call (`actualAccountId`
   null for a new account) and adds what only the budget can see
   (`financial-sync/history-preview.ts`), reading only:
-  - a summary: rows, pending rows, and in and out by month, and the opening;
+  - a summary of the rows the sync would add (not those already in the
+    budget): rows, pending rows, and in and out by month, and the opening.
+    The opening is null when its row already sits in another account (a
+    move), the user deleted it, or it is zero, which the sync does not
+    write (since 2026-12-12, M4);
+  - `already`: the planned rows already in the budget, by the account they
+    sit in. On a move they stay there and are linked again, so they are not
+    counted as added;
+  - `alsoHere`: rows of the user's own in the target account whose bank
+    transaction is already in the budget in another account. The sync
+    leaves both;
+  - `ownRowsOutside`: rows of the user's own (not written by the sync) in
+    the target account that meet no planned row;
+  - `balances`, posted rows only on every side, as the balance check
+    compares them: the bank's balance (the opening plus the posted planned
+    rows; null with no opening), the account's balance now, the posted rows
+    the sync would add, how much the rows already linked in the account
+    and its opening change when they follow the bank's amounts (`follows`;
+    a reconciled row keeps its own), and the pending rows apart;
+  - `openingWaits`: the sync holds the opening (`missing-row`) because
+    another device wrote rows of this account, or the opening, that this
+    one has not synced: a row the server was told about that is not here by
+    its id, even when a copy holds its import ID, as the sync tests it. Only
+    this mapping's plan is read; other bank accounts filling the same budget
+    account are named on screen instead;
+  - rows already linked here take the bank's status as well as its amount,
+    so `follows` and `pending` move each to the side the sync leaves it on;
+    a reconciled row, and a split whose amount changes, stay as they are,
+    as the sync holds them (`locked`, `split`), and so does a row whose
+    acknowledged row is missing while a copy holds its import ID
+    (`mapping-conflict`). `amountsChanged` counts the linked rows whose
+    amount changes, without status moves or the opening;
+  - `openingHere`: the bank's opening is already a live row of this
+    account. `openingHeld`: the bank changed it but the sync holds it where
+    it is, reconciled (`locked`) or a split whose amount changes (`split`);
+    the summary's opening is then the row's own amount, and the screen says
+    it stays and shows the balances, since the account can end off the
+    bank. A row the bank has not changed is never held, reconciled or
+    not, as `decideBankChange` leaves it alone first. An opening whose
+    acknowledged row is not on this device waits,
+    whether a live copy holds its import ID (`duplicate-rows`) or only a
+    deleted one does (`missing-row`);
   - whether the budget account is on Actual's own bank sync, which would go
     on adding copies;
   - the overlaps: each planned row the sync would add (not yet written
@@ -163,8 +204,25 @@ How it works:
   mapped one, opens the preview under the row. Nothing is saved until the
   person imports from it; a later start date only keeps rows out, so it
   saves at once.
-  - It shows the rows and the money in and out by month, pending rows, the
-    Starting Balance, and each overlap, oldest first: a unique pair ticked
+  - It shows the rows it adds and the money in and out by month, pending
+    rows, and where the rows already in the budget stay. It states the
+    Starting Balance only when nothing of the user's own would stay after
+    their choices: the sync writes no opening into an account with rows of
+    its own (held `own-history`); a hand-entered row Actual's import merges
+    is the bank's by then. When the opening waits for another device, it
+    says that instead, and when other bank accounts already fill the target
+    it names them, each with its bank, says the opening may wait for their
+    transactions from another device, or that one may be added when their
+    rows take the place of the user's, and leaves out the Difference, since
+    the account holds their rows too. It says what rows already linked here
+    change when they take the bank's amounts, with or without a Starting
+    Balance. When the bank's opening is already here and rows of the user's
+    stay, it says the sync keeps that opening at the bank's figure. Otherwise it shows the bank's balance,
+    the account's balance after the import and the difference, and says
+    the starting balance stays theirs. Both follow the person's ticks.
+  - On a move it lists the user's rows whose bank copy sits in the old
+    account, so they see why the totals differ.
+  - Each overlap, oldest first: a unique pair ticked
     to keep, a choice between several (Import stays disabled until it is
     made, "None of these" included), "Will merge into your transaction" or
     "…into your split", and held rows with every reason and what the sync
@@ -837,7 +895,12 @@ link and the row ID with it; after mapping again the row is found by import
 ID wherever it sits and acknowledged again. The sync result reports
 `openings: {added, updated, held}` apart from `held`: an opening held because
 the account has its own history (`own-history`) or because the user deleted
-it is the user's choice, not a conflict, and raises no warning.
+it is the user's choice, not a conflict, and raises no warning. Own history
+is read after the bank's rows are added (since 2026-12-12, M4 review): a
+hand-entered row Actual's import merged then carries the bank's import ID, so
+the opening is written in the same run. Read before, it was held until the
+next sync, and the balance check in between offered an adjustment of the
+opening's amount that, once taken, would have kept it out for good.
 
 **Balance check.** After the writes, the coordinator sets each entry of
 `balances` against the budget account: `budgetBalance` is the sum of its live
@@ -1513,8 +1576,38 @@ row with a clock in the status column.
 account and covers them alongside Actual's own connectors: a single account, a
 group, or all accounts. The summary says how many rows were added, matched,
 updated, and removed; held rows, connections that could not be refreshed, and
-errors stay on screen until dismissed. The list of held rows with reasons, and
-totals with and without pending, are slice 5.
+errors stay on screen until dismissed. Totals with and without pending are
+slice 5.
+
+**The held list** (W2.3 slice 2, `plans/w2-3-held.md`; server side since
+2026-12-12, M1). `financial-held-review` (`{accountId?}`) reads the
+server's latest plan and the budget as it is, and returns
+`{asOf, rows: HeldRow[]}` (`financial-sync/held.ts`, `readHeld`). It runs
+the sync's own `decideSync` and `decideOpenings` and writes nothing, so it
+lists what the sync would hold if it ran now: a row the sync adds is never
+held at its second pass, and a test runs both on one budget and compares.
+Each `HeldRow` is a change or new row (`transaction`), a removal or an
+opening, with its reason, the budget account it is in (or would go to),
+the budget row and its figures, and the bank's figures. Listed: `locked`,
+`split`, `missing-row`, `duplicate-rows`, `mapping-conflict` and
+`account-unavailable`. Not listed: `deleted-by-user` and `own-history`,
+the user's own choices, and `not-imported`, known only once Actual's import
+runs. A deleted row is shown as no row; a transaction whose only copy here
+is deleted is held as `mapping-conflict`. Before deciding, it takes the
+steps the sync takes first: a mirrored refund split whose inflow the bank
+changes is taken back (`decideRefundUndos`, shared with `undoRefunds`), so
+its change lands and it is not listed as `split`. A removal with no row
+here takes its account from the plan: each deletion carries `account`, the
+budget account its bank account is mapped to (since 2026-12-12; missing
+from older servers). An unreadable plan is an error, never an empty list.
+
+One step is not taken: the sync undoes transfers that no longer stand
+(`undoTransfers`) before it decides which amounts land, and the list does
+not. Undoing a transfer writes only `transfer_id`, `payee` and `category`,
+and neither which amounts land nor whether a mirror holds its lines reads
+them, so the list comes out the same; matching the order would need a dry
+run of `undoTransfers`. The section in Review and the links to it are
+milestones 2 and 3.
 
 A transaction the source removes, brings back, and removes again is deleted
 again: the server clears its removal acknowledgement whenever a later
@@ -1541,7 +1634,7 @@ Known limits:
   counterpart is reconciled.
 - A budget restored from a backup that predates rows the server has
   acknowledged holds those transactions as `missing-row` on every sync; the
-  held list in slice 5 is where the user sees them.
+  held list (W2.3 slice 2) is where the user sees them.
 - Duplicating a bank row copies its import ID, so the next sync holds that
   transaction as `duplicate-rows` until one copy is deleted. The copy is not
   pending.

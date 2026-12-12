@@ -1262,6 +1262,20 @@ describe('bank account mapping', () => {
     summary: { rows: 0, pending: 0, months: [], opening: null },
     overlaps: [],
     bankSync: false,
+    already: [],
+    alsoHere: [],
+    ownRowsOutside: 0,
+    balances: {
+      bank: null,
+      account: 0,
+      adds: 0,
+      follows: 0,
+      amountsChanged: 0,
+      pending: 0,
+    },
+    openingWaits: false,
+    openingHere: false,
+    openingHeld: false,
   };
   // Confirms the preview the last choice opened.
   async function importPreviewed() {
@@ -1289,7 +1303,10 @@ describe('bank account mapping', () => {
       .find(element => element.getAttribute('aria-label') === account);
     if (!item) throw new Error(`No account ${account}`);
     await userEvent.click(within(item).getAllByRole('button')[0]);
-    await userEvent.click(await screen.findByText(option));
+    // The open menu comes last: another account's picker may show the
+    // same name.
+    const options = await screen.findAllByText(option);
+    await userEvent.click(options[options.length - 1]);
   }
 
   it("shows how many of a connection's accounts go to this budget, and which share one", async () => {
@@ -1316,7 +1333,7 @@ describe('bank account mapping', () => {
     ).toEqual(['Fixture checking', 'Fixture partner checking', 'Fixture card']);
     expect(
       screen.getByText(
-        /Shares its budget account with Fixture partner checking/,
+        /Shares its budget account with Fixture partner checking \(Fixture Credit Union\)/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByText(/gets a Starting Balance/)).toBeInTheDocument();
@@ -1657,6 +1674,15 @@ describe('bank account mapping', () => {
         opening: 120000,
       },
       overlaps,
+      // The bank's balance is the opening plus its rows.
+      balances: {
+        bank: 114144,
+        account: -6656,
+        adds: -5856,
+        follows: 0,
+        amountsChanged: 0,
+        pending: 0,
+      },
     };
     function serveOne(
       preview: unknown,
@@ -1687,7 +1713,10 @@ describe('bank account mapping', () => {
         },
       ]);
       expect(within(shown).getByText(/3 transactions from/)).toBeVisible();
-      expect(within(shown).getByText('+1,200.00')).toBeVisible();
+      // A choice still open leaves rows of the user's own, so the starting
+      // balance stays theirs and the screen shows the balances instead.
+      expect(within(shown).queryByText(/Starting balance/)).toBeNull();
+      expect(within(shown).getByText('+1,141.44')).toBeVisible();
       await userEvent.click(
         within(shown).getByRole('button', { name: 'Cancel' }),
       );
@@ -1695,6 +1724,421 @@ describe('bank account mapping', () => {
         screen.queryByRole('region', { name: 'Preview of this import' }),
       ).toBeNull();
       expect(calls('financial-account-map')).toEqual([]);
+    });
+
+    it("states the starting balance only while nothing of the user's own would stay", async () => {
+      serveOne({
+        ...emptyPreview,
+        revision: 'r3',
+        summary: {
+          rows: 1,
+          pending: 0,
+          months: [{ month: '2026-11', rows: 1, inflow: 0, outflow: -4500 }],
+          opening: 154500,
+        },
+        overlaps: [overlaps[0]],
+        balances: {
+          bank: 150000,
+          account: -4500,
+          adds: -4500,
+          follows: 0,
+          amountsChanged: 0,
+          pending: 0,
+        },
+      });
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      // The unique pair is kept, so the account holds only the bank's rows.
+      expect(within(shown).getByText(/Starting balance/)).toBeVisible();
+      expect(within(shown).getByText('+1,545.00')).toBeVisible();
+      await userEvent.click(within(shown).getByRole('checkbox'));
+      // Letting it go leaves the user's row, and the bank's is added beside.
+      expect(within(shown).queryByText(/Starting balance/)).toBeNull();
+      const figures = within(shown).getByRole('group', { name: 'Balances' });
+      expect(figures).toHaveTextContent("The bank's balance+1,500.00");
+      expect(figures).toHaveTextContent('This account after import−90.00');
+      expect(figures).toHaveTextContent('Difference−1,590.00');
+      expect(
+        within(shown).getByText(
+          'Transactions of your own stay in this account, so its starting balance stays yours.',
+        ),
+      ).toBeVisible();
+      await userEvent.click(within(shown).getByRole('checkbox'));
+      expect(within(shown).getByText('+1,545.00')).toBeVisible();
+    });
+
+    it('on a move, says where the transactions already in the budget stay, and which of yours meet them', async () => {
+      serveOne(
+        {
+          ...emptyPreview,
+          revision: 'r4',
+          summary: {
+            rows: 1,
+            pending: 0,
+            months: [{ month: '2026-12', rows: 1, inflow: 125, outflow: 0 }],
+            opening: null,
+          },
+          already: [{ account: 'acct-checking', name: 'Checking', rows: 3 }],
+          alsoHere: [
+            {
+              transaction: planned('s1', '2026-10-20', 50000),
+              account: 'acct-checking',
+              name: 'Checking',
+              rows: [yours('row-s', '2026-10-21', 50000)],
+            },
+          ],
+          ownRowsOutside: 1,
+          balances: {
+            bank: 500000,
+            account: 50000,
+            adds: 125,
+            follows: 0,
+            amountsChanged: 0,
+            pending: 0,
+          },
+        },
+        {},
+        bankAccount('fa-3', 'Fixture card', 'acct-checking'),
+      );
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(within(shown).getByText(/1 transactions? from/)).toBeVisible();
+      expect(
+        within(shown).getByText(
+          '3 transactions stay in Checking, where they are.',
+        ),
+      ).toBeVisible();
+      const note = within(shown).getByRole('list', {
+        name: "Yours here, with the bank's copy in another account",
+      });
+      expect(note).toHaveTextContent('Yours row-s');
+      expect(note).toHaveTextContent('in Checking');
+      expect(within(shown).queryByText(/Starting balance/)).toBeNull();
+      const figures = within(shown).getByRole('group', { name: 'Balances' });
+      expect(figures).toHaveTextContent('This account after import+501.25');
+      expect(figures).toHaveTextContent('Difference−4,498.75');
+    });
+
+    it('states the opening with a merge, says when it waits for another device, and keeps pending apart', async () => {
+      const merging = {
+        ...emptyPreview,
+        revision: 'r5',
+        summary: {
+          rows: 1,
+          pending: 0,
+          months: [{ month: '2026-11', rows: 1, inflow: 0, outflow: -556 }],
+          opening: 100556,
+        },
+        overlaps: [overlaps[2]],
+        balances: {
+          bank: 100000,
+          account: -556,
+          adds: -556,
+          follows: 0,
+          amountsChanged: 0,
+          pending: -1200,
+        },
+      };
+      serveOne(merging);
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      let shown = await panel();
+      // The sync writes it in the run that merges the hand-entered row.
+      expect(within(shown).getByText('+1,005.56')).toBeVisible();
+      expect(within(shown).queryByText(/second bank sync/)).toBeNull();
+      await userEvent.click(
+        within(shown).getByRole('button', { name: 'Cancel' }),
+      );
+
+      serveOne({ ...merging, revision: 'r6', openingWaits: true });
+      await choose('Fixture card', 'Savings');
+      shown = await panel();
+      expect(within(shown).queryByText(/Starting balance/)).toBeNull();
+      expect(
+        within(shown).getByText(
+          'The Starting Balance waits until this device has the transactions another device imported.',
+        ),
+      ).toBeVisible();
+      const figures = within(shown).getByRole('group', { name: 'Balances' });
+      expect(figures).toHaveTextContent('Pending, in neither−12.00');
+    });
+
+    it('says the opening may wait when another bank account fills the same one', async () => {
+      const opening = {
+        ...emptyPreview,
+        revision: 'r8',
+        summary: { ...emptyPreview.summary, opening: 250000 },
+      };
+      serveMapping(
+        [
+          bankAccount('fa-3', 'Fixture card', null),
+          bankAccount('fa-4', 'Fixture savings', 'acct-savings'),
+        ],
+        {
+          'financial-account-preview': () => ({ data: opening }),
+          'financial-account-map': () => ({ data: {} }),
+        },
+      );
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(within(shown).getByText('+2,500.00')).toBeVisible();
+      expect(
+        within(shown).getByText(
+          'This account is also filled from Fixture savings (Fixture Credit Union). If another device imported those transactions, the Starting Balance waits until this device has them.',
+        ),
+      ).toBeVisible();
+    });
+
+    it('says no wait for a Starting Balance already in the account, though another bank account fills it', async () => {
+      serveMapping(
+        [
+          bankAccount('fa-3', 'Fixture card', null),
+          bankAccount('fa-4', 'Fixture savings', 'acct-savings'),
+        ],
+        {
+          'financial-account-preview': () => ({
+            data: {
+              ...emptyPreview,
+              revision: 'r15',
+              summary: { ...emptyPreview.summary, opening: 250000 },
+              openingHere: true,
+            },
+          }),
+        },
+      );
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(within(shown).getByText('+2,500.00')).toBeVisible();
+      expect(within(shown).queryByText(/also filled from/)).toBeNull();
+    });
+
+    it('with another bank account filling it, says a Starting Balance may come and shows no difference', async () => {
+      serveMapping(
+        [
+          bankAccount('fa-3', 'Fixture card', null),
+          bankAccount('fa-4', 'Fixture savings', 'acct-savings'),
+        ],
+        {
+          'financial-account-preview': () => ({
+            data: {
+              ...emptyPreview,
+              revision: 'r11',
+              summary: { ...emptyPreview.summary, opening: 250000 },
+              ownRowsOutside: 1,
+              balances: { ...emptyPreview.balances, bank: 250000 },
+            },
+          }),
+        },
+      );
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(within(shown).queryByText(/Starting balance/)).toBeNull();
+      expect(
+        within(shown).getByText(
+          'This account is also filled from Fixture savings (Fixture Credit Union). If their bank transactions take the place of every transaction of yours here, the sync adds a Starting Balance too.',
+        ),
+      ).toBeVisible();
+      // The account holds the other bank account's rows too: no difference
+      // against this bank's balance alone.
+      const figures = within(shown).getByRole('group', { name: 'Balances' });
+      expect(within(figures).queryByText('Difference')).toBeNull();
+    });
+
+    it('tells apart bank accounts of the same name by their bank', async () => {
+      serve({
+        'bank-connections-get': () => ({ data: [healthy, expired] }),
+        'financial-accounts-get': () => ({
+          data: [
+            bankAccount('fa-3', 'Fixture card', null),
+            bankAccount('fa-4', 'Checking', 'acct-savings'),
+            bankAccount('fa-5', 'Checking', 'acct-savings', 'conn-b'),
+          ],
+        }),
+        'financial-account-preview': () => ({
+          data: {
+            ...emptyPreview,
+            revision: 'r12',
+            summary: { ...emptyPreview.summary, opening: 250000 },
+          },
+        }),
+      });
+      budgetAccounts = budget;
+      renderSection();
+      await userEvent.click(
+        (await screen.findAllByRole('button', { name: /Accounts · / }))[0],
+      );
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(
+        within(shown).getByText(
+          /also filled from Checking \(Fixture Credit Union\), Checking \(Fixture Card Co\)\./,
+        ),
+      ).toBeVisible();
+    });
+
+    it('says a Starting Balance the sync holds stays at its amount', async () => {
+      // Reconciled, or a split: the server gives the row's own amount.
+      const held = {
+        ...emptyPreview,
+        revision: 'r16',
+        summary: { ...emptyPreview.summary, opening: 1000 },
+        openingHere: true,
+        openingHeld: true,
+        balances: { ...emptyPreview.balances, bank: 3000, account: 1000 },
+      };
+      serveOne(held);
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      let shown = await panel();
+      expect(within(shown).getByText(/Starting balance/)).toHaveTextContent(
+        'Starting balance +10.00',
+      );
+      // The account ends 20.00 off the bank: the figures say so.
+      expect(
+        within(shown).getByRole('group', { name: 'Balances' }),
+      ).toHaveTextContent('Difference−20.00');
+      const stays =
+        'The Starting Balance already here is reconciled or split, so the sync leaves it at its amount.';
+      expect(within(shown).getByText(stays)).toBeVisible();
+      await userEvent.click(
+        within(shown).getByRole('button', { name: 'Cancel' }),
+      );
+
+      serveOne({
+        ...held,
+        revision: 'r17',
+        ownRowsOutside: 1,
+        balances: { ...emptyPreview.balances, bank: 250000 },
+      });
+      await choose('Fixture card', 'Savings');
+      shown = await panel();
+      expect(
+        within(shown).getByText(
+          "Transactions of your own stay in this account. The bank's Starting Balance already here stays too, at its own amount: it is reconciled or split.",
+        ),
+      ).toBeVisible();
+      expect(within(shown).queryByText(/the bank's figure/)).toBeNull();
+    });
+
+    it("keeps the bank's Starting Balance up to date when it is already here, though rows of the user's stay", async () => {
+      serveOne({
+        ...emptyPreview,
+        revision: 'r13',
+        summary: { ...emptyPreview.summary, opening: 250000 },
+        ownRowsOutside: 1,
+        openingHere: true,
+        balances: { ...emptyPreview.balances, bank: 250000 },
+      });
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      const shown = await panel();
+      expect(
+        within(shown).getByText(
+          "Transactions of your own stay in this account. The bank's Starting Balance already here stays too, and the sync keeps it at the bank's figure.",
+        ),
+      ).toBeVisible();
+      expect(
+        within(shown).queryByText(/starting balance stays yours/),
+      ).toBeNull();
+    });
+
+    it("says rows already here take the bank's amounts, with or without a starting balance", async () => {
+      const following = {
+        ...emptyPreview,
+        revision: 'r9',
+        summary: { ...emptyPreview.summary, opening: 250000 },
+        balances: {
+          ...emptyPreview.balances,
+          follows: -150,
+          amountsChanged: 2,
+        },
+      };
+      serveOne(following);
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'Savings');
+      let shown = await panel();
+      expect(within(shown).getByText('+2,500.00')).toBeVisible();
+      const line =
+        "2 transactions already linked here change to the bank's amounts when it syncs.";
+      expect(within(shown).getByText(line)).toBeVisible();
+      await userEvent.click(
+        within(shown).getByRole('button', { name: 'Cancel' }),
+      );
+
+      serveOne({ ...following, revision: 'r10', ownRowsOutside: 1 });
+      await choose('Fixture card', 'Savings');
+      shown = await panel();
+      expect(within(shown).queryByText(/Starting balance/)).toBeNull();
+      expect(within(shown).getByText(line)).toBeVisible();
+      await userEvent.click(
+        within(shown).getByRole('button', { name: 'Cancel' }),
+      );
+
+      serveOne({
+        ...following,
+        revision: 'r18',
+        balances: {
+          ...emptyPreview.balances,
+          follows: -150,
+          amountsChanged: 1,
+        },
+      });
+      await choose('Fixture card', 'Savings');
+      shown = await panel();
+      expect(
+        within(shown).getByText(
+          "1 transaction already linked here changes to the bank's amounts when it syncs.",
+        ),
+      ).toBeVisible();
+      await userEvent.click(
+        within(shown).getByRole('button', { name: 'Cancel' }),
+      );
+
+      // A pending row that posts unchanged moves sides; its amount stays.
+      serveOne({
+        ...following,
+        revision: 'r14',
+        balances: {
+          ...emptyPreview.balances,
+          follows: -1200,
+          amountsChanged: 0,
+        },
+      });
+      await choose('Fixture card', 'Savings');
+      shown = await panel();
+      expect(within(shown).queryByText(/the bank's amounts/)).toBeNull();
+    });
+
+    it('says rows on another device are not in a new account', async () => {
+      serveOne({
+        ...emptyPreview,
+        revision: 'r7',
+        already: [{ account: null, name: null, rows: 2 }],
+      });
+      renderSection();
+      await openAccounts();
+      await choose('Fixture card', 'New account: Fixture card');
+      const shown = await panel();
+      expect(
+        within(shown).getByText(
+          '2 transactions are already in this budget on another device.',
+        ),
+      ).toBeVisible();
+      expect(within(shown).queryByText(/already in this account/)).toBeNull();
     });
 
     it('can be used from the keyboard and read aloud', async () => {

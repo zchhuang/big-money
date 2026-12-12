@@ -551,6 +551,27 @@ provenance, reconciliation, and Actual ledger projection.
   (`plans/w2-3-history.md`); then the W2 gate replay test, the held list in
   Review, source replacement, and reprocessing with balance history.
 
+**Slice 1 on Plaid Sandbox (2026-12-12, M4):** a throwaway server, one
+Sandbox Item (checking, savings, card, and a fourth checking account), and
+invented budget rows; evidence in `docs/pr-evidence/w2-3-acceptance/`.
+
+- A first mapping over a file import, two same-amount rows, a hand split
+  and a hand-entered row: the file row was kept, the chosen one adopted,
+  the split and the hand row merged, the new rows added, no duplicates.
+- A first mapping into an empty account wrote its Starting Balance and
+  equals the bank (5,000.00). With every row of the user's own taken by a
+  bank transaction, the checking account equals the bank (2,400.00).
+- A row of the user's own left over keeps the account's own starting
+  balance: the preview shows the bank's balance, the balance after import
+  and the difference, and the account then held exactly that balance in
+  each case (1,902.05; −170.00 and −245.00 on the card).
+- A move leaves the rows already in the budget in the old account, and
+  the preview says so; an earlier start date previews only the older rows;
+  an account on Actual's own bank sync holds every overlap and is told to
+  unlink first.
+- Every sync after an import changed nothing.
+- Not yet on a real budget or a real bank link.
+
 **Done when:** fixtures covering a bank, card, Venmo, and PayPal can be imported
 and replayed without duplicated spending; pending-to-posted updates and removals
 work; balances reconcile or explain their differences. Financial calculations
