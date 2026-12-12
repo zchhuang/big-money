@@ -204,6 +204,11 @@ export type LedgerPlan = {
    */
   deletions: Array<{
     canonicalId: string;
+    /**
+     * The Actual account the source account is mapped to. Missing from
+     * servers older than the held list (W2.3 slice 2).
+     */
+    account?: string;
     actualTransactionId: string | null;
     importedId: string;
     removalAcknowledged: boolean;

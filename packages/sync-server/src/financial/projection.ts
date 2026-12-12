@@ -159,6 +159,7 @@ export function buildLedgerProjection(
       if (acct.actualAccountId && !removalExcluded && !isBeforeStart) {
         plan.deletions.push({
           canonicalId: value.id,
+          account: acct.actualAccountId,
           actualTransactionId,
           importedId: importedId(value.id),
           removalAcknowledged,
