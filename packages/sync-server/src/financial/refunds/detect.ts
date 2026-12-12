@@ -117,7 +117,9 @@ function candidateKind(
 }
 function signalsOf(purchase: Row, inflow: Row, kind: RefundKind) {
   const signals: RefundSignal[] = [];
-  if (kind === 'refund') signals.push('same-counterparty');
+  if (kind === 'refund' && inflow.counterparty) {
+    signals.push('same-counterparty');
+  }
   if (inflow.refundHint) signals.push('refund-word');
   if (purchase.accountId === inflow.accountId) signals.push('same-account');
   return signals;
@@ -146,6 +148,8 @@ function stillPairs(purchase: Row | undefined, inflow: Row | undefined) {
  * - Everything else is decided afresh. Each inflow is paired with at most
  *   one earlier purchase; a purchase may be paid back by several inflows,
  *   up to its amount.
+ * - A refund with no counterparty is proposed only when it is the whole of
+ *   the one same-account purchase of its amount in the window.
  * - A refund is linked without asking only when all of these hold
  *   (decision 2): same counterparty, same account, the whole amount, unique
  *   (neither row had another candidate), the source calls it a refund, and
@@ -259,7 +263,35 @@ export function detectRefunds(
   for (const inflow of usable) {
     if (minor(inflow) <= 0n || takenInflows.has(inflow.id)) continue;
     const party = inflow.counterparty;
-    if (!party) continue;
+    if (!party) {
+      // A refund the source names no one for: proposed, never linked, when it
+      // has exactly one same-account purchase of its exact amount in the
+      // refund window. Anything else waits for "Pays back…".
+      if (!inflow.refundHint) continue;
+      const same = (
+        byAmount.get(
+          `${inflow.amount.code}:${inflow.amount.scale}:${minor(inflow)}`,
+        ) ?? []
+      ).filter(t => {
+        const gap = dateGap(t, inflow);
+        return (
+          t.accountId === inflow.accountId &&
+          gap >= 0 &&
+          gap <= REFUND_WINDOW_DAYS
+        );
+      });
+      if (same.length !== 1) continue;
+      const [purchase] = same;
+      if (rejected.has(pairKey(purchase.id, inflow.id))) continue;
+      all.push({
+        purchase,
+        inflow,
+        kind: 'refund',
+        share: 1,
+        gap: dateGap(purchase, inflow),
+      });
+      continue;
+    }
     const seen = new Set<string>();
     const pool: Row[] = [];
     function look(list: Row[] | undefined) {
@@ -366,6 +398,7 @@ export function detectRefunds(
     const status =
       kind === 'refund' &&
       share === 1 &&
+      signals.includes('same-counterparty') &&
       unique &&
       signals.includes('refund-word') &&
       signals.includes('same-account') &&

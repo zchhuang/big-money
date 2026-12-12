@@ -2762,3 +2762,19 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - Screenshots: `docs/pr-evidence/w2-2-refund-sandbox/`.
 - **Remaining:** an automatic refund link on real merchant data, and Venmo
   request evidence, wait on the user's institutions and W1.3's Gmail fetch.
+
+## 2026-12-12 — W2.2 slice 2: refunds with no counterparty (`claude/w2-2-refund-no-party`)
+
+- **Scope:** the coordinator's call after the M5 Sandbox run, where a refund
+  without a merchant was not proposed. Server detection only.
+- **Changes:** `refunds/detect.ts` proposes, never links, an inflow with
+  `refundHint` and no counterparty when exactly one same-account purchase
+  of its exact amount is in the 90-day window. The `same-counterparty`
+  signal is set only when there is a counterparty, and a link now requires
+  it. FINANCIAL_DATA, the plan, ROADMAP and L020 say so.
+- **Checks:** new detection tests failed before the change and pass after;
+  each deny case was turned red by removing its guard (account, uniqueness,
+  link) and restored.
+- **Remaining:** not rerun on Sandbox; a "Pays back…" pick of such a refund
+  is still recorded as a reimbursement, since the pick decides the kind by
+  counterparty.

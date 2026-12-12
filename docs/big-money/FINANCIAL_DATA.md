@@ -1002,13 +1002,19 @@ comes on or before its inflow, and an inflow is never more than the purchase.
   (`REIMBURSEMENT_WINDOW_DAYS`) that is the whole purchase or an exact 1/n of
   it for n from 2 to 6 (`MAX_SHARES`), to the cent either way. Other amounts
   are left to the user ("Pays back…").
+- A **refund with no counterparty** (the source names no one for the
+  inflow) is matched only when the source calls it a refund
+  (`refundHint`) and it has exactly one purchase in the same account of
+  exactly its amount within 90 days. It is always proposed, never linked.
+  Without the refund signal, or with no such purchase or several, it is
+  left to "Pays back…".
 
 Each inflow is in at most one live match; a purchase may be paid back by
 several, up to its amount. Candidates rank known links first, then refunds
 before reimbursements, whole amounts, nearer dates. A match is **linked**
 without asking only when it is a refund of the whole purchase, the only
-candidate, in the same account, and the source calls the inflow a refund
-(`refundHint`), and the user has not undone a link of that inflow. Anything
+candidate, in the same account, from the same counterparty, and the source
+calls the inflow a refund (`refundHint`), and the user has not undone a link of that inflow. Anything
 else is **proposed**. Statuses and revisions work as for transfers:
 `proposed`, `linked`, `rejected` (never matched again), `dissolved`. A link
 the user made stays while both rows still qualify, even outside the window.

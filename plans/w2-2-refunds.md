@@ -243,7 +243,9 @@ if they stay small.
   purchases.
 - **Merchant identity varies between a purchase and its refund.** Some
   refunds carry no `merchant_entity_id` or a different name. Those are
-  proposed, not linked. The Sandbox run checks one case, and real
+  proposed, not linked. A refund with no counterparty at all is proposed
+  only on its refund signal and a unique same-account purchase of its
+  exact amount (coordinator, 2026-12-12; see Surprises). The Sandbox run checks one case, and real
   institutions remain unverified until the user's link.
 - **Rent shares and gifts proposed as reimbursements.** Decision 4 needs
   evidence before proposing. A **Not a refund** rejects the pair for good.
@@ -296,3 +298,7 @@ if they stay small.
   no counterparty, the refund is not proposed and waits for **Pays back…**,
   as designed. An automatic refund link is seen in fixtures only until the
   user's own institutions.
+  **Follow-up (coordinator, 2026-12-12):** such a refund is now proposed,
+  never linked, when it has `refundHint` and exactly one same-account
+  purchase of its exact amount in the 90-day window. Without the refund
+  signal it still waits for **Pays back…**.

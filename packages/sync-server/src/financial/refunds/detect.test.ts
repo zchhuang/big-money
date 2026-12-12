@@ -168,6 +168,65 @@ describe('detectRefunds', () => {
     expect(result.create[0].evidence.unique).toBe(false);
   });
 
+  it('proposes, never links, a refund with no counterparty that has one same-account purchase of its amount', () => {
+    const bought = purchase('8450', '2026-11-01', { counterparty: undefined });
+    const back = refund('8450', '2026-11-06', { counterparty: undefined });
+    const result = detectRefunds([bought, back], []);
+    expect(found(result)).toEqual([['refund', bought.id, back.id, 'proposed']]);
+    expect(result.create[0].evidence).toMatchObject({
+      share: 1,
+      dateGapDays: 5,
+      signals: ['refund-word', 'same-account'],
+      unique: true,
+    });
+    // A purchase that names a merchant still counts.
+    const named = purchase('8450', '2026-11-01');
+    expect(found(detectRefunds([named, back], []))).toEqual([
+      ['refund', named.id, back.id, 'proposed'],
+    ]);
+  });
+
+  it.each([
+    ['without a refund word', { refundHint: undefined }, false],
+    ['in another account', { accountId: 'checking' }, false],
+    ['of another amount', { minor: '4225' }, false],
+    ['after 90 days', { date: '2026-01-31' }, false],
+    ['with two purchases of its amount', {}, true],
+  ])(
+    'leaves a refund with no counterparty to Pays back… %s',
+    (_name, patch, twoPurchases) => {
+      const bought = purchase('8450', '2025-11-01', {
+        counterparty: undefined,
+      });
+      const rows = [bought];
+      if (twoPurchases) {
+        rows.push(purchase('8450', '2025-11-03', { counterparty: undefined }));
+      }
+      const {
+        minor = '8450',
+        accountId = 'card',
+        date = '2025-11-06',
+        ...rest
+      } = patch as { minor?: string; accountId?: string; date?: string };
+      const back = refund(minor, date, {
+        counterparty: undefined,
+        accountId,
+        ...rest,
+      });
+      expect(found(detectRefunds([...rows, back], []))).toEqual([]);
+    },
+  );
+
+  it('never proposes again a refund with no counterparty the user said was not one', () => {
+    const bought = purchase('8450', '2026-11-01', { counterparty: undefined });
+    const back = refund('8450', '2026-11-06', { counterparty: undefined });
+    const result = detectRefunds(
+      [bought, back],
+      [match(bought, back, 'rejected', { decidedBy: 'user' })],
+    );
+    expect(result).toEqual({ create: [], change: [] });
+  });
+
   it('looks back 90 days for a refund, and only backwards', () => {
     const bought = purchase('8000', '2026-08-01');
     expect(
