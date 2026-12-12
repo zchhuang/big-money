@@ -406,6 +406,12 @@ window is its only progress state. `GET /plaid/connections` reports it as
 the one path that starts the product on an existing Item, and
 `/financial/accounts` reports each investment account's `holdings`. See
 [FINANCIAL_DATA.md](FINANCIAL_DATA.md#portfolio) and [PLAID.md](PLAID.md).
+Valuation and the value check are W5.1 M1 (`claude/w5-1-m1-valuation`):
+pure functions in `financial/portfolio/` build the read models of
+`loot-core/src/types/models/portfolio.ts`, served by
+`/financial/portfolio/overview` and `/financial/portfolio/accounts/:id`.
+Each holding is rounded once to cents before totals are summed; nothing
+derived is stored (see FINANCIAL_DATA.md, Valuation and reconciliation).
 
 Decision (coordinator, W1.2 plan D1, 2026-12-11): W1.2 builds the ingest half
 of W5.1 in `financial/portfolio/`, following the approved W5 plan.

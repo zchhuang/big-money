@@ -6,6 +6,8 @@ import type {
   LedgerPlanTransferSide,
   MappingPreview,
   PlannedTransaction,
+  PortfolioAccountDetail,
+  PortfolioOverview,
   RefundDecision,
   TransferDecision,
 } from '@actual-app/core/types/models';
@@ -24,11 +26,15 @@ import type {
   StoredAccountBalance,
 } from './models';
 import { validateCurrency, validateMoney } from './money';
+import type { Security } from './portfolio/models';
+import { portfolioTotals, summarizeAccount } from './portfolio/overview';
+import type { AccountInputs } from './portfolio/overview';
 import type { PortfolioRepository } from './portfolio/repository';
 import {
   createPortfolioService,
   validatePortfolioBatch,
 } from './portfolio/service';
+import { valueHistory } from './portfolio/valuation';
 import { buildLedgerProjection } from './projection';
 import type { RefundRepository } from './refunds/repository';
 import { createRefundService, undoOfPick } from './refunds/service';
@@ -427,6 +433,22 @@ export function createFinancialService(
   const portfolio = createPortfolioService(portfolioRepository, id =>
     account(id),
   );
+  function securityMap(): ReadonlyMap<string, Security> {
+    return new Map(
+      portfolio.reads.securities().map(security => [security.id, security]),
+    );
+  }
+  // What valuing each investment account needs from the store.
+  function portfolioInputs(accounts: FinancialAccount[]): AccountInputs[] {
+    const balances = latestBalances(repository.balances());
+    const collections = repository.accountCollections();
+    return accounts.map(acct => ({
+      account: acct,
+      snapshot: portfolio.reads.latestHoldings(acct.id),
+      broker: balances.get(acct.id),
+      collections: collections.get(acct.id) ?? [],
+    }));
+  }
   function ingestBatch(batch: SourceBatch): SourceIngestionSummary {
     const { source, version, observedAt } = batch;
     return repository.atomic(() => {
@@ -758,6 +780,51 @@ export function createFinancialService(
               ? 'tracked'
               : 'missing',
       }));
+    },
+    /**
+     * Every investment account, valued from its latest holdings snapshot and
+     * checked against the broker's total, with totals by currency (W5.1).
+     * With a budget, each account carries that budget's mapping.
+     */
+    portfolioOverview({
+      fileId,
+      now = new Date(),
+    }: { fileId?: string; now?: Date } = {}): PortfolioOverview {
+      if (fileId !== undefined) activeBudget(fileId);
+      const securities = securityMap();
+      const inputs = portfolioInputs(
+        repository
+          .accounts(fileId ?? null)
+          .filter(acct => acct.type === 'investment'),
+      );
+      const accounts = inputs.map(
+        input => summarizeAccount(input, securities, now).summary,
+      );
+      return { accounts, totals: portfolioTotals(accounts) };
+    },
+    /** One investment account's holdings and value history (W5.1). */
+    portfolioAccount(
+      id: string,
+      { fileId, now = new Date() }: { fileId?: string; now?: Date } = {},
+    ): PortfolioAccountDetail {
+      if (fileId !== undefined) activeBudget(fileId);
+      identifier(id);
+      const acct = account(id, fileId ?? null);
+      if (acct.type !== 'investment') {
+        throw new Error('financial-portfolio-account-not-investment');
+      }
+      const securities = securityMap();
+      const [input] = portfolioInputs([acct]);
+      const { summary, valued } = summarizeAccount(input, securities, now);
+      return {
+        account: summary,
+        holdings: valued?.holdings ?? [],
+        history: valueHistory(
+          portfolioRepository.snapshots(acct.id),
+          securities,
+          acct.currency,
+        ),
+      };
     },
     // Maps a canonical account to one Actual account in one of the profile's
     // budgets. Each budget has its own mapping, so one account can fill an

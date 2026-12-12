@@ -3432,3 +3432,38 @@ and completed-task reports. Their checks are historical results, not new reruns.
   `yarn typecheck` 10/10; `yarn lint:fix` clean; `yarn test` 10/10.
 - **Remaining:** knip's configuration hints (stale ignores, loot-core entry
   globs) are not failures and are left for a separate cleanup.
+
+## 2026-12-12 — W5.1 M1: valuation, value check and read API (`claude/w5-1-m1-valuation`)
+
+- **Scope:** W5.1 proper, milestone 1 of `plans/w5-1-overview.md` (approved
+  by the coordinator 2026-12-12, Q1–Q14 at their defaults).
+- **Changes:**
+  - `financial/portfolio/valuation.ts`: exact holding value (quantity ×
+    price at the summed scale, rounded once to cents half away from zero,
+    negative for a short), the broker's own value when there is no price,
+    cash line, unrealized gain (`null` for unknown basis or a short), weight,
+    per-holding value breaks, daily value history, previous weekday.
+  - `financial/portfolio/reconciliation.ts`: the value check against the
+    broker's account total, one cent per holding, plus per-holding breaks;
+    `not-checked` with a reason otherwise.
+  - `financial/portfolio/overview.ts`: account summaries (stale when the
+    last refresh left the account out or prices predate the previous
+    weekday) and totals per currency.
+  - `FinancialService.portfolioOverview` and `portfolioAccount`; routes
+    `/financial/portfolio/overview` and `/financial/portfolio/accounts/:id`;
+    loot-core handlers `portfolio-overview-get` and `portfolio-account-get`
+    (`server/financial/portfolio.ts`); shared types
+    `types/models/portfolio.ts`.
+  - Invented fixture brokerage `financial/portfolio/testing.ts` (taxable and
+    IRA, sweep, cash, an option, no-basis and no-price positions, two
+    half-cent holdings where rounding order matters).
+- **Decisions:** nothing derived is stored; reconciled means the total and
+  every holding are within a cent; an unknown value skips the check rather
+  than reporting a false break; market holidays are not modelled (W8.1).
+- **Checks:** `portfolio/overview.test.ts` and `valuation.test.ts` 21 passed,
+  red before the modules existed; turning half-up rounding into half-down
+  failed 6 of 11 overview tests. `financial/router.test.ts` 53 passed;
+  loot-core `portfolio.test.ts` 2 passed. See the PR for typecheck, lint and
+  `yarn test --no-cache`.
+- **Remaining:** M2 (tracking-account rows through the held machinery, the
+  on-budget refusal), M3 (screens).

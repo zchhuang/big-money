@@ -61,6 +61,7 @@ import {
   removeBankConnection,
   startBankConnectionLink,
 } from './connections';
+import { getPortfolioAccount, getPortfolioOverview } from './portfolio';
 import { session, settle } from './session';
 import type { FinancialResult } from './session';
 
@@ -83,6 +84,8 @@ export type FinancialHandlers = {
   'financial-refund-undo': typeof undoRefund;
   'financial-refund-candidates': typeof getRefundCandidates;
   'financial-refund-pick': typeof pickRefund;
+  'portfolio-overview-get': typeof getPortfolioOverview;
+  'portfolio-account-get': typeof getPortfolioAccount;
   'bank-connections-get': typeof getBankConnections;
   'bank-connection-link-scope': typeof getBankConnectionLinkScope;
   'bank-connection-link': typeof startBankConnectionLink;
@@ -858,6 +861,8 @@ app.method('financial-refund-decide', decideRefund);
 app.method('financial-refund-undo', undoRefund);
 app.method('financial-refund-candidates', getRefundCandidates);
 app.method('financial-refund-pick', pickRefund);
+app.method('portfolio-overview-get', getPortfolioOverview);
+app.method('portfolio-account-get', getPortfolioAccount);
 app.method('bank-connections-get', getBankConnections);
 app.method('bank-connection-link-scope', getBankConnectionLinkScope);
 app.method('bank-connection-link', startBankConnectionLink);

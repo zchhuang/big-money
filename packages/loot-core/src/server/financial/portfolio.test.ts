@@ -1,0 +1,55 @@
+import * as asyncStorage from '#platform/server/asyncStorage';
+import { PostError } from '#server/errors';
+import * as requests from '#server/post';
+import { loadPrefs, savePrefs } from '#server/prefs';
+import { getServer } from '#server/server-config';
+
+import { app } from './app';
+
+const getOverview = app.handlers['portfolio-overview-get'];
+const getAccount = app.handlers['portfolio-account-get'];
+const headers = {
+  'X-ACTUAL-TOKEN': 'test-token',
+  'X-Actual-File-Id': 'financial-budget',
+};
+
+beforeEach(async () => {
+  vi.resetAllMocks();
+  await global.emptyDatabase()();
+  await loadPrefs();
+  await savePrefs({ cloudFileId: 'financial-budget' });
+  vi.mocked(asyncStorage.getItem).mockResolvedValue('test-token');
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('portfolio handlers', () => {
+  it("asks the server for the overview and one account, with the user's session and this budget", async () => {
+    const overview = { accounts: [], totals: [] };
+    const request = vi.spyOn(requests, 'post').mockResolvedValue(overview);
+    expect(await getOverview()).toEqual({ data: overview });
+    expect(request).toHaveBeenLastCalledWith(
+      getServer()?.FINANCIAL_SERVER + '/portfolio/overview',
+      {},
+      headers,
+    );
+    await getAccount({ id: 'account/1' });
+    expect(request).toHaveBeenLastCalledWith(
+      getServer()?.FINANCIAL_SERVER + '/portfolio/accounts/account%2F1',
+      {},
+      headers,
+    );
+  });
+
+  it("returns the server's reason, and does not call it for a budget that is not synced", async () => {
+    const request = vi
+      .spyOn(requests, 'post')
+      .mockRejectedValue(new PostError('financial-account-not-found'));
+    expect(await getAccount({ id: 'account-1' })).toEqual({
+      error: 'financial-account-not-found',
+    });
+    request.mockClear();
+    await savePrefs({ cloudFileId: undefined });
+    expect(await getOverview()).toEqual({ error: 'budget-not-synced' });
+    expect(request).not.toHaveBeenCalled();
+  });
+});
