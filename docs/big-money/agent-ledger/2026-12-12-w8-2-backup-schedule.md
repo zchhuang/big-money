@@ -49,7 +49,10 @@
     `key`, `folder`, `space`, `access`, `other`), each with one fixed phrase.
     Every failed run logs `Backup failed (<job code>): <phrase> <next step>`,
     which with alerts off is what the owner has besides `/health`. loot-core's
-    `AlertEntity` has the new type.
+    `AlertEntity` has the new type, and the inbox (alerts M2, merged from
+    main) shows it as "Server backups" with the same fixed phrases and only
+    Dismiss (`alertMessages.ts`, `AlertRow.tsx`). It also fixes "resolved
+    now ago" for any alert resolved within a minute ("resolved just now").
 - **Docs:** BACKUP.md (scheduled backups, pruning, before migrations,
   `/health`, the alert, lock messages, the 60 s desktop wait), ALERTS.md (the
   new source), ARCHITECTURE_LEDGER L024, ROADMAP W8 progress, the
@@ -71,7 +74,12 @@
   profile; owner chosen by user order; no failure log; errnos not mapped. Manually, on a built server with a one-minute schedule
   and scratch data: the first backup at start, the scheduled one a minute
   later replacing it (same day), last month's backups and `notes.txt` kept,
-  `/health` showing the status, exit 143 on SIGTERM.
+  `/health` showing the status, exit 143 on SIGTERM. In the app, on a
+  production build with throwaway Plaid values and no backup key, driven in
+  Playwright's Chromium (the desktop browser pane blocks shared-worker
+  requests): the failure log and the no-owner-profile warning before
+  sign-up, the action alert in the inbox after it, and Resolved after a
+  restart with a throwaway public key. Screenshots in
+  `docs/pr-evidence/w8-2-backup-alert/`.
 - **Remaining:** M3 (S3-compatible target, optional); W8.3 (export, deletion,
-  vault key rotation); the inbox screen that shows `backup.attention`
-  (alerts M2). Not verified: opening a backup with the standard `age` CLI.
+  vault key rotation). Not verified: opening a backup with the standard `age` CLI.

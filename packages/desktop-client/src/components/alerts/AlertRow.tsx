@@ -117,17 +117,20 @@ export function AlertRow({
             alignItems: 'center',
           }}
         >
-          <Button
-            size={size}
-            variant="normal"
-            onPress={() =>
-              navigate(
-                `/bank-sync?connection=${encodeURIComponent(alert.payload.connectionId)}`,
-              )
-            }
-          >
-            <Trans>Open Bank Sync</Trans>
-          </Button>
+          {/* A backup is fixed in the server's settings, not in the app. */}
+          {alert.type === 'connection.attention' && (
+            <Button
+              size={size}
+              variant="normal"
+              onPress={() =>
+                navigate(
+                  `/bank-sync?connection=${encodeURIComponent(alert.payload.connectionId)}`,
+                )
+              }
+            >
+              <Trans>Open Bank Sync</Trans>
+            </Button>
+          )}
           {canDismiss && (
             <Button
               size={size}

@@ -228,6 +228,12 @@ Alerts:
   "Open Bank Sync" (the server has no un-dismiss). "Open Bank Sync" goes to
   `/bank-sync?connection=<id>`, which scrolls to that connection and marks
   its row with the signal color.
+- **Backup rows** (`backup.attention`, the server owner only) read "Server
+  backups", with `! backup failed` (error tone) or `! backup overdue`
+  (attention tone). The hint is the problem's fixed phrase, the same as the
+  server log's, then when the last backup was, or "No backup has been made
+  yet." They offer only "Dismiss": a backup is fixed in the server's
+  settings, not in the app. Resolved: "Backups are working again."
 - **Lists.** "Needs you" (open, not dismissed); "Show dismissed (n)"; and
   "Resolved in the last 30 days", without actions.
 - **Read.** Opening the page marks the open unread alerts read for this
@@ -263,7 +269,8 @@ Alerts:
   bodies, errors as results, and no request without a session.
 - desktop-client `components/alerts/AlertsPage.test.tsx` (real page and
   router; only `send` is a fake inbox): four connection states in Bank
-  Sync's words, marking read once and keeping "new", dismissing into the
+  Sync's words, a failed and an overdue backup in their fixed phrases with
+  Dismiss and no Bank Sync, marking read once and keeping "new", dismissing into the
   dismissed list, only "Open Bank Sync" on a dismissed alert, the "Needs
   you" heading, a failed mark kept unread, quiet and retried, Dismiss not
   held while marking, resolved alerts without actions, "Open Bank Sync" to

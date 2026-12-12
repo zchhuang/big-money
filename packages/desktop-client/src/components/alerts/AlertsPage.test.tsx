@@ -7,7 +7,11 @@ import {
 } from 'react-router';
 
 import { send } from '@actual-app/core/platform/client/connection';
-import type { AlertEntity } from '@actual-app/core/types/models';
+import type {
+  AlertEntity,
+  BackupAttentionAlert,
+  ConnectionAttentionAlert,
+} from '@actual-app/core/types/models';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
@@ -35,10 +39,12 @@ function ago(ms: number) {
   return new Date(Date.now() - ms).toISOString();
 }
 
+type Common = Omit<AlertEntity, 'type' | 'payload'>;
+
 function alert(
   id: string,
-  payload: Partial<AlertEntity['payload']>,
-  patch: Partial<AlertEntity> = {},
+  payload: Partial<ConnectionAttentionAlert['payload']>,
+  patch: Partial<Common> = {},
 ): AlertEntity {
   return {
     id,
@@ -192,6 +198,57 @@ describe('AlertsPage', () => {
     },
   );
 
+  it.each([
+    {
+      name: 'a failed backup, by its fixed phrase',
+      payload: {
+        reason: 'failed',
+        lastSuccessAt: ago(30 * HOUR),
+        lastFailureAt: ago(HOUR),
+        code: 'space',
+      },
+      status: '! backup failed',
+      hint: 'The backup folder is full. The last backup was 30h ago.',
+    },
+    {
+      name: 'backups overdue, never made',
+      payload: {
+        reason: 'stale',
+        lastSuccessAt: null,
+        lastFailureAt: null,
+        code: null,
+      },
+      status: '! backup overdue',
+      hint: 'No backup has been made yet.',
+    },
+  ] satisfies Array<{
+    name: string;
+    payload: BackupAttentionAlert['payload'];
+    status: string;
+    hint: string;
+  }>)(
+    'says $name, with Dismiss and no Bank Sync',
+    async ({ payload, status, hint }) => {
+      alerts = [
+        {
+          ...alert('backup', {}),
+          type: 'backup.attention',
+          payload,
+        },
+      ];
+      renderPage();
+      const row = await rowIn('Needs you', 'Server backups');
+      expect(within(row).getByText(status)).toBeInTheDocument();
+      expect(within(row).getByText(hint)).toBeInTheDocument();
+      expect(
+        within(row).getByRole('button', { name: 'Dismiss' }),
+      ).toBeEnabled();
+      expect(
+        within(row).queryByRole('button', { name: 'Open Bank Sync' }),
+      ).toBeNull();
+    },
+  );
+
   it('marks unread alerts read when it shows them, and keeps them marked new', async () => {
     alerts = [alert('unread', {}), alert('read', {}, { isRead: true })];
     renderPage();
@@ -298,6 +355,28 @@ describe('AlertsPage', () => {
     const row = await rowIn('Needs you', 'Fixture a');
     expect(within(row).getByRole('button', { name: 'Dismiss' })).toBeEnabled();
     gate.release?.();
+  });
+
+  it('says a backup resolved a moment ago resolved just now, with no actions', async () => {
+    alerts = [
+      {
+        ...alert('backup', {}, { state: 'resolved', resolvedAt: ago(10_000) }),
+        type: 'backup.attention',
+        payload: {
+          reason: 'failed',
+          lastSuccessAt: null,
+          lastFailureAt: ago(HOUR),
+          code: 'key',
+        },
+      },
+    ];
+    renderPage();
+    const row = await rowIn('Resolved', 'Server backups');
+    expect(within(row).getByText('resolved just now')).toBeInTheDocument();
+    expect(
+      within(row).getByText('Backups are working again.'),
+    ).toBeInTheDocument();
+    expect(within(row).queryByRole('button')).toBeNull();
   });
 
   it('lists resolved alerts apart, without actions', async () => {

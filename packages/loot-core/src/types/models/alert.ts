@@ -25,9 +25,16 @@ export type ConnectionAttentionAlert = {
 };
 
 /**
+ * What went wrong with a backup, from a closed set; the server's
+ * `backups/problems.ts` gives each one fixed phrase, and the inbox says the
+ * same.
+ */
+export type BackupProblem = 'key' | 'folder' | 'space' | 'access' | 'other';
+
+/**
  * The server's scheduled backups need its owner: the last run failed for
  * good, or none succeeded in 48 hours. Raised only for the server owner's
- * personal profile. Times and the job's error code only.
+ * personal profile. Times and a problem code only, never a path.
  */
 export type BackupAttentionAlert = {
   type: 'backup.attention';
@@ -35,8 +42,8 @@ export type BackupAttentionAlert = {
     reason: 'failed' | 'stale';
     lastSuccessAt: string | null;
     lastFailureAt: string | null;
-    /** For `failed`: what went wrong; each maps to one fixed phrase. */
-    code: 'key' | 'folder' | 'space' | 'access' | 'other' | null;
+    /** For `failed`: what went wrong. */
+    code: BackupProblem | null;
   };
 };
 
