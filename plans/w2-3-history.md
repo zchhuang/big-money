@@ -231,5 +231,13 @@ the user may revisit.
   that import skips it and the bank's row does not reach the budget.
 - A split entered by hand, with no import ID, is still `merges`. Actual's
   import merges into it today (W2.2), and the sync then holds the bank's
-  amount changes as `split`. The preview reports what will happen. Whether
-  to stop that merge is open, and the coordinator has been asked.
+  amount changes as `split`. The preview reports what will happen. The
+  coordinator decided (2026-12-12) to keep it: the alternative adds a
+  duplicate. M3 shows it as "Will merge into your split".
+- Review of M1 (coordinator, 2026-12-12):
+  - A mapping brings more than rows and an opening: removals still to
+    apply, transfers, and wallet rows. The preview and its revision cover
+    all three.
+  - The app used to move a mapping as unmap, then map. A refused map then
+    left the account unmapped. A move is now one atomic `/map` with
+    `moveFrom`.

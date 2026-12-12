@@ -26,6 +26,7 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-budget-not-active': 404,
   'financial-account-already-mapped': 409,
   'financial-preview-changed': 409,
+  'financial-mapping-changed': 409,
   'financial-account-not-mapped': 404,
   'financial-transaction-not-found': 404,
   'financial-transaction-already-mapped': 409,
@@ -295,6 +296,14 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     // planned in. Both or neither.
     const previewRevision: unknown = req.body?.previewRevision;
     const budgetCurrency: unknown = req.body?.budgetCurrency;
+    // A move: the Actual account it is mapped to now (one atomic call).
+    const moveFrom: unknown = req.body?.moveFrom;
+    if (moveFrom !== undefined && typeof moveFrom !== 'string') {
+      throw new Error('invalid-actual-account-id');
+    }
+    if (previewRevision === undefined && budgetCurrency !== undefined) {
+      throw new Error('invalid-preview-revision');
+    }
     if (previewRevision !== undefined) {
       if (
         !isString(previewRevision) ||
@@ -311,9 +320,12 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
       fileId,
       actualAccountId,
       importStartDate,
-      isString(previewRevision) && isBudgetCurrency(budgetCurrency)
-        ? { revision: previewRevision, budgetCurrency }
-        : undefined,
+      {
+        ...(isString(previewRevision) && isBudgetCurrency(budgetCurrency)
+          ? { preview: { revision: previewRevision, budgetCurrency } }
+          : {}),
+        ...(isString(moveFrom) ? { moveFrom } : {}),
+      },
     );
   });
   // What the mapping would plan, before it is made; stores nothing.

@@ -722,4 +722,59 @@ describe('funding matches (milestone 2)', () => {
     });
     expect(walletRows(tooFar)).toEqual([]);
   });
+
+  // W2.3 slice 1 (plans/w2-3-history.md): a mapping's preview covers the links
+  // and derived rows it brings, not only the account's own rows.
+  describe('the preview of a mapping', () => {
+    function cardAccountId() {
+      return store.accounts().find(a => a.type === 'credit_card')?.id;
+    }
+    it.each([
+      ['the wallet', venmoAccountId],
+      ['the card', cardAccountId],
+    ])(
+      'shows the link and wallet rows that mapping %s again brings, and refuses the map once they change',
+      (_case, which) => {
+        ingest([cardCharge(41.2)], [receipts.paymentSentFromCard]);
+        const match = fundingMatch();
+        link(match);
+        const id = which();
+        if (!id) throw new Error('no account');
+        store.unmapAccount(id, BUDGET);
+
+        const preview = store.previewMapping(
+          id,
+          BUDGET,
+          'actual-new',
+          null,
+          'USD',
+        );
+        expect(preview.transfers.map(t => t.matchId)).toEqual([match.id]);
+        expect(
+          preview.walletRows.map(w => [w.kind, w.transaction.amount]),
+        ).toEqual([
+          ['funding', 4120],
+          ['fee', -120],
+        ]);
+
+        // The card amends the charge before the user confirms: the link and
+        // the fee row change, the wallet's own rows do not.
+        ingest([cardCharge(41.21)], [receipts.paymentSentFromCard]);
+        expect(
+          store
+            .previewMapping(id, BUDGET, 'actual-new', null, 'USD')
+            .walletRows.map(w => [w.kind, w.transaction.amount]),
+        ).toEqual([
+          ['funding', 4121],
+          ['fee', -121],
+        ]);
+        expect(() =>
+          store.mapAccount(id, BUDGET, 'actual-new', null, {
+            preview: { revision: preview.revision, budgetCurrency: 'USD' },
+          }),
+        ).toThrow('financial-preview-changed');
+        expect(store.account(id, BUDGET).actualAccountId).toBeNull();
+      },
+    );
+  });
 });

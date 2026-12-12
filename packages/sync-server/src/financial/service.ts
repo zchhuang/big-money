@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type {
   FinancialAccountListEntity,
   LedgerAcknowledgement,
+  LedgerPlanTransferSide,
   MappingPreview,
   PlannedTransaction,
   RefundDecision,
@@ -637,23 +638,64 @@ export function createFinancialService(
     const openings = (plan.openings ?? []).filter(
       o => o.financialAccountId === id,
     );
-    const balance =
-      (plan.balances ?? []).find(b => b.account === actualId) ?? null;
+    // What else the mapping brings: removals still to apply to its rows,
+    // links between its rows and another mapped account's, and the wallet
+    // rows those links or the target account hold.
+    const deletions = plan.deletions.filter(d => mine.has(d.canonicalId));
+    const transfers = (plan.transfers ?? []).filter(
+      t => mine.has(t.out.canonicalId) || mine.has(t.in.canonicalId),
+    );
+    const linked = new Set(transfers.map(t => t.matchId));
+    const walletRows = (plan.walletRows ?? []).filter(
+      w => linked.has(w.matchId) || w.transaction.account === actualId,
+    );
+    // Hashed without the target's ID (a new account's is made up) and
+    // without what only the budget's own syncing changes (acknowledged
+    // rows, link reports), so only a source or a decision moves it. The
+    // bank balance is left out: the opening already carries it.
+    const target = (acct: string) => (acct === actualId ? null : acct);
     const unlinked = (transaction: PlannedTransaction) => ({
       ...transaction,
-      account: null,
+      account: target(transaction.account),
     });
+    const side = (s: LedgerPlanTransferSide) => ({
+      canonicalId: s.canonicalId,
+      importedId: s.importedId,
+      account: target(s.account),
+    });
+    const byId = (a: string, b: string) => a.localeCompare(b);
     const revision = createHash('sha256')
       .update(
         stable({
           upserts: upserts
             .map(u => unlinked(u.transaction))
-            .sort((a, b) => a.imported_id.localeCompare(b.imported_id)),
+            .sort((a, b) => byId(a.imported_id, b.imported_id)),
           openings: openings.map(o => unlinked(o.transaction)),
+          deletions: deletions.map(d => d.importedId).sort(byId),
+          transfers: transfers
+            .map(t => ({
+              matchId: t.matchId,
+              revision: t.revision,
+              decidedBy: t.decidedBy,
+              out: side(t.out),
+              in: side(t.in),
+              funding: t.funding ?? null,
+            }))
+            .sort((a, b) => byId(a.matchId, b.matchId)),
+          walletRows: walletRows
+            .map(w => ({
+              matchId: w.matchId,
+              revision: w.revision,
+              kind: w.kind,
+              transaction: unlinked(w.transaction),
+            }))
+            .sort((a, b) =>
+              byId(a.transaction.imported_id, b.transaction.imported_id),
+            ),
         }),
       )
       .digest('hex');
-    return { upserts, openings, balance, revision };
+    return { upserts, openings, deletions, transfers, walletRows, revision };
   }
   return {
     registerAccount(
@@ -727,14 +769,31 @@ export function createFinancialService(
       fileId: string,
       actualId: string,
       importStartDate: string | null,
-      expected?: { revision: string; budgetCurrency: string },
+      {
+        preview: expected,
+        moveFrom,
+      }: {
+        // The preview the user confirmed: refused if what it showed changed.
+        preview?: { revision: string; budgetCurrency: string };
+        // A move: the Actual account it is mapped to now. Unmapped and
+        // mapped again in the same transaction, so a refused move keeps the
+        // old mapping; refused if the mapping is no longer this.
+        moveFrom?: string;
+      } = {},
     ) {
       activeBudget(fileId);
       identifier(actualId);
+      if (moveFrom !== undefined) identifier(moveFrom);
       if (importStartDate !== null && !isCalendarDate(importStartDate)) {
         throw new Error('invalid-financial-date');
       }
       return repository.atomic(() => {
+        if (moveFrom !== undefined) {
+          if (account(id, fileId).actualAccountId !== moveFrom) {
+            throw new Error('financial-mapping-changed');
+          }
+          if (moveFrom !== actualId) unmapInTransaction(id, fileId);
+        }
         mapInTransaction(id, fileId, actualId, importStartDate);
         // The user confirmed a preview: refuse if what it showed changed
         // since (plans/w2-3-history.md).

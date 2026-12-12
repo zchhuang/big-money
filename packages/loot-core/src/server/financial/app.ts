@@ -137,28 +137,34 @@ async function forgetChecks(accounts: Array<string | null>) {
   await runMutator(() => batchMessages(() => forgetBankBalances(ids)));
 }
 
-/** The body of a map request: with a confirmed preview, its revision. */
+/**
+ * The body of a map request: with a confirmed preview, its revision; with
+ * `moveFrom`, a move the server makes in one transaction.
+ */
 function mapBody(
   actualAccountId: string,
   importStartDate: string | null,
   previewRevision: string | undefined,
+  moveFrom: string | undefined,
 ) {
-  return previewRevision === undefined
-    ? { actualAccountId, importStartDate }
-    : {
-        actualAccountId,
-        importStartDate,
-        previewRevision,
-        budgetCurrency: 'USD',
-      };
+  return {
+    actualAccountId,
+    importStartDate,
+    ...(previewRevision === undefined
+      ? {}
+      : { previewRevision, budgetCurrency: 'USD' }),
+    ...(moveFrom === undefined ? {} : { moveFrom }),
+  };
 }
 
 /**
- * Maps a bank account to a budget account. With a confirmed preview
- * (W2.3), the server refuses if the rows it showed changed since, and the
- * rows the user chose to keep are then adopted in one mutation: each gets
- * the bank transaction's import ID, so the next sync updates it instead of
- * adding a copy. If those writes fail, the mapping is put back as it was.
+ * Maps a bank account to a budget account. `moveFrom`, the budget account it
+ * fills now, makes it a move: the server unmaps and maps in one transaction,
+ * so a refused move leaves the old mapping in place. With a confirmed
+ * preview (W2.3), the server refuses if what it showed changed since, and
+ * the rows the user chose to keep are then adopted in one mutation: each
+ * gets the bank transaction's import ID, so the next sync updates it instead
+ * of adding a copy. If those writes fail, the mapping is put back as it was.
  */
 async function mapFinancialAccount({
   id,
@@ -166,12 +172,14 @@ async function mapFinancialAccount({
   importStartDate,
   previewRevision,
   adopt = [],
+  moveFrom,
 }: {
   id: FinancialAccountEntity['id'];
   actualAccountId: string;
   importStartDate: string | null;
   previewRevision?: string;
   adopt?: Adoption[];
+  moveFrom?: string;
 }): Promise<
   FinancialResult<
     FinancialAccountEntity & {
@@ -186,7 +194,7 @@ async function mapFinancialAccount({
   const before = await currentMapping(id);
   const mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
-    mapBody(actualAccountId, importStartDate, previewRevision),
+    mapBody(actualAccountId, importStartDate, previewRevision, moveFrom),
   );
   if ('error' in mapped) return mapped;
   await forgetChecks([before?.actualAccountId ?? null, actualAccountId]);
@@ -202,7 +210,16 @@ async function mapFinancialAccount({
   } catch (error) {
     logger.warn('Adopting rows failed; undoing the mapping', error);
     // Best effort, as for a new account: back to the mapping before.
-    if (before?.actualAccountId === actualAccountId) {
+    if (moveFrom !== undefined) {
+      await request<FinancialAccountEntity>(
+        `/accounts/${encodeURIComponent(id)}/map`,
+        {
+          actualAccountId: moveFrom,
+          importStartDate: before?.importStartDate ?? null,
+          moveFrom: actualAccountId,
+        },
+      );
+    } else if (before?.actualAccountId === actualAccountId) {
       await request<FinancialAccountEntity>(
         `/accounts/${encodeURIComponent(id)}/map`,
         { actualAccountId, importStartDate: before.importStartDate },
@@ -276,19 +293,22 @@ async function mapFinancialAccountToNew({
   name,
   importStartDate,
   previewRevision,
+  moveFrom,
 }: {
   id: FinancialAccountEntity['id'];
   name: string;
   importStartDate: string | null;
   previewRevision?: string;
+  /** The budget account it fills now: a move, in one server call. */
+  moveFrom?: string;
 }): Promise<FinancialResult<FinancialAccountEntity>> {
   const trimmed = name.trim();
   if (!trimmed) return { error: 'invalid-account-name' };
   const actualAccountId = uuidv4();
-  const before = await mappedAccount(id);
+  const before = await currentMapping(id);
   const mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
-    mapBody(actualAccountId, importStartDate, previewRevision),
+    mapBody(actualAccountId, importStartDate, previewRevision, moveFrom),
   );
   if ('error' in mapped) return mapped;
   // Investments and loans are tracked off budget, as Actual suggests for
@@ -308,13 +328,25 @@ async function mapFinancialAccountToNew({
       }),
     );
   } catch (error) {
-    // Best effort: leave no mapping to an account that is not here. If the
-    // response to the map itself was lost, the screen shows the mapping to
-    // a missing account, and choosing again fixes it.
-    await requestUnmap(id);
+    // Best effort: leave no mapping to an account that is not here; a move
+    // goes back where it was. If the response to the map itself was lost,
+    // the screen shows the mapping to a missing account, and choosing again
+    // fixes it.
+    if (moveFrom === undefined) {
+      await requestUnmap(id);
+    } else {
+      await request<FinancialAccountEntity>(
+        `/accounts/${encodeURIComponent(id)}/map`,
+        {
+          actualAccountId: moveFrom,
+          importStartDate: before?.importStartDate ?? null,
+          moveFrom: actualAccountId,
+        },
+      );
+    }
     throw error;
   }
-  await forgetChecks([before]);
+  await forgetChecks([before?.actualAccountId ?? null]);
   return mapped;
 }
 

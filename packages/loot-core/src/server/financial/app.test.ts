@@ -81,7 +81,9 @@ describe('financial account handlers', () => {
     const preview = {
       upserts: [],
       openings: [],
-      balance: null,
+      deletions: [],
+      transfers: [],
+      walletRows: [],
       revision: 'ab',
     };
     const request = vi.spyOn(requests, 'post').mockResolvedValue(preview);
@@ -117,7 +119,9 @@ describe('financial account handlers', () => {
     const request = vi.spyOn(requests, 'post').mockResolvedValue({
       upserts: [],
       openings: [],
-      balance: null,
+      deletions: [],
+      transfers: [],
+      walletRows: [],
       revision: 'ab',
     });
     await previewAccount({
@@ -190,7 +194,9 @@ describe('financial account history preview and adoption', () => {
       { canonicalId: 'b', actualTransactionId: null, transaction: planned },
     ],
     openings: [],
-    balance: null,
+    deletions: [],
+    transfers: [],
+    walletRows: [],
     revision: 'f'.repeat(64),
   };
   let calls: Array<[string, unknown]>;
@@ -327,6 +333,40 @@ describe('financial account history preview and adoption', () => {
     expect(await importedIdOf(id)).toBe('ofx-1');
   });
 
+  it('moves back when the adoption after a move cannot be written', async () => {
+    fakeServer();
+    await db.insertAccount({ id: 'acct-before', name: 'Before' });
+    const id = await fileRow();
+    vi.spyOn(db, 'updateTransaction').mockRejectedValue(new Error('disk'));
+    expect(
+      await mapAccount({
+        id: 'canonical-checking',
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        moveFrom: 'acct-before',
+        adopt: [{ importedId: 'big-money:b', rowId: id, amount: -4500 }],
+      }),
+    ).toEqual({ error: 'financial-adoption-failed' });
+    const maps = calls.filter(([path]) => path.endsWith('/map'));
+    expect(maps.map(([, body]) => body)).toEqual([
+      {
+        actualAccountId: 'acct-open',
+        importStartDate: null,
+        previewRevision: preview.revision,
+        budgetCurrency: 'USD',
+        moveFrom: 'acct-before',
+      },
+      // Back where it was, with the start date it had.
+      {
+        actualAccountId: 'acct-before',
+        importStartDate: '2026-11-01',
+        moveFrom: 'acct-open',
+      },
+    ]);
+    expect(calls.some(([path]) => path.endsWith('/unmap'))).toBe(false);
+  });
+
   it('undoes the mapping when the adoption cannot be written', async () => {
     fakeServer();
     const id = await fileRow();
@@ -426,12 +466,23 @@ describe('financial account mapping changes', () => {
     });
 
     it('is forgotten for both accounts when a bank account moves to another', async () => {
-      fakeServer();
+      const request = fakeServer();
       await mapAccount({
         id: 'canonical-checking',
         actualAccountId: 'acct-other',
         importStartDate: null,
+        moveFrom: 'acct-open',
       });
+      // One server call moves it.
+      expect(request).toHaveBeenCalledWith(
+        getServer()?.FINANCIAL_SERVER + '/accounts/canonical-checking/map',
+        {
+          actualAccountId: 'acct-other',
+          importStartDate: null,
+          moveFrom: 'acct-open',
+        },
+        expect.anything(),
+      );
 
       expect(await readBankBalanceCheck('acct-open')).toBeNull();
       expect(await readBankBalanceCheck('acct-other')).toBeNull();
@@ -538,6 +589,41 @@ describe('financial account mapping changes', () => {
     expect(
       request.mock.calls.map(([url]) => String(url).split('/').pop()),
     ).toEqual(['accounts', 'map', 'unmap']);
+  });
+
+  it('moves into a new budget account in one server call, and moves back when the account cannot be created', async () => {
+    const bodies: unknown[] = [];
+    vi.spyOn(requests, 'post').mockImplementation(async (url, body) => {
+      if (String(url).endsWith('/accounts')) {
+        return [{ ...serverAccount, importStartDate: '2026-10-01' }];
+      }
+      bodies.push(body);
+      return {
+        ...serverAccount,
+        actualAccountId: (body as { actualAccountId: string }).actualAccountId,
+      };
+    });
+    vi.spyOn(db, 'insertAccount').mockRejectedValue(new Error('disk full'));
+    await expect(
+      mapNew({
+        id: 'canonical-checking',
+        name: 'Fixture',
+        importStartDate: null,
+        moveFrom: 'acct-open',
+      }),
+    ).rejects.toThrow('disk full');
+    const [moved, back] = bodies as Array<{ actualAccountId: string }>;
+    expect(moved).toEqual({
+      actualAccountId: expect.any(String),
+      importStartDate: null,
+      moveFrom: 'acct-open',
+    });
+    expect(back).toEqual({
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-10-01',
+      moveFrom: moved.actualAccountId,
+    });
+    expect(bodies).toHaveLength(2);
   });
 
   it('refuses a blank name without calling the server', async () => {

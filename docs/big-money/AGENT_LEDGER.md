@@ -3045,3 +3045,42 @@ and completed-task reports. Their checks are historical results, not new reruns.
     turned a test red.
 - **Remaining:** milestone 3 (the screen), milestone 4 (Sandbox
   acceptance).
+
+## 2026-12-12 — W2.3 slice 1, M1 review fixes (`claude/w2-3-preview-m1`)
+
+- **Scope:** the coordinator's two should-fixes and four nits on #72.
+- **Changes:**
+  - The preview returns and hashes `deletions`, `transfers` and
+    `walletRows` beside the rows and opening, and drops `balance`, which
+    the opening carries. The hash leaves out what only the budget's own
+    syncing changes.
+  - `/map` takes `moveFrom`: unmap and map in one transaction, or 409
+    `financial-mapping-changed`.
+  - loot-core's map and map-new handlers forward it. When the budget
+    account cannot be created, map-new moves back to the old account.
+  - `useFinancialAccounts` moves in one request and no longer restores by
+    hand. There is a new message for `financial-mapping-changed`.
+  - `/map` with `budgetCurrency` but no `previewRevision` gives 400.
+  - The revision is checked to be exactly 64 hex characters.
+- **Deleted budget:** the shared middleware refuses it with 403
+  `file-access-denied` before the store opens. The test now pins that
+  (with no store opened), not `financial-budget-not-active`, which only the
+  service raises.
+- **Checks:**
+  - Fail-first: router 8 red, loot-core 2 red, UI 4 red.
+  - Mutations, each red, then reverted: no deletions (1), links and wallet
+    rows unhashed (1), the move ignoring the current mapping (2).
+
+## 2026-12-12 — W2.3 slice 1, M2 restacked on the fixed M1 (`claude/w2-3-preview-m2`)
+
+- **Changes:**
+  - Merged `claude/w2-3-preview-m1` with its review fixes.
+  - The map handlers now carry both `previewRevision` and `moveFrom`
+    (`mapBody`). A failed adoption after a move moves back to `moveFrom`
+    with its old start date.
+  - `MappingPreview` fixtures carry `deletions`, `transfers` and
+    `walletRows` instead of `balance`.
+  - The coordinator decided a hand-entered split stays `merges`. M3 shows
+    it as "Will merge into your split".
+- **Checks:** a new test for the move-back after a failed adoption; the
+  mutation that drops it turns it red.

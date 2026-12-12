@@ -356,10 +356,15 @@ export type RefundUndoStep = {
 export type MappingPreview = {
   upserts: LedgerPlan['upserts'];
   openings: LedgerPlanOpening[];
-  /** What the bank says the Actual account should hold, if anything. */
-  balance: LedgerPlanBalance | null;
+  /** Removals still to apply to this account's rows. */
+  deletions: LedgerPlan['deletions'];
+  /** Links between this account's rows and another mapped account's. */
+  transfers: LedgerPlanTransfer[];
+  /** Wallet rows those links, or the target account, hold. */
+  walletRows: LedgerPlanWalletRow[];
   /**
-   * A hash of the rows and opening, without the Actual account's ID. Sent
+   * A hash of all of the above, without the Actual account's ID and the
+   * bank balance (the opening carries it). Sent
    * back with the mapping, which is refused (`financial-preview-changed`)
    * when they changed since.
    */

@@ -223,7 +223,9 @@ describe('summarize', () => {
             transaction: planned('opening', '2026-10-02', 70950),
           },
         ],
-        balance: null,
+        deletions: [],
+        transfers: [],
+        walletRows: [],
         revision: 'r',
       }),
     ).toEqual({
