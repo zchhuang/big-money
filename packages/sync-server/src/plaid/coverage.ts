@@ -2,7 +2,13 @@
 // only: the W1.2 evidence of which accounts, holdings and history come
 // through. It never holds an identifier, name, ticker, quantity or amount, so
 // its output can be pasted into a PR or a note.
-import { Products } from 'plaid/legacy';
+import {
+  AccountSubtype,
+  AccountType,
+  InvestmentTransactionSubtype,
+  InvestmentTransactionType,
+  Products,
+} from 'plaid/legacy';
 import type { PlaidApi } from 'plaid/legacy';
 
 import type { PlaidConfig } from './config';
@@ -50,15 +56,40 @@ export type InvestmentsCoverageInput = {
 
 export type InvestmentsCoverage = ReturnType<typeof investmentsCoverage>;
 
-function tally(values: (string | null | undefined)[]) {
-  const counts: Record<string, number> = {};
+// Plaid's documented values. Anything else could be free text from an
+// institution, so it is printed as "other", never verbatim.
+const SECURITY_TYPES = new Set([
+  'cash',
+  'cryptocurrency',
+  'derivative',
+  'equity',
+  'etf',
+  'fixed income',
+  'loan',
+  'mutual fund',
+  'other',
+]);
+const ACCOUNT_TYPES = new Set<string>(Object.values(AccountType));
+const ACCOUNT_SUBTYPES = new Set<string>(Object.values(AccountSubtype));
+const ACTIVITY_TYPES = new Set<string>(
+  Object.values(InvestmentTransactionType),
+);
+const ACTIVITY_SUBTYPES = new Set<string>(
+  Object.values(InvestmentTransactionSubtype),
+);
+
+function known(allowed: Set<string>, value: string | null | undefined) {
+  if (value == null) return '(none)';
+  return allowed.has(value) ? value : 'other';
+}
+
+function tally(allowed: Set<string>, values: (string | null | undefined)[]) {
+  const counts = new Map<string, number>();
   for (const value of values) {
-    const key = value ?? 'none';
-    counts[key] = (counts[key] ?? 0) + 1;
+    const key = known(allowed, value);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return Object.fromEntries(
-    Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)),
-  );
+  return Object.fromEntries([...counts].sort(([a], [b]) => a.localeCompare(b)));
 }
 
 function span(dates: string[]) {
@@ -70,7 +101,8 @@ function span(dates: string[]) {
 function monthsBetween(from: string, to: string) {
   const [fy, fm, fd] = from.split('-').map(Number);
   const [ty, tm, td] = to.split('-').map(Number);
-  return (ty - fy) * 12 + (tm - fm) - (td < fd ? 1 : 0);
+  // Plaid can date a row after the window's end; that is no history.
+  return Math.max(0, (ty - fy) * 12 + (tm - fm) - (td < fd ? 1 : 0));
 }
 
 function isShort(holding: CoverageHolding) {
@@ -91,8 +123,8 @@ export function investmentsCoverage(input: InvestmentsCoverageInput) {
       );
       const { earliest, latest } = span(activity.map(item => item.date));
       return {
-        type: account.type,
-        subtype: account.subtype ?? null,
+        type: known(ACCOUNT_TYPES, account.type),
+        subtype: known(ACCOUNT_SUBTYPES, account.subtype),
         holdings: holdings.length,
         withCostBasis: holdings.filter(h => h.cost_basis != null).length,
         withTaxLots: holdings.filter(h => (h.tax_lots ?? []).length > 0).length,
@@ -117,7 +149,10 @@ export function investmentsCoverage(input: InvestmentsCoverageInput) {
     accounts,
     securities: {
       total: securities.length,
-      byType: tally(securities.map(s => s.type)),
+      byType: tally(
+        SECURITY_TYPES,
+        securities.map(s => s.type),
+      ),
       withClosePrice: securities.filter(s => s.close_price != null).length,
       withTicker: securities.filter(s => s.ticker_symbol).length,
       withFigi: securities.filter(s => s.figi).length,
@@ -130,8 +165,14 @@ export function investmentsCoverage(input: InvestmentsCoverageInput) {
       earliest,
       latest,
       monthsOfHistory: earliest ? monthsBetween(earliest, input.today) : null,
-      byType: tally(input.activity.map(item => item.type)),
-      bySubtype: tally(input.activity.map(item => item.subtype)),
+      byType: tally(
+        ACTIVITY_TYPES,
+        input.activity.map(item => item.type),
+      ),
+      bySubtype: tally(
+        ACTIVITY_SUBTYPES,
+        input.activity.map(item => item.subtype),
+      ),
       notReady: input.notReady,
       fallbackItem: input.fallbackItem,
     },
@@ -161,10 +202,15 @@ type CheckOptions = {
 const HISTORY_YEARS = 2;
 const PAGE = 500;
 const READY_ATTEMPTS = 5;
+// A guard against an API that never reaches its total: 50,000 rows.
+const MAX_PAGES = 100;
 
+// The same day `years` earlier; 29 February becomes 28 February.
 function yearsBefore(date: string, years: number) {
-  const [y, m, d] = date.split('-');
-  return `${Number(y) - years}-${m}-${d}`;
+  const [y, m, d] = date.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y - years, m, 0)).getUTCDate();
+  const day = Math.min(d, lastDay);
+  return `${y - years}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 /**
@@ -212,6 +258,7 @@ export async function checkPlaidInvestmentsSandbox(
     for (let attempt = 1; ; attempt++) {
       try {
         activity.length = 0;
+        let pages = 0;
         for (let offset = 0; ;) {
           const { data } = await client.investmentsTransactionsGet({
             access_token,
@@ -222,6 +269,7 @@ export async function checkPlaidInvestmentsSandbox(
           fallbackItem = data.is_investments_fallback_item ?? null;
           activity.push(...data.investment_transactions);
           offset += data.investment_transactions.length;
+          if (++pages > MAX_PAGES) throw new Error('too-many-pages');
           if (
             offset >= data.total_investment_transactions ||
             data.investment_transactions.length === 0
@@ -234,7 +282,12 @@ export async function checkPlaidInvestmentsSandbox(
       } catch (error) {
         if (plaidErrorCode(error) !== 'PRODUCT_NOT_READY') throw error;
         notReady = true;
-        if (attempt === READY_ATTEMPTS) break;
+        if (attempt === READY_ATTEMPTS) {
+          // Rows from a read that never finished are not reported.
+          activity.length = 0;
+          fallbackItem = null;
+          break;
+        }
         await wait(2_000 * attempt);
       }
     }

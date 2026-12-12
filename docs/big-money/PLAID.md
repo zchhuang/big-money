@@ -91,6 +91,14 @@ The report holds only counts, booleans and dates, so it is safe to paste.
 
 It never prints an identifier, name, ticker, quantity or amount.
 
+- **Free text cannot get through.** A type or subtype outside Plaid's
+  documented values prints as `other`, and a missing one as `(none)`.
+- **Gaps are reported as gaps.** A history that never became ready reports no
+  partial rows, and a read stops after 100 pages.
+- **Dates can still say something.** Per-account first and last activity
+  dates hint at when an account opened and was last used. Check them before
+  pasting a real report.
+
 Sandbox result (2026-12-11, default user):
 
 - Investments returned a 401(k) and an IRA among 14 accounts. All 13
@@ -105,6 +113,9 @@ Sandbox result (2026-12-11, default user):
 The same report on a real Fidelity Item is the W1.2 validation evidence. It
 needs the user's Production access and their billing decision first (W1.2
 plan, decision D3), so this command does not run against Production yet.
+Before it does, its retry budget (about 20 seconds) must grow: a newly linked
+real Item can take minutes to load history. Holdings are not retried
+either.
 
 Use `user_good` / `pass_good` when the Sandbox Link flow asks for test bank
 credentials. Sandbox does not require your real bank login. Sources:

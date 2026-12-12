@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { readPlaidConfig } from './config';
 import { checkPlaidInvestmentsSandbox, investmentsCoverage } from './coverage';
+import type { InvestmentsCoverageInput } from './coverage';
 
 // Invented fixture values; the identifiers and names are the kind of data
 // the report must never print.
@@ -110,9 +111,7 @@ const activity = [
   },
 ];
 
-function report(
-  overrides: Partial<Parameters<typeof investmentsCoverage>[0]> = {},
-) {
+function report(overrides: Partial<InvestmentsCoverageInput> = {}) {
   return investmentsCoverage({
     accounts,
     holdings,
@@ -122,7 +121,7 @@ function report(
     fallbackItem: false,
     today: '2026-12-11',
     ...overrides,
-  } as Parameters<typeof investmentsCoverage>[0]);
+  });
 }
 
 describe('investments coverage report', () => {
@@ -187,7 +186,8 @@ describe('investments coverage report', () => {
       latest: '2026-12-01',
       monthsOfHistory: 20,
       byType: { buy: 1, cancel: 1, cash: 1 },
-      bySubtype: { buy: 1, cancel: 1, dividend: 1 },
+      // Plaid has no `cancel` subtype: that row counts as type cancel only.
+      bySubtype: { buy: 1, dividend: 1, other: 1 },
       notReady: false,
       fallbackItem: false,
     });
@@ -204,6 +204,66 @@ describe('investments coverage report', () => {
       notReady: true,
       fallbackItem: false,
     });
+  });
+
+  it('counts a short tax lot, a vested quantity and a fallback Item', () => {
+    const result = report({
+      holdings: [
+        {
+          account_id: 'acct-ira-secret',
+          quantity: 5,
+          vested_quantity: 2,
+          tax_lots: [{ position_type: 'SHORT' }],
+        },
+      ],
+      fallbackItem: true,
+    });
+    expect(result.accounts.at(-1)).toMatchObject({
+      holdings: 1,
+      shortPositions: 1,
+      withVestedQuantity: 1,
+    });
+    expect(result.activity.fallbackItem).toBe(true);
+  });
+
+  it('prints an unexpected type or subtype as "other", and a missing one as "(none)"', () => {
+    const result = report({
+      accounts: [
+        { account_id: 'a', type: 'investment', subtype: 'My Secret Account' },
+        { account_id: 'b', type: 'secret type', subtype: null },
+      ],
+      securities: [
+        { type: 'secret fund name' },
+        { type: null },
+        { type: '__proto__' },
+      ],
+      activity: [
+        {
+          account_id: 'a',
+          date: '2026-01-02',
+          type: 'buy',
+          subtype: 'secret memo',
+        },
+        { account_id: 'a', date: '2026-01-03', type: 'sell', subtype: null },
+      ],
+    });
+    expect(result.accounts.map(a => [a.type, a.subtype])).toEqual([
+      ['investment', 'other'],
+      ['other', '(none)'],
+    ]);
+    expect(result.securities.byType).toEqual({ '(none)': 1, other: 2 });
+    expect(result.activity.bySubtype).toEqual({ '(none)': 1, other: 1 });
+    expect(JSON.stringify(result)).not.toContain('secret');
+  });
+
+  it('never reports negative history when Plaid dates a row after today', () => {
+    expect(
+      report({
+        activity: [
+          { account_id: 'a', date: '2026-12-12', type: 'buy', subtype: 'buy' },
+        ],
+      }).activity.monthsOfHistory,
+    ).toBe(0);
   });
 
   it('prints no identifier, name, ticker or amount', () => {
@@ -282,6 +342,19 @@ function plaidError(code: string) {
 
 // Waits are recorded, not slept.
 const waits: number[] = [];
+function notReadyError() {
+  return plaidError('PRODUCT_NOT_READY');
+}
+
+function page(items: typeof activity, total: number) {
+  return {
+    accounts,
+    securities,
+    investment_transactions: items,
+    total_investment_transactions: total,
+  };
+}
+
 const options = {
   today: '2026-12-11',
   wait: async (ms: number) => {
@@ -343,9 +416,10 @@ describe('Sandbox investments coverage check', () => {
     const reads = calls.filter(
       call => call.path === '/investments/transactions/get',
     );
-    expect(
-      reads.map(call => (call.body.options as { offset: number }).offset),
-    ).toEqual([0, 2]);
+    expect(reads.map(call => call.body.options)).toEqual([
+      { count: 500, offset: 0 },
+      { count: 500, offset: 2 },
+    ]);
     expect(result.activity.total).toBe(3);
   });
 
@@ -369,6 +443,93 @@ describe('Sandbox investments coverage check', () => {
     expect(waits).toEqual([2_000, 4_000, 6_000, 8_000]);
     expect(result.activity.notReady).toBe(true);
     expect(calls.at(-1)?.path).toBe('/item/remove');
+  });
+
+  it.each([
+    [
+      'history becomes ready on the second try',
+      [notReadyError(), page(activity, 3)],
+      [2_000],
+    ],
+    [
+      'a later page is not ready yet, then the whole read is redone',
+      [
+        page(activity.slice(0, 2), 3),
+        notReadyError(),
+        page(activity.slice(0, 2), 3),
+        page(activity.slice(2), 3),
+      ],
+      [2_000],
+    ],
+  ])(
+    'recovers when %s, with no duplicate rows',
+    async (_case, responses, expectedWaits) => {
+      waits.length = 0;
+      const { client, config } = sandbox({
+        '/investments/transactions/get': [...responses],
+      });
+      const result = await checkPlaidInvestmentsSandbox(
+        client,
+        config,
+        options,
+      );
+      expect(result.activity).toMatchObject({ total: 3, notReady: false });
+      expect(waits).toEqual(expectedWaits);
+    },
+  );
+
+  it('reports no partial history when it gives up', async () => {
+    const tries = Array.from({ length: 5 }, () => [
+      page(activity.slice(0, 2), 3),
+      notReadyError(),
+    ]).flat();
+    const { client, config } = sandbox({
+      '/investments/transactions/get': tries,
+    });
+    const result = await checkPlaidInvestmentsSandbox(client, config, options);
+    expect(result.activity).toMatchObject({ total: 0, notReady: true });
+    expect(result.accounts.every(account => account.activity === 0)).toBe(true);
+  });
+
+  it('stops at an empty page even when Plaid announced more', async () => {
+    const { client, config } = sandbox({
+      '/investments/transactions/get': [
+        page(activity.slice(0, 2), 5),
+        page([], 5),
+      ],
+    });
+    const result = await checkPlaidInvestmentsSandbox(client, config, options);
+    expect(result.activity.total).toBe(2);
+  });
+
+  it('starts the window on 28 February when today is 29 February', async () => {
+    const { client, config, calls } = sandbox();
+    await checkPlaidInvestmentsSandbox(client, config, {
+      ...options,
+      today: '2028-02-29',
+    });
+    expect(
+      calls.find(call => call.path === '/investments/transactions/get')?.body,
+    ).toMatchObject({ start_date: '2026-02-28', end_date: '2028-02-29' });
+  });
+
+  it('fails when removing the Item fails', async () => {
+    const { client, config } = sandbox({
+      '/item/remove': [new Error('cleanup-outage')],
+    });
+    await expect(
+      checkPlaidInvestmentsSandbox(client, config, options),
+    ).rejects.toThrow('cleanup-outage');
+  });
+
+  it('removes nothing when no Item was created', async () => {
+    const { client, config, calls } = sandbox({
+      '/item/public_token/exchange': [new Error('test-outage')],
+    });
+    await expect(
+      checkPlaidInvestmentsSandbox(client, config, options),
+    ).rejects.toThrow('test-outage');
+    expect(calls.map(call => call.path)).not.toContain('/item/remove');
   });
 
   it('refuses Production before any network call', async () => {

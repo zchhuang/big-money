@@ -1577,9 +1577,26 @@ and completed-task reports. Their checks are historical results, not new reruns.
   returns, as counts, booleans and dates only. `plaid:check-investments` runs
   it on a disposable Sandbox Item and refuses Production.
   `PLAID_OPTIONAL_PRODUCTS` is unchanged.
-- **Checks:** coverage tests pass. Mutating the retry or the short-position
-  rule fails a test; breaking paging makes the paging test hang. Live
-  Sandbox run done (results in PLAID.md).
+- **Checks:** 21 coverage tests pass. Each of these changes fails a test:
+  - removing the retry;
+  - removing the negative-quantity or short-tax-lot rule;
+  - removing either reset of the collected activity;
+  - removing the empty-page stop.
+
+  Live Sandbox run done (results in PLAID.md).
+
+- **Review:** a fresh-context review found nothing blocking. All four
+  should-fix findings and most nits were fixed:
+  - free-text keys now print as `other`;
+  - activity resets between tries are tested;
+  - the short tax-lot rule is tested;
+  - the empty-page stop is tested, and reads are capped at 100 pages;
+  - 29 February is handled, and history is never negative;
+  - `--user` must name a user.
+
+  Deferred to the Production report: a longer retry budget, and retrying
+  holdings.
+
 - **Remaining:** canonical portfolio ingestion (PR 2), activity refresh and
   backfill (PR 3), unsupported accounts (PR 4), and the Production report on
   the user's Fidelity Item.

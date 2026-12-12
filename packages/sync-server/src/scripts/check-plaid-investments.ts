@@ -9,7 +9,10 @@ const username = flag === -1 ? undefined : process.argv[flag + 1];
 
 try {
   const config = readPlaidConfig();
-  if (!config) {
+  if (flag !== -1 && !username) {
+    console.error('--user needs a Sandbox Studio username.');
+    process.exitCode = 1;
+  } else if (!config) {
     console.error(
       'Plaid is disabled. Run the setup wizard or set PLAID_ENABLED=true in .env.plaid.',
     );
