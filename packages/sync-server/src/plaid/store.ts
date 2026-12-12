@@ -246,13 +246,21 @@ export function createPlaidStore(
         record => record.value,
       );
     },
-    // One consistent read of an Item's accounts and transactions together with
-    // the revision they belong to. The revision increases on every applied sync.
+    // One consistent read of an Item's records for the financial module,
+    // with the revision they belong to. The revision increases on every applied sync.
     sourceSnapshot(profileId: string, itemId: string) {
       return db.transaction(() => ({
         revision: item(profileId, itemId).revision,
         accounts: readRecords(profileId, itemId, 'account'),
         transactions: readRecords(profileId, itemId, 'transaction'),
+        securities: readRecords(profileId, itemId, 'security'),
+        holdings: readRecords(profileId, itemId, 'holding'),
+        investmentAccounts: readRecords(
+          profileId,
+          itemId,
+          'investment_account',
+        ),
+        activity: readRecords(profileId, itemId, 'investment_transaction'),
       }))();
     },
     remove(profileId: string, itemId: string) {

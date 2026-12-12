@@ -95,7 +95,9 @@ export function createPlaidConnector({
       ingested(result.ingestion);
       return result.updated;
     }
-    return (await service.snapshot(scope, itemId, product, signal)).updated;
+    const result = await service.snapshot(scope, itemId, product, signal);
+    ingested(result.ingestion);
+    return result.updated;
   }
   return {
     provider: 'plaid',
@@ -136,7 +138,13 @@ export function createPlaidConnector({
           if (!code || !productUnavailable.has(code)) throw error;
           // Holdings or loans kept from before would read as current.
           if (product !== 'transactions') {
-            await service.clearSnapshot(scope, itemId, product, signal);
+            const cleared = await service.clearSnapshot(
+              scope,
+              itemId,
+              product,
+              signal,
+            );
+            ingested(cleared.ingestion);
           }
           outcome.skipped.push({ product, reason: 'not_supported' });
         }

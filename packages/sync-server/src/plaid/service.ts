@@ -5,6 +5,8 @@ import type { LinkTokenCreateRequest } from 'plaid/legacy';
 import type { PlaidClient } from './client';
 import type { PlaidConfig } from './config';
 import { itemProducts } from './item-products';
+import type { FinancialData } from './models';
+import { isShortHolding } from './normalize';
 import type { PlaidIngestion } from './source';
 import type { FinancialRecord, PlaidStore, RecordKind } from './store';
 
@@ -40,6 +42,21 @@ export function plaidErrorType(error: unknown): string | undefined {
 
 // Codes meaning Plaid no longer has a usable Item behind the stored token.
 const deadToken = new Set(['ITEM_NOT_FOUND', 'INVALID_ACCESS_TOKEN']);
+
+// A long and a short position in one security are two holdings. A position
+// Plaid repeats gets its own ID too, so that both are stored and the
+// financial module rejects the account, rather than one overwriting the other.
+function holdingId(
+  holding: FinancialData['holding'],
+  seen: Map<string, number>,
+) {
+  const base = `${holding.account_id}:${holding.security_id}${
+    isShortHolding(holding) ? ':short' : ''
+  }`;
+  const count = (seen.get(base) ?? 0) + 1;
+  seen.set(base, count);
+  return count === 1 ? base : `${base}:${count}`;
+}
 
 export function createPlaidService(
   client: PlaidClient,
@@ -366,11 +383,24 @@ export function createPlaidService(
             { access_token },
             { signal },
           );
-          replace.push('holding', 'security');
+          // Only holdings are replaced. Securities are kept because stored
+          // activity can still name one the holdings no longer list. Covered
+          // accounts are kept because an account a read leaves out now holds
+          // nothing that Plaid reports: its next snapshot is empty, never
+          // its old positions read as current.
+          replace.push('holding');
+          const ids = new Map<string, number>();
           records.push(
+            ...data.accounts.map(account => ({
+              kind: 'investment_account' as const,
+              id: account.account_id,
+              accountId: account.account_id,
+              data: account,
+            })),
             ...data.holdings.map(h => ({
               kind: 'holding' as const,
-              id: `${h.account_id}:${h.security_id}`,
+              // A long and a short position in one security are two holdings.
+              id: holdingId(h, ids),
               accountId: h.account_id,
               data: h,
             })),
@@ -420,7 +450,10 @@ export function createPlaidService(
           undefined,
           replace,
         );
-        return { updated: records.length };
+        return {
+          updated: records.length,
+          ingestion: ingest(profileId, itemId),
+        };
       });
     },
     /**
@@ -436,8 +469,9 @@ export function createPlaidService(
       return exclusive(itemId, async () => {
         signal?.throwIfAborted();
         const row = store.item(profileId, itemId);
+        // Covered accounts stay, so each gets an empty snapshot.
         const replace: RecordKind[] =
-          product === 'investments' ? ['holding', 'security'] : ['liability'];
+          product === 'investments' ? ['holding'] : ['liability'];
         store.apply(
           profileId,
           itemId,
@@ -447,6 +481,7 @@ export function createPlaidService(
           undefined,
           replace,
         );
+        return { ingestion: ingest(profileId, itemId) };
       });
     },
     async investmentTransactions(
@@ -490,7 +525,10 @@ export function createPlaidService(
           }
         }
         store.apply(profileId, itemId, row.revision, records);
-        return { updated: records.length };
+        return {
+          updated: records.length,
+          ingestion: ingest(profileId, itemId),
+        };
       });
     },
     remove(profileId: string, itemId: string) {

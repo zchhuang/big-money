@@ -4,6 +4,7 @@ import type {
   CreditCardLiability,
   Holding,
   IdentityGetResponse,
+  InvestmentAccount,
   InvestmentTransaction,
   MortgageLiability,
   Security,
@@ -20,6 +21,9 @@ export type FinancialData = {
   security: Security;
   holding: Holding;
   investment_transaction: InvestmentTransaction;
+  // The accounts a holdings read covered: one with no holding records holds
+  // nothing, rather than not having been read.
+  investment_account: InvestmentAccount;
   liability: CreditCardLiability | MortgageLiability | StudentLoan;
   auth: AuthGetResponse;
   identity: IdentityGetResponse;
