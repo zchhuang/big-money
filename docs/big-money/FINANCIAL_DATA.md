@@ -1019,31 +1019,39 @@ transfer's in-side names; `big-money:fee:<match>` for a card's fee;
 `big-money:payment:<match>` for an unstated payment), and the transfer and
 unlink entries carry `funding`. The source's own unverified row is never
 written, and reading the sources again changes none of the derived rows.
-In the budget (`financial-sync/wallet-rows.ts`), each sync runs these
-steps in one mutation:
+In the budget (`financial-sync/wallet-rows.ts`), each derived row has a
+row ID taken from its match (`wallet-<match>-funding|fee|payment`), as a
+refund's lines do. Two devices that write it write the same row, which
+the sync merges. A synced preference, `wallet-rows-<match>`, records the
+link revision at which the sync last wrote the rows (cleared when it
+deletes them). Synced preferences cannot be deleted, so a dissolved
+match's marker stays. Each sync runs these steps in one mutation:
 
 1. After the transfers and refunds that no longer stand are undone, and
    before any bank row is written, delete every derived row the list no
-   longer names, and record the deletion in a synced preference
-   (`wallet-rows-<match>`).
+   longer names.
    - A reconciled one is kept and reported (`locked`).
    - A row still linked to a bank row (its match left the plan with nothing
      to undo) first gives that row back its own payee and category, and the
      match's link record is cleared, so a match that comes back is linked
      again rather than taken for one the user undid.
 2. After the bank rows are written, decide for each listed match whether
-   its link will be made, before writing anything. The link is held, with
-   no rows written, in these cases:
+   its link will be made, before writing anything. A link that already
+   stands is never held. Otherwise it is held, with no rows written, in
+   these cases:
    - the wallet account is closed or not in the budget
      (`account-unavailable`);
-   - a row's import ID has two live rows (`duplicate-rows`);
+   - a live row with one of its import IDs has another row ID, which no
+     sync wrote (`duplicate-rows`);
    - another device linked it and this budget has not received its rows
      (`link-on-its-way`, for as long as a transfer would wait);
-   - a side is missing, reconciled, split or in another transfer.
-3. If the link will be made, add each listed row the budget lacks. Rows
-   are written directly, as openings are, not through the import path, so
-   no rule or fuzzy match takes them. A row the user deleted stays
-   deleted; one the sync deleted is written again.
+   - the user deleted the leg under this link;
+   - the charge is missing, or the charge or the leg is reconciled, split
+     or in another transfer.
+3. If the link will be made, write each listed row. A row the user deleted
+   under this link stays deleted (`deleted-by-user`). One the sync
+   deleted, or deleted under an earlier link, is written again as the same
+   row.
 4. Bring each listed row the budget has to the plan's amount and date,
    without Actual's transfer hooks, so the charge follows its own bank. A
    reconciled or split row is never changed (`locked`, `split`).

@@ -7,6 +7,7 @@ import type {
 } from '#types/models';
 
 import { applyLedgerPlan } from './coordinator';
+import { LINK_WAIT_MS } from './transfers';
 
 // The rows a linked funding match adds to a wallet (W2.2 slice 3, milestone
 // 3), against a real test budget. Only the server is stood in for: it serves
@@ -67,6 +68,8 @@ function server() {
     // What the server says about a link report from this budget; by
     // default, whether this fixture sent one at the revision.
     linkedHere: undefined as boolean | undefined,
+    // When the server got that report; by default, just now.
+    linkedAt: undefined as string | undefined,
   };
   function side(canonicalId: string, account: string, importedId: string) {
     return {
@@ -123,7 +126,9 @@ function server() {
         in: leg(),
         decidedBy: 'user',
         linkedHere: s.linkedHere(),
-        linkedAt: s.linkedHere() ? new Date().toISOString() : null,
+        linkedAt: s.linkedHere()
+          ? (state.linkedAt ?? new Date().toISOString())
+          : null,
         funding: {
           kind: state.unstated ? 'unstated' : 'card',
           fee: {
@@ -398,9 +403,16 @@ describe('wallet rows in applyLedgerPlan', () => {
       added: 0,
       updated: 0,
       removed: 0,
-      held: [],
+      held: [
+        {
+          matchId: 'match-1',
+          importedId: 'big-money:fee:match-1',
+          reason: 'deleted-by-user',
+        },
+      ],
     });
-    // The link is untouched.
+    // The link is untouched, and still reported as standing.
+    expect(result.transfers.held).toEqual([]);
     const charge = await row('big-money:charge');
     expect((await row('big-money:funding:match-1')).transfer_id).toBe(
       charge.id,
@@ -467,10 +479,32 @@ describe('wallet rows in applyLedgerPlan', () => {
     ]);
   });
 
-  it('holds a match with two rows of one import ID, and changes neither', async () => {
+  it('holds a match whose funding leg has a second copy under another row ID, and writes nothing', async () => {
+    const s = server();
+    s.state.linked = false;
+    await s.sync();
+    // A copy no sync of this budget wrote: its own row ID.
+    await db.insertTransaction({
+      account: 'venmo',
+      amount: 4120,
+      date: '2026-11-16',
+      imported_id: 'big-money:funding:match-1',
+    });
+    s.state.linked = true;
+
+    const result = await s.sync();
+
+    expect(
+      (await live()).filter(derived).map(r => [r.imported_id, r.transfer_id]),
+    ).toEqual([['big-money:funding:match-1', null]]);
+    expect(result.transfers.held).toEqual([
+      { matchId: 'match-1', reason: 'duplicate-rows' },
+    ]);
+  });
+
+  it('reports, without holding, a second copy of a fee while the link stands', async () => {
     const s = server();
     await s.sync();
-    // Another device wrote the fee too, before either synced.
     await db.insertTransaction({
       account: 'venmo',
       amount: -120,
@@ -481,16 +515,21 @@ describe('wallet rows in applyLedgerPlan', () => {
 
     const result = await s.sync();
 
+    // The match's own fee row follows the charge; the copy is left alone.
     expect(
       (await live())
         .filter(r => r.imported_id === 'big-money:fee:match-1')
-        .map(r => r.amount),
-    ).toEqual([-120, -120]);
-    expect((await row('big-money:funding:match-1')).amount).toBe(4120);
-    expect(result.transfers.held).toEqual([
-      { matchId: 'match-1', reason: 'duplicate-rows' },
+        .map(r => r.amount)
+        .sort((a, b) => a - b),
+    ).toEqual([-120, -110]);
+    expect(result.transfers.held).toEqual([]);
+    expect(result.walletRows.held).toEqual([
+      {
+        matchId: 'match-1',
+        importedId: 'big-money:fee:match-1',
+        reason: 'duplicate-rows',
+      },
     ]);
-    expect(result.walletRows).toMatchObject({ added: 0, updated: 0 });
   });
 
   it('writes no rows into a closed wallet account', async () => {
@@ -572,4 +611,96 @@ describe('wallet rows in applyLedgerPlan', () => {
       expect(result.transfers.held).toEqual([{ matchId: 'match-1', reason }]);
     },
   );
+
+  it('writes each derived row under an ID taken from its match, so two devices write the same row', async () => {
+    const s = server();
+    // Another device reported the link long enough ago that this one stops
+    // waiting for its rows and writes them itself.
+    s.state.linkedHere = true;
+    s.state.linkedAt = new Date(Date.now() - LINK_WAIT_MS - 1000).toISOString();
+
+    await s.sync();
+
+    expect(
+      (await live()).filter(derived).map(r => [r.imported_id, r.id]),
+    ).toEqual([
+      ['big-money:fee:match-1', 'wallet-match-1-fee'],
+      ['big-money:funding:match-1', 'wallet-match-1-funding'],
+    ]);
+  });
+
+  it('brings back a funding leg the user deleted once the user links the match again', async () => {
+    const s = server();
+    await s.sync();
+    // The user deletes the leg: Actual keeps the charge, and the budget
+    // reports the link undone by the user.
+    await db.deleteTransaction({
+      id: (await row('big-money:funding:match-1')).id,
+    });
+    const undone = await s.sync();
+    expect(s.reports().at(-1)?.outcome).toBe('unlinked-by-user');
+    // Settled as the user's: the leg is not written back under this link.
+    expect(undone.walletRows.added).toBe(0);
+    expect(
+      (await live()).filter(r => r.imported_id === 'big-money:funding:match-1'),
+    ).toEqual([]);
+    // The server rejects the match; nothing more is listed.
+    s.state.linked = false;
+    await s.sync();
+    expect(
+      (await live()).filter(r => r.imported_id === 'big-money:funding:match-1'),
+    ).toEqual([]);
+    // Restored from the review queue: linked again, at a new revision.
+    s.state.revision = 4;
+    s.state.linked = true;
+
+    const result = await s.sync();
+
+    const charge = await row('big-money:charge');
+    expect(await row('big-money:funding:match-1')).toMatchObject({
+      id: 'wallet-match-1-funding',
+      amount: 4120,
+      transfer_id: charge.id,
+    });
+    expect(await walletTotal()).toBe(0);
+    expect(result.transfers.held).toEqual([]);
+  });
+
+  it('brings back a fee the user deleted after Undo and a new link', async () => {
+    const s = server();
+    await s.sync();
+    await db.deleteTransaction({ id: (await row('big-money:fee:match-1')).id });
+    await s.sync();
+    s.state.revision = 3;
+    s.state.linked = false;
+    s.state.unlinks = [s.unlink()];
+    await s.sync();
+    s.state.revision = 4;
+    s.state.linked = true;
+    s.state.unlinks = [];
+
+    const result = await s.sync();
+
+    expect(await row('big-money:fee:match-1')).toMatchObject({
+      id: 'wallet-match-1-fee',
+      amount: -120,
+    });
+    expect(await walletTotal()).toBe(0);
+    expect(result.walletRows.held).toEqual([]);
+  });
+
+  it('still reports a standing link in a wallet account closed since', async () => {
+    const s = server();
+    s.state.linkedHere = false;
+    await s.sync();
+    s.sent.length = 0;
+    await db.updateAccount({ id: 'venmo', closed: 1 });
+
+    const result = await s.sync();
+
+    expect(result.transfers.held).toEqual([]);
+    expect(s.reports()).toEqual([
+      { matchId: 'match-1', revision: 2, outcome: 'linked' },
+    ]);
+  });
 });

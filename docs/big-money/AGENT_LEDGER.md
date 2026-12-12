@@ -2895,5 +2895,15 @@ and completed-task reports. Their checks are historical results, not new reruns.
     split derived rows are never changed or deleted, and are reported;
     nothing is written while the link would be held.
   - Disabling each of the nine guards turns its test red.
+- **Second review (2026-12-12):** derived rows now have row IDs taken
+  from the match (`wallet-<match>-<kind>`), as #58's refund lines do.
+  - Two devices that write them write the same row. `duplicate-rows` is
+    kept only for a live row under another row ID.
+  - A user's deletion holds only under the link it was made under: the
+    marker records the revision the sync last wrote the rows at. A new
+    link writes the row again.
+  - A standing link is never held.
+  - Seven tests failed first, and disabling each new guard turns its test
+    red.
 - **Remaining:** milestone 4 (the review queue, so a user can link a
   funding match; its release note); milestone 5 (Sandbox acceptance).

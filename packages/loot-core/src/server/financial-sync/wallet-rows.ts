@@ -15,16 +15,24 @@ import type { TransferHeldReason } from './transfers';
 // The rows a linked funding match adds to a wallet (W2.2 slice 3;
 // docs/big-money/FINANCIAL_DATA.md, Funding matches): the leg a card charge
 // or bank debit links to, a card's fee, and for unstated funding the payment
-// itself. The match owns them, never the source: each is found by its own
-// import ID, and the server lists them exactly while the match is linked.
-// They are written only when the link will be made, and a derived row the
-// plan no longer names is deleted.
+// itself. The match owns them, never the source: each has a row ID taken
+// from its match, so two devices that write it write the same row, and the
+// server lists them exactly while the match is linked. They are written only
+// when the link will be made, and a derived row the plan no longer names is
+// deleted.
 
 export type WalletRowHeld = {
   matchId: string;
   importedId: string;
-  /** `locked`: reconciled; `split`: the user split it. Never changed. */
-  reason: Extract<HeldReason, 'locked' | 'split'>;
+  /**
+   * `locked`: reconciled; `split`: the user split it; never changed.
+   * `deleted-by-user`: deleted while this link stands; written again with
+   * the next link. `duplicate-rows`: another row carries its import ID.
+   */
+  reason: Extract<
+    HeldReason,
+    'locked' | 'split' | 'deleted-by-user' | 'duplicate-rows'
+  >;
 };
 export type WalletRowsResult = {
   added: number;
@@ -43,14 +51,23 @@ const PREFIXES = [
 function matchOf(importedId: string) {
   return importedId.slice(importedId.indexOf(':', 'big-money:'.length) + 1);
 }
+/** A derived row's ID: the same on every device that writes it. */
+export function walletRowId(
+  matchId: string,
+  kind: LedgerPlanWalletRow['kind'],
+) {
+  return `wallet-${matchId}-${kind}`;
+}
 
 // What the sync itself did to a match's derived rows, kept as a synced
-// preference so it reaches every device with the deletions: the rows it
-// deleted (a deleted row it did not delete is the user's, and stays
-// deleted), and the revision at which it took a still-linked match apart
-// because the match left the plan.
+// preference so it reaches every device with the rows: the link revision at
+// which it last wrote them (null once it deleted them; a row deleted while
+// that link stands is the user's, and stays deleted until the next link),
+// and the revision at which it took a still-linked match apart because the
+// match left the plan. Synced preferences cannot be deleted, so the marker
+// of a dissolved match stays, a few bytes.
 const PREFIX = 'wallet-rows-';
-type Marker = { removed: string[]; vanishedAt: number | null };
+type Marker = { writtenAt: number | null; vanishedAt: number | null };
 
 async function readMarker(matchId: string): Promise<Marker> {
   const pref = await db.first<{ value: string | null }>(
@@ -59,13 +76,13 @@ async function readMarker(matchId: string): Promise<Marker> {
   );
   try {
     const value = JSON.parse(pref?.value ?? 'null') as Partial<Marker> | null;
+    const revision = (v: unknown) => (typeof v === 'number' ? v : null);
     return {
-      removed: Array.isArray(value?.removed) ? value.removed : [],
-      vanishedAt:
-        typeof value?.vanishedAt === 'number' ? value.vanishedAt : null,
+      writtenAt: revision(value?.writtenAt),
+      vanishedAt: revision(value?.vanishedAt),
     };
   } catch {
-    return { removed: [], vanishedAt: null };
+    return { writtenAt: null, vanishedAt: null };
   }
 }
 async function writeMarker(matchId: string, marker: Marker) {
@@ -165,7 +182,7 @@ export async function removeWalletRows(plan: LedgerPlan) {
     }
     // Without Actual's transfer hooks: the bank row was handled above.
     await db.deleteTransaction({ id: row.id });
-    marker.removed = [...new Set([...marker.removed, row.id])];
+    marker.writtenAt = null;
     await writeMarker(matchId, marker);
     removed++;
   }
@@ -174,8 +191,8 @@ export async function removeWalletRows(plan: LedgerPlan) {
 
 /**
  * Why a funding match's link would be held, decided before its wallet rows
- * are written, so rows are written only for a link that will be made.
- * Null when it will be made (or is already in place).
+ * are written, so rows are written only for a link that will be made. Null
+ * when it will be made, or already stands.
  */
 async function holdOf(
   transfer: LedgerPlanTransfer,
@@ -184,25 +201,34 @@ async function holdOf(
   openAccounts: ReadonlySet<string>,
   marker: Marker,
 ): Promise<TransferHeldReason | null> {
+  const out = await readSide(transfer.out);
+  const legId = walletRowId(transfer.matchId, 'funding');
+  const leg = derived.find(r => r.id === legId) ?? null;
+  // A standing link is reported as such, whatever else holds its rows.
+  if (
+    out &&
+    leg &&
+    !leg.tombstone &&
+    out.transfer_id === leg.id &&
+    leg.transfer_id === out.id
+  ) {
+    return null;
+  }
   if (rows.some(w => !openAccounts.has(w.transaction.account))) {
     return 'account-unavailable';
   }
+  // A row of these import IDs that no sync wrote (its own row ID).
   if (
-    rows.some(
-      w =>
-        derived.filter(r => r.imported_id === w.importedId && !r.tombstone)
-          .length > 1,
+    rows.some(w =>
+      derived.some(
+        r =>
+          r.imported_id === w.importedId &&
+          !r.tombstone &&
+          r.id !== walletRowId(w.matchId, w.kind),
+      ),
     )
   ) {
     return 'duplicate-rows';
-  }
-  const out = await readSide(transfer.out);
-  const leg =
-    derived.find(
-      r => r.imported_id === transfer.in.importedId && !r.tombstone,
-    ) ?? null;
-  if (out && leg && out.transfer_id === leg.id && leg.transfer_id === out.id) {
-    return null;
   }
   const record = await readLinkRecord(transfer.matchId);
   if (
@@ -212,14 +238,17 @@ async function holdOf(
   ) {
     return 'link-on-its-way';
   }
-  // As transfers.ts would hold the link, for the rows that exist.
-  for (const row of [out, leg]) {
-    if (row === leg && !row) continue;
-    if (!row) return 'row-missing';
-    if (row.reconciled) return 'reconciled';
-    if (row.is_parent) return 'split';
-    if (row.transfer_id) return 'linked-elsewhere';
+  // The user deleted the leg while this link stood.
+  if (leg?.tombstone && marker.writtenAt === transfer.revision) {
+    return 'row-missing';
   }
+  // As transfers.ts would hold the link: the charge must be here, and it
+  // and a leg written before must be free to link.
+  if (!out) return 'row-missing';
+  const sides = leg && !leg.tombstone ? [out, leg] : [out];
+  if (sides.some(r => r.reconciled)) return 'reconciled';
+  if (sides.some(r => r.is_parent)) return 'split';
+  if (sides.some(r => r.transfer_id)) return 'linked-elsewhere';
   return null;
 }
 
@@ -257,20 +286,50 @@ export async function writeWalletRows(
       holds.set(matchId, hold);
       continue;
     }
-    for (const { importedId, transaction } of rows) {
-      const mine = derived.filter(r => r.imported_id === importedId);
-      const row = mine.find(r => !r.tombstone);
+    // A standing link in an account closed since: its rows stay as they are.
+    if (rows.some(w => !openAccounts.has(w.transaction.account))) continue;
+    for (const { kind, importedId, transaction } of rows) {
+      const id = walletRowId(matchId, kind);
+      const row = derived.find(r => r.id === id);
+      if (
+        derived.some(
+          r => r.imported_id === importedId && !r.tombstone && r.id !== id,
+        )
+      ) {
+        held.push({ matchId, importedId, reason: 'duplicate-rows' });
+      }
+      const fields = {
+        id,
+        account: transaction.account,
+        amount: transaction.amount,
+        date: transaction.date,
+        imported_id: importedId,
+        imported_payee: transaction.imported_payee,
+        cleared: !transaction.pending,
+      };
       if (!row) {
-        // Deleted by the user: it stays deleted.
-        if (mine.some(r => !marker.removed.includes(r.id))) continue;
         await db.insertTransaction({
-          account: transaction.account,
-          amount: transaction.amount,
-          date: transaction.date,
-          imported_id: importedId,
-          imported_payee: transaction.imported_payee,
+          ...fields,
           payee: await createPayee(transaction.imported_payee),
-          cleared: !transaction.pending,
+        });
+        added++;
+        continue;
+      }
+      if (row.tombstone) {
+        // Deleted by the user while this link stands: it stays deleted.
+        if (marker.writtenAt === transfer.revision) {
+          held.push({ matchId, importedId, reason: 'deleted-by-user' });
+          continue;
+        }
+        // Deleted by the sync, or under an earlier link: the same row again.
+        await db.updateTransaction({
+          ...fields,
+          payee: await createPayee(transaction.imported_payee),
+          transfer_id: null,
+          category: null,
+          notes: null,
+          reconciled: false,
+          tombstone: false,
         });
         added++;
         continue;
@@ -293,6 +352,9 @@ export async function writeWalletRows(
         date: transaction.date,
       });
       updated++;
+    }
+    if (marker.writtenAt !== transfer.revision) {
+      await writeMarker(matchId, { ...marker, writtenAt: transfer.revision });
     }
   }
   return { added, updated, held, holds, resumed };
