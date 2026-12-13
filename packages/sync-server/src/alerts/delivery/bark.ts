@@ -3,7 +3,8 @@
 // so the server and Apple see only the device key, the IV, an opaque id and
 // the ciphertext (docs/big-money/ALERTS.md, Phone delivery).
 //
-// The format follows Bark's source (2026-12-12):
+// The format follows Bark's source at master 4fbac547 (2026-12-09; line
+// numbers in ALERTS.md):
 // - Model/Algorithm.swift: AES-128/192/256 in CBC, ECB or GCM; the key is
 //   that many characters, a GCM IV is 12 characters, both used as bytes.
 // - CiphertextProcessor.swift: the ciphertext is base64 and decrypts to a
@@ -185,16 +186,23 @@ export async function sendBark(
   }
 }
 
+/** Bark's hosted server: the only one anyone may send to. */
+export const HOSTED_BARK = 'https://api.day.app';
+const DEVICE_KEY = /^[A-Za-z0-9]{8,64}$/;
+
 /**
- * Bark's push URL as the app shows it (`https://api.day.app/<key>/`), or a
- * device key alone. Https only: the server sends pushes nowhere else.
+ * Bark's push URL as the app shows it (`https://api.day.app/<key>/...`),
+ * or a device key alone, for the hosted server. Another Bark server
+ * (`https://host/prefix/<key>`, the key last) is `custom`: the caller lets
+ * only the server owner use one, since the sync server would send requests
+ * there and report what came back. Https only, with no user name.
  */
 export function parseBarkTarget(
   input: string,
-): { server: string; deviceKey: string } | null {
+): { server: string; deviceKey: string; custom: boolean } | null {
   const text = input.trim();
-  if (/^[A-Za-z0-9]{8,64}$/.test(text)) {
-    return { server: 'https://api.day.app', deviceKey: text };
+  if (DEVICE_KEY.test(text)) {
+    return { server: HOSTED_BARK, deviceKey: text, custom: false };
   }
   let url: URL;
   try {
@@ -203,7 +211,19 @@ export function parseBarkTarget(
     return null;
   }
   if (url.protocol !== 'https:' || url.username || url.password) return null;
-  const [deviceKey] = url.pathname.split('/').filter(Boolean);
-  if (!deviceKey || !/^[A-Za-z0-9]{8,64}$/.test(deviceKey)) return null;
-  return { server: url.origin, deviceKey };
+  const segments = url.pathname.split('/').filter(Boolean);
+  if (url.origin === HOSTED_BARK) {
+    // The hosted URL may go on with a title and body after the key.
+    const [deviceKey] = segments;
+    if (!deviceKey || !DEVICE_KEY.test(deviceKey)) return null;
+    return { server: HOSTED_BARK, deviceKey, custom: false };
+  }
+  // Another server may sit under a path prefix: keep it.
+  const deviceKey = segments.at(-1);
+  if (!deviceKey || !DEVICE_KEY.test(deviceKey)) return null;
+  const prefix = segments
+    .slice(0, -1)
+    .map(segment => `/${segment}`)
+    .join('');
+  return { server: url.origin + prefix, deviceKey, custom: true };
 }

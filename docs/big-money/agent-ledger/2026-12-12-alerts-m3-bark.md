@@ -22,10 +22,21 @@
   - **Docs:** ALERTS.md (Channels, Phone delivery with Bark source
     citations, the owner's check list), L027, plans/alerts.md progress,
     ROADMAP, a release note.
+  - **After the review of #109:** rows claimed atomically before sending
+    (`sending`, claim id, stale after 5 minutes), with the cap checked in
+    the claim and counting what is in flight; quiet hours checked again at
+    send time and computed on the person's wall clock; membership and
+    `users.enabled` checked at send time; `channel.push_stopped` only for
+    the phone's owner (inbox and push); another Bark server for the server
+    owner only, path prefix kept; Bark citations pinned to a commit with
+    line numbers and its documented example as a test.
 - **Checks:** see the PR. Red under deliberate breaks before the final
   run: no auth tag on the ciphertext; suppression removed; collapse
   removed; the cap raised; quiet hours ignored; channels not scoped to
   their person; the inbox focus dropped; the timezone not saved with quiet
-  hours.
+  hours. After review: no claim; in-flight not counted; quiet hours not
+  rechecked; the old local-minute quiet hours (both DST cases); membership
+  unchecked; the stopped alert fanned out or listed to all; another server
+  for anyone; the path prefix dropped; stale claims never released.
 - **Remaining:** M4.3 (the full settings screen), M4.4 (`summary.daily`),
   M5. Not exercised on a real iPhone; the owner's check list covers it.

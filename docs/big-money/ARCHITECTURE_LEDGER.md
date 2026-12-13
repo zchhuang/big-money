@@ -1028,11 +1028,15 @@ adjustments). Migration `1797700000000-alert-delivery`. Contract:
   The channel's server, device key, AES key and app URL are sealed together
   with the vault, bound to profile, person and channel.
 - **Outbound requests:** the sync server now calls a Bark server (https
-  only, no credentials in the URL, redirects refused, 10 s timeout). Tests
+  only, no credentials in the URL, redirects refused, 10 s timeout). Any
+  member may send only to `api.day.app`; another Bark server is for the
+  server owner, since a request to an arbitrary host with its status code
+  read back would let a member probe private and tailnet addresses. Tests
   use a fake server on localhost; CI never calls `api.day.app`.
 - **Delivery is a job.** `alerts.deliver` (owner: the profile, payload: a
   channel id) sends what is due; evaluation only queues. A delivery failure
-  never undoes an evaluation.
+  never undoes an evaluation. Runs can overlap (jobs are keyed per due
+  time), so each run claims its rows in a transaction before sending.
 - **The tap opens the app by alert id only**, at the origin the person set
   the phone up from.
 - **Deliveries are not deleted with their alert:** a deleted alert's pushes

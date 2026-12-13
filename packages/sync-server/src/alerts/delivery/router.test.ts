@@ -65,7 +65,7 @@ afterEach(() => {
 
 describe('/alerts/channels', () => {
   it('adds a phone, answers its key once, and lists it without keys', async () => {
-    const made = await add('valid-token', 'https://bark.test/DEVICEME1');
+    const made = await add('valid-token', 'https://api.day.app/DEVICEME1');
     expect(made.status).toBe(200);
     expect(made.headers['cache-control']).toBe('no-store');
     const { channel, secret } = made.body.data;
@@ -93,7 +93,7 @@ describe('/alerts/channels', () => {
 
   it('activates a phone with a test push to its own server', async () => {
     const { channel } = (
-      await add('valid-token', 'https://bark.test/DEVICEME1')
+      await add('valid-token', 'https://api.day.app/DEVICEME1')
     ).body.data;
     const res = await request(app())
       .post(`/channels/${channel.id}/test`)
@@ -101,7 +101,7 @@ describe('/alerts/channels', () => {
     expect(res.body.data).toEqual({ status: 'sent', code: null });
     expect(pushes).toEqual([
       {
-        url: 'https://bark.test/push',
+        url: 'https://api.day.app/push',
         body: {
           device_key: 'DEVICEME1',
           ciphertext: expect.any(String),
@@ -115,10 +115,10 @@ describe('/alerts/channels', () => {
 
   it("refuses another person's phone, and changes nothing", async () => {
     const { channel } = (
-      await add('valid-token', 'https://bark.test/DEVICEME1')
+      await add('valid-token', 'https://api.day.app/DEVICEME1')
     ).body.data;
     // They have a phone of their own.
-    await add('valid-token-user', 'https://bark.test/DEVICETHEM');
+    await add('valid-token-user', 'https://api.day.app/DEVICETHEM');
     const before = stored();
     for (const [method, path] of [
       ['post', `/channels/${channel.id}/test`],
@@ -154,6 +154,28 @@ describe('/alerts/channels', () => {
     expect(res.status).toBe(400);
     expect(res.body.reason).toBe('invalid-app-url');
     expect(stored()).toEqual([]);
+  });
+
+  it('lets only the server owner add a Bark server of their own', async () => {
+    const refused = await add(
+      'valid-token-user',
+      'https://bark.internal.test/bark/DEVICETHEM',
+    );
+    expect(refused.status).toBe(400);
+    expect(refused.body).toEqual({
+      status: 'error',
+      reason: 'bark-server-owner-only',
+    });
+    expect(stored()).toEqual([]);
+    const allowed = await add(
+      'valid-token',
+      'https://bark.internal.test/bark/DEVICEME1',
+    );
+    expect(allowed.status).toBe(200);
+    await request(app())
+      .post(`/channels/${allowed.body.data.channel.id}/test`)
+      .set('x-actual-token', 'valid-token');
+    expect(pushes[0].url).toBe('https://bark.internal.test/bark/push');
   });
 
   it('needs a session, and answers 503 when alerts are off', async () => {

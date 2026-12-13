@@ -126,6 +126,8 @@ export type AlertPayloads = {
 /** A phone stopped receiving pushes (Bark said it is not registered). */
 export type ChannelStoppedPayload = {
   channelId: string;
+  /** Whose phone it is: only they see the alert and get its push. */
+  userId: string;
   /** The name the person gave it ("iPhone"). */
   label: string;
 };
@@ -282,6 +284,15 @@ export type AlertList = {
 };
 
 /** What applying a report changed; delivery (W10.2) notifies these. */
+/** A surfaced alert's change, as delivery queues it. */
+export type AlertOccurrence = {
+  id: string;
+  changedAt: number;
+  type: AlertType;
+  /** Plain for `channel.push_stopped` (`channel:<id>`); a digest for others. */
+  dedupeKey: string;
+};
+
 export type ApplyResult = {
   /** Alerts deleted because their subject is gone. */
   removed: string[];

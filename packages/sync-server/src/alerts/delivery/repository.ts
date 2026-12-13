@@ -27,6 +27,7 @@ export type ChannelRow = {
 
 export type DeliveryState =
   | 'queued'
+  | 'sending'
   | 'sent'
   | 'failed'
   | 'gone'
@@ -163,6 +164,19 @@ export function createDeliveryRepository(
         )
         .get(profileId, userId, id);
       return row ? toChannel(row) : null;
+    },
+
+    /** Whether this person is still an enabled member of the profile. */
+    isMember(userId: string): boolean {
+      return (
+        db
+          .prepare<[string, string], { one: number }>(
+            `SELECT 1 AS one FROM profile_members
+             JOIN users ON users.id = profile_members.user_id AND users.enabled = 1
+             WHERE profile_members.profile_id = ? AND profile_members.user_id = ?`,
+          )
+          .get(profileId, userId) !== undefined
+      );
     },
 
     /** A channel of this profile, whoever's it is (for the delivery job). */
@@ -306,20 +320,57 @@ export function createDeliveryRepository(
       return db
         .prepare<[string, string], StoredDelivery>(
           `SELECT ${DELIVERY} FROM alert_deliveries
-           WHERE profile_id = ? AND channel_id = ? AND state = 'queued'`,
+           WHERE profile_id = ? AND channel_id = ?
+             AND state IN ('queued', 'sending')`,
         )
         .all(profileId, channelId)
         .map(toDelivery);
     },
 
-    /** The earliest queued push still waiting, if any. */
-    nextDue(channelId: string): number | null {
+    /**
+     * Puts back what a run claimed but never finished (it crashed, or timed
+     * out) once the claim is older than `before`.
+     */
+    releaseStale(channelId: string, before: number) {
+      db.prepare(
+        `UPDATE alert_deliveries SET state = 'queued', claim_id = NULL, claimed_at = NULL
+         WHERE profile_id = ? AND channel_id = ? AND state = 'sending' AND claimed_at < ?`,
+      ).run(profileId, channelId, before);
+    },
+
+    /** Pushes being sent now by a run, each counted as one toward the cap. */
+    inFlight(channelId: string): number {
       const row = db
-        .prepare<[string, string], { due: number | null }>(
-          `SELECT MIN(due_at) AS due FROM alert_deliveries
-           WHERE profile_id = ? AND channel_id = ? AND state = 'queued'`,
+        .prepare<[string, string], { n: number }>(
+          `SELECT COUNT(*) AS n FROM alert_deliveries
+           WHERE profile_id = ? AND channel_id = ? AND state = 'sending'`,
         )
         .get(profileId, channelId);
+      return row?.n ?? 0;
+    },
+
+    /** Marks queued rows as this run's; only rows still queued are taken. */
+    claim(ids: string[], claimId: string, at: number): number {
+      const statement = db.prepare(
+        `UPDATE alert_deliveries SET state = 'sending', claim_id = ?, claimed_at = ?
+         WHERE profile_id = ? AND id = ? AND state = 'queued'`,
+      );
+      let claimed = 0;
+      for (const id of ids) {
+        claimed += statement.run(claimId, at, profileId, id).changes;
+      }
+      return claimed;
+    },
+
+    /** The earliest queued push still waiting, if any. */
+    nextDue(channelId: string, staleAfterMs: number): number | null {
+      const row = db
+        .prepare<[number, string, string], { due: number | null }>(
+          `SELECT MIN(CASE state WHEN 'queued' THEN due_at ELSE claimed_at + ? END) AS due
+           FROM alert_deliveries
+           WHERE profile_id = ? AND channel_id = ? AND state IN ('queued', 'sending')`,
+        )
+        .get(staleAfterMs, profileId, channelId);
       return row?.due ?? null;
     },
 
@@ -351,7 +402,7 @@ export function createDeliveryRepository(
     ) {
       const statement = db.prepare(
         `UPDATE alert_deliveries SET state = ?, error_code = ?, push_id = ?,
-           sent_at = ?, attempts = attempts + ?
+           sent_at = ?, attempts = attempts + ?, claim_id = NULL, claimed_at = NULL
          WHERE profile_id = ? AND id = ?`,
       );
       for (const id of ids) {
@@ -367,13 +418,23 @@ export function createDeliveryRepository(
       }
     },
 
-    /** A failed attempt that will be tried again: stays queued. */
+    /** A failed attempt that will be tried again: queued again. */
     attempted(ids: string[], errorCode: string) {
       const statement = db.prepare(
-        `UPDATE alert_deliveries SET attempts = attempts + 1, error_code = ?
+        `UPDATE alert_deliveries SET attempts = attempts + 1, error_code = ?,
+           state = 'queued', claim_id = NULL, claimed_at = NULL
          WHERE profile_id = ? AND id = ?`,
       );
       for (const id of ids) statement.run(errorCode, profileId, id);
+    },
+
+    /** Rows a run claimed and did not try: queued again, unchanged. */
+    unclaim(ids: string[]) {
+      const statement = db.prepare(
+        `UPDATE alert_deliveries SET state = 'queued', claim_id = NULL, claimed_at = NULL
+         WHERE profile_id = ? AND id = ? AND state = 'sending'`,
+      );
+      for (const id of ids) statement.run(profileId, id);
     },
 
     postpone(ids: string[], dueAt: number) {
@@ -387,7 +448,7 @@ export function createDeliveryRepository(
       const row = db
         .prepare<[string, string], StoredDelivery>(
           `SELECT ${DELIVERY} FROM alert_deliveries
-           WHERE profile_id = ? AND channel_id = ? AND state != 'queued'
+           WHERE profile_id = ? AND channel_id = ? AND state NOT IN ('queued', 'sending')
            ORDER BY COALESCE(sent_at, created_at) DESC, rowid DESC LIMIT 1`,
         )
         .get(profileId, channelId);

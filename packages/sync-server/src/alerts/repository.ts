@@ -3,6 +3,7 @@
 import type Database from 'better-sqlite3';
 
 import type {
+  AlertOccurrence,
   AlertSeverity,
   AlertState,
   AlertType,
@@ -282,17 +283,29 @@ export function createAlertRepository(
     },
 
     /** Ids among `ids` that are this profile's alerts. */
-    /** When each of these alerts last changed (epoch ms). */
-    changedAt(ids: string[]): { id: string; changedAt: number }[] {
+    /** When each of these alerts last changed (epoch ms), with its kind. */
+    changedAt(ids: string[]): AlertOccurrence[] {
       if (ids.length === 0) return [];
       return db
-        .prepare<string[], { id: string; changed_at: number }>(
-          `SELECT id, changed_at FROM alerts WHERE profile_id = ? AND id IN (${ids
-            .map(() => '?')
-            .join(', ')})`,
+        .prepare<
+          string[],
+          {
+            id: string;
+            changed_at: number;
+            type: AlertType;
+            dedupe_key: string;
+          }
+        >(
+          `SELECT id, changed_at, type, dedupe_key FROM alerts
+           WHERE profile_id = ? AND id IN (${ids.map(() => '?').join(', ')})`,
         )
         .all(profileId, ...ids)
-        .map(row => ({ id: row.id, changedAt: row.changed_at }));
+        .map(row => ({
+          id: row.id,
+          changedAt: row.changed_at,
+          type: row.type,
+          dedupeKey: row.dedupe_key,
+        }));
     },
 
     existing(ids: string[]): string[] {

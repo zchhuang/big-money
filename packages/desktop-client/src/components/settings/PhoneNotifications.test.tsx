@@ -44,6 +44,9 @@ function serve() {
         if (!target.startsWith('https://')) {
           return { error: 'invalid-bark-target' };
         }
+        if (!target.startsWith('https://api.day.app/')) {
+          return { error: 'bark-server-owner-only' };
+        }
         const channel: AlertChannel = {
           id: 'c1',
           kind: 'bark',
@@ -129,7 +132,7 @@ describe('PhoneNotifications', () => {
     renderSettings();
     await user.type(
       await screen.findByRole('textbox', { name: 'Bark push URL' }),
-      'https://bark.test/DEVICE1',
+      'https://api.day.app/DEVICE1',
     );
     await user.type(
       screen.getByRole('textbox', { name: 'Phone name' }),
@@ -140,7 +143,7 @@ describe('PhoneNotifications', () => {
     expect(calls).toContainEqual([
       'alerts-channel-add',
       {
-        target: 'https://bark.test/DEVICE1',
+        target: 'https://api.day.app/DEVICE1',
         label: 'Fixture Phone',
         appUrl: window.location.origin,
       },
@@ -186,6 +189,19 @@ describe('PhoneNotifications', () => {
     );
     expect(screen.queryByRole('region')).not.toBeInTheDocument();
     expect(channels).toEqual([]);
+  });
+
+  it('says only the server owner can use another Bark server', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Bark push URL' }),
+      'https://bark.home.test/DEVICE1',
+    );
+    await user.click(screen.getByRole('button', { name: 'Add phone' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Only the server owner can use a Bark server other than api.day.app.',
+    );
   });
 
   it('saves quiet hours with the timezone, and none', async () => {

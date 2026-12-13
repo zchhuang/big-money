@@ -5,6 +5,7 @@ import type { AlertDraft, SourceReport } from '#alerts/models';
 
 export type ChannelFacts = {
   id: string;
+  userId: string;
   label: string;
   state: 'pending' | 'active' | 'gone';
 };
@@ -19,7 +20,11 @@ export function channelAttention(
       dedupeKey: `channel:${channel.id}`,
       severity: 'warning',
       variant: 'gone',
-      payload: { channelId: channel.id, label: channel.label },
+      payload: {
+        channelId: channel.id,
+        userId: channel.userId,
+        label: channel.label,
+      },
     }));
   return {
     type: 'channel.push_stopped',

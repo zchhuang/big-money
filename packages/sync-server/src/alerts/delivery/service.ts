@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type {
+  AlertOccurrence,
   AlertSeverity,
   AlertView,
   PersonAlertSettings,
@@ -35,11 +36,14 @@ export const PUSHES_PER_HOUR = 10;
 /** A push this late is dropped, so nothing floods in after an outage. */
 export const STALE_AFTER_MS = 24 * 3_600_000;
 const HOUR_MS = 3_600_000;
+/** A claim older than this was a run that died (the job times out at 60s). */
+const CLAIM_STALE_MS = 5 * 60_000;
 const TESTS_KEPT = 5;
 const LABEL_MAX = 60;
 
 export const DELIVERY_REFUSALS = [
   'invalid-bark-target',
+  'bark-server-owner-only',
   'invalid-channel-label',
   'invalid-app-url',
   'channel-not-found',
@@ -188,7 +192,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
   }
 
   function scheduleNext(channelId: string) {
-    const next = repository.nextDue(channelId);
+    const next = repository.nextDue(channelId, CLAIM_STALE_MS);
     if (next !== null) deps.enqueue(channelId, next);
   }
 
@@ -204,10 +208,12 @@ export function createDeliveryService(deps: DeliveryDeps) {
     create(
       userId: string,
       raw: { target?: unknown; label?: unknown; appUrl?: unknown },
+      { allowCustomServer = false }: { allowCustomServer?: boolean } = {},
     ): { channel: ChannelView; secret: ChannelSecret } {
       const target =
         typeof raw.target === 'string' ? parseBarkTarget(raw.target) : null;
       if (!target) fail('invalid-bark-target');
+      if (target.custom && !allowCustomServer) fail('bark-server-owner-only');
       const label = readLabel(raw.label);
       const appUrl = readAppUrl(raw.appUrl);
       const key = randomBarkText(BARK_KEY_LENGTH);
@@ -215,7 +221,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
       const at = now();
       repository.insertChannel(
         { id, userId, label },
-        { ...target, key, appUrl },
+        { server: target.server, deviceKey: target.deviceKey, key, appUrl },
         at,
       );
       return { channel: view(own(userId, id)), secret: secret(key) };
@@ -305,14 +311,27 @@ export function createDeliveryService(deps: DeliveryDeps) {
      * every working channel of every member, at the end of that member's
      * quiet hours if it falls in them. Idempotent per occurrence.
      */
-    fanOut(alerts: { id: string; changedAt: number }[]) {
+    fanOut(alerts: AlertOccurrence[]) {
       if (alerts.length === 0) return;
       const at = now();
       const due = new Map<string, number>();
+      // A stopped phone's alert goes only to its owner's other phones.
+      const ownerOf = new Map<string, string | null>();
+      for (const alert of alerts) {
+        if (alert.type === 'channel.push_stopped') {
+          const channelId = alert.dedupeKey.replace(/^channel:/, '');
+          ownerOf.set(
+            alert.id,
+            repository.channelById(channelId)?.userId ?? null,
+          );
+        }
+      }
       for (const channel of repository.memberChannels()) {
         const person = deps.person(channel.userId);
         const dueAt = sendableAt(at, person.quietHours, person.timezone);
         for (const alert of alerts) {
+          const owner = ownerOf.get(alert.id);
+          if (owner !== undefined && owner !== channel.userId) continue;
           const queued = repository.queue({
             id: randomUUID(),
             channelId: channel.id,
@@ -340,7 +359,9 @@ export function createDeliveryService(deps: DeliveryDeps) {
     ): Promise<{ retry: string | null }> {
       const channel = repository.channelById(channelId);
       if (!channel) return { retry: null };
-      if (channel.state !== 'active') {
+      // A phone that stopped, or whose owner left the profile or was
+      // disabled, gets nothing more.
+      if (channel.state !== 'active' || !repository.isMember(channel.userId)) {
         const queued = repository.queuedOf(channel.id).map(row => row.id);
         repository.finish(queued, {
           state: channel.state === 'gone' ? 'gone' : 'suppressed',
@@ -348,43 +369,80 @@ export function createDeliveryService(deps: DeliveryDeps) {
         return { retry: null };
       }
       const at = now();
+      const person = deps.person(channel.userId);
       const views = new Map<string, AlertView>(
         deps.alerts
           .list(channel.userId, at)
           .alerts.map(alert => [alert.id, alert]),
       );
-      const send: { row: DeliveryRow; alert: AlertView }[] = [];
-      for (const row of repository.due(channel.id, at)) {
-        const alert = row.alertId ? views.get(row.alertId) : undefined;
-        if (!alert || alert.state !== 'open' || alert.isDismissed) {
-          repository.finish([row.id], { state: 'suppressed' });
-        } else if (at - row.createdAt > STALE_AFTER_MS) {
-          repository.finish([row.id], { state: 'expired' });
-        } else {
-          send.push({ row, alert });
-        }
-      }
-      if (send.length === 0) {
+
+      // Decide and claim in one transaction, so two runs on one channel
+      // never send the same push and the cap counts what is in flight.
+      const decision = repository.transaction(
+        ():
+          | { kind: 'none' }
+          | { kind: 'later'; until: number }
+          | {
+              kind: 'send';
+              send: { row: DeliveryRow; alert: AlertView }[];
+              budget: number;
+            } => {
+          repository.releaseStale(channel.id, at - CLAIM_STALE_MS);
+          const send: { row: DeliveryRow; alert: AlertView }[] = [];
+          for (const row of repository.due(channel.id, at)) {
+            const alert = row.alertId ? views.get(row.alertId) : undefined;
+            if (!alert || alert.state !== 'open' || alert.isDismissed) {
+              repository.finish([row.id], { state: 'suppressed' });
+            } else if (at - row.createdAt > STALE_AFTER_MS) {
+              repository.finish([row.id], { state: 'expired' });
+            } else {
+              send.push({ row, alert });
+            }
+          }
+          if (send.length === 0) return { kind: 'none' };
+          const ids = send.map(item => item.row.id);
+
+          // Quiet hours, again at send time: a push postponed by the cap or
+          // retried after a backoff can land inside them.
+          const quietUntil = sendableAt(at, person.quietHours, person.timezone);
+          if (quietUntil > at) {
+            repository.postpone(ids, quietUntil);
+            return { kind: 'later', until: quietUntil };
+          }
+
+          // The cap: pushes sent in the last hour, and those in flight now.
+          const recent = [
+            ...repository.pushesSince(channel.id, at - HOUR_MS),
+            ...Array.from(
+              { length: repository.inFlight(channel.id) },
+              () => at,
+            ),
+          ].sort((a, b) => a - b);
+          const budget = PUSHES_PER_HOUR - recent.length;
+          if (budget <= 0) {
+            // They wait until the oldest push leaves the hour, then go
+            // together (quiet hours are checked again then).
+            const until = recent[0] + HOUR_MS;
+            repository.postpone(ids, until);
+            return { kind: 'later', until };
+          }
+          repository.claim(ids, randomUUID(), at);
+          return { kind: 'send', send, budget };
+        },
+      );
+
+      if (decision.kind === 'none') {
         scheduleNext(channel.id);
         return { retry: null };
       }
-
-      const recent = repository.pushesSince(channel.id, at - HOUR_MS);
-      const budget = PUSHES_PER_HOUR - recent.length;
-      if (budget <= 0) {
-        // Over the cap: they wait until the oldest push leaves the hour,
-        // and then go together.
-        const until = recent[0] + HOUR_MS;
-        repository.postpone(
-          send.map(item => item.row.id),
-          until,
-        );
-        deps.enqueue(channel.id, until);
+      if (decision.kind === 'later') {
+        deps.enqueue(channel.id, decision.until);
         return { retry: null };
       }
+      const { send, budget } = decision;
 
       const config = repository.config(channel);
-      const lockScreen = deps.person(channel.userId).lockScreen;
+      const lockScreen = person.lockScreen;
       const pushes: { message: BarkMessage; id: string; rows: string[] }[] =
         send.length > COLLAPSE_OVER || send.length > budget
           ? [
@@ -436,6 +494,10 @@ export function createDeliveryService(deps: DeliveryDeps) {
         } else if (outcome.kind === 'retry' && !lastAttempt) {
           repository.attempted(push.rows, outcome.code);
           retry = outcome.code;
+          // The rest of this run's claim was not tried: back to the queue.
+          repository.unclaim(
+            pushes.slice(pushes.indexOf(push) + 1).flatMap(rest => rest.rows),
+          );
           break;
         } else {
           repository.finish(push.rows, {

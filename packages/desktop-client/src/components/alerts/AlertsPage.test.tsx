@@ -240,7 +240,7 @@ describe('AlertsPage', () => {
         type: 'channel.push_stopped',
         severity: 'warning',
         state: 'open',
-        payload: { channelId: 'c1', label: 'Fixture Phone' },
+        payload: { channelId: 'c1', userId: 'me', label: 'Fixture Phone' },
         openedAt: ago(HOUR),
         lastSeenAt: ago(HOUR),
         changedAt: ago(HOUR),

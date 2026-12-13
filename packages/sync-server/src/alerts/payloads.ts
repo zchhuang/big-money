@@ -120,11 +120,16 @@ function channelStopped(raw: unknown): AlertPayloads['channel.push_stopped'] {
     throw new Error('alert-payload-invalid');
   }
   const channelId = field(raw, 'channelId');
+  const userId = field(raw, 'userId');
   const label = field(raw, 'label');
-  if (typeof channelId !== 'string' || typeof label !== 'string') {
+  if (
+    typeof channelId !== 'string' ||
+    typeof userId !== 'string' ||
+    typeof label !== 'string'
+  ) {
     throw new Error('alert-payload-invalid');
   }
-  return { channelId, label };
+  return { channelId, userId, label };
 }
 
 function balanceLow(raw: unknown): AlertPayloads['balance.low'] {

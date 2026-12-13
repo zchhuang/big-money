@@ -115,8 +115,11 @@ export const ALERT_DELIVERY_TABLES = `
       occurrence TEXT NOT NULL,
       kind TEXT NOT NULL CHECK(kind IN ('alert','test')),
       state TEXT NOT NULL
-        CHECK(state IN ('queued','sent','failed','gone','suppressed','expired')),
+        CHECK(state IN
+          ('queued','sending','sent','failed','gone','suppressed','expired')),
       push_id TEXT,
+      claim_id TEXT,
+      claimed_at INTEGER,
       attempts INTEGER NOT NULL DEFAULT 0,
       error_code TEXT,
       due_at INTEGER NOT NULL,

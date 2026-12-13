@@ -102,7 +102,8 @@ export type BalanceLowAlert = {
 /** One of this person's phones stopped receiving pushes (W10 M3). */
 export type ChannelStoppedAlert = {
   type: 'channel.push_stopped';
-  payload: { channelId: string; label: string };
+  /** Whose phone it is; only they see this alert. */
+  payload: { channelId: string; userId: string; label: string };
 };
 
 /** An exact amount: signed minor units of its currency. */

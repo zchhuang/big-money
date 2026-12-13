@@ -41,7 +41,7 @@ import type { BarkTransport } from './bark';
 const vault = createVault(randomBytes(32));
 const T0 = Date.parse('2026-12-12T15:00:00Z');
 const usd = { code: 'USD', scale: 2 };
-const FAKE = 'https://bark.test';
+const FAKE = 'https://api.day.app';
 const APP = 'https://bigmoney.tailnet.test';
 
 type Device = { key: string; iv: string | null };
@@ -57,6 +57,10 @@ const bark = {
   devices: new Map<string, Device>(),
   received: [] as Received[],
   mode: 'ok' as 'ok' | 'down',
+  /** Holds every answer until it settles, to keep a push in flight. */
+  hold: null as Promise<void> | null,
+  /** The path each push was posted to. */
+  paths: [] as string[],
 };
 
 function decrypt(device: Device, ciphertext: string, iv: string) {
@@ -85,14 +89,16 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     let text = '';
     req.on('data', chunk => (text += chunk));
-    req.on('end', () => {
+    req.on('end', async () => {
+      if (bark.hold) await bark.hold;
       const reply = (status: number, message: string) => {
         res.writeHead(status, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ code: status, message }));
       };
-      if (req.method !== 'POST' || req.url !== '/push') {
+      if (req.method !== 'POST' || !req.url?.endsWith('/push')) {
         return reply(404, 'not found');
       }
+      bark.paths.push(req.url);
       if (bark.mode === 'down') return reply(500, 'push failed: APNs');
       const raw = JSON.parse(text) as Record<string, unknown>;
       const device = bark.devices.get(String(raw.device_key));
@@ -115,9 +121,13 @@ beforeAll(async () => {
 });
 afterAll(() => new Promise<void>(resolve => server.close(() => resolve())));
 
-/** The real fetch, pointed at the fake server instead of bark.test. */
+/** The real fetch, pointed at the fake server instead of Bark's servers. */
 const toFake: BarkTransport = (url, body, signal) =>
-  fetchTransport(url.replace(FAKE, origin), body, signal);
+  fetchTransport(
+    url.replace(FAKE, origin).replace('https://bark.test', origin),
+    body,
+    signal,
+  );
 
 let db: Database.Database;
 let clock: number;
@@ -159,6 +169,8 @@ beforeEach(() => {
   bark.devices.clear();
   bark.received = [];
   bark.mode = 'ok';
+  bark.hold = null;
+  bark.paths = [];
   clock = T0;
   queued = [];
   gone = 0;
@@ -555,6 +567,214 @@ describe('phone delivery', () => {
     }
   });
 
+  it('sends each push once when two runs deliver at the same time', async () => {
+    const channel = await phone('user-a', 'DEVICEA1');
+    raise(low('acct-1', '100'), low('acct-2', '200'));
+    let release = (): void => undefined;
+    bark.hold = new Promise(resolve => {
+      release = resolve;
+    });
+    const runs = [
+      delivery().deliver(channel, false),
+      delivery().deliver(channel, false),
+    ];
+    await new Promise(resolve => setTimeout(resolve, 50));
+    release();
+    await Promise.all(runs);
+    expect(bark.received).toHaveLength(2);
+    expect(
+      db
+        .prepare(
+          "SELECT state, COUNT(*) AS n FROM alert_deliveries WHERE kind = 'alert' GROUP BY state",
+        )
+        .all(),
+    ).toEqual([{ state: 'sent', n: 2 }]);
+  });
+
+  it('sends what a run claimed and never finished, once its claim is stale', async () => {
+    const channel = await phone('user-a', 'DEVICEA1');
+    raise(low('acct-1', '100'));
+    const claim = db.prepare(
+      "UPDATE alert_deliveries SET state = 'sending', claim_id = 'dead', claimed_at = ? WHERE kind = 'alert'",
+    );
+    // Claimed a minute ago by a run that may still be going: left alone.
+    claim.run(clock - 60_000);
+    await delivery().deliver(channel, false);
+    expect(bark.received).toHaveLength(0);
+    // Its retry is scheduled for when the claim goes stale.
+    expect(queued.at(-1)).toEqual({
+      channelId: channel,
+      runAt: clock + 4 * 60_000,
+    });
+    // Claimed six minutes ago: that run died; the push goes now.
+    claim.run(clock - 6 * 60_000);
+    await delivery().deliver(channel, false);
+    expect(bark.received).toHaveLength(1);
+  });
+
+  it('counts a push in flight toward the hourly cap', async () => {
+    const channel = await phone('user-a', 'DEVICEA1');
+    for (let i = 0; i < 9; i += 1) {
+      raise(low(`acct-${i}`, '100'));
+      await runDue();
+      clock += 60_000;
+    }
+    queued = [];
+    raise(low('acct-in-flight', '100'));
+    let release = (): void => undefined;
+    bark.hold = new Promise(resolve => {
+      release = resolve;
+    });
+    const first = delivery().deliver(channel, false);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    raise(low('acct-late', '100'));
+    await delivery().deliver(channel, false);
+    release();
+    await first;
+    // Nine sent, one in flight: the tenth of the hour. The late one waits.
+    expect(bark.received).toHaveLength(10);
+    expect(queued.at(-1)).toEqual({
+      channelId: channel,
+      runAt: T0 + 3_600_000,
+    });
+  });
+
+  it('holds a push the cap moved into quiet hours until they end', async () => {
+    // 21:00 in Chicago; quiet from 22:00 to 07:00 (13:00 UTC).
+    clock = Date.parse('2026-12-13T03:00:00Z');
+    person('user-a', { timezone: 'America/Chicago' });
+    const channel = await phone('user-a', 'DEVICEA1');
+    for (let i = 0; i < 10; i += 1) {
+      raise(low(`acct-${i}`, '100'));
+      await runDue();
+      clock += 60_000;
+    }
+    clock = Date.parse('2026-12-13T03:50:00Z');
+    raise(low('acct-late', '100'));
+    await runDue();
+    expect(bark.received).toHaveLength(10);
+    // The cap frees at 22:00, which is quiet: it waits again, to 07:00.
+    clock = Date.parse('2026-12-13T04:00:00Z');
+    await runDue();
+    expect(bark.received).toHaveLength(10);
+    const morning = Date.parse('2026-12-13T13:00:00Z');
+    expect(queued).toEqual([{ channelId: channel, runAt: morning }]);
+    clock = morning;
+    await runDue();
+    expect(bark.received).toHaveLength(11);
+  });
+
+  it('holds a retry that lands in quiet hours until they end', async () => {
+    clock = Date.parse('2026-12-13T03:58:00Z'); // 21:58 in Chicago
+    person('user-a', { timezone: 'America/Chicago' });
+    const channel = await phone('user-a', 'DEVICEA1');
+    raise(low('acct-1', '100'));
+    bark.mode = 'down';
+    expect(await runDue()).toEqual([{ retry: 'BARK_SERVER_ERROR' }]);
+    bark.mode = 'ok';
+    clock = Date.parse('2026-12-13T04:01:00Z'); // the backoff ends at 22:01
+    await delivery().deliver(channel, false);
+    expect(bark.received).toHaveLength(0);
+    expect(queued.at(-1)).toEqual({
+      channelId: channel,
+      runAt: Date.parse('2026-12-13T13:00:00Z'),
+    });
+  });
+
+  it.each([
+    [
+      'left the profile',
+      "DELETE FROM profile_members WHERE profile_id = 'profile-a' AND user_id = 'user-c'",
+    ],
+    ['was disabled', "UPDATE users SET enabled = 0 WHERE id = 'user-c'"],
+  ])('sends nothing queued to someone who %s', async (_name, change) => {
+    await phone('user-c', 'DEVICEC1');
+    raise(low('acct-1', '100'));
+    db.exec(change);
+    await runDue();
+    expect(bark.received).toHaveLength(0);
+    expect(delivery().list('user-c')[0].lastDelivery).toMatchObject({
+      kind: 'alert',
+      state: 'suppressed',
+    });
+  });
+
+  it("tells only the phone's owner that it stopped", async () => {
+    const stopped = await phone('user-a', 'DEVICEA1');
+    await phone('user-a', 'DEVICEA2');
+    const theirs = await phone('user-c', 'DEVICEC1');
+    bark.devices.delete('DEVICEA1');
+    raise(low('acct-1', '100'));
+    await runDue();
+    bark.received = [];
+    const alerts = store();
+    const result = alerts.apply(
+      channelAttention(readAlertChannels(db, vault, 'profile-a')),
+      (clock += 1000),
+    );
+    delivery().fanOut(alerts.occurrences(result.surfaced));
+    // Not even queued for another member's phone.
+    expect(
+      db
+        .prepare(
+          'SELECT COUNT(*) AS n FROM alert_deliveries WHERE channel_id = ? AND alert_id IN (SELECT value FROM json_each(?))',
+        )
+        .get(theirs, JSON.stringify(result.surfaced)),
+    ).toEqual({ n: 0 });
+    await runDue();
+    expect(bark.received.map(push => push.raw.device_key)).toEqual([
+      'DEVICEA2',
+    ]);
+    const isStopped = (alert: { type: string }) =>
+      alert.type === 'channel.push_stopped';
+    expect(
+      store().list('user-a', clock).alerts.filter(isStopped),
+    ).toMatchObject([{ payload: { channelId: stopped, userId: 'user-a' } }]);
+    expect(store().list('user-c', clock).alerts.filter(isStopped)).toEqual([]);
+  });
+
+  it('lets only the server owner use a Bark server of their own, under its path', async () => {
+    const target = 'https://bark.test/bark/DEVICEA1';
+    expect(() => delivery().create('user-a', { target, appUrl: APP })).toThrow(
+      'bark-server-owner-only',
+    );
+    const made = delivery().create(
+      'user-a',
+      { target, appUrl: APP },
+      { allowCustomServer: true },
+    );
+    bark.devices.set('DEVICEA1', { key: made.secret.key, iv: made.secret.iv });
+    await delivery().test('user-a', made.channel.id);
+    expect(bark.paths).toEqual(['/bark/push']);
+    // The hosted URL may carry a title and body after the key.
+    expect(
+      delivery().create('user-c', {
+        target: 'https://api.day.app/DEVICEC1/title/body',
+        appUrl: APP,
+      }).channel.state,
+    ).toBe('pending');
+  });
+
+  it("decrypts Bark's documented example with the key and IV as their characters", () => {
+    // docs/en-us/encryption.md at Finb/Bark 4fbac547: AES-128-CBC, key
+    // "1234567890123456", IV "1111111111111111", base64 ciphertext.
+    const decipher = createDecipheriv(
+      'aes-128-cbc',
+      Buffer.from('1234567890123456', 'utf8'),
+      Buffer.from('1111111111111111', 'utf8'),
+    );
+    const plain = Buffer.concat([
+      decipher.update(
+        Buffer.from(
+          'd3QhjQjP5majvNt5CjsvFWwqqj2gKl96RFj5OO+u6ynTt7lkyigDYNA3abnnCLpr',
+          'base64',
+        ),
+      ),
+      decipher.final(),
+    ]).toString('utf8');
+    expect(JSON.parse(plain)).toEqual({ body: 'test', sound: 'birdsong' });
+  });
+
   it('never keeps the keys where they can be read, or logs them', async () => {
     const log = vi.spyOn(console, 'log').mockReturnValue(undefined);
     const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
@@ -570,7 +790,7 @@ describe('phone delivery', () => {
       );
       const listed = JSON.stringify(delivery().list('user-a'));
       const logged = JSON.stringify([log.mock.calls, warn.mock.calls]);
-      for (const secret of [made.secret.key, 'DEVICEA1', 'bark.test']) {
+      for (const secret of [made.secret.key, 'DEVICEA1', 'api.day.app']) {
         expect(stored).not.toContain(secret);
         expect(listed).not.toContain(secret);
         expect(logged).not.toContain(secret);

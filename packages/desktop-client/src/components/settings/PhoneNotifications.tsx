@@ -353,9 +353,13 @@ function AddPhone({
             ? t(
                 'Paste the push URL Bark shows (https://…/your key), or just the key.',
               )
-            : t('Could not add the phone ({{reason}}).', {
-                reason: result.error,
-              }),
+            : result.error === 'bark-server-owner-only'
+              ? t(
+                  "Only the server owner can use a Bark server other than api.day.app. Use the push URL from Bark's default server.",
+                )
+              : t('Could not add the phone ({{reason}}).', {
+                  reason: result.error,
+                }),
         );
         return;
       }

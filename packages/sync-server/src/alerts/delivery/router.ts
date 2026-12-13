@@ -4,6 +4,7 @@
 import express from 'express';
 import type { Request, Response } from 'express';
 
+import { isAdmin } from '#account-db';
 import {
   requireProfileMiddleware,
   validateSessionMiddleware,
@@ -73,7 +74,10 @@ export function createDeliveryRouter(openDelivery: OpenDelivery) {
     try {
       res.send({
         status: 'ok',
-        data: delivery.create(res.locals.user_id, raw),
+        // Only the server owner may send to a Bark server of their own.
+        data: delivery.create(res.locals.user_id, raw, {
+          allowCustomServer: isAdmin(res.locals.user_id),
+        }),
       });
     } catch (error) {
       refuse(res, error, 'alert-channel-unsaved');

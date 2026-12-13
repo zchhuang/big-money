@@ -416,9 +416,13 @@ channels in the request's profile; anyone else's id answers 404
 | `POST /channels/:id/test` |                            | `{status, code}` of one test push, sent now  |
 | `DELETE /channels/:id`    |                            | `{removed: true}`                            |
 
-`target` is Bark's push URL (`https://api.day.app/<device key>`, or another
-Bark server over https) or the bare device key; anything else, `http`, or
-a URL with a user name answers 400 `invalid-bark-target`. `appUrl` is the
+`target` is Bark's push URL (`https://api.day.app/<device key>/...`) or
+the bare device key; anything else, `http`, or a URL with a user name
+answers 400 `invalid-bark-target`. Another Bark server
+(`https://host/<prefix>/<device key>`, the key last; the prefix is kept)
+is for the **server owner only** (`isAdmin`); anyone else gets 400
+`bark-server-owner-only`. Otherwise any member could make the sync server
+send requests to private or tailnet hosts and read back status codes. `appUrl` is the
 origin the browser was on (`invalid-app-url` otherwise): a tap on a push
 opens it again. With alerts off, every route answers 503
 `alerts-disabled`.
@@ -433,19 +437,38 @@ words and the link are inside the ciphertext. Code: `alerts/delivery/`.
 
 ### The wire format, as Bark reads it
 
-Checked against Bark's source on 2026-12-12 (the app and
-[bark-server](https://github.com/Finb/bark-server), both MIT; the docs site
-renders in the browser only, so its Markdown in the repository was read):
+Checked on 2026-12-12 against the Bark app's source at master
+`4fbac547ba1a537557955ee950d250c48154c34d` (2026-12-09; the newest tag is
+1.1.4, and there are no GitHub releases) and
+[bark-server](https://github.com/Finb/bark-server), both MIT. Line numbers
+are at that commit.
 
-- **Algorithm** (`Model/Algorithm.swift`): AES-128, 192 or 256 in CBC, ECB
-  or GCM. Big Money uses **AES-256-GCM**: a key of 32 characters and an IV
-  of 12, each used as its UTF-8 bytes. Big Money makes both from
-  `A-Za-z0-9`.
-- **Ciphertext** (CryptoSwift GCM, `.combined`, the default 16-byte tag):
-  standard base64 of the ciphertext followed by the tag.
-- **Plaintext** (`CiphertextProcessor.swift`): a JSON object whose keys
-  replace the notification's (`title`, `body`, `group`); later processors
-  read `level`, `url` and `isarchive` from it. Big Money puts all six
+- **Algorithm** (`Model/Algorithm.swift`): modes CBC, ECB and GCM
+  (lines 17-22); key length 16/24/32 characters (24-34); a GCM IV is 12
+  characters (67-77); GCM is `GCM(iv: iv.bytes, mode: .combined)` (89-90)
+  and the key `key.bytes` (107-108); decrypt base64-decodes, then AES
+  (115-149). Big Money uses **AES-256-GCM**, 32-character key, 12-character
+  IV, both from `A-Za-z0-9`, so a character is a byte.
+- **Ciphertext:** with `.combined`, CryptoSwift expects the tag after the
+  ciphertext. Bark passes no tag length, so it is CryptoSwift's default.
+  We send Node's 16-byte tag. Bark's own source does not state the
+  length, and CryptoSwift itself was not read.
+- **IV in the push** (`NotificationServiceExtension/Processor/
+  CiphertextProcessor.swift`): reads `ciphertext` (lines 15-18) and passes
+  `userInfo["iv"]` to `decrypt` (22); `decrypt` loads the saved settings
+  and replaces their IV with the push's when one is sent (77-84; the
+  comment at 75 says the sent one wins).
+- **Plaintext** (same file): keys lowercased (103-116); title, subtitle,
+  body, group, sound and badge applied (26-50); then `userInfo` becomes
+  the decrypted map (55-58), so nothing outside the ciphertext survives
+  but what the server adds. `level` is read by `LevelProcessor.swift`
+  (13, mapped at 25-31), `isarchive` and `url` by `ArchiveProcessor.swift`
+  (12-24). The processors run in the order set in
+  `NotificationService.swift` (19-34), ciphertext first.
+- **Test vector:** Bark's `docs/en-us/encryption.md` gives one example,
+  AES-128-CBC with key `1234567890123456` and IV `1111111111111111`. It
+  decrypts in our test with the key and IV used as their characters, as
+  the fake server reads them. There is no GCM example in Bark's docs. Big Money puts all six
   inside: `title`, `body`, `level`, `url`, `group: "Big Money"`,
   `isarchive: "1"`.
 - **Request** (`route_push.go`): `POST /push`, JSON. Only `device_key`,
@@ -480,14 +503,24 @@ reachable (over Tailscale later is fine: the inbox reads the alert then).
 - **Fan-out:** each alert an evaluation surfaces (new, reopened, or
   changed) is queued once for each working channel of each enabled member
   of the profile. One delivery per (channel, alert change): queuing twice
-  sends once.
+  sends once. At send time the phone's owner must still be an enabled
+  member, or what is queued is `suppressed`.
+- **One push per row, whatever runs:** a run decides and claims its rows
+  (`queued` to `sending`, with a claim id) in one transaction; another run
+  on the same channel sees only what is still queued. The hourly cap is
+  checked in that transaction and counts pushes in flight. A claim older
+  than 5 minutes (a run that died; the job times out at 60 s) goes back
+  to the queue.
 - **Pending until tested:** a new channel, or one with a new key, gets
   nothing until a test push gets through. Its key is answered once; a new
   key invalidates the old one.
 - **Quiet hours:** a delivery that falls in the person's quiet hours waits
   until they end, in the person's timezone (the browser's when none is
-  stored). Nothing breaks through, urgent alerts included. Counted in local
-  clock minutes, so on a daylight-saving night the end can be an hour off.
+  stored). Nothing breaks through, urgent alerts included. Checked when the
+  push is queued and again when it is sent, so one the cap postponed or a
+  retry that lands in quiet hours waits too. The end is found on the
+  person's wall clock (Intl), so a daylight-saving change during the night
+  still ends it at, say, 07:00 local.
 - **Nothing stale:** when a delivery's turn comes, an alert that resolved,
   was deleted, or was dismissed by that person is `suppressed`; one more
   than 24 hours late is `expired`.
@@ -501,7 +534,8 @@ reachable (over Tailscale later is fine: the inbox reads the alert then).
   doubling to 30, 5 attempts), then marks them `failed` with our code.
 - **Phone gone:** the channel turns `gone`, its queue too, and the
   `channel.push_stopped` alert opens in the inbox (a `warning`, with "Open
-  Settings"). A test push that gets through, after a new key, resolves it;
+  Settings"). It is the phone owner's alone: other members neither see it
+  in their inbox nor get its push (its payload names the owner). A test push that gets through, after a new key, resolves it;
   removing the channel deletes it.
 
 ### Storage
@@ -656,6 +690,15 @@ Alerts:
   test push after a new key; a new key the old cannot read; another
   person's channel refused; non-https targets refused; keys absent from
   the table, the list and logs; the tables' up, down and up.
+- After the review of #109: two runs at once sending each push once; a
+  push in flight counted toward the cap; a stale claim sent, a fresh one
+  left; a cap postponement and a retry landing in quiet hours held until
+  they end; nothing to someone who left the profile or was disabled; a
+  stopped phone told only to its owner, not even queued for others; a Bark
+  server of one's own for the server owner only, with its path kept; and
+  Bark's documented example decrypting. `quiet-hours.test.ts`: the end at
+  07:00 local on an ordinary night and across both daylight-saving
+  changes.
 - `alerts/delivery/router.test.ts`: the key answered once and never
   listed; the test push to the phone's own server; another person's phone
   refused for test, key and delete with nothing changed; bad targets and
