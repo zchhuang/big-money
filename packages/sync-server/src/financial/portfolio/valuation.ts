@@ -239,30 +239,47 @@ function calendarDate(timestamp: string) {
 /**
  * The account's value on each day its current snapshot changed: the
  * snapshot `currentSnapshot` picks at each moment one was first or last
- * read (selection.ts), so the last point is always the snapshot the
- * overview shows. Days are UTC. Several changes in one day keep the last;
- * a day that ends on the previous point's snapshot adds no point.
+ * read (selection.ts). Days are UTC. Several changes in one day keep the
+ * last with every holding valued, else the last: a later read with a
+ * holding unpriced never replaces a complete one that day (its point is
+ * then marked by `unknownValues`). A day that ends on the previous point's
+ * snapshot adds no point. So the last point is the snapshot the overview
+ * shows, unless that read is incomplete and an earlier one today was not.
  */
 export function valueHistory(
   snapshots: readonly HoldingSnapshot[],
   securities: ReadonlyMap<string, Security>,
   currency: Currency,
 ): PortfolioValuePoint[] {
+  const valued = new Map<HoldingSnapshot, ReturnType<typeof valueSnapshot>>();
+  const value = (snapshot: HoldingSnapshot) => {
+    let known = valued.get(snapshot);
+    if (!known) {
+      known = valueSnapshot(snapshot.positions, securities, currency);
+      valued.set(snapshot, known);
+    }
+    return known;
+  };
   const byDate = new Map<string, HoldingSnapshot>();
   for (const { at, snapshot } of snapshotChanges(snapshots)) {
-    byDate.set(calendarDate(at), snapshot);
+    const date = calendarDate(at);
+    const kept = byDate.get(date);
+    if (
+      kept &&
+      value(kept).unknownValues === 0 &&
+      value(snapshot).unknownValues > 0
+    ) {
+      continue;
+    }
+    byDate.set(date, snapshot);
   }
   const points: PortfolioValuePoint[] = [];
   let previous: HoldingSnapshot | null = null;
   for (const [date, snapshot] of byDate) {
     if (snapshot === previous) continue;
     previous = snapshot;
-    const valued = valueSnapshot(snapshot.positions, securities, currency);
-    points.push({
-      date,
-      value: valued.total,
-      unknownValues: valued.unknownValues,
-    });
+    const { total, unknownValues } = value(snapshot);
+    points.push({ date, value: total, unknownValues });
   }
   return points;
 }

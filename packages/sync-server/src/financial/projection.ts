@@ -3,6 +3,7 @@ import type {
   LedgerPlanBalance,
   LedgerPlanBalanceUnavailableReason,
   LedgerPlanOpening,
+  LedgerPlanValuation,
 } from '@actual-app/core/types/models';
 
 import type {
@@ -11,6 +12,16 @@ import type {
   StoredFinancialTransaction,
 } from './models';
 import { actualAmount } from './money';
+import type { TrackingRows } from './portfolio/tracking';
+
+/**
+ * An investment account's tracking rows, from its value history, and when
+ * its latest snapshot was last read.
+ */
+export type Tracking = {
+  rows: TrackingRows | 'value-incomplete';
+  asOf: string;
+};
 
 function importedId(canonicalId: string) {
   return `big-money:${canonicalId}`;
@@ -20,11 +31,9 @@ function importedId(canonicalId: string) {
 type Imported = { posted: number; earliest: string | null };
 
 function bankBalance(
-  acct: FinancialAccount,
   balance: AccountBalance | undefined,
   budgetCurrency: string,
 ): number | LedgerPlanBalanceUnavailableReason {
-  if (acct.type === 'investment') return 'not-a-cash-account';
   if (!balance) return 'balance-unknown';
   if (balance.current.code !== budgetCurrency) return 'currency-mismatch';
   try {
@@ -43,8 +52,11 @@ function openingsAndBalances(
   balances: ReadonlyMap<string, AccountBalance>,
   budgetCurrency: string,
   openingRows: ReadonlyMap<string, string>,
+  tracking: ReadonlyMap<string, Tracking>,
+  valuationRows: ReadonlyMap<string, string>,
 ) {
   const openings: LedgerPlanOpening[] = [];
+  const valuations: LedgerPlanValuation[] = [];
   const byActual = new Map<string, LedgerPlanBalance>();
   const mapped = [...accounts.values()]
     .filter(acct => acct.actualAccountId !== null)
@@ -58,8 +70,45 @@ function openingsAndBalances(
       unavailable: [],
     };
     byActual.set(actualAccountId, entry);
+    if (acct.type === 'investment') {
+      // Its balance is its holdings' value: an opening for the first
+      // snapshot, then a row per month of change (W5.1).
+      const planned = trackingPlan(
+        acct,
+        actualAccountId,
+        tracking.get(acct.id),
+        budgetCurrency,
+        openingRows,
+        valuationRows,
+      );
+      if ('reason' in planned) {
+        entry.unavailable.push({
+          financialAccountId: acct.id,
+          reason: planned.reason,
+        });
+        continue;
+      }
+      openings.push(planned.opening);
+      valuations.push(...planned.valuations);
+      if (planned.incomplete) {
+        // Rows are still kept up to date, but the value is not known.
+        entry.unavailable.push({
+          financialAccountId: acct.id,
+          reason: 'value-incomplete',
+        });
+        continue;
+      }
+      if (entry.bankBalance !== null) entry.bankBalance += planned.balance;
+      if (
+        entry.asOf === null ||
+        Date.parse(planned.asOf) < Date.parse(entry.asOf)
+      ) {
+        entry.asOf = planned.asOf;
+      }
+      continue;
+    }
     const balance = balances.get(acct.id);
-    const amount = bankBalance(acct, balance, budgetCurrency);
+    const amount = bankBalance(balance, budgetCurrency);
     if (typeof amount === 'string' || !balance) {
       entry.unavailable.push({
         financialAccountId: acct.id,
@@ -106,7 +155,103 @@ function openingsAndBalances(
       entry.asOf = null;
     }
   }
-  return { openings, balances: result };
+  return { openings, balances: result, valuations };
+}
+
+// An investment account's opening, valuation rows and balance, in Actual's
+// hundredths; or why there are none.
+function trackingPlan(
+  acct: FinancialAccount,
+  actualAccountId: string,
+  tracked: Tracking | undefined,
+  budgetCurrency: string,
+  openingRows: ReadonlyMap<string, string>,
+  valuationRows: ReadonlyMap<string, string>,
+):
+  | {
+      balance: number;
+      asOf: string;
+      opening: LedgerPlanOpening;
+      valuations: LedgerPlanValuation[];
+      incomplete: boolean;
+    }
+  | { reason: LedgerPlanBalanceUnavailableReason } {
+  if (!tracked) return { reason: 'balance-unknown' };
+  if (acct.currency.code !== budgetCurrency) {
+    return { reason: 'currency-mismatch' };
+  }
+  const hundredths = (minor: bigint) =>
+    actualAmount({ ...acct.currency, minor: minor.toString() });
+  const { rows, asOf } = tracked;
+  if (rows === 'value-incomplete') return { reason: rows };
+  const valuation = (
+    month: string,
+    date: string,
+    minor: bigint,
+    incomplete: boolean,
+  ): LedgerPlanValuation => ({
+    financialAccountId: acct.id,
+    month,
+    actualTransactionId:
+      valuationRows.get(valuationKey(acct.id, month)) ?? null,
+    transaction: {
+      account: actualAccountId,
+      date,
+      amount: hundredths(minor),
+      imported_id: importedId(`valuation:${acct.id}:${month}`),
+      imported_payee: VALUATION_PAYEE,
+      pending: false,
+    },
+    ...(incomplete && { incomplete }),
+  });
+  try {
+    const valuations = rows.months.map(({ month, date, minor, incomplete }) =>
+      valuation(month, date, minor, incomplete),
+    );
+    // A month written before and no longer in the history (a restated
+    // history, or a first read now later) is set back to 0.
+    const planned = new Set(rows.months.map(m => m.month));
+    for (const key of valuationRows.keys()) {
+      const month = key.slice(acct.id.length + 1);
+      if (
+        key.startsWith(`${acct.id}:`) &&
+        /^\d{4}-\d{2}$/.test(month) &&
+        !planned.has(month)
+      ) {
+        valuations.push(valuation(month, `${month}-01`, 0n, false));
+      }
+    }
+    valuations.sort((a, b) => (a.month < b.month ? -1 : 1));
+    return {
+      incomplete: rows.incomplete,
+      balance: hundredths(rows.latest),
+      asOf,
+      opening: {
+        financialAccountId: acct.id,
+        tracking: true,
+        actualTransactionId: openingRows.get(acct.id) ?? null,
+        transaction: {
+          account: actualAccountId,
+          date: rows.opening.date,
+          amount: hundredths(rows.opening.minor),
+          imported_id: importedId(`opening:${acct.id}`),
+          imported_payee: 'Starting Balance',
+          pending: false,
+        },
+      },
+      valuations,
+    };
+  } catch {
+    return { reason: 'amount-not-representable' };
+  }
+}
+
+/** The payee of a valuation row. */
+export const VALUATION_PAYEE = 'Market value change';
+
+/** How a valuation row's acknowledged budget row is looked up. */
+export function valuationKey(accountId: string, month: string) {
+  return `${accountId}:${month}`;
 }
 
 // Pure conversion: no database, provider calls, or ledger mutations.
@@ -118,6 +263,8 @@ export function buildLedgerProjection(
   budgetCurrency: string,
   balances: ReadonlyMap<string, AccountBalance> = new Map(),
   openingRows: ReadonlyMap<string, string> = new Map(),
+  tracking: ReadonlyMap<string, Tracking> = new Map(),
+  valuationRows: ReadonlyMap<string, string> = new Map(),
 ): LedgerPlan {
   const plan: LedgerPlan = {
     upserts: [],
@@ -231,6 +378,8 @@ export function buildLedgerProjection(
       balances,
       budgetCurrency,
       openingRows,
+      tracking,
+      valuationRows,
     ),
   };
 }

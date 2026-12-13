@@ -289,6 +289,49 @@ export function createPortfolioRepository(
               : { version: row.missing_version, observedAt: row.missing_at },
         }));
     },
+    // The budget row holding each valuation row in this budget, by
+    // `<account>:<month>`.
+    valuationRows(fileId: string): Map<string, string> {
+      return new Map(
+        db
+          .prepare<
+            unknown[],
+            { account_id: string; month: string; row_id: string }
+          >(
+            `SELECT account_id, month, actual_transaction_id AS row_id
+               FROM portfolio_valuation_rows WHERE file_id=? AND profile_id=?`,
+          )
+          .all(fileId, profileId)
+          .map(row => [`${row.account_id}:${row.month}`, row.row_id] as const),
+      );
+    },
+    // The valuation row this budget row holds, if any, in any profile: one
+    // budget row holds one thing.
+    valuationForActual(fileId: string, actualId: string) {
+      return db
+        .prepare<unknown[], { account_id: string; month: string }>(
+          'SELECT account_id, month FROM portfolio_valuation_rows WHERE file_id=? AND actual_transaction_id=?',
+        )
+        .get(fileId, actualId);
+    },
+    acknowledgeValuation(
+      fileId: string,
+      accountId: string,
+      month: string,
+      actualId: string,
+    ) {
+      db.prepare(
+        `INSERT INTO portfolio_valuation_rows(file_id,profile_id,account_id,month,actual_transaction_id)
+         VALUES (?,?,?,?,?)`,
+      ).run(fileId, profileId, accountId, month, actualId);
+    },
+    // Unmapping forgets which rows hold the account's valuations here; they
+    // stay in the budget as the user's, and are found again by import ID.
+    forgetValuationRows(fileId: string, accountId: string) {
+      db.prepare(
+        'DELETE FROM portfolio_valuation_rows WHERE file_id=? AND profile_id=? AND account_id=?',
+      ).run(fileId, profileId, accountId);
+    },
   };
 }
 export type PortfolioRepository = ReturnType<typeof createPortfolioRepository>;

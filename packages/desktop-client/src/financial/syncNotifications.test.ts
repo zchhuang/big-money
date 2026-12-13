@@ -28,6 +28,7 @@ function result(
         held: [],
         excluded: 0,
         openings: { added: 0, updated: 0, held: [] },
+        valuations: { added: 0, updated: 0, held: [] },
         balances: [],
         transfers: { linked: 0, unlinked: 0, undoneByUser: 0, held: [] },
         refunds: { applied: 0, followed: 0, unapplied: 0, held: [] },
@@ -80,6 +81,73 @@ describe('financialSyncNotifications', () => {
     expect(hasLedgerChanges(held)).toBe(false);
     expect(financialSyncNotifications(held)).toEqual([
       { type: 'message', message: 'Bank activity is up to date.' },
+    ]);
+  });
+
+  it('counts market value changes written or brought to the broker as a change', () => {
+    for (const valuations of [
+      { added: 2, updated: 0, held: [] },
+      { added: 0, updated: 1, held: [] },
+    ]) {
+      const outcome = result({ ledger: { valuations } });
+      expect(hasLedgerChanges(outcome)).toBe(true);
+      expect(financialSyncNotifications(outcome)).toEqual([
+        {
+          type: 'message',
+          message: 'Bank sync recorded the market value of your investments.',
+        },
+      ]);
+    }
+  });
+
+  it('warns once per investment account left out of an on-budget account, and leaves it out of the held count', () => {
+    // Each on-budget account is held once, on its opening (valuations.ts).
+    const outcome = result({
+      ledger: {
+        openings: {
+          added: 0,
+          updated: 0,
+          held: [
+            { financialAccountId: 'brk', id: null, reason: 'on-budget' },
+            { financialAccountId: 'ira', id: null, reason: 'on-budget' },
+          ],
+        },
+        valuations: {
+          added: 0,
+          updated: 0,
+          held: [
+            // Listed in Review, and counted with the other held rows.
+            {
+              financialAccountId: 'roth',
+              month: '2026-12',
+              id: 'r',
+              reason: 'locked',
+            },
+            {
+              financialAccountId: 'roth',
+              month: '2027-01',
+              id: null,
+              reason: 'value-incomplete',
+            },
+          ],
+        },
+      },
+    });
+    const openReview = vi.fn();
+    expect(hasLedgerChanges(outcome)).toBe(false);
+    expect(financialSyncNotifications(outcome, { openReview })).toEqual([
+      { type: 'message', message: 'Bank activity is up to date.' },
+      expect.objectContaining({
+        type: 'warning',
+        message:
+          '2 bank transactions were held back because they conflict with changes in your budget.',
+      }),
+      {
+        type: 'warning',
+        sticky: true,
+        message:
+          '2 investment accounts are mapped to on-budget accounts, so their value was left out. In Bank Sync, map them to off-budget accounts.',
+      },
     ]);
   });
 
