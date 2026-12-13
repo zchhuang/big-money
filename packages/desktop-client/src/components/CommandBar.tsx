@@ -99,7 +99,7 @@ export function CommandBar() {
   const { modalStack } = useModalState();
   const { startTour } = useTour();
 
-  const { availableItems: menuItems } = useSidebarMenu();
+  const { items: menuItems } = useSidebarMenu();
   const menuItemDetails = useSidebarMenuItemDetails();
 
   const navigationItems = useMemo(

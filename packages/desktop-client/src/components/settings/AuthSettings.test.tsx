@@ -20,16 +20,6 @@ describe('AuthSettings', () => {
     vi.clearAllMocks();
   });
 
-  it('does not render when server status is no-server', () => {
-    vi.mocked(useSyncServerStatus).mockReturnValue('no-server');
-    vi.mocked(useMultiuserEnabled).mockReturnValue(false);
-    vi.mocked(useLoginMethod).mockReturnValue('password');
-
-    const { container } = render(<AuthSettings />, { wrapper: TestProviders });
-
-    expect(container.firstChild).toBeNull();
-  });
-
   describe('when server is offline', () => {
     beforeEach(() => {
       vi.mocked(useSyncServerStatus).mockReturnValue('offline');

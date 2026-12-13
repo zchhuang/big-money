@@ -8,7 +8,7 @@ import type { NavigationModel } from './navigationModel';
 
 export function useNavigationModel(): NavigationModel {
   const { t } = useTranslation();
-  const { availableItems, sidebarItems } = useSidebarMenu();
+  const { items: availableItems, sidebarItems } = useSidebarMenu();
   const itemDetails = useSidebarMenuItemDetails();
   const titles = {
     budget: itemDetails.budget.title,

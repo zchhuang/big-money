@@ -21,7 +21,7 @@ import type { BuiltInBankSyncProviderState } from './useBuiltInBankSyncProviders
 
 type BuiltInProvidersProps = {
   providers: BuiltInBankSyncProviderState[];
-  syncServerStatus: 'offline' | 'no-server' | 'online';
+  syncServerStatus: 'offline' | 'online';
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
 };

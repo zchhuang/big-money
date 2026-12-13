@@ -20,11 +20,6 @@ export function AuthSettings() {
   const dispatch = useDispatch();
   const serverStatus = useSyncServerStatus();
 
-  // Hide the OpenID block entirely when no server is configured
-  if (serverStatus === 'no-server') {
-    return null;
-  }
-
   const isOffline = serverStatus === 'offline';
   const isUsingPassword = loginMethod === 'password';
 
