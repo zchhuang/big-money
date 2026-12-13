@@ -22,13 +22,16 @@ export type OffsiteHealth = {
   lastSuccessAt: string | null;
   lastFailureAt: string | null;
   failing: boolean;
-  /** Backups the last run could not upload (too large, damaged, …). */
-  skipped: number;
+  /**
+   * Backups the last run could not upload (too large, damaged, …); null
+   * until the first run since the server started.
+   */
+  skipped: number | null;
 };
 
 export function offsiteHealth(
   jobs: Jobs,
-  report: OffsiteReport = { skipped: [] },
+  report: OffsiteReport = { skipped: null },
 ): OffsiteHealth {
   const status = jobs.status(OFFSITE_OWNER, OFFSITE_JOB, OFFSITE_JOB_KEY);
   const lastSuccess = status.lastSuccessAt
@@ -43,7 +46,7 @@ export function offsiteHealth(
     failing:
       lastFailure !== null &&
       (lastSuccess === null || lastFailure > lastSuccess),
-    skipped: report.skipped.length,
+    skipped: report.skipped?.length ?? null,
   };
 }
 

@@ -168,6 +168,24 @@ describe('the backup.attention source', () => {
     expect(backupAttention(status({}), NOW, status({}), 0).raised).toEqual([]);
   });
 
+  it('leaves the alert as it is until the first off-site run since start has counted', () => {
+    const unknown = backupAttention(status({}), NOW, status({}), null);
+    expect(unknown.unknown).toEqual(['backup:server']);
+    expect(unknown.raised).toEqual([]);
+    // A failed copy still says so.
+    const failedCopy = backupAttention(
+      status({}),
+      NOW,
+      status({
+        state: 'dead',
+        lastFailureAt: new Date(NOW).toISOString(),
+        lastError: { code: 'backup.offsite-503', action: null, message: null },
+      }),
+      null,
+    );
+    expect(failedCopy.raised[0]?.payload.code).toBe('offsite');
+  });
+
   it('leaves the alert as it is while the off-site copy is still being tried', () => {
     const report = backupAttention(
       status({}),

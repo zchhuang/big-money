@@ -323,12 +323,19 @@ the single-upload limit (5 GiB) is refused before it is sent
 (`backup.offsite-too-large`). A backup damaged on this disk since it was
 written no longer matches its `.sha256`, and the bucket refuses it
 (`backup.offsite-400`); so do a provider's own limits. Each is skipped, the
-log names it, and the run goes on and succeeds. A refused key, throttling,
-a timeout or a server error concern the whole bucket, and fail the run.
+log names it, and the run goes on and succeeds. If every upload the run
+tried was refused, the bucket is the likelier cause, so the run fails with
+that code instead. A refused key, throttling, a timeout or a server error
+concern the whole bucket, and fail the run too.
+
+Each upload carries Content-MD5 besides its signed SHA-256, so a bucket with
+S3 object lock, which requires one, takes it.
 
 - `/health`'s `backups` gains `offsite`: `lastSuccessAt`, `lastFailureAt`,
   `failing`, and `skipped`, how many backups the last run could not upload.
-  The count is held in memory; the run at each start finds them again.
+  The count is held in memory, so it is `null` (unknown) from each start
+  until that start's run, which is queued at once, counts again; the alert
+  stays as it was meanwhile.
 - The owner's `backup.attention` alert ([ALERTS.md](ALERTS.md)) raises the
   `offsite` problem when the copy fails for good while local backups are
   fine, and `offsite-skipped` ("2 backups could not be uploaded off-site")
@@ -364,8 +371,11 @@ With `--from-offsite`, the first argument is a backup's name from
   the `--to` folder, on the same disk, readable only by you (with a dry run
   and no `--to`, in this server's data folder). Not the system's temporary
   folder, which in a container may be memory too small for a backup;
-- refuses a download over 5 GiB, by its stated size or as it arrives: no
-  backup this server uploads is larger;
+- first removes `.big-money-offsite-*` folders left beside `--to` by a
+  restore that was killed before it could clean up. Don't run two restores
+  into sibling folders at once;
+- refuses a download over 5 GiB, and a `.sha256` over 1 KiB, by stated size
+  or as it arrives: nothing this server uploads is larger;
 - goes on without a `.sha256` the bucket lacks, as a restore from a local
   file does, and prints a warning. The restore still checks the backup itself;
 - restores exactly as from a local file, with every other option meaning the

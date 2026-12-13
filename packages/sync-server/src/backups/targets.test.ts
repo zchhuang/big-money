@@ -287,6 +287,42 @@ describe('the off-site bucket', () => {
     expect(readdirSync(root)).not.toContain('download');
   });
 
+  it.each([
+    ['by its Content-Length', false],
+    ['as it streams', true],
+  ])(
+    'refuses a .sha256 over 1 KiB, %s, and keeps nothing',
+    async (_how, chunked) => {
+      stub.chunked = chunked;
+      stub.objects.set(name, Buffer.from('ciphertext'));
+      stub.objects.set(`${name}.sha256`, Buffer.alloc(2048, 0x61));
+      const path = join(root, 'download');
+      await expect(
+        createS3Target(offsiteConfig()).download(name, path),
+      ).rejects.toMatchObject({ status: 'too-large' });
+      expect(readdirSync(root)).not.toContain('download');
+    },
+  );
+
+  it('refuses a .sha256 whose Content-Length is over 1 KiB without reading it', async () => {
+    const target = createS3Target(offsiteConfig(), {
+      fetchImpl: async url =>
+        String(url).split('?')[0].endsWith('.sha256')
+          ? new Response(
+              // Never enqueues, never closes: only the stated length stops it.
+              new ReadableStream({
+                pull: () => new Promise<void>(() => undefined),
+              }),
+              { headers: { 'content-length': '2048' } },
+            )
+          : new Response('ciphertext'),
+    });
+    await expect(
+      target.download(name, join(root, 'download')),
+    ).rejects.toMatchObject({ status: 'too-large' });
+    expect(readdirSync(root)).not.toContain('download');
+  });
+
   it('gives up on a slow provider after the request limit', async () => {
     const target = createS3Target(offsiteConfig(), {
       requestTimeoutMs: 50,

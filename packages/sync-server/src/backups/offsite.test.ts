@@ -27,6 +27,7 @@ import {
   createOffsiteReport,
   downloadOffsiteBackup,
   enqueueOffsite,
+  makeOffsiteStaging,
   OFFSITE_JOB,
   OFFSITE_OWNER,
   offsiteJob,
@@ -194,7 +195,34 @@ describe('the off-site copy', () => {
       readFileSync(join(backupsDir, `${name}.sha256`), 'utf8'),
     );
     expect(log).toHaveBeenCalledWith(`Off-site copy uploaded: ${name}`);
-    expect(offsiteHealth(started)).toMatchObject({ failing: false });
+    expect(offsiteHealth(started, report)).toMatchObject({
+      failing: false,
+      skipped: 0,
+    });
+    // After a restart, before that start's run: unknown, not 0.
+    expect(offsiteHealth(started, createOffsiteReport()).skipped).toBeNull();
+  });
+
+  it('uploads to a bucket that requires Content-MD5, as S3 does with object lock', async () => {
+    stub.requireContentMd5 = true;
+    const started = startJobs();
+    await waitForSettled(started, OFFSITE_JOB, 1);
+    const [name] = localBackups();
+    expect(stub.objects.has(name)).toBe(true);
+    expect(stub.objects.has(`${name}.sha256`)).toBe(true);
+  });
+
+  it('fails the run, rather than succeed with nothing copied, when every upload is refused', async () => {
+    stub.failPutWith = 400;
+    const started = startJobs();
+    await vi.waitFor(
+      () => {
+        const [run] = started.listJobs(OFFSITE_OWNER, { type: OFFSITE_JOB });
+        expect(run?.lastError?.code).toBe('backup.offsite-400');
+      },
+      { timeout: 10_000, interval: 20 },
+    );
+    expect(offsiteHealth(started, report).failing).toBe(true);
   });
 
   it('uploads the backup made before an upgrade, and keeps it apart from the days', async () => {
@@ -299,9 +327,17 @@ describe('the off-site copy', () => {
   });
 
   it('refuses a backup over the single-upload limit before sending it', async () => {
+    // Another backup that does go up (its .sha256 was missing), so the run
+    // still succeeds and reports the large one as skipped.
+    const earlier = await writeLocalBackup(new Date(clock - 26 * HOUR));
+    stub.objects.set(
+      earlier.name,
+      readFileSync(join(backupsDir, earlier.name)),
+    );
     const started = startJobs({ maxUploadBytes: 10 });
     await waitForSettled(started, OFFSITE_JOB, 1);
-    const [name] = localBackups();
+    const name = localBackups().at(-1) ?? '';
+    expect(name).not.toBe(earlier.name);
     expect(stub.requests).not.toContain(`PUT ${name}`);
     expect(report.skipped).toEqual([
       { name, code: 'backup.offsite-too-large' },
@@ -484,6 +520,18 @@ describe('a restore from off-site', () => {
       downloadOffsiteBackup(offsiteTarget(), name, downloads, { maxBytes: 32 }),
     ).rejects.toMatchObject({ code: 'offsite-too-large' });
     expect(readdirSync(downloads)).toEqual([]);
+  });
+
+  it('downloads into a fresh folder, removing ones a killed restore left', async () => {
+    const parent = join(root, 'restores');
+    mkdirSync(join(parent, '.big-money-offsite-old'), { recursive: true });
+    writeFileSync(join(parent, '.big-money-offsite-old', 'big.age'), 'x');
+    mkdirSync(join(parent, 'restore'));
+    const staging = await makeOffsiteStaging(parent);
+    expect(readdirSync(parent).sort()).toEqual(
+      [staging.slice(parent.length + 1), 'restore'].sort(),
+    );
+    expect(staging.startsWith(join(parent, '.big-money-offsite-'))).toBe(true);
   });
 
   it('says a backup is not there, or the bucket cannot be reached', async () => {

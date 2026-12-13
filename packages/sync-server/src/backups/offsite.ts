@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { PermanentJobError, RetryableJobError } from '#jobs/errors';
@@ -45,13 +52,14 @@ export type OffsiteSkip = {
 
 /**
  * The backups the last successful run could not upload, for `/health` and
- * the owner's alert. Held in memory: each start runs the mirror again, which
- * finds the same backups again.
+ * the owner's alert. Held in memory, so null (unknown) from each start until
+ * that start's run, which is queued at once, finds them again: never a 0
+ * that only means the server restarted.
  */
-export type OffsiteReport = { skipped: OffsiteSkip[] };
+export type OffsiteReport = { skipped: OffsiteSkip[] | null };
 
 export function createOffsiteReport(): OffsiteReport {
-  return { skipped: [] };
+  return { skipped: null };
 }
 
 export type OffsiteSync = {
@@ -167,6 +175,8 @@ export async function syncOffsite(
   };
   // Oldest first, so an interrupted run leaves the newest for the retry
   // only if the older ones are already there.
+  let attempted = 0;
+  let lastRefusal: OffsiteError | null = null;
   for (const name of localNames) {
     const complete = remoteNames.has(name) && checksums.has(name);
     if (complete || (!remoteNames.has(name) && !toUpload.has(name))) continue;
@@ -180,6 +190,7 @@ export async function syncOffsite(
       result.unavailable.push(name);
       continue;
     }
+    attempted += 1;
     try {
       if (!remoteNames.has(name)) {
         // Refused before any request when over the single-upload limit.
@@ -192,9 +203,14 @@ export async function syncOffsite(
       await offsite.putChecksum(name, sha256, request);
     } catch (error) {
       if (!isRefusedForThisBackup(error)) throw error;
+      lastRefusal = error;
       result.skipped.push({ name, code: `backup.offsite-${error.status}` });
     }
   }
+  // Every upload tried was refused: likely the bucket, not the backups (a
+  // bucket that wants a header we do not send). Fail the run, so it says so,
+  // rather than succeed having copied nothing.
+  if (lastRefusal && result.skipped.length === attempted) throw lastRefusal;
   // What to keep: retention applied to what the bucket holds. A backup only
   // this disk has (unavailable, skipped) cannot push out an older copy that
   // is off-site.
@@ -364,4 +380,22 @@ export async function downloadOffsiteBackup(
   if (sidecar === null) return { path, checksumMissing: true };
   await writeFile(`${path}.sha256`, sidecar, { mode: 0o600 });
   return { path, checksumMissing: false };
+}
+
+/** The prefix of the folders a restore downloads into, beside `--to`. */
+export const OFFSITE_STAGING_PREFIX = '.big-money-offsite-';
+
+/**
+ * A new private folder in `parent` to download an off-site backup into,
+ * after removing any left there by a restore that was killed before it
+ * could clean up (ciphertext only, but up to 5 GiB each).
+ */
+export async function makeOffsiteStaging(parent: string): Promise<string> {
+  await mkdir(parent, { recursive: true });
+  for (const entry of await readdir(parent)) {
+    if (entry.startsWith(OFFSITE_STAGING_PREFIX)) {
+      await rm(join(parent, entry), { recursive: true, force: true });
+    }
+  }
+  return mkdtemp(join(parent, OFFSITE_STAGING_PREFIX));
 }

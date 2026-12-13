@@ -158,7 +158,10 @@ export function registerBackgroundJobs(
     plaid,
     backups !== null,
     Boolean(backups?.offsite && backups.target),
-    () => backups?.offsiteReport?.skipped.length ?? 0,
+    () =>
+      backups?.offsiteReport
+        ? (backups.offsiteReport.skipped?.length ?? null)
+        : 0,
   );
 }
 
@@ -172,7 +175,7 @@ function registerAlertJobs(
   plaid: PlaidRuntime,
   backupsOn: boolean,
   offsiteOn = false,
-  offsiteSkipped: () => number = () => 0,
+  offsiteSkipped: () => number | null = () => 0,
 ) {
   const vault = createVault(plaid.config.encryptionKey);
   const profiles = createProfileService(db);
