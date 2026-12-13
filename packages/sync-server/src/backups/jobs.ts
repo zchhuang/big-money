@@ -7,6 +7,7 @@ import type { BackupConfig } from './config';
 import type { BackupTarget } from './local-target';
 import { BackupError } from './models';
 import type { ServerLayout } from './models';
+import type { OffsiteReport } from './offsite';
 import { backupProblem, backupProblemPhrase } from './problems';
 import { backupsToKeep } from './retention';
 import type { KeepOptions, RetentionPolicy } from './retention';
@@ -51,6 +52,8 @@ export type BackupJobDeps = {
   afterOutcome?: () => void;
   /** The off-site bucket, when BACKUP_S3_… is set (M3). */
   offsite?: OffsiteTarget | null;
+  /** The backups the off-site copy could not upload (M3), when it is set. */
+  offsiteReport?: OffsiteReport;
   /** After a backup is written: queues the off-site copy. */
   onWritten?: () => void;
   /**

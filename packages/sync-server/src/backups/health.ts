@@ -2,6 +2,7 @@ import type { Jobs } from '#jobs/models';
 
 import { BACKUP_JOB, BACKUP_JOB_KEY, BACKUP_OWNER } from './jobs';
 import { OFFSITE_JOB, OFFSITE_JOB_KEY, OFFSITE_OWNER } from './offsite';
+import type { OffsiteReport } from './offsite';
 import type { BackupSetup } from './settings';
 
 /** No successful backup for this long is a problem: `/health` and alerts. */
@@ -22,9 +23,14 @@ export type OffsiteHealth = {
   lastSuccessAt: string | null;
   lastFailureAt: string | null;
   failing: boolean;
+  /** Backups the last run could not upload (too large, damaged, …). */
+  skipped: number;
 };
 
-export function offsiteHealth(jobs: Jobs): OffsiteHealth {
+export function offsiteHealth(
+  jobs: Jobs,
+  report: OffsiteReport = { skipped: [] },
+): OffsiteHealth {
   const status = jobs.status(OFFSITE_OWNER, OFFSITE_JOB, OFFSITE_JOB_KEY);
   const lastSuccess = status.lastSuccessAt
     ? Date.parse(status.lastSuccessAt)
@@ -38,6 +44,7 @@ export function offsiteHealth(jobs: Jobs): OffsiteHealth {
     failing:
       lastFailure !== null &&
       (lastSuccess === null || lastFailure > lastSuccess),
+    skipped: report.skipped.length,
   };
 }
 
@@ -81,7 +88,8 @@ export const BACKUP_NOTES = {
 export function backupStatusHealth(
   setup: BackupSetup | null,
   jobs: Jobs | null,
-  hasOffsite: boolean,
+  /** The off-site copy's report when BACKUP_S3_… is set, else null. */
+  offsite: OffsiteReport | null,
   now = Date.now(),
 ): BackupStatusHealth {
   if (!setup || setup.state === 'off') {
@@ -90,7 +98,7 @@ export function backupStatusHealth(
   if (setup.state === 'no-key') {
     return { state: 'no-key', note: BACKUP_NOTES['no-key'] };
   }
-  const sameDiskOnly = setup.defaultFolder && !hasOffsite;
+  const sameDiskOnly = setup.defaultFolder && !offsite;
   return {
     state: 'on',
     ...(jobs
@@ -101,7 +109,7 @@ export function backupStatusHealth(
           failing: false,
           stale: true,
         }),
-    ...(hasOffsite && jobs ? { offsite: offsiteHealth(jobs) } : {}),
+    ...(offsite && jobs ? { offsite: offsiteHealth(jobs, offsite) } : {}),
     sameDiskOnly,
     ...(sameDiskOnly ? { note: BACKUP_NOTES.sameDisk } : {}),
   };

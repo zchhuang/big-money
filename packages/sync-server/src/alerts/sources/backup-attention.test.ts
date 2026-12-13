@@ -139,6 +139,37 @@ describe('the backup.attention source', () => {
     expect(both.raised[0].payload.code).toBe('space');
   });
 
+  it('says how many backups could not be uploaded off-site, after a run that skipped them', () => {
+    const report = backupAttention(status({}), NOW, status({}), 'on', 2);
+    expect(report.raised).toEqual([
+      expect.objectContaining({
+        severity: 'action',
+        variant: 'action:offsite-skipped',
+        payload: {
+          reason: 'failed',
+          lastSuccessAt: new Date(NOW - 9 * HOUR).toISOString(),
+          lastFailureAt: null,
+          code: 'offsite-skipped',
+          skipped: 2,
+        },
+      }),
+    ]);
+    // It survives being stored and read back.
+    expect(
+      parseAlertPayload('backup.attention', report.raised[0].payload),
+    ).toEqual(report.raised[0].payload);
+    expect(() =>
+      parseAlertPayload('backup.attention', {
+        ...report.raised[0].payload,
+        skipped: 0,
+      }),
+    ).toThrow('alert-payload-invalid');
+    // None skipped: nothing to say.
+    expect(
+      backupAttention(status({}), NOW, status({}), 'on', 0).raised,
+    ).toEqual([]);
+  });
+
   it('leaves the alert as it is while the off-site copy is still being tried', () => {
     const report = backupAttention(
       status({}),

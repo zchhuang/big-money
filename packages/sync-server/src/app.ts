@@ -204,7 +204,7 @@ app.get('/health', (_req, res) => {
     backups: backupStatusHealth(
       backups?.setup?.() ?? null,
       serverJobs,
-      Boolean(backups?.offsite),
+      backups?.offsite ? (backups.offsiteReport ?? null) : null,
     ),
   });
 });

@@ -141,6 +141,8 @@ export const BACKUP_ERRORS = {
     'Off-site backups are not set up. Set the BACKUP_S3_… variables, as in BACKUP.md.',
   'offsite-missing':
     'That backup is not in the off-site bucket. List what is there with backup:list --offsite.',
+  'offsite-too-large':
+    'That off-site backup is larger than any backup this server uploads (5 GiB), so it was not downloaded.',
   'offsite-unavailable':
     'The off-site bucket could not be reached, or refused the request. Check the endpoint, the bucket and the key.',
 } as const;

@@ -32,10 +32,34 @@ export type OffsiteJobDeps = {
   log?: (message: string) => void;
   /** After each attempt's result is recorded: alerts check it (W10). */
   afterOutcome?: () => void;
+  /** Where each successful run leaves the backups it could not upload. */
+  report?: OffsiteReport;
 };
+
+/** A backup the bucket would not take, and why. */
+export type OffsiteSkip = {
+  name: string;
+  /** `backup.offsite-too-large`, `backup.offsite-400`, … */
+  code: string;
+};
+
+/**
+ * The backups the last successful run could not upload, for `/health` and
+ * the owner's alert. Held in memory: each start runs the mirror again, which
+ * finds the same backups again.
+ */
+export type OffsiteReport = { skipped: OffsiteSkip[] };
+
+export function createOffsiteReport(): OffsiteReport {
+  return { skipped: [] };
+}
 
 export type OffsiteSync = {
   uploaded: string[];
+  /** Backups already off-site whose missing `.sha256` was uploaded. */
+  repaired: string[];
+  /** Refused for this backup alone (too large, damaged, …); the rest went on. */
+  skipped: OffsiteSkip[];
   removed: string[];
   /** Kept because the bucket refused the delete (no permission, object lock). */
   denied: string[];
@@ -88,9 +112,30 @@ function isMissing(error: unknown) {
 }
 
 /**
- * Uploads the local backups retention keeps that the bucket lacks, then
- * deletes from the bucket what retention no longer keeps. Retention counts
- * both sides, so a backup only the bucket still has is judged like any other.
+ * Whether a refusal concerns this one backup (too large, damaged since it
+ * was written, a provider's own size limit), so the others still go up. A
+ * refused key, throttling, a timeout or a server error concern the bucket:
+ * the run fails and is retried.
+ */
+function isRefusedForThisBackup(error: unknown): error is OffsiteError {
+  if (!(error instanceof OffsiteError)) return false;
+  if (error.status === 'too-large') return true;
+  return (
+    typeof error.status === 'number' &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    ![401, 403, 408, 429].includes(error.status)
+  );
+}
+
+/**
+ * Uploads the local backups retention keeps that the bucket lacks, and the
+ * `.sha256` of any backup there without one; then deletes from the bucket
+ * what retention, applied to what the bucket holds, no longer keeps.
+ *
+ * A backup counts as off-site only with its `.sha256` beside it. One the
+ * bucket refuses on its own account is skipped and reported; the others
+ * still go up.
  */
 export async function syncOffsite(
   local: BackupTarget,
@@ -101,14 +146,21 @@ export async function syncOffsite(
     signal,
   }: { policy?: RetentionPolicy; now?: Date; signal?: AbortSignal } = {},
 ): Promise<OffsiteSync> {
+  const request = signal ? { signal } : {};
+  const retention = { ...(policy ? { policy } : {}), now };
   const localNames = await local.list();
-  const remoteNames = new Set(await offsite.list());
-  const keep = backupsToKeep([...new Set([...localNames, ...remoteNames])], {
-    ...(policy ? { policy } : {}),
-    now,
-  });
+  const { backups, checksums } = await offsite.inventory(request);
+  const remoteNames = new Set(backups);
+  // What to upload: what retention keeps over both sides, so nothing goes up
+  // only to be pruned at once.
+  const toUpload = backupsToKeep(
+    [...new Set([...localNames, ...remoteNames])],
+    retention,
+  );
   const result: OffsiteSync = {
     uploaded: [],
+    repaired: [],
+    skipped: [],
     removed: [],
     denied: [],
     unavailable: [],
@@ -116,7 +168,8 @@ export async function syncOffsite(
   // Oldest first, so an interrupted run leaves the newest for the retry
   // only if the older ones are already there.
   for (const name of localNames) {
-    if (!keep.has(name) || remoteNames.has(name)) continue;
+    const complete = remoteNames.has(name) && checksums.has(name);
+    if (complete || (!remoteNames.has(name) && !toUpload.has(name))) continue;
     signal?.throwIfAborted();
     const path = local.path(name);
     let sha256: string;
@@ -127,14 +180,33 @@ export async function syncOffsite(
       result.unavailable.push(name);
       continue;
     }
-    await offsite.putFile(name, path, sha256);
-    result.uploaded.push(name);
+    try {
+      if (!remoteNames.has(name)) {
+        // Refused before any request when over the single-upload limit.
+        await offsite.putBackup(name, path, sha256, request);
+        remoteNames.add(name);
+        result.uploaded.push(name);
+      } else {
+        result.repaired.push(name);
+      }
+      await offsite.putChecksum(name, sha256, request);
+    } catch (error) {
+      if (!isRefusedForThisBackup(error)) throw error;
+      result.skipped.push({ name, code: `backup.offsite-${error.status}` });
+    }
   }
+  // What to keep: retention applied to what the bucket holds. A backup only
+  // this disk has (unavailable, skipped) cannot push out an older copy that
+  // is off-site.
+  const keep = backupsToKeep([...remoteNames], retention);
   for (const name of remoteNames) {
     if (keep.has(name)) continue;
     signal?.throwIfAborted();
-    if ((await offsite.remove(name)) === 'removed') result.removed.push(name);
-    else result.denied.push(name);
+    if ((await offsite.remove(name, request)) === 'removed') {
+      result.removed.push(name);
+    } else {
+      result.denied.push(name);
+    }
   }
   return result;
 }
@@ -205,7 +277,20 @@ export function offsiteJob(deps: OffsiteJobDeps): JobDefinition<EmptyPayload> {
         );
         throw jobError;
       }
+      if (deps.report) deps.report.skipped = sync.skipped;
       for (const name of sync.uploaded) log(`Off-site copy uploaded: ${name}`);
+      for (const name of sync.repaired) {
+        log(`Off-site checksum file uploaded: ${name}.sha256`);
+      }
+      for (const { name, code } of sync.skipped) {
+        log(
+          `Off-site: ${name} could not be uploaded (${code}); the others were. ${
+            code === 'backup.offsite-too-large'
+              ? 'It is larger than one upload may be (5 GiB).'
+              : 'Check the backup with backup:restore --dry-run.'
+          }`,
+        );
+      }
       if (sync.removed.length) {
         log(`Removed ${sync.removed.length} old off-site backups`);
       }
@@ -236,8 +321,9 @@ export function enqueueOffsite(jobs: Jobs) {
 
 /**
  * Downloads an off-site backup and its `.sha256` into `dir`, side by side as
- * restore expects them, and returns the backup's path. `latest` is the newest
- * backup in the bucket.
+ * restore expects them. `latest` is the newest backup in the bucket. Returns
+ * the backup's path, and whether its `.sha256` was missing: restore then
+ * goes on without it, as for a backup in BACKUP_DIR, and the caller warns.
  *
  * The `.sha256` only catches a damaged download: anyone who can write the
  * bucket can replace both files. What proves a backup is the restore itself:
@@ -248,7 +334,8 @@ export async function downloadOffsiteBackup(
   offsite: OffsiteTarget,
   nameOrLatest: string,
   dir: string,
-): Promise<string> {
+  { maxBytes }: { maxBytes?: number } = {},
+): Promise<{ path: string; checksumMissing: boolean }> {
   let name = nameOrLatest;
   if (nameOrLatest === 'latest') {
     const names = await offsite.list();
@@ -258,15 +345,23 @@ export async function downloadOffsiteBackup(
   }
   if (!BACKUP_NAME_PATTERN.test(name)) throw new BackupError('not-a-backup');
   const path = join(dir, name);
-  let sidecar: string;
+  let sidecar: string | null;
   try {
-    sidecar = await offsite.download(name, path);
+    sidecar = await offsite.download(
+      name,
+      path,
+      maxBytes === undefined ? {} : { maxBytes },
+    );
   } catch (error) {
     if (error instanceof OffsiteError && error.status === 404) {
       throw new BackupError('offsite-missing');
     }
+    if (error instanceof OffsiteError && error.status === 'too-large') {
+      throw new BackupError('offsite-too-large');
+    }
     throw new BackupError('offsite-unavailable');
   }
+  if (sidecar === null) return { path, checksumMissing: true };
   await writeFile(`${path}.sha256`, sidecar, { mode: 0o600 });
-  return path;
+  return { path, checksumMissing: false };
 }

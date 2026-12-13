@@ -435,6 +435,18 @@ describe('AlertsPage', () => {
       status: '! not set up',
       hint: 'Backups are on, but no backup key is saved yet. Open Settings to save one.',
     },
+    {
+      name: 'backups that could not go off-site, by how many',
+      payload: {
+        reason: 'failed',
+        lastSuccessAt: ago(HOUR),
+        lastFailureAt: null,
+        code: 'offsite-skipped',
+        skipped: 2,
+      },
+      status: '! not all off-site',
+      hint: '2 backups could not be uploaded off-site; the others are there. Check the server log or /health for details.',
+    },
   ] satisfies Array<{
     name: string;
     payload: BackupAttentionAlert['payload'];
