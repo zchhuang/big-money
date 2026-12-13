@@ -190,7 +190,8 @@ function mapBody(
   previewRevision: string | undefined,
   moveFrom: string | undefined,
   offBudget: boolean,
-  confirmDistinct = false,
+  // The mapped account the owner said this one is not.
+  confirmDistinct?: string,
 ) {
   return {
     actualAccountId,
@@ -246,7 +247,7 @@ type MapArgs = {
   adopt?: Adoption[];
   moveFrom?: string;
   /** The owner says it is not the mapped account it looks like. */
-  confirmDistinct?: boolean;
+  confirmDistinct?: string;
 };
 
 async function mapAndAdopt({
@@ -381,7 +382,7 @@ async function previewFinancialAccount({
   actualAccountId: string | null;
   importStartDate: string | null;
   /** The owner says it is not the mapped account it looks like. */
-  confirmDistinct?: boolean;
+  confirmDistinct?: string;
 }): Promise<FinancialResult<HistoryPreview>> {
   if (actualAccountId !== null) {
     const account = await db.getAccount(actualAccountId);
@@ -440,7 +441,7 @@ async function mapFinancialAccountToNew({
   /** The budget account it fills now: a move, in one server call. */
   moveFrom?: string;
   /** The owner says it is not the mapped account it looks like. */
-  confirmDistinct?: boolean;
+  confirmDistinct?: string;
 }): Promise<FinancialResult<FinancialAccountEntity>> {
   const trimmed = name.trim();
   if (!trimmed) return { error: 'invalid-account-name' };

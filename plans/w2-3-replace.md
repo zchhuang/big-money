@@ -299,6 +299,11 @@ with the conditions below each decision; the user may revisit any of them.
     one, no profile-wide unseals, preview refuses a move with `replaces`, and
     the server restores the old start date on undo.
 - [ ] M2 budget preview, write and undo
+  - Server first (coordinator, before M2): `confirmDistinct` names the
+    lookalike and every lookalike is recorded; an account a connection
+    stopped reporting can be replaced within that connection, and the guard
+    flags it; the undo record ends at the first sync write or an unmap
+    (409 `financial-undo-expired`).
 - [ ] M3 on screen
 - [ ] M4 Sandbox acceptance
 

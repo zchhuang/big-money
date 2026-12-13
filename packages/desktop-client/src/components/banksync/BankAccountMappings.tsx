@@ -63,8 +63,10 @@ type BankAccountMappingsProps = {
   /** The time ages are measured from. */
   now: number;
   /** Accounts the owner said are not the account they look like. */
-  distinct: string[];
-  onMarkDistinct: (account: FinancialAccountEntity) => void;
+  // Each account the owner said is not the account it looks like, and the
+  // account it was shown.
+  distinct: Readonly<Record<string, string>>;
+  onMarkDistinct: (account: FinancialAccountListEntity) => void;
   onPreview: (
     account: FinancialAccountEntity,
     choice: Exclude<MappingChoice, { kind: 'none' }>,
@@ -128,7 +130,8 @@ export function BankAccountMappings({
           account: target?.name ?? t('a budget account'),
         },
       ),
-      isConfirmed: distinct.includes(account.id),
+      // Asked again if it now looks like another account.
+      isConfirmed: distinct[account.id] === twin.id,
       onConfirm: () => onMarkDistinct(account),
     };
   }

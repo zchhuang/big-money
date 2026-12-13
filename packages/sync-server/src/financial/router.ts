@@ -31,6 +31,8 @@ const statusByReason: Readonly<Record<string, number>> = {
   'investment-needs-off-budget': 409,
   'financial-account-looks-mapped': 409,
   'financial-replace-mismatch': 409,
+  'financial-distinct-changed': 409,
+  'financial-undo-expired': 409,
   'financial-account-not-mapped': 404,
   'financial-transaction-not-found': 404,
   'financial-transaction-already-mapped': 409,
@@ -282,10 +284,11 @@ function optionalAccountId(value: unknown): string | undefined {
   }
   return value;
 }
-// The owner's "This is a different account": true, or absent.
-function optionalFlag(value: unknown): boolean {
-  if (value === undefined) return false;
-  if (typeof value !== 'boolean') {
+// The owner's "This is a different account": the account it was shown to
+// look like, or absent.
+function optionalConfirmation(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') {
     throw new Error('invalid-financial-confirmation');
   }
   return value;
@@ -357,7 +360,7 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
       throw new Error('invalid-off-budget');
     }
     const replaces = optionalAccountId(req.body?.replaces);
-    const confirmDistinct = optionalFlag(req.body?.confirmDistinct);
+    const confirmDistinct = optionalConfirmation(req.body?.confirmDistinct);
     if (previewRevision === undefined && budgetCurrency !== undefined) {
       throw new Error('invalid-preview-revision');
     }
@@ -384,7 +387,7 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
         ...(isString(moveFrom) ? { moveFrom } : {}),
         offBudget: offBudget === true,
         ...(replaces !== undefined ? { replaces } : {}),
-        confirmDistinct,
+        ...(confirmDistinct !== undefined ? { confirmDistinct } : {}),
       },
     );
   });
@@ -404,14 +407,17 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
       throw new Error('invalid-budget-currency');
     }
     const replaces = optionalAccountId(req.body?.replaces);
-    const confirmDistinct = optionalFlag(req.body?.confirmDistinct);
+    const confirmDistinct = optionalConfirmation(req.body?.confirmDistinct);
     return store.previewMapping(
       String(req.params.id),
       fileId,
       actualAccountId,
       importStartDate,
       budgetCurrency,
-      { ...(replaces !== undefined ? { replaces } : {}), confirmDistinct },
+      {
+        ...(replaces !== undefined ? { replaces } : {}),
+        ...(confirmDistinct !== undefined ? { confirmDistinct } : {}),
+      },
     );
   });
   route('/accounts/:id/unmap', (req, store, fileId) =>

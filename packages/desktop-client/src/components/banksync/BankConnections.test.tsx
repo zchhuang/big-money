@@ -1742,7 +1742,7 @@ describe('bank account mapping', () => {
       ],
       {
         'financial-account-preview': args =>
-          (args as { confirmDistinct?: boolean }).confirmDistinct
+          (args as { confirmDistinct?: string }).confirmDistinct === 'fa-1'
             ? { data: emptyPreview }
             : { error: 'financial-account-looks-mapped' },
       },
@@ -1766,13 +1766,43 @@ describe('bank account mapping', () => {
         expect.objectContaining({
           id: 'fa-2',
           actualAccountId: 'acct-savings',
-          confirmDistinct: true,
+          confirmDistinct: 'fa-1',
         }),
       ]),
     );
     expect(calls('financial-account-preview')).toEqual([
-      expect.objectContaining({ id: 'fa-2', confirmDistinct: true }),
+      expect.objectContaining({ id: 'fa-2', confirmDistinct: 'fa-1' }),
     ]);
+  });
+
+  it('says to look again when the account it looks like changed', async () => {
+    serveMapping(
+      [
+        bankAccount('fa-1', 'Fixture checking', 'acct-checking', 'conn-old'),
+        { ...bankAccount('fa-2', 'Fixture checking', null), looksLike: 'fa-1' },
+      ],
+      {
+        'financial-account-preview': () => ({
+          error: 'financial-distinct-changed',
+        }),
+      },
+    );
+    renderSection();
+    await openAccounts();
+    const item = screen
+      .getAllByRole('listitem')
+      .find(
+        element => element.getAttribute('aria-label') === 'Fixture checking',
+      );
+    if (!item) throw new Error('No account');
+    await userEvent.click(
+      within(item).getByRole('button', { name: 'This is a different account' }),
+    );
+    await choose('Fixture checking', 'Savings');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'now looks like a different account',
+    );
+    expect(calls('financial-account-map')).toEqual([]);
   });
 
   describe('the preview before an import', () => {
