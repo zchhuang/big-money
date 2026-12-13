@@ -36,7 +36,7 @@ describe('LoggedInUser', () => {
       'get-server-url': async () => 'https://money.example',
       'get-server-version': async () => ({ version: '1.0.0' }),
       'subscribe-get-login-methods': async () => ({ methods: [] }),
-      'subscribe-needs-bootstrap': async () => ({ bootstrapped: true }),
+      'subscribe-needs-bootstrap': async () => ({ error: 'network-failure' }),
       'subscribe-get-user': async () => OWNER,
     });
     const queryClient = createTestQueryClient();
