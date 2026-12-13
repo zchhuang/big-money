@@ -32,6 +32,7 @@ type AppError = Error & {
   IDBFailure?: boolean;
   SharedArrayBufferMissing?: boolean;
   BackendInitFailure?: boolean;
+  SyncServerBackupFailure?: boolean;
   DocumentDirFailure?: boolean;
   path?: string;
   code?: string;
@@ -81,6 +82,20 @@ function RenderSimple({ error }: RenderSimpleProps) {
             our troubleshooting documentation
           </Link>{' '}
           to learn more. <SharedArrayBufferOverride />
+        </Trans>
+      </Text>
+    );
+  } else if (
+    'SyncServerBackupFailure' in error &&
+    error.SyncServerBackupFailure
+  ) {
+    // The desktop app's own server stopped while backing up before an
+    // upgrade, or its backup stopped making progress.
+    msg = (
+      <Text>
+        <Trans>
+          The backup before upgrading failed; see the server log. Nothing was
+          upgraded. Fix the backup folder or key, then restart the app.
         </Trans>
       </Text>
     );

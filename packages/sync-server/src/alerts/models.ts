@@ -1,3 +1,4 @@
+import type { BackupProblem } from '#backups/problems';
 // Contracts for alerts (W10). See docs/big-money/ALERTS.md.
 //
 // An alert belongs to a financial profile and is raised once for it. Every
@@ -36,6 +37,20 @@ export type ConnectionAttentionPayload = {
   state: ConnectionHealthState;
   action: ConnectorAction | null;
   code: string | null;
+};
+
+/**
+ * `backup.attention`: the server's scheduled backups need its owner (W8.2).
+ * Server-wide, so it is raised only on the server owner's personal profile.
+ * Times and a job error code only, never a path.
+ */
+export type BackupAttentionPayload = {
+  /** `failed`: the last run failed for good; `stale`: none in 48 hours. */
+  reason: 'failed' | 'stale';
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  /** For `failed`: what went wrong, from a closed set with fixed phrases. */
+  code: BackupProblem | null;
 };
 
 /**
@@ -102,6 +117,7 @@ export type BalanceLowEnding = 'recovered' | 'unwatched' | 'turned-off';
 /** Every alert type and its payload. A new type is a new entry here. */
 export type AlertPayloads = {
   'connection.attention': ConnectionAttentionPayload;
+  'backup.attention': BackupAttentionPayload;
   'transaction.large': TransactionLargePayload;
   'balance.low': BalanceLowPayload;
 };
@@ -110,6 +126,7 @@ export type AlertType = keyof AlertPayloads;
 
 export const ALERT_TYPES: readonly AlertType[] = [
   'connection.attention',
+  'backup.attention',
   'transaction.large',
   'balance.low',
 ];

@@ -1,6 +1,7 @@
 import type {
   AlertEntity,
   AlertMoney,
+  BackupProblem,
   BankConnectionHealth,
 } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
@@ -38,6 +39,32 @@ function healthOf(alert: ConnectionAlert): BankConnectionHealth {
     lastFailureAt: null,
     nextRunAt: null,
   };
+}
+
+function since(t: TFunction, alert: AlertEntity, now: number): string {
+  return now - Date.parse(alert.openedAt) < 60_000
+    ? t('since just now')
+    : t('since {{age}} ago', { age: formatAge(t, alert.openedAt, now) });
+}
+
+// The same fixed phrases the server logs (sync-server backups/problems.ts):
+// never a path or a host name.
+function backupProblemPhrase(t: TFunction, problem: BackupProblem): string {
+  switch (problem) {
+    case 'key':
+      return t('The backup key is missing or not valid.');
+    case 'folder':
+      return t('No backup folder is set.');
+    case 'space':
+      return t('The backup folder is full.');
+    case 'access':
+      return t("The server can't write to the backup folder.");
+    case 'other':
+      return t('The backup could not be made.');
+    default:
+      problem satisfies never;
+      return t('The backup could not be made.');
+  }
 }
 
 /** An exact amount in its own currency, as money out (no minus sign). */
@@ -199,13 +226,42 @@ export function describeAlert(
   if (alert.type === 'balance.low') {
     return describeLow(t, alert, now, language);
   }
+  const resolvedAt = alert.state === 'resolved' ? alert.resolvedAt : null;
+
+  if (alert.type === 'backup.attention') {
+    const title = t('Server backups');
+    if (resolvedAt) {
+      return {
+        title,
+        status: { label: t('resolved'), tone: 'ok' },
+        hint: t('Backups are working again.'),
+        when: resolvedWhen(t, resolvedAt, now),
+      };
+    }
+    const { reason, code, lastSuccessAt } = alert.payload;
+    const failed = reason === 'failed';
+    const lastBackup = lastSuccessAt
+      ? t('The last backup was {{age}} ago.', {
+          age: formatAge(t, lastSuccessAt, now),
+        })
+      : t('No backup has been made yet.');
+    return {
+      title,
+      status: failed
+        ? { label: `! ${t('backup failed')}`, tone: 'error' }
+        : { label: `! ${t('backup overdue')}`, tone: 'attention' },
+      hint: `${failed ? `${backupProblemPhrase(t, code ?? 'other')} ` : ''}${lastBackup} ${t('Check the server log or /health for details.')}`,
+      when: since(t, alert, now),
+    };
+  }
+
   const title = alert.payload.institutionName ?? t('Bank connection');
-  if (alert.state === 'resolved' && alert.resolvedAt) {
+  if (resolvedAt) {
     return {
       title,
       status: { label: t('resolved'), tone: 'ok' },
       hint: t('This connection is working again.'),
-      when: resolvedWhen(t, alert.resolvedAt, now),
+      when: resolvedWhen(t, resolvedAt, now),
     };
   }
   const health = healthOf(alert);
@@ -213,9 +269,6 @@ export function describeAlert(
     title,
     status: connectionStatus(t, health, now),
     hint: connectionHint(t, health),
-    when:
-      now - Date.parse(alert.openedAt) < 60_000
-        ? t('since just now')
-        : t('since {{age}} ago', { age: formatAge(t, alert.openedAt, now) }),
+    when: since(t, alert, now),
   };
 }

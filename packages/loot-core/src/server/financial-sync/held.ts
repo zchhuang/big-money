@@ -10,6 +10,11 @@ import { decideSync } from './decide';
 import type { BudgetRow } from './models';
 import { decideOpenings } from './openings';
 import { decideRefundUndos } from './refunds';
+import {
+  decideValuations,
+  guardTrackingOpenings,
+  readOffBudgetAccounts,
+} from './valuations';
 
 // The held list (W2.3 slice 2, plans/w2-3-held.md): the bank transactions
 // the sync would hold back if it ran now, from the same decisions it makes,
@@ -46,6 +51,8 @@ function heldEntries(
    * refund whose amount the bank changes), so their change lands.
    */
   unsplit: ReadonlySet<string> = new Set(),
+  /** Off-budget accounts: an investment account's rows go only there. */
+  offBudget: ReadonlySet<string> = new Set(),
 ): Array<{ row: HeldRow; mapped: string | null }> {
   const rows = budgetRows.map(row =>
     unsplit.has(row.id) ? { ...row, is_parent: false } : row,
@@ -103,8 +110,17 @@ function heldEntries(
     });
   }
 
-  const openings = plan.openings ?? [];
-  const byAccount = new Map(openings.map(o => [o.financialAccountId, o]));
+  const byAccount = new Map(
+    (plan.openings ?? []).map(o => [o.financialAccountId, o]),
+  );
+  // As the sync does: a tracking opening in an on-budget account is held
+  // before the opening's own decisions (W5.1).
+  const { openings, held: onBudgetOpenings } = guardTrackingOpenings(
+    plan.openings ?? [],
+    rows,
+    openAccounts,
+    offBudget,
+  );
   // Own history only decides `own-history`, which is not listed.
   const { held: openingsHeld } = decideOpenings(
     openings,
@@ -113,7 +129,10 @@ function heldEntries(
     new Set(),
     plan.upserts,
   );
-  for (const { financialAccountId, id, reason } of openingsHeld) {
+  for (const { financialAccountId, id, reason } of [
+    ...onBudgetOpenings,
+    ...openingsHeld,
+  ]) {
     const opening = byAccount.get(financialAccountId);
     if (!opening || !isListedHeldReason(reason)) continue;
     const row = rowOf(id, opening.transaction.imported_id);
@@ -128,6 +147,35 @@ function heldEntries(
         budget: figures(row),
       },
       mapped: opening.transaction.account,
+    });
+  }
+
+  // An investment account's monthly rows (W5.1 M2), held as openings are.
+  const valuations = plan.valuations ?? [];
+  const byMonth = new Map(
+    valuations.map(v => [`${v.financialAccountId}:${v.month}`, v]),
+  );
+  const { held: valuationsHeld } = decideValuations(
+    valuations,
+    rows,
+    openAccounts,
+    offBudget,
+  );
+  for (const { financialAccountId, month, id, reason } of valuationsHeld) {
+    const valuation = byMonth.get(`${financialAccountId}:${month}`);
+    if (!valuation || !isListedHeldReason(reason)) continue;
+    const row = rowOf(id, valuation.transaction.imported_id);
+    held.push({
+      row: {
+        kind: 'valuation',
+        reason,
+        key: `valuation:${financialAccountId}:${month}`,
+        account: row?.account ?? valuation.transaction.account,
+        rowId: row?.id ?? null,
+        bank: bankOf(valuation.transaction),
+        budget: figures(row),
+      },
+      mapped: valuation.transaction.account,
     });
   }
   return held;
@@ -154,7 +202,13 @@ export async function readHeld(
       step.kind === 'restore' && step.inflow.is_parent ? [step.inflow.id] : [],
     ),
   );
-  const held = heldEntries(plan, rows, openAccounts, unsplit);
+  const held = heldEntries(
+    plan,
+    rows,
+    openAccounts,
+    unsplit,
+    await readOffBudgetAccounts(),
+  );
   return held
     .filter(({ mapped }) => account === null || mapped === account)
     .map(({ row }) => row);

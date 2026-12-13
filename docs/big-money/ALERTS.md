@@ -31,6 +31,7 @@ account. There is no phone delivery (M3), no settings screen (M4.3) and no
 | `sources/connection-attention.ts`                                               | Pure: connection health to alerts                                                                                           |
 | `sources/transaction-large.ts`                                                  | Pure: new large outflows to event alerts                                                                                    |
 | `sources/balance-low.ts`                                                        | Pure: watched balances below their thresholds to condition alerts                                                           |
+| `sources/backup-attention.ts`                                                   | Pure: the backup job's status to the server owner's alert (W8.2)                                                            |
 | `readers.ts`                                                                    | Gathers each source's facts; `readProfileReports` runs the types that are on                                                |
 | `settings-repository.ts`                                                        | Settings SQL, parameters sealed                                                                                             |
 | `settings-service.ts`                                                           | Settings validation, defaults, and turning a type on or off                                                                 |
@@ -44,7 +45,8 @@ loot-core calls the routes from `server/financial/alerts.ts`
 `AlertSettings` and `AlertSettingsChange` in `types/models/alert.ts`.
 
 Alerts are on exactly when Plaid is configured: the payloads are sealed with
-Plaid's encryption key, and Plaid is the only thing watched so far. Without
+Plaid's encryption key. Without Plaid, scheduled backups still run and
+`/health` still reports them, but nothing is alerted. Without
 it no alert job is registered, and `GET /alerts` answers an empty inbox with
 `enabled: false`.
 
@@ -272,6 +274,58 @@ the alert with the same functions as the connection row
 disagree. A `retrying` connection is not alerted on: the job is still
 trying, and the row itself says so.
 
+### `backup.attention`
+
+Scheduled backups ([BACKUP.md](BACKUP.md)) belong to the server, not to a
+profile. **Routing (decided 2026-12-12):** the alert is raised only on the
+**server owner's personal profile**: the personal profile of the user with
+`owner = 1` (the person who signed up first). An owner with an account comes
+first; the unnamed user from shared-password days (an empty or NULL user
+name) counts only when no such owner has a personal profile, so a server
+still signing in with the shared password alerts its owner, and a leftover
+placeholder beside a real account does not take the alert. The server logs
+once per start which profile receives backup alerts, and whether it is that
+unnamed owner's. Should more than one owner ever
+have one, the oldest personal profile (`created_at`, then row order) is
+chosen, so every run picks the same one. With no such profile the alert is
+not raised, and each backup attempt logs one warning without data. Other
+members never see it. This is a source like any other, not a change to the
+alert model.
+
+It reads the `backups.run` job's status, the same one `/health` reports:
+
+| Backup job                                      | Alert                             |
+| ----------------------------------------------- | --------------------------------- |
+| latest run `failed` or `dead` (no retry left)   | open, `action`                    |
+| no success in 48 hours, or ever                 | open, `warning`                   |
+| a run queued or running (the first, or a retry) | unknown: an open alert stays open |
+| succeeded in the last 48 hours                  | resolves                          |
+| backups not configured                          | no subject: the alert is deleted  |
+
+The payload is `reason` (`failed` or `stale`), `lastSuccessAt`,
+`lastFailureAt` and, for `failed`, a `code` from a closed set
+(`backups/problems.ts`), each with one fixed phrase. Never a path, a host
+name or a library's text, since a notification may reach a lock screen:
+
+| `code`   | From the job's error                            | Phrase                                       |
+| -------- | ----------------------------------------------- | -------------------------------------------- |
+| `key`    | `backup.no-recipients`, `invalid-recipient`     | The backup key is missing or not valid.      |
+| `folder` | `backup.no-directory`                           | No backup folder is set.                     |
+| `space`  | `backup.ENOSPC`, `EDQUOT`                       | The backup folder is full.                   |
+| `access` | `EACCES`, `EPERM`, `EROFS`, `ENOTDIR`, `ENOENT` | The server can't write to the backup folder. |
+| `other`  | anything else                                   | The backup could not be made.                |
+
+A notification's generic title, when delivery exists (W10.2), is "Backups
+need attention"; the phrase is the detail. Key `backup:server`. Evaluation
+runs after every backup attempt (the job's `afterOutcome`) and in the hourly
+sweep, which watches the owner's profile while backups are configured.
+
+Alerts are on only with Plaid (their payloads are sealed with its key), so
+without Plaid there is no backup alert. The job then logs every failed run
+(`Backup failed (backup.ENOSPC): The backup folder is full. It will be tried
+again.`) and `/health` reports it. Backups do not make alerts depend on Plaid
+in any new way.
+
 ## When evaluation runs
 
 `alerts.evaluate` runs every source for one profile (owner `profile`, one
@@ -369,6 +423,13 @@ Alerts:
   "Open Bank Sync" (the server has no un-dismiss). "Open Bank Sync" goes to
   `/bank-sync?connection=<id>`, which scrolls to that connection and marks
   its row with the signal color.
+- **Backup rows** (`backup.attention`, the server owner only) read "Server
+  backups", with `! backup failed` (error tone) or `! backup overdue`
+  (attention tone). The hint is the problem's fixed phrase, the same as the
+  server log's, then when the last backup was, or "No backup has been made
+  yet.", then "Check the server log or /health for details." They offer
+  only "Dismiss": a backup is fixed in the server's
+  settings, not in the app. Resolved: "Backups are working again."
 - **Lists.** "Needs you" (open, not dismissed); "Show dismissed (n)"; and
   "Resolved in the last 30 days", without actions.
 - **Read.** Opening the page marks the open unread alerts read for this
@@ -431,7 +492,8 @@ Alerts:
   bodies, errors as results, and no request without a session.
 - desktop-client `components/alerts/AlertsPage.test.tsx` (real page and
   router; only `send` is a fake inbox): four connection states in Bank
-  Sync's words, marking read once and keeping "new", dismissing into the
+  Sync's words, a failed and an overdue backup in their fixed phrases with
+  Dismiss and no Bank Sync, marking read once and keeping "new", dismissing into the
   dismissed list, only "Open Bank Sync" on a dismissed alert, the "Needs
   you" heading, a failed mark kept unread, quiet and retried, Dismiss not
   held while marking, resolved alerts without actions, "Open Bank Sync" to

@@ -416,6 +416,17 @@ pure functions in `financial/portfolio/` build the read models of
 `/financial/portfolio/overview` and `/financial/portfolio/accounts/:id`.
 Each holding is rounded once to cents before totals are summed; nothing
 derived is stored (see FINANCIAL_DATA.md, Valuation and reconciliation).
+Tracking rows are W5.1 M2 (`claude/w5-1-m2-tracking`): `LedgerPlan` gains
+optional `valuations` (one row per month with a point, 0 when unchanged,
+`incomplete` when no read in it valued every holding) and
+`LedgerPlanOpening.tracking`; the acknowledgement gains `valuations`, kept
+in `portfolio_valuation_rows`. The app writes them only to off-budget
+accounts and holds the account `on-budget` otherwise; the mapping refuses an
+investment account into an on-budget account in the app and on the server
+(`/accounts/:id/map` takes `offBudget`, which only the app can see). Still
+derived from the
+snapshots: the server stores only which budget row holds each month (see
+FINANCIAL_DATA.md, Tracking accounts).
 
 Decision (coordinator, W1.2 plan D1, 2026-12-11): W1.2 builds the ingest half
 of W5.1 in `financial/portfolio/`, following the approved W5 plan.
@@ -864,8 +875,14 @@ Rejected:
 
 **Status:** M1 implemented on `claude/w8-2-backup-restore-0acf11`
 (2026-12-12, plan `plans/w8-2-backup.md`): backup on demand and restore from
-the command line, with the drill test. Schedule, retention and the alert are
-M2; an S3-compatible target is M3. Contract: [BACKUP.md](BACKUP.md).
+the command line, with the drill test. M2 (2026-12-12, branch
+`claude/w8-2-m2-backup-schedule`): `backups.run`, a `system` job on a cron
+schedule that writes a backup and then prunes to 7 daily, 4 ISO-weekly and
+12 monthly (periods that have a backup, UTC; only our own file names are
+ever deleted); a read-only backup before startup applies pending migrations,
+which stops the upgrade if it fails; and `/health` times and flags; a `backup.attention` alert (W10) on the server owner's personal profile when a run fails for good or none succeeded in 48 hours. The
+backup job registers without Plaid, so backups alone start the job system.
+An S3-compatible target is M3. Contract: [BACKUP.md](BACKUP.md).
 
 A backup is the whole server: `account.sqlite`, every budget blob and group
 database the snapshot's `files` rows name, and `.migrate`. It is a gzipped tar

@@ -39,6 +39,8 @@ import type { LegacyCopyResult } from './legacy-data-dir';
 import { getMenu } from './menu';
 import { retry as promiseRetry } from './retry';
 import type { AppInitFailurePayload } from './server';
+import { watchSyncServerStartup } from './sync-server-wait';
+import type { SyncServerStartupFailure } from './sync-server-wait';
 import { isInternalUrl } from './trusted-url';
 import {
   get as getWindowState,
@@ -93,6 +95,8 @@ let syncServerProcess: UtilityProcess | null;
 // Kept so a renderer that connects after the failure was posted still gets
 // told about it instead of waiting forever for a reply.
 let lastAppInitFailure: AppInitFailurePayload | null = null;
+/** The local sync server failed to back up before an upgrade. */
+let syncServerStartupFailure: AppInitFailurePayload | null = null;
 
 let oAuthServer: ReturnType<typeof createServer> | null;
 
@@ -462,59 +466,61 @@ async function startSyncServer() {
       forkOptions = { ...forkOptions, execArgv: ['--inspect'] };
     }
 
-    let syncServerStarted = false;
+    const startup = watchSyncServerStartup({ log: logMessage });
 
-    const syncServerPromise = new Promise<void>(resolve => {
-      syncServerProcess = utilityProcess.fork(serverPath, [], forkOptions);
+    syncServerProcess = utilityProcess.fork(serverPath, [], forkOptions);
 
-      syncServerProcess.stdout?.on('data', (chunk: Buffer) => {
-        // Send the Server console.log messages to the main browser window
-        logMessage('info', `Sync-Server: ${chunk.toString('utf8')}`);
-      });
-
-      syncServerProcess.stderr?.on('data', (chunk: Buffer) => {
-        // Send the Server console.error messages out to the main browser window
-        logMessage('error', `Sync-Server: ${chunk.toString('utf8')}`);
-      });
-
-      syncServerProcess.on('message', msg => {
-        switch (msg.type) {
-          case 'server-started':
-            logMessage(
-              'info',
-              'Sync-Server: Know Thy Wealth Sync Server has started!',
-            );
-            syncServerStarted = true;
-            resolve();
-            break;
-          default:
-            logMessage(
-              'info',
-              'Sync-Server: Unknown server message: ' + msg.type,
-            );
-        }
-      });
+    syncServerProcess.stdout?.on('data', (chunk: Buffer) => {
+      // Send the Server console.log messages to the main browser window
+      logMessage('info', `Sync-Server: ${chunk.toString('utf8')}`);
     });
 
-    const SYNC_SERVER_WAIT_TIMEOUT = 20000; // wait 20 seconds for the server to start - if it doesn't, throw an error
-
-    const syncServerTimeout = new Promise<void>((_, reject) => {
-      setTimeout(() => {
-        if (!syncServerStarted) {
-          const errorMessage = `Sync-Server: Failed to start within ${SYNC_SERVER_WAIT_TIMEOUT / 1000} seconds. Something is wrong. Please raise a github issue.`;
-          logMessage('error', errorMessage);
-          reject(new Error(errorMessage));
-        }
-      }, SYNC_SERVER_WAIT_TIMEOUT);
+    syncServerProcess.stderr?.on('data', (chunk: Buffer) => {
+      // Send the Server console.error messages out to the main browser window
+      logMessage('error', `Sync-Server: ${chunk.toString('utf8')}`);
     });
 
-    return await Promise.race([syncServerPromise, syncServerTimeout]); // Either the server has started or the timeout is reached
+    // The server may first wait for the previous one to let go of the data
+    // folder, then back up before an upgrade; see sync-server-wait.ts.
+    syncServerProcess.on('message', msg => startup.onMessage(msg));
+    // A server that ends before it has started (a failed backup before an
+    // upgrade exits with 1) must not leave the app waiting with no window.
+    syncServerProcess.on('exit', code => startup.onExit(code));
+    syncServerProcess.on('error', type => startup.onExit(type));
+
+    return await startup.started;
   } catch (error) {
+    if (isSyncServerStartupFailure(error)) {
+      if (error.duringBackup) {
+        // Its data may be mid-upgrade: stop it, and say so on the
+        // startup-error screen rather than open an app without its server.
+        syncServerProcess?.kill();
+        syncServerProcess = null;
+        syncServerStartupFailure = {
+          type: 'app-init-failure',
+          SyncServerBackupFailure: true,
+          message: error.message,
+        };
+      }
+      return;
+    }
     logMessage(
       'error',
       `Sync-Server: Error starting sync server: ${String(error)}`,
     );
   }
+}
+
+function isSyncServerStartupFailure(
+  error: unknown,
+): error is SyncServerStartupFailure {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'duringBackup' in error &&
+    'message' in error &&
+    typeof error.message === 'string'
+  );
 }
 
 async function stopSyncServer() {
@@ -857,11 +863,12 @@ ipcMain.handle('open-in-file-manager', (event, filepath) => {
 });
 
 ipcMain.on('message', (_event, msg) => {
-  if (!serverProcess || lastAppInitFailure) {
+  const failure = lastAppInitFailure ?? syncServerStartupFailure;
+  if (!serverProcess || failure) {
     // The backend isn't there to answer. If we know why, tell the renderer
     // (again) so its pending requests reject instead of hanging forever.
-    if (lastAppInitFailure && clientWin) {
-      clientWin.webContents.send('message', lastAppInitFailure);
+    if (failure && clientWin) {
+      clientWin.webContents.send('message', failure);
     }
     return;
   }

@@ -8,11 +8,11 @@
 // or piped in (`echo restore | …`); the end of input counts as no.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 
 import { parseIdentities } from '#backups/archive';
 import { readVaultKey } from '#backups/config';
+import { confirmRestore } from '#backups/confirm';
 import { BACKUP_HISTORY, BackupError } from '#backups/models';
 import { restoreBackup } from '#backups/restore';
 import type { UnknownBackup } from '#backups/restore';
@@ -50,25 +50,7 @@ async function confirmUnknown(backup: UnknownBackup): Promise<boolean> {
   console.log(
     `\nWARNING: this server has no record of making this backup.\nAnyone with the public key can make a valid backup, and restoring one replaces every account, password and session.\nThe backup says it was made ${backup.createdAt} on "${backup.host}" by version ${backup.appVersion}.`,
   );
-  const prompt = createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
-  // The end of input (a closed or empty pipe) is a no.
-  const ended = new Promise<string>(resolve =>
-    prompt.once('close', () => resolve('')),
-  );
-  try {
-    const answer = await Promise.race([
-      prompt.question('Type "restore" if this is your backup: '),
-      ended,
-    ]);
-    return answer.trim() === 'restore';
-  } catch {
-    return false;
-  } finally {
-    prompt.close();
-  }
+  return confirmRestore(process.stdin, process.stdout);
 }
 
 try {

@@ -4,6 +4,7 @@
 import type {
   LedgerPlanBalance,
   LedgerPlanOpening,
+  LedgerPlanValuation,
   PlannedTransaction,
 } from '#types/models';
 
@@ -79,7 +80,10 @@ export type OpeningHeldReason =
   /** The account holds rows the user entered or imported another way, so
    * it has a starting balance of its own; the balance check shows any
    * difference instead. */
-  | 'own-history';
+  | 'own-history'
+  /** An investment account's tracking rows go only to an off-budget
+   * account, so a market move is never income or spending (W5.1). */
+  | 'on-budget';
 
 /** What to do with the plan's opening rows. */
 export type OpeningDecision = {
@@ -91,6 +95,30 @@ export type OpeningDecision = {
     financialAccountId: string;
     id: string | null;
     reason: OpeningHeldReason;
+  }>;
+};
+
+/** Why a valuation row was not written or changed. */
+export type ValuationHeldReason =
+  | Exclude<OpeningHeldReason, 'own-history'>
+  /** The month's change is unknown: a holding had no value. */
+  | 'value-incomplete';
+
+/** What to do with the plan's valuation rows (W5.1). */
+export type ValuationDecision = {
+  adds: LedgerPlanValuation[];
+  updates: SyncDecision['updates'];
+  /** Rows found holding a valuation the server has no row for yet. */
+  acknowledgements: Array<{
+    financialAccountId: string;
+    month: string;
+    id: string;
+  }>;
+  held: Array<{
+    financialAccountId: string;
+    month: string;
+    id: string | null;
+    reason: ValuationHeldReason;
   }>;
 };
 
@@ -117,4 +145,22 @@ export type BankBalanceCheck = BalanceCheck & {
    * that row and no adjustment is offered.
    */
   openingWaiting: boolean;
+  /**
+   * Whether an investment account's monthly row the last sync held, because
+   * another device wrote it or two copies exist, is still not here as one
+   * row (W5.1). As with the opening, no adjustment is offered until it is.
+   */
+  valuationWaiting: boolean;
+  /**
+   * An investment account's tracking account (W5.1): the rows in it that
+   * Big Money did not write, such as a transfer from checking. Its market
+   * value already counts money moved in, so each is counted twice.
+   */
+  trackingTransfers: number;
+  /**
+   * An investment account's tracking account: how far the months the user
+   * reconciled are from the market value bank sync would write, in
+   * hundredths. Reconciled months are never changed. 0 when none differ.
+   */
+  reconciledValuationDifference: number;
 };

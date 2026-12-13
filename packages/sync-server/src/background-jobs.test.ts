@@ -1,9 +1,16 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getAccountDb } from '#account-db';
+import { readBackupConfig } from '#backups/config';
+import { generateBackupKey } from '#backups/keys';
+import { createLocalTarget } from '#backups/local-target';
+import { defaultLayout } from '#backups/models';
 import {
   connectorRefreshJob,
   enqueueRefresh,
@@ -19,7 +26,9 @@ import { applyJobsSchema } from '#jobs/schema';
 import { createPlaidRuntime } from '#plaid/router';
 import { applyPlaidSchema } from '#plaid/schema';
 import { createPlaidStore } from '#plaid/store';
+import { createVault } from '#plaid/vault';
 
+import { createAlertStore } from './alerts/index';
 import {
   scheduleConnectionRefreshes,
   startBackgroundJobs,
@@ -31,7 +40,28 @@ beforeEach(() => resetServerJobsForTests());
 afterEach(async () => {
   await stopServerJobs(100);
   resetServerJobsForTests();
+  // Backup jobs and their alerts are server-wide: leave none for the next test.
+  getAccountDb().db.exec(`
+    DELETE FROM job_runs WHERE job_id IN (SELECT id FROM jobs WHERE type = 'backups.run');
+    DELETE FROM jobs WHERE type = 'backups.run';
+    DELETE FROM job_schedules WHERE type = 'backups.run';
+    DELETE FROM alerts WHERE type = 'backup.attention';
+  `);
 });
+
+function backupDeps(root: string, recipient: string) {
+  return {
+    accountDb: () => getAccountDb().db,
+    layout: defaultLayout(join(root, 'data')),
+    config: readBackupConfig({
+      BACKUP_DIR: join(root, 'backups'),
+      BACKUP_RECIPIENTS: recipient,
+    }),
+    target: createLocalTarget(join(root, 'backups')),
+    appVersion: 'test',
+    log: vi.fn(),
+  };
+}
 
 function plaidRuntime() {
   return createPlaidRuntime({
@@ -82,9 +112,160 @@ describe('background job registration at startup', () => {
     }
   });
 
-  it('registers no job type when Plaid is off, so the server runs as stock Actual', () => {
-    expect(startBackgroundJobs(getAccountDb().db, null)).toBeNull();
+  it('registers no job type when Plaid and backups are off, so the server runs as stock Actual', () => {
+    expect(startBackgroundJobs(getAccountDb().db, null, null)).toBeNull();
     expect(hasRegisteredJobs()).toBe(false);
+  });
+
+  it('runs backups without Plaid, and drops their schedule once they are turned off', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bm-jobs-backups-'));
+    try {
+      const jobs = startBackgroundJobs(
+        getAccountDb().db,
+        null,
+        backupDeps(root, (await generateBackupKey()).recipient),
+      );
+      if (!jobs) throw new Error('jobs expected with backups on');
+      expect(jobs.health().types).toEqual(['backups.run']);
+      expect(jobs.listSchedules('backups.run')).toEqual([
+        {
+          id: 'backups.scheduled',
+          owner: { kind: 'system' },
+          key: 'backups:server',
+        },
+      ]);
+
+      await stopServerJobs(1_000);
+      resetServerJobsForTests();
+      const withPlaidOnly = startBackgroundJobs(
+        getAccountDb().db,
+        plaidRuntime(),
+        null,
+      );
+      expect(withPlaidOnly?.listSchedules('backups.run')).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('alerts the server owner, and no one else, when a backup fails for good, and resolves it after the next backup', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bm-jobs-backup-alert-'));
+    const db = getAccountDb().db;
+    const profiles = createProfileService(db);
+    // The admin is the server's only owner here. Other owners in the shared
+    // test database are marked 2 meanwhile, and put back after.
+    db.prepare(
+      "UPDATE users SET owner = 2 WHERE owner = 1 AND id <> 'genericAdmin'",
+    ).run();
+    db.prepare("UPDATE users SET owner = 1 WHERE id = 'genericAdmin'").run();
+    const ownerProfile = profiles.ensurePersonalProfile('genericAdmin');
+    const otherProfile = profiles.ensurePersonalProfile('genericUser');
+    const plaid = plaidRuntime();
+    if (!plaid) throw new Error('Plaid expected on');
+    const vault = createVault(plaid.config.encryptionKey);
+    try {
+      // No public key: the run fails at once, for good.
+      const jobs = startBackgroundJobs(db, plaid, backupDeps(root, ''));
+      if (!jobs) throw new Error('jobs expected');
+      await vi.waitFor(
+        () => {
+          const inbox = createAlertStore(db, vault, ownerProfile).list(
+            'genericAdmin',
+            Date.now(),
+          );
+          expect(inbox.alerts).toEqual([
+            expect.objectContaining({
+              type: 'backup.attention',
+              severity: 'action',
+              state: 'open',
+              payload: {
+                reason: 'failed',
+                lastSuccessAt: null,
+                lastFailureAt: expect.any(String),
+                code: 'key',
+              },
+            }),
+          ]);
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+      // Another profile's evaluation says nothing about backups.
+      const { jobId } = jobs.enqueue('alerts.evaluate', {
+        owner: { kind: 'profile', id: otherProfile },
+        payload: {},
+      });
+      const evaluated = await jobs.waitFor(
+        jobId,
+        { kind: 'profile', id: otherProfile },
+        { timeoutMs: 5_000 },
+      );
+      expect(evaluated.job?.state).toBe('succeeded');
+      expect(
+        createAlertStore(db, vault, otherProfile)
+          .list('genericUser', Date.now())
+          .alerts.filter(alert => alert.type === 'backup.attention'),
+      ).toEqual([]);
+
+      // The owner sets the key and restarts: the next backup resolves it.
+      await stopServerJobs(1_000);
+      resetServerJobsForTests();
+      startBackgroundJobs(
+        db,
+        plaid,
+        backupDeps(root, (await generateBackupKey()).recipient),
+      );
+      await vi.waitFor(
+        () => {
+          expect(
+            createAlertStore(db, vault, ownerProfile)
+              .list('genericAdmin', Date.now())
+              .alerts.map(({ type, state }) => ({ type, state })),
+          ).toEqual([{ type: 'backup.attention', state: 'resolved' }]);
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+    } finally {
+      db.prepare('UPDATE users SET owner = 1 WHERE owner = 2').run();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('raises no backup alert, and warns on each run, when the owner has no personal profile', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bm-jobs-backup-noowner-'));
+    const db = getAccountDb().db;
+    const plaid = plaidRuntime();
+    if (!plaid) throw new Error('Plaid expected on');
+    // An owner without a personal profile: here, by having no owner at all.
+    // The owners are marked 2 meanwhile, and put back after.
+    db.prepare('UPDATE users SET owner = 2 WHERE owner = 1').run();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const deps = backupDeps(root, '');
+      startBackgroundJobs(db, plaid, deps);
+      await vi.waitFor(
+        () => {
+          expect(warn).toHaveBeenCalledWith(
+            'Backup alerts: the server owner has no personal profile yet, so no backup alert was raised.',
+          );
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+      // The run itself still says what failed.
+      expect(deps.log).toHaveBeenCalledWith(
+        'Backup failed (backup.no-recipients): The backup key is missing or not valid. Fix the setting and restart the server.',
+      );
+      expect(
+        db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM alerts WHERE type = 'backup.attention'",
+          )
+          .get(),
+      ).toEqual({ n: 0 });
+    } finally {
+      warn.mockRestore();
+      db.prepare('UPDATE users SET owner = 1 WHERE owner = 2').run();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('schedules every Item of this environment at startup and stops the others', () => {
