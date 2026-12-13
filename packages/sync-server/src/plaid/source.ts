@@ -166,6 +166,35 @@ function reason(error: unknown) {
   return isFinancialDataError(error) ? error.message : 'normalization-failed';
 }
 
+// The Item's institution, when Link reported it.
+function institutionOf(metadata: unknown): string | null {
+  return isRecord(metadata) && typeof metadata.institution_id === 'string'
+    ? metadata.institution_id
+    : null;
+}
+// What names the bank account across Items: an Item linked again gives its
+// accounts new IDs, but the institution, type, subtype and mask stay. None
+// without an institution or a mask, which alone cannot tell two accounts
+// apart.
+function fingerprint(
+  institution: string | null,
+  stored: Record<string, unknown>,
+): { fingerprint?: string } {
+  const { mask, type, subtype } = stored;
+  if (institution === null || typeof mask !== 'string' || mask === '') {
+    return {};
+  }
+  return {
+    fingerprint: [
+      'plaid',
+      institution,
+      String(type),
+      typeof subtype === 'string' ? subtype : '',
+      mask,
+    ].join('|'),
+  };
+}
+
 function readItem(
   store: PlaidStore,
   profileId: string,
@@ -174,6 +203,7 @@ function readItem(
   currencies: Readonly<Record<string, number>>,
 ): SourceBatch {
   const snapshot = store.sourceSnapshot(profileId, itemId);
+  const institution = institutionOf(store.metadata(profileId, itemId));
   const rejected: SourceRejection[] = [];
   const accounts: SourceBatch['accounts'] = [];
   const currencyByAccount = new Map<string, Currency>();
@@ -218,7 +248,10 @@ function readItem(
     }
     accounts.push({
       externalId: stored.account_id,
-      definition: plaidAccount(stored, currency),
+      definition: {
+        ...plaidAccount(stored, currency),
+        ...fingerprint(institution, stored),
+      },
       balance,
       // When /accounts/get last returned it: every batch re-sends the
       // stored accounts, whatever read started it.
