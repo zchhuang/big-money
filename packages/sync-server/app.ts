@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 
 import { readBackupConfig } from './src/backups/config';
+import { readOffsiteConfig } from './src/backups/offsite-config';
 import { APP_VERSION, serverLayout } from './src/backups/runtime';
 import { acquireServerLock } from './src/backups/server-lock';
 import type { ServerLock } from './src/backups/server-lock';
@@ -24,6 +25,10 @@ import { migrationTitles, run as runMigrations } from './src/migrations';
 // ends.
 let serverLock: ServerLock | undefined;
 try {
+  // An invalid off-site setting stops the server here, before it touches
+  // anything, rather than run without the copy the owner asked for. The
+  // message names the variable, never its value.
+  readOffsiteConfig();
   const dataDir = config.get('dataDir');
   mkdirSync(dataDir, { recursive: true });
   serverLock = await acquireServerLock(dataDir);

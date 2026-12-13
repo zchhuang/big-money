@@ -984,7 +984,9 @@ through it (W4's bills and renewals) rather than building their own.
   retries, and quiet hours.
 - **W10.3 — Preferences and more sources:** large transactions, low
   balances, a daily summary, per-type settings, and an optional generic
-  webhook channel.
+  webhook channel. Large transactions (M4.1), and settings with low
+  balances (M4.2), are implemented on the server; the settings screen and
+  the daily summary are next.
 - **W10.4 — Budget-side sources:** overspent categories and held-back bank
   changes, which only the app can compute from the budget, and W4.2's bills.
 

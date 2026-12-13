@@ -14,7 +14,7 @@ import {
   validateSessionMiddleware,
 } from '#util/middlewares';
 
-import { fixtureBrokerageBatch } from './portfolio/testing';
+import type { AdoptedRow } from './models';
 import type { createFinancialService } from './service';
 
 type FinancialService = ReturnType<typeof createFinancialService>;
@@ -32,6 +32,11 @@ const statusByReason: Readonly<Record<string, number>> = {
   'investment-needs-off-budget': 409,
   'financial-account-looks-mapped': 409,
   'financial-replace-mismatch': 409,
+  'financial-adoption-mismatch': 409,
+  'financial-replace-investment': 409,
+  'invalid-financial-adoption': 400,
+  'financial-distinct-changed': 409,
+  'financial-undo-expired': 409,
   'financial-account-not-mapped': 404,
   'financial-transaction-not-found': 404,
   'financial-transaction-already-mapped': 409,
@@ -275,6 +280,28 @@ const TRANSFER_OUTCOMES: readonly LedgerTransferOutcome[] = [
 function isTransferOutcome(value: unknown): value is LedgerTransferOutcome {
   return TRANSFER_OUTCOMES.some(outcome => outcome === value);
 }
+// Pairs of a canonical transaction and a budget row, or absent.
+function optionalAdoption(value: unknown): AdoptedRow[] | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      (item: unknown) =>
+        typeof item === 'object' &&
+        item !== null &&
+        'canonicalId' in item &&
+        'actualTransactionId' in item &&
+        typeof item.canonicalId === 'string' &&
+        typeof item.actualTransactionId === 'string',
+    )
+  ) {
+    throw new Error('invalid-financial-adoption');
+  }
+  return value.map(({ canonicalId, actualTransactionId }) => ({
+    canonicalId,
+    actualTransactionId,
+  }));
+}
 // A replacement's old financial account, when one is sent.
 function optionalAccountId(value: unknown): string | undefined {
   if (value === undefined) return undefined;
@@ -283,10 +310,11 @@ function optionalAccountId(value: unknown): string | undefined {
   }
   return value;
 }
-// The owner's "This is a different account": true, or absent.
-function optionalFlag(value: unknown): boolean {
-  if (value === undefined) return false;
-  if (typeof value !== 'boolean') {
+// The owner's "This is a different account": the account it was shown to
+// look like, or absent.
+function optionalConfirmation(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') {
     throw new Error('invalid-financial-confirmation');
   }
   return value;
@@ -370,7 +398,14 @@ export function createFinancialRouter(
       throw new Error('invalid-off-budget');
     }
     const replaces = optionalAccountId(req.body?.replaces);
-    const confirmDistinct = optionalFlag(req.body?.confirmDistinct);
+    const confirmDistinct = optionalConfirmation(req.body?.confirmDistinct);
+    // The budget rows a replacement takes over (the service checks they
+    // are the new account's, and only in a replacement).
+    const adopt = optionalAdoption(req.body?.adopt);
+    const adoptOpening: unknown = req.body?.adoptOpening;
+    if (adoptOpening !== undefined && typeof adoptOpening !== 'string') {
+      throw new Error('invalid-financial-adoption');
+    }
     if (previewRevision === undefined && budgetCurrency !== undefined) {
       throw new Error('invalid-preview-revision');
     }
@@ -397,7 +432,9 @@ export function createFinancialRouter(
         ...(isString(moveFrom) ? { moveFrom } : {}),
         offBudget: offBudget === true,
         ...(replaces !== undefined ? { replaces } : {}),
-        confirmDistinct,
+        ...(confirmDistinct !== undefined ? { confirmDistinct } : {}),
+        ...(adopt !== undefined ? { adopt } : {}),
+        ...(typeof adoptOpening === 'string' ? { adoptOpening } : {}),
       },
     );
   });
@@ -417,14 +454,17 @@ export function createFinancialRouter(
       throw new Error('invalid-budget-currency');
     }
     const replaces = optionalAccountId(req.body?.replaces);
-    const confirmDistinct = optionalFlag(req.body?.confirmDistinct);
+    const confirmDistinct = optionalConfirmation(req.body?.confirmDistinct);
     return store.previewMapping(
       String(req.params.id),
       fileId,
       actualAccountId,
       importStartDate,
       budgetCurrency,
-      { ...(replaces !== undefined ? { replaces } : {}), confirmDistinct },
+      {
+        ...(replaces !== undefined ? { replaces } : {}),
+        ...(confirmDistinct !== undefined ? { confirmDistinct } : {}),
+      },
     );
   });
   route('/accounts/:id/unmap', (req, store, fileId) =>
@@ -442,10 +482,19 @@ export function createFinancialRouter(
   // fixture brokerage into the request's profile, for `/dev/demo?portfolio`
   // in the app. Repeatable: a second load changes nothing. A deployment has
   // no such route.
+  // The fixture is imported here, behind the gate, so a deployment never
+  // loads it.
   if (fixtureData) {
-    route('/dev/portfolio-fixture', (_req, store) => {
-      store.ingestBatch(fixtureBrokerageBatch());
-      return null;
+    router.post('/dev/portfolio-fixture', async (_req, res) => {
+      const store = open(openStore, res.locals.profileId, res);
+      if (!store) return;
+      try {
+        const { fixtureBrokerageBatch } = await import('./portfolio/testing');
+        store.ingestBatch(fixtureBrokerageBatch());
+        res.send({ status: 'ok', data: null });
+      } catch (error) {
+        failure(error, res);
+      }
     });
   }
   // The ledger plan and its acknowledgement are the coordinator's two calls:

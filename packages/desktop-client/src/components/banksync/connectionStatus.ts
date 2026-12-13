@@ -261,6 +261,10 @@ export function describeError(t: TFunction, reason: string): string {
       return t(
         'This looks like a bank account already importing into this budget through an earlier link, so it was not imported. If it is a different account, say so above, then choose again.',
       );
+    case 'financial-distinct-changed':
+      return t(
+        'This bank account now looks like a different account than the one shown. Reload the page and check it again.',
+      );
     case 'financial-replace-mismatch':
       return t(
         'The account this was replacing changed somewhere else. Reload the page and choose again.',

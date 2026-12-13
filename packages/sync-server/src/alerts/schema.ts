@@ -56,10 +56,44 @@ export const ALERT_MARK_TABLES = `
     );
 `;
 
+// Alert settings (W10 M4.2, plans/alerts.md decision 6). What is raised
+// belongs to the profile: one row per switchable type, written only once it
+// is changed, its parameters (amounts, account ids) sealed. How alerts reach
+// a person is theirs: a timezone and the daily summary's time.
+export const ALERT_SETTING_TABLES = `
+    CREATE TABLE IF NOT EXISTS alert_profile_settings (
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      type TEXT NOT NULL,
+      enabled INTEGER NOT NULL CHECK(enabled IN (0, 1)),
+      params TEXT,
+      enabled_at INTEGER,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY(profile_id, type)
+    );
+    CREATE TABLE IF NOT EXISTS alert_person_settings (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      timezone TEXT,
+      summary_time TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+`;
+
 /** The current alert schema, for tests and fresh databases. */
 export function addAlertTables(db: Database.Database) {
   db.exec(ALERT_TABLES);
   addAlertMarks(db);
+  addAlertSettings(db);
+}
+
+export function addAlertSettings(db: Database.Database) {
+  db.exec(ALERT_SETTING_TABLES);
+}
+
+export function dropAlertSettings(db: Database.Database) {
+  db.exec(`
+    DROP TABLE IF EXISTS alert_person_settings;
+    DROP TABLE IF EXISTS alert_profile_settings;
+  `);
 }
 
 export function addAlertMarks(db: Database.Database) {
@@ -71,6 +105,7 @@ export function dropAlertMarks(db: Database.Database) {
 }
 
 export function dropAlertTables(db: Database.Database) {
+  dropAlertSettings(db);
   dropAlertMarks(db);
   db.exec(`
     DROP TABLE IF EXISTS alert_evaluations;

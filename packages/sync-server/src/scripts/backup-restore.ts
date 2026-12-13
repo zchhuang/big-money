@@ -2,26 +2,32 @@
 // Usage: yarn workspace @actual-app/sync-server backup:restore <backup-file>
 //   --to <data-dir> [--identity <key-file>] [--dry-run] [--replace]
 //   [--without-vault-key] [--allow-unknown]
+// With --from-offsite, <backup-file> is a backup's name in the off-site
+// bucket (BACKUP_S3_…), or `latest`; it is downloaded to a private temporary
+// folder, restored exactly as a local one, and the download removed.
 // The vault key comes from PLAID_ENCRYPTION_KEY. Without --identity, the
 // backup key is asked for and not echoed. Refuses while a server runs on the
 // target. With --allow-unknown, an unrecorded backup needs "restore" typed,
 // or piped in (`echo restore | …`); the end of input counts as no.
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readFile, rm } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { parseIdentities } from '#backups/archive';
 import { readVaultKey } from '#backups/config';
 import { confirmRestore } from '#backups/confirm';
 import { BACKUP_HISTORY, BackupError } from '#backups/models';
+import { downloadOffsiteBackup, makeOffsiteStaging } from '#backups/offsite';
+import { readOffsiteConfig } from '#backups/offsite-config';
 import { restoreBackup } from '#backups/restore';
 import type { UnknownBackup } from '#backups/restore';
+import { createS3Target } from '#backups/s3-target';
 import { config } from '#load-config';
 import { migrationTitles } from '#migrations';
 import { askForPassword } from '#util/prompt';
 
 const USAGE =
-  'Usage: backup:restore <backup-file> --to <data-dir> [--identity <key-file>] [--dry-run] [--replace] [--without-vault-key] [--allow-unknown]';
+  'Usage: backup:restore <backup-file> --to <data-dir> [--identity <key-file>] [--dry-run] [--replace] [--without-vault-key] [--allow-unknown] [--from-offsite (then <backup-file> is a name, or latest)]';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -32,6 +38,7 @@ const { values, positionals } = parseArgs({
     replace: { type: 'boolean', default: false },
     'without-vault-key': { type: 'boolean', default: false },
     'allow-unknown': { type: 'boolean', default: false },
+    'from-offsite': { type: 'boolean', default: false },
   },
 });
 const archive = positionals[0];
@@ -53,7 +60,35 @@ async function confirmUnknown(backup: UnknownBackup): Promise<boolean> {
   return confirmRestore(process.stdin, process.stdout);
 }
 
+let download: string | null = null;
 try {
+  let archivePath = archive;
+  if (values['from-offsite']) {
+    const offsite = readOffsiteConfig();
+    if (!offsite) throw new BackupError('offsite-not-configured');
+    // Ciphertext only, in a folder only this user can read; removed below.
+    // Beside --to, on the disk the restore writes to (for a dry run with no
+    // --to, in this server's data folder): a container's tmpdir may be
+    // memory, too small for a backup.
+    const parent = values.to
+      ? dirname(resolve(values.to))
+      : resolve(config.get('dataDir'));
+    download = await makeOffsiteStaging(parent);
+    const downloaded = await downloadOffsiteBackup(
+      createS3Target(offsite),
+      archive,
+      download,
+    );
+    archivePath = downloaded.path;
+    console.log(
+      `Downloaded ${archivePath.slice(download.length + 1)} from the off-site bucket.`,
+    );
+    if (downloaded.checksumMissing) {
+      console.log(
+        'WARNING: its .sha256 is not in the bucket, so the download is not checked against it. The restore still checks the backup itself (its encryption and every file in it).',
+      );
+    }
+  }
   const identities = parseIdentities(
     values.identity
       ? await readFile(values.identity, 'utf8')
@@ -62,7 +97,7 @@ try {
         ),
   );
   const report = await restoreBackup({
-    archive,
+    archive: archivePath,
     identities,
     target: values.to,
     vaultKey: readVaultKey(),
@@ -112,5 +147,7 @@ Vault key: ${
       ? error.message
       : `Restore failed (${error instanceof Error && 'code' in error ? String(error.code) : 'unexpected error'}). Nothing was changed in the target folder.`,
   );
-  process.exit(1);
+  process.exitCode = 1;
+} finally {
+  if (download) await rm(download, { recursive: true, force: true });
 }

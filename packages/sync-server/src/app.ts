@@ -8,7 +8,12 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 
 import { bootstrap, getAccountDb } from './account-db';
-import { createAlertsRouter, createAlertStore } from './alerts/index';
+import {
+  createAlertSettings,
+  createAlertsRouter,
+  createAlertStore,
+  enqueueEvaluation,
+} from './alerts/index';
 import * as accountApp from './app-account';
 import * as akahuApp from './app-akahu/app-akahu.js';
 import * as corsApp from './app-cors-proxy';
@@ -22,7 +27,7 @@ import {
   plaidRuntimeForJobs,
   startBackgroundJobs as startBackgroundJobsFor,
 } from './background-jobs';
-import { backupHealth } from './backups/health';
+import { backupHealth, offsiteHealth } from './backups/health';
 import { backupJobDepsFromEnv } from './backups/runtime';
 import { allowsFixtureData, createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
@@ -119,16 +124,29 @@ app.use(
 // inbox is on exactly when Plaid is configured; without it the list is empty.
 app.use(
   '/alerts',
-  createAlertsRouter(profileId => {
-    const plaid = readPlaidConfig();
-    return plaid
-      ? createAlertStore(
-          getAccountDb().db,
-          createVault(plaid.encryptionKey),
-          profileId,
-        )
-      : null;
-  }),
+  createAlertsRouter(
+    profileId => {
+      const plaid = readPlaidConfig();
+      return plaid
+        ? createAlertStore(
+            getAccountDb().db,
+            createVault(plaid.encryptionKey),
+            profileId,
+          )
+        : null;
+    },
+    Date.now,
+    profileId => {
+      const plaid = readPlaidConfig();
+      if (!plaid) return null;
+      const db = getAccountDb().db;
+      const vault = createVault(plaid.encryptionKey);
+      return createAlertSettings(db, vault, profileId, () =>
+        createFinancialStore(db, vault, profileId).accounts(),
+      );
+    },
+    profileId => enqueueEvaluation(getServerJobs(), profileId),
+  ),
 );
 
 if (config.get('corsProxy.enabled')) {
@@ -191,7 +209,16 @@ app.get('/health', (_req, res) => {
     status: 'UP',
     ...(jobs ? { jobs } : {}),
     // Times and flags only: this route is unauthenticated.
-    ...(backups && serverJobs ? { backups: backupHealth(serverJobs) } : {}),
+    ...(backups && serverJobs
+      ? {
+          backups: {
+            ...backupHealth(serverJobs),
+            ...(backups.offsite
+              ? { offsite: offsiteHealth(serverJobs, backups.offsiteReport) }
+              : {}),
+          },
+        }
+      : {}),
   });
 });
 

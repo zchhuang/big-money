@@ -2,9 +2,12 @@
 // payloads are sealed with the vault, bound to their profile and alert id.
 import type Database from 'better-sqlite3';
 
-import type { Vault } from '#financial/models';
-
-import type { AlertSeverity, AlertState, AlertType } from './models';
+import type {
+  AlertSeverity,
+  AlertState,
+  AlertType,
+  AlertVault,
+} from './models';
 
 export type AlertRow = {
   id: string;
@@ -49,7 +52,7 @@ const COLUMNS =
 
 export function createAlertRepository(
   db: Database.Database,
-  vault: Vault,
+  vault: AlertVault,
   profileId: string,
 ) {
   function context(id: string) {
@@ -222,6 +225,22 @@ export function createAlertRepository(
       db.prepare(
         `DELETE FROM alert_subject_marks WHERE profile_id = ? AND type = ? AND subject = ?`,
       ).run(profileId, type, subject);
+    },
+
+    /**
+     * A dedupe key that does not show what it stands for: a keyed digest
+     * of the type and the source's own key, keyed per profile.
+     */
+    keyFor(type: AlertType, key: string): string {
+      return vault.digest(`${type}\u0000${key}`, `alert-key:${profileId}`);
+    },
+
+    /** Resolves every open alert of a type. */
+    resolveAll(type: AlertType, now: number) {
+      db.prepare(
+        `UPDATE alerts SET state = 'resolved', resolved_at = ?
+         WHERE profile_id = ? AND type = ? AND state = 'open'`,
+      ).run(now, profileId, type);
     },
 
     resolve(id: string, now: number) {
