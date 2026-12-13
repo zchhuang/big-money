@@ -853,7 +853,12 @@ describe('replacing a re-linked bank account in the budget', () => {
     {
       opening,
       lost,
-    }: { opening?: string; lost?: 'applied' | 'not-applied' } = {},
+      undo = 'exact',
+    }: {
+      opening?: string;
+      lost?: 'applied' | 'not-applied';
+      undo?: 'exact' | 'start-date';
+    } = {},
   ) {
     calls = [];
     let mappedTo: string | null = null;
@@ -895,7 +900,7 @@ describe('replacing a re-linked bank account in the budget', () => {
           walletRows: [],
           revision: 'r'.repeat(64),
           ...((body as { replaces?: string }).replaces
-            ? { replaced: { rows: old, opening: opening ?? null } }
+            ? { replaced: { rows: old, opening: opening ?? null, undo } }
             : {}),
         };
       }
@@ -959,10 +964,17 @@ describe('replacing a re-linked bank account in the budget', () => {
       choose: [],
       kept: [kept],
       opening: null,
+      undo: 'exact',
     });
     // Only the fee is new: the rent is the old row, taken over.
     expect(preview.summary.rows).toBe(1);
     expect(preview.overlaps).toEqual([]);
+  });
+
+  it('says when the undo will put back only the start date', async () => {
+    const { old } = await seedOld();
+    fakeServer(old, null, { undo: 'start-date' });
+    expect((await previewed()).replacement?.undo).toBe('start-date');
   });
 
   it('writes the new import IDs and maps in the replacement, sending what it took over', async () => {

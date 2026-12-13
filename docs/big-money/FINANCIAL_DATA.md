@@ -975,7 +975,10 @@ with a second Starting Balance.
   409 `financial-undo-expired`, and changes nothing. The record is sealed
   with the new account's definition, at about 190 bytes per row link
   (tested with 3,000 links, under 200 each), and is sealed again on each
-  refresh while it lasts. Leaving the start date out of a plain map is 400
+  refresh while it lasts. Above 20,000 links (about 4 MB) it keeps only
+  the start date: the undo then puts back the start date but not the row
+  links, and `/preview` says so (`replaced.undo` is `start-date`, otherwise
+  `exact`). Leaving the start date out of a plain map is 400
   `invalid-financial-date`. The plan then carries one opening for the Actual
   account, the new account's (tested, with its undo).
 - **The budget side** (loot-core, W2.3 slice 4 M2b,
@@ -997,6 +1000,10 @@ with a second Starting Balance.
     (`big-money-replacement-<account>` preference). Then it sends `/map`
     with `replaces`, `adopt` and `adoptOpening`. A refusal puts the rows
     back. A lost answer keeps them only if the server mapped.
+  - The preview's `replacement.undo` passes on the server's `exact` or
+    `start-date`. The budget's own undo always restores the rows' import
+    IDs; after a start-date-only undo, the old account's next sync finds its
+    rows by import ID.
   - `financial-account-replace-undo` maps the old account back on the
     server, then restores the rows' import IDs and drops the record. On 409
     `financial-undo-expired` the replacement stays and the record is

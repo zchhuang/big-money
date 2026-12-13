@@ -40,6 +40,12 @@ export type ReplacementPreview = SortedReplacement & {
   replaces: string;
   /** The old opening row the new link takes over, if both have one. */
   opening: string | null;
+  /**
+   * `start-date`: the old link has too many rows for the server to keep, so
+   * an undo puts back its start date and these rows' import IDs, not its
+   * links to them; its next sync finds them by import ID.
+   */
+  undo: 'exact' | 'start-date';
 };
 
 /** What the budget changed for a replacement, so it can be undone. */

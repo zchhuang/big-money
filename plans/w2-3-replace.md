@@ -322,6 +322,9 @@ with the conditions below each decision; the user may revisit any of them.
       kept, the next sync adding nothing (by row ID, and by import ID
       alone), an exact undo, and the refusal, changed-row and lost-answer
       paths.
+  - Above 20,000 row links the undo keeps only the start date (coordinator,
+    re-review of #108); the preview says so, and M3 shows "Undo will
+    restore the start date only for an account this large".
   - Not in M2b: replacing Actual's own bank sync (its link fields and rows,
     the first acceptance bullet). It needs the cutoff and the
     provider-never-called check, so it lands apart.

@@ -431,5 +431,10 @@ export type MappingPreview = {
   replaced?: {
     rows: Array<{ canonicalId: string; actualTransactionId: string }>;
     opening: string | null;
+    /**
+     * `start-date`: the old account has more row links than the undo keeps
+     * (20,000), so undoing it puts back only its start date.
+     */
+    undo: 'exact' | 'start-date';
   };
 };

@@ -617,7 +617,7 @@ async function previewFinancialAccount({
       data: {
         ...preview.data,
         ...(await describeHistory(actualAccountId, rest)),
-        replacement: { replaces, ...sorted, opening },
+        replacement: { replaces, ...sorted, opening, undo: replaced.undo },
       },
     };
   }

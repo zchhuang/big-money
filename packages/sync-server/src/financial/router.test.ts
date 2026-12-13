@@ -2009,6 +2009,7 @@ describe('financial API replacing a mapping', () => {
       expect(response.body.data.replaced).toEqual({
         rows: [{ canonicalId: oldRent, actualTransactionId: 'row-rent' }],
         opening: 'row-open',
+        undo: 'exact',
       });
       expect(plan()).toEqual(planBefore);
       expect(mapped(before.id).actualAccountId).toBe('actual-checking');
@@ -2223,6 +2224,56 @@ describe('financial API replacing a mapping', () => {
         replaces: after.id,
       }).expect(200);
       expect(plan()).toEqual(planBefore);
+    });
+
+    it('keeps only the start date for the undo of an account above the link limit, and says so in the preview', () => {
+      const { before, after, newRent } = seedInBudget();
+      const [coffee] = store().ingest(old, [
+        { ...observation(before.id, 'coffee', '-450'), version: 2 },
+      ]);
+      store().acknowledgeLedger(fileId, {
+        transactions: [
+          { canonicalId: coffee.id, actualTransactionId: 'row-coffee' },
+        ],
+        removals: [],
+      });
+      // Two links: one at the limit keeps them, one below it does not.
+      const limited = (limit: number) =>
+        createFinancialStore(getAccountDb().db, vault, ME, {
+          snapshotLinkLimit: limit,
+        });
+      const previewWith = (limit: number) =>
+        limited(limit).previewMapping(
+          after.id,
+          fileId,
+          'actual-checking',
+          '2026-11-01',
+          'USD',
+          { replaces: before.id },
+        ).replaced?.undo;
+      expect(previewWith(2)).toBe('exact');
+      expect(previewWith(1)).toBe('start-date');
+      // Adoption still holds to the old mapping, though it is not kept.
+      limited(1).mapAccount(after.id, fileId, 'actual-checking', '2026-11-01', {
+        replaces: before.id,
+        adopt: [{ canonicalId: newRent, actualTransactionId: 'row-rent' }],
+      });
+      expect(
+        createFinancialRepository(getAccountDb().db, vault, ME).definition(
+          after.id,
+        ).replaced?.[fileId],
+      ).toEqual({ account: before.id, importStartDate: '2026-11-01' });
+      limited(1).mapAccount(before.id, fileId, 'actual-checking', undefined, {
+        replaces: after.id,
+      });
+      expect(mapped(before.id)).toEqual({
+        actualAccountId: 'actual-checking',
+        importStartDate: '2026-11-01',
+      });
+      expect(
+        plan().openings.find(o => o.financialAccountId === before.id)
+          ?.actualTransactionId,
+      ).toBeNull();
     });
 
     it('undoes a replacement recorded before the mapping was kept, putting back the start date', async () => {

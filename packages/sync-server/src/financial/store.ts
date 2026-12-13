@@ -5,6 +5,7 @@ import { createPortfolioRepository } from './portfolio/repository';
 import { createRefundRepository } from './refunds/repository';
 import { createFinancialRepository } from './repository';
 import { createFinancialService } from './service';
+import type { FinancialServiceOptions } from './service';
 import { createTransferRepository } from './transfers/repository';
 
 // Composition entry point for a financial profile's records. Build it only
@@ -17,6 +18,7 @@ export function createFinancialStore(
   db: Database.Database,
   vault: Vault,
   profileId: string,
+  options: FinancialServiceOptions = {},
 ) {
   if (
     typeof profileId !== 'string' ||
@@ -30,5 +32,6 @@ export function createFinancialStore(
     createPortfolioRepository(db, vault, profileId),
     createTransferRepository(db, vault, profileId),
     createRefundRepository(db, vault, profileId),
+    options,
   );
 }
