@@ -120,7 +120,7 @@ jobs:
         with:
           download-translations: 'false'
           # `yarn rebuild-electron` below rebuilds native modules for Electron.
-          cache-key-suffix: electron
+          cache-variant: electron-e2e
       - name: Trust the repository directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 

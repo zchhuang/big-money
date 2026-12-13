@@ -28,12 +28,22 @@
   the others (364–365 MB against 348 MB). In docker (linux/amd64), argon2
   loads from its prebuild, and fails with that exact message once an arm64
   `argon2.node` sits in `build/Release`.
-- **Change:** the setup action takes `cache-key-suffix` (appended to the
-  node_modules key); Electron PR's build and e2e's Functional Desktop App
-  pass `electron`, so they keep their own cache.
+- **Change:** the setup action takes `cache-variant`, placed before the OS
+  in the node_modules key: `yarn-v2-<variant>-<os>-<node>-<hash>`, against
+  `yarn-v2-<os>-<node>-<hash>` for every other job. Electron PR's build passes
+  `electron-pack` (x64 then arm64 on the host), e2e's Functional Desktop App
+  `electron-e2e` (x64 in its container). No key is a prefix of another, which
+  matters because actions/cache restores a prefix match of the primary key
+  when there is no exact one (GitHub docs, dependency caching reference,
+  "Cache key matching": "If there is no hit, it searches for prefix-matches
+  for `key`"), with `cache-hit` false; a suffix after the hash would have let
+  the shared key restore an Electron entry and save it again. The version
+  goes from v1 to v2 so entries already poisoned are never restored.
+- **Review fix (same PR):** the first version appended the variant after the
+  hash; review pointed out the prefix fallback above.
 - **Checks:** the edited YAML parses; `yarn lint:fix` clean. Workflow
-  behaviour is awaiting this PR's CI (Electron job should miss and save
-  `…-electron`; `test` restores the plain key).
-- **Remaining:** entries already saved by an Electron job stay in their PR's
-  cache scope (PR 100's 364 MB entry, for one) until the lockfile changes or
-  they are deleted (`gh cache delete <id>`); not deleted here.
+  behaviour is awaiting this PR's CI (the Electron and desktop e2e jobs
+  should miss and save their own `yarn-v2-electron-…` keys, `test` the plain
+  `yarn-v2-Linux-…` key).
+- **Remaining:** old `yarn-v1-…` entries, poisoned ones included (PR 100's
+  364 MB entry), are left for GitHub to evict; nothing restores them now.
