@@ -99,6 +99,12 @@ export type BalanceLowAlert = {
   };
 };
 
+/** One of this person's phones stopped receiving pushes (W10 M3). */
+export type ChannelStoppedAlert = {
+  type: 'channel.push_stopped';
+  payload: { channelId: string; label: string };
+};
+
 /** An exact amount: signed minor units of its currency. */
 export type AlertMoney = { code: string; scale: number; minor: string };
 
@@ -116,6 +122,40 @@ export type PersonAlertSettings = {
   timezone: string | null;
   /** HH:MM in `timezone`. */
   summaryTime: string;
+  /** When pushes wait, in `timezone`; null is none. */
+  quietHours: { start: string; end: string } | null;
+  /** What a push shows: amounts and merchants, or generic text. */
+  lockScreen: 'detailed' | 'generic';
+};
+
+/** One of this person's phones (a Bark app). Never its keys. */
+export type AlertChannel = {
+  id: string;
+  kind: 'bark';
+  label: string;
+  /** pending until a test push gets through; gone when Bark lost it. */
+  state: 'pending' | 'active' | 'gone';
+  createdAt: string;
+  lastSuccessAt: string | null;
+  lastDelivery: {
+    kind: 'alert' | 'test';
+    state: 'queued' | 'sent' | 'failed' | 'gone' | 'suppressed' | 'expired';
+    at: string;
+    errorCode: string | null;
+  } | null;
+};
+
+/** Shown once, to type into Bark: Settings, Encryption. */
+export type AlertChannelSecret = {
+  algorithm: 'AES256';
+  mode: 'GCM';
+  key: string;
+  iv: string;
+};
+
+export type AlertChannelTest = {
+  status: 'sent' | 'gone' | 'retry' | 'failed';
+  code: string | null;
 };
 
 export type AlertSettings = {
@@ -137,6 +177,7 @@ export type AlertEntity = (
   | BackupAttentionAlert
   | TransactionLargeAlert
   | BalanceLowAlert
+  | ChannelStoppedAlert
 ) & {
   id: string;
   severity: AlertSeverity;

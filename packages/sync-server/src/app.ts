@@ -9,9 +9,12 @@ import rateLimit from 'express-rate-limit';
 
 import { bootstrap, getAccountDb } from './account-db';
 import {
+  createAlertDelivery,
   createAlertSettings,
   createAlertsRouter,
   createAlertStore,
+  createDeliveryRouter,
+  enqueueDelivery,
   enqueueEvaluation,
 } from './alerts/index';
 import * as accountApp from './app-account';
@@ -114,6 +117,25 @@ app.use(
           profileId,
         )
       : null;
+  }),
+);
+
+// A person's phones (W10 M3), on exactly when alerts are.
+app.use(
+  '/alerts',
+  createDeliveryRouter(profileId => {
+    const plaid = readPlaidConfig();
+    if (!plaid) return null;
+    return createAlertDelivery(
+      getAccountDb().db,
+      createVault(plaid.encryptionKey),
+      profileId,
+      {
+        enqueue: (channelId, runAt) =>
+          enqueueDelivery(getServerJobs(), profileId, channelId, runAt),
+        onChannelGone: () => enqueueEvaluation(getServerJobs(), profileId),
+      },
+    );
   }),
 );
 

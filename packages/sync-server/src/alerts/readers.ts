@@ -13,6 +13,8 @@ import type {
 } from './models';
 import type { AlertService } from './service';
 import { lowBalances } from './sources/balance-low';
+import { channelAttention } from './sources/channel-attention';
+import type { ChannelFacts } from './sources/channel-attention';
 import {
   connectionAttention,
   connectionKey,
@@ -236,6 +238,7 @@ export function readProfileReports({
   connections,
   linkedAt,
   evaluatedAt,
+  channels,
 }: {
   financial: FinancialReads & BalanceReads;
   alerts: Pick<
@@ -249,6 +252,8 @@ export function readProfileReports({
   connections: ConnectionFacts[];
   linkedAt: ReadonlyMap<string, string>;
   evaluatedAt: number;
+  /** The profile's phones, for their stopped-phone alerts (W10 M3). */
+  channels?: readonly ChannelFacts[];
 }): (SourceReport | EventReport)[] {
   const choices = settings.profile();
   const large = choices['transaction.large'];
@@ -256,6 +261,7 @@ export function readProfileReports({
   const reports: (SourceReport | EventReport)[] = [
     connectionAttention(connections),
   ];
+  if (channels) reports.push(channelAttention(channels));
   if (large.enabled) {
     reports.push(
       readLargeTransactions({

@@ -115,6 +115,18 @@ function readMoney(raw: unknown): Money {
   return { code: raw.code, scale: raw.scale, minor };
 }
 
+function channelStopped(raw: unknown): AlertPayloads['channel.push_stopped'] {
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('alert-payload-invalid');
+  }
+  const channelId = field(raw, 'channelId');
+  const label = field(raw, 'label');
+  if (typeof channelId !== 'string' || typeof label !== 'string') {
+    throw new Error('alert-payload-invalid');
+  }
+  return { channelId, label };
+}
+
 function balanceLow(raw: unknown): AlertPayloads['balance.low'] {
   if (typeof raw !== 'object' || raw === null) {
     throw new Error('alert-payload-invalid');
@@ -239,6 +251,7 @@ const parsers: { [T in AlertType]: (raw: unknown) => AlertPayloads[T] } = {
   'backup.attention': backupAttention,
   'transaction.large': transactionLarge,
   'balance.low': balanceLow,
+  'channel.push_stopped': channelStopped,
 };
 
 export function isAlertType(value: unknown): value is AlertType {

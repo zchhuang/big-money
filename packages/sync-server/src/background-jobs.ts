@@ -36,11 +36,15 @@ import { createVault } from '#plaid/vault';
 import {
   backupAttention,
   connectionKey,
+  createAlertDelivery,
   createAlertHousekeeping,
   createAlertSettings,
   createAlertStore,
+  deliverJob,
+  enqueueDelivery,
   enqueueEvaluation,
   evaluateJob,
+  readAlertChannels,
   readProfileReports,
   scheduleSweep,
   sweepJob,
@@ -138,8 +142,18 @@ function registerAlertJobs(
 ) {
   const vault = createVault(plaid.config.encryptionKey);
   const profiles = createProfileService(db);
+  const openDelivery = (profileId: string) =>
+    createAlertDelivery(db, vault, profileId, {
+      enqueue: (channelId, runAt) =>
+        enqueueDelivery(getServerJobs(), profileId, channelId, runAt),
+      onChannelGone: () => enqueueEvaluation(getServerJobs(), profileId),
+    });
   const deps = {
     openAlerts: (profileId: string) => createAlertStore(db, vault, profileId),
+    fanOut: (profileId: string, surfaced: string[]) =>
+      openDelivery(profileId).fanOut(
+        createAlertStore(db, vault, profileId).occurrences(surfaced),
+      ),
     readReports: (
       profileId: string,
       _signal: AbortSignal,
@@ -160,6 +174,7 @@ function registerAlertJobs(
           items.map(item => [connectionKey('plaid', item.id), item.createdAt]),
         ),
         evaluatedAt,
+        channels: readAlertChannels(db, vault, profileId),
       });
       // Backups are the server's, so only its owner is told (W8.2). With
       // backups off, the report has no subject and an old alert goes.
@@ -186,6 +201,7 @@ function registerAlertJobs(
   };
   registerJob(evaluateJob(deps));
   registerJob(sweepJob(deps));
+  registerJob(deliverJob({ openDelivery }));
 }
 
 /**

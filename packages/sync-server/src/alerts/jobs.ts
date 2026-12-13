@@ -18,6 +18,8 @@ export const SWEEP_JOB = 'alerts.sweep';
 const EVALUATE_KEY = 'all';
 const SWEEP_SCHEDULE = 'alerts.sweep';
 export const SWEEP_EVERY_MS = 60 * 60_000;
+/** A push of a deleted alert is kept this long: past the 24h stale cut. */
+const DELIVERY_LOG_GONE_MS = 2 * 24 * 3_600_000;
 
 /**
  * One profile's reports, one per alert type a source covers. `evaluatedAt`
@@ -36,6 +38,11 @@ export type AlertJobDeps = {
   watchedProfiles: () => string[];
   housekeeping: AlertHousekeeping;
   resolveJobs: () => Jobs | null;
+  /**
+   * Pushes what an evaluation surfaced (W10 M3). A failure here is logged
+   * and never undoes the evaluation: the inbox has every alert anyway.
+   */
+  fanOut?: (profileId: string, surfaced: string[]) => void;
   now?: () => number;
 };
 
@@ -82,9 +89,22 @@ export function evaluateJob(deps: AlertJobDeps): JobDefinition<EmptyPayload> {
       const reports = await deps.readReports(owner.id, signal, evaluatedAt);
       signal.throwIfAborted();
       const alerts = deps.openAlerts(owner.id);
+      const surfaced: string[] = [];
       for (const report of reports) {
-        if ('kind' in report) alerts.applyEvents(report, evaluatedAt, now());
-        else alerts.apply(report, evaluatedAt, now());
+        const result =
+          'kind' in report
+            ? alerts.applyEvents(report, evaluatedAt, now())
+            : alerts.apply(report, evaluatedAt, now());
+        surfaced.push(...result.surfaced);
+      }
+      if (deps.fanOut && surfaced.length > 0) {
+        try {
+          deps.fanOut(owner.id, surfaced);
+        } catch (error) {
+          console.warn('alert-delivery-fan-out-failed', {
+            name: error instanceof Error ? error.name : 'unknown',
+          });
+        }
       }
     },
   };
@@ -106,6 +126,11 @@ export function sweepJob(deps: AlertJobDeps): JobDefinition<EmptyPayload> {
       }
       // Alerts no one can see any more go: resolved past the inbox window.
       deps.housekeeping.purgeResolved(now() - RESOLVED_KEPT_MS);
+      // Pushes of alerts that are gone, once past the delivery window.
+      deps.housekeeping.purgeDeliveries(
+        now() - DELIVERY_LOG_GONE_MS,
+        now() - RESOLVED_KEPT_MS,
+      );
       // An event stays in Needs you for a week at most.
       deps.housekeeping.expireEvents(EVENT_TYPES, now() - EVENT_OPEN_MS, now());
       // Otherwise it only queues each profile's own job, which runs under

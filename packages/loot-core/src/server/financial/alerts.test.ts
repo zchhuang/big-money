@@ -59,7 +59,12 @@ describe('alert handlers', () => {
         },
         'balance.low': { enabled: false, accounts: [] },
       },
-      person: { timezone: null, summaryTime: '08:00' },
+      person: {
+        timezone: null,
+        summaryTime: '08:00',
+        quietHours: { start: '22:00', end: '07:00' },
+        lockScreen: 'detailed' as const,
+      },
     };
     const read = vi.spyOn(requests, 'getJSON').mockResolvedValue(settings);
     expect(await app.handlers['alerts-settings-get']()).toEqual({
@@ -79,6 +84,42 @@ describe('alert handlers', () => {
       data: settings,
     });
     expect(patch).toHaveBeenCalledWith(alertsUrl('/settings'), change, headers);
+  });
+
+  it("calls this person's phones at /alerts/channels", async () => {
+    const add = vi.spyOn(requests, 'post').mockResolvedValue({});
+    await app.handlers['alerts-channel-add']({
+      target: 'https://bark.test/DEVICE1',
+      label: 'Phone',
+      appUrl: 'https://bm.test',
+    });
+    expect(add).toHaveBeenLastCalledWith(
+      alertsUrl('/channels'),
+      {
+        target: 'https://bark.test/DEVICE1',
+        label: 'Phone',
+        appUrl: 'https://bm.test',
+      },
+      headers,
+    );
+    await app.handlers['alerts-channel-test']({ id: 'a/b' });
+    expect(add).toHaveBeenLastCalledWith(
+      alertsUrl('/channels/a%2Fb/test'),
+      {},
+      headers,
+    );
+    await app.handlers['alerts-channel-key']({ id: 'c1' });
+    expect(add).toHaveBeenLastCalledWith(
+      alertsUrl('/channels/c1/key'),
+      {},
+      headers,
+    );
+    const remove = vi.spyOn(requests, 'del').mockResolvedValue({});
+    await app.handlers['alerts-channel-remove']({ id: 'c1' });
+    expect(remove).toHaveBeenCalledWith(alertsUrl('/channels/c1'), {}, headers);
+    const list = vi.spyOn(requests, 'getJSON').mockResolvedValue([]);
+    expect(await app.handlers['alerts-channels-get']()).toEqual({ data: [] });
+    expect(list).toHaveBeenCalledWith(alertsUrl('/channels'), headers);
   });
 
   it('returns a refused setting as its reason', async () => {

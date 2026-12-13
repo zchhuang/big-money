@@ -83,6 +83,76 @@ export function addAlertTables(db: Database.Database) {
   db.exec(ALERT_TABLES);
   addAlertMarks(db);
   addAlertSettings(db);
+  addAlertDelivery(db);
+}
+
+/**
+ * Phone delivery (W10 M3): each person's channels (a Bark phone; its
+ * server, device key and AES key sealed together) and one row per push of
+ * an alert occurrence to a channel. A person's quiet hours and lock-screen
+ * choice join their settings; NULL there is the default.
+ */
+export const ALERT_DELIVERY_TABLES = `
+    CREATE TABLE IF NOT EXISTS alert_channels (
+      id TEXT PRIMARY KEY,
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK(kind IN ('bark')),
+      label TEXT NOT NULL,
+      config TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('pending','active','gone')),
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      last_success_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS alert_channels_person
+      ON alert_channels(profile_id, user_id);
+    CREATE TABLE IF NOT EXISTS alert_deliveries (
+      id TEXT PRIMARY KEY,
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      channel_id TEXT NOT NULL REFERENCES alert_channels(id) ON DELETE CASCADE,
+      alert_id TEXT,
+      occurrence TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('alert','test')),
+      state TEXT NOT NULL
+        CHECK(state IN ('queued','sent','failed','gone','suppressed','expired')),
+      push_id TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      error_code TEXT,
+      due_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      sent_at INTEGER,
+      UNIQUE(channel_id, occurrence)
+    );
+    CREATE INDEX IF NOT EXISTS alert_deliveries_due
+      ON alert_deliveries(channel_id, state, due_at);
+`;
+
+const PERSON_COLUMNS = ['quiet_hours', 'lock_screen'] as const;
+
+export function addAlertDelivery(db: Database.Database) {
+  db.exec(ALERT_DELIVERY_TABLES);
+  const existing = new Set(
+    db
+      .prepare<[], { name: string }>(`PRAGMA table_info(alert_person_settings)`)
+      .all()
+      .map(column => column.name),
+  );
+  for (const column of PERSON_COLUMNS) {
+    if (!existing.has(column)) {
+      db.exec(`ALTER TABLE alert_person_settings ADD COLUMN ${column} TEXT`);
+    }
+  }
+}
+
+export function dropAlertDelivery(db: Database.Database) {
+  db.exec(`
+    DROP TABLE IF EXISTS alert_deliveries;
+    DROP TABLE IF EXISTS alert_channels;
+  `);
+  for (const column of PERSON_COLUMNS) {
+    db.exec(`ALTER TABLE alert_person_settings DROP COLUMN ${column}`);
+  }
 }
 
 export function addAlertSettings(db: Database.Database) {
@@ -105,6 +175,10 @@ export function dropAlertMarks(db: Database.Database) {
 }
 
 export function dropAlertTables(db: Database.Database) {
+  db.exec(`
+    DROP TABLE IF EXISTS alert_deliveries;
+    DROP TABLE IF EXISTS alert_channels;
+  `);
   dropAlertSettings(db);
   dropAlertMarks(db);
   db.exec(`

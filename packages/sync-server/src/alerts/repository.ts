@@ -282,6 +282,19 @@ export function createAlertRepository(
     },
 
     /** Ids among `ids` that are this profile's alerts. */
+    /** When each of these alerts last changed (epoch ms). */
+    changedAt(ids: string[]): { id: string; changedAt: number }[] {
+      if (ids.length === 0) return [];
+      return db
+        .prepare<string[], { id: string; changed_at: number }>(
+          `SELECT id, changed_at FROM alerts WHERE profile_id = ? AND id IN (${ids
+            .map(() => '?')
+            .join(', ')})`,
+        )
+        .all(profileId, ...ids)
+        .map(row => ({ id: row.id, changedAt: row.changed_at }));
+    },
+
     existing(ids: string[]): string[] {
       if (ids.length === 0) return [];
       return db
@@ -333,6 +346,25 @@ export function createAlertHousekeeping(db: Database.Database) {
             .run(before).changes;
         })
         .immediate();
+    },
+
+    /**
+     * Deletes the delivery log (W10 M3) of alerts that are gone, once it no
+     * longer counts toward a phone's hourly cap, and everything older than
+     * `before`. Not with the alert itself: a deleted alert's pushes still
+     * count toward the cap for that hour.
+     */
+    purgeDeliveries(alertGoneBefore: number, before: number): number {
+      return db
+        .prepare(
+          `DELETE FROM alert_deliveries
+           WHERE created_at < ?
+              OR (kind = 'alert' AND created_at < ? AND NOT EXISTS (
+                SELECT 1 FROM alerts
+                WHERE alerts.profile_id = alert_deliveries.profile_id
+                  AND alerts.id = alert_deliveries.alert_id))`,
+        )
+        .run(before, alertGoneBefore).changes;
     },
 
     /**

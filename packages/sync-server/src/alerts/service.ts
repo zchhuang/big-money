@@ -320,6 +320,19 @@ export function createAlertService(
       });
     },
 
+    /** Surfaced alerts with the change that surfaced them, for delivery. */
+    occurrences(ids: string[]): { id: string; changedAt: number }[] {
+      const unique = [...new Set(ids)];
+      const changed = new Map(
+        repository.changedAt(unique).map(row => [row.id, row.changedAt]),
+      );
+      // In the order they surfaced, which is the order they are pushed.
+      return unique.flatMap(id => {
+        const changedAt = changed.get(id);
+        return changedAt === undefined ? [] : [{ id, changedAt }];
+      });
+    },
+
     /** When this type was last evaluated, if ever. */
     lastEvaluatedAt(type: AlertType): number | null {
       return repository.evaluatedAt(type);

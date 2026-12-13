@@ -37,6 +37,7 @@ import { ExperimentalFeatures } from './Experimental';
 import { ExportBudget } from './Export';
 import { FormatSettings } from './Format';
 import { LanguageSettings } from './LanguageSettings';
+import { PhoneNotifications } from './PhoneNotifications';
 import { RepairTransactions } from './RepairTransactions';
 import { ResetCache, ResetSync } from './Reset';
 import { SettingsBackButton } from './SettingsBackButton';
@@ -287,6 +288,7 @@ export function GeneralSettings() {
       <SettingsGroup title={t('Budget')}>
         <BudgetTypeSettings />
       </SettingsGroup>
+      {serverURL && <PhoneNotifications />}
       {serverURL && (
         <SettingsGroup title={t('Security')}>
           <AuthSettings />
