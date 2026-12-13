@@ -903,6 +903,12 @@ export function createFinancialService(
   ): { start: string | null; isUndo: boolean } {
     const old = account(replaces, fileId);
     const mine = account(id, fileId);
+    // An investment account's budget side is its valuation rows (W5.1),
+    // which an unmap forgets and the replacement record does not keep: it
+    // is never replaced, nor replaces another, here.
+    if (old.type === 'investment' || mine.type === 'investment') {
+      throw new Error('financial-replace-investment');
+    }
     // An undo: the record of what `replaces` replaced here, which the first
     // sync that writes to it, or its unmapping, clears.
     const record = repository.definition(replaces).replaced?.[fileId];

@@ -951,7 +951,10 @@ with a second Starting Balance.
   another account is 409 `financial-adoption-mismatch`, a row already held
   409 `financial-transaction-already-mapped`, and either field outside a
   replacement (a plain map or an undo) or malformed is 400
-  `invalid-financial-adoption`. Nothing is saved when any pair fails. The
+  `invalid-financial-adoption`. Replacing an investment account, or
+  with one, is 409 `financial-replace-investment` on `/map` and `/preview`:
+  its valuation rows (W5.1) are forgotten on unmap and not kept in the
+  replacement record. Nothing is saved when any pair fails. The
   new account records, per budget, the account it replaced, that account's
   start date and its whole mapping there as stored (its opening row and
   every row link with its removal flags). Mapping the

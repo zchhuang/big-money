@@ -1825,6 +1825,48 @@ describe('financial API replacing a mapping', () => {
     });
   });
 
+  it('refuses to replace an investment account, or with one, and changes nothing', async () => {
+    const investment = { ...definition, type: 'investment' as const };
+    const { before } = seed();
+    // The new account is an investment account.
+    const after = store().registerAccount(
+      { provider: 'fixture', connectionId: 'connection-new-broker' },
+      'account-7',
+      investment,
+    );
+    // The old account is one, mapped off budget elsewhere in the budget.
+    const oldBroker = store().registerAccount(
+      { provider: 'fixture', connectionId: 'connection-broker' },
+      'account-9',
+      investment,
+    );
+    store().mapAccount(oldBroker.id, fileId, 'actual-brokerage', null, {
+      offBudget: true,
+    });
+    const newBank = store().registerAccount(
+      { provider: 'fixture', connectionId: 'connection-bank' },
+      'account-8',
+      definition,
+    );
+    for (const [id, replaces, actualAccountId] of [
+      [after.id, before.id, 'actual-checking'],
+      [newBank.id, oldBroker.id, 'actual-brokerage'],
+    ] as const) {
+      for (const path of ['map', 'preview']) {
+        const response = await send(`/accounts/${id}/${path}`, {
+          actualAccountId,
+          importStartDate: '2026-11-01',
+          offBudget: true,
+          replaces,
+          ...(path === 'preview' ? { budgetCurrency: 'USD' } : {}),
+        }).expect(409);
+        expect(response.body.reason).toBe('financial-replace-investment');
+      }
+      expect(mapped(replaces).actualAccountId).toBe(actualAccountId);
+      expect(mapped(id).actualAccountId).toBeNull();
+    }
+  });
+
   describe('adopting the old rows in the replacement', () => {
     // The old account's rent and opening are in the budget; the replacement
     // pairs the new account's rent and opening with those same budget rows.

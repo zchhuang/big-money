@@ -33,6 +33,7 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-looks-mapped': 409,
   'financial-replace-mismatch': 409,
   'financial-adoption-mismatch': 409,
+  'financial-replace-investment': 409,
   'invalid-financial-adoption': 400,
   'financial-distinct-changed': 409,
   'financial-undo-expired': 409,
