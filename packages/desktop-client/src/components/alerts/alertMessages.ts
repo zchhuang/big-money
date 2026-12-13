@@ -120,9 +120,15 @@ function describeLarge(
  * An alert in the app's words. A connection alert uses the same functions
  * as its row on Bank Sync, so the two always say the same thing.
  */
+function resolvedWhen(t: TFunction, resolvedAt: string, now: number) {
+  return now - Date.parse(resolvedAt) < 60_000
+    ? t('resolved just now')
+    : t('resolved {{age}} ago', { age: formatAge(t, resolvedAt, now) });
+}
+
 function openedOrResolved(t: TFunction, alert: AlertEntity, now: number) {
   return alert.state === 'resolved' && alert.resolvedAt
-    ? t('resolved {{age}} ago', { age: formatAge(t, alert.resolvedAt, now) })
+    ? resolvedWhen(t, alert.resolvedAt, now)
     : now - Date.parse(alert.openedAt) < 60_000
       ? t('just now')
       : t('{{age}} ago', { age: formatAge(t, alert.openedAt, now) });
@@ -171,9 +177,7 @@ export function describeAlert(
       title,
       status: { label: t('resolved'), tone: 'ok' },
       hint: t('This connection is working again.'),
-      when: t('resolved {{age}} ago', {
-        age: formatAge(t, alert.resolvedAt, now),
-      }),
+      when: resolvedWhen(t, alert.resolvedAt, now),
     };
   }
   const health = healthOf(alert);

@@ -452,6 +452,23 @@ describe('AlertsPage', () => {
     expect(within(back).getByText('Back above $200.00.')).toBeInTheDocument();
   });
 
+  it('says "resolved just now" under a minute, for every type', async () => {
+    alerts = [
+      alert('conn', {}, { state: 'resolved', resolvedAt: ago(20_000) }),
+      largeAlert('big', {}, { state: 'resolved', resolvedAt: ago(20_000) }),
+      lowAlert('low', { state: 'resolved', resolvedAt: ago(20_000) }),
+    ];
+    renderPage();
+    for (const title of [
+      'Fixture conn',
+      'Fixture Furniture big',
+      'Fixture Checking low',
+    ]) {
+      const row = await rowIn('Resolved', title);
+      expect(within(row).getByText('resolved just now')).toBeInTheDocument();
+    }
+  });
+
   it('lists resolved alerts apart, without actions', async () => {
     alerts = [
       alert('done', {}, { state: 'resolved', resolvedAt: ago(2 * 24 * HOUR) }),
