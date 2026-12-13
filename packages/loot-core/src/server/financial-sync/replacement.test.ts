@@ -1,6 +1,7 @@
 import * as db from '#server/db';
 import type { PlannedTransaction } from '#types/models';
 
+import { applyLedgerPlan } from './coordinator';
 import {
   readReplacement,
   revertReplacement,
@@ -167,6 +168,43 @@ describe('writing a replacement and undoing it', () => {
       account: 'new-account',
     });
   });
+
+  it.each([
+    ["the server recorded the rows as the new link's", true],
+    ['only the import IDs say which rows they are', false],
+  ])(
+    'leaves the next sync nothing to add or change: %s',
+    async (_, recorded) => {
+      const { old } = await seedOld();
+      const sorted = await sortReplacement(ACCOUNT, NEW_ROWS, old);
+      await writeReplacement(ACCOUNT, {
+        replaces: 'old-account',
+        account: 'new-account',
+        adopt: sorted.adopt,
+        opening: null,
+      });
+      const replaced = await rows();
+      const byImportedId = new Map(
+        sorted.adopt.map(a => [a.importedId, a.rowId]),
+      );
+      const result = await applyLedgerPlan(
+        {
+          upserts: NEW_ROWS.map(transaction => ({
+            canonicalId: transaction.imported_id.slice('big-money:'.length),
+            actualTransactionId: recorded
+              ? (byImportedId.get(transaction.imported_id) ?? null)
+              : null,
+            transaction,
+          })),
+          deletions: [],
+          excluded: [],
+        },
+        async () => undefined,
+      );
+      expect(result.added).toBe(0);
+      expect(await rows()).toEqual(replaced);
+    },
+  );
 
   it('undoes back to the rows exactly as they were', async () => {
     const { old } = await seedOld();

@@ -943,7 +943,9 @@ with a second Starting Balance.
   one that still reports it (so never a sibling); 404 for another profile's
   account; 400 `invalid-financial-replacement` with `moveFrom`, or on
   `/preview` for an account mapped elsewhere in the budget. `/preview` with
-  `replaces` plans the same without saving. `/map` with `replaces` may also
+  `replaces` plans the same without saving, and adds `replaced`: the old
+  account's pairs in this budget (`{canonicalId, actualTransactionId}`) and
+  its opening row, read before the unmap. `/map` with `replaces` may also
   take `adopt`, pairs `{canonicalId, actualTransactionId}` of the new
   account's transactions and the budget rows they take over, and
   `adoptOpening`, the old opening row. They are recorded in the same
@@ -976,10 +978,31 @@ with a second Starting Balance.
   refresh while it lasts. Leaving the start date out of a plain map is 400
   `invalid-financial-date`. The plan then carries one opening for the Actual
   account, the new account's (tested, with its undo).
-- **Not yet** (M2b, M3): the app does not send `replaces`, `adopt` or
-  `adoptOpening`. The budget side (taking over the old rows' import IDs,
-  the old opening, Actual's own link fields, and the budget's undo record)
-  comes with M2b.
+- **The budget side** (loot-core, W2.3 slice 4 M2b,
+  `financial-sync/replacement.ts`):
+  - `financial-account-preview` with `replaces` sorts the old account's
+    live rows in the budget account against the new account's planned rows.
+    A row that alone fits one new row (same amount, within 7 days) is taken
+    over, a reconciled or split row included (decision 2). A transfer, or
+    several fitting rows, is the user's choice. Old rows from the new
+    account's first reported day that it does not report are kept; earlier
+    ones are history. The old opening row takes the new opening when both
+    have one. The summary and overlaps cover only the rest. A server without
+    `replaced` gives `financial-replacement-unsupported`.
+  - `financial-account-map` with `replaces` and `replacement`
+    (`{adopt, opening}` from the preview) runs under the sync lock. In one
+    mutation it checks each row still holds (otherwise
+    `financial-adoption-changed`, nothing written), gives it the new import
+    ID, and keeps a synced record of the import IDs it had
+    (`big-money-replacement-<account>` preference). Then it sends `/map`
+    with `replaces`, `adopt` and `adoptOpening`. A refusal puts the rows
+    back. A lost answer keeps them only if the server mapped.
+  - `financial-account-replace-undo` maps the old account back on the
+    server, then restores the rows' import IDs and drops the record. On 409
+    `financial-undo-expired` the replacement stays and the record is
+    dropped. No record is `financial-replacement-not-found`.
+- **Not yet:** the app does not send `replaces` (M3). Replacing Actual's own
+  bank sync (clearing its link fields, adopting its rows) is not built.
 - **Decisions** (approved 2026-12-12 with conditions):
   - A reconciled or split row that is the only candidate for a bank row is
     adopted in a replacement, relaxing slice 1's "never adopted by default"
