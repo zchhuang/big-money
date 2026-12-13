@@ -1398,24 +1398,46 @@ describe('replacing a re-linked bank account in the budget', () => {
     expect(calls.filter(([path]) => path.endsWith('/map'))).toEqual([]);
   });
 
+  // Runs `work` as device B: another CRDT node, and B's own local table,
+  // which never holds A's records (the table does not sync, and a file
+  // leaving A drops it); the synced rows are shared.
+  async function asDeviceB(work: () => Promise<unknown>) {
+    const nodeA = getClock().timestamp.node();
+    const tableA = db.runQuery<{
+      account: string;
+      node: string;
+      record: string;
+    }>('SELECT account, node, record FROM big_money_replacements', [], true);
+    db.runQuery('DELETE FROM big_money_replacements');
+    getClock().timestamp.setNode('ffffffffffffffff');
+    try {
+      await work();
+    } finally {
+      getClock().timestamp.setNode(nodeA);
+      db.runQuery('DELETE FROM big_money_replacements');
+      for (const { account, node, record } of tableA) {
+        db.runQuery(
+          'INSERT INTO big_money_replacements (account, node, record) VALUES (?, ?, ?)',
+          [account, node, record],
+        );
+      }
+    }
+  }
+
   it("leaves another device's half-done replacement alone, so only the device that made it settles it", async () => {
     const { rent, old } = await seedOld();
     const server = fakeServer(old);
     await writtenOnly(rent);
     const written = await rows();
-    // Device B: the same budget, another CRDT node. Its sync runs while
-    // A's /map is still in flight, so the new link is not mapped yet.
-    const nodeA = getClock().timestamp.node();
-    getClock().timestamp.setNode('ffffffffffffffff');
-    try {
+    // Device B syncs while A's /map is still in flight, so the new link
+    // is not mapped yet.
+    await asDeviceB(async () => {
       await syncLedger({ refresh: false });
       expect(await rows()).toEqual(written);
       expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
         error: 'financial-replacement-not-found',
       });
-    } finally {
-      getClock().timestamp.setNode(nodeA);
-    }
+    });
     // A's /map lands; A settles its own.
     server.mapping = { 'old-account': null, 'new-account': 'acct-open' };
     await syncLedger({ refresh: false });
@@ -1440,16 +1462,93 @@ describe('replacing a re-linked bank account in the budget', () => {
       deletions: [],
       excluded: [],
     };
-    const nodeA = getClock().timestamp.node();
-    getClock().timestamp.setNode('ffffffffffffffff');
-    try {
-      await syncLedger({ refresh: false });
-    } finally {
-      getClock().timestamp.setNode(nodeA);
-    }
+    await asDeviceB(() => syncLedger({ refresh: false }));
     // A learns from the server that its undo ended.
     expect(await readReplacement('acct-open')).not.toBeNull();
   });
+
+  // Fails the budget's batches from the `from`th one on, where they apply
+  // their writes (after the steps inside them ran), until restored.
+  function failBatchesFrom(from: number) {
+    const original = db.transaction;
+    let call = 0;
+    return vi.spyOn(db, 'transaction').mockImplementation((fn, options) => {
+      call += 1;
+      if (call >= from) throw new Error('apply');
+      return original(fn, options);
+    });
+  }
+
+  it("keeps the record when the undo's budget writes fail to apply, and finishes on retry", async () => {
+    const { old } = await seedOld();
+    fakeServer(old);
+    const before = await rows();
+    await mapAccount(replaceArgs(await previewed()));
+    const failing = failBatchesFrom(1);
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      error: 'financial-undo-not-finished',
+    });
+    failing.mockRestore();
+    expect(await readReplacement('acct-open')).not.toBeNull();
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      data: expect.objectContaining({ id: 'old-account' }),
+    });
+    expect(await rows()).toEqual(before);
+  });
+
+  it('keeps the record when putting the rows back after a refusal fails to apply, and the next sync puts them back', async () => {
+    const { old } = await seedOld();
+    const server = fakeServer(old, new PostError('financial-preview-changed'));
+    const preview = await previewed();
+    const before = await rows();
+    // The write's batch applies; the revert's does not.
+    const failing = failBatchesFrom(2);
+    expect(await mapAccount(replaceArgs(preview))).toEqual({
+      error: 'financial-adoption-not-undone',
+    });
+    failing.mockRestore();
+    expect(await readReplacement('acct-open')).toMatchObject({
+      phase: 'budget-written',
+    });
+    server.mapAnswer = null;
+    await syncLedger({ refresh: false });
+    expect(await rows()).toEqual(before);
+    expect(await readReplacement('acct-open')).toBeNull();
+  });
+
+  it.each([
+    ['puts back the rows of its own half-done replacement', 'budget-written'],
+    [
+      'drops its own confirmed replacement, whose undo is gone',
+      'server-confirmed',
+    ],
+  ])(
+    'after this device got a new node (a reset or download), %s',
+    async (_, phase) => {
+      const { rent, old } = await seedOld();
+      fakeServer(old);
+      const before = await rows();
+      const node = getClock().timestamp.node();
+      getClock().timestamp.setNode('eeeeeeeeeeeeeeee');
+      try {
+        await writtenOnly(rent);
+        if (phase === 'server-confirmed') {
+          await replacement.confirmReplacement('acct-open');
+        }
+      } finally {
+        getClock().timestamp.setNode(node);
+      }
+      const written = await rows();
+      await syncLedger({ refresh: false });
+      // The server never mapped the new link: a half-done one is put back.
+      expect(await rows()).toEqual(
+        phase === 'budget-written' ? before : written,
+      );
+      expect(
+        db.runQuery('SELECT account FROM big_money_replacements', [], true),
+      ).toEqual([]);
+    },
+  );
 
   it('keeps the record out of the synced data', async () => {
     const { old } = await seedOld();
@@ -1488,6 +1587,25 @@ describe('replacing a re-linked bank account in the budget', () => {
         error: 'financial-replacement-not-found',
       });
       expect(calls.filter(([path]) => path.endsWith('/map'))).toEqual([]);
+    } finally {
+      REPLACEMENT_LIMITS.undoRows = limit;
+    }
+  });
+
+  it('keeps the undo the preview promised at exactly the row limit', async () => {
+    const { old } = await seedOld();
+    fakeServer(old);
+    const limit = REPLACEMENT_LIMITS.undoRows;
+    // The preview takes over one row: the rent.
+    REPLACEMENT_LIMITS.undoRows = 1;
+    try {
+      const preview = await previewed();
+      expect(preview.replacement?.undo).toBe('exact');
+      await mapAccount(replaceArgs(preview));
+      expect(await readReplacement('acct-open')).toMatchObject({
+        keepsUndo: true,
+        phase: 'server-confirmed',
+      });
     } finally {
       REPLACEMENT_LIMITS.undoRows = limit;
     }

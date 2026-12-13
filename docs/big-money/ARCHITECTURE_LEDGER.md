@@ -1023,13 +1023,19 @@ source).
   like `messages_pending`, and never written through the CRDT. It holds the
   taken-over rows' previous import IDs and the replacement's phase. Only the
   device whose node wrote it reads it: a whole-file download carries the
-  table to a device with a new node, which ignores it.
+  table to a device with a new node, which ignores it. An exported or
+  imported file drops the table (`cloud-storage.ts`, `importers/actual.ts`,
+  as with `kvcache`), so any other node's rows a device holds are its own,
+  from before a reset: it takes on a half-done one and drops a confirmed
+  one.
 - **Why not a synced preference:** a second device syncing while the first
   device's server call was in flight would settle the record wrongly (see
   that the new link was not mapped yet and put the rows back), and a large
   record would sit in the CRDT log for good.
-- **Two phases.** The record is written as `budget-written` before the
-  server call, and marked `server-confirmed` after it. The writing device
+- **Two phases, record first in and last out.** The record is written as
+  `budget-written` before the server call and the rows' batch, and marked
+  `server-confirmed` after the server answers. It is deleted only after
+  the batch that restores the rows has applied. The writing device
   settles a `budget-written` record against the server at its next sync,
   map or undo.
 - **Undo only on that device.** Other devices see the rows change through

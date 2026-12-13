@@ -1033,8 +1033,20 @@ with a second Starting Balance.
     applies a removal there, as the server's undo does. A failure there is
     logged (`financial-replacement-end-failed`), and the sync still counts
     as acknowledged.
+  - Order: the record is written before the rows' batch on the way in,
+    and deleted only after the rows' batch has applied on the way out (the
+    undo, a revert). A batch that fails leaves the record, and the next
+    try finishes the job (tested by failing the batch where it applies).
+  - After a reset or a download gives this device a new CRDT node, the
+    records it wrote under the old node are taken on at the next sync: a
+    half-done one is settled, and a confirmed one goes (its undo is no
+    longer offered). Other nodes' rows can only be this device's own,
+    because the table never syncs and an exported or imported file drops
+    it (tested for the export).
   - Above 20,000 taken-over rows there is no undo: the preview's
-    `replacement.undo` is `none`, and the record goes once the server
+    `replacement.undo` is `none` (one count, `keepsUndoFor`: the preview
+    counts the most rows the replacement can take over, the write the rows
+    it does), and the record goes once the server
     confirms. This device then never asks for the server's start-date
     undo, which without the old import IDs would let the old link's next
     sync add every row again. Below the limit, a server `start-date` undo

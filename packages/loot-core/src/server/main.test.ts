@@ -1,4 +1,8 @@
 // @ts-strict-ignore
+import * as nodeFs from 'node:fs';
+import * as os from 'node:os';
+import * as nodePath from 'node:path';
+
 import { deserializeClock, getClock } from '@actual-app/crdt';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -6,6 +10,7 @@ import { expectSnapshotWithDiffer } from '#mocks/util';
 import * as asyncStorage from '#platform/server/asyncStorage';
 import * as connection from '#platform/server/connection';
 import * as fs from '#platform/server/fs';
+import * as sqlite from '#platform/server/sqlite';
 import * as monthUtils from '#shared/months';
 
 import * as budgetActions from './budget/actions';
@@ -189,6 +194,60 @@ describe('Budgets', () => {
       expect(exported.id).toBe('test-budget');
       expect(exported).not.toHaveProperty('userId');
       expect(exported).not.toHaveProperty('accountUserId');
+    });
+
+    test("keeps a replacement's undo record, which belongs to this device, out of exports", async () => {
+      await createTestBudget('default-budget-template');
+      const { error } = await runHandler(handlers['load-budget'], {
+        id: 'test-budget',
+      });
+      expect(error).toBe(undefined);
+      db.execQuery(
+        'CREATE TABLE IF NOT EXISTS big_money_replacements (account TEXT PRIMARY KEY, node TEXT NOT NULL, record TEXT NOT NULL)',
+      );
+      db.runQuery(
+        "INSERT INTO big_money_replacements VALUES ('acct', 'node', '{}')",
+      );
+      vi.stubEnv(
+        'ACTUAL_DATA_DIR',
+        fs.join(__dirname, '/../mocks/files/budgets'),
+      );
+      global.restoreDateNow();
+      let entries;
+      try {
+        entries = safeUnzip((await exportBuffer()).data);
+      } finally {
+        global.restoreFakeDateNow();
+        vi.unstubAllEnvs();
+      }
+      const file = nodePath.join(
+        nodeFs.mkdtempSync(nodePath.join(os.tmpdir(), 'export-')),
+        'db.sqlite',
+      );
+      nodeFs.writeFileSync(file, entries['db.sqlite']);
+      const exported = await sqlite.openDatabase(file);
+      try {
+        expect(
+          sqlite.runQuery(
+            exported,
+            "SELECT name FROM sqlite_master WHERE name = 'big_money_replacements'",
+            [],
+            true,
+          ),
+        ).toEqual([]);
+        // The budget's own data is still there.
+        expect(
+          sqlite.runQuery(
+            exported,
+            "SELECT name FROM sqlite_master WHERE name = 'transactions'",
+            [],
+            true,
+          ),
+        ).toHaveLength(1);
+      } finally {
+        sqlite.closeDatabase(exported);
+        nodeFs.rmSync(nodePath.dirname(file), { recursive: true, force: true });
+      }
     });
 
     test('gives an untagged budget to the account that opens it', async () => {

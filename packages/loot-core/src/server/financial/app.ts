@@ -30,12 +30,13 @@ import type {
   RefundReviewItem,
 } from '#server/financial-sync/refunds';
 import {
+  adoptOrphanedReplacements,
   confirmReplacement,
   endReplacementsWrittenBy,
   forgetReplacement,
+  keepsUndoFor,
   listReplacements,
   readReplacement,
-  REPLACEMENT_LIMITS,
   revertReplacement,
   sortReplacement,
   undoReplacementRows,
@@ -359,11 +360,7 @@ async function replaceAndMap({
   }
   if ('error' in mapped) {
     try {
-      await runMutator(() =>
-        batchMessages(async () => {
-          await revertReplacement(actualAccountId);
-        }),
-      );
+      await runMutator(() => revertReplacement(actualAccountId));
     } catch (error) {
       logger.warn('The replacement could not be put back', error);
       return { error: 'financial-adoption-not-undone' };
@@ -404,11 +401,7 @@ async function reconcileReplacement(
     if (mapping.data?.actualAccountId === actualAccountId) {
       return { data: await confirmReplacement(actualAccountId) };
     }
-    await runMutator(() =>
-      batchMessages(async () => {
-        await revertReplacement(actualAccountId);
-      }),
-    );
+    await runMutator(() => revertReplacement(actualAccountId));
     return { data: null };
   } catch (error) {
     logger.warn('A half-done replacement could not be settled', error);
@@ -463,11 +456,7 @@ async function undoFinancialReplacement({
       return mapped;
     }
     try {
-      await runMutator(() =>
-        batchMessages(async () => {
-          await undoReplacementRows(actualAccountId);
-        }),
-      );
+      await runMutator(() => undoReplacementRows(actualAccountId));
     } catch (error) {
       // The server's step stands; trying again does only this one.
       logger.warn('The undo could not put the rows back', error);
@@ -692,11 +681,10 @@ async function previewFinancialAccount({
           opening,
           // Above the row limit the budget keeps no undo, and this device
           // never asks for the server's.
-          undo:
-            sorted.adopt.length + sorted.choose.length >
-            REPLACEMENT_LIMITS.undoRows
-              ? 'none'
-              : replaced.undo,
+          // The most rows it can take over: each choice takes one.
+          undo: keepsUndoFor(sorted.adopt.length + sorted.choose.length)
+            ? replaced.undo
+            : 'none',
         },
       },
     };
@@ -846,6 +834,7 @@ async function runSync({
 
   // A replacement left half done is settled first, so its rows are not
   // held as missing (one the server cannot be read on waits).
+  await adoptOrphanedReplacements();
   for (const { account, record } of await listReplacements()) {
     if (record.phase === 'budget-written') await reconcileReplacement(account);
   }

@@ -1,6 +1,7 @@
 import { getClock } from '@actual-app/crdt';
 
 import * as db from '#server/db';
+import { batchMessages } from '#server/sync';
 import { addDays, subDays } from '#shared/months';
 import type {
   LedgerAcknowledgement,
@@ -274,7 +275,7 @@ export async function writeReplacement(
     replaces,
     account: replacement,
     phase: 'budget-written',
-    keepsUndo: adopt.length <= REPLACEMENT_LIMITS.undoRows,
+    keepsUndo: keepsUndoFor(adopt.length),
     rows: adopt.map(({ rowId }) => [
       rowId,
       rows.get(rowId)?.imported_id ?? null,
@@ -289,20 +290,61 @@ export async function writeReplacement(
 }
 
 /**
- * Puts back the import IDs a replacement changed and forgets its record.
- * Returns the record, or null when there is nothing to undo. Call inside one
- * mutation.
+ * Puts back the import IDs a replacement changed, then forgets its record:
+ * only once the rows' batch has applied, so a batch that fails leaves the
+ * record to try again. Returns the record, or null when there is nothing
+ * to undo. Call inside `runMutator`, never inside another batch, whose
+ * writes would apply only after the record is gone.
  */
 export async function undoReplacementRows(
   account: string,
 ): Promise<ReplacementRecord | null> {
   const record = await readReplacement(account);
   if (!record) return null;
-  for (const [rowId, previous] of record.rows) {
-    await db.updateTransaction({ id: rowId, imported_id: previous });
-  }
+  await batchMessages(async () => {
+    for (const [rowId, previous] of record.rows) {
+      await db.updateTransaction({ id: rowId, imported_id: previous });
+    }
+  });
   await saveReplacement(account, null);
   return record;
+}
+
+/**
+ * Takes on the records this device wrote under the CRDT node it had before
+ * a reset or a download gave it a new one: the table never syncs, and an
+ * uploaded or imported file leaves it out, so another node's rows here are
+ * this device's own. A half-done one is settled like any other; a
+ * confirmed one goes, since the undo would be asked under a lost node.
+ */
+export async function adoptOrphanedReplacements() {
+  db.execQuery(TABLE_SQL);
+  const node = thisNode();
+  const orphans = db.runQuery<{ account: string; record: string }>(
+    'SELECT account, record FROM big_money_replacements WHERE node != ?',
+    [node],
+    true,
+  );
+  for (const { account, record } of orphans) {
+    const { phase } = JSON.parse(record) as ReplacementRecord;
+    if (phase === 'budget-written') {
+      db.runQuery(
+        'UPDATE big_money_replacements SET node = ? WHERE account = ?',
+        [node, account],
+      );
+    } else {
+      await saveReplacement(account, null);
+    }
+  }
+}
+
+/** The SQL that leaves the records out of a file that leaves the device. */
+export const DROP_REPLACEMENTS_SQL =
+  'DROP TABLE IF EXISTS big_money_replacements;';
+
+/** Whether a replacement taking over `rows` rows keeps an undo. */
+export function keepsUndoFor(rows: number) {
+  return rows <= REPLACEMENT_LIMITS.undoRows;
 }
 
 /** Forgets a replacement's record, keeping its rows as they are. */
