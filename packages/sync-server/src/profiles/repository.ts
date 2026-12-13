@@ -41,16 +41,22 @@ export function createProfileRepository(db: Database.Database) {
      * a leftover placeholder beside a real account. Among equals, the oldest
      * personal profile, so the choice is the same on every run.
      */
-    serverOwnerProfileId(): string | undefined {
-      return db
-        .prepare<[], { id: string }>(
-          `SELECT profiles.id FROM profiles
+    serverOwnerProfile(): { id: string; hasAccount: boolean } | undefined {
+      // A NULL user name is as unnamed as an empty one.
+      const row = db
+        .prepare<[], { id: string; unnamed: number }>(
+          `SELECT profiles.id, COALESCE(users.user_name, '') = '' AS unnamed
+             FROM profiles
              JOIN users ON users.id = profiles.personal_user_id
            WHERE users.owner = 1
-           ORDER BY users.user_name = '', profiles.created_at, profiles.rowid
+           ORDER BY unnamed, profiles.created_at, profiles.rowid
            LIMIT 1`,
         )
-        .get()?.id;
+        .get();
+      return row && { id: row.id, hasAccount: row.unnamed === 0 };
+    },
+    serverOwnerProfileId(): string | undefined {
+      return this.serverOwnerProfile()?.id;
     },
     personalProfileId(userId: string): string | undefined {
       return db

@@ -207,9 +207,14 @@ describe('scheduled backups', () => {
     for (const file of [stale, fresh, foreign]) {
       writeFileSync(join(backupsDir, file), 'partial');
     }
+    // One that can't be removed (a folder, so the delete fails), named to
+    // come first: the sweep goes on past it.
+    const stuck = `.${backupName(new Date(clock - 72 * HOUR))}.partial`;
+    mkdirSync(join(backupsDir, stuck));
     const twoDaysAgo = new Date(clock - 48 * HOUR);
     utimesSync(join(backupsDir, stale), twoDaysAgo, twoDaysAgo);
     utimesSync(join(backupsDir, foreign), twoDaysAgo, twoDaysAgo);
+    utimesSync(join(backupsDir, stuck), twoDaysAgo, twoDaysAgo);
     // A partial file's age is its modified time against the run's clock.
     utimesSync(join(backupsDir, fresh), new Date(clock), new Date(clock));
 
@@ -222,6 +227,7 @@ describe('scheduled backups', () => {
     expect(files).toContain(`.${yesterday}.icloud`);
     expect(files).toContain(`.${yesterday}.sha256.icloud`);
     expect(files).not.toContain(stale);
+    expect(files).toContain(stuck);
     expect(files).toContain(fresh);
     expect(files).toContain(foreign);
     expect(log).toHaveBeenCalledWith('Removed 1 old backups');

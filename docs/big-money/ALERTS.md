@@ -126,10 +126,12 @@ Scheduled backups ([BACKUP.md](BACKUP.md)) belong to the server, not to a
 profile. **Routing (decided 2026-12-12):** the alert is raised only on the
 **server owner's personal profile**: the personal profile of the user with
 `owner = 1` (the person who signed up first). An owner with an account comes
-first; the unnamed user from shared-password days counts only when no such
-owner has a personal profile, so a server still signing in with the shared
-password alerts its owner, and a leftover placeholder beside a real account
-does not take the alert. Should more than one owner ever
+first; the unnamed user from shared-password days (an empty or NULL user
+name) counts only when no such owner has a personal profile, so a server
+still signing in with the shared password alerts its owner, and a leftover
+placeholder beside a real account does not take the alert. The server logs
+once per start which profile receives backup alerts, and whether it is that
+unnamed owner's. Should more than one owner ever
 have one, the oldest personal profile (`created_at`, then row order) is
 chosen, so every run picks the same one. With no such profile the alert is
 not raised, and each backup attempt logs one warning without data. Other

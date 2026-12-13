@@ -16,7 +16,11 @@ import Database from 'better-sqlite3';
 import { readBackupConfig } from './config';
 import { generateBackupKey } from './keys';
 import { defaultLayout } from './models';
-import { backupBeforeMigrations, removeStaleStagingAtStart } from './startup';
+import {
+  backupBeforeMigrations,
+  removeStaleStagingAtStart,
+  throttleProgress,
+} from './startup';
 
 const KNOWN = ['1-first.js', '2-second.js', '3-third.js'];
 
@@ -110,6 +114,38 @@ describe('the backup before migrations', () => {
     ).resolves.toBeNull();
     expect(existsSync(backupsDir)).toBe(false);
     expect(onBackingUp).not.toHaveBeenCalled();
+  });
+
+  it('reports a growing total as the backup advances, at most every 10 seconds', async () => {
+    server(KNOWN.slice(0, 2));
+    const reported: number[] = [];
+    // Each step of the backup sees a clock 4 seconds on.
+    let clock = 0;
+    await backupBeforeMigrations({
+      ...options(),
+      onProgress: bytes => reported.push(bytes),
+      clock: () => (clock += 4_000),
+    });
+    expect(reported.length).toBeGreaterThan(0);
+    for (const [index, bytes] of reported.entries()) {
+      if (index > 0) expect(bytes).toBeGreaterThan(reported[index - 1]);
+    }
+  });
+
+  it('throttles progress, and passes on only a grown total', () => {
+    let now = 0;
+    const report = vi.fn();
+    const progress = throttleProgress(report, () => now);
+    progress(100);
+    now = 5_000;
+    progress(200); // too soon
+    now = 10_000;
+    progress(200);
+    now = 30_000;
+    progress(200); // no growth: a stuck backup stays silent
+    now = 40_000;
+    progress(300);
+    expect(report.mock.calls).toEqual([[100], [200], [300]]);
   });
 
   it('stops the upgrade when the backup fails, and says how to go on', async () => {

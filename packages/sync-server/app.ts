@@ -11,6 +11,7 @@ import {
 import {
   SERVER_BACKED_UP,
   SERVER_BACKING_UP,
+  SERVER_BACKUP_PROGRESS,
   tellDesktopApp,
 } from './src/backups/startup-messages';
 import { config } from './src/load-config';
@@ -39,6 +40,7 @@ try {
       console.log('Backing up before upgrade…');
       tellDesktopApp(SERVER_BACKING_UP);
     },
+    onProgress: bytes => tellDesktopApp(SERVER_BACKUP_PROGRESS, { bytes }),
   });
   if (backup) {
     console.log(`Backed up before migrations: ${backup.name}`);

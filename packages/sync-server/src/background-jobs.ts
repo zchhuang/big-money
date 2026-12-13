@@ -65,6 +65,7 @@ export function registerBackgroundJobs(
 ) {
   // A profile's jobs run only while it has an enabled owner.
   const profiles = createProfileService(db);
+  let announcedOwner: string | undefined;
   registerOwnerCheck('profile', profileId => profiles.isActive(profileId));
   // Backups (W8.2) need no Plaid: they run whenever they are configured.
   // With alerts on, each attempt's result is checked for the owner's alert.
@@ -74,9 +75,19 @@ export function registerBackgroundJobs(
         ...backups,
         afterOutcome: plaid
           ? () => {
-              const owner = profiles.serverOwnerProfileId();
+              const owner = profiles.serverOwnerProfile();
               if (owner) {
-                enqueueEvaluation(getServerJobs(), owner);
+                // Once per server start, and again if it changes, so the
+                // owner can see where backup alerts go.
+                if (owner.id !== announcedOwner) {
+                  announcedOwner = owner.id;
+                  console.log(
+                    owner.hasAccount
+                      ? `Backup alerts go to the server owner's personal profile (${owner.id}).`
+                      : `Backup alerts go to the personal profile (${owner.id}) of the owner from shared-password days, because no owner with an account has a personal profile.`,
+                  );
+                }
+                enqueueEvaluation(getServerJobs(), owner.id);
               } else {
                 console.warn(
                   'Backup alerts: the server owner has no personal profile yet, so no backup alert was raised.',

@@ -38,7 +38,34 @@ export type BackupBeforeMigrationsOptions = {
   now?: Date;
   /** Called once a backup is about to be made, and only then. */
   onBackingUp?: () => void;
+  /**
+   * Called with the bytes handled so far, at most every
+   * PROGRESS_INTERVAL_MS and only when the total has grown: silence means
+   * the backup is stuck (a stalled network or synced folder).
+   */
+  onProgress?: (bytes: number) => void;
+  /** The clock for throttling progress; tests move it. */
+  clock?: () => number;
 };
+
+export const PROGRESS_INTERVAL_MS = 10_000;
+
+/** Passes on a growing total at most once per interval. */
+export function throttleProgress(
+  report: (bytes: number) => void,
+  clock: () => number = Date.now,
+  intervalMs = PROGRESS_INTERVAL_MS,
+) {
+  let lastAt = -Infinity;
+  let lastBytes = 0;
+  return (bytes: number) => {
+    const at = clock();
+    if (bytes <= lastBytes || at - lastAt < intervalMs) return;
+    lastAt = at;
+    lastBytes = bytes;
+    report(bytes);
+  };
+}
 
 /** The newest migration's id (its numeric prefix), or 0 with none. */
 function schemaLevel(titles: readonly string[]): string {
@@ -63,6 +90,8 @@ export async function backupBeforeMigrations({
   appVersion,
   now,
   onBackingUp,
+  onProgress,
+  clock,
 }: BackupBeforeMigrationsOptions): Promise<BackupResult | null> {
   if (!config.beforeMigrations) return null;
   if (!config.directory || config.recipients.length === 0) return null;
@@ -91,6 +120,7 @@ export async function backupBeforeMigrations({
       appVersion,
       now,
       upgrade,
+      onProgress: onProgress && throttleProgress(onProgress, clock),
     });
   } catch (error) {
     const reason =

@@ -8,13 +8,14 @@ let db: Database.Database;
 beforeEach(() => {
   db = new Database(':memory:');
   db.exec(
-    "CREATE TABLE users (id TEXT PRIMARY KEY, user_name TEXT NOT NULL DEFAULT '', owner INTEGER NOT NULL DEFAULT 0)",
+    // user_name may be NULL, as in the multiuser migration.
+    "CREATE TABLE users (id TEXT PRIMARY KEY, user_name TEXT DEFAULT '', owner INTEGER NOT NULL DEFAULT 0)",
   );
   createProfileSchema(db);
 });
 afterEach(() => db.close());
 
-function person(id: string, owner: boolean, userName = id) {
+function person(id: string, owner: boolean, userName: string | null = id) {
   db.prepare('INSERT INTO users (id, user_name, owner) VALUES (?, ?, ?)').run(
     id,
     userName,
@@ -73,6 +74,31 @@ describe("the server owner's profile, where backup alerts go", () => {
     expect(createProfileRepository(db).serverOwnerProfileId()).toBe(
       'owner-profile',
     );
+  });
+
+  it('counts a NULL user name as unnamed, after an owner with an account', () => {
+    person('null-owner', true, null);
+    personalProfile('null-profile', 'null-owner', '2026-01-01T00:00:00.000Z');
+    person('owner', true);
+    personalProfile('owner-profile', 'owner', '2026-02-01T00:00:00.000Z');
+    expect(createProfileRepository(db).serverOwnerProfile()).toEqual({
+      id: 'owner-profile',
+      hasAccount: true,
+    });
+  });
+
+  it("falls back to the unnamed owner's profile when the owner with an account has none", () => {
+    person('placeholder', true, '');
+    personalProfile(
+      'placeholder-profile',
+      'placeholder',
+      '2026-01-01T00:00:00.000Z',
+    );
+    person('owner', true);
+    expect(createProfileRepository(db).serverOwnerProfile()).toEqual({
+      id: 'placeholder-profile',
+      hasAccount: false,
+    });
   });
 
   it('is missing when the owner has no personal profile', () => {

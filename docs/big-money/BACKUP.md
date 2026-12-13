@@ -136,9 +136,15 @@ file's) like the backup. A run that stopped while writing leaves a hidden
 **Before migrations.** When an upgrade has migrations to apply, the server
 backs up first, before anything touches the data, so every upgrade has a way
 back. It logs `Backing up before upgrade…`, and the desktop app waits for as
-long as that takes, then up to 30 seconds more for the server to start. If
-that backup fails, the server does not start and says why; fix the backup
-settings, or set `BACKUP_BEFORE_MIGRATIONS=off` to upgrade without one.
+long as the backup keeps making progress (the server reports the bytes it
+has handled, at most every 10 seconds), then up to 30 seconds more for the
+server to start. If that backup fails, the server does not start and says
+why; fix the backup settings, or set `BACKUP_BEFORE_MIGRATIONS=off` to
+upgrade without one. In the desktop app, a backup that fails, or makes no
+progress for 5 minutes (a stalled network or synced folder), stops the
+server and shows a startup-error screen: "The backup before upgrading
+failed; see the server log." A server that stops before it has started, at
+any point, ends the wait at once.
 
 Its name is marked with the schema levels it goes between: the newest
 migration applied before, and the newest the new version has, for example

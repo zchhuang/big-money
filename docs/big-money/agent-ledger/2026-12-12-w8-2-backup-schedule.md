@@ -77,6 +77,20 @@
     parent port, names kept equal by a test), then 30 s for startup.
   - The inbox hint ends with "Check the server log or /health for
     details."
+- **Re-review of dd3a98081 (coordinator):**
+  - Must-fix: after `server-backing-up` the desktop app waited forever,
+    even when the server exited (a failed backup exits 1) or the backup
+    stalled. The wait now ends on the child's `exit` or `error` at any
+    phase. While backing up, a 5-minute no-progress timer is reset by
+    `server-backup-progress` messages. The server sends these at most every
+    10 s, and only when its byte count (snapshot, archive written, upload
+    read) has grown, so a stalled write stays silent. A backup failure
+    stops the server and shows a startup-error screen
+    (`SyncServerBackupFailure`).
+  - `removeStalePartials` handles each file in its own try.
+  - The owner query treats a NULL user name as unnamed (COALESCE).
+  - Which profile receives backup alerts is logged once per start; the
+    fallback to the unnamed owner has a test.
   - The restore prompt: the only yes is a line that is exactly `restore`
     (typed, or piped with or without a newline); end of input before any
     line is a no (`confirm.test.ts`).

@@ -139,11 +139,17 @@ export function createLocalTarget(dir: string): BackupTarget {
       }
       let removed = 0;
       for (const file of names.filter(ownedPartial)) {
-        const path = join(dir, file);
-        const { mtimeMs } = await stat(path);
-        if (now.getTime() - mtimeMs < STALE_PARTIAL_MS) continue;
-        await rm(path, { force: true });
-        removed++;
+        // Each file on its own: one gone meanwhile (a run finishing, or the
+        // owner tidying up) or unreadable must not stop the rest.
+        try {
+          const path = join(dir, file);
+          const { mtimeMs } = await stat(path);
+          if (now.getTime() - mtimeMs < STALE_PARTIAL_MS) continue;
+          await rm(path, { force: true });
+          removed++;
+        } catch {
+          continue;
+        }
       }
       return removed;
     },

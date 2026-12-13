@@ -103,10 +103,13 @@ describe('server startup', () => {
       Reflect.deleteProperty(process, 'parentPort');
     }
 
+    // Backing up, its progress (a quick backup reports once), then done.
     expect(postMessage.mock.calls).toEqual([
       [{ type: 'server-backing-up' }],
+      [{ type: 'server-backup-progress', bytes: expect.any(Number) }],
       [{ type: 'server-backed-up' }],
     ]);
+    expect(postMessage.mock.calls[1][0].bytes).toBeGreaterThan(0);
     const [backup] = readdirSync(backupsDir).filter(name =>
       name.endsWith('.age'),
     );
