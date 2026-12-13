@@ -130,6 +130,13 @@ test.describe('Settings', () => {
             .getByRole('navigation', { name: 'Main navigation' })
             .getByRole('link', { name: 'More', exact: true }),
         ).toBeVisible();
+        // The settings screen follows the window width 250 ms late and
+        // remounts its sections when it switches to the phone layout, which
+        // would close the theme editor opened below. Wait for that switch:
+        // the desktop settings menu goes away.
+        await expect(
+          page.getByRole('navigation', { name: 'Settings', exact: true }),
+        ).toHaveCount(0);
       }
       await indicator.scrollIntoViewIfNeeded();
       await page.screenshot({
