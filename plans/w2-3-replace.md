@@ -325,6 +325,10 @@ with the conditions below each decision; the user may revisit any of them.
   - Above 20,000 row links the undo keeps only the start date (coordinator,
     re-review of #108); the preview says so, and M3 shows "Undo will
     restore the start date only for an account this large".
+  - The budget's undo record stays on the device that made the replacement
+    (review of #111, ARCHITECTURE_LEDGER L027). M3 says Undo is on this
+    device only. Above 20,000 taken-over rows there is no undo, and M3
+    shows "This account is too large to undo".
   - Not in M2b: replacing Actual's own bank sync (its link fields and rows,
     the first acceptance bullet). It needs the cutoff and the
     provider-never-called check, so it lands apart.

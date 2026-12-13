@@ -1011,6 +1011,38 @@ Rejected:
 - Settings inside the financial module: they are about what alerts raise,
   and only alerts read them.
 
+### L027 — A replacement's budget undo stays on the device that made it
+
+**Status:** implemented on `claude/w2-3-replace-m2-budget` (2026-12-12, W2.3
+slice 4 M2b, plan `plans/w2-3-replace.md`; from the coordinator's reviews of
+#111). Contract: [FINANCIAL_DATA.md](FINANCIAL_DATA.md) (Replacing a
+source).
+
+- **The record is device-local.** `big_money_replacements` (account, CRDT
+  node, record) is a table of the budget's own database, created on demand
+  like `messages_pending`, and never written through the CRDT. It holds the
+  taken-over rows' previous import IDs and the replacement's phase. Only the
+  device whose node wrote it reads it: a whole-file download carries the
+  table to a device with a new node, which ignores it.
+- **Why not a synced preference:** a second device syncing while the first
+  device's server call was in flight would settle the record wrongly (see
+  that the new link was not mapped yet and put the rows back), and a large
+  record would sit in the CRDT log for good.
+- **Two phases.** The record is written as `budget-written` before the
+  server call, and marked `server-confirmed` after it. The writing device
+  settles a `budget-written` record against the server at its next sync,
+  map or undo.
+- **Undo only on that device.** Other devices see the rows change through
+  the sync, and get no undo. Above 20,000 taken-over rows there is no undo
+  at all (the preview says `none`), and the record goes once the server
+  confirms.
+
+Rejected:
+
+- A synced record that names the writing device and makes others wait: it
+  still puts the record in the CRDT log, for an undo that is worth having
+  only on the device where the owner just replaced.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

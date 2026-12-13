@@ -1,3 +1,5 @@
+import { getClock } from '@actual-app/crdt';
+
 import * as db from '#server/db';
 import type { PlannedTransaction } from '#types/models';
 
@@ -324,10 +326,33 @@ describe('writing a replacement and undoing it', () => {
       adopt,
       opening: null,
     });
-    const stored = await db.first<{ value: string }>(
-      "SELECT value FROM preferences WHERE id = 'big-money-replacement-checking'",
+    const [stored] = db.runQuery<{ record: string }>(
+      "SELECT record FROM big_money_replacements WHERE account = 'checking'",
+      [],
+      true,
     );
-    expect((stored?.value.length ?? 0) / count).toBeLessThan(110);
+    expect(stored.record.length).toBeGreaterThan(count * 50);
+    expect(stored.record.length / count).toBeLessThan(110);
+  });
+
+  it('is read only by the device that wrote it', async () => {
+    const { old } = await seedOld();
+    const sorted = await sortReplacement(ACCOUNT, NEW_ROWS, old);
+    await writeReplacement(ACCOUNT, {
+      replaces: 'old-account',
+      account: 'new-account',
+      adopt: sorted.adopt,
+      opening: null,
+    });
+    const node = getClock().timestamp.node();
+    getClock().timestamp.setNode('ffffffffffffffff');
+    try {
+      expect(await readReplacement(ACCOUNT)).toBeNull();
+      expect(await undoReplacementRows(ACCOUNT)).toBeNull();
+    } finally {
+      getClock().timestamp.setNode(node);
+    }
+    expect(await readReplacement(ACCOUNT)).not.toBeNull();
   });
 
   it('writes nothing when a row changed since the preview', async () => {

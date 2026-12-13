@@ -1,3 +1,5 @@
+import { getClock } from '@actual-app/crdt';
+
 import * as db from '#server/db';
 import { addDays, subDays } from '#shared/months';
 import type {
@@ -14,7 +16,26 @@ import type {
 // undone exactly until the new link first writes to the account.
 
 const MATCH_WINDOW_DAYS = 7;
-const PREF_PREFIX = 'big-money-replacement-';
+/**
+ * Above this many taken-over rows a replacement keeps no undo: the preview
+ * says so (`undo: 'none'`), and the record goes once the server replaced.
+ * Mutable for tests.
+ */
+export const REPLACEMENT_LIMITS = { undoRows: 20_000 };
+
+// The records live in this budget's own database on the device that made
+// the replacement, never in the synced data: only that device settles or
+// undoes it, and other devices see the rows change through the sync. A
+// whole-file download carries the table to a device with another CRDT
+// node, which reads none of it.
+const TABLE_SQL = `
+  CREATE TABLE IF NOT EXISTS big_money_replacements
+    (account TEXT PRIMARY KEY, node TEXT NOT NULL, record TEXT NOT NULL);
+`;
+
+function thisNode() {
+  return getClock().timestamp.node();
+}
 
 /** One of the old link's rows in this budget, as the server knows it. */
 export type ReplacedRow = { canonicalId: string; actualTransactionId: string };
@@ -49,7 +70,7 @@ export type ReplacementPreview = SortedReplacement & {
    * an undo puts back its start date and these rows' import IDs, not its
    * links to them; its next sync finds them by import ID.
    */
-  undo: 'exact' | 'start-date';
+  undo: 'exact' | 'start-date' | 'none';
 };
 
 /**
@@ -63,6 +84,8 @@ export type ReplacementRecord = {
   replaces: string;
   account: string;
   phase: 'budget-written' | 'server-confirmed';
+  /** False above the row limit: the record goes once the server replaced. */
+  keepsUndo: boolean;
   /** Each taken-over row and the import ID it had before, compactly. */
   rows: Array<[rowId: string, previous: string | null]>;
   /** The old opening row the new link took over, if any. */
@@ -167,21 +190,30 @@ export async function sortReplacement(
 export async function readReplacement(
   account: string,
 ): Promise<ReplacementRecord | null> {
-  const pref = await db.first<{ value: string | null }>(
-    'SELECT value FROM preferences WHERE id = ?',
-    [PREF_PREFIX + account],
+  db.execQuery(TABLE_SQL);
+  const [row] = db.runQuery<{ record: string }>(
+    'SELECT record FROM big_money_replacements WHERE account = ? AND node = ?',
+    [account, thisNode()],
+    true,
   );
-  return pref?.value ? (JSON.parse(pref.value) as ReplacementRecord) : null;
+  return row ? (JSON.parse(row.record) as ReplacementRecord) : null;
 }
 
 async function saveReplacement(
   account: string,
   record: ReplacementRecord | null,
 ) {
-  await db.update('preferences', {
-    id: PREF_PREFIX + account,
-    value: record === null ? null : JSON.stringify(record),
-  });
+  db.execQuery(TABLE_SQL);
+  if (record === null) {
+    db.runQuery('DELETE FROM big_money_replacements WHERE account = ?', [
+      account,
+    ]);
+    return;
+  }
+  db.runQuery(
+    'INSERT OR REPLACE INTO big_money_replacements (account, node, record) VALUES (?, ?, ?)',
+    [account, thisNode(), JSON.stringify(record)],
+  );
 }
 
 /**
@@ -242,6 +274,7 @@ export async function writeReplacement(
     replaces,
     account: replacement,
     phase: 'budget-written',
+    keepsUndo: adopt.length <= REPLACEMENT_LIMITS.undoRows,
     rows: adopt.map(({ rowId }) => [
       rowId,
       rows.get(rowId)?.imported_id ?? null,
@@ -277,31 +310,37 @@ export async function forgetReplacement(account: string) {
   await saveReplacement(account, null);
 }
 
-/** The server made the replacement: the record is kept for the undo. */
-export async function confirmReplacement(account: string) {
+/**
+ * The server made the replacement: the record is kept for the undo, or
+ * goes when the replacement keeps none. Returns what is kept.
+ */
+export async function confirmReplacement(
+  account: string,
+): Promise<ReplacementRecord | null> {
   const record = await readReplacement(account);
-  if (record) {
-    await saveReplacement(account, { ...record, phase: 'server-confirmed' });
-  }
+  if (!record) return null;
+  const confirmed = record.keepsUndo
+    ? { ...record, phase: 'server-confirmed' as const }
+    : null;
+  await saveReplacement(account, confirmed);
+  return confirmed;
 }
 
 /** Every budget account with a replacement record, and the record. */
 export async function listReplacements(): Promise<
   Array<{ account: string; record: ReplacementRecord }>
 > {
-  const prefs = await db.all<{ id: string; value: string | null }>(
-    `SELECT id, value FROM preferences WHERE id LIKE '${PREF_PREFIX}%' AND value IS NOT NULL`,
-  );
-  return prefs.flatMap(({ id, value }) =>
-    value
-      ? [
-          {
-            account: id.slice(PREF_PREFIX.length),
-            record: JSON.parse(value) as ReplacementRecord,
-          },
-        ]
-      : [],
-  );
+  db.execQuery(TABLE_SQL);
+  return db
+    .runQuery<{ account: string; record: string }>(
+      'SELECT account, record FROM big_money_replacements WHERE node = ? ORDER BY account',
+      [thisNode()],
+      true,
+    )
+    .map(({ account, record }) => ({
+      account,
+      record: JSON.parse(record) as ReplacementRecord,
+    }));
 }
 
 /**

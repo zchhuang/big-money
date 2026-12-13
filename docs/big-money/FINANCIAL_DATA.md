@@ -1022,13 +1022,25 @@ with a second Starting Balance.
     trying again finishes it. On 409 `financial-undo-expired` the
     replacement stays and the record is dropped. No record is
     `financial-replacement-not-found`.
-  - The record (`big-money-replacement-<account>`, a synced preference)
-    holds each taken-over row's ID and previous import ID, under 110 bytes a
-    row (tested). It goes at the first sync that writes a new row or
-    opening of the new link to that account or applies a removal there, as
-    the server's undo does. It is not capped: a start-date-only undo still
-    needs the old import IDs, or the old link's next sync would add every
-    row again. A new import ID that is not a Big Money one is
+  - The record stays on the device that made the replacement
+    (ARCHITECTURE_LEDGER L027): a device-local table of the budget's
+    database, `big_money_replacements`, never synced, read only under the
+    writing device's CRDT node. Only that device settles or undoes the
+    replacement; other devices see the rows change through the sync and get
+    no undo. The record holds each taken-over row's ID and previous import
+    ID, under 110 bytes a row (tested). It goes at that device's first sync
+    that writes a new row or opening of the new link to that account, or
+    applies a removal there, as the server's undo does. A failure there is
+    logged (`financial-replacement-end-failed`), and the sync still counts
+    as acknowledged.
+  - Above 20,000 taken-over rows there is no undo: the preview's
+    `replacement.undo` is `none`, and the record goes once the server
+    confirms. This device then never asks for the server's start-date
+    undo, which without the old import IDs would let the old link's next
+    sync add every row again. Below the limit, a server `start-date` undo
+    is safe: the budget restores the import IDs, and the old link's sync
+    finds its rows by them (tested).
+  - A new import ID that is not a Big Money one is
     `invalid-financial-adoption`.
 - **Not yet:** the app does not send `replaces` (M3). Replacing Actual's own
   bank sync (clearing its link fields, adopting its rows) is not built.

@@ -35,6 +35,7 @@ import {
   forgetReplacement,
   listReplacements,
   readReplacement,
+  REPLACEMENT_LIMITS,
   revertReplacement,
   sortReplacement,
   undoReplacementRows,
@@ -378,9 +379,7 @@ async function replaceAndMap({
 // start to find, which reads the same answer from the server.
 async function settleConfirmed(actualAccountId: string) {
   try {
-    await runMutator(() =>
-      batchMessages(() => confirmReplacement(actualAccountId)),
-    );
+    await confirmReplacement(actualAccountId);
   } catch (error) {
     logger.warn('The replacement could not be marked as made', error);
   }
@@ -403,10 +402,7 @@ async function reconcileReplacement(
   if ('error' in mapping) return { error: 'financial-replacement-unresolved' };
   try {
     if (mapping.data?.actualAccountId === actualAccountId) {
-      await runMutator(() =>
-        batchMessages(() => confirmReplacement(actualAccountId)),
-      );
-      return { data: { ...record, phase: 'server-confirmed' } };
+      return { data: await confirmReplacement(actualAccountId) };
     }
     await runMutator(() =>
       batchMessages(async () => {
@@ -690,7 +686,18 @@ async function previewFinancialAccount({
       data: {
         ...preview.data,
         ...(await describeHistory(actualAccountId, rest)),
-        replacement: { replaces, ...sorted, opening, undo: replaced.undo },
+        replacement: {
+          replaces,
+          ...sorted,
+          opening,
+          // Above the row limit the budget keeps no undo, and this device
+          // never asks for the server's.
+          undo:
+            sorted.adopt.length + sorted.choose.length >
+            REPLACEMENT_LIMITS.undoRows
+              ? 'none'
+              : replaced.undo,
+        },
       },
     };
   }
@@ -869,11 +876,14 @@ async function runSync({
           current.headers,
         );
         // The server ended those replacements' undo with this.
-        await runMutator(() =>
-          batchMessages(() =>
-            endReplacementsWrittenBy(acknowledgement, plan.data.deletions),
-          ),
-        );
+        // The server ended those replacements' undo with this. It counts
+        // as acknowledged even when this fails: the server's undo is gone,
+        // and an undo asked later is refused as expired.
+        try {
+          await endReplacementsWrittenBy(acknowledgement, plan.data.deletions);
+        } catch {
+          logger.warn('financial-replacement-end-failed');
+        }
       },
     );
     return { data: { refresh, ledger } };
