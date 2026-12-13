@@ -16,6 +16,7 @@ import type {
   AccountBalance,
   AccountDefinition,
   AccountEntry,
+  AdoptedRow,
   FinancialAccount,
   FinancialTransaction,
   IngestionResult,
@@ -899,7 +900,7 @@ export function createFinancialService(
     actualId: string,
     replaces: string,
     importStartDate: string | null | undefined,
-  ): string | null {
+  ): { start: string | null; isUndo: boolean } {
     const old = account(replaces, fileId);
     const mine = account(id, fileId);
     // An undo: the record of what `replaces` replaced here, which the first
@@ -924,18 +925,30 @@ export function createFinancialService(
           ? record.importStartDate
           : undefined;
     if (start === undefined) throw new Error('financial-undo-expired');
+    // The old mapping exactly as stored (its opening and every row link),
+    // read before the unmap drops it, so an undo puts it back as it was.
+    const mapping = isUndo
+      ? undefined
+      : repository.mappingSnapshot(fileId, replaces);
     unmapInTransaction(replaces, fileId);
     // An undo puts things back as they were, with nothing to undo.
-    if (isUndo) return start;
+    if (isUndo) {
+      if (record.mapping) repository.restoreMapping(fileId, id, record.mapping);
+      return { start, isUndo };
+    }
     const definition = repository.definition(id);
     repository.updateDefinition(id, {
       ...definition,
       replaced: {
         ...definition.replaced,
-        [fileId]: { account: replaces, importStartDate: old.importStartDate },
+        [fileId]: {
+          account: replaces,
+          importStartDate: old.importStartDate,
+          ...(mapping ? { mapping } : {}),
+        },
       },
     });
-    return start;
+    return { start, isUndo };
   }
   // A replacement can be undone until the first sync writes to the new
   // account here, or it is unmapped: then its record goes (D5).
@@ -1150,6 +1163,8 @@ export function createFinancialService(
         offBudget,
         replaces,
         confirmDistinct,
+        adopt,
+        adoptOpening,
       }: {
         // The preview the user confirmed: refused if what it showed changed.
         preview?: { revision: string; budgetCurrency: string };
@@ -1170,11 +1185,22 @@ export function createFinancialService(
         // The owner says this account is not the mapped one it looks like,
         // naming the account it was shown.
         confirmDistinct?: string;
+        // In a replacement, the budget rows the new account takes over
+        // (each the old account's, paired with one of the new account's
+        // transactions) and the old opening row. Recorded in the same
+        // transaction, so the next sync's acknowledgement of them writes
+        // nothing new and the replacement can still be undone.
+        adopt?: readonly AdoptedRow[];
+        adoptOpening?: string;
       } = {},
     ) {
       activeBudget(fileId);
       identifier(actualId);
       if (moveFrom !== undefined) identifier(moveFrom);
+      const adopts = adopt !== undefined || adoptOpening !== undefined;
+      if (adopts && replaces === undefined) {
+        throw new Error('invalid-financial-adoption');
+      }
       if (replaces !== undefined) identifier(replaces);
       if (moveFrom !== undefined && replaces !== undefined) {
         throw new Error('invalid-financial-replacement');
@@ -1190,7 +1216,7 @@ export function createFinancialService(
           }
           if (moveFrom !== actualId) unmapInTransaction(id, fileId);
         }
-        const start =
+        const replaced =
           replaces !== undefined
             ? replaceInTransaction(
                 id,
@@ -1199,7 +1225,11 @@ export function createFinancialService(
                 replaces,
                 importStartDate,
               )
-            : importStartDate;
+            : undefined;
+        if (replaced?.isUndo && adopts) {
+          throw new Error('invalid-financial-adoption');
+        }
+        const start = replaced ? replaced.start : importStartDate;
         if (start === undefined) throw new Error('invalid-financial-date');
         mapInTransaction(id, fileId, actualId, start, {
           guard: moveFrom === undefined,
@@ -1213,6 +1243,16 @@ export function createFinancialService(
             expected.revision
         ) {
           throw new Error('financial-preview-changed');
+        }
+        for (const { canonicalId, actualTransactionId } of adopt ?? []) {
+          identifier(canonicalId);
+          if (transaction(canonicalId, fileId).value.accountId !== id) {
+            throw new Error('financial-adoption-mismatch');
+          }
+          acknowledgeTransaction(fileId, canonicalId, actualTransactionId);
+        }
+        if (adoptOpening !== undefined) {
+          acknowledgeOpening(fileId, id, adoptOpening);
         }
         return account(id, fileId);
       });
@@ -1255,7 +1295,7 @@ export function createFinancialService(
                   actualId,
                   replaces,
                   importStartDate,
-                )
+                ).start
               : importStartDate;
           if (start === undefined) throw new Error('invalid-financial-date');
           // A preview of a move is asked like a plain mapping; only an

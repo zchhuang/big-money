@@ -14,6 +14,7 @@ import {
   validateSessionMiddleware,
 } from '#util/middlewares';
 
+import type { AdoptedRow } from './models';
 import type { createFinancialService } from './service';
 
 type FinancialService = ReturnType<typeof createFinancialService>;
@@ -31,6 +32,8 @@ const statusByReason: Readonly<Record<string, number>> = {
   'investment-needs-off-budget': 409,
   'financial-account-looks-mapped': 409,
   'financial-replace-mismatch': 409,
+  'financial-adoption-mismatch': 409,
+  'invalid-financial-adoption': 400,
   'financial-distinct-changed': 409,
   'financial-undo-expired': 409,
   'financial-account-not-mapped': 404,
@@ -277,6 +280,28 @@ function isTransferOutcome(value: unknown): value is LedgerTransferOutcome {
   return TRANSFER_OUTCOMES.some(outcome => outcome === value);
 }
 // A replacement's old financial account, when one is sent.
+// Pairs of a canonical transaction and a budget row, or absent.
+function optionalAdoption(value: unknown): AdoptedRow[] | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      (item: unknown) =>
+        typeof item === 'object' &&
+        item !== null &&
+        'canonicalId' in item &&
+        'actualTransactionId' in item &&
+        typeof item.canonicalId === 'string' &&
+        typeof item.actualTransactionId === 'string',
+    )
+  ) {
+    throw new Error('invalid-financial-adoption');
+  }
+  return value.map(({ canonicalId, actualTransactionId }) => ({
+    canonicalId,
+    actualTransactionId,
+  }));
+}
 function optionalAccountId(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== 'string') {
@@ -361,6 +386,13 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     }
     const replaces = optionalAccountId(req.body?.replaces);
     const confirmDistinct = optionalConfirmation(req.body?.confirmDistinct);
+    // The budget rows a replacement takes over (the service checks they
+    // are the new account's, and only in a replacement).
+    const adopt = optionalAdoption(req.body?.adopt);
+    const adoptOpening: unknown = req.body?.adoptOpening;
+    if (adoptOpening !== undefined && typeof adoptOpening !== 'string') {
+      throw new Error('invalid-financial-adoption');
+    }
     if (previewRevision === undefined && budgetCurrency !== undefined) {
       throw new Error('invalid-preview-revision');
     }
@@ -388,6 +420,8 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
         offBudget: offBudget === true,
         ...(replaces !== undefined ? { replaces } : {}),
         ...(confirmDistinct !== undefined ? { confirmDistinct } : {}),
+        ...(adopt !== undefined ? { adopt } : {}),
+        ...(typeof adoptOpening === 'string' ? { adoptOpening } : {}),
       },
     );
   });

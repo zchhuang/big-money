@@ -9,6 +9,7 @@ import type {
   AccountEntry,
   FinancialAccount,
   FinancialTransaction,
+  MappingSnapshot,
   Observation,
   Source,
   StoredAccountBalance,
@@ -361,6 +362,88 @@ export function createFinancialRepository(
            AND transaction_id IN (SELECT value FROM json_each(?))
          )`,
       ).run(fileId, profileId, profileId, id, JSON.stringify(pendingRemovals));
+    },
+    // One account's mapping in this budget, exactly as stored, so a
+    // replacement can be undone byte for byte. Undefined when not mapped.
+    mappingSnapshot(fileId: string, id: string): MappingSnapshot | undefined {
+      const link = db
+        .prepare<
+          unknown[],
+          {
+            actual_account_id: string;
+            import_start_date: string | null;
+            opening_transaction_id: string | null;
+          }
+        >(
+          `SELECT actual_account_id, import_start_date, opening_transaction_id
+           FROM financial_account_links WHERE file_id=? AND profile_id=? AND account_id=?`,
+        )
+        .get(fileId, profileId, id);
+      if (!link) return undefined;
+      const transactions = db
+        .prepare<
+          unknown[],
+          {
+            transaction_id: string;
+            actual_transaction_id: string | null;
+            removal_acknowledged: number;
+            removal_excluded: number;
+          }
+        >(
+          `SELECT l.transaction_id, l.actual_transaction_id,
+             l.removal_acknowledged, l.removal_excluded
+           FROM financial_transaction_links l
+           JOIN financial_transactions t
+             ON t.profile_id=l.profile_id AND t.id=l.transaction_id
+           WHERE l.file_id=? AND l.profile_id=? AND t.account_id=?
+           ORDER BY l.transaction_id`,
+        )
+        .all(fileId, profileId, id);
+      return {
+        actualAccountId: link.actual_account_id,
+        importStartDate: link.import_start_date,
+        openingTransactionId: link.opening_transaction_id,
+        transactions: transactions.map(row => ({
+          transactionId: row.transaction_id,
+          actualTransactionId: row.actual_transaction_id,
+          removalAcknowledged: row.removal_acknowledged,
+          removalExcluded: row.removal_excluded,
+        })),
+      };
+    },
+    // Puts back a mapping `mappingSnapshot` read: the account's link and
+    // every transaction link, replacing any it has now. Only this
+    // profile's transactions of that account are written.
+    restoreMapping(fileId: string, id: string, snapshot: MappingSnapshot) {
+      db.prepare(
+        `INSERT INTO financial_account_links(file_id,profile_id,account_id,actual_account_id,import_start_date,opening_transaction_id) VALUES (?,?,?,?,?,?)
+         ON CONFLICT(file_id,profile_id,account_id) DO UPDATE SET actual_account_id=excluded.actual_account_id, import_start_date=excluded.import_start_date, opening_transaction_id=excluded.opening_transaction_id`,
+      ).run(
+        fileId,
+        profileId,
+        id,
+        snapshot.actualAccountId,
+        snapshot.importStartDate,
+        snapshot.openingTransactionId,
+      );
+      const restore = db.prepare(
+        `INSERT INTO financial_transaction_links(file_id,profile_id,transaction_id,actual_transaction_id,removal_acknowledged,removal_excluded)
+         SELECT ?,?,t.id,?,?,? FROM financial_transactions t
+         WHERE t.profile_id=? AND t.id=? AND t.account_id=?
+         ON CONFLICT(file_id,profile_id,transaction_id) DO UPDATE SET actual_transaction_id=excluded.actual_transaction_id, removal_acknowledged=excluded.removal_acknowledged, removal_excluded=excluded.removal_excluded`,
+      );
+      for (const row of snapshot.transactions) {
+        restore.run(
+          fileId,
+          profileId,
+          row.actualTransactionId,
+          row.removalAcknowledged,
+          row.removalExcluded,
+          profileId,
+          row.transactionId,
+          id,
+        );
+      }
     },
     // One account's transactions, read with this budget's links.
     accountTransactions(fileId: string, accountId: string) {
