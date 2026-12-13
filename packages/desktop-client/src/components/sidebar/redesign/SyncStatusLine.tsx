@@ -12,6 +12,7 @@ import { theme } from '@actual-app/components/theme';
 import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
 
+import { useSyncServerStatus } from '#hooks/useSyncServerStatus';
 import { useSyncStatus } from '#hooks/useSyncStatus';
 import type { SyncState } from '#hooks/useSyncStatus';
 
@@ -25,10 +26,11 @@ type SyncPresentation = {
 
 export function SyncStatusLine() {
   const { t } = useTranslation();
-  const { isSyncing, syncState } = useSyncStatus();
+  const { isSyncing, syncState, hasSynced } = useSyncStatus();
+  const serverStatus = useSyncServerStatus();
 
   const presentations: Record<
-    'syncing' | 'synced' | Exclude<SyncState, null>,
+    'syncing' | 'synced' | 'pending' | Exclude<SyncState, null>,
     SyncPresentation
   > = {
     syncing: {
@@ -56,6 +58,11 @@ export function SyncStatusLine() {
       color: theme.sidebarTextSubdued,
       label: t('Sync disabled'),
     },
+    pending: {
+      Icon: SvgCloudUnknown,
+      color: theme.sidebarTextSubdued,
+      label: t('Not synced yet'),
+    },
     synced: {
       Icon: SvgCloudCheck,
       color: theme.sidebarTextPositive,
@@ -63,7 +70,12 @@ export function SyncStatusLine() {
     },
   };
 
-  const statusKey = isSyncing ? 'syncing' : (syncState ?? 'synced');
+  // "Synced" only once a sync has succeeded: before that, say whether the
+  // server can be reached, never that the budget is backed up.
+  const notSyncedKey = serverStatus === 'offline' ? 'offline' : 'pending';
+  const statusKey = isSyncing
+    ? 'syncing'
+    : (syncState ?? (hasSynced ? 'synced' : notSyncedKey));
   const { Icon, color, label } = presentations[statusKey];
 
   return (

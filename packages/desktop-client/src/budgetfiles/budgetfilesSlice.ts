@@ -108,7 +108,8 @@ export const closeBudget = createAppAsyncThunk(
       await send('close-budget');
       // The backend may finish a sync before it closes, and the app reloads
       // the budget's prefs after each sync: clear them again, or the budget
-      // would stay on screen after the backend closed it.
+      // would stay on screen after the backend closed it. Each reset also
+      // drops any prefs load still waiting on the backend (see loadPrefs).
       dispatch(resetApp());
       queryClient.clear();
       dispatch(setAppState({ loadingText: null }));
