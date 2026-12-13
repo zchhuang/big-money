@@ -24,7 +24,42 @@ export type ConnectionAttentionAlert = {
   };
 };
 
-export type AlertEntity = ConnectionAttentionAlert & {
+/**
+ * A large outflow arrived (W10 M4.1). The amount is exact: signed minor
+ * units of its currency, negative for money out.
+ */
+export type TransactionLargeAlert = {
+  type: 'transaction.large';
+  payload: LargeTransactionPayload | LargeBatchPayload;
+};
+
+export type LargeTransactionPayload = {
+  kind: 'transaction';
+  provider: string;
+  connectionId: string;
+  accountId: string;
+  accountName: string;
+  transactionId: string;
+  amount: { code: string; scale: number; minor: string };
+  merchant: string;
+  /** The transaction's own date, YYYY-MM-DD. */
+  date: string;
+  pending: boolean;
+};
+
+/**
+ * More large transactions arrived from one connection at once than are
+ * raised one by one: the rest, as one alert.
+ */
+export type LargeBatchPayload = {
+  kind: 'batch';
+  provider: string;
+  connectionId: string;
+  institutionName: string | null;
+  transactionIds: string[];
+};
+
+export type AlertEntity = (ConnectionAttentionAlert | TransactionLargeAlert) & {
   id: string;
   severity: AlertSeverity;
   state: 'open' | 'resolved';

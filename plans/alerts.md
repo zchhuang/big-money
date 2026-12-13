@@ -546,6 +546,35 @@ decision: everything below lands in the inbox. Push, per-type channels,
 quiet hours and the lock-screen switch arrive with M3, which reads these
 same settings.
 
+**Progress (2026-12-12):** M4.1 is implemented on
+`claude/alerts-m4-1-large-transactions` (#98). It refines two points of
+this plan, both approved and recorded in decisions 2 and 4:
+
+- **Marks per connection.** Decision 2's watermark is kept per connection
+  (`alert_subject_marks`), set at the first evaluation that sees the
+  connection collected once. A per-profile watermark alone would alert on
+  a connection added later, through its own initial import; the
+  coordinator's re-link test needs the same.
+- **Transfers the bank names.** Decision 4 also excludes a transaction the
+  bank itself calls a transfer or card payment (`transferHint`), even
+  unmatched. Paying a card that is not linked is still money between the
+  person's own accounts.
+
+Review of #98 (coordinator, 2026-12-12), as built:
+
+- **First import.** The cutoff waits for transactions delivered, or 7
+  days after linking, not only a refresh that worked.
+- **At most 5 at once** per connection per evaluation; the rest are one
+  batch alert.
+- **Neutral variant;** pending or posted is sealed. The plain key is
+  documented, and replaced by an HMAC in M4.2.
+- **Known limits, documented with strict expected-failure tests:** a
+  posted charge that replaces a pending one without naming it gives two
+  alerts; a small hold that posts large does not alert.
+
+Contract: ALERTS.md (Events, `transaction.large`); decision: architecture
+ledger L025.
+
 **What the code has today (checked 2026-12-12):**
 
 - **No "first seen" time outside the sealed payload.**
@@ -595,6 +624,16 @@ same settings.
      activity arrived, not what it was.
    - A per-profile watermark in `alert_evaluations` holds the last time
      judged.
+   - **Cutoffs per connection (approved by the coordinator, 2026-12-12,
+     on #98).** Each connection has its own cutoff
+     (`alert_subject_marks`), started by the first evaluation that sees
+     its initial import in: a refresh that worked, and transactions
+     delivered or 7 days since linking (review of #98: a first refresh can
+     work and find nothing while the bank prepares the import). Only transactions
+     first seen after their connection's cutoff are judged. So a bank
+     linked later, or a re-link (a new Item, old rows imported again),
+     never alerts on its initial import, which one per-profile watermark
+     would.
 3. **History is never "new".** Loading older history, or linking a bank
    that brings 90 days, creates transactions that are first seen now.
    `transaction.large` only considers a transaction whose own `date` is
@@ -603,7 +642,10 @@ same settings.
    proposed or linked match. If it is matched later, the alert resolves.
    The inbox then shows it as resolved, but a push already sent (M3)
    stays sent. Waiting up to 7 days for a possible match would defeat the
-   alert.
+   alert. **Also skipped (approved by the coordinator, 2026-12-12, on
+   #98):** a transaction the bank itself labels a transfer or card payment
+   (`transferHint`), even with no match. Paying a card that is not linked
+   is still money between the person's own accounts.
 5. **Pending alerts.** A pending charge alerts. If it is removed (a
    declined or reversed authorization), the alert resolves.
 6. **Who owns a setting.** What gets raised belongs to the **profile**:
@@ -665,6 +707,9 @@ Never account numbers or provider text.
 - **M4.2, settings and `balance.low`** (server):
   - the two settings tables, the routes and handlers, the
     `transaction.large` threshold read from settings, and `balance.low`.
+  - From the review of #98: `transaction.large` keys become an HMAC of the
+    canonical id, keyed per profile from the vault, with open alerts found
+    by their sealed payloads (L025 records the leak until then).
   - Acceptance: a watched account below its threshold alerts and resolves
     above it; an account with no balance stays as it is; turning a type off
     resolves its alerts; another profile's settings cannot be read or set.
