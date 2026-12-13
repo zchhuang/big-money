@@ -3,12 +3,17 @@
 import { randomUUID } from 'node:crypto';
 
 import type {
+  AlertDraft,
   AlertList,
+  AlertPayloads,
+  AlertState,
   AlertType,
   AlertView,
   ApplyResult,
+  EventReport,
   SourceReport,
 } from './models';
+import { EVENT_TYPES } from './models';
 import { isAlertType, parseAlertPayload } from './payloads';
 import type { AlertRepository, AlertUserRow } from './repository';
 
@@ -21,6 +26,20 @@ export const MAX_IDS = 200;
 // Printable ASCII: keys are made of identifiers.
 const DEDUPE_KEY = /^[\x21-\x7e]{1,300}$/;
 const VARIANT = /^[\x21-\x7e]{1,100}$/;
+
+function validate(type: AlertType, drafts: AlertDraft[]) {
+  for (const draft of drafts) {
+    if (
+      draft.type !== type ||
+      !DEDUPE_KEY.test(draft.dedupeKey) ||
+      !VARIANT.test(draft.variant)
+    ) {
+      throw new Error('alert-draft-invalid');
+    }
+    // Refuse a payload this server could not read back.
+    parseAlertPayload(type, draft.payload);
+  }
+}
 
 function iso(ms: number) {
   return new Date(ms).toISOString();
@@ -74,24 +93,13 @@ export function createAlertService(repository: AlertRepository) {
       now: number = evaluatedAt,
     ): ApplyResult {
       const type: AlertType = report.type;
-      for (const draft of report.raised) {
-        if (
-          draft.type !== type ||
-          !DEDUPE_KEY.test(draft.dedupeKey) ||
-          !VARIANT.test(draft.variant)
-        ) {
-          throw new Error('alert-draft-invalid');
-        }
-        // Refuse a payload this server could not read back.
-        parseAlertPayload(type, draft.payload);
-      }
+      if (EVENT_TYPES.includes(type)) throw new Error('alert-report-kind');
+      validate(type, report.raised);
       return repository.transaction(() => {
         const removed: string[] = [];
         const surfaced: string[] = [];
         const resolved: string[] = [];
-        const stored = repository.evaluatedAt(type);
-        const last = stored !== null && stored <= now ? stored : null;
-        if (last !== null && evaluatedAt < last) {
+        if (isStale(type, evaluatedAt, now)) {
           return { removed, surfaced, resolved };
         }
         repository.setEvaluatedAt(type, evaluatedAt);
@@ -149,6 +157,125 @@ export function createAlertService(repository: AlertRepository) {
       });
     },
 
+    /**
+     * Applies one source's view of one event type (see `EventReport`).
+     * Idempotent, and an older report than the last applied changes
+     * nothing, as for `apply`. An event is raised once: a key that exists,
+     * open or resolved, never surfaces again.
+     */
+    applyEvents(
+      report: EventReport,
+      evaluatedAt: number,
+      now: number = evaluatedAt,
+    ): ApplyResult {
+      const type: AlertType = report.type;
+      if (report.kind !== 'event' || !EVENT_TYPES.includes(type)) {
+        throw new Error('alert-report-kind');
+      }
+      validate(type, report.current);
+      for (const subject of [...report.marked, ...report.unmarked]) {
+        if (!DEDUPE_KEY.test(subject)) throw new Error('alert-draft-invalid');
+      }
+      return repository.transaction(() => {
+        const removed: string[] = [];
+        const surfaced: string[] = [];
+        const resolved: string[] = [];
+        if (isStale(type, evaluatedAt, now)) {
+          return { removed, surfaced, resolved };
+        }
+        repository.setEvaluatedAt(type, evaluatedAt);
+        for (const subject of report.marked) {
+          repository.setMark(type, subject, evaluatedAt);
+        }
+        for (const subject of report.unmarked) {
+          repository.removeMark(type, subject);
+        }
+        for (const key of report.gone) {
+          const existing = repository.find(type, key);
+          if (!existing) continue;
+          repository.remove(existing.id);
+          removed.push(existing.id);
+        }
+        for (const draft of report.current) {
+          const existing = repository.find(type, draft.dedupeKey);
+          if (!existing) {
+            const id = randomUUID();
+            repository.insert({
+              id,
+              type,
+              dedupeKey: draft.dedupeKey,
+              severity: draft.severity,
+              state: 'open',
+              variant: draft.variant,
+              payload: draft.payload,
+              openedAt: evaluatedAt,
+              lastSeenAt: evaluatedAt,
+              changedAt: evaluatedAt,
+              resolvedAt: null,
+            });
+            surfaced.push(id);
+            continue;
+          }
+          // Resolved stays resolved; open takes what it says now (pending
+          // then posted) without counting as new.
+          if (existing.state !== 'open') continue;
+          repository.update({
+            ...existing,
+            severity: draft.severity,
+            variant: draft.variant,
+            payload: draft.payload,
+            lastSeenAt: evaluatedAt,
+          });
+        }
+        for (const key of report.ended) {
+          const existing = repository.find(type, key);
+          if (!existing || existing.state !== 'open') continue;
+          repository.resolve(existing.id, evaluatedAt);
+          resolved.push(existing.id);
+        }
+        return { removed, surfaced, resolved };
+      });
+    },
+
+    /** Keys of this type's open alerts, for an event source to recheck. */
+    openKeys(type: AlertType): string[] {
+      return repository.openKeys(type).map(row => row.dedupeKey);
+    },
+
+    /**
+     * Payloads of this type's alerts that are open or opened since
+     * `openedSince`: what event sources need to recognize their own alerts.
+     * One that cannot be read is left out.
+     */
+    eventsSince<T extends AlertType>(
+      type: T,
+      openedSince: number,
+    ): { key: string; state: AlertState; payload: AlertPayloads[T] }[] {
+      return repository.openOrSince(type, openedSince).flatMap(row => {
+        try {
+          return [
+            {
+              key: row.dedupeKey,
+              state: row.state,
+              payload: parseAlertPayload(type, row.payload),
+            },
+          ];
+        } catch {
+          return [];
+        }
+      });
+    },
+
+    /** When this type was last evaluated, if ever. */
+    lastEvaluatedAt(type: AlertType): number | null {
+      return repository.evaluatedAt(type);
+    },
+
+    /** When an event source first saw each subject ready. */
+    marks(type: AlertType): Map<string, number> {
+      return repository.marks(type);
+    },
+
     /** Open alerts, and those resolved in the last 30 days. */
     list(userId: string, now: number): AlertList {
       const alerts = repository
@@ -177,6 +304,14 @@ export function createAlertService(repository: AlertRepository) {
       return mark(userId, ids, 'dismissed_at', now);
     },
   };
+
+  // A report older than the last one applied for the type. A stored time
+  // later than `now` came from a clock that jumped back, and is ignored.
+  function isStale(type: AlertType, evaluatedAt: number, now: number) {
+    const stored = repository.evaluatedAt(type);
+    const last = stored !== null && stored <= now ? stored : null;
+    return last !== null && evaluatedAt < last;
+  }
 
   function mark(
     userId: string,

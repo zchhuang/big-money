@@ -229,6 +229,7 @@ export function applyFinancialSchema(db: Database.Database) {
   addAccountSeen(db);
   addRefundTables(db);
   addValuationRows(db);
+  addFirstSeen(db);
 }
 
 // A removal recorded before the account was mapped in this budget (while it
@@ -353,6 +354,34 @@ export function dropAccountSeen(db: Database.Database) {
       db.exec(
         'ALTER TABLE financial_account_sources DROP COLUMN seen_version;',
       );
+    }
+  })();
+}
+
+// When each canonical transaction first arrived, so alerts can find what is
+// new without opening every payload (docs/big-money/FINANCIAL_DATA.md, When
+// a transaction first arrived). Set once, on insert. Rows already stored get
+// the time this runs: they are history, never new.
+export function addFirstSeen(db: Database.Database) {
+  db.transaction(() => {
+    if (!columnsOf(db, 'financial_transactions').includes('first_seen_at')) {
+      db.exec(
+        'ALTER TABLE financial_transactions ADD COLUMN first_seen_at TEXT;',
+      );
+    }
+    db.prepare(
+      'UPDATE financial_transactions SET first_seen_at=? WHERE first_seen_at IS NULL',
+    ).run(new Date().toISOString());
+    db.exec(
+      'CREATE INDEX IF NOT EXISTS financial_transactions_first_seen ON financial_transactions(profile_id, first_seen_at);',
+    );
+  })();
+}
+export function dropFirstSeen(db: Database.Database) {
+  db.transaction(() => {
+    db.exec('DROP INDEX IF EXISTS financial_transactions_first_seen;');
+    if (columnsOf(db, 'financial_transactions').includes('first_seen_at')) {
+      db.exec('ALTER TABLE financial_transactions DROP COLUMN first_seen_at;');
     }
   })();
 }

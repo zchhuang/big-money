@@ -29,6 +29,8 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-preview-changed': 409,
   'financial-mapping-changed': 409,
   'investment-needs-off-budget': 409,
+  'financial-account-looks-mapped': 409,
+  'financial-replace-mismatch': 409,
   'financial-account-not-mapped': 404,
   'financial-transaction-not-found': 404,
   'financial-transaction-already-mapped': 409,
@@ -69,6 +71,9 @@ function open(openStore: OpenFinancialStore, profileId: string, res: Response) {
 }
 function isOptionalDate(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
+}
+function isStartDate(value: unknown): value is string | null | undefined {
+  return value === undefined || isOptionalDate(value);
 }
 function isString(value: unknown): value is string {
   return typeof value === 'string';
@@ -269,6 +274,22 @@ const TRANSFER_OUTCOMES: readonly LedgerTransferOutcome[] = [
 function isTransferOutcome(value: unknown): value is LedgerTransferOutcome {
   return TRANSFER_OUTCOMES.some(outcome => outcome === value);
 }
+// A replacement's old financial account, when one is sent.
+function optionalAccountId(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') {
+    throw new Error('invalid-financial-account-id');
+  }
+  return value;
+}
+// The owner's "This is a different account": true, or absent.
+function optionalFlag(value: unknown): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean') {
+    throw new Error('invalid-financial-confirmation');
+  }
+  return value;
+}
 function failure(error: unknown, res: Response) {
   const reason = error instanceof Error ? error.message : '';
   if (reason.startsWith('invalid-')) {
@@ -317,7 +338,8 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     if (typeof actualAccountId !== 'string') {
       throw new Error('invalid-actual-account-id');
     }
-    if (!isOptionalDate(importStartDate)) {
+    // Left out only to undo a replacement (the service checks that).
+    if (!isStartDate(importStartDate)) {
       throw new Error('invalid-financial-date');
     }
     // A preview the user confirmed: its revision, and the currency it was
@@ -334,6 +356,8 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     if (offBudget !== undefined && typeof offBudget !== 'boolean') {
       throw new Error('invalid-off-budget');
     }
+    const replaces = optionalAccountId(req.body?.replaces);
+    const confirmDistinct = optionalFlag(req.body?.confirmDistinct);
     if (previewRevision === undefined && budgetCurrency !== undefined) {
       throw new Error('invalid-preview-revision');
     }
@@ -359,6 +383,8 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
           : {}),
         ...(isString(moveFrom) ? { moveFrom } : {}),
         offBudget: offBudget === true,
+        ...(replaces !== undefined ? { replaces } : {}),
+        confirmDistinct,
       },
     );
   });
@@ -370,18 +396,22 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     if (typeof actualAccountId !== 'string') {
       throw new Error('invalid-actual-account-id');
     }
-    if (!isOptionalDate(importStartDate)) {
+    // Left out only to undo a replacement (the service checks that).
+    if (!isStartDate(importStartDate)) {
       throw new Error('invalid-financial-date');
     }
     if (!isBudgetCurrency(budgetCurrency)) {
       throw new Error('invalid-budget-currency');
     }
+    const replaces = optionalAccountId(req.body?.replaces);
+    const confirmDistinct = optionalFlag(req.body?.confirmDistinct);
     return store.previewMapping(
       String(req.params.id),
       fileId,
       actualAccountId,
       importStartDate,
       budgetCurrency,
+      { ...(replaces !== undefined ? { replaces } : {}), confirmDistinct },
     );
   });
   route('/accounts/:id/unmap', (req, store, fileId) =>

@@ -351,6 +351,13 @@ rows and the balance check (FINANCIAL_DATA.md, Bank balances and opening rows). 
 run when a route asks or as a background refresh job (see Refresh Connector).
 Requesting or fetching additional products can initialize billable products.
 
+An Item linked again for the same bank account gets new Item and account IDs.
+The source adapter gives each account a fingerprint from the Item's
+institution (Link's `itemGet` metadata) and the account's type, subtype and
+mask, so the financial module can tell it is the same bank account and refuse
+to import it twice ([FINANCIAL_DATA.md](FINANCIAL_DATA.md#replacing-a-source-w23-slice-4)).
+The fingerprint is sealed with the account and never leaves the server.
+
 ## Webhooks and Security
 
 `POST /plaid/webhook` is mounted before JSON parsing so verification hashes the

@@ -1,6 +1,7 @@
 import type {
   AlertEntity,
   BankConnectionHealth,
+  LargeTransactionPayload,
 } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
 
@@ -20,9 +21,12 @@ export type AlertText = {
   when: string;
 };
 
+type ConnectionAlert = Extract<AlertEntity, { type: 'connection.attention' }>;
+type LargeAlert = Extract<AlertEntity, { type: 'transaction.large' }>;
+
 // The alert carries the connection's health fields as Bank Sync read them;
 // the times Bank Sync shows beside them are not part of the alert.
-function healthOf(alert: AlertEntity): BankConnectionHealth {
+function healthOf(alert: ConnectionAlert): BankConnectionHealth {
   const { state, action, code } = alert.payload;
   return {
     state,
@@ -35,6 +39,82 @@ function healthOf(alert: AlertEntity): BankConnectionHealth {
   };
 }
 
+/** An exact amount in its own currency, as money out (no minus sign). */
+export function formatOutflow(
+  amount: LargeTransactionPayload['amount'],
+  language: string,
+) {
+  const minor = BigInt(amount.minor);
+  const units = minor < 0n ? -minor : minor;
+  const divisor = 10n ** BigInt(amount.scale);
+  const whole = units / divisor;
+  const fraction = (units % divisor).toString().padStart(amount.scale, '0');
+  const decimal = amount.scale > 0 ? `${whole}.${fraction}` : `${whole}`;
+  try {
+    return new Intl.NumberFormat(language, {
+      style: 'currency',
+      currency: amount.code,
+      minimumFractionDigits: amount.scale,
+      maximumFractionDigits: amount.scale,
+      // Exact for any amount below 2^53 minor units, at its own scale.
+    }).format(Number(decimal));
+  } catch {
+    return `${decimal} ${amount.code}`;
+  }
+}
+
+function largeText(
+  t: TFunction,
+  payload: LargeAlert['payload'],
+  language: string,
+): Pick<AlertText, 'title' | 'hint'> & { label: string } {
+  if (payload.kind === 'batch') {
+    const count = payload.transactionIds.length;
+    return {
+      title: t('{{count}} more large transactions', { count }),
+      label: t('{{count}} more', { count }),
+      hint: payload.institutionName
+        ? t(
+            'They arrived together from {{institution}}. Check them in your accounts.',
+            { institution: payload.institutionName },
+          )
+        : t('They arrived together. Check them in your accounts.'),
+    };
+  }
+  const { merchant, accountName, pending, amount } = payload;
+  return {
+    title: merchant.trim() || t('Large transaction'),
+    label: formatOutflow(amount, language),
+    hint: pending
+      ? t('A large charge on {{account}}, still pending.', {
+          account: accountName,
+        })
+      : t('A large charge on {{account}}.', { account: accountName }),
+  };
+}
+
+function describeLarge(
+  t: TFunction,
+  alert: LargeAlert,
+  now: number,
+  language: string,
+): AlertText {
+  const { title, label, hint } = largeText(t, alert.payload, language);
+  return {
+    title,
+    status: { label, tone: alert.state === 'open' ? 'attention' : 'quiet' },
+    hint,
+    when:
+      alert.state === 'resolved' && alert.resolvedAt
+        ? t('resolved {{age}} ago', {
+            age: formatAge(t, alert.resolvedAt, now),
+          })
+        : now - Date.parse(alert.openedAt) < 60_000
+          ? t('just now')
+          : t('{{age}} ago', { age: formatAge(t, alert.openedAt, now) }),
+  };
+}
+
 /**
  * An alert in the app's words. A connection alert uses the same functions
  * as its row on Bank Sync, so the two always say the same thing.
@@ -43,7 +123,11 @@ export function describeAlert(
   t: TFunction,
   alert: AlertEntity,
   now: number,
+  language = 'en',
 ): AlertText {
+  if (alert.type === 'transaction.large') {
+    return describeLarge(t, alert, now, language);
+  }
   const title = alert.payload.institutionName ?? t('Bank connection');
   if (alert.state === 'resolved' && alert.resolvedAt) {
     return {

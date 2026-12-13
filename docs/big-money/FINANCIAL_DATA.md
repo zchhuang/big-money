@@ -39,12 +39,12 @@ a session (`X-ACTUAL-TOKEN`), a financial profile the person is a member of
 they can access that belongs to that profile; the store is opened only after
 these checks pass (see [PROFILES.md](PROFILES.md)). Responses are `no-store`.
 
-| Route                                  | Body                                                                                                | Returns                                |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `POST /financial/accounts`             | `{}`                                                                                                | The profile's accounts                 |
-| `POST /financial/accounts/:id/preview` | `{actualAccountId, importStartDate, budgetCurrency}`                                                | What the mapping would plan; no change |
-| `POST /financial/accounts/:id/map`     | `{actualAccountId, importStartDate}`, optionally `{previewRevision, budgetCurrency}` and `moveFrom` | The account after mapping              |
-| `POST /financial/accounts/:id/unmap`   | `{}`                                                                                                | The account after unmapping            |
+| Route                                  | Body                                                                                                              | Returns                                |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `POST /financial/accounts`             | `{}`                                                                                                              | The profile's accounts                 |
+| `POST /financial/accounts/:id/preview` | `{actualAccountId, importStartDate, budgetCurrency}`, optionally `replaces`                                       | What the mapping would plan; no change |
+| `POST /financial/accounts/:id/map`     | `{actualAccountId, importStartDate}`, optionally `{previewRevision, budgetCurrency}` and `moveFrom` or `replaces` | The account after mapping              |
+| `POST /financial/accounts/:id/unmap`   | `{}`                                                                                                              | The account after unmapping            |
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
@@ -345,7 +345,8 @@ ID.
 
 Financial payloads, names, descriptions, and original source documents are
 encrypted with context binding. Source IDs, file/account/transaction IDs, versions,
-content digests, and ledger mappings are indexed metadata and remain plaintext.
+content digests, ledger mappings, and when each transaction first arrived
+(`first_seen_at`, below) are indexed metadata and remain plaintext.
 This is server-side encryption, separate from end-to-end budget synchronization.
 Data stays on the server until a client explicitly requests/applies a projection.
 Existing budget exports do not include these new server records; full backup
@@ -896,6 +897,64 @@ this same model; Gmail/Venmo and PayPal fixtures do not imply working connectors
 Investment account definitions are supported, but securities activity is excluded
 from the cash transaction model and remains in the portfolio product models.
 
+### Replacing a source (W2.3 slice 4)
+
+Since 2026-12-12 (M1 of [plans/w2-3-replace.md](../../plans/w2-3-replace.md)).
+A bank account linked again (a new Plaid Item for the same bank account) gets
+new provider IDs, so it is a new financial account with new canonical
+transactions. Mapped beside its old link it would add every row a second time,
+with a second Starting Balance.
+
+- **Fingerprint.** An adapter may give an account definition a `fingerprint`:
+  what names the bank account across connections. Plaid's is the Item's
+  institution, the account's type, subtype and mask; none without an
+  institution or a mask. It is sealed with the account's payload, recorded on
+  the next refresh for an account stored before it existed, and never sent to
+  the app.
+- **`looksLike`.** In a budget's account list, an account not mapped there
+  whose fingerprint matches an account mapped there through another
+  connection names that account. Two accounts of one connection (cards of one
+  login reporting the same mask) never count as one. Null otherwise; an older
+  server omits it.
+- **The guard.** `/map` and `/preview` of such an account are refused with 409
+  `financial-account-looks-mapped`, and nothing is saved. A move (`moveFrom`)
+  is not checked. The guard does not see an old link the user unmapped first:
+  the old rows stay in the budget, and mapping the new link still adds them
+  again. Replacing (below) is the way through.
+- **"This is a different account."** `confirmDistinct: true` on `/map` or
+  `/preview` maps the account despite the likeness. The map records the pair
+  in the new account's sealed definition (`distinctFrom`), so the guard does
+  not fire for it again, after a refresh or an unmap included. Bank Sync
+  offers it on the row's note, which until M2 also tells the owner to keep the
+  old link and not import the new one when it is the same account.
+- **Cost.** A refresh unseals only the account it re-sends; listing unseals
+  each account once; the guard on a map unseals the account and the accounts
+  mapped in that budget, not the whole profile.
+- **`replaces`.** `/map` with `replaces`, the financial account that fills the
+  Actual account now, unmaps it and maps this one in one transaction; refused
+  with 409 `financial-replace-mismatch` unless it is another account mapped in
+  this budget to the same Actual account, 404 for another profile's account,
+  400 with `moveFrom`. `/preview` with `replaces` plans the same without
+  saving. Mapping the old account back with `replaces` set to the new one
+  undoes it on the server. The plan then carries one opening for the Actual
+  account, the new account's (tested, with its undo).
+- **Not yet** (M2, M3): the app does not send `replaces`. The budget side
+  (taking over the old rows' import IDs, the old opening, Actual's own link
+  fields, and the undo record) comes with M2.
+- **Decisions** (approved 2026-12-12 with conditions):
+  - A reconciled or split row that is the only candidate for a bank row is
+    adopted in a replacement, relaxing slice 1's "never adopted by default"
+    for replacements only. Each shows as its own line in the preview ("stays
+    reconciled" or "stays split", with any difference) and can be unticked.
+  - Clearing Actual's own link fields never calls the provider. The old link
+    (a GoCardless requisition, or a SimpleFIN connection) stays active at the
+    provider until the owner revokes it there. For GoCardless, at the bank
+    (most banks list the third-party apps they share data with), or by
+    letting the access agreement run out; for SimpleFIN, by removing the
+    app's access on the SimpleFIN Bridge site. M3 puts this on the screen.
+  - Undo restores the import IDs, link fields, old mapping and opening
+    exactly, and is offered until the first sync writes to the account.
+
 ## Identity, Versions, and Financial Meaning
 
 Each source account/transaction alias is scoped by profile, provider, connection,
@@ -992,6 +1051,29 @@ still holds the budget first, then the lowest profile and account ID. The
 other accounts become unmapped. Their records and budget-row links stay, so
 their rows already in the budget stop following the bank until the same
 account is mapped there again.
+
+## When a transaction first arrived
+
+Since 2026-12-12 (architecture ledger L025, W10 M4.1), each
+`financial_transactions` row holds `first_seen_at`, the server's time when
+that canonical transaction was created, from migration
+`1797500000000-financial-first-seen`.
+
+- It is written on insert and never updated. A later version of the same
+  transaction (pending then posted under a new provider id, an amount or
+  status change, a removal) keeps it, because it is the same canonical row.
+- Rows stored before the migration get the time it ran, so they are history
+  and never new.
+- `transactionsFirstSeenSince(since)` returns a profile's transactions that
+  first arrived after `since`, oldest first, so alerts open only those
+  payloads. `transactionsById(ids)` reads the given ones, this profile's only.
+
+It stays unsealed for the same reason ids and versions do: the query needs
+it. What it reveals is when activity reached the server, which the
+observations' versions already show in sequence; never what the activity was
+(amount, merchant, account name and date stay sealed). It is the server's
+arrival time, not the transaction's date: a bank's backfill of last year
+arrives today.
 
 ## When each account was last collected
 

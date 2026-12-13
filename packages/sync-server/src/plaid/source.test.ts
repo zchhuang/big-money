@@ -661,3 +661,97 @@ describe('Plaid source adapter and when each account was last collected', () => 
     ]);
   });
 });
+
+describe('Plaid account fingerprints', () => {
+  const budget = 'budget-a';
+  const relinkedItem = 'item-relinked';
+  function financial() {
+    return createFinancialStore(db, createVault(key), profileId);
+  }
+  function applyTo(item: string, records: FinancialRecord[]) {
+    store.apply(
+      profileId,
+      item,
+      store.item(profileId, item).revision,
+      records,
+      [],
+    );
+  }
+  // One budget, the first Item's checking mapped into it, and the same bank
+  // linked again as a second Item.
+  function link(secondMask: string | null, firstMask: string | null = '1234') {
+    db.prepare('INSERT INTO files(id, owner) VALUES (?, ?)').run(
+      budget,
+      'user-a',
+    );
+    store.saveItem(profileId, itemId, 'access-sandbox-fixture', {
+      institution_id: 'ins_1',
+    });
+    store.saveItem(profileId, relinkedItem, 'access-sandbox-relinked', {
+      institution_id: 'ins_1',
+    });
+    applyTo(itemId, [accountRecord('checking', { mask: firstMask })]);
+    applyTo(relinkedItem, [accountRecord('checking-2', { mask: secondMask })]);
+    run(profileId, itemId);
+    run(profileId, relinkedItem);
+    const [first, second] = financial()
+      .accountList(budget)
+      .sort((a, b) =>
+        a.connections[0].connectionId === itemId
+          ? -1
+          : b.connections[0].connectionId === itemId
+            ? 1
+            : 0,
+      );
+    financial().mapAccount(first.id, budget, 'actual-checking', null);
+    return { first, second };
+  }
+  function looksLike(id: string) {
+    return financial()
+      .accountList(budget)
+      .find(a => a.id === id)?.looksLike;
+  }
+
+  it("names the mapped account a re-linked Item's account looks like: same institution, type, subtype and mask", () => {
+    const { first, second } = link('1234');
+    expect(looksLike(second.id)).toBe(first.id);
+    expect(looksLike(first.id)).toBeNull();
+  });
+
+  it('names none for another mask', () => {
+    expect(looksLike(link('5678').second.id)).toBeNull();
+  });
+
+  it('names none when the bank sends no mask', () => {
+    expect(looksLike(link(null, null).second.id)).toBeNull();
+  });
+
+  it('gives an account stored before fingerprints its fingerprint at the next refresh', () => {
+    db.prepare('INSERT INTO files(id, owner) VALUES (?, ?)').run(
+      budget,
+      'user-a',
+    );
+    // Stored by a server that sent no fingerprint: the Item had no
+    // institution recorded.
+    applyTo(itemId, [accountRecord('checking', { mask: '1234' })]);
+    run(profileId, itemId);
+    const [first] = financial().accountList(budget);
+    financial().mapAccount(first.id, budget, 'actual-checking', null);
+    store.saveItem(profileId, itemId, 'access-sandbox-fixture', {
+      institution_id: 'ins_1',
+    });
+    applyTo(itemId, [
+      accountRecord('checking', { mask: '1234', name: 'Renamed' }),
+    ]);
+    run(profileId, itemId);
+    store.saveItem(profileId, relinkedItem, 'access-sandbox-relinked', {
+      institution_id: 'ins_1',
+    });
+    applyTo(relinkedItem, [accountRecord('checking-2', { mask: '1234' })]);
+    run(profileId, relinkedItem);
+    const second = financial()
+      .accountList(budget)
+      .find(a => a.id !== first.id)!;
+    expect(looksLike(second.id)).toBe(first.id);
+  });
+});

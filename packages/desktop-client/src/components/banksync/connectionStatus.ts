@@ -257,6 +257,14 @@ export function describeError(t: TFunction, reason: string): string {
       return t(
         'The change failed, and the previous budget account could not be restored, so this account is not importing. Choose again.',
       );
+    case 'financial-account-looks-mapped':
+      return t(
+        'This looks like a bank account already importing into this budget through an earlier link, so it was not imported. If it is a different account, say so above, then choose again.',
+      );
+    case 'financial-replace-mismatch':
+      return t(
+        'The account this was replacing changed somewhere else. Reload the page and choose again.',
+      );
     case 'financial-mapping-changed':
       return t(
         "This account's budget account was changed somewhere else. Choose again.",

@@ -1298,6 +1298,7 @@ describe('bank account mapping', () => {
       importStartDate: null as string | null,
       connections: [{ provider: 'plaid', connectionId }],
       collections: [],
+      looksLike: null as string | null,
     };
   }
   const budget = [
@@ -1688,6 +1689,90 @@ describe('bank account mapping', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'changed somewhere else',
     );
+  });
+
+  it('says which mapped account a bank account linked again is, before anything is chosen', async () => {
+    serveMapping([
+      bankAccount('fa-1', 'Fixture checking', 'acct-checking', 'conn-old'),
+      {
+        ...bankAccount('fa-2', 'Fixture checking', null),
+        looksLike: 'fa-1',
+      },
+      bankAccount('fa-3', 'Fixture card', null),
+    ]);
+    renderSection();
+    await openAccounts();
+    const items = screen
+      .getAllByRole('listitem')
+      .filter(item => item.getAttribute('aria-label') === 'Fixture checking');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent(
+      'This looks like Fixture checking, linked before and already importing into Joint checking.',
+    );
+    // Until replacing a link lands, the way out for the same account.
+    expect(items[0]).toHaveTextContent(
+      "Replacing a linked bank is coming; for now, keep the old link and don't import this one if it's the same account.",
+    );
+    const card = screen
+      .getAllByRole('listitem')
+      .find(item => item.getAttribute('aria-label') === 'Fixture card');
+    expect(card).not.toHaveTextContent('looks like');
+  });
+
+  it('says why the server refuses to import a bank account linked again', async () => {
+    serveMapping([bankAccount('fa-2', 'Fixture checking', null)], {
+      'financial-account-preview': () => ({
+        error: 'financial-account-looks-mapped',
+      }),
+    });
+    renderSection();
+    await openAccounts();
+    await choose('Fixture checking', 'Savings');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'already importing into this budget',
+    );
+    expect(calls('financial-account-map')).toEqual([]);
+  });
+
+  it('imports a lookalike once the owner says it is a different account', async () => {
+    serveMapping(
+      [
+        bankAccount('fa-1', 'Fixture checking', 'acct-checking', 'conn-old'),
+        { ...bankAccount('fa-2', 'Fixture checking', null), looksLike: 'fa-1' },
+      ],
+      {
+        'financial-account-preview': args =>
+          (args as { confirmDistinct?: boolean }).confirmDistinct
+            ? { data: emptyPreview }
+            : { error: 'financial-account-looks-mapped' },
+      },
+    );
+    renderSection();
+    await openAccounts();
+    const item = screen
+      .getAllByRole('listitem')
+      .find(
+        element => element.getAttribute('aria-label') === 'Fixture checking',
+      );
+    if (!item) throw new Error('No account');
+    await userEvent.click(
+      within(item).getByRole('button', { name: 'This is a different account' }),
+    );
+    expect(item).toHaveTextContent('Marked as a different account');
+    await choose('Fixture checking', 'Savings');
+    await importPreviewed();
+    await waitFor(() =>
+      expect(calls('financial-account-map')).toEqual([
+        expect.objectContaining({
+          id: 'fa-2',
+          actualAccountId: 'acct-savings',
+          confirmDistinct: true,
+        }),
+      ]),
+    );
+    expect(calls('financial-account-preview')).toEqual([
+      expect.objectContaining({ id: 'fa-2', confirmDistinct: true }),
+    ]);
   });
 
   describe('the preview before an import', () => {

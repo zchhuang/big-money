@@ -62,6 +62,9 @@ type BankAccountMappingsProps = {
   connectionId: string;
   /** The time ages are measured from. */
   now: number;
+  /** Accounts the owner said are not the account they look like. */
+  distinct: string[];
+  onMarkDistinct: (account: FinancialAccountEntity) => void;
   onPreview: (
     account: FinancialAccountEntity,
     choice: Exclude<MappingChoice, { kind: 'none' }>,
@@ -91,6 +94,8 @@ export function BankAccountMappings({
   provider,
   connectionId,
   now,
+  distinct,
+  onMarkDistinct,
   onPreview,
   onChoose,
 }: BankAccountMappingsProps) {
@@ -107,6 +112,25 @@ export function BankAccountMappings({
       );
     }
     return t('Holdings are not collected for this connection');
+  }
+
+  // A bank account linked again beside its old link: the server refuses to
+  // import both (plans/w2-3-replace.md, decision 6).
+  function relinkNote(account: FinancialAccountListEntity) {
+    const twin = allAccounts.find(other => other.id === account.looksLike);
+    if (!twin) return null;
+    const target = budgetAccounts.find(a => a.id === twin.actualAccountId);
+    return {
+      text: t(
+        "This looks like {{name}}, linked before and already importing into {{account}}. Importing both would add every transaction twice. Replacing a linked bank is coming; for now, keep the old link and don't import this one if it's the same account.",
+        {
+          name: labelOf(twin, institutions),
+          account: target?.name ?? t('a budget account'),
+        },
+      ),
+      isConfirmed: distinct.includes(account.id),
+      onConfirm: () => onMarkDistinct(account),
+    };
   }
 
   return (
@@ -133,6 +157,7 @@ export function BankAccountMappings({
               key={account.id}
               account={account}
               note={holdingsNote(account)}
+              relink={relinkNote(account)}
               collected={accountCollection(
                 t,
                 collectionThrough(account, provider, connectionId),

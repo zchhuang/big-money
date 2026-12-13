@@ -151,6 +151,44 @@ describe('financial account handlers', () => {
     );
   });
 
+  it('passes on the owner\'s "This is a different account" to the preview and the mapping', async () => {
+    const request = vi.spyOn(requests, 'post').mockResolvedValue(serverAccount);
+    await mapAccount({
+      id: 'canonical-checking',
+      actualAccountId: 'acct-open',
+      importStartDate: null,
+      confirmDistinct: true,
+    });
+    await app.handlers['financial-account-map-new']({
+      id: 'canonical-checking',
+      name: 'Fixture checking',
+      importStartDate: null,
+      confirmDistinct: true,
+    });
+    request.mockResolvedValue({
+      upserts: [],
+      openings: [],
+      deletions: [],
+      transfers: [],
+      walletRows: [],
+      revision: 'ab',
+    });
+    await previewAccount({
+      id: 'canonical-checking',
+      actualAccountId: 'acct-open',
+      importStartDate: null,
+      confirmDistinct: true,
+    });
+    const sent = request.mock.calls
+      .filter(([url]) => /\/(map|preview)$/.test(String(url)))
+      .map(([url, body]) => [String(url).split('/').pop(), body]);
+    expect(sent).toEqual([
+      ['map', expect.objectContaining({ confirmDistinct: true })],
+      ['map', expect.objectContaining({ confirmDistinct: true })],
+      ['preview', expect.objectContaining({ confirmDistinct: true })],
+    ]);
+  });
+
   it('asks the server what mapping to a budget account would plan', async () => {
     const preview = {
       upserts: [],

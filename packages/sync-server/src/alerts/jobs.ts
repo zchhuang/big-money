@@ -7,7 +7,8 @@
 import type { JobDefinition, Jobs } from '#jobs/index';
 import { PermanentJobError } from '#jobs/index';
 
-import type { SourceReport } from './models';
+import type { EventReport, SourceReport } from './models';
+import { EVENT_OPEN_MS, EVENT_TYPES } from './models';
 import type { AlertHousekeeping } from './repository';
 import type { AlertService } from './service';
 import { RESOLVED_KEPT_MS } from './service';
@@ -18,11 +19,15 @@ const EVALUATE_KEY = 'all';
 const SWEEP_SCHEDULE = 'alerts.sweep';
 export const SWEEP_EVERY_MS = 60 * 60_000;
 
-/** One profile's reports, one per alert type a source covers. */
+/**
+ * One profile's reports, one per alert type a source covers. `evaluatedAt`
+ * is when this evaluation began, before anything was read.
+ */
 export type ReadReports = (
   profileId: string,
   signal: AbortSignal,
-) => SourceReport[] | Promise<SourceReport[]>;
+  evaluatedAt: number,
+) => (SourceReport | EventReport)[] | Promise<(SourceReport | EventReport)[]>;
 
 export type AlertJobDeps = {
   openAlerts: (profileId: string) => AlertService;
@@ -74,10 +79,13 @@ export function evaluateJob(deps: AlertJobDeps): JobDefinition<EmptyPayload> {
       // Taken before reading: a slower, older evaluation that finishes
       // later is then recognized and ignored.
       const evaluatedAt = now();
-      const reports = await deps.readReports(owner.id, signal);
+      const reports = await deps.readReports(owner.id, signal, evaluatedAt);
       signal.throwIfAborted();
       const alerts = deps.openAlerts(owner.id);
-      for (const report of reports) alerts.apply(report, evaluatedAt, now());
+      for (const report of reports) {
+        if ('kind' in report) alerts.applyEvents(report, evaluatedAt, now());
+        else alerts.apply(report, evaluatedAt, now());
+      }
     },
   };
 }
@@ -98,6 +106,8 @@ export function sweepJob(deps: AlertJobDeps): JobDefinition<EmptyPayload> {
       }
       // Alerts no one can see any more go: resolved past the inbox window.
       deps.housekeeping.purgeResolved(now() - RESOLVED_KEPT_MS);
+      // An event stays in Needs you for a week at most.
+      deps.housekeeping.expireEvents(EVENT_TYPES, now() - EVENT_OPEN_MS, now());
       // Otherwise it only queues each profile's own job, which runs under
       // that profile's owner check. A profile whose last connection went
       // still has open alerts to resolve or remove.
