@@ -25,6 +25,29 @@ export type ConnectionAttentionAlert = {
 };
 
 /**
+ * What went wrong with a backup, from a closed set; the server's
+ * `backups/problems.ts` gives each one fixed phrase, and the inbox says the
+ * same.
+ */
+export type BackupProblem = 'key' | 'folder' | 'space' | 'access' | 'other';
+
+/**
+ * The server's scheduled backups need its owner: the last run failed for
+ * good, or none succeeded in 48 hours. Raised only for the server owner's
+ * personal profile. Times and a problem code only, never a path.
+ */
+export type BackupAttentionAlert = {
+  type: 'backup.attention';
+  payload: {
+    reason: 'failed' | 'stale';
+    lastSuccessAt: string | null;
+    lastFailureAt: string | null;
+    /** For `failed`: what went wrong. */
+    code: BackupProblem | null;
+  };
+};
+
+/**
  * A large outflow arrived (W10 M4.1). The amount is exact: signed minor
  * units of its currency, negative for money out.
  */
@@ -59,7 +82,11 @@ export type LargeBatchPayload = {
   transactionIds: string[];
 };
 
-export type AlertEntity = (ConnectionAttentionAlert | TransactionLargeAlert) & {
+export type AlertEntity = (
+  | ConnectionAttentionAlert
+  | BackupAttentionAlert
+  | TransactionLargeAlert
+) & {
   id: string;
   severity: AlertSeverity;
   state: 'open' | 'resolved';

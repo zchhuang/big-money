@@ -33,6 +33,31 @@ export function createProfileRepository(db: Database.Database) {
     userExists(userId: string): boolean {
       return !!db.prepare('SELECT 1 FROM users WHERE id = ?').get(userId);
     },
+    /**
+     * The personal profile of the server's owner (the first person signed
+     * up). An owner with an account comes first; the unnamed user from
+     * shared-password days counts only when no such owner has a personal
+     * profile: then it is the owner still signing in with that password, not
+     * a leftover placeholder beside a real account. Among equals, the oldest
+     * personal profile, so the choice is the same on every run.
+     */
+    serverOwnerProfile(): { id: string; hasAccount: boolean } | undefined {
+      // A NULL user name is as unnamed as an empty one.
+      const row = db
+        .prepare<[], { id: string; unnamed: number }>(
+          `SELECT profiles.id, COALESCE(users.user_name, '') = '' AS unnamed
+             FROM profiles
+             JOIN users ON users.id = profiles.personal_user_id
+           WHERE users.owner = 1
+           ORDER BY unnamed, profiles.created_at, profiles.rowid
+           LIMIT 1`,
+        )
+        .get();
+      return row && { id: row.id, hasAccount: row.unnamed === 0 };
+    },
+    serverOwnerProfileId(): string | undefined {
+      return this.serverOwnerProfile()?.id;
+    },
     personalProfileId(userId: string): string | undefined {
       return db
         .prepare<[string], { id: string }>(

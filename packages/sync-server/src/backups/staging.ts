@@ -8,6 +8,12 @@ import { isMissing } from './local-target';
 // untouched for an hour (a younger one may belong to a run still going).
 const STALE_AFTER_MS = 60 * 60 * 1000;
 
+/** Backup staging: `<dataDir>/.backup-tmp/run-*`. */
+export const BACKUP_STAGING_DIR = '.backup-tmp';
+export const BACKUP_STAGING_PREFIX = 'run-';
+/** Restore staging, inside the target: `<target>/.big-money-restore-*`. */
+export const RESTORE_STAGING_PREFIX = '.big-money-restore-';
+
 export async function removeStaleStaging(
   parent: string,
   prefix: string,

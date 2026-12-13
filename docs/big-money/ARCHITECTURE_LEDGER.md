@@ -864,8 +864,14 @@ Rejected:
 
 **Status:** M1 implemented on `claude/w8-2-backup-restore-0acf11`
 (2026-12-12, plan `plans/w8-2-backup.md`): backup on demand and restore from
-the command line, with the drill test. Schedule, retention and the alert are
-M2; an S3-compatible target is M3. Contract: [BACKUP.md](BACKUP.md).
+the command line, with the drill test. M2 (2026-12-12, branch
+`claude/w8-2-m2-backup-schedule`): `backups.run`, a `system` job on a cron
+schedule that writes a backup and then prunes to 7 daily, 4 ISO-weekly and
+12 monthly (periods that have a backup, UTC; only our own file names are
+ever deleted); a read-only backup before startup applies pending migrations,
+which stops the upgrade if it fails; and `/health` times and flags; a `backup.attention` alert (W10) on the server owner's personal profile when a run fails for good or none succeeded in 48 hours. The
+backup job registers without Plaid, so backups alone start the job system.
+An S3-compatible target is M3. Contract: [BACKUP.md](BACKUP.md).
 
 A backup is the whole server: `account.sqlite`, every budget blob and group
 database the snapshot's `files` rows name, and `.migrate`. It is a gzipped tar

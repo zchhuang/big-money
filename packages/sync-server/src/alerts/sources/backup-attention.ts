@@ -1,0 +1,55 @@
+import type { AlertDraft, SourceReport } from '#alerts/models';
+// `backup.attention`: the server's scheduled backups need its owner. Pure:
+// it reads the backup job's status, the same one `/health` reports.
+import { BACKUP_STALE_AFTER_MS } from '#backups/health';
+import { backupProblem } from '#backups/problems';
+import type { JobStatus } from '#jobs/models';
+
+/** One server, one subject. */
+export const BACKUP_ALERT_KEY = 'backup:server';
+
+/**
+ * - The latest run failed for good (`failed` or `dead`): an `action` alert.
+ * - Otherwise, no successful backup in 48 hours: a `warning`.
+ * - A run queued or running (the first one, or a retry after a failure):
+ *   not judged yet, so an open alert stays as it is until the run ends.
+ * - Otherwise: nothing; an open alert resolves.
+ * With backups not configured (`status` null) there is no subject, and an
+ * alert left from when they were is deleted.
+ */
+export function backupAttention(
+  status: JobStatus | null,
+  now: number,
+): SourceReport<'backup.attention'> {
+  const report: SourceReport<'backup.attention'> = {
+    type: 'backup.attention',
+    subjects: [],
+    raised: [],
+    unknown: [],
+  };
+  if (!status) return report;
+  report.subjects.push(BACKUP_ALERT_KEY);
+  if (status.state === 'queued' || status.state === 'running') {
+    report.unknown.push(BACKUP_ALERT_KEY);
+    return report;
+  }
+  const failed = status.state === 'failed' || status.state === 'dead';
+  const stale =
+    !status.lastSuccessAt ||
+    now - Date.parse(status.lastSuccessAt) > BACKUP_STALE_AFTER_MS;
+  if (!failed && !stale) return report;
+  const draft: AlertDraft<'backup.attention'> = {
+    type: 'backup.attention',
+    dedupeKey: BACKUP_ALERT_KEY,
+    severity: failed ? 'action' : 'warning',
+    variant: failed ? 'action:failed' : 'warning:stale',
+    payload: {
+      reason: failed ? 'failed' : 'stale',
+      lastSuccessAt: status.lastSuccessAt,
+      lastFailureAt: status.lastFailureAt,
+      code: failed ? backupProblem(status.lastError?.code ?? null) : null,
+    },
+  };
+  report.raised.push(draft);
+  return report;
+}

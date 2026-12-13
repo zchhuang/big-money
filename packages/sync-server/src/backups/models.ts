@@ -12,9 +12,16 @@ export const ARCHIVE_MIGRATION_STATE = '.migrate';
 export const ARCHIVE_USER_FILES = 'user-files';
 
 // `big-money-20261212T030000Z.tar.gz.age`: a UTC timestamp and nothing about
-// whose data it holds, since a destination sees the name.
+// whose data it holds, since a destination sees the name. A backup made just
+// before an upgrade's migrations also names the schema levels it goes
+// between (the newest migration applied, and the newest the new version
+// knows): `big-money-20261212T003000Z-pre-upgrade-1797330000000-1797400000000
+// .tar.gz.age`. Retention keeps those apart from the scheduled ones.
 export const BACKUP_NAME_PATTERN =
-  /^big-money-(\d{8}T\d{6}(?:\d{3})?Z)\.tar\.gz\.age$/;
+  /^big-money-(\d{8}T\d{6}(?:\d{3})?Z)(-pre-upgrade-\d{1,16}-\d{1,16})?\.tar\.gz\.age$/;
+
+/** The schema levels a pre-upgrade backup goes between. */
+export type UpgradeLevels = { from: string; to: string };
 
 /** Where a server keeps its data. */
 export type ServerLayout = {

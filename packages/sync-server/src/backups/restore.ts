@@ -35,9 +35,11 @@ import type {
 } from './models';
 import { SERVER_LOCK_FILE, tryAcquireServerLock } from './server-lock';
 import { describeFile } from './snapshot';
-import { removeStaleStaging } from './staging';
+import {
+  removeStaleStaging,
+  RESTORE_STAGING_PREFIX as STAGING_PREFIX,
+} from './staging';
 
-const STAGING_PREFIX = '.big-money-restore-';
 const ASIDE_PREFIX = '.before-restore-';
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 

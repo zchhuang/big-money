@@ -40,5 +40,6 @@ export {
   connectionAttention,
   connectionKey,
 } from './sources/connection-attention';
+export { backupAttention } from './sources/backup-attention';
 export { readLargeTransactions } from './readers';
 export type { FinancialReads } from './readers';

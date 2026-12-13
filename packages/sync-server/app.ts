@@ -1,23 +1,55 @@
 import { mkdirSync } from 'node:fs';
 
+import { readBackupConfig } from './src/backups/config';
+import { APP_VERSION, serverLayout } from './src/backups/runtime';
 import { acquireServerLock } from './src/backups/server-lock';
 import type { ServerLock } from './src/backups/server-lock';
+import {
+  backupBeforeMigrations,
+  removeStaleStagingAtStart,
+} from './src/backups/startup';
+import {
+  SERVER_BACKED_UP,
+  SERVER_BACKING_UP,
+  SERVER_BACKUP_PROGRESS,
+  tellDesktopApp,
+} from './src/backups/startup-messages';
 import { config } from './src/load-config';
-import { run as runMigrations } from './src/migrations';
+import { migrationTitles, run as runMigrations } from './src/migrations';
 
 // Held for the server's whole life, so a restore refuses to replace this
 // data folder under it and a second server waits (docs/big-money/BACKUP.md).
-// Taken before migrations, so a second server never touches the folder. The
-// operating system releases it however the process ends.
+// Taken before anything touches the folder. The lock module keeps it open
+// until release, and the operating system releases it however the process
+// ends.
 let serverLock: ServerLock | undefined;
 try {
-  mkdirSync(config.get('dataDir'), { recursive: true });
-  serverLock = await acquireServerLock(config.get('dataDir'));
+  const dataDir = config.get('dataDir');
+  mkdirSync(dataDir, { recursive: true });
+  serverLock = await acquireServerLock(dataDir);
+  await removeStaleStagingAtStart(dataDir);
+  // Every upgrade gets a way back: a backup before pending migrations. The
+  // desktop app waits as long as it takes, rather than give up on a server
+  // that is about to start.
+  const backup = await backupBeforeMigrations({
+    config: readBackupConfig(),
+    layout: serverLayout(),
+    knownMigrations: migrationTitles(),
+    appVersion: APP_VERSION,
+    onBackingUp: () => {
+      console.log('Backing up before upgrade…');
+      tellDesktopApp(SERVER_BACKING_UP);
+    },
+    onProgress: bytes => tellDesktopApp(SERVER_BACKUP_PROGRESS, { bytes }),
+  });
+  if (backup) {
+    console.log(`Backed up before migrations: ${backup.name}`);
+    tellDesktopApp(SERVER_BACKED_UP);
+  }
 } catch (err) {
   console.log('Error starting app:', err instanceof Error ? err.message : err);
   process.exit(1);
 }
-// Keeps the connection referenced, and so the lock held, until exit.
 process.once('exit', () => serverLock?.release());
 
 runMigrations()

@@ -119,6 +119,7 @@ export function AlertRow({
             alignItems: 'center',
           }}
         >
+          {/* Only a connection is fixed in Bank Sync: not a backup or a charge. */}
           {canOpenBankSync && (
             <Button
               size={size}
