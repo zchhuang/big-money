@@ -947,8 +947,10 @@ with a second Starting Balance.
   take `adopt`, pairs `{canonicalId, actualTransactionId}` of the new
   account's transactions and the budget rows they take over, and
   `adoptOpening`, the old opening row. They are recorded in the same
-  transaction, after the old account's links are gone; a transaction of
-  another account is 409 `financial-adoption-mismatch`, a row already held
+  transaction, after the old account's links are gone. Each row must be one
+  the old account's mapping held, and `adoptOpening` its opening row;
+  otherwise, or for a transaction of another account, it is 409
+  `financial-adoption-mismatch`. A row already held
   409 `financial-transaction-already-mapped`, and either field outside a
   replacement (a plain map or an undo) or malformed is 400
   `invalid-financial-adoption`. Replacing an investment account, or
@@ -963,10 +965,15 @@ with a second Starting Balance.
   exactly (a record from before W2.3 slice 4 M2 puts back the start date); an undo checks no siblings (a replacement within one connection is
   undone while the connection still reports the new account) and leaves no
   record of its own. The record goes when a sync first records a new row or
-  opening of the new account in that budget (an acknowledgement of a pair
-  already recorded, such as an adopted row, writes nothing), or when the new
-  account is unmapped there; an undo after that, or with no record, is 409
-  `financial-undo-expired`. Leaving the start date out of a plain map is 400
+  opening of the new account in that budget, or applies the removal of one
+  of its rows (an acknowledgement of a pair already recorded, such as an
+  adopted row, writes nothing), or when the new account is unmapped there.
+  An undo after that, with no record, or while another link holds a row the
+  old mapping held (the new account's pending removal of an adopted row) is
+  409 `financial-undo-expired`, and changes nothing. The record is sealed
+  with the new account's definition, at about 190 bytes per row link
+  (tested with 3,000 links, under 200 each), and is sealed again on each
+  refresh while it lasts. Leaving the start date out of a plain map is 400
   `invalid-financial-date`. The plan then carries one opening for the Actual
   account, the new account's (tested, with its undo).
 - **Not yet** (M2b, M3): the app does not send `replaces`, `adopt` or

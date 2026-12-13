@@ -280,7 +280,6 @@ const TRANSFER_OUTCOMES: readonly LedgerTransferOutcome[] = [
 function isTransferOutcome(value: unknown): value is LedgerTransferOutcome {
   return TRANSFER_OUTCOMES.some(outcome => outcome === value);
 }
-// A replacement's old financial account, when one is sent.
 // Pairs of a canonical transaction and a budget row, or absent.
 function optionalAdoption(value: unknown): AdoptedRow[] | undefined {
   if (value === undefined) return undefined;
@@ -303,6 +302,7 @@ function optionalAdoption(value: unknown): AdoptedRow[] | undefined {
     actualTransactionId,
   }));
 }
+// A replacement's old financial account, when one is sent.
 function optionalAccountId(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== 'string') {
