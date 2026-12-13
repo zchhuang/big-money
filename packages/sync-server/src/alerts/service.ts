@@ -75,7 +75,20 @@ function readView(row: AlertUserRow): AlertView {
   };
 }
 
-export function createAlertService(repository: AlertRepository) {
+export function createAlertService(
+  repository: AlertRepository,
+  options: {
+    /**
+     * Whether a type is on now. Read inside the transaction that applies a
+     * report, so a report read before the type was turned off changes
+     * nothing.
+     */
+    isEnabled?: (type: AlertType) => boolean;
+  } = {},
+) {
+  function isOff(type: AlertType) {
+    return options.isEnabled !== undefined && !options.isEnabled(type);
+  }
   return {
     /**
      * Applies one source's complete view of one type, as it was when the
@@ -94,12 +107,14 @@ export function createAlertService(repository: AlertRepository) {
     ): ApplyResult {
       const type: AlertType = report.type;
       if (EVENT_TYPES.includes(type)) throw new Error('alert-report-kind');
+      const ended = report.ended ?? [];
       validate(type, report.raised);
+      validate(type, ended);
       return repository.transaction(() => {
         const removed: string[] = [];
         const surfaced: string[] = [];
         const resolved: string[] = [];
-        if (isStale(type, evaluatedAt, now)) {
+        if (isStale(type, evaluatedAt, now) || isOff(type)) {
           return { removed, surfaced, resolved };
         }
         repository.setEvaluatedAt(type, evaluatedAt);
@@ -107,7 +122,11 @@ export function createAlertService(repository: AlertRepository) {
           ...report.raised.map(draft => draft.dedupeKey),
           ...report.unknown,
         ]);
-        const subjects = new Set([...report.subjects, ...keep]);
+        const subjects = new Set([
+          ...report.subjects,
+          ...keep,
+          ...ended.map(draft => draft.dedupeKey),
+        ]);
         for (const alert of repository.keys(type)) {
           if (subjects.has(alert.dedupeKey)) continue;
           repository.remove(alert.id);
@@ -148,6 +167,13 @@ export function createAlertService(repository: AlertRepository) {
           });
           if (changed) surfaced.push(existing.id);
         }
+        // Why it ended goes into the payload before it resolves.
+        for (const draft of ended) {
+          if (keep.has(draft.dedupeKey)) continue;
+          const existing = repository.find(type, draft.dedupeKey);
+          if (existing?.state !== 'open') continue;
+          repository.update({ ...existing, payload: draft.payload });
+        }
         for (const open of repository.openKeys(type)) {
           if (keep.has(open.dedupeKey)) continue;
           repository.resolve(open.id, evaluatedAt);
@@ -180,7 +206,7 @@ export function createAlertService(repository: AlertRepository) {
         const removed: string[] = [];
         const surfaced: string[] = [];
         const resolved: string[] = [];
-        if (isStale(type, evaluatedAt, now)) {
+        if (isStale(type, evaluatedAt, now) || isOff(type)) {
           return { removed, surfaced, resolved };
         }
         repository.setEvaluatedAt(type, evaluatedAt);
@@ -263,6 +289,34 @@ export function createAlertService(repository: AlertRepository) {
         } catch {
           return [];
         }
+      });
+    },
+
+    /** A dedupe key for `key` that does not show what it stands for. */
+    keyFor(type: AlertType, key: string): string {
+      return repository.keyFor(type, key);
+    },
+
+    /**
+     * Resolves every open alert of a type (it was turned off). It also
+     * counts as an evaluation at `now`, so a report read before it changes
+     * nothing: a running evaluation cannot reopen what this resolved.
+     */
+    resolveType(type: AlertType, now: number) {
+      repository.transaction(() => {
+        if (type === 'balance.low') {
+          for (const open of repository.openKeys(type)) {
+            const row = repository.find(type, open.dedupeKey);
+            if (!row) continue;
+            const payload = parseAlertPayload('balance.low', row.payload);
+            repository.update({
+              ...row,
+              payload: { ...payload, ended: 'turned-off' },
+            });
+          }
+        }
+        repository.resolveAll(type, now);
+        repository.setEvaluatedAt(type, now);
       });
     },
 

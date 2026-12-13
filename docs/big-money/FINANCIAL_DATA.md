@@ -1085,6 +1085,9 @@ that canonical transaction was created, from migration
 - `transactionsFirstSeenSince(since)` returns a profile's transactions that
   first arrived after `since`, oldest first, so alerts open only those
   payloads. `transactionsById(ids)` reads the given ones, this profile's only.
+- `connectionsWithTransactions()` lists the connections that have delivered
+  at least one transaction (from `financial_transaction_sources`, plain
+  identifiers), so alerts know a bank's initial import is in.
 
 It stays unsealed for the same reason ids and versions do: the query needs
 it. What it reveals is when activity reached the server, which the

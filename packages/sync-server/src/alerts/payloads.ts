@@ -4,8 +4,9 @@ import { isBackupProblem } from '#backups/problems';
 import type { ConnectionHealthState } from '#connectors/health';
 import type { ConnectorAction } from '#connectors/models';
 import { actionMessages } from '#connectors/refresh';
+import type { Money } from '#financial/models';
 
-import type { AlertPayloads, AlertType } from './models';
+import type { AlertPayloads, AlertType, BalanceLowEnding } from './models';
 
 const healthStates = new Set<string>([
   'pending',
@@ -101,6 +102,57 @@ function isCurrency(raw: unknown): raw is { code: string; scale: number } {
   );
 }
 
+function readMoney(raw: unknown): Money {
+  const minor =
+    typeof raw === 'object' && raw !== null ? field(raw, 'minor') : undefined;
+  if (
+    !isCurrency(raw) ||
+    typeof minor !== 'string' ||
+    !/^-?\d{1,30}$/.test(minor)
+  ) {
+    throw new Error('alert-payload-invalid');
+  }
+  return { code: raw.code, scale: raw.scale, minor };
+}
+
+function balanceLow(raw: unknown): AlertPayloads['balance.low'] {
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('alert-payload-invalid');
+  }
+  const accountId = field(raw, 'accountId');
+  const accountName = field(raw, 'accountName');
+  const asOf = field(raw, 'asOf');
+  if (
+    typeof accountId !== 'string' ||
+    typeof accountName !== 'string' ||
+    typeof asOf !== 'string' ||
+    Number.isNaN(Date.parse(asOf))
+  ) {
+    throw new Error('alert-payload-invalid');
+  }
+  return {
+    accountId,
+    accountName,
+    balance: readMoney(field(raw, 'balance')),
+    threshold: readMoney(field(raw, 'threshold')),
+    recoversAt: readMoney(field(raw, 'recoversAt')),
+    asOf,
+    ...lowEnded(field(raw, 'ended')),
+  };
+}
+
+function lowEnded(ended: unknown): { ended?: BalanceLowEnding } {
+  if (ended === undefined) return {};
+  if (
+    ended === 'recovered' ||
+    ended === 'unwatched' ||
+    ended === 'turned-off'
+  ) {
+    return { ended };
+  }
+  throw new Error('alert-payload-invalid');
+}
+
 function largeBatch(raw: object): AlertPayloads['transaction.large'] {
   const provider = field(raw, 'provider');
   const connectionId = field(raw, 'connectionId');
@@ -186,6 +238,7 @@ const parsers: { [T in AlertType]: (raw: unknown) => AlertPayloads[T] } = {
   'connection.attention': connectionAttention,
   'backup.attention': backupAttention,
   'transaction.large': transactionLarge,
+  'balance.low': balanceLow,
 };
 
 export function isAlertType(value: unknown): value is AlertType {

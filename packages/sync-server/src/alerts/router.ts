@@ -10,9 +10,13 @@ import {
 
 import { MAX_IDS } from './service';
 import type { AlertService } from './service';
+import { isSettingsRefusal } from './settings-service';
+import type { AlertSettingsService } from './settings-service';
 
 /** The profile's alerts, or null when alerts are off (Plaid unset). */
 export type OpenAlerts = (profileId: string) => AlertService | null;
+/** The profile's alert settings, or null when alerts are off. */
+export type OpenSettings = (profileId: string) => AlertSettingsService | null;
 
 const ID = /^[\x21-\x7e]{1,100}$/;
 
@@ -35,6 +39,9 @@ function parseIds(body: unknown): string[] | null {
 export function createAlertsRouter(
   openAlerts: OpenAlerts,
   now: () => number = Date.now,
+  openSettings: OpenSettings = () => null,
+  /** Called with the profile after its settings changed (queues an evaluation). */
+  onSettingsChanged?: (profileId: string) => void,
 ) {
   const router = express.Router();
   router.use(validateSessionMiddleware);
@@ -90,5 +97,61 @@ export function createAlertsRouter(
   }
   mark('/read', 'markRead');
   mark('/dismiss', 'dismiss');
+
+  function settingsFor(res: Response) {
+    let settings: AlertSettingsService | null;
+    try {
+      settings = openSettings(res.locals.profileId);
+    } catch {
+      res
+        .status(503)
+        .send({ status: 'error', reason: 'alerts-invalid-configuration' });
+      return null;
+    }
+    if (!settings) {
+      res.status(503).send({ status: 'error', reason: 'alerts-disabled' });
+      return null;
+    }
+    return settings;
+  }
+
+  // What the profile is told, and how this person is reached.
+  router.get('/settings', (_req, res) => {
+    const settings = settingsFor(res);
+    if (!settings) return;
+    try {
+      res.send({ status: 'ok', data: settings.read(res.locals.user_id) });
+    } catch {
+      res
+        .status(500)
+        .send({ status: 'error', reason: 'alerts-settings-unreadable' });
+    }
+  });
+
+  // A change is applied whole or not at all; a refusal names its reason.
+  router.patch('/settings', (req: Request, res: Response) => {
+    const settings = settingsFor(res);
+    if (!settings) return;
+    try {
+      res.send({
+        status: 'ok',
+        data: settings.change(res.locals.user_id, req.body, now()),
+      });
+      // New thresholds apply now, not at the next refresh or sweep.
+      try {
+        onSettingsChanged?.(res.locals.profileId);
+      } catch {
+        // The hourly sweep evaluates it anyway.
+      }
+    } catch (error) {
+      if (isSettingsRefusal(error)) {
+        res.status(400).send({ status: 'error', reason: error.message });
+        return;
+      }
+      res
+        .status(500)
+        .send({ status: 'error', reason: 'alerts-settings-unsaved' });
+    }
+  });
   return router;
 }

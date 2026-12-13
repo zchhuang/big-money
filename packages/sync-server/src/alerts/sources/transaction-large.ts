@@ -45,13 +45,21 @@ export type LargeTransactionFacts = {
   marks: ReadonlyMap<string, number>;
   /** Transactions that arrived since the last evaluation, roughly. */
   arrived: { value: FinancialTransaction; firstSeenAt: string }[];
-  /** Keys of this type's open alerts. */
-  open: readonly string[];
   /**
-   * Transactions a batch alert already stands for (open, or opened in the
-   * window `arrived` covers): never raised one by one.
+   * This type's open alerts: the stored key, and the transaction a single
+   * alert is about (null for a batch).
    */
-  covered: ReadonlySet<string>;
+  open: readonly { key: string; transactionId: string | null }[];
+  /**
+   * Transactions an alert already stands for, open or opened in the window
+   * `arrived` covers (singles, and those a batch covers): never raised
+   * again.
+   */
+  known: ReadonlySet<string>;
+  /** The stored dedupe key for a source key (a keyed digest). */
+  keyOf: (key: string) => string;
+  /** When the type was last turned on (epoch ms): nothing before is new. */
+  notBefore: number | null;
   /** The transactions open alerts are about; a missing one is gone. */
   current: ReadonlyMap<string, FinancialTransaction>;
   /** Transactions in a proposed or linked transfer match. */
@@ -66,10 +74,6 @@ export function transactionKey(transactionId: string) {
 
 function batchKey(subject: string, evaluatedAt: number) {
   return `batch:${subject}:${evaluatedAt}`;
-}
-
-function idOf(key: string) {
-  return key.startsWith('txn:') ? key.slice('txn:'.length) : null;
 }
 
 /** `a` scaled to `scale` decimals, as an exact integer. */
@@ -95,6 +99,7 @@ function isLarge(amount: Money, threshold: Money) {
 function draftFor(
   value: FinancialTransaction,
   facts: LargeTransactionFacts,
+  dedupeKey: string,
 ): AlertDraft<'transaction.large'> | null {
   const threshold = facts.threshold ?? DEFAULT_THRESHOLD;
   const account = facts.accounts.get(value.accountId);
@@ -111,7 +116,7 @@ function draftFor(
   const pending = value.status === 'pending';
   return {
     type: TYPE,
-    dedupeKey: transactionKey(value.id),
+    dedupeKey,
     severity: 'info',
     // Pending or posted lives in the sealed payload, not in a plain column.
     variant: 'event',
@@ -140,13 +145,14 @@ function draftFor(
 function isNew(
   value: FinancialTransaction,
   firstSeenAt: string,
-  marks: ReadonlyMap<string, number>,
+  facts: LargeTransactionFacts,
 ) {
-  const mark = marks.get(
+  const mark = facts.marks.get(
     connectionKey(value.source.provider, value.source.connectionId),
   );
   const arrived = Date.parse(firstSeenAt);
   if (mark === undefined || !(arrived > mark)) return false;
+  if (facts.notBefore !== null && !(arrived > facts.notBefore)) return false;
   const earliest = new Date(arrived - ARRIVAL_WINDOW_MS)
     .toISOString()
     .slice(0, 10);
@@ -174,31 +180,26 @@ export function largeTransactions(
   const current = new Map<string, AlertDraft<'transaction.large'>>();
   const ended: string[] = [];
   const gone: string[] = [];
-  for (const key of facts.open) {
+  for (const { key, transactionId } of facts.open) {
     // A batch stands as raised until the sweep resolves it.
-    if (key.startsWith('batch:')) continue;
-    const id = idOf(key);
-    const value = id === null ? undefined : facts.current.get(id);
+    if (transactionId === null) continue;
+    const value = facts.current.get(transactionId);
     if (!value) {
       gone.push(key);
       continue;
     }
-    const draft = draftFor(value, facts);
+    // An open alert keeps the key it was raised under.
+    const draft = draftFor(value, facts, key);
     if (draft) current.set(key, draft);
     else ended.push(key);
   }
   // New large transactions, per connection, largest first.
   const fresh = new Map<string, Fresh[]>();
   for (const { value, firstSeenAt } of facts.arrived) {
-    const key = transactionKey(value.id);
-    if (
-      current.has(key) ||
-      facts.covered.has(value.id) ||
-      !isNew(value, firstSeenAt, facts.marks)
-    ) {
+    if (facts.known.has(value.id) || !isNew(value, firstSeenAt, facts)) {
       continue;
     }
-    const draft = draftFor(value, facts);
+    const draft = draftFor(value, facts, facts.keyOf(transactionKey(value.id)));
     if (!draft) continue;
     const subject = connectionKey(
       value.source.provider,
@@ -231,9 +232,10 @@ export function largeTransactions(
     const rest = list.slice(LARGE_PER_EVALUATION);
     const first = rest[0]?.value;
     if (!first) continue;
-    current.set(batchKey(subject, facts.evaluatedAt), {
+    const key = facts.keyOf(batchKey(subject, facts.evaluatedAt));
+    current.set(key, {
       type: TYPE,
-      dedupeKey: batchKey(subject, facts.evaluatedAt),
+      dedupeKey: key,
       severity: 'info',
       variant: 'event',
       payload: {

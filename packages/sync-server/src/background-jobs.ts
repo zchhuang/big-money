@@ -35,13 +35,13 @@ import { createVault } from '#plaid/vault';
 
 import {
   backupAttention,
-  connectionAttention,
   connectionKey,
   createAlertHousekeeping,
+  createAlertSettings,
   createAlertStore,
   enqueueEvaluation,
   evaluateJob,
-  readLargeTransactions,
+  readProfileReports,
   scheduleSweep,
   sweepJob,
 } from './alerts/index';
@@ -148,21 +148,19 @@ function registerAlertJobs(
       // The same connection list and health Bank Sync shows.
       const items = plaid.service.list(profileId);
       const connections = plaidConnections(items, getServerJobs(), profileId);
-      const reports: (SourceReport | EventReport)[] = [
-        connectionAttention(connections),
-        readLargeTransactions({
-          financial: createFinancialStore(db, vault, profileId),
-          alerts: createAlertStore(db, vault, profileId),
-          connections,
-          linkedAt: new Map(
-            items.map(item => [
-              connectionKey('plaid', item.id),
-              item.createdAt,
-            ]),
-          ),
-          evaluatedAt,
-        }),
-      ];
+      const financial = createFinancialStore(db, vault, profileId);
+      const reports: (SourceReport | EventReport)[] = readProfileReports({
+        financial,
+        alerts: createAlertStore(db, vault, profileId),
+        settings: createAlertSettings(db, vault, profileId, () =>
+          financial.accounts(),
+        ),
+        connections,
+        linkedAt: new Map(
+          items.map(item => [connectionKey('plaid', item.id), item.createdAt]),
+        ),
+        evaluatedAt,
+      });
       // Backups are the server's, so only its owner is told (W8.2). With
       // backups off, the report has no subject and an old alert goes.
       if (profileId === profiles.serverOwnerProfileId()) {

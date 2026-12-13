@@ -1,8 +1,12 @@
 // The inbox's calls to the sync server's /alerts routes (W10). Alerts belong
 // to the signed-in person's financial profile, not to this budget; the
 // session still names the budget, as for bank connections.
-import { getJSON, post } from '#server/post';
-import type { AlertInbox } from '#types/models';
+import { getJSON, patch, post } from '#server/post';
+import type {
+  AlertInbox,
+  AlertSettings,
+  AlertSettingsChange,
+} from '#types/models';
 
 import { session, settle } from './session';
 import type { FinancialResult } from './session';
@@ -30,5 +34,22 @@ export async function markAlertsRead({ ids }: { ids: string[] }) {
 export async function dismissAlerts({ ids }: { ids: string[] }) {
   return alerts<{ updated: number }>((url, headers) =>
     post(`${url}/dismiss`, { ids }, headers),
+  );
+}
+
+/** What the profile is told, and how this person is reached. */
+export async function getAlertSettings() {
+  return alerts<AlertSettings>((url, headers) =>
+    getJSON(`${url}/settings`, headers),
+  );
+}
+
+/**
+ * Changes the settings, all of it or none; what `change` leaves out stays.
+ * A refusal comes back as its reason (`invalid-alert-threshold`, ...).
+ */
+export async function setAlertSettings(change: AlertSettingsChange) {
+  return alerts<AlertSettings>((url, headers) =>
+    patch(`${url}/settings`, change, headers),
   );
 }
