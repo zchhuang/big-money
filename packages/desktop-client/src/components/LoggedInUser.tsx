@@ -68,9 +68,10 @@ export function LoggedInUser({ hideIfNoServer, style }: LoggedInUserProps) {
 
   useEffect(() => {
     return listen('sync-event', ({ type }) => {
+      // Keep the status button, and its menu if open, on screen while a
+      // sync runs: a newly opened budget syncs right after it shows, so
+      // swapping them out loses the click or the open menu.
       if (type === 'start') {
-        setLoading(true);
-
         return;
       }
 
