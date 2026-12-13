@@ -294,6 +294,8 @@ export function createFinancialService(
       throw new Error('financial-transaction-already-mapped');
     }
     repository.mapTransaction(fileId, id, actualTransactionId);
+    // Whether this recorded a pair, rather than acknowledging one again.
+    return existing.actualTransactionId !== actualTransactionId;
   }
   // The budget row holding an account's opening. One row per opening, and a
   // row holds one opening or one transaction, never both.
@@ -317,6 +319,7 @@ export function createFinancialService(
       throw new Error('financial-transaction-already-mapped');
     }
     repository.acknowledgeOpening(fileId, id, actualTransactionId);
+    return existing !== actualTransactionId;
   }
   function writeAlias(source: Source, externalId: string, id: string) {
     const previous = repository.transactionSource(source, externalId);
@@ -765,7 +768,8 @@ export function createFinancialService(
     // account and is not asked. The owner may say it is a different
     // account, naming the one it was shown: refused if that is no longer
     // the one found (the screen is out of date). Every account it looks
-    // like is then recorded, so none is asked about again.
+    // like and was shown is then recorded, and not asked about again; any
+    // other is asked about on its own.
     const twins =
       guard && existing.actualAccountId === null ? twinsOf(id, fileId) : [];
     if (twins.length > 0) {
@@ -778,7 +782,7 @@ export function createFinancialService(
       const definition = repository.definition(id);
       repository.updateDefinition(id, {
         ...definition,
-        distinctFrom: [...(definition.distinctFrom ?? []), ...twins],
+        distinctFrom: [...(definition.distinctFrom ?? []), twins[0]],
       });
     }
     repository.mapAccount(fileId, id, actualId, importStartDate);
@@ -829,27 +833,31 @@ export function createFinancialService(
   ): string | null {
     const old = account(replaces, fileId);
     const mine = account(id, fileId);
+    // An undo: the record of what `replaces` replaced here, which the first
+    // sync that writes to it, or its unmapping, clears.
+    const record = repository.definition(replaces).replaced?.[fileId];
+    const isUndo = record?.account === id;
     // A sibling of one connection only once the connection stopped
-    // reporting it (the bank account given a new ID there).
+    // reporting it (the bank account given a new ID there), or to undo
+    // that replacement, when the connection still reports the new one.
     const isGone = goneFrom();
     if (
       old.id === id ||
       old.actualAccountId !== actualId ||
-      !sharedConnections(old, mine).every(c => isGone(old.id, c))
+      (!isUndo && !sharedConnections(old, mine).every(c => isGone(old.id, c)))
     ) {
       throw new Error('financial-replace-mismatch');
     }
-    // An undo: the record of what `replaces` replaced here, which the first
-    // sync that writes to it, or its unmapping, clears.
-    const record = repository.definition(replaces).replaced?.[fileId];
     const start =
       importStartDate !== undefined
         ? importStartDate
-        : record?.account === id
+        : isUndo
           ? record.importStartDate
           : undefined;
     if (start === undefined) throw new Error('financial-undo-expired');
     unmapInTransaction(replaces, fileId);
+    // An undo puts things back as they were, with nothing to undo.
+    if (isUndo) return start;
     const definition = repository.definition(id);
     repository.updateDefinition(id, {
       ...definition,
@@ -1240,15 +1248,19 @@ export function createFinancialService(
     ) {
       activeBudget(fileId);
       repository.atomic(() => {
-        // The accounts a sync wrote to, whose replacement can no longer be
-        // undone.
+        // The accounts a sync wrote a new row or opening to, whose
+        // replacement can no longer be undone. A pair acknowledged again
+        // (the rows a replacement adopted, every sync) writes nothing.
         const written = new Set<string>();
         for (const { canonicalId, actualTransactionId } of transactions) {
           identifier(canonicalId);
           const { value } = transaction(canonicalId);
           requireInBudget(value, fileId);
-          acknowledgeTransaction(fileId, canonicalId, actualTransactionId);
-          written.add(value.accountId);
+          if (
+            acknowledgeTransaction(fileId, canonicalId, actualTransactionId)
+          ) {
+            written.add(value.accountId);
+          }
         }
         for (const canonicalId of removals) {
           identifier(canonicalId);
@@ -1260,8 +1272,11 @@ export function createFinancialService(
           repository.acknowledgeRemoval(fileId, canonicalId);
         }
         for (const { financialAccountId, actualTransactionId } of openings) {
-          acknowledgeOpening(fileId, financialAccountId, actualTransactionId);
-          written.add(financialAccountId);
+          if (
+            acknowledgeOpening(fileId, financialAccountId, actualTransactionId)
+          ) {
+            written.add(financialAccountId);
+          }
         }
         for (const accountId of written) endUndo(accountId, fileId);
         transfers.acknowledge(fileId, transferReports, id =>

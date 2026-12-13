@@ -828,10 +828,11 @@ with a second Starting Balance.
 - **"This is a different account."** `confirmDistinct` on `/map` or
   `/preview`, naming the account `looksLike` showed, maps the account despite
   the likeness. It is refused with 409 `financial-distinct-changed` if that
-  is no longer the account the guard finds first. The map records every
-  account the new one looks like in its sealed definition (`distinctFrom`),
-  so the guard does not fire for any of them again, after a refresh or an
-  unmap included. Bank Sync
+  is no longer the account the guard finds first. The map records that
+  account, the one the owner saw, in the new one's sealed definition
+  (`distinctFrom`), so the guard does not fire for that pair again, after a
+  refresh or an unmap included. Any other lookalike is asked about on its
+  own. Bank Sync
   offers it on the row's note, which until M2 also tells the owner to keep the
   old link and not import the new one when it is the same account.
 - **Cost.** A refresh unseals only the account it re-sends; listing unseals
@@ -848,9 +849,12 @@ with a second Starting Balance.
   budget, the account it replaced and that account's start date. Mapping the
   old account back with `replaces` set to the new one and no
   `importStartDate` undoes it, and the server puts the recorded start date
-  back. The record goes when the first sync writes a row or an opening of the
-  new account in that budget (its acknowledgement), or when the new account
-  is unmapped there; an undo after that, or with no record, is 409
+  back; an undo checks no siblings (a replacement within one connection is
+  undone while the connection still reports the new account) and leaves no
+  record of its own. The record goes when a sync first records a new row or
+  opening of the new account in that budget (an acknowledgement of a pair
+  already recorded, such as an adopted row, writes nothing), or when the new
+  account is unmapped there; an undo after that, or with no record, is 409
   `financial-undo-expired`. Leaving the start date out of a plain map is 400
   `invalid-financial-date`. The plan then carries one opening for the Actual
   account, the new account's (tested, with its undo).
