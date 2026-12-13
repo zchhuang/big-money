@@ -4,7 +4,15 @@
 // member of the profile sees it; read and dismissed are per person.
 import type { ConnectionHealthState } from '#connectors/health';
 import type { ConnectorAction } from '#connectors/models';
-import type { Money } from '#financial/models';
+import type { Money, Vault } from '#financial/models';
+
+/**
+ * The vault alerts need: sealing, plus a keyed one-way digest for the
+ * dedupe keys that would otherwise name a transaction or an account.
+ */
+export type AlertVault = Vault & {
+  digest(value: string, context: string): string;
+};
 
 /**
  * - `info`: worth knowing.
@@ -69,10 +77,24 @@ export type TransactionLargePayload =
   | LargeTransactionPayload
   | LargeBatchPayload;
 
+/**
+ * `balance.low`: a watched account's latest current balance is below the
+ * threshold the profile set for it.
+ */
+export type BalanceLowPayload = {
+  accountId: string;
+  accountName: string;
+  balance: Money;
+  threshold: Money;
+  /** When the bank reported the balance (ISO). */
+  asOf: string;
+};
+
 /** Every alert type and its payload. A new type is a new entry here. */
 export type AlertPayloads = {
   'connection.attention': ConnectionAttentionPayload;
   'transaction.large': TransactionLargePayload;
+  'balance.low': BalanceLowPayload;
 };
 
 export type AlertType = keyof AlertPayloads;
@@ -80,7 +102,50 @@ export type AlertType = keyof AlertPayloads;
 export const ALERT_TYPES: readonly AlertType[] = [
   'connection.attention',
   'transaction.large',
+  'balance.low',
 ];
+
+/**
+ * What the profile chose to be told (plans/alerts.md decision 6). A
+ * connection that needs the person is always raised: it is how they learn
+ * collecting stopped.
+ */
+export type ProfileAlertSettings = {
+  'transaction.large': { enabled: boolean; threshold: Money };
+  'balance.low': {
+    enabled: boolean;
+    accounts: { accountId: string; threshold: Money }[];
+  };
+};
+
+/** The types a profile can turn on and off. */
+export type SwitchableType = keyof ProfileAlertSettings;
+export const SWITCHABLE_TYPES: readonly SwitchableType[] = [
+  'transaction.large',
+  'balance.low',
+];
+
+/** How alerts reach one person; read by the daily summary (M4.4). */
+export type PersonAlertSettings = {
+  /** An IANA timezone, or null until the app has sent one. */
+  timezone: string | null;
+  /** HH:MM, in `timezone`. */
+  summaryTime: string;
+};
+
+export type AlertSettings = {
+  profile: ProfileAlertSettings;
+  person: PersonAlertSettings;
+};
+
+/** A change to the settings; what it leaves out stays as it is. */
+export type AlertSettingsChange = {
+  profile?: {
+    'transaction.large'?: Partial<ProfileAlertSettings['transaction.large']>;
+    'balance.low'?: Partial<ProfileAlertSettings['balance.low']>;
+  };
+  person?: Partial<PersonAlertSettings>;
+};
 
 /**
  * Condition types are open while their source reports them (a

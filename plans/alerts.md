@@ -575,6 +575,18 @@ Review of #98 (coordinator, 2026-12-12), as built:
 Contract: ALERTS.md (Events, `transaction.large`); decision: architecture
 ledger L025.
 
+**Progress (2026-12-12):** M4.2 is implemented on
+`claude/alerts-m4-2-settings`: the settings tables, routes and handlers,
+the threshold and on/off read from them, `balance.low`, and keyed digests
+for `transaction.large` and `balance.low` keys (L026). As built, it differs
+from this plan in three ways:
+
+- **`PATCH /alerts/settings`, not `PUT`.** A change names only what it
+  changes.
+- **`connection.attention` cannot be switched off.**
+- **Watched accounts are bank accounts only**, each threshold in its own
+  currency and scale.
+
 **What the code has today (checked 2026-12-12):**
 
 - **No "first seen" time outside the sealed payload.**

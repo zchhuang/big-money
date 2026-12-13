@@ -15,3 +15,7 @@ export const get = function () {
 export const del = function () {
   throw new Error('del unimplemented');
 };
+
+export const patch = function () {
+  throw new Error('patch unimplemented');
+};

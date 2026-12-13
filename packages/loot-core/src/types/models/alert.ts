@@ -59,7 +59,57 @@ export type LargeBatchPayload = {
   transactionIds: string[];
 };
 
-export type AlertEntity = (ConnectionAttentionAlert | TransactionLargeAlert) & {
+/** A watched account's balance is below the threshold set for it. */
+export type BalanceLowAlert = {
+  type: 'balance.low';
+  payload: {
+    accountId: string;
+    accountName: string;
+    balance: AlertMoney;
+    threshold: AlertMoney;
+    /** When the bank reported the balance (ISO). */
+    asOf: string;
+  };
+};
+
+/** An exact amount: signed minor units of its currency. */
+export type AlertMoney = { code: string; scale: number; minor: string };
+
+/** What the profile chose to be told. */
+export type ProfileAlertSettings = {
+  'transaction.large': { enabled: boolean; threshold: AlertMoney };
+  'balance.low': {
+    enabled: boolean;
+    accounts: { accountId: string; threshold: AlertMoney }[];
+  };
+};
+
+/** How alerts reach this person. */
+export type PersonAlertSettings = {
+  timezone: string | null;
+  /** HH:MM in `timezone`. */
+  summaryTime: string;
+};
+
+export type AlertSettings = {
+  profile: ProfileAlertSettings;
+  person: PersonAlertSettings;
+};
+
+/** A change to the settings; what it leaves out stays as it is. */
+export type AlertSettingsChange = {
+  profile?: {
+    'transaction.large'?: Partial<ProfileAlertSettings['transaction.large']>;
+    'balance.low'?: Partial<ProfileAlertSettings['balance.low']>;
+  };
+  person?: Partial<PersonAlertSettings>;
+};
+
+export type AlertEntity = (
+  | ConnectionAttentionAlert
+  | TransactionLargeAlert
+  | BalanceLowAlert
+) & {
   id: string;
   severity: AlertSeverity;
   state: 'open' | 'resolved';

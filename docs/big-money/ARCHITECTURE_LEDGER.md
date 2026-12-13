@@ -950,6 +950,42 @@ Rejected:
 - Waiting days for a possible transfer match before alerting: the alert
   would come too late to matter.
 
+### L026 — Alert settings belong to alerts; dedupe keys are keyed digests
+
+**Status:** implemented on `claude/alerts-m4-2-settings` (2026-12-12, W10
+M4.2, plan `plans/alerts.md` M4, decisions 6 and 7; the key digest from the
+coordinator's review of #98). Migration `1797600000000-alert-settings`.
+Contract: [ALERTS.md](ALERTS.md) (Settings, `transaction.large`,
+`balance.low`).
+
+- **Alerts own their settings.** `alert_profile_settings` (what a profile
+  is told: a row per switchable type, `params` sealed with the profile and
+  type bound in) and `alert_person_settings` (a person's timezone and
+  summary time) are alerts' tables. They check account ids and currencies
+  against the financial service's `accounts()` for the same profile, never
+  its tables.
+- **`connection.attention` cannot be switched off.** It is how the person
+  learns that collecting stopped.
+- **Dedupe keys that would name a transaction or an account are digests.**
+  The vault (`plaid/vault.ts`) gains `digest(value, context)`: HMAC-SHA-256
+  under a key derived (HKDF) from the master key for the context alone.
+  Alerts use the context `alert-key:<profileId>`, so the same transaction
+  in two profiles gets unrelated keys, and nothing in the database turns a
+  key back into an id. Sources find their open alerts by sealed payloads.
+  This replaces L025's plain `txn:<id>` key; rows raised under it keep it
+  until they resolve.
+- **Still plain:** an alert's type and times, the settings' `enabled` flag
+  and `enabled_at`, and a person's timezone and summary time (needed by the
+  M4.4 schedule; a timezone says roughly where someone is, which their
+  sessions already show).
+
+Rejected:
+
+- Sealing `dedupe_key`: it is the unique index that makes raising
+  idempotent across evaluations, so it must be deterministic.
+- Settings inside the financial module: they are about what alerts raise,
+  and only alerts read them.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

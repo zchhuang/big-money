@@ -8,7 +8,11 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 
 import { bootstrap, getAccountDb } from './account-db';
-import { createAlertsRouter, createAlertStore } from './alerts/index';
+import {
+  createAlertSettings,
+  createAlertsRouter,
+  createAlertStore,
+} from './alerts/index';
 import * as accountApp from './app-account';
 import * as akahuApp from './app-akahu/app-akahu.js';
 import * as corsApp from './app-cors-proxy';
@@ -110,16 +114,28 @@ app.use(
 // inbox is on exactly when Plaid is configured; without it the list is empty.
 app.use(
   '/alerts',
-  createAlertsRouter(profileId => {
-    const plaid = readPlaidConfig();
-    return plaid
-      ? createAlertStore(
-          getAccountDb().db,
-          createVault(plaid.encryptionKey),
-          profileId,
-        )
-      : null;
-  }),
+  createAlertsRouter(
+    profileId => {
+      const plaid = readPlaidConfig();
+      return plaid
+        ? createAlertStore(
+            getAccountDb().db,
+            createVault(plaid.encryptionKey),
+            profileId,
+          )
+        : null;
+    },
+    Date.now,
+    profileId => {
+      const plaid = readPlaidConfig();
+      if (!plaid) return null;
+      const db = getAccountDb().db;
+      const vault = createVault(plaid.encryptionKey);
+      return createAlertSettings(db, vault, profileId, () =>
+        createFinancialStore(db, vault, profileId).accounts(),
+      );
+    },
+  ),
 );
 
 if (config.get('corsProxy.enabled')) {

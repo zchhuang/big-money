@@ -102,6 +102,35 @@ function largeAlert(
   };
 }
 
+type LowAlert = Extract<AlertEntity, { type: 'balance.low' }>;
+
+function lowAlert(
+  id: string,
+  patch: Partial<Omit<LowAlert, 'type' | 'payload'>> = {},
+  balance = '12050',
+): LowAlert {
+  return {
+    id,
+    type: 'balance.low',
+    severity: 'warning',
+    state: 'open',
+    payload: {
+      accountId: 'acct-1',
+      accountName: `Fixture Checking ${id}`,
+      balance: { code: 'USD', scale: 2, minor: balance },
+      threshold: { code: 'USD', scale: 2, minor: '20000' },
+      asOf: ago(HOUR),
+    },
+    openedAt: ago(HOUR),
+    lastSeenAt: ago(HOUR),
+    changedAt: ago(HOUR),
+    resolvedAt: null,
+    isRead: false,
+    isDismissed: false,
+    ...patch,
+  };
+}
+
 type Reply = { data: unknown } | { error: string };
 let alerts: AlertEntity[];
 let getReply: (() => Reply) | null;
@@ -396,6 +425,31 @@ describe('AlertsPage', () => {
     expect(
       within(batch).queryByRole('button', { name: 'Open Bank Sync' }),
     ).toBeNull();
+  });
+
+  it('shows a low balance with the balance and the threshold set', async () => {
+    alerts = [
+      lowAlert('a'),
+      lowAlert('b', { state: 'resolved', resolvedAt: ago(HOUR), isRead: true }),
+      lowAlert('c', {}, '-2500'),
+    ];
+    renderPage();
+    const low = await rowIn('Needs you', 'Fixture Checking a');
+    expect(within(low).getByText('$120.50')).toBeInTheDocument();
+    expect(
+      within(low).getByText('Below the $200.00 you set.'),
+    ).toBeInTheDocument();
+    expect(
+      within(low).queryByRole('button', { name: 'Open Bank Sync' }),
+    ).toBeNull();
+    expect(
+      within(low).getByRole('button', { name: 'Dismiss' }),
+    ).toBeInTheDocument();
+    // Overdrawn keeps its sign.
+    const overdrawn = await rowIn('Needs you', 'Fixture Checking c');
+    expect(within(overdrawn).getByText('-$25.00')).toBeInTheDocument();
+    const back = await rowIn('Resolved', 'Fixture Checking b');
+    expect(within(back).getByText('Back above $200.00.')).toBeInTheDocument();
   });
 
   it('lists resolved alerts apart, without actions', async () => {

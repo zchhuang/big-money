@@ -1,7 +1,7 @@
 import type {
   AlertEntity,
+  AlertMoney,
   BankConnectionHealth,
-  LargeTransactionPayload,
 } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
 
@@ -23,6 +23,7 @@ export type AlertText = {
 
 type ConnectionAlert = Extract<AlertEntity, { type: 'connection.attention' }>;
 type LargeAlert = Extract<AlertEntity, { type: 'transaction.large' }>;
+type LowAlert = Extract<AlertEntity, { type: 'balance.low' }>;
 
 // The alert carries the connection's health fields as Bank Sync read them;
 // the times Bank Sync shows beside them are not part of the alert.
@@ -40,16 +41,23 @@ function healthOf(alert: ConnectionAlert): BankConnectionHealth {
 }
 
 /** An exact amount in its own currency, as money out (no minus sign). */
-export function formatOutflow(
-  amount: LargeTransactionPayload['amount'],
-  language: string,
-) {
+export function formatOutflow(amount: AlertMoney, language: string) {
   const minor = BigInt(amount.minor);
+  return formatMoney(
+    { ...amount, minor: (minor < 0n ? -minor : minor).toString() },
+    language,
+  );
+}
+
+/** An exact amount in its own currency, with its sign. */
+export function formatMoney(amount: AlertMoney, language: string) {
+  const minor = BigInt(amount.minor);
+  const sign = minor < 0n ? '-' : '';
   const units = minor < 0n ? -minor : minor;
   const divisor = 10n ** BigInt(amount.scale);
   const whole = units / divisor;
   const fraction = (units % divisor).toString().padStart(amount.scale, '0');
-  const decimal = amount.scale > 0 ? `${whole}.${fraction}` : `${whole}`;
+  const decimal = `${sign}${amount.scale > 0 ? `${whole}.${fraction}` : whole}`;
   try {
     return new Intl.NumberFormat(language, {
       style: 'currency',
@@ -104,14 +112,7 @@ function describeLarge(
     title,
     status: { label, tone: alert.state === 'open' ? 'attention' : 'quiet' },
     hint,
-    when:
-      alert.state === 'resolved' && alert.resolvedAt
-        ? t('resolved {{age}} ago', {
-            age: formatAge(t, alert.resolvedAt, now),
-          })
-        : now - Date.parse(alert.openedAt) < 60_000
-          ? t('just now')
-          : t('{{age}} ago', { age: formatAge(t, alert.openedAt, now) }),
+    when: openedOrResolved(t, alert, now),
   };
 }
 
@@ -119,6 +120,39 @@ function describeLarge(
  * An alert in the app's words. A connection alert uses the same functions
  * as its row on Bank Sync, so the two always say the same thing.
  */
+function openedOrResolved(t: TFunction, alert: AlertEntity, now: number) {
+  return alert.state === 'resolved' && alert.resolvedAt
+    ? t('resolved {{age}} ago', { age: formatAge(t, alert.resolvedAt, now) })
+    : now - Date.parse(alert.openedAt) < 60_000
+      ? t('just now')
+      : t('{{age}} ago', { age: formatAge(t, alert.openedAt, now) });
+}
+
+function describeLow(
+  t: TFunction,
+  alert: LowAlert,
+  now: number,
+  language: string,
+): AlertText {
+  const { accountName, balance, threshold } = alert.payload;
+  const isOpen = alert.state === 'open';
+  return {
+    title: accountName,
+    status: {
+      label: formatMoney(balance, language),
+      tone: isOpen ? 'attention' : 'quiet',
+    },
+    hint: isOpen
+      ? t('Below the {{threshold}} you set.', {
+          threshold: formatMoney(threshold, language),
+        })
+      : t('Back above {{threshold}}.', {
+          threshold: formatMoney(threshold, language),
+        }),
+    when: openedOrResolved(t, alert, now),
+  };
+}
+
 export function describeAlert(
   t: TFunction,
   alert: AlertEntity,
@@ -127,6 +161,9 @@ export function describeAlert(
 ): AlertText {
   if (alert.type === 'transaction.large') {
     return describeLarge(t, alert, now, language);
+  }
+  if (alert.type === 'balance.low') {
+    return describeLow(t, alert, now, language);
   }
   const title = alert.payload.institutionName ?? t('Bank connection');
   if (alert.state === 'resolved' && alert.resolvedAt) {

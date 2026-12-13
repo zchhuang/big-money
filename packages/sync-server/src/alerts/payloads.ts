@@ -3,6 +3,7 @@
 import type { ConnectionHealthState } from '#connectors/health';
 import type { ConnectorAction } from '#connectors/models';
 import { actionMessages } from '#connectors/refresh';
+import type { Money } from '#financial/models';
 
 import type { AlertPayloads, AlertType } from './models';
 
@@ -77,6 +78,43 @@ function isCurrency(raw: unknown): raw is { code: string; scale: number } {
     scale >= 0 &&
     scale <= 8
   );
+}
+
+function readMoney(raw: unknown): Money {
+  const minor =
+    typeof raw === 'object' && raw !== null ? field(raw, 'minor') : undefined;
+  if (
+    !isCurrency(raw) ||
+    typeof minor !== 'string' ||
+    !/^-?\d{1,30}$/.test(minor)
+  ) {
+    throw new Error('alert-payload-invalid');
+  }
+  return { code: raw.code, scale: raw.scale, minor };
+}
+
+function balanceLow(raw: unknown): AlertPayloads['balance.low'] {
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('alert-payload-invalid');
+  }
+  const accountId = field(raw, 'accountId');
+  const accountName = field(raw, 'accountName');
+  const asOf = field(raw, 'asOf');
+  if (
+    typeof accountId !== 'string' ||
+    typeof accountName !== 'string' ||
+    typeof asOf !== 'string' ||
+    Number.isNaN(Date.parse(asOf))
+  ) {
+    throw new Error('alert-payload-invalid');
+  }
+  return {
+    accountId,
+    accountName,
+    balance: readMoney(field(raw, 'balance')),
+    threshold: readMoney(field(raw, 'threshold')),
+    asOf,
+  };
 }
 
 function largeBatch(raw: object): AlertPayloads['transaction.large'] {
@@ -163,6 +201,7 @@ function transactionLarge(raw: unknown): AlertPayloads['transaction.large'] {
 const parsers: { [T in AlertType]: (raw: unknown) => AlertPayloads[T] } = {
   'connection.attention': connectionAttention,
   'transaction.large': transactionLarge,
+  'balance.low': balanceLow,
 };
 
 export function isAlertType(value: unknown): value is AlertType {

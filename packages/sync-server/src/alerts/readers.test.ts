@@ -16,11 +16,19 @@ import type {
   LargeBatchPayload,
   LargeTransactionPayload,
 } from './models';
-import { readLargeTransactions } from './readers';
+import {
+  readLargeTransactions,
+  readLowBalances,
+  readProfileReports,
+} from './readers';
 import { addAlertTables } from './schema';
 import type { ConnectionFacts } from './sources/connection-attention';
 
-import { createAlertHousekeeping, createAlertStore } from './index';
+import {
+  createAlertHousekeeping,
+  createAlertSettings,
+  createAlertStore,
+} from './index';
 
 // `transaction.large` end to end on real storage: the financial store's
 // first-seen reads, the alert store's marks and event path, and evaluations
@@ -150,10 +158,14 @@ function evaluate(...connections: ConnectionFacts[]) {
   return alerts().applyEvents(report, evaluatedAt, Date.now());
 }
 
-function inbox(): AlertView[] {
+function alertsOf(type: AlertView['type']): AlertView[] {
   return alerts()
     .list('user-a', now)
-    .alerts.filter(alert => alert.type === 'transaction.large');
+    .alerts.filter(alert => alert.type === type);
+}
+
+function inbox(): AlertView[] {
+  return alertsOf('transaction.large');
 }
 
 function kindOf(alert: AlertView) {
@@ -589,5 +601,283 @@ describe('transaction.large', () => {
       signal: new AbortController().signal,
     } as Parameters<typeof job.run>[0]);
     expect(inbox()).toHaveLength(1);
+  });
+});
+
+describe('keys that do not show what they stand for', () => {
+  it('stores a large transaction under a keyed digest, not its id', () => {
+    const checking = linked();
+    later(3_600_000);
+    const id = charge('item-1', checking, 'secret-1', '-90000');
+    evaluate(connection('item-1', true));
+    const rows = db
+      .prepare<[], { dedupe_key: string }>(
+        `SELECT dedupe_key FROM alerts WHERE type = 'transaction.large'`,
+      )
+      .all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].dedupe_key).not.toContain(id);
+    expect(rows[0].dedupe_key).not.toContain('txn:');
+    // The same transaction gives the same key: raised once.
+    later(60_000);
+    evaluate(connection('item-1', true));
+    expect(inbox()).toHaveLength(1);
+  });
+
+  it('keeps an alert raised under a plain key (before M4.2) as one alert, until it ends', () => {
+    const checking = linked();
+    later(3_600_000);
+    const id = charge('item-1', checking, 'legacy-1', '-60000', {
+      status: 'pending',
+    });
+    // As M4.1 stored it: the key names the transaction.
+    alerts().applyEvents(
+      {
+        kind: 'event',
+        type: 'transaction.large',
+        current: [
+          {
+            type: 'transaction.large',
+            dedupeKey: `txn:${id}`,
+            severity: 'info',
+            variant: 'event',
+            payload: {
+              kind: 'transaction',
+              provider: 'plaid',
+              connectionId: 'item-1',
+              accountId: checking.id,
+              accountName: 'Fixture Checking',
+              transactionId: id,
+              amount: { ...usd, minor: '-60000' },
+              merchant: 'Fixture purchase legacy-1',
+              date: day(now),
+              pending: true,
+            },
+          },
+        ],
+        ended: [],
+        gone: [],
+        marked: [],
+        unmarked: [],
+      },
+      now,
+    );
+    later(60_000);
+    evaluate(connection('item-1', true));
+    later(DAY);
+    charge('item-1', checking, 'legacy-posted', '-61000', {
+      replacesExternalId: 'legacy-1',
+    });
+    evaluate(connection('item-1', true));
+    expect(inbox().map(alert => payloadOf(alert).amount.minor)).toEqual([
+      '-61000',
+    ]);
+    later(DAY);
+    charge('item-1', checking, 'legacy-posted', '-61000', {
+      status: 'removed',
+    });
+    evaluate(connection('item-1', true));
+    expect(inbox().map(alert => alert.state)).toEqual(['resolved']);
+  });
+});
+
+describe('balance.low', () => {
+  function balance(minor: string | null) {
+    version += 1;
+    financial().ingestBatch({
+      source: source('item-1'),
+      version,
+      observedAt: new Date(now).toISOString(),
+      accounts: [
+        {
+          externalId: 'acct-checking',
+          definition: { name: 'Fixture Checking', type: 'bank', currency: usd },
+          balance:
+            minor === null
+              ? null
+              : {
+                  current: { ...usd, minor },
+                  asOf: new Date(now).toISOString(),
+                },
+        },
+      ],
+      transactions: [],
+      coverage: { kind: 'partial', removed: [] },
+      rejected: [],
+    });
+  }
+
+  function evaluateLow(threshold = '20000') {
+    const watched = [
+      {
+        accountId: account('item-1', 'acct-checking', 'Fixture Checking').id,
+        threshold: { ...usd, minor: threshold },
+      },
+    ];
+    const evaluatedAt = Date.now();
+    return alerts().apply(
+      readLowBalances({ financial: financial(), alerts: alerts(), watched }),
+      evaluatedAt,
+      Date.now(),
+    );
+  }
+
+  it('alerts below the threshold, keeps one alert while low, and resolves above it', () => {
+    balance('15000');
+    evaluateLow();
+    later(3_600_000);
+    balance('12000');
+    evaluateLow();
+    const [low] = alertsOf('balance.low');
+    expect(alertsOf('balance.low')).toHaveLength(1);
+    expect(low.state).toBe('open');
+    expect(low.severity).toBe('warning');
+    expect(low.payload).toEqual({
+      accountId: account('item-1', 'acct-checking', 'Fixture Checking').id,
+      accountName: 'Fixture Checking',
+      balance: { ...usd, minor: '12000' },
+      threshold: { ...usd, minor: '20000' },
+      asOf: new Date(now).toISOString(),
+    });
+
+    later(3_600_000);
+    balance('20000');
+    evaluateLow();
+    expect(alertsOf('balance.low').map(alert => alert.state)).toEqual([
+      'resolved',
+    ]);
+    const keys = JSON.stringify(
+      db
+        .prepare(`SELECT dedupe_key FROM alerts WHERE type = 'balance.low'`)
+        .all(),
+    );
+    expect(keys).not.toContain(
+      account('item-1', 'acct-checking', 'Fixture Checking').id,
+    );
+  });
+
+  it('leaves an account with no balance as it is', () => {
+    balance('15000');
+    evaluateLow();
+    later(3_600_000);
+    // The bank stopped reporting a balance: nothing to judge.
+    balance(null);
+    evaluateLow();
+    expect(alertsOf('balance.low').map(alert => alert.state)).toEqual(['open']);
+  });
+
+  it('raises nothing for an account without a balance yet', () => {
+    account('item-1', 'acct-checking', 'Fixture Checking');
+    evaluateLow();
+    expect(alertsOf('balance.low')).toEqual([]);
+  });
+});
+
+describe('settings decide what is evaluated', () => {
+  function evaluateProfile(...connections: ConnectionFacts[]) {
+    const evaluatedAt = Date.now();
+    const store = alerts();
+    for (const report of readProfileReports({
+      financial: financial(),
+      alerts: store,
+      settings: createAlertSettings(db, vault, PROFILE, () =>
+        financial().accounts(),
+      ),
+      connections,
+      linkedAt: linkTimes,
+      evaluatedAt,
+    })) {
+      if ('kind' in report) store.applyEvents(report, evaluatedAt, Date.now());
+      else store.apply(report, evaluatedAt, Date.now());
+    }
+  }
+  function setLarge(change: object) {
+    createAlertSettings(db, vault, PROFILE, () =>
+      financial().accounts(),
+    ).change('user-a', { profile: { 'transaction.large': change } }, now);
+  }
+
+  it('uses the threshold the profile set', () => {
+    const checking = linked();
+    setLarge({ threshold: { ...usd, minor: '100000' } });
+    later(3_600_000);
+    charge('item-1', checking, 'under-new', '-90000');
+    charge('item-1', checking, 'over-new', '-120000');
+    evaluateProfile(connection('item-1', true));
+    expect(inbox().map(alert => payloadOf(alert).merchant)).toEqual([
+      'Fixture purchase over-new',
+    ]);
+  });
+
+  it('raises nothing while off, and nothing from then once turned back on', () => {
+    const checking = linked();
+    setLarge({ enabled: false });
+    later(3_600_000);
+    charge('item-1', checking, 'while-off', '-90000');
+    evaluateProfile(connection('item-1', true));
+    expect(inbox()).toEqual([]);
+
+    later(60_000);
+    setLarge({ enabled: true });
+    later(60_000);
+    evaluateProfile(connection('item-1', true));
+    expect(inbox()).toEqual([]);
+
+    later(3_600_000);
+    charge('item-1', checking, 'after-on', '-90000');
+    evaluateProfile(connection('item-1', true));
+    expect(inbox().map(alert => payloadOf(alert).merchant)).toEqual([
+      'Fixture purchase after-on',
+    ]);
+  });
+
+  it('evaluates low balances only when they are on', () => {
+    version += 1;
+    financial().ingestBatch({
+      source: source('item-1'),
+      version,
+      observedAt: new Date(now).toISOString(),
+      accounts: [
+        {
+          externalId: 'acct-checking',
+          definition: { name: 'Fixture Checking', type: 'bank', currency: usd },
+          balance: {
+            current: { ...usd, minor: '1000' },
+            asOf: new Date(now).toISOString(),
+          },
+        },
+      ],
+      transactions: [],
+      coverage: { kind: 'partial', removed: [] },
+      rejected: [],
+    });
+    const id = account('item-1', 'acct-checking', 'Fixture Checking').id;
+    const watch = (enabled: boolean) =>
+      createAlertSettings(db, vault, PROFILE, () =>
+        financial().accounts(),
+      ).change(
+        'user-a',
+        {
+          profile: {
+            'balance.low': {
+              enabled,
+              accounts: [
+                { accountId: id, threshold: { ...usd, minor: '5000' } },
+              ],
+            },
+          },
+        },
+        now,
+      );
+    watch(false);
+    evaluateProfile(connection('item-1', true));
+    expect(alertsOf('balance.low')).toEqual([]);
+    watch(true);
+    evaluateProfile(connection('item-1', true));
+    expect(alertsOf('balance.low').map(alert => alert.state)).toEqual(['open']);
+    watch(false);
+    expect(alertsOf('balance.low').map(alert => alert.state)).toEqual([
+      'resolved',
+    ]);
   });
 });

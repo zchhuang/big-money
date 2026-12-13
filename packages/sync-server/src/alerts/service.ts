@@ -266,6 +266,16 @@ export function createAlertService(repository: AlertRepository) {
       });
     },
 
+    /** A dedupe key for `key` that does not show what it stands for. */
+    keyFor(type: AlertType, key: string): string {
+      return repository.keyFor(type, key);
+    },
+
+    /** Resolves every open alert of a type (it was turned off). */
+    resolveType(type: AlertType, now: number) {
+      repository.transaction(() => repository.resolveAll(type, now));
+    },
+
     /** When this type was last evaluated, if ever. */
     lastEvaluatedAt(type: AlertType): number | null {
       return repository.evaluatedAt(type);
