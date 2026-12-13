@@ -241,12 +241,28 @@ function brokerTotalFor(
   return { current: latest.current, asOf: latest.asOf, readWithHoldings };
 }
 
+// Above this many row links, a replacement's undo keeps only the old start
+// date: the snapshot is sealed with the account's definition (about 190
+// bytes a link) and sealed again on each refresh until the first sync
+// write, so 20,000 links is about 4 MB at most.
+const SNAPSHOT_LINK_LIMIT = 20_000;
+
+export type FinancialServiceOptions = {
+  /** For tests: the replacement snapshot's link limit. */
+  snapshotLinkLimit?: number;
+};
+
 export function createFinancialService(
   repository: FinancialRepository,
   portfolioRepository: PortfolioRepository,
   transferRepository: TransferRepository,
   refundRepository: RefundRepository,
+  { snapshotLinkLimit = SNAPSHOT_LINK_LIMIT }: FinancialServiceOptions = {},
 ) {
+  // Whether a replacement's undo can keep this mapping whole.
+  function keepsSnapshot(mapping: MappingSnapshot) {
+    return mapping.transactions.length <= snapshotLinkLimit;
+  }
   const transfers = createTransferService(repository, transferRepository);
   const refunds = createRefundService(repository, refundRepository);
   // Transfers first, leaving rows a linked refund holds; then refunds,
@@ -963,7 +979,7 @@ export function createFinancialService(
         [fileId]: {
           account: replaces,
           importStartDate: old.importStartDate,
-          ...(mapping ? { mapping } : {}),
+          ...(mapping && keepsSnapshot(mapping) ? { mapping } : {}),
         },
       },
     });
@@ -1340,7 +1356,8 @@ export function createFinancialService(
             }
             unmapInTransaction(id, fileId);
           }
-          const start =
+          // What the replaced account held here, read before it went.
+          const replaced =
             replaces !== undefined
               ? replaceInTransaction(
                   id,
@@ -1348,8 +1365,10 @@ export function createFinancialService(
                   actualId,
                   replaces,
                   importStartDate,
-                ).start
-              : importStartDate;
+                )
+              : undefined;
+          const old = replaced?.mapping;
+          const start = replaced ? replaced.start : importStartDate;
           if (start === undefined) throw new Error('invalid-financial-date');
           // A preview of a move is asked like a plain mapping; only an
           // account new to this budget is checked.
@@ -1358,6 +1377,18 @@ export function createFinancialService(
             confirmDistinct,
           });
           result = preview(id, fileId, actualId, budgetCurrency);
+          if (old) {
+            result.replaced = {
+              rows: old.transactions.flatMap(
+                ({ transactionId, actualTransactionId }) =>
+                  actualTransactionId === null
+                    ? []
+                    : [{ canonicalId: transactionId, actualTransactionId }],
+              ),
+              opening: old.openingTransactionId,
+              undo: keepsSnapshot(old) ? 'exact' : 'start-date',
+            };
+          }
           throw ROLLBACK;
         });
       } catch (error) {

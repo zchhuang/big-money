@@ -943,7 +943,9 @@ with a second Starting Balance.
   one that still reports it (so never a sibling); 404 for another profile's
   account; 400 `invalid-financial-replacement` with `moveFrom`, or on
   `/preview` for an account mapped elsewhere in the budget. `/preview` with
-  `replaces` plans the same without saving. `/map` with `replaces` may also
+  `replaces` plans the same without saving, and adds `replaced`: the old
+  account's pairs in this budget (`{canonicalId, actualTransactionId}`) and
+  its opening row, read before the unmap. `/map` with `replaces` may also
   take `adopt`, pairs `{canonicalId, actualTransactionId}` of the new
   account's transactions and the budget rows they take over, and
   `adoptOpening`, the old opening row. They are recorded in the same
@@ -973,13 +975,92 @@ with a second Starting Balance.
   409 `financial-undo-expired`, and changes nothing. The record is sealed
   with the new account's definition, at about 190 bytes per row link
   (tested with 3,000 links, under 200 each), and is sealed again on each
-  refresh while it lasts. Leaving the start date out of a plain map is 400
+  refresh while it lasts. Above 20,000 links (about 4 MB) it keeps only
+  the start date: the undo then puts back the start date but not the row
+  links, and `/preview` says so (`replaced.undo` is `start-date`, otherwise
+  `exact`). Leaving the start date out of a plain map is 400
   `invalid-financial-date`. The plan then carries one opening for the Actual
   account, the new account's (tested, with its undo).
-- **Not yet** (M2b, M3): the app does not send `replaces`, `adopt` or
-  `adoptOpening`. The budget side (taking over the old rows' import IDs,
-  the old opening, Actual's own link fields, and the budget's undo record)
-  comes with M2b.
+- **The budget side** (loot-core, W2.3 slice 4 M2b,
+  `financial-sync/replacement.ts`):
+  - `financial-account-preview` with `replaces` sorts the old account's
+    live rows in the budget account against the new account's planned rows.
+    A row that alone fits one new row (same amount, within 7 days) is taken
+    over, a reconciled or split row included (decision 2). A transfer, or
+    several fitting rows, is the user's choice. Old rows from the new
+    account's first reported day that it does not report are kept; earlier
+    ones are history. The old opening row takes the new opening when both
+    have one. The summary and overlaps cover only the rest. A server without
+    `replaced` gives `financial-replacement-unsupported`.
+  - `financial-account-map` with `replaces` and `replacement`
+    (`{adopt, opening}` from the preview) runs under the sync lock. In one
+    mutation it checks each row still holds (otherwise
+    `financial-adoption-changed`, nothing written), gives it the new import
+    ID, and keeps a synced record of the import IDs it had
+    (`big-money-replacement-<account>` preference). Then it sends `/map`
+    with `replaces`, `adopt` and `adoptOpening`. A refusal puts the rows
+    back. A lost answer keeps them only if the server mapped.
+  - The preview's `replacement.undo` passes on the server's `exact` or
+    `start-date`. The budget's own undo always restores the rows' import
+    IDs; after a start-date-only undo, the old account's next sync finds its
+    rows by import ID.
+  - The write is two-phase, and survives a device that stops between the
+    phases. The record is written with the rows as `budget-written`, and
+    marked `server-confirmed` once the server answers. A `budget-written`
+    record found later (at the next sync, map or undo) is settled against
+    the server's mapping of the new account: if it mapped here, it is
+    confirmed; if not, the rows are put back. While the server cannot be
+    read, it waits (`financial-replacement-unresolved`). A refusal whose
+    rows cannot be put back is `financial-adoption-not-undone`, and the next
+    sync puts them back.
+  - `financial-account-replace-undo` settles a half-done replacement first.
+    It skips the server's step when the old account is already mapped back
+    here, so an undo stopped after that step finishes with the budget's
+    alone: it restores the rows' import IDs (edits, deletions and moves
+    stay) and drops the record. A budget step that fails, or a lost answer
+    while the server cannot be read, is `financial-undo-not-finished`, and
+    trying again finishes it. On 409 `financial-undo-expired` the
+    replacement stays and the record is dropped. No record is
+    `financial-replacement-not-found`.
+  - The record stays on the device that made the replacement
+    (ARCHITECTURE_LEDGER L027): a device-local table of the budget's
+    database, `big_money_replacements`, never synced, read only under the
+    writing device's CRDT node. Only that device settles or undoes the
+    replacement; other devices see the rows change through the sync and get
+    no undo. The record holds each taken-over row's ID and previous import
+    ID, under 110 bytes a row (tested). It goes at that device's first sync
+    that writes a new row or opening of the new link to that account, or
+    applies a removal there, as the server's undo does. A failure there is
+    logged (`financial-replacement-end-failed`), and the sync still counts
+    as acknowledged.
+  - Order: the record is written before the rows' batch on the way in,
+    and deleted only after the rows' batch has applied on the way out (the
+    undo, a revert). A batch that fails leaves the record, and the next
+    try finishes the job (tested by failing the batch where it applies).
+  - After a reset or a download gives this device a new CRDT node, the
+    records it wrote under the old node are taken on at its next sync,
+    replacement or undo: a
+    half-done one is settled, and a confirmed one goes (its undo is no
+    longer offered). Other nodes' rows can only be this device's own,
+    because the table never syncs and an exported or imported file drops
+    it (tested for the export). Not covered: copying a budget folder by
+    hand, or restoring a desktop backup, onto another device brings the
+    table along under the same node, so both devices would act on the
+    record. That is rare, and two devices sharing a node already break
+    the CRDT sync itself.
+  - Above 20,000 taken-over rows there is no undo: the preview's
+    `replacement.undo` is `none` (one count, `keepsUndoFor`: the preview
+    counts the most rows the replacement can take over, the write the rows
+    it does), and the record goes once the server
+    confirms. This device then never asks for the server's start-date
+    undo, which without the old import IDs would let the old link's next
+    sync add every row again. Below the limit, a server `start-date` undo
+    is safe: the budget restores the import IDs, and the old link's sync
+    finds its rows by them (tested).
+  - A new import ID that is not a Big Money one is
+    `invalid-financial-adoption`.
+- **Not yet:** the app does not send `replaces` (M3). Replacing Actual's own
+  bank sync (clearing its link fields, adopting its rows) is not built.
 - **Decisions** (approved 2026-12-12 with conditions):
   - A reconciled or split row that is the only candidate for a bank row is
     adopted in a replacement, relaxing slice 1's "never adopted by default"

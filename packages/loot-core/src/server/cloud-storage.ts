@@ -7,6 +7,7 @@ import * as fs from '#platform/server/fs';
 import { logger } from '#platform/server/log';
 import * as memory from '#platform/server/memory';
 import * as sqlite from '#platform/server/sqlite';
+import { DROP_REPLACEMENTS_SQL } from '#server/financial-sync/replacement';
 import * as monthUtils from '#shared/months';
 
 import * as encryption from './encryption';
@@ -171,6 +172,8 @@ export async function exportBuffer() {
         DELETE FROM kvcache_key;
       `,
     );
+    // A replacement's undo record belongs to this device (W2.3 slice 4).
+    sqlite.execQuery(memDb, DROP_REPLACEMENTS_SQL);
 
     const dbContent = await sqlite.exportDatabase(memDb);
 

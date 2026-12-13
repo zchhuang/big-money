@@ -1,6 +1,7 @@
 import { matchTransactions } from '#server/accounts/sync';
 import * as db from '#server/db';
 import { readTotals } from '#server/financial-sync/bank-balance';
+import type { ReplacementPreview } from '#server/financial-sync/replacement';
 import { addDays, monthFromDate, subDays } from '#shared/months';
 import type {
   LedgerPlan,
@@ -160,6 +161,12 @@ export type HistoryPreview = MappingPreview & {
    * summary's opening is then the row's own amount.
    */
   openingHeld: boolean;
+  /**
+   * A replacement (W2.3 slice 4): the old link's rows the new one takes
+   * over, those to choose between, and those it keeps. The summary and the
+   * overlaps cover only the rest.
+   */
+  replacement?: ReplacementPreview;
 };
 
 export function summarize(
