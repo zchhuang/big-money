@@ -380,13 +380,16 @@ stays. It is applied whole or not at all.
   it is how the person learns collecting stopped.
 - **`person`** (how alerts reach this person): `timezone` (IANA, null until
   the app sends one) and `summaryTime` (`HH:MM`, default `08:00`), for the
-  daily summary (M4.4).
+  daily summary (M4.4); `quietHours` (`{start, end}` as `HH:MM` in
+  `timezone`, default 22:00 to 07:00, `null` for none) and `lockScreen`
+  (`detailed`, the default, or `generic`), for phone delivery (M3).
 - **Refusals** (400, nothing saved): `invalid-alert-settings`,
   `invalid-alert-type`, `invalid-alert-threshold` (not a positive whole
   number of minor units, or not in a currency and scale of one of the
   profile's accounts), `invalid-alert-account` (not this profile's bank or wallet
   account, or listed twice; at most 50), `invalid-alert-timezone`,
-  `invalid-alert-summary-time`.
+  `invalid-alert-summary-time`, `invalid-alert-quiet-hours` (not `HH:MM`,
+  or a start equal to its end), `invalid-alert-lock-screen`.
 - **Storage:** `alert_profile_settings` (one row per type once changed,
   `params` sealed with the profile and type bound in, `enabled_at` when it
   was last turned on) and `alert_person_settings` (per user). With alerts
@@ -398,6 +401,144 @@ stays. It is applied whole or not at all.
   read as the defaults, with one warning per profile and type for each
   process (`alert-settings-unreadable`, with the type only). They never
   fail an evaluation, which would stop connection alerts too.
+
+### Channels
+
+A person's phones (M3). Each route acts only on the signed-in person's own
+channels in the request's profile; anyone else's id answers 404
+`channel-not-found` and changes nothing.
+
+| Route                     | Body                       | Answers                                      |
+| ------------------------- | -------------------------- | -------------------------------------------- |
+| `GET /channels`           |                            | this person's channels, never their keys     |
+| `POST /channels`          | `{target, label?, appUrl}` | `{channel, secret}`: the AES key, this once  |
+| `POST /channels/:id/key`  |                            | a new `secret`; the channel is pending again |
+| `POST /channels/:id/test` |                            | `{status, code}` of one test push, sent now  |
+| `DELETE /channels/:id`    |                            | `{removed: true}`                            |
+
+`target` is Bark's push URL (`https://api.day.app/<device key>`, or another
+Bark server over https) or the bare device key; anything else, `http`, or
+a URL with a user name answers 400 `invalid-bark-target`. `appUrl` is the
+origin the browser was on (`invalid-app-url` otherwise): a tap on a push
+opens it again. With alerts off, every route answers 503
+`alerts-disabled`.
+
+## Phone delivery
+
+M3 sends alerts to the person's iPhone through
+[Bark](https://github.com/Finb/Bark), on its hosted server `api.day.app`,
+with Bark's end-to-end encryption always on. The Bark server and Apple see
+the device key, a random IV, an opaque id, the push's time and size; the
+words and the link are inside the ciphertext. Code: `alerts/delivery/`.
+
+### The wire format, as Bark reads it
+
+Checked against Bark's source on 2026-12-12 (the app and
+[bark-server](https://github.com/Finb/bark-server), both MIT; the docs site
+renders in the browser only, so its Markdown in the repository was read):
+
+- **Algorithm** (`Model/Algorithm.swift`): AES-128, 192 or 256 in CBC, ECB
+  or GCM. Big Money uses **AES-256-GCM**: a key of 32 characters and an IV
+  of 12, each used as its UTF-8 bytes. Big Money makes both from
+  `A-Za-z0-9`.
+- **Ciphertext** (CryptoSwift GCM, `.combined`, the default 16-byte tag):
+  standard base64 of the ciphertext followed by the tag.
+- **Plaintext** (`CiphertextProcessor.swift`): a JSON object whose keys
+  replace the notification's (`title`, `body`, `group`); later processors
+  read `level`, `url` and `isarchive` from it. Big Money puts all six
+  inside: `title`, `body`, `level`, `url`, `group: "Big Money"`,
+  `isarchive: "1"`.
+- **Request** (`route_push.go`): `POST /push`, JSON. Only `device_key`,
+  `ciphertext`, `iv` and `id` are sent. Every key in the request reaches
+  APNs in clear, so nothing else goes there. A clear `iv` overrides the IV
+  stored in the app, so each push has its own. `id` is the APNs collapse
+  id: the alert's id (a changed alert replaces its notification), or a
+  random one for a summary.
+- **Answers:** 200 sent; 400 "failed to get device token" or "device token
+  invalid", and APNs' `BadDeviceToken`, `Unregistered`, 410: the phone is
+  gone; 429, 5xx, 405, 408 or no answer: try again; anything else fails.
+  A phone with the wrong key shows Bark's own "Decryption Failed".
+- **Not checked:** Bark's other processors (Markdown, badge), its payload
+  size check (APNs allows 4 KB; our pushes are far below), and which
+  CryptoSwift version the app pins.
+
+Severity maps to Bark's `level`: `action` to `timeSensitive`, `warning` to
+`active`, `info` to `passive`. Nothing is `critical`.
+
+### What a push says
+
+`lockScreen: detailed` (the owner's default) shows the alert in its own
+words: "$1,234.56 at Merchant", "Checking is low", "$312.50, below the
+$500.00 you set". `generic` says only what kind of alert it is ("A balance
+is low") and "Open Big Money to see it." A summary is "N new alerts". The
+`url` is `<appUrl>/inbox?alert=<id>`: the alert's id and nothing else, no
+amount or merchant. It opens the inbox at that alert, whenever the app is
+reachable (over Tailscale later is fine: the inbox reads the alert then).
+
+### Rules
+
+- **Fan-out:** each alert an evaluation surfaces (new, reopened, or
+  changed) is queued once for each working channel of each enabled member
+  of the profile. One delivery per (channel, alert change): queuing twice
+  sends once.
+- **Pending until tested:** a new channel, or one with a new key, gets
+  nothing until a test push gets through. Its key is answered once; a new
+  key invalidates the old one.
+- **Quiet hours:** a delivery that falls in the person's quiet hours waits
+  until they end, in the person's timezone (the browser's when none is
+  stored). Nothing breaks through, urgent alerts included. Counted in local
+  clock minutes, so on a daylight-saving night the end can be an hour off.
+- **Nothing stale:** when a delivery's turn comes, an alert that resolved,
+  was deleted, or was dismissed by that person is `suppressed`; one more
+  than 24 hours late is `expired`.
+- **Collapse:** more than 3 due at once on a channel go as one "N new
+  alerts" push. A burst after a sync already arrives as one batch alert
+  (M4.1).
+- **Cap:** at most 10 alert pushes a channel in any hour (a summary counts
+  once, a test push not at all). The rest wait until the oldest leaves the
+  hour, then go together.
+- **Bark down:** the `alerts.deliver` job retries with backoff (1 minute
+  doubling to 30, 5 attempts), then marks them `failed` with our code.
+- **Phone gone:** the channel turns `gone`, its queue too, and the
+  `channel.push_stopped` alert opens in the inbox (a `warning`, with "Open
+  Settings"). A test push that gets through, after a new key, resolves it;
+  removing the channel deletes it.
+
+### Storage
+
+- `alert_channels` (migration `1797700000000-alert-delivery`): profile,
+  person, label, state (`pending`, `active`, `gone`), times. The Bark
+  server, device key, AES key and `appUrl` are sealed together with the
+  vault, bound to profile, person and channel. Never logged, never in
+  `/health`, never answered after creation.
+- `alert_deliveries`: one row per push of an alert change to a channel:
+  state (`queued`, `sent`, `failed`, `gone`, `suppressed`, `expired`),
+  attempts, our error code, due and sent times. No text and no keys. The
+  last five test pushes are kept. The hourly sweep deletes deliveries of
+  alerts that are gone after two days (they count toward the cap until
+  then) and every delivery after 30 days.
+- `alert_person_settings` gains `quiet_hours` and `lock_screen`.
+
+### Setting up a phone (the owner's check list)
+
+1. On the iPhone, install **Bark** from the App Store, open it, and allow
+   notifications (Time Sensitive too, so action alerts can break through
+   Focus).
+2. In Bark's home screen, copy the push URL
+   (`https://api.day.app/<your key>/…`).
+3. In Big Money: **Settings → General → Phone notifications**. Paste the
+   URL, give the phone a name, and press **Add phone**.
+4. Big Money shows a **key** and an **IV**, once. In Bark, open its
+   encryption settings, choose **AES256** and **GCM**, paste both, and
+   save.
+5. Back in Big Money, press **Send test push**. The phone shows "Big Money
+   test"; the phone turns **on**. If it shows "Decryption Failed", the key
+   or IV was mistyped: press **New key** and type the new one.
+6. Choose **Quiet hours** (22:00 to 07:00 by default) and **Lock screen**
+   (details, or generic text).
+
+QR code: not offered. The repository has no QR library, and the key is
+copied with a button instead.
 
 ## The inbox screen
 
@@ -499,7 +640,32 @@ Alerts:
   held while marking, resolved alerts without actions, "Open Bank Sync" to
   the alert's connection, the phone Back button, the problem and "Try
   again", the not-served and alerts-off notes, and the unread count read
-  as words with its link.
+  as words with its link; M3: the alert a push opened (`?alert=id`)
+  marked, even a dismissed one, and a stopped phone sent to Settings.
+- `alerts/delivery/service.test.ts` (real SQLite, a fake Bark server on
+  localhost that decrypts as the app does, the real `fetch`; nothing calls
+  `api.day.app`): only `device_key`, `iv`, `id` and `ciphertext` on the
+  wire and nothing readable in them; the decrypted text, level and tap URL;
+  a new IV per push; a wrong key showing "Decryption Failed"; generic text
+  with no amount or name; every member's phone and no one else's; one push
+  per alert change; nothing before a test push; quiet hours moving delivery
+  to their end in the person's timezone, then what is still open collapsed
+  (resolved and dismissed suppressed); three sent one by one; the hourly
+  cap with the rest rolled into one; retries then `failed`; a day late
+  `expired`; a gone phone stopped with its alert raised and resolved by a
+  test push after a new key; a new key the old cannot read; another
+  person's channel refused; non-https targets refused; keys absent from
+  the table, the list and logs; the tables' up, down and up.
+- `alerts/delivery/router.test.ts`: the key answered once and never
+  listed; the test push to the phone's own server; another person's phone
+  refused for test, key and delete with nothing changed; bad targets and
+  app URLs; no session; alerts off.
+- `alerts/alerts.test.ts`, M3: an evaluation hands what it surfaced to
+  delivery, and survives delivery failing.
+- desktop-client `settings/PhoneNotifications.test.tsx`: adding a phone,
+  the key shown once with Bark's steps, the test push turning it on; a
+  refused URL; quiet hours saved with the timezone, and none; the
+  lock-screen choice; nothing shown without a server.
 - `mobile/MobileNavTabs.test.tsx`: the count on the More tab, and nothing
   when nothing is unread.
 - `banksync/BankConnections.test.tsx`: the alert's connection scrolled to
@@ -508,8 +674,8 @@ Alerts:
 
 ## Not yet
 
-- Phone delivery, the delivery log, quiet hours and the lock-screen policy
-  (M3, waiting on the owner's answers in `plans/alerts.md`).
+- A second channel kind (Web Push or a webhook, M5), per-type channel
+  choices, and a self-hosted Bark server.
 - The settings screen (M4.3) and `summary.daily` (M4.4).
 - Budget-side alerts (overspent categories, held-back bank changes) and
   W4's bill alerts (W10.4).

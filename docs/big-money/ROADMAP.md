@@ -960,8 +960,9 @@ evaluation as background jobs, the `connection.attention` source, the inbox
 routes and loot-core handlers (see [ALERTS.md](ALERTS.md)). Milestone 2, the
 inbox screen at `/inbox` with an unread count in the navigation, is on main
 (#88). Milestone 4 (large transactions, low balances, the daily summary and
-their settings) is planned in four PRs in `plans/alerts.md`; phone delivery
-(M3) waits on the owner's choice of channel.
+their settings) is planned in four PRs in `plans/alerts.md`. Phone delivery
+(M3) is implemented through Bark, end-to-end encrypted, with quiet hours,
+a delivery log and a lock-screen choice (L027).
 
 **Owns:** alert sources, the alert model and inbox, per-person preferences,
 delivery channels and their log. Other workstreams raise their alerts
@@ -970,9 +971,9 @@ through it (W4's bills and renewals) rather than building their own.
 - **W10.1 — Framework and inbox:** the model, storage, evaluation jobs, the
   in-app inbox, and the first server-side source (a connection needs the
   person).
-- **W10.2 — Phone delivery:** Web Push to the Home Screen app (pending the
-  owner's choice), a lock-screen content policy, the delivery log with
-  retries, and quiet hours.
+- **W10.2 — Phone delivery:** Bark (the owner's choice), end-to-end
+  encrypted; a lock-screen content policy, the delivery log with retries,
+  and quiet hours. Implemented (M3); Web Push stays an option for later.
 - **W10.3 — Preferences and more sources:** large transactions, low
   balances, a daily summary, per-type settings, and an optional generic
   webhook channel. Large transactions (M4.1), and settings with low

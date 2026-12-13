@@ -1011,6 +1011,41 @@ Rejected:
 - Settings inside the financial module: they are about what alerts raise,
   and only alerts read them.
 
+### L027 — Phones are alert channels, end-to-end encrypted through Bark
+
+**Status:** implemented on `claude/alerts-m3-bark` (2026-12-12, W10 M3,
+plan `plans/alerts.md` M3 Bark spike, approved with the coordinator's
+adjustments). Migration `1797700000000-alert-delivery`. Contract:
+[ALERTS.md](ALERTS.md) (Channels, Phone delivery).
+
+- **Alerts own delivery.** `alert_channels` and `alert_deliveries` are
+  alerts' tables, scoped to a profile; a channel belongs to one person in
+  it. Delivery reads alerts only through the alert service (`list`,
+  `occurrences`) and a person's settings through `readPersonSettings`.
+- **The trust boundary is the phone.** Bark's server and Apple are outside
+  it: they see the device key, IV, an opaque id and the ciphertext, never
+  the text or the link (AES-256-GCM, a key Big Money makes and shows once).
+  The channel's server, device key, AES key and app URL are sealed together
+  with the vault, bound to profile, person and channel.
+- **Outbound requests:** the sync server now calls a Bark server (https
+  only, no credentials in the URL, redirects refused, 10 s timeout). Tests
+  use a fake server on localhost; CI never calls `api.day.app`.
+- **Delivery is a job.** `alerts.deliver` (owner: the profile, payload: a
+  channel id) sends what is due; evaluation only queues. A delivery failure
+  never undoes an evaluation.
+- **The tap opens the app by alert id only**, at the origin the person set
+  the phone up from.
+- **Deliveries are not deleted with their alert:** a deleted alert's pushes
+  still count toward the hourly cap. The sweep purges them after two days.
+
+Rejected:
+
+- Web Push for now: it needs the server on HTTPS the phone trusts and the
+  Home Screen app; the owner's Tailscale is often off (plan, Bark spike).
+- Bark's CBC or ECB modes, and plain (unencrypted) Bark pushes.
+- A QR code for the key: no QR library in the repository; copy buttons
+  instead.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

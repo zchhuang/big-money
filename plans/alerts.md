@@ -536,6 +536,19 @@ channel.**
   Bark key raises `channel.push_stopped`. Quiet hours hold a delivery.
 - M3 no longer needs HTTPS.
 
+**Progress (2026-12-12):** M3 is implemented with Bark on
+`claude/alerts-m3-bark` (architecture ledger L027, ALERTS.md Phone
+delivery), with the coordinator's adjustments: quiet hours 22:00 to 07:00
+by default in the person's timezone (none allowed, nothing breaks
+through); a resolved or dismissed alert's queued push suppressed; more
+than 3 due at once collapsed into one push; at most 10 pushes a channel an
+hour with the rest rolled into one; the wire format checked against Bark's
+source; the tap URL by alert id only; the key shown once with copy buttons
+(no QR library) and a new key requiring a new test push; and the owner's
+check list in ALERTS.md. The lock screen shows details by default, with a
+generic setting (the owner's answer). As built, the setup order is: paste
+Bark's push URL first, then Big Money shows the key.
+
 ### M4. More sources and preferences UI
 
 Planned in detail on 2026-12-12, after M1 and M2 landed. The original
