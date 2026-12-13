@@ -304,6 +304,15 @@ with the conditions below each decision; the user may revisit any of them.
     stopped reporting can be replaced within that connection, and the guard
     flags it; the undo record ends at the first sync write or an unmap
     (409 `financial-undo-expired`).
+  - M2a, server side of an adopting replacement (2026-12-12, approved by
+    the coordinator): `/map` with `replaces` takes `adopt` (pairs of a new
+    canonical transaction and an old budget row) and `adoptOpening`, and
+    records them in the same transaction as the replacement, so adoption
+    neither ends the undo nor can be left half done. The replacement record
+    keeps the old account's mapping exactly as stored (opening and every row
+    link, removal flags included); the undo restores it.
+  - M2b, the budget side (preview mode, the write, the budget's undo record
+    and handler), sends these fields.
 - [ ] M3 on screen
 - [ ] M4 Sandbox acceptance
 

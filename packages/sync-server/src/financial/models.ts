@@ -44,14 +44,36 @@ export type StoredAccountDefinition = AccountDefinition & {
    */
   distinctFrom?: string[];
   /**
-   * Per budget (its file ID): the account this one replaced there, and the
-   * start date that one had, so undoing the replacement puts it back.
+   * Per budget (its file ID): the account this one replaced there, the
+   * start date that one had and, since W2.3 slice 4 M2, its whole mapping
+   * there, so undoing the replacement puts it back exactly.
    */
   replaced?: Record<
     string,
-    { account: string; importStartDate: string | null }
+    {
+      account: string;
+      importStartDate: string | null;
+      mapping?: MappingSnapshot;
+    }
   >;
 };
+/**
+ * One account's mapping in one budget as stored: its budget account, start
+ * date and opening row, and each of its transactions' links there.
+ */
+export type MappingSnapshot = {
+  actualAccountId: string;
+  importStartDate: string | null;
+  openingTransactionId: string | null;
+  transactions: {
+    transactionId: string;
+    actualTransactionId: string | null;
+    removalAcknowledged: number;
+    removalExcluded: number;
+  }[];
+};
+/** A budget row a replacement pairs with one of the new account's rows. */
+export type AdoptedRow = { canonicalId: string; actualTransactionId: string };
 /** An account with its stored definition, read with one unseal. */
 export type AccountEntry = {
   account: FinancialAccountEntity;

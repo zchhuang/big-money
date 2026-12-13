@@ -39,12 +39,12 @@ a session (`X-ACTUAL-TOKEN`), a financial profile the person is a member of
 they can access that belongs to that profile; the store is opened only after
 these checks pass (see [PROFILES.md](PROFILES.md)). Responses are `no-store`.
 
-| Route                                  | Body                                                                                                                                  | Returns                                |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `POST /financial/accounts`             | `{}`                                                                                                                                  | The profile's accounts                 |
-| `POST /financial/accounts/:id/preview` | `{actualAccountId, importStartDate, budgetCurrency}`, optionally `replaces` and `confirmDistinct`                                     | What the mapping would plan; no change |
-| `POST /financial/accounts/:id/map`     | `{actualAccountId, importStartDate}`, optionally `{previewRevision, budgetCurrency}`, `moveFrom` or `replaces`, and `confirmDistinct` | The account after mapping              |
-| `POST /financial/accounts/:id/unmap`   | `{}`                                                                                                                                  | The account after unmapping            |
+| Route                                  | Body                                                                                                                                                                    | Returns                                |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `POST /financial/accounts`             | `{}`                                                                                                                                                                    | The profile's accounts                 |
+| `POST /financial/accounts/:id/preview` | `{actualAccountId, importStartDate, budgetCurrency}`, optionally `replaces` and `confirmDistinct`                                                                       | What the mapping would plan; no change |
+| `POST /financial/accounts/:id/map`     | `{actualAccountId, importStartDate}`, optionally `{previewRevision, budgetCurrency}`, `moveFrom` or `replaces` (with `adopt` and `adoptOpening`), and `confirmDistinct` | The account after mapping              |
+| `POST /financial/accounts/:id/unmap`   | `{}`                                                                                                                                                                    | The account after unmapping            |
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
@@ -943,22 +943,43 @@ with a second Starting Balance.
   one that still reports it (so never a sibling); 404 for another profile's
   account; 400 `invalid-financial-replacement` with `moveFrom`, or on
   `/preview` for an account mapped elsewhere in the budget. `/preview` with
-  `replaces` plans the same without saving. The new account records, per
-  budget, the account it replaced and that account's start date. Mapping the
+  `replaces` plans the same without saving. `/map` with `replaces` may also
+  take `adopt`, pairs `{canonicalId, actualTransactionId}` of the new
+  account's transactions and the budget rows they take over, and
+  `adoptOpening`, the old opening row. They are recorded in the same
+  transaction, after the old account's links are gone. Each row must be one
+  the old account's mapping held, and `adoptOpening` its opening row;
+  otherwise, or for a transaction of another account, it is 409
+  `financial-adoption-mismatch`. A row already held
+  409 `financial-transaction-already-mapped`, and either field outside a
+  replacement (a plain map or an undo) or malformed is 400
+  `invalid-financial-adoption`. Replacing an investment account, or
+  with one, is 409 `financial-replace-investment` on `/map` and `/preview`:
+  its valuation rows (W5.1) are forgotten on unmap and not kept in the
+  replacement record. Nothing is saved when any pair fails. The
+  new account records, per budget, the account it replaced, that account's
+  start date and its whole mapping there as stored (its opening row and
+  every row link with its removal flags). Mapping the
   old account back with `replaces` set to the new one and no
-  `importStartDate` undoes it, and the server puts the recorded start date
-  back; an undo checks no siblings (a replacement within one connection is
+  `importStartDate` undoes it, and the server puts the old mapping back
+  exactly (a record from before W2.3 slice 4 M2 puts back the start date); an undo checks no siblings (a replacement within one connection is
   undone while the connection still reports the new account) and leaves no
   record of its own. The record goes when a sync first records a new row or
-  opening of the new account in that budget (an acknowledgement of a pair
-  already recorded, such as an adopted row, writes nothing), or when the new
-  account is unmapped there; an undo after that, or with no record, is 409
-  `financial-undo-expired`. Leaving the start date out of a plain map is 400
+  opening of the new account in that budget, or applies the removal of one
+  of its rows (an acknowledgement of a pair already recorded, such as an
+  adopted row, writes nothing), or when the new account is unmapped there.
+  An undo after that, with no record, or while another link holds a row the
+  old mapping held (the new account's pending removal of an adopted row) is
+  409 `financial-undo-expired`, and changes nothing. The record is sealed
+  with the new account's definition, at about 190 bytes per row link
+  (tested with 3,000 links, under 200 each), and is sealed again on each
+  refresh while it lasts. Leaving the start date out of a plain map is 400
   `invalid-financial-date`. The plan then carries one opening for the Actual
   account, the new account's (tested, with its undo).
-- **Not yet** (M2, M3): the app does not send `replaces`. The budget side
-  (taking over the old rows' import IDs, the old opening, Actual's own link
-  fields, and the undo record) comes with M2.
+- **Not yet** (M2b, M3): the app does not send `replaces`, `adopt` or
+  `adoptOpening`. The budget side (taking over the old rows' import IDs,
+  the old opening, Actual's own link fields, and the budget's undo record)
+  comes with M2b.
 - **Decisions** (approved 2026-12-12 with conditions):
   - A reconciled or split row that is the only candidate for a bank row is
     adopted in a replacement, relaxing slice 1's "never adopted by default"

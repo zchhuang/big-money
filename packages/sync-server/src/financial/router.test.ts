@@ -14,6 +14,7 @@ import {
   FIXTURE_TAXABLE_TOTAL,
   fixtureBrokerageBatch,
 } from './portfolio/testing';
+import { createFinancialRepository } from './repository';
 import { createFinancialRouter } from './router';
 import type { OpenFinancialStore } from './router';
 import { createFinancialStore } from './store';
@@ -1822,6 +1823,422 @@ describe('financial API replacing a mapping', () => {
         importStartDate: '2026-11-01',
       });
       expect(mapped(after.id).actualAccountId).toBeNull();
+    });
+  });
+
+  it('refuses to replace an investment account, or with one, and changes nothing', async () => {
+    const investment = { ...definition, type: 'investment' as const };
+    const { before } = seed();
+    // The new account is an investment account.
+    const after = store().registerAccount(
+      { provider: 'fixture', connectionId: 'connection-new-broker' },
+      'account-7',
+      investment,
+    );
+    // The old account is one, mapped off budget elsewhere in the budget.
+    const oldBroker = store().registerAccount(
+      { provider: 'fixture', connectionId: 'connection-broker' },
+      'account-9',
+      investment,
+    );
+    store().mapAccount(oldBroker.id, fileId, 'actual-brokerage', null, {
+      offBudget: true,
+    });
+    const newBank = store().registerAccount(
+      { provider: 'fixture', connectionId: 'connection-bank' },
+      'account-8',
+      definition,
+    );
+    for (const [id, replaces, actualAccountId] of [
+      [after.id, before.id, 'actual-checking'],
+      [newBank.id, oldBroker.id, 'actual-brokerage'],
+    ] as const) {
+      for (const path of ['map', 'preview']) {
+        const response = await send(`/accounts/${id}/${path}`, {
+          actualAccountId,
+          importStartDate: '2026-11-01',
+          offBudget: true,
+          replaces,
+          ...(path === 'preview' ? { budgetCurrency: 'USD' } : {}),
+        }).expect(409);
+        expect(response.body.reason).toBe('financial-replace-investment');
+      }
+      expect(mapped(replaces).actualAccountId).toBe(actualAccountId);
+      expect(mapped(id).actualAccountId).toBeNull();
+    }
+  });
+
+  describe('adopting the old rows in the replacement', () => {
+    // The old account's rent and opening are in the budget; the replacement
+    // pairs the new account's rent and opening with those same budget rows.
+    function seedInBudget() {
+      const { before, after } = seed();
+      // Both report a balance, so each plans an opening.
+      for (const connection of [old, relinked]) {
+        store().ingestBatch({
+          source: connection,
+          version: 2,
+          observedAt: '2026-11-30T12:00:00Z',
+          accounts: [
+            {
+              externalId: 'account-1',
+              definition: lookalike,
+              balance: {
+                current: { code: 'USD', scale: 2, minor: '100000' },
+                asOf: '2026-11-30T12:00:00Z',
+              },
+            },
+          ],
+          transactions: [],
+          coverage: { kind: 'partial', removed: [] },
+          rejected: [],
+        });
+      }
+      const rentOf = (id: string) =>
+        store()
+          .transactions()
+          .find(t => t.accountId === id)!.id;
+      store().acknowledgeLedger(fileId, {
+        transactions: [
+          { canonicalId: rentOf(before.id), actualTransactionId: 'row-rent' },
+        ],
+        removals: [],
+        openings: [
+          { financialAccountId: before.id, actualTransactionId: 'row-open' },
+        ],
+      });
+      return {
+        before,
+        after,
+        oldRent: rentOf(before.id),
+        newRent: rentOf(after.id),
+      };
+    }
+    function plan() {
+      const {
+        upserts,
+        openings = [],
+        deletions,
+      } = store().projection(fileId, 'USD');
+      return { upserts, openings, deletions };
+    }
+    function rowOf(canonicalId: string) {
+      return plan().upserts.find(u => u.canonicalId === canonicalId)
+        ?.actualTransactionId;
+    }
+
+    it('records the adopted rows and opening in the same call, and undoes back exactly', async () => {
+      const { before, after, newRent } = seedInBudget();
+      // The old account also had a row the bank removed, and the budget
+      // applied the removal: its link says so, and the undo must keep it.
+      const [coffee] = store().ingest(old, [
+        { ...observation(before.id, 'coffee', '-450'), version: 2 },
+      ]);
+      store().acknowledgeLedger(fileId, {
+        transactions: [
+          { canonicalId: coffee.id, actualTransactionId: 'row-coffee' },
+        ],
+        removals: [],
+      });
+      store().ingest(old, [
+        {
+          ...observation(before.id, 'coffee', '-450'),
+          version: 3,
+          status: 'removed',
+        },
+      ]);
+      store().acknowledgeLedger(fileId, {
+        transactions: [],
+        removals: [coffee.id],
+      });
+      const planBefore = plan();
+      expect(planBefore.deletions).toEqual([
+        expect.objectContaining({
+          actualTransactionId: 'row-coffee',
+          removalAcknowledged: true,
+        }),
+      ]);
+      expect(
+        planBefore.openings.find(o => o.financialAccountId === before.id)
+          ?.actualTransactionId,
+      ).toBe('row-open');
+      await send(`/accounts/${after.id}/map`, {
+        ...body,
+        replaces: before.id,
+        adopt: [{ canonicalId: newRent, actualTransactionId: 'row-rent' }],
+        adoptOpening: 'row-open',
+      }).expect(200);
+      expect(rowOf(newRent)).toBe('row-rent');
+      expect(
+        plan().openings.find(o => o.financialAccountId === after.id)
+          ?.actualTransactionId,
+      ).toBe('row-open');
+      // The next sync acknowledges the adopted pairs again: undo stays.
+      store().acknowledgeLedger(fileId, {
+        transactions: [
+          { canonicalId: newRent, actualTransactionId: 'row-rent' },
+        ],
+        removals: [],
+        openings: [
+          { financialAccountId: after.id, actualTransactionId: 'row-open' },
+        ],
+      });
+      await send(`/accounts/${before.id}/map`, {
+        actualAccountId: 'actual-checking',
+        replaces: after.id,
+      }).expect(200);
+      expect(plan()).toEqual(planBefore);
+      expect(mapped(before.id)).toEqual({
+        actualAccountId: 'actual-checking',
+        importStartDate: '2026-11-01',
+      });
+      expect(mapped(after.id)).toEqual({
+        actualAccountId: null,
+        importStartDate: null,
+      });
+    });
+
+    it('refuses an adoption that does not hold, and changes nothing', async () => {
+      const { before, after, oldRent, newRent } = seedInBudget();
+      // The old account held three rows; the new one reports two more.
+      const [oldCoffee, oldFee] = store().ingest(old, [
+        { ...observation(before.id, 'coffee', '-450'), version: 2 },
+        { ...observation(before.id, 'fee', '-300'), version: 2 },
+      ]);
+      store().acknowledgeLedger(fileId, {
+        transactions: [
+          { canonicalId: oldCoffee.id, actualTransactionId: 'row-coffee' },
+          { canonicalId: oldFee.id, actualTransactionId: 'row-fee' },
+        ],
+        removals: [],
+      });
+      const [newFee] = store()
+        .ingest(relinked, [
+          { ...observation(after.id, 'fee', '-300'), version: 2 },
+        ])
+        .map(t => t.id);
+      const planBefore = plan();
+      for (const [extra, status, reason] of [
+        // Another account's transaction.
+        [
+          { adopt: [{ canonicalId: oldRent, actualTransactionId: 'row-x' }] },
+          409,
+          'financial-adoption-mismatch',
+        ],
+        // One canonical transaction to two budget rows.
+        [
+          {
+            adopt: [
+              { canonicalId: newRent, actualTransactionId: 'row-rent' },
+              { canonicalId: newRent, actualTransactionId: 'row-coffee' },
+            ],
+          },
+          409,
+          'financial-transaction-already-mapped',
+        ],
+        // Two canonical transactions to one budget row.
+        [
+          {
+            adopt: [
+              { canonicalId: newRent, actualTransactionId: 'row-rent' },
+              { canonicalId: newFee, actualTransactionId: 'row-rent' },
+            ],
+          },
+          409,
+          'financial-transaction-already-mapped',
+        ],
+        // One row as a transaction and as the opening: only the old
+        // opening's row may be the opening, and it is never a transaction.
+        [
+          {
+            adopt: [{ canonicalId: newFee, actualTransactionId: 'row-fee' }],
+            adoptOpening: 'row-fee',
+          },
+          409,
+          'financial-adoption-mismatch',
+        ],
+        // A budget row that is not the old account's: a free row of the
+        // user's own, or the old opening named as a transaction.
+        [
+          {
+            adopt: [{ canonicalId: newRent, actualTransactionId: 'row-free' }],
+          },
+          409,
+          'financial-adoption-mismatch',
+        ],
+        [
+          {
+            adopt: [{ canonicalId: newRent, actualTransactionId: 'row-open' }],
+          },
+          409,
+          'financial-adoption-mismatch',
+        ],
+        [{ adoptOpening: 'row-free' }, 409, 'financial-adoption-mismatch'],
+        // Malformed.
+        [{ adopt: 'row-rent' }, 400, 'invalid-financial-adoption'],
+        [
+          { adopt: [{ canonicalId: newRent }] },
+          400,
+          'invalid-financial-adoption',
+        ],
+        [{ adoptOpening: 7 }, 400, 'invalid-financial-adoption'],
+      ] as const) {
+        const response = await send(`/accounts/${after.id}/map`, {
+          ...body,
+          replaces: before.id,
+          ...extra,
+        }).expect(status);
+        expect(response.body.reason).toBe(reason);
+        expect(plan()).toEqual(planBefore);
+        expect(mapped(before.id).actualAccountId).toBe('actual-checking');
+        expect(mapped(after.id).actualAccountId).toBeNull();
+      }
+    });
+
+    it('adopts only in a replacement, never in a plain mapping or an undo', async () => {
+      const { before, after, newRent, oldRent } = seedInBudget();
+      const plain = await send(`/accounts/${after.id}/map`, {
+        ...body,
+        actualAccountId: 'actual-elsewhere',
+        confirmDistinct: before.id,
+        adopt: [{ canonicalId: newRent, actualTransactionId: 'row-y' }],
+      }).expect(400);
+      expect(plain.body.reason).toBe('invalid-financial-adoption');
+      await send(`/accounts/${after.id}/map`, {
+        ...body,
+        replaces: before.id,
+      }).expect(200);
+      const undo = await send(`/accounts/${before.id}/map`, {
+        actualAccountId: 'actual-checking',
+        replaces: after.id,
+        adopt: [{ canonicalId: oldRent, actualTransactionId: 'row-z' }],
+      }).expect(400);
+      expect(undo.body.reason).toBe('invalid-financial-adoption');
+      expect(mapped(after.id).actualAccountId).toBe('actual-checking');
+    });
+
+    it.each([
+      ['while its removal waits to be applied', false],
+      ['once its removal was applied', true],
+    ])(
+      'refuses to undo once the bank removed an adopted row, %s, and changes nothing',
+      async (_, applied) => {
+        const { before, after, newRent } = seedInBudget();
+        await send(`/accounts/${after.id}/map`, {
+          ...body,
+          replaces: before.id,
+          adopt: [{ canonicalId: newRent, actualTransactionId: 'row-rent' }],
+          adoptOpening: 'row-open',
+        }).expect(200);
+        store().ingest(relinked, [
+          {
+            ...observation(after.id, 'rent', '-120000'),
+            version: 2,
+            status: 'removed',
+          },
+        ]);
+        if (applied) {
+          store().acknowledgeLedger(fileId, {
+            transactions: [],
+            removals: [newRent],
+          });
+        }
+        const planBefore = plan();
+        const undo = await send(`/accounts/${before.id}/map`, {
+          actualAccountId: 'actual-checking',
+          replaces: after.id,
+        }).expect(409);
+        expect(undo.body.reason).toBe('financial-undo-expired');
+        expect(plan()).toEqual(planBefore);
+        expect(mapped(after.id).actualAccountId).toBe('actual-checking');
+        expect(mapped(before.id).actualAccountId).toBeNull();
+      },
+    );
+
+    it('keeps a few thousand links in the sealed record within its bound, and undoes them all', async () => {
+      const { before, after } = seedInBudget();
+      const count = 3000;
+      const rows = store().ingest(
+        old,
+        Array.from({ length: count }, (_, i) => ({
+          ...observation(before.id, `row-${i}`, `-${100 + i}`),
+          version: 2,
+        })),
+      );
+      store().acknowledgeLedger(fileId, {
+        transactions: rows.map((row, i) => ({
+          canonicalId: row.id,
+          actualTransactionId: `budget-row-${i}`,
+        })),
+        removals: [],
+      });
+      const planBefore = plan();
+      const payload = (): number => {
+        const row: unknown = getAccountDb()
+          .db.prepare(
+            'SELECT payload FROM financial_accounts WHERE profile_id=? AND id=?',
+          )
+          .get(ME, after.id);
+        return typeof row === 'object' &&
+          row !== null &&
+          'payload' in row &&
+          typeof row.payload === 'string'
+          ? row.payload.length
+          : 0;
+      };
+      const empty = payload();
+      await send(`/accounts/${after.id}/map`, {
+        ...body,
+        replaces: before.id,
+      }).expect(200);
+      // The bound: under 200 bytes sealed per link (a link is two IDs and
+      // two flags), so 3,000 links stay under 600 KB. The record lives only
+      // until the new account's first sync write here.
+      expect((payload() - empty) / (count + 1)).toBeLessThan(200);
+      await send(`/accounts/${before.id}/map`, {
+        actualAccountId: 'actual-checking',
+        replaces: after.id,
+      }).expect(200);
+      expect(plan()).toEqual(planBefore);
+    });
+
+    it('undoes a replacement recorded before the mapping was kept, putting back the start date', async () => {
+      const { before, after } = seedInBudget();
+      await send(`/accounts/${after.id}/map`, {
+        ...body,
+        importStartDate: '2026-11-15',
+        replaces: before.id,
+      }).expect(200);
+      // As #96 wrote it: the account and its start date, no mapping.
+      const repository = createFinancialRepository(
+        getAccountDb().db,
+        vault,
+        ME,
+      );
+      const definition = repository.definition(after.id);
+      const { mapping: _dropped, ...legacy } = definition.replaced?.[
+        fileId
+      ] ?? {
+        account: '',
+        importStartDate: null,
+      };
+      repository.updateDefinition(after.id, {
+        ...definition,
+        replaced: { [fileId]: legacy },
+      });
+      await send(`/accounts/${before.id}/map`, {
+        actualAccountId: 'actual-checking',
+        replaces: after.id,
+      }).expect(200);
+      expect(mapped(before.id)).toEqual({
+        actualAccountId: 'actual-checking',
+        importStartDate: '2026-11-01',
+      });
+      // Only the start date: the rows' links were not kept.
+      expect(
+        plan().openings.find(o => o.financialAccountId === before.id)
+          ?.actualTransactionId,
+      ).toBeNull();
     });
   });
 
