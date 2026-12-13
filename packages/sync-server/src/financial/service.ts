@@ -1333,11 +1333,6 @@ export function createFinancialService(
       try {
         repository.atomic(() => {
           const existing = account(id, fileId).actualAccountId;
-          // What the replaced account holds here, read before it goes.
-          const old =
-            replaces === undefined
-              ? undefined
-              : repository.mappingSnapshot(fileId, replaces);
           if (existing !== null && existing !== actualId) {
             // A move and a replacement at once is refused, as by the map.
             if (replaces !== undefined) {
@@ -1345,7 +1340,8 @@ export function createFinancialService(
             }
             unmapInTransaction(id, fileId);
           }
-          const start =
+          // What the replaced account held here, read before it went.
+          const replaced =
             replaces !== undefined
               ? replaceInTransaction(
                   id,
@@ -1353,8 +1349,10 @@ export function createFinancialService(
                   actualId,
                   replaces,
                   importStartDate,
-                ).start
-              : importStartDate;
+                )
+              : undefined;
+          const old = replaced?.mapping;
+          const start = replaced ? replaced.start : importStartDate;
           if (start === undefined) throw new Error('invalid-financial-date');
           // A preview of a move is asked like a plain mapping; only an
           // account new to this budget is checked.
