@@ -9,9 +9,8 @@
 // backup key is asked for and not echoed. Refuses while a server runs on the
 // target. With --allow-unknown, an unrecorded backup needs "restore" typed,
 // or piped in (`echo restore | …`); the end of input counts as no.
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { parseIdentities } from '#backups/archive';
@@ -68,15 +67,28 @@ try {
     const offsite = readOffsiteConfig();
     if (!offsite) throw new BackupError('offsite-not-configured');
     // Ciphertext only, in a folder only this user can read; removed below.
-    download = await mkdtemp(join(tmpdir(), 'big-money-offsite-'));
-    archivePath = await downloadOffsiteBackup(
+    // Beside --to, on the disk the restore writes to (for a dry run with no
+    // --to, in this server's data folder): a container's tmpdir may be
+    // memory, too small for a backup.
+    const parent = values.to
+      ? dirname(resolve(values.to))
+      : resolve(config.get('dataDir'));
+    await mkdir(parent, { recursive: true });
+    download = await mkdtemp(join(parent, '.big-money-offsite-'));
+    const downloaded = await downloadOffsiteBackup(
       createS3Target(offsite),
       archive,
       download,
     );
+    archivePath = downloaded.path;
     console.log(
       `Downloaded ${archivePath.slice(download.length + 1)} from the off-site bucket.`,
     );
+    if (downloaded.checksumMissing) {
+      console.log(
+        'WARNING: its .sha256 is not in the bucket, so the download is not checked against it. The restore still checks the backup itself (its encryption and every file in it).',
+      );
+    }
   }
   const identities = parseIdentities(
     values.identity

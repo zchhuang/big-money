@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +24,7 @@ import { generateBackupKey } from './keys';
 import { createLocalTarget } from './local-target';
 import { defaultLayout } from './models';
 import {
+  createOffsiteReport,
   downloadOffsiteBackup,
   enqueueOffsite,
   OFFSITE_JOB,
@@ -32,6 +35,7 @@ import { restoreBackup } from './restore';
 import { startS3Stub } from './s3-stub';
 import type { S3Stub } from './s3-stub';
 import { createS3Target } from './s3-target';
+import type { S3TargetOptions } from './s3-target';
 import { backupName, createBackup } from './service';
 
 // The off-site copy (W8.2 M3) through the real job framework, on real SQLite
@@ -89,22 +93,28 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function offsiteTarget() {
-  return createS3Target({
-    endpoint: new URL(stub.endpoint),
-    bucket: BUCKET,
-    ...CREDENTIALS,
-  });
+function offsiteTarget(options: S3TargetOptions = {}) {
+  return createS3Target(
+    {
+      endpoint: new URL(stub.endpoint),
+      bucket: BUCKET,
+      ...CREDENTIALS,
+    },
+    options,
+  );
 }
 
-function startJobs() {
+let report = createOffsiteReport();
+
+function startJobs(targetOptions: S3TargetOptions = {}) {
+  report = createOffsiteReport();
   const config = readBackupConfig({
     BACKUP_DIR: backupsDir,
     BACKUP_RECIPIENTS: recipient,
     BACKUP_TIMEZONE: 'UTC',
   });
   const local = createLocalTarget(backupsDir);
-  const offsite = offsiteTarget();
+  const offsite = offsiteTarget(targetOptions);
   let started: Jobs | undefined;
   started = createJobs({
     db: jobsDb,
@@ -120,7 +130,7 @@ function startJobs() {
         offsite,
         onWritten: () => started && enqueueOffsite(started),
       }),
-      offsiteJob({ local, offsite, now: () => new Date(clock), log }),
+      offsiteJob({ local, offsite, now: () => new Date(clock), log, report }),
     ],
     now: () => clock,
     pollMs: 10,
@@ -259,6 +269,84 @@ describe('the off-site copy', () => {
     expect(stub.objects.has(localBackups()[0])).toBe(true);
   });
 
+  it('skips a backup the bucket refuses, uploads the others, and says how many', async () => {
+    // An older backup damaged on this disk since it was written: its bytes no
+    // longer match its .sha256, so the bucket refuses it (400).
+    const damaged = await writeLocalBackup(new Date(clock - 3 * 24 * HOUR));
+    const path = join(backupsDir, damaged.name);
+    const bytes = readFileSync(path);
+    bytes[bytes.length - 20] ^= 0xff;
+    writeFileSync(path, bytes);
+    const started = startJobs();
+    await waitForSettled(started, OFFSITE_JOB, 1);
+    const [run] = started.listJobs(OFFSITE_OWNER, { type: OFFSITE_JOB });
+    expect(run.state).toBe('succeeded');
+    const newest = localBackups().at(-1) ?? '';
+    expect(newest).not.toBe(damaged.name);
+    expect(stub.objects.has(newest)).toBe(true);
+    expect(stub.objects.has(`${newest}.sha256`)).toBe(true);
+    expect(stub.objects.has(damaged.name)).toBe(false);
+    expect(report.skipped).toEqual([
+      { name: damaged.name, code: 'backup.offsite-400' },
+    ]);
+    expect(offsiteHealth(started, report)).toMatchObject({
+      failing: false,
+      skipped: 1,
+    });
+    expect(log).toHaveBeenCalledWith(
+      `Off-site: ${damaged.name} could not be uploaded (backup.offsite-400); the others were. Check the backup with backup:restore --dry-run.`,
+    );
+  });
+
+  it('refuses a backup over the single-upload limit before sending it', async () => {
+    const started = startJobs({ maxUploadBytes: 10 });
+    await waitForSettled(started, OFFSITE_JOB, 1);
+    const [name] = localBackups();
+    expect(stub.requests).not.toContain(`PUT ${name}`);
+    expect(report.skipped).toEqual([
+      { name, code: 'backup.offsite-too-large' },
+    ]);
+    const [run] = started.listJobs(OFFSITE_OWNER, { type: OFFSITE_JOB });
+    expect(run.state).toBe('succeeded');
+  });
+
+  it('uploads the missing .sha256 of a backup already off-site, without the backup again', async () => {
+    // A run whose checksum upload failed after the backup went up (the day
+    // before, so today's backup does not replace it).
+    const written = await writeLocalBackup(new Date(clock - 26 * HOUR));
+    await offsiteTarget().putBackup(
+      written.name,
+      join(backupsDir, written.name),
+      written.sha256,
+    );
+    stub.requests.length = 0;
+    const started = startJobs();
+    await waitForSettled(started, OFFSITE_JOB, 1);
+    expect(stub.objects.get(`${written.name}.sha256`)?.toString()).toBe(
+      `${written.sha256}  ${written.name}\n`,
+    );
+    expect(stub.requests).not.toContain(`PUT ${written.name}`);
+    expect(log).toHaveBeenCalledWith(
+      `Off-site checksum file uploaded: ${written.name}.sha256`,
+    );
+  });
+
+  it('keeps an off-site backup that a backup only this disk has would replace', async () => {
+    // One day, two backups: the earlier is off-site; the later is listed
+    // here but not on this disk (a placeholder), so it cannot go up.
+    const day = clock - 40 * 24 * HOUR;
+    const offsiteOnly = backupName(new Date(day));
+    const placeholder = backupName(new Date(day + HOUR));
+    stub.objects.set(offsiteOnly, Buffer.from('old'));
+    stub.objects.set(`${offsiteOnly}.sha256`, Buffer.from('old'));
+    mkdirSync(backupsDir, { recursive: true });
+    mkdirSync(join(backupsDir, placeholder));
+    const started = startJobs();
+    await waitForSettled(started, OFFSITE_JOB, 1);
+    expect(stub.objects.has(offsiteOnly)).toBe(true);
+    expect(stub.objects.has(placeholder)).toBe(false);
+  });
+
   it('never puts the secret in a log, a job error or /health', async () => {
     const consoleLines: string[] = [];
     for (const method of ['log', 'warn', 'error'] as const) {
@@ -304,8 +392,13 @@ describe('a restore from off-site', () => {
     );
     const downloads = join(root, 'downloads');
     mkdirSync(downloads);
-    const archive = await downloadOffsiteBackup(offsite, 'latest', downloads);
+    const { path: archive, checksumMissing } = await downloadOffsiteBackup(
+      offsite,
+      'latest',
+      downloads,
+    );
     expect(archive).toBe(join(downloads, written.name));
+    expect(checksumMissing).toBe(false);
     const report = await restoreBackup({
       archive,
       identities: [identity],
@@ -335,7 +428,7 @@ describe('a restore from off-site', () => {
     );
     const downloads = join(root, 'downloads');
     mkdirSync(downloads);
-    const archive = await downloadOffsiteBackup(
+    const { path: archive } = await downloadOffsiteBackup(
       offsite,
       written.name,
       downloads,
@@ -353,6 +446,44 @@ describe('a restore from off-site', () => {
         knownMigrations: [],
       }),
     ).rejects.toMatchObject({ code: 'damaged-archive' });
+  });
+
+  it('restores a backup whose .sha256 is not in the bucket, and says so', async () => {
+    const written = await writeLocalBackup(new Date(clock));
+    const offsite = offsiteTarget();
+    await offsite.putBackup(
+      written.name,
+      join(backupsDir, written.name),
+      written.sha256,
+    );
+    const downloads = join(root, 'downloads');
+    mkdirSync(downloads);
+    const { path: archive, checksumMissing } = await downloadOffsiteBackup(
+      offsite,
+      written.name,
+      downloads,
+    );
+    expect(checksumMissing).toBe(true);
+    expect(existsSync(`${archive}.sha256`)).toBe(false);
+    const restored = await restoreBackup({
+      archive,
+      identities: [identity],
+      vaultKey: null,
+      dryRun: true,
+      knownMigrations: [],
+    });
+    expect(restored.manifest.createdAt).toBe(new Date(clock).toISOString());
+  });
+
+  it('refuses a download larger than any backup it could have uploaded', async () => {
+    const name = backupName(new Date(clock));
+    stub.objects.set(name, Buffer.alloc(64, 1));
+    const downloads = join(root, 'downloads');
+    mkdirSync(downloads);
+    await expect(
+      downloadOffsiteBackup(offsiteTarget(), name, downloads, { maxBytes: 32 }),
+    ).rejects.toMatchObject({ code: 'offsite-too-large' });
+    expect(readdirSync(downloads)).toEqual([]);
   });
 
   it('says a backup is not there, or the bucket cannot be reached', async () => {

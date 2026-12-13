@@ -19,6 +19,12 @@ export type S3Stub = {
   denyDelete: boolean;
   /** Answer every request with this status instead. */
   failWith: number | null;
+  /** Answer requests for these keys with this status instead. */
+  failKeys: Map<string, number>;
+  /** Answer every request with a redirect to this URL. */
+  redirectTo: string | null;
+  /** Send object bodies without a Content-Length (chunked). */
+  chunked: boolean;
   /** Keys per list page, to exercise continuation. */
   pageSize: number;
   /** Requests seen, as `METHOD key`. */
@@ -76,6 +82,9 @@ export async function startS3Stub(
     objects: new Map(),
     denyDelete: false,
     failWith: null,
+    failKeys: new Map(),
+    redirectTo: null,
+    chunked: false,
     pageSize: 1000,
     requests: [],
   };
@@ -86,8 +95,13 @@ export async function startS3Stub(
       const key = rest.map(decodeURIComponent).join('/');
       stub.requests.push(`${request.method} ${key}`);
       const body = await readBody(request);
-      if (stub.failWith) {
-        response.writeHead(stub.failWith).end();
+      if (stub.redirectTo) {
+        response.writeHead(307, { location: stub.redirectTo }).end();
+        return;
+      }
+      const failWith = stub.failWith ?? stub.failKeys.get(key);
+      if (failWith) {
+        response.writeHead(failWith).end();
         return;
       }
       if (
@@ -127,8 +141,15 @@ export async function startS3Stub(
           );
       } else if (request.method === 'GET') {
         const object = stub.objects.get(key);
-        if (!object) response.writeHead(404).end();
-        else response.writeHead(200).end(object);
+        if (!object) {
+          response.writeHead(404).end();
+        } else if (stub.chunked) {
+          response.writeHead(200);
+          response.write(object);
+          response.end();
+        } else {
+          response.writeHead(200).end(object);
+        }
       } else if (request.method === 'DELETE') {
         if (stub.denyDelete) {
           response

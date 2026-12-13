@@ -62,6 +62,10 @@ function backupProblemPhrase(t: TFunction, problem: BackupProblem): string {
       return t(
         'The off-site copy could not be uploaded; the local backups are fine.',
       );
+    case 'offsite-skipped':
+      return t(
+        'Some backups could not be uploaded off-site; the others are there.',
+      );
     case 'other':
       return t('The backup could not be made.');
     default:
@@ -176,7 +180,18 @@ export function describeAlert(
         when: resolvedWhen,
       };
     }
-    const { reason, code, lastSuccessAt } = alert.payload;
+    const { reason, code, lastSuccessAt, skipped } = alert.payload;
+    if (code === 'offsite-skipped') {
+      return {
+        title,
+        status: { label: `! ${t('not all off-site')}`, tone: 'attention' },
+        hint: t(
+          '{{count}} backups could not be uploaded off-site; the others are there. Check the server log or /health for details.',
+          { count: skipped ?? 1 },
+        ),
+        when: since(t, alert, now),
+      };
+    }
     const failed = reason === 'failed';
     const lastBackup = lastSuccessAt
       ? t('The last backup was {{age}} ago.', {

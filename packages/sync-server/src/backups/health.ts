@@ -2,6 +2,7 @@ import type { Jobs } from '#jobs/models';
 
 import { BACKUP_JOB, BACKUP_JOB_KEY, BACKUP_OWNER } from './jobs';
 import { OFFSITE_JOB, OFFSITE_JOB_KEY, OFFSITE_OWNER } from './offsite';
+import type { OffsiteReport } from './offsite';
 
 /** No successful backup for this long is a problem: `/health` and alerts. */
 export const BACKUP_STALE_AFTER_MS = 48 * 60 * 60 * 1000;
@@ -21,9 +22,14 @@ export type OffsiteHealth = {
   lastSuccessAt: string | null;
   lastFailureAt: string | null;
   failing: boolean;
+  /** Backups the last run could not upload (too large, damaged, …). */
+  skipped: number;
 };
 
-export function offsiteHealth(jobs: Jobs): OffsiteHealth {
+export function offsiteHealth(
+  jobs: Jobs,
+  report: OffsiteReport = { skipped: [] },
+): OffsiteHealth {
   const status = jobs.status(OFFSITE_OWNER, OFFSITE_JOB, OFFSITE_JOB_KEY);
   const lastSuccess = status.lastSuccessAt
     ? Date.parse(status.lastSuccessAt)
@@ -37,6 +43,7 @@ export function offsiteHealth(jobs: Jobs): OffsiteHealth {
     failing:
       lastFailure !== null &&
       (lastSuccess === null || lastFailure > lastSuccess),
+    skipped: report.skipped.length,
   };
 }
 

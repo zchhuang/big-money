@@ -192,7 +192,9 @@ app.get('/health', (_req, res) => {
       ? {
           backups: {
             ...backupHealth(serverJobs),
-            ...(backups.offsite ? { offsite: offsiteHealth(serverJobs) } : {}),
+            ...(backups.offsite
+              ? { offsite: offsiteHealth(serverJobs, backups.offsiteReport) }
+              : {}),
           },
         }
       : {}),

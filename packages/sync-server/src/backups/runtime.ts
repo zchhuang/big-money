@@ -7,6 +7,7 @@ import { backupsConfigured, readBackupConfig } from './config';
 import type { BackupJobDeps } from './jobs';
 import { createLocalTarget } from './local-target';
 import type { ServerLayout } from './models';
+import { createOffsiteReport } from './offsite';
 import { readOffsiteConfig } from './offsite-config';
 import { createS3Target } from './s3-target';
 
@@ -47,5 +48,6 @@ export function backupJobDepsFromEnv(
     appVersion: APP_VERSION,
     // Checked at start (app.ts), so an invalid setting never gets here.
     offsite: offsite ? createS3Target(offsite) : null,
+    ...(offsite ? { offsiteReport: createOffsiteReport() } : {}),
   };
 }

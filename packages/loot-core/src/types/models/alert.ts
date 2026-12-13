@@ -35,6 +35,7 @@ export type BackupProblem =
   | 'space'
   | 'access'
   | 'offsite'
+  | 'offsite-skipped'
   | 'other';
 
 /**
@@ -50,6 +51,8 @@ export type BackupAttentionAlert = {
     lastFailureAt: string | null;
     /** For `failed`: what went wrong. */
     code: BackupProblem | null;
+    /** For `offsite-skipped`: how many backups could not be uploaded. */
+    skipped?: number;
   };
 };
 

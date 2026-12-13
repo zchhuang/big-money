@@ -43,6 +43,8 @@ export type BackupAttentionPayload = {
   lastFailureAt: string | null;
   /** For `failed`: what went wrong, from a closed set with fixed phrases. */
   code: BackupProblem | null;
+  /** For `offsite-skipped`: how many backups could not be uploaded. */
+  skipped?: number;
 };
 
 /**

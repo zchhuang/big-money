@@ -194,16 +194,22 @@ Backup failed (backup.no-recipients): The backup key is missing or not valid. Fi
 
 A backup folder on the same Mac as the server is lost with that Mac. The
 server can also copy every backup to a bucket at an S3-compatible provider.
-We document Backblaze B2 (recommended: it offers object lock, so a
-compromised Mac cannot delete what is already there) and Cloudflare R2. Any
+We document Backblaze B2 (recommended: it keeps old versions and offers
+object lock, so a compromised Mac cannot destroy what is already there; see
+[Deletes in B2](#deletes-in-b2-and-other-versioned-buckets)) and Cloudflare
+R2. Any
 S3-compatible provider should work. Backups are encrypted before they leave
 the server, so the provider holds only ciphertext.
 
 **What it does.** The bucket mirrors `BACKUP_DIR`. After each backup is
 written and sealed, the `backups.offsite` job uploads every kept backup the
 bucket lacks, with its `.sha256`, and then deletes from the bucket what
-retention no longer keeps. Retention is the same 7, 4 and 12 periods plus the
-3 newest pre-upgrade backups, judged over both places together. The job also
+retention no longer keeps. A backup counts as off-site only with its
+`.sha256` beside it; one missing its `.sha256` gets it on the next run,
+without the backup being sent again. Retention is the same 7, 4 and 12
+periods plus the 3 newest pre-upgrade backups. What to prune is judged from
+what the bucket holds, so a backup that never reached it (not on this disk,
+or refused) cannot push out an older copy that did. The job also
 runs once each time the server starts. That run uploads the backup made
 before an upgrade, which the server makes before its job system starts. The
 upload never holds up a backup, the server's start or an upgrade. Only files
@@ -220,9 +226,12 @@ prices.
 1. **Create a private bucket.**
    - **B2:** Buckets → Create a Bucket, with Files in Bucket set to _Private_.
      Optionally enable _Object Lock_ with a default retention of, say, 30
-     days. B2 keeps every version of a file by default, so also set the
-     lifecycle rule to _Keep only the last version_ (or keep prior versions
-     for 30 days, to match the lock). Note the bucket's _Endpoint_, such as
+     days. **Set a lifecycle rule**: B2 keeps every version, and a delete
+     only hides the current one (below), so without a rule pruned backups
+     stay, and are billed, forever. Choose _Keep prior versions for this
+     number of days_ with 30 (or the lock's period): a pruned backup can then
+     still be recovered for 30 days, and is gone after. Note the bucket's
+     _Endpoint_, such as
      `s3.us-west-004.backblazeb2.com`; its region is the part after `s3.`
      (`us-west-004`).
    - **R2:** R2 → Create bucket. The endpoint is
@@ -230,14 +239,17 @@ prices.
      `auto`.
 2. **Create a key that can reach only that bucket.** It needs three
    permissions: upload (PutObject), download (GetObject) and list
-   (ListBucket). Delete is optional. A key without it cannot remove old
-   backups. The job then logs `offsite.delete-denied`, leaves them in the
-   bucket and still succeeds. Remove them yourself, or let a lifecycle rule
-   do it.
+   (ListBucket). Delete is optional. A key the bucket refuses a delete
+   (403) cannot remove old backups. The job then logs
+   `offsite.delete-denied`, leaves them in the bucket and still succeeds.
+   Remove them yourself, or let a lifecycle rule do it.
    - **B2:** Application Keys → Add a New Application Key, restricted to the
      one bucket. In the web page, _Read and Write_ includes delete. For a key
-     without delete, use the `b2` command-line tool with the capabilities
-     `listBuckets`, `listFiles`, `readFiles` and `writeFiles`.
+     without `deleteFiles`, use the `b2` command-line tool with the
+     capabilities `listBuckets`, `listFiles`, `readFiles` and `writeFiles`.
+     Whether such a key's S3 delete hides the backup or is refused is not in
+     B2's documentation (below); either way old versions keep their bytes
+     until the lifecycle rule removes them.
    - **R2:** Manage R2 API Tokens → Create API token, with _Object Read &
      Write_ applied to the one bucket (it includes delete).
 
@@ -267,6 +279,35 @@ prices.
 
 The secret never appears in `/health`, job errors, alerts or logs.
 
+### Deletes in B2 and other versioned buckets
+
+A versioned bucket deletes only the current version. B2 buckets always keep
+versions: deleting a file by name through the S3 API deletes "only the most
+recent version", and "older versions of the file continue to exist"
+([B2 S3-compatible API](https://www.backblaze.com/apidocs/introduction-to-the-s3-compatible-api),
+Differences from AWS S3). On S3 and R2 the same holds when versioning or
+object lock is on.
+
+So when the job prunes, the backup leaves the listing (`backup:list
+--offsite` no longer shows it, and the log counts it as removed), but its
+bytes stay until the bucket's lifecycle rule deletes the hidden version.
+B2's _Keep prior versions for this number of days_ is the rule
+`daysFromHidingToDeleting`
+([B2 lifecycle rules](https://www.backblaze.com/docs/cloud-storage-lifecycle-rules)).
+
+With object lock, a locked version cannot be deleted, by a key or by a
+lifecycle rule, until its retention ends
+([B2 Object Lock](https://www.backblaze.com/docs/cloud-storage-object-lock);
+the lifecycle page says the deletion "does not occur" for a locked
+version). That is the protection: a compromised server can hide backups
+from the listing but cannot destroy them within the lock period. Recover
+one from the B2 web page (show hidden files) or by unhiding it. If a locked
+bucket answers the delete with 403, the job logs `offsite.delete-denied`
+and leaves the backup listed.
+
+The job never lists or deletes versions itself: what happens to old
+versions is the bucket's rule, set once by you.
+
 ### When the copy fails
 
 A failed upload leaves the local backup as it was. The job retries a failing
@@ -277,11 +318,23 @@ cannot hold the job forever. The log says, for example,
 A key the bucket refuses (`backup.offsite-denied`) is not retried: fix the
 key and restart.
 
-- `/health`'s `backups` gains `offsite`: `lastSuccessAt`, `lastFailureAt`
-  and `failing`.
+**One backup the bucket refuses** does not stop the others. A backup over
+the single-upload limit (5 GiB) is refused before it is sent
+(`backup.offsite-too-large`). A backup damaged on this disk since it was
+written no longer matches its `.sha256`, and the bucket refuses it
+(`backup.offsite-400`); so do a provider's own limits. Each is skipped, the
+log names it, and the run goes on and succeeds. A refused key, throttling,
+a timeout or a server error concern the whole bucket, and fail the run.
+
+- `/health`'s `backups` gains `offsite`: `lastSuccessAt`, `lastFailureAt`,
+  `failing`, and `skipped`, how many backups the last run could not upload.
+  The count is held in memory; the run at each start finds them again.
 - The owner's `backup.attention` alert ([ALERTS.md](ALERTS.md)) raises the
   `offsite` problem when the copy fails for good while local backups are
-  fine.
+  fine, and `offsite-skipped` ("2 backups could not be uploaded off-site")
+  when a run skipped some.
+- Shutdown, or the job's own limit, stops a request in flight, so a retry
+  never overlaps it. Requests never follow a redirect.
 
 ### The `.sha256` in the bucket is not the protection
 
@@ -307,8 +360,14 @@ With `--from-offsite`, the first argument is a backup's name from
 `backup:list --offsite`, or `latest`. The restore command:
 
 - reads the same `BACKUP_S3_…` variables;
-- downloads the backup and its `.sha256` into a new private folder in the
-  system's temporary folder, readable only by you;
+- downloads the backup and its `.sha256` into a new private folder beside
+  the `--to` folder, on the same disk, readable only by you (with a dry run
+  and no `--to`, in this server's data folder). Not the system's temporary
+  folder, which in a container may be memory too small for a backup;
+- refuses a download over 5 GiB, by its stated size or as it arrives: no
+  backup this server uploads is larger;
+- goes on without a `.sha256` the bucket lacks, as a restore from a local
+  file does, and prints a warning. The restore still checks the backup itself;
 - restores exactly as from a local file, with every other option meaning the
   same, then deletes the download.
 

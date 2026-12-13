@@ -125,6 +125,7 @@ export function registerBackgroundJobs(
           ...(backups.retention ? { retention: backups.retention } : {}),
           ...(backups.now ? { now: backups.now } : {}),
           ...(backups.log ? { log: backups.log } : {}),
+          ...(backups.offsiteReport ? { report: backups.offsiteReport } : {}),
           afterOutcome: checkAlert,
         }),
       );
@@ -157,6 +158,7 @@ export function registerBackgroundJobs(
     plaid,
     backups !== null,
     Boolean(backups?.offsite && backups.target),
+    () => backups?.offsiteReport?.skipped.length ?? 0,
   );
 }
 
@@ -170,6 +172,7 @@ function registerAlertJobs(
   plaid: PlaidRuntime,
   backupsOn: boolean,
   offsiteOn = false,
+  offsiteSkipped: () => number = () => 0,
 ) {
   const vault = createVault(plaid.config.encryptionKey);
   const profiles = createProfileService(db);
@@ -211,6 +214,7 @@ function registerAlertJobs(
             offsiteOn && jobs
               ? jobs.status(OFFSITE_OWNER, OFFSITE_JOB, OFFSITE_JOB_KEY)
               : null,
+            offsiteOn ? offsiteSkipped() : 0,
           ),
         );
       }

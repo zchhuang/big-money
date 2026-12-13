@@ -201,6 +201,92 @@ describe('the off-site bucket', () => {
     expect(readdirSync(root)).toContain('download');
   });
 
+  it('lists which backups have their checksum file', async () => {
+    const other = backupName(new Date('2026-12-11T03:00:00.000Z'));
+    stub.objects.set(name, Buffer.from('x'));
+    stub.objects.set(`${name}.sha256`, Buffer.from('x'));
+    stub.objects.set(other, Buffer.from('x'));
+    // A checksum file with no backup is not a backup.
+    stub.objects.set(
+      `${backupName(new Date('2026-12-10T03:00:00.000Z'))}.sha256`,
+      Buffer.from('x'),
+    );
+    const inventory = await createS3Target(offsiteConfig()).inventory();
+    expect(inventory.backups).toEqual([other, name]);
+    expect([...inventory.checksums]).toEqual([name]);
+  });
+
+  it('never follows a redirect with a signed request', async () => {
+    const elsewhere = await startS3Stub(BUCKET, CREDENTIALS);
+    try {
+      stub.redirectTo = `${elsewhere.endpoint}/${BUCKET}/`;
+      await expect(
+        createS3Target(offsiteConfig()).list(),
+      ).rejects.toMatchObject({ status: 'network' });
+      expect(elsewhere.requests).toEqual([]);
+    } finally {
+      await elsewhere.close();
+    }
+  });
+
+  it('stops a request in flight when the job is stopped', async () => {
+    const controller = new AbortController();
+    let started = (): void => undefined;
+    const inFlight = new Promise<void>(resolve => {
+      started = resolve;
+    });
+    const target = createS3Target(offsiteConfig(), {
+      fetchImpl: (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(init.signal?.reason),
+          );
+          started();
+        }),
+    });
+    const listing = target.list({ signal: controller.signal });
+    await inFlight;
+    controller.abort();
+    await expect(listing).rejects.toMatchObject({ status: 'aborted' });
+  });
+
+  it.each([
+    ['by its Content-Length', false],
+    ['as it streams, with no Content-Length', true],
+  ])(
+    'refuses a download over its cap, %s, and leaves nothing',
+    async (_how, chunked) => {
+      stub.chunked = chunked;
+      stub.objects.set(name, Buffer.alloc(64, 1));
+      const path = join(root, 'download');
+      await expect(
+        createS3Target(offsiteConfig()).download(name, path, { maxBytes: 32 }),
+      ).rejects.toMatchObject({ status: 'too-large' });
+      expect(readdirSync(root)).not.toContain('download');
+    },
+  );
+
+  it('refuses a download whose Content-Length is over its cap without reading it', async () => {
+    stub.objects.set(name, Buffer.from('x'));
+    // A body that never ends: only the stated length can stop it.
+    const target = createS3Target(offsiteConfig(), {
+      fetchImpl: async () =>
+        new Response(
+          // Never enqueues, never closes.
+          new ReadableStream({
+            pull: () => new Promise<void>(() => undefined),
+          }),
+          {
+            headers: { 'content-length': String(10 ** 12) },
+          },
+        ),
+    });
+    await expect(
+      target.download(name, join(root, 'download'), { maxBytes: 32 }),
+    ).rejects.toMatchObject({ status: 'too-large' });
+    expect(readdirSync(root)).not.toContain('download');
+  });
+
   it('gives up on a slow provider after the request limit', async () => {
     const target = createS3Target(offsiteConfig(), {
       requestTimeoutMs: 50,

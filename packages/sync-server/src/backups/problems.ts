@@ -8,6 +8,7 @@ export const BACKUP_PROBLEMS = [
   'space',
   'access',
   'offsite',
+  'offsite-skipped',
   'other',
 ] as const;
 
@@ -20,6 +21,8 @@ const PHRASES: Record<BackupProblem, string> = {
   access: "The server can't write to the backup folder.",
   offsite:
     'The off-site copy could not be uploaded; the local backups are fine.',
+  'offsite-skipped':
+    'Some backups could not be uploaded off-site; the others are there.',
   other: 'The backup could not be made.',
 };
 
