@@ -25,6 +25,11 @@ type PrefsState = {
   global: GlobalPrefs;
   synced: SyncedPrefs;
   server: ServerPrefs;
+  /**
+   * Bumped by `resetApp`: a prefs load started before the app was reset
+   * (a budget closed) is dropped, so it cannot bring the budget back.
+   */
+  generation: number;
 };
 
 const initialState: PrefsState = {
@@ -32,6 +37,7 @@ const initialState: PrefsState = {
   global: {},
   synced: {},
   server: {},
+  generation: 0,
 };
 
 let globalPrefsSaveCount = 0;
@@ -39,6 +45,7 @@ let globalPrefsSaveCount = 0;
 export const loadPrefs = createAppAsyncThunk(
   `${sliceName}/loadPrefs`,
   async (_, { dispatch, getState }) => {
+    const generation = getState().prefs.generation;
     const prefs = await send('load-prefs');
 
     // Remove any modal state if switching between budgets
@@ -57,6 +64,10 @@ export const loadPrefs = createAppAsyncThunk(
         send('preferences/get'),
       ]);
     } while (savesBeforeLoad !== globalPrefsSaveCount);
+
+    if (getState().prefs.generation !== generation) {
+      return null;
+    }
 
     dispatch(
       setPrefs({ local: prefs, global: globalPrefs, synced: syncedPrefs }),
@@ -202,6 +213,7 @@ const prefsSlice = createSlice({
       ...initialState,
       global: state.global || initialState.global,
       server: state.server || initialState.server,
+      generation: state.generation + 1,
     }));
     builder.addCase(getUserData.fulfilled, (state, action) => {
       if (!action.payload || typeof action.payload !== 'object') {

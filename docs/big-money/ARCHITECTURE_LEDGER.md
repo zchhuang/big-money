@@ -864,8 +864,14 @@ Rejected:
 
 **Status:** M1 implemented on `claude/w8-2-backup-restore-0acf11`
 (2026-12-12, plan `plans/w8-2-backup.md`): backup on demand and restore from
-the command line, with the drill test. Schedule, retention and the alert are
-M2; an S3-compatible target is M3. Contract: [BACKUP.md](BACKUP.md).
+the command line, with the drill test. M2 (2026-12-12, branch
+`claude/w8-2-m2-backup-schedule`): `backups.run`, a `system` job on a cron
+schedule that writes a backup and then prunes to 7 daily, 4 ISO-weekly and
+12 monthly (periods that have a backup, UTC; only our own file names are
+ever deleted); a read-only backup before startup applies pending migrations,
+which stops the upgrade if it fails; and `/health` times and flags; a `backup.attention` alert (W10) on the server owner's personal profile when a run fails for good or none succeeded in 48 hours. The
+backup job registers without Plaid, so backups alone start the job system.
+An S3-compatible target is M3. Contract: [BACKUP.md](BACKUP.md).
 
 A backup is the whole server: `account.sqlite`, every budget blob and group
 database the snapshot's `files` rows name, and `.migrate`. It is a gzipped tar
@@ -901,6 +907,54 @@ would open every backup) and restic or borg (an external binary, still
 needing our snapshot). Consequence: losing the backup key loses the backups;
 losing the vault key loses sealed bank data in them. Source:
 `packages/sync-server/src/backups/`.
+
+### L025 — A transaction's first arrival is plain metadata; event alerts read it
+
+**Status:** implemented on `claude/alerts-m4-1-large-transactions`
+(2026-12-12, W10 M4.1, plan `plans/alerts.md` M4, decisions 2 and 6 approved
+by the coordinator). Migration `1797500000000-financial-first-seen`.
+Contracts: [FINANCIAL_DATA.md](FINANCIAL_DATA.md) (When a transaction first
+arrived), [ALERTS.md](ALERTS.md) (events, `transaction.large`).
+
+- **W2 owns the column.** `financial_transactions.first_seen_at` is written
+  by the financial repository on insert only. The financial service exposes
+  `transactionsFirstSeenSince(since)` and `transactionsById(ids)`. Alerts
+  read these through the service, never the table (L023's rule).
+- **Plain, like ids and versions.** It reveals when activity reached the
+  server, never what it was. Sealing it would make "what is new" a
+  decryption of every transaction on every evaluation.
+- **Existing rows are history.** The migration dates them to when it ran.
+- **Events beside conditions.** An event alert (`transaction.large`) is one
+  row per key that is never raised again once it exists. It resolves when
+  its fact goes away (the charge is removed, or matched as a transfer
+  between the person's own accounts), or after 7 days, from the sweep.
+- **What counts as new.** A source judges a connection's transactions only
+  if they arrived after that connection's cutoff, and only if dated within
+  3 days of their arrival. The cutoff starts at the first evaluation after
+  the connection's initial import is in: a refresh worked **and** it has
+  delivered transactions (the financial service's
+  `connectionsWithTransactions()`), or it was linked 7 days ago. A first
+  refresh that worked but found nothing (the bank still preparing the
+  import) starts nothing. A new link's or a re-link's initial import, and
+  loaded history, therefore never alert. The cutoff per connection is
+  alerts' own state (`alert_subject_marks`).
+- **What the plain alert columns still show (to fix in M4.2).** A
+  `transaction.large` row's `type`, `dedupe_key` (`txn:<canonical id>`)
+  and times are plain, so someone who can read the database learns which
+  canonical transactions were large outflows and when they arrived or
+  resolved; amounts, merchants and accounts stay sealed. Pending or posted
+  is sealed (the variant is a neutral `event`). M4.2 replaces the key with
+  an HMAC of the canonical id, keyed per profile from the vault, and finds
+  open alerts by their sealed payloads.
+
+Rejected:
+
+- Using the sealed `observedAt`: every evaluation would open every
+  payload, and it is the source's fetch time, not the server's arrival.
+- A per-profile watermark only: a connection added later would alert on
+  its own initial import.
+- Waiting days for a possible transfer match before alerting: the alert
+  would come too late to matter.
 
 ## Boundaries still to decide
 

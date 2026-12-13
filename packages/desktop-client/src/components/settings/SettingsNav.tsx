@@ -21,15 +21,12 @@ import { SettingsNavLink } from './SettingsNavLink';
 export function SettingsNav() {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
-  const { settingsItems, isItemAvailable } = useSidebarMenu();
+  const { settingsItems } = useSidebarMenu();
   const itemDetails = useSidebarMenuItemDetails();
 
   const menuItems = isNarrowWidth
     ? getDefaultSidebarMenuItems().filter(
-        item =>
-          isSettingsSection(item.id) &&
-          isInMobileSettingsNav(item.id) &&
-          isItemAvailable(item.id),
+        item => isSettingsSection(item.id) && isInMobileSettingsNav(item.id),
       )
     : settingsItems;
 

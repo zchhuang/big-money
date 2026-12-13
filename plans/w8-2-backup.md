@@ -250,7 +250,8 @@ backup, and the vault key to open sealed bank data inside it.
 ## Progress
 
 - [x] M1 — CLI backup and restore, drill test, BACKUP.md
-- [ ] M2 — schedule, retention, health
+- [x] M2 — schedule, retention, health, backup before migrations, the
+      owner's `backup.attention` alert (branch `claude/w8-2-m2-backup-schedule`)
 - [ ] M3 — off-site target (optional)
 
 ## Surprises
@@ -277,3 +278,26 @@ backup, and the vault key to open sealed bank data inside it.
   at the same instant can both be refused with no busy wait, so the lock
   waits 250 ms. Renaming the data folder fails on a mount point, so restore
   swaps its contents instead.
+- **M2 (2026-12-12):**
+  - **Decision (coordinator, 2026-12-12): the backup alert is a
+    `backup.attention` source on the server owner's personal profile, key
+    `backup:server`,** with no change to the alert model. A warning after 48
+    hours without a success, an action when the last run failed for good;
+    the payload is times and a code from a closed set with fixed phrases.
+    With several owner profiles the oldest is chosen; with none, nothing is
+    raised and each run logs a warning. Alerts stay on only with Plaid;
+    without them, every failed run logs a line and `/health` shows it.
+  - The stale threshold is 48 hours (the coordinator's), not the 36 the plan
+    first said.
+  - Retention counts periods that have a backup (restic's rule), so a
+    server that was off keeps its last backups; the setup backup and the
+    first scheduled one on the same day leave one.
+  - `printf restore |` (no newline) was read as a no: readline gives a last
+    unterminated line only to its `line` event. Fixed with a test.
+  - The desktop app waited 20 s for its server, which waits 30 s for the lock:
+    the desktop now waits 60 s, tied to the server's constant by a test.
+  - The lock module keeps each held lock's connection referenced itself, so
+    holding it no longer depends on `app.ts` keeping a variable.
+  - Review: one backup per UTC day would have pruned the pre-upgrade backup
+    on upgrade day. Pre-upgrade backups now carry a marker in their name
+    and their own retention (newest 3).

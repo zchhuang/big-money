@@ -901,9 +901,10 @@ W8 (startup docs, schema/version tracking, W8.2) remain open.
 **Progress (2026-12-12):** W8.2 M1 (backup and restore from the command
 line, with an automated restore drill) is implemented in
 `packages/sync-server/src/backups/`; see [BACKUP.md](BACKUP.md) and
-`plans/w8-2-backup.md`. Scheduled backups with retention and an alert (M2),
-an off-site target (M3), and export, deletion and vault key rotation (W8.3)
-remain open.
+`plans/w8-2-backup.md`. M2 adds scheduled backups (`backups.run`, daily by
+default), 7/4/12 retention, a backup before every upgrade's migrations, a
+`/health` status and a `backup.attention` alert for the server owner. An off-site target (M3), and export, deletion and vault
+key rotation (W8.3) remain open.
 
 **Owns:** dependable startup, scheduled jobs, backups, credential lifecycle, upgrades,
 observability, and personal-data handling.

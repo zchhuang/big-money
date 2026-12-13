@@ -48,15 +48,17 @@ export function AlertRow({
   isBusy,
   onDismiss,
 }: AlertRowProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { isNarrowWidth } = useResponsive();
   const size = isNarrowWidth ? 'extra-large' : undefined;
-  const text = describeAlert(t, alert, now);
+  const text = describeAlert(t, alert, now, i18n.language);
   const isOpen = alert.state === 'open';
   // Dismissed alerts keep the way to the fix, without Dismiss again: the
   // server has no un-dismiss.
   const canDismiss = isOpen && !alert.isDismissed;
+  // Bank Sync fixes a connection; a large charge has nothing to fix there.
+  const canOpenBankSync = isOpen && alert.type === 'connection.attention';
 
   return (
     <View
@@ -108,7 +110,7 @@ export function AlertRow({
         </Text>
       </View>
 
-      {isOpen && (
+      {(canOpenBankSync || canDismiss) && (
         <View
           style={{
             flexDirection: 'row',
@@ -117,17 +119,20 @@ export function AlertRow({
             alignItems: 'center',
           }}
         >
-          <Button
-            size={size}
-            variant="normal"
-            onPress={() =>
-              navigate(
-                `/bank-sync?connection=${encodeURIComponent(alert.payload.connectionId)}`,
-              )
-            }
-          >
-            <Trans>Open Bank Sync</Trans>
-          </Button>
+          {/* Only a connection is fixed in Bank Sync: not a backup or a charge. */}
+          {canOpenBankSync && (
+            <Button
+              size={size}
+              variant="normal"
+              onPress={() =>
+                navigate(
+                  `/bank-sync?connection=${encodeURIComponent(alert.payload.connectionId)}`,
+                )
+              }
+            >
+              <Trans>Open Bank Sync</Trans>
+            </Button>
+          )}
           {canDismiss && (
             <Button
               size={size}

@@ -10,31 +10,37 @@ their phone. The plan, with the delivery comparison and the milestones, is
 **Status (2026-12-12):** milestones 1 and 2 are implemented: the model,
 storage, evaluation jobs, the `connection.attention` source, the inbox
 routes and loot-core handlers (M1), and the inbox screen with an unread
-count in the navigation (M2). There is no phone delivery (M3) and there are
-no preferences (M4).
+count in the navigation (M2). M4.1 adds event alerts and
+`transaction.large`, with a fixed 500.00 USD threshold. There is no phone
+delivery (M3), and there are no preferences, `balance.low` or
+`summary.daily` yet (M4.2–M4.4).
 
 ## Where it lives
 
 `packages/sync-server/src/alerts/`:
 
-| File                              | Owns                                                                     |
-| --------------------------------- | ------------------------------------------------------------------------ |
-| `models.ts`                       | Alert types, severities, drafts, source reports, the inbox view          |
-| `schema.ts`, migration `…-alerts` | `alerts`, `alert_user_state`, `alert_evaluations`                        |
-| `payloads.ts`                     | Reading a stored payload back into its type; refuses what does not match |
-| `repository.ts`                   | Profile-scoped SQL, payloads sealed; the sweep's cross-profile purge     |
-| `service.ts`                      | Raise, resolve, remove, list, mark read, dismiss                         |
-| `sources/connection-attention.ts` | Pure: connection health to alerts                                        |
-| `jobs.ts`                         | `alerts.evaluate`, `alerts.sweep`, `enqueueEvaluation`, `scheduleSweep`  |
-| `router.ts`                       | `/alerts` routes                                                         |
-| `index.ts`                        | `createAlertStore(db, vault, profileId)` and the public exports          |
+| File                                                        | Owns                                                                      |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `models.ts`                                                 | Alert types, severities, drafts, source and event reports, the inbox view |
+| `schema.ts`, migrations `…-alerts`, `…-alert-subject-marks` | `alerts`, `alert_user_state`, `alert_evaluations`, `alert_subject_marks`  |
+| `payloads.ts`                                               | Reading a stored payload back into its type; refuses what does not match  |
+| `repository.ts`                                             | Profile-scoped SQL, payloads sealed; the sweep's cross-profile purge      |
+| `service.ts`                                                | Raise, resolve, remove, list, mark read, dismiss; events (`applyEvents`)  |
+| `sources/connection-attention.ts`                           | Pure: connection health to alerts                                         |
+| `sources/transaction-large.ts`                              | Pure: new large outflows to event alerts                                  |
+| `sources/backup-attention.ts`                               | Pure: the backup job's status to the server owner's alert (W8.2)          |
+| `readers.ts`                                                | Gathers an event source's facts from the financial store and marks        |
+| `jobs.ts`                                                   | `alerts.evaluate`, `alerts.sweep`, `enqueueEvaluation`, `scheduleSweep`   |
+| `router.ts`                                                 | `/alerts` routes                                                          |
+| `index.ts`                                                  | `createAlertStore(db, vault, profileId)` and the public exports           |
 
 loot-core calls the routes from `server/financial/alerts.ts`
 (`alerts-get`, `alerts-mark-read`, `alerts-dismiss`); the types are
 `AlertEntity` and `AlertInbox` in `types/models/alert.ts`.
 
 Alerts are on exactly when Plaid is configured: the payloads are sealed with
-Plaid's encryption key, and Plaid is the only thing watched so far. Without
+Plaid's encryption key. Without Plaid, scheduled backups still run and
+`/health` still reports them, but nothing is alerted. Without
 it no alert job is registered, and `GET /alerts` answers an empty inbox with
 `enabled: false`.
 
@@ -96,6 +102,96 @@ state: there is nothing left to fix or to look at. Switching Plaid between
 Sandbox and Production does the same to the other environment's alerts,
 since its connections are no longer listed.
 
+### Events
+
+An **event** type (`EVENT_TYPES`; so far `transaction.large`) reports an
+`EventReport` instead, applied by `applyEvents` with the same stale-run
+guard:
+
+- `current`: events that hold now. A new key opens, and is unread. A key
+  that already exists is never raised again. An open alert takes the new
+  payload (a pending charge that posted) without counting as changed, so
+  read stays read; a resolved alert stays resolved.
+- `ended`: its fact went away, and an open alert resolves.
+- `gone`: nothing is left to show, and the alert is deleted.
+- `marked` and `unmarked`: subjects (connections) the source saw ready for
+  the first time, and those that went away. A mark is the time of the
+  evaluation that set it (`alert_subject_marks`); only what arrives after
+  it can raise.
+- The hourly sweep resolves events open for more than 7 days
+  (`EVENT_OPEN_MS`), so Needs you does not fill with history. Retention
+  after that is the same 30 days.
+
+### `transaction.large`
+
+An outflow at or above the threshold arrived. The threshold is a fixed
+500.00 USD until settings (M4.2); amounts in other currencies are not
+judged.
+
+A transaction raises when all of these hold:
+
+- it arrived (`first_seen_at`, see FINANCIAL_DATA's "When a transaction
+  first arrived") after its connection's cutoff. **Cutoffs are per
+  connection**, not per profile: each starts at the first evaluation that
+  sees the connection's initial import in, which is a refresh that worked
+  (`lastSuccessAt`) and either transactions delivered from it or 7 days
+  since it was linked (`READY_WITHOUT_TRANSACTIONS_MS`). A first refresh
+  that worked but found nothing, while the bank prepares the import,
+  starts nothing. A new link's initial import, and a re-link's (a new
+  Item, the old rows imported again), never alert;
+- its own date is within 3 days of its arrival, so history loaded later
+  never alerts;
+- it is in a `bank`, `credit_card` or `wallet` account, it is not
+  `removed`, and it is not a transfer between the person's own accounts
+  (in a proposed or linked transfer match). **A transaction the bank
+  itself labels a transfer or card payment (`transferHint`) is skipped
+  too, even with no match**: paying a card that is not linked is still
+  money between the person's own accounts.
+
+The key is `txn:<canonical id>`, so pending then posted is one alert. It
+**ends** when the charge is removed (a reversed authorization) or turns out
+to be a transfer (the other side arrived and matched), and is **gone** when
+the transaction no longer exists. A charge already alerted on is not
+re-judged against new arrival rules: it stays open, with its newest
+payload, until one of these, or the 7 days.
+
+The payload is the account id and name, the canonical transaction id, the
+exact amount (`Money`, negative), the merchant when the source names one
+(else the description, at most 100 characters), the date, and whether it is
+pending. The inbox shows the merchant, the amount in its own currency in
+Mono, the account and "still pending", with Dismiss and no "Open Bank
+Sync".
+
+Each evaluation reads what arrived since its previous one, less 10 minutes
+of overlap (a batch's rows become visible when it commits), and opens only
+those payloads and its open alerts'.
+
+**At most 5 at once per connection.** In one evaluation, a connection's
+five largest new large transactions are raised one by one, and the rest
+become **one batch alert** (`kind: 'batch'`, key
+`batch:<connection>:<evaluatedAt>`, the covered transaction ids sealed in
+its payload). A covered transaction is never raised on its own later. A
+batch stays open until the 7-day sweep. The inbox words it as "N more large
+transactions", from that bank. This keeps a re-delivery from flooding a
+phone once M3 exists.
+
+**What the plain columns show.** Pending or posted lives only in the
+sealed payload; the variant is a neutral `event`. The `dedupe_key` is
+still `txn:<canonical id>`, so the database shows which canonical
+transactions were large outflows, and when. M4.2 replaces it with an HMAC
+of the id, keyed per profile from the vault (architecture ledger L025).
+
+**Known limits** (each has a strict expected-failure test in
+`readers.test.ts`, which turns red when it is fixed):
+
+- A bank that drops a pending charge and posts it as a new transaction
+  without naming the pending one (no `pending_transaction_id`) gives two
+  alerts: the pending one resolves (removed) and the posted one opens.
+- A small hold that posts large (a $1 card check posted at $800) keeps its
+  first arrival, so it is not new again and does not alert. Inside the
+  10-minute overlap it can, by chance.
+- An empty merchant shows as "Large transaction".
+
 ### `connection.attention`
 
 Reads the same connection list and health Bank Sync shows
@@ -117,6 +213,58 @@ the alert with the same functions as the connection row
 (`connectionStatus`, `connectionHint`), so the inbox and Bank Sync cannot
 disagree. A `retrying` connection is not alerted on: the job is still
 trying, and the row itself says so.
+
+### `backup.attention`
+
+Scheduled backups ([BACKUP.md](BACKUP.md)) belong to the server, not to a
+profile. **Routing (decided 2026-12-12):** the alert is raised only on the
+**server owner's personal profile**: the personal profile of the user with
+`owner = 1` (the person who signed up first). An owner with an account comes
+first; the unnamed user from shared-password days (an empty or NULL user
+name) counts only when no such owner has a personal profile, so a server
+still signing in with the shared password alerts its owner, and a leftover
+placeholder beside a real account does not take the alert. The server logs
+once per start which profile receives backup alerts, and whether it is that
+unnamed owner's. Should more than one owner ever
+have one, the oldest personal profile (`created_at`, then row order) is
+chosen, so every run picks the same one. With no such profile the alert is
+not raised, and each backup attempt logs one warning without data. Other
+members never see it. This is a source like any other, not a change to the
+alert model.
+
+It reads the `backups.run` job's status, the same one `/health` reports:
+
+| Backup job                                      | Alert                             |
+| ----------------------------------------------- | --------------------------------- |
+| latest run `failed` or `dead` (no retry left)   | open, `action`                    |
+| no success in 48 hours, or ever                 | open, `warning`                   |
+| a run queued or running (the first, or a retry) | unknown: an open alert stays open |
+| succeeded in the last 48 hours                  | resolves                          |
+| backups not configured                          | no subject: the alert is deleted  |
+
+The payload is `reason` (`failed` or `stale`), `lastSuccessAt`,
+`lastFailureAt` and, for `failed`, a `code` from a closed set
+(`backups/problems.ts`), each with one fixed phrase. Never a path, a host
+name or a library's text, since a notification may reach a lock screen:
+
+| `code`   | From the job's error                            | Phrase                                       |
+| -------- | ----------------------------------------------- | -------------------------------------------- |
+| `key`    | `backup.no-recipients`, `invalid-recipient`     | The backup key is missing or not valid.      |
+| `folder` | `backup.no-directory`                           | No backup folder is set.                     |
+| `space`  | `backup.ENOSPC`, `EDQUOT`                       | The backup folder is full.                   |
+| `access` | `EACCES`, `EPERM`, `EROFS`, `ENOTDIR`, `ENOENT` | The server can't write to the backup folder. |
+| `other`  | anything else                                   | The backup could not be made.                |
+
+A notification's generic title, when delivery exists (W10.2), is "Backups
+need attention"; the phrase is the detail. Key `backup:server`. Evaluation
+runs after every backup attempt (the job's `afterOutcome`) and in the hourly
+sweep, which watches the owner's profile while backups are configured.
+
+Alerts are on only with Plaid (their payloads are sealed with its key), so
+without Plaid there is no backup alert. The job then logs every failed run
+(`Backup failed (backup.ENOSPC): The backup folder is full. It will be tried
+again.`) and `/health` reports it. Backups do not make alerts depend on Plaid
+in any new way.
 
 ## When evaluation runs
 
@@ -180,6 +328,13 @@ Alerts:
   "Open Bank Sync" (the server has no un-dismiss). "Open Bank Sync" goes to
   `/bank-sync?connection=<id>`, which scrolls to that connection and marks
   its row with the signal color.
+- **Backup rows** (`backup.attention`, the server owner only) read "Server
+  backups", with `! backup failed` (error tone) or `! backup overdue`
+  (attention tone). The hint is the problem's fixed phrase, the same as the
+  server log's, then when the last backup was, or "No backup has been made
+  yet.", then "Check the server log or /health for details." They offer
+  only "Dismiss": a backup is fixed in the server's
+  settings, not in the app. Resolved: "Backups are working again."
 - **Lists.** "Needs you" (open, not dismissed); "Show dismissed (n)"; and
   "Resolved in the last 30 days", without actions.
 - **Read.** Opening the page marks the open unread alerts read for this
@@ -208,6 +363,19 @@ Alerts:
   resolves it, an evaluation already running when the refresh ends is run
   again after it, the sweep queues one evaluation per profile, including a
   profile with only open alerts, and it purges expired alerts.
+- `alerts/readers.test.ts` (real SQLite, the real financial store, a fake
+  clock): `transaction.large` alerting once with its payload; nothing for an
+  inflow, a smaller outflow, a bank-named transfer, a loan account or
+  another currency; pending then posted as one alert that stays read; a
+  removed pending charge and a later transfer match resolving it; nothing
+  for history loaded later; nothing for a connection added later or a
+  re-link's import, then alerts on both; the 7-day expiry; a resolved event
+  never raised again; refused report kinds and payloads; and the evaluation
+  job applying event reports.
+- `financial/first-seen.test.ts`: `first_seen_at` set on insert and kept
+  through pending then posted; reads since a time; another profile's rows
+  neither listed nor read; the migration dating existing rows and going
+  down and up.
 - `alerts/router.test.ts`: the list for the signed-in person only, marks
   stored for that person, another profile's id not marked, bad ids, no
   session, and alerts off.
@@ -215,7 +383,8 @@ Alerts:
   bodies, errors as results, and no request without a session.
 - desktop-client `components/alerts/AlertsPage.test.tsx` (real page and
   router; only `send` is a fake inbox): four connection states in Bank
-  Sync's words, marking read once and keeping "new", dismissing into the
+  Sync's words, a failed and an overdue backup in their fixed phrases with
+  Dismiss and no Bank Sync, marking read once and keeping "new", dismissing into the
   dismissed list, only "Open Bank Sync" on a dismissed alert, the "Needs
   you" heading, a failed mark kept unread, quiet and retried, Dismiss not
   held while marking, resolved alerts without actions, "Open Bank Sync" to
@@ -232,6 +401,7 @@ Alerts:
 
 - Phone delivery, the delivery log, quiet hours and the lock-screen policy
   (M3, waiting on the owner's answers in `plans/alerts.md`).
-- `transaction.large`, `balance.low`, `summary.daily`, and preferences (M4).
+- Settings (thresholds, on and off), `balance.low` and `summary.daily`
+  (M4.2–M4.4).
 - Budget-side alerts (overspent categories, held-back bank changes) and
   W4's bill alerts (W10.4).

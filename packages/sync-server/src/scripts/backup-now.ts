@@ -5,11 +5,8 @@ import { getAccountDb } from '#account-db';
 import { readBackupConfig } from '#backups/config';
 import { createLocalTarget } from '#backups/local-target';
 import { BackupError } from '#backups/models';
+import { APP_VERSION, serverLayout } from '#backups/runtime';
 import { createBackup } from '#backups/service';
-import { config } from '#load-config';
-import { migrationStatePath } from '#migrations';
-
-declare const __APP_VERSION__: string;
 
 const { directory, recipients } = readBackupConfig();
 if (!directory) {
@@ -20,15 +17,10 @@ if (!directory) {
 try {
   const result = await createBackup({
     accountDb: getAccountDb().db,
-    layout: {
-      dataDir: config.get('dataDir'),
-      serverFiles: config.get('serverFiles'),
-      userFiles: config.get('userFiles'),
-      migrationState: migrationStatePath(),
-    },
+    layout: serverLayout(),
     recipients,
     target: createLocalTarget(directory),
-    appVersion: __APP_VERSION__,
+    appVersion: APP_VERSION,
   });
   console.log(
     `Backup written: ${result.name} (${result.size} bytes, ${result.manifest.files.length} files, sha256 ${result.sha256}).`,

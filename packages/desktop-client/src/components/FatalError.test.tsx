@@ -31,6 +31,22 @@ describe('FatalError', () => {
     expect(screen.getByText(/IndexedDB/)).toBeInTheDocument();
   });
 
+  it("says the desktop server's backup before upgrading failed", () => {
+    const error = {
+      type: 'app-init-failure',
+      SyncServerBackupFailure: true,
+      message: 'The backup before upgrading failed; see the server log.',
+    };
+
+    render(<FatalError error={error} />, { wrapper: TestProviders });
+
+    expect(
+      screen.getByText(
+        /The backup before upgrading failed; see the server log/,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('renders a backend-worker message for a BackendInitFailure', () => {
     const error = {
       type: 'app-init-failure',

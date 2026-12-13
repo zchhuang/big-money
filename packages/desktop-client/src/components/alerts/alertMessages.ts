@@ -1,6 +1,8 @@
 import type {
   AlertEntity,
+  BackupProblem,
   BankConnectionHealth,
+  LargeTransactionPayload,
 } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
 
@@ -20,9 +22,12 @@ export type AlertText = {
   when: string;
 };
 
+type ConnectionAlert = Extract<AlertEntity, { type: 'connection.attention' }>;
+type LargeAlert = Extract<AlertEntity, { type: 'transaction.large' }>;
+
 // The alert carries the connection's health fields as Bank Sync read them;
 // the times Bank Sync shows beside them are not part of the alert.
-function healthOf(alert: AlertEntity): BankConnectionHealth {
+function healthOf(alert: ConnectionAlert): BankConnectionHealth {
   const { state, action, code } = alert.payload;
   return {
     state,
@@ -35,6 +40,108 @@ function healthOf(alert: AlertEntity): BankConnectionHealth {
   };
 }
 
+function since(t: TFunction, alert: AlertEntity, now: number): string {
+  return now - Date.parse(alert.openedAt) < 60_000
+    ? t('since just now')
+    : t('since {{age}} ago', { age: formatAge(t, alert.openedAt, now) });
+}
+
+// The same fixed phrases the server logs (sync-server backups/problems.ts):
+// never a path or a host name.
+function backupProblemPhrase(t: TFunction, problem: BackupProblem): string {
+  switch (problem) {
+    case 'key':
+      return t('The backup key is missing or not valid.');
+    case 'folder':
+      return t('No backup folder is set.');
+    case 'space':
+      return t('The backup folder is full.');
+    case 'access':
+      return t("The server can't write to the backup folder.");
+    case 'other':
+      return t('The backup could not be made.');
+    default:
+      problem satisfies never;
+      return t('The backup could not be made.');
+  }
+}
+
+/** An exact amount in its own currency, as money out (no minus sign). */
+export function formatOutflow(
+  amount: LargeTransactionPayload['amount'],
+  language: string,
+) {
+  const minor = BigInt(amount.minor);
+  const units = minor < 0n ? -minor : minor;
+  const divisor = 10n ** BigInt(amount.scale);
+  const whole = units / divisor;
+  const fraction = (units % divisor).toString().padStart(amount.scale, '0');
+  const decimal = amount.scale > 0 ? `${whole}.${fraction}` : `${whole}`;
+  try {
+    return new Intl.NumberFormat(language, {
+      style: 'currency',
+      currency: amount.code,
+      minimumFractionDigits: amount.scale,
+      maximumFractionDigits: amount.scale,
+      // Exact for any amount below 2^53 minor units, at its own scale.
+    }).format(Number(decimal));
+  } catch {
+    return `${decimal} ${amount.code}`;
+  }
+}
+
+function largeText(
+  t: TFunction,
+  payload: LargeAlert['payload'],
+  language: string,
+): Pick<AlertText, 'title' | 'hint'> & { label: string } {
+  if (payload.kind === 'batch') {
+    const count = payload.transactionIds.length;
+    return {
+      title: t('{{count}} more large transactions', { count }),
+      label: t('{{count}} more', { count }),
+      hint: payload.institutionName
+        ? t(
+            'They arrived together from {{institution}}. Check them in your accounts.',
+            { institution: payload.institutionName },
+          )
+        : t('They arrived together. Check them in your accounts.'),
+    };
+  }
+  const { merchant, accountName, pending, amount } = payload;
+  return {
+    title: merchant.trim() || t('Large transaction'),
+    label: formatOutflow(amount, language),
+    hint: pending
+      ? t('A large charge on {{account}}, still pending.', {
+          account: accountName,
+        })
+      : t('A large charge on {{account}}.', { account: accountName }),
+  };
+}
+
+function describeLarge(
+  t: TFunction,
+  alert: LargeAlert,
+  now: number,
+  language: string,
+): AlertText {
+  const { title, label, hint } = largeText(t, alert.payload, language);
+  return {
+    title,
+    status: { label, tone: alert.state === 'open' ? 'attention' : 'quiet' },
+    hint,
+    when:
+      alert.state === 'resolved' && alert.resolvedAt
+        ? t('resolved {{age}} ago', {
+            age: formatAge(t, alert.resolvedAt, now),
+          })
+        : now - Date.parse(alert.openedAt) < 60_000
+          ? t('just now')
+          : t('{{age}} ago', { age: formatAge(t, alert.openedAt, now) }),
+  };
+}
+
 /**
  * An alert in the app's words. A connection alert uses the same functions
  * as its row on Bank Sync, so the two always say the same thing.
@@ -43,16 +150,52 @@ export function describeAlert(
   t: TFunction,
   alert: AlertEntity,
   now: number,
+  language = 'en',
 ): AlertText {
+  if (alert.type === 'transaction.large') {
+    return describeLarge(t, alert, now, language);
+  }
+  const resolved = alert.state === 'resolved' && alert.resolvedAt;
+  const resolvedWhen = !resolved
+    ? null
+    : now - Date.parse(resolved) < 60_000
+      ? t('resolved just now')
+      : t('resolved {{age}} ago', { age: formatAge(t, resolved, now) });
+
+  if (alert.type === 'backup.attention') {
+    const title = t('Server backups');
+    if (resolvedWhen) {
+      return {
+        title,
+        status: { label: t('resolved'), tone: 'ok' },
+        hint: t('Backups are working again.'),
+        when: resolvedWhen,
+      };
+    }
+    const { reason, code, lastSuccessAt } = alert.payload;
+    const failed = reason === 'failed';
+    const lastBackup = lastSuccessAt
+      ? t('The last backup was {{age}} ago.', {
+          age: formatAge(t, lastSuccessAt, now),
+        })
+      : t('No backup has been made yet.');
+    return {
+      title,
+      status: failed
+        ? { label: `! ${t('backup failed')}`, tone: 'error' }
+        : { label: `! ${t('backup overdue')}`, tone: 'attention' },
+      hint: `${failed ? `${backupProblemPhrase(t, code ?? 'other')} ` : ''}${lastBackup} ${t('Check the server log or /health for details.')}`,
+      when: since(t, alert, now),
+    };
+  }
+
   const title = alert.payload.institutionName ?? t('Bank connection');
-  if (alert.state === 'resolved' && alert.resolvedAt) {
+  if (resolvedWhen) {
     return {
       title,
       status: { label: t('resolved'), tone: 'ok' },
       hint: t('This connection is working again.'),
-      when: t('resolved {{age}} ago', {
-        age: formatAge(t, alert.resolvedAt, now),
-      }),
+      when: resolvedWhen,
     };
   }
   const health = healthOf(alert);
@@ -60,9 +203,6 @@ export function describeAlert(
     title,
     status: connectionStatus(t, health, now),
     hint: connectionHint(t, health),
-    when:
-      now - Date.parse(alert.openedAt) < 60_000
-        ? t('since just now')
-        : t('since {{age}} ago', { age: formatAge(t, alert.openedAt, now) }),
+    when: since(t, alert, now),
   };
 }

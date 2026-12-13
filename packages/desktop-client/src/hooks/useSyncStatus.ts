@@ -6,6 +6,10 @@ import { useMetadataPref } from '#hooks/useMetadataPref';
 
 export type SyncState = null | 'offline' | 'local' | 'disabled' | 'error';
 
+// The budget whose last sync succeeded, kept across remounts: the phone
+// sidebar mounts each time it opens and must not forget a finished sync.
+let lastSyncedFileId: string | null = null;
+
 type UseSyncStatusOpts = {
   syncingEndDelayMs?: number;
 };
@@ -15,10 +19,13 @@ export function useSyncStatus({
 }: UseSyncStatusOpts = {}): {
   isSyncing: boolean;
   syncState: SyncState;
+  /** A sync of the open budget has succeeded since it was opened. */
+  hasSynced: boolean;
 } {
   const [cloudFileId] = useMetadataPref('cloudFileId');
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncState, setSyncState] = useState<SyncState>(null);
+  const [syncedFileId, setSyncedFileId] = useState(lastSyncedFileId);
 
   useEffect(() => {
     let endTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -50,6 +57,8 @@ export function useSyncStatus({
         }
       } else if (event.type === 'success') {
         setSyncState(event.syncDisabled ? 'disabled' : null);
+        lastSyncedFileId = cloudFileId ?? null;
+        setSyncedFileId(lastSyncedFileId);
       }
     });
 
@@ -61,5 +70,6 @@ export function useSyncStatus({
     };
   }, [cloudFileId, syncingEndDelayMs]);
 
-  return { isSyncing, syncState };
+  const hasSynced = Boolean(cloudFileId) && syncedFileId === cloudFileId;
+  return { isSyncing, syncState, hasSynced };
 }

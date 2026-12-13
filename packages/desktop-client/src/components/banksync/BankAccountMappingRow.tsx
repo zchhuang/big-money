@@ -29,6 +29,16 @@ type BankAccountMappingRowProps = {
   account: FinancialAccountEntity;
   /** A line under the account kind, such as why it has no holdings. */
   note?: string | null;
+  /**
+   * When it looks like a bank account already importing here (linked
+   * again): what it looks like, and the owner's way to say it is a
+   * different account.
+   */
+  relink?: {
+    text: string;
+    isConfirmed: boolean;
+    onConfirm: () => void;
+  } | null;
   /** When a refresh last brought it, or that the last one left it out. */
   collected?: { text: string; isMissing: boolean } | null;
   /** The budget's open accounts it can go to. */
@@ -108,6 +118,7 @@ function parseChoice(value: string): MappingChoice {
 export function BankAccountMappingRow({
   account,
   note = null,
+  relink = null,
   collected = null,
   budgetAccounts,
   sharedWith,
@@ -262,6 +273,24 @@ export function BankAccountMappingRow({
           <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
             {note}
           </Text>
+        )}
+        {relink && (
+          <View style={{ gap: 4, alignItems: 'flex-start' }}>
+            <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+              {relink.isConfirmed
+                ? t('Marked as a different account. Choose where it goes.')
+                : relink.text}
+            </Text>
+            {!relink.isConfirmed && (
+              <Button
+                variant="normal"
+                isDisabled={isSaving}
+                onPress={relink.onConfirm}
+              >
+                <Trans>This is a different account</Trans>
+              </Button>
+            )}
+          </View>
         )}
         {collected && (
           <Text
