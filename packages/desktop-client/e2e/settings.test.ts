@@ -121,7 +121,16 @@ test.describe('Settings', () => {
       currentTheme = nextTheme;
     }
 
+    // Rendered only in the desktop layout of the settings screen.
+    const desktopSettingsMenu = page.getByRole('navigation', {
+      name: 'Settings',
+      exact: true,
+    });
     for (const width of [1024, 800, 375]) {
+      if (width === 375) {
+        // So that its absence below means the phone layout, not a wrong name.
+        await expect(desktopSettingsMenu).toBeVisible();
+      }
       await page.setViewportSize({ width, height: 900 });
       if (width === 375) {
         // The phone tab bar replaces the desktop top navigation.
@@ -134,9 +143,7 @@ test.describe('Settings', () => {
         // remounts its sections when it switches to the phone layout, which
         // would close the theme editor opened below. Wait for that switch:
         // the desktop settings menu goes away.
-        await expect(
-          page.getByRole('navigation', { name: 'Settings', exact: true }),
-        ).toHaveCount(0);
+        await expect(desktopSettingsMenu).toHaveCount(0);
       }
       await indicator.scrollIntoViewIfNeeded();
       await page.screenshot({

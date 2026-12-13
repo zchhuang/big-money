@@ -19,11 +19,15 @@
   editor inside the 250 ms window.
 - **Change (test only):** after resizing to 375 the test waits until the
   desktop settings menu (`navigation` "Settings", rendered only in the
-  desktop tree) is gone before it touches the theme controls.
+  desktop tree) is gone before it touches the theme controls. Before that
+  resize it asserts the menu is visible at desktop width, so the absence
+  check cannot pass because of a wrong name (review fix).
 - **Checks:** a throwaway probe (not committed) resizes from 1024 to 375 and
   opens the theme editor at once: on main the editor was gone 600 ms later in
   10/10 runs; with the same wait added, 10/10 passed. `settings.test.ts`
-  with the change, `--repeat-each=10`: 40 passed. The original test had not
+  with the change, `--repeat-each=10`: 40 passed. After the review fix, the
+  test alone `--repeat-each=10`: 10 passed; with the menu's name changed to a
+  wrong one it fails at the new visibility check. The original test had not
   failed locally (3/3 passed), so local runs of it prove little alone.
 - **Remaining, an app behaviour, not changed here:** crossing 512 px
   (rotating a phone to landscape, resizing a window) remounts the open
