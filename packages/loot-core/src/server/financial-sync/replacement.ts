@@ -34,6 +34,14 @@ export type SortedReplacement = {
   kept: string[];
 };
 
+/** A preview's replacement: the sorted old rows, and its opening row. */
+export type ReplacementPreview = SortedReplacement & {
+  /** The replaced financial account. */
+  replaces: string;
+  /** The old opening row the new link takes over, if both have one. */
+  opening: string | null;
+};
+
 /** What the budget changed for a replacement, so it can be undone. */
 export type ReplacementRecord = {
   /** The replaced financial account, and the one that replaced it. */
@@ -235,6 +243,11 @@ export async function undoReplacementRows(
   }
   await saveReplacement(account, null);
   return record;
+}
+
+/** Forgets a replacement's record, keeping its rows as they are. */
+export async function forgetReplacement(account: string) {
+  await saveReplacement(account, null);
 }
 
 /** Takes back a replacement the server refused: as an undo. */

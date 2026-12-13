@@ -29,6 +29,15 @@ import type {
   RefundHeldReason,
   RefundReviewItem,
 } from '#server/financial-sync/refunds';
+import {
+  forgetReplacement,
+  readReplacement,
+  revertReplacement,
+  sortReplacement,
+  undoReplacementRows,
+  writeReplacement,
+} from '#server/financial-sync/replacement';
+import type { ReplacementAdoption } from '#server/financial-sync/replacement';
 import { reviewTransfers } from '#server/financial-sync/transfers';
 import type { TransferReviewItem } from '#server/financial-sync/transfers';
 import { runMutator } from '#server/mutators';
@@ -78,6 +87,7 @@ export type FinancialHandlers = {
   'financial-accounts-get': typeof getFinancialAccounts;
   'financial-account-map': typeof mapFinancialAccount;
   'financial-account-preview': typeof previewFinancialAccount;
+  'financial-account-replace-undo': typeof undoFinancialReplacement;
   'financial-account-map-new': typeof mapFinancialAccountToNew;
   'financial-account-unmap': typeof unmapFinancialAccount;
   'financial-sync': typeof syncFinancialLedger;
@@ -236,15 +246,167 @@ async function mapFinancialAccount(args: MapArgs): Promise<
     }
   >
 > {
+  if (args.replaces !== undefined) {
+    const { replaces } = args;
+    return locked(() => replaceAndMap({ ...args, replaces }));
+  }
   if (!args.adopt?.length) return mapAndAdopt(args);
+  return locked(() => mapAndAdopt(args));
+}
+
+/** Runs `work` holding the sync off, or refuses while a sync runs. */
+async function locked<T>(
+  work: () => Promise<FinancialResult<T>>,
+): Promise<FinancialResult<T>> {
   if (running) return { error: 'financial-sync-in-progress' };
-  const run = mapAndAdopt(args);
+  const run = work();
   running = run;
   try {
     return await run;
   } finally {
     running = null;
   }
+}
+
+const IMPORTED_PREFIX = 'big-money:';
+
+/**
+ * Replaces the bank account `replaces` with `id` in the budget account it
+ * fills (W2.3 slice 4, plans/w2-3-replace.md). In one mutation the old
+ * link's rows chosen in the preview get the new link's import IDs, with a
+ * record that undoes it; then the server replaces the mapping and records
+ * the same rows, and the opening, as the new link's. When the server
+ * refuses, the rows are put back.
+ */
+async function replaceAndMap({
+  id,
+  actualAccountId,
+  importStartDate,
+  previewRevision,
+  replaces,
+  replacement,
+  confirmDistinct,
+}: MapArgs & { replaces: string }): Promise<
+  FinancialResult<FinancialAccountEntity>
+> {
+  const account = await db.getAccount(actualAccountId);
+  if (!account || account.tombstone) return { error: 'account-not-found' };
+  if (account.closed) return { error: 'account-closed' };
+  const adopt = replacement?.adopt ?? [];
+  const opening = replacement?.opening ?? null;
+  let written: Awaited<ReturnType<typeof writeReplacement>> = {
+    error: 'financial-adoption-failed',
+  };
+  try {
+    await runMutator(() =>
+      batchMessages(async () => {
+        written = await writeReplacement(actualAccountId, {
+          replaces,
+          account: id,
+          adopt,
+          opening,
+        });
+      }),
+    );
+  } catch (error) {
+    logger.warn('Writing the replacement failed', error);
+    return { error: 'financial-adoption-failed' };
+  }
+  if ('error' in written) return written;
+  let mapped = await request<FinancialAccountEntity>(
+    `/accounts/${encodeURIComponent(id)}/map`,
+    {
+      ...mapBody(
+        actualAccountId,
+        importStartDate,
+        previewRevision,
+        undefined,
+        Boolean(account.offbudget),
+        confirmDistinct,
+      ),
+      replaces,
+      ...(adopt.length > 0
+        ? {
+            adopt: adopt.map(({ importedId, rowId }) => ({
+              canonicalId: importedId.slice(IMPORTED_PREFIX.length),
+              actualTransactionId: rowId,
+            })),
+          }
+        : {}),
+      ...(opening !== null ? { adoptOpening: opening } : {}),
+    },
+  );
+  if ('error' in mapped && mapped.error === 'network-failure') {
+    // The answer was lost, perhaps after the server replaced. The rows stay
+    // only if it did, so the replacement is never left half done.
+    const after = await readMapping(id);
+    if ('error' in after) return { error: 'financial-adoption-not-undone' };
+    if (after.data?.actualAccountId === actualAccountId) {
+      mapped = { data: after.data };
+    }
+  }
+  if ('error' in mapped) {
+    try {
+      await runMutator(() =>
+        batchMessages(async () => {
+          await revertReplacement(actualAccountId);
+        }),
+      );
+    } catch (error) {
+      logger.warn('The replacement could not be put back', error);
+      return { error: 'financial-adoption-not-undone' };
+    }
+    return mapped;
+  }
+  await forgetChecks([actualAccountId]);
+  return mapped;
+}
+
+/**
+ * Undoes the last replacement in a budget account, until the new link first
+ * writes there: the server maps the old link back exactly, then the rows
+ * get their old import IDs again. When the server says the undo expired,
+ * the replacement stays and the undo is forgotten.
+ */
+async function undoFinancialReplacement({
+  actualAccountId,
+}: {
+  actualAccountId: string;
+}): Promise<FinancialResult<FinancialAccountEntity>> {
+  return locked(async () => {
+    const record = await readReplacement(actualAccountId);
+    if (!record) return { error: 'financial-replacement-not-found' };
+    let mapped = await request<FinancialAccountEntity>(
+      `/accounts/${encodeURIComponent(record.replaces)}/map`,
+      {
+        actualAccountId,
+        importStartDate: null,
+        offBudget: await isOffBudget(actualAccountId),
+        replaces: record.account,
+      },
+    );
+    if ('error' in mapped && mapped.error === 'network-failure') {
+      const after = await readMapping(record.replaces);
+      if ('data' in after && after.data?.actualAccountId === actualAccountId) {
+        mapped = { data: after.data };
+      }
+    }
+    if ('error' in mapped) {
+      if (mapped.error === 'financial-undo-expired') {
+        await runMutator(() =>
+          batchMessages(() => forgetReplacement(actualAccountId)),
+        );
+      }
+      return mapped;
+    }
+    await runMutator(() =>
+      batchMessages(async () => {
+        await undoReplacementRows(actualAccountId);
+      }),
+    );
+    await forgetChecks([actualAccountId]);
+    return mapped;
+  });
 }
 
 type MapArgs = {
@@ -256,6 +418,13 @@ type MapArgs = {
   moveFrom?: string;
   /** The owner says it is not the mapped account it looks like. */
   confirmDistinct?: string;
+  /** The bank account this one replaces here (W2.3 slice 4). */
+  replaces?: string;
+  /** In a replacement: the old rows, and opening, the preview took over. */
+  replacement?: {
+    adopt: ReplacementAdoption[];
+    opening: string | null;
+  };
 };
 
 async function mapAndAdopt({
@@ -385,13 +554,20 @@ async function previewFinancialAccount({
   actualAccountId,
   importStartDate,
   confirmDistinct,
+  replaces,
 }: {
   id: FinancialAccountEntity['id'];
   actualAccountId: string | null;
   importStartDate: string | null;
   /** The owner says it is not the mapped account it looks like. */
   confirmDistinct?: string;
+  /** The bank account this one would replace here (W2.3 slice 4). */
+  replaces?: string;
 }): Promise<FinancialResult<HistoryPreview>> {
+  // A replacement is of a budget account that exists.
+  if (replaces !== undefined && actualAccountId === null) {
+    return { error: 'invalid-financial-replacement' };
+  }
   if (actualAccountId !== null) {
     const account = await db.getAccount(actualAccountId);
     if (!account || account.tombstone) return { error: 'account-not-found' };
@@ -410,9 +586,41 @@ async function previewFinancialAccount({
       importStartDate,
       budgetCurrency: 'USD',
       ...(confirmDistinct ? { confirmDistinct } : {}),
+      ...(replaces !== undefined ? { replaces } : {}),
     },
   );
   if ('error' in preview) return preview;
+  if (replaces !== undefined && actualAccountId !== null) {
+    const { replaced } = preview.data;
+    // A server older than slice 4 M2b cannot say which rows are the old
+    // link's, so it cannot be told what to take over.
+    if (!replaced) return { error: 'financial-replacement-unsupported' };
+    const sorted = await sortReplacement(
+      actualAccountId,
+      preview.data.upserts.map(u => u.transaction),
+      replaced.rows,
+    );
+    const taken = new Set([
+      ...sorted.adopt.map(a => a.importedId),
+      ...sorted.choose.map(c => c.importedId),
+    ]);
+    // The old opening row takes the new link's opening.
+    const opening = preview.data.openings.length > 0 ? replaced.opening : null;
+    const rest = {
+      ...preview.data,
+      upserts: preview.data.upserts.filter(
+        u => !taken.has(u.transaction.imported_id),
+      ),
+      openings: opening === null ? preview.data.openings : [],
+    };
+    return {
+      data: {
+        ...preview.data,
+        ...(await describeHistory(actualAccountId, rest)),
+        replacement: { replaces, ...sorted, opening },
+      },
+    };
+  }
   // Read only: the summary, and what is already in the account.
   return {
     data: {
@@ -925,6 +1133,7 @@ export const app = createApp<FinancialHandlers>();
 app.method('financial-accounts-get', getFinancialAccounts);
 app.method('financial-account-map', mapFinancialAccount);
 app.method('financial-account-preview', previewFinancialAccount);
+app.method('financial-account-replace-undo', undoFinancialReplacement);
 // Not undoable: undo would remove the account here but not the server's
 // mapping to it. Unmapping is the way back. Not a mutator: it runs its own
 // for the local writes, after the server answered.

@@ -830,6 +830,328 @@ describe('financial account history preview and adoption', () => {
   });
 });
 
+describe('replacing a re-linked bank account in the budget', () => {
+  const previewAccount = app.handlers['financial-account-preview'];
+  const mapAccount = app.handlers['financial-account-map'];
+  const undoReplacement = app.handlers['financial-account-replace-undo'];
+  const planned = (id: string, date: string, amount: number) => ({
+    account: 'acct-open',
+    date,
+    amount,
+    imported_id: `big-money:${id}`,
+    imported_payee: `Bank ${id}`,
+    pending: false,
+  });
+  let calls: Array<[string, unknown]>;
+  // The server: /preview with `replaces` answers the new link's rows and
+  // the old link's rows here; /map answers `mapAnswer`.
+  // `opening` gives both links an opening, the old one's at that row;
+  // `lost` loses /map's answer after the server did, or did not, replace.
+  function fakeServer(
+    old: Array<{ canonicalId: string; actualTransactionId: string }>,
+    mapAnswer: unknown = null,
+    {
+      opening,
+      lost,
+    }: { opening?: string; lost?: 'applied' | 'not-applied' } = {},
+  ) {
+    calls = [];
+    let mappedTo: string | null = null;
+    vi.spyOn(requests, 'post').mockImplementation(async (url, body) => {
+      const path = String(url).slice(
+        String(getServer()?.FINANCIAL_SERVER).length,
+      );
+      calls.push([path, body]);
+      if (path === '/accounts') {
+        return [
+          { ...serverAccount, id: 'new-account', actualAccountId: mappedTo },
+        ];
+      }
+      if (path.endsWith('/preview')) {
+        return {
+          upserts: [
+            {
+              canonicalId: 'new-rent',
+              actualTransactionId: null,
+              transaction: planned('new-rent', '2026-11-03', -120000),
+            },
+            {
+              canonicalId: 'new-fee',
+              actualTransactionId: null,
+              transaction: planned('new-fee', '2026-11-09', -300),
+            },
+          ],
+          openings: opening
+            ? [
+                {
+                  financialAccountId: 'new-account',
+                  actualTransactionId: null,
+                  transaction: planned('new-opening', '2026-11-01', 50000),
+                },
+              ]
+            : [],
+          deletions: [],
+          transfers: [],
+          walletRows: [],
+          revision: 'r'.repeat(64),
+          ...((body as { replaces?: string }).replaces
+            ? { replaced: { rows: old, opening: opening ?? null } }
+            : {}),
+        };
+      }
+      if (mapAnswer instanceof Error) throw mapAnswer;
+      if (lost !== 'not-applied') {
+        mappedTo = (body as { actualAccountId: string }).actualAccountId;
+      }
+      if (lost) throw new PostError('network-failure');
+      return { ...serverAccount, id: 'new-account' };
+    });
+  }
+  async function seedOld() {
+    const rent = await db.insertTransaction({
+      account: 'acct-open',
+      date: '2026-11-03',
+      amount: -120000,
+      imported_id: 'big-money:old-rent',
+      notes: 'November rent',
+    });
+    const kept = await db.insertTransaction({
+      account: 'acct-open',
+      date: '2026-11-20',
+      amount: -999,
+      imported_id: 'big-money:old-kept',
+    });
+    return {
+      rent,
+      kept,
+      old: [
+        { canonicalId: 'old-rent', actualTransactionId: rent },
+        { canonicalId: 'old-kept', actualTransactionId: kept },
+      ],
+    };
+  }
+  async function rows() {
+    return db.all<Record<string, unknown>>(
+      "SELECT * FROM v_transactions_internal WHERE account = 'acct-open' ORDER BY id",
+    );
+  }
+  async function previewed() {
+    const result = await previewAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      replaces: 'old-account',
+    });
+    if (!('data' in result)) throw new Error(result.error);
+    return result.data;
+  }
+
+  it("previews the old link's rows the new one takes over and the ones it keeps, and counts only the rest as added", async () => {
+    const { rent, kept, old } = await seedOld();
+    fakeServer(old);
+    const preview = await previewed();
+    expect(calls.find(([path]) => path.endsWith('/preview'))?.[1]).toEqual(
+      expect.objectContaining({ replaces: 'old-account' }),
+    );
+    expect(preview.replacement).toEqual({
+      replaces: 'old-account',
+      adopt: [{ importedId: 'big-money:new-rent', rowId: rent }],
+      choose: [],
+      kept: [kept],
+      opening: null,
+    });
+    // Only the fee is new: the rent is the old row, taken over.
+    expect(preview.summary.rows).toBe(1);
+    expect(preview.overlaps).toEqual([]);
+  });
+
+  it('writes the new import IDs and maps in the replacement, sending what it took over', async () => {
+    const { rent, old } = await seedOld();
+    fakeServer(old);
+    const preview = await previewed();
+    const before = await rows();
+    const result = await mapAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: { adopt: preview.replacement?.adopt ?? [], opening: null },
+    });
+    expect(result).toEqual({
+      data: expect.objectContaining({ id: 'new-account' }),
+    });
+    expect(calls.filter(([path]) => path.endsWith('/map'))).toEqual([
+      [
+        '/accounts/new-account/map',
+        {
+          actualAccountId: 'acct-open',
+          importStartDate: '2026-11-01',
+          offBudget: false,
+          previewRevision: preview.revision,
+          budgetCurrency: 'USD',
+          replaces: 'old-account',
+          adopt: [{ canonicalId: 'new-rent', actualTransactionId: rent }],
+        },
+      ],
+    ]);
+    const after = await rows();
+    expect(after.find(row => row.id === rent)).toEqual({
+      ...before.find(row => row.id === rent),
+      imported_id: 'big-money:new-rent',
+    });
+  });
+
+  it('puts the rows back when the server refuses the replacement', async () => {
+    const { old } = await seedOld();
+    fakeServer(old, new PostError('financial-preview-changed'));
+    const preview = await previewed();
+    const before = await rows();
+    const result = await mapAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: { adopt: preview.replacement?.adopt ?? [], opening: null },
+    });
+    expect(result).toEqual({ error: 'financial-preview-changed' });
+    expect(await rows()).toEqual(before);
+    // Nothing to undo.
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      error: 'financial-replacement-not-found',
+    });
+  });
+
+  it('maps nothing when a row changed since the preview', async () => {
+    const { rent, old } = await seedOld();
+    fakeServer(old);
+    const preview = await previewed();
+    await db.deleteTransaction({ id: rent });
+    const result = await mapAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: { adopt: preview.replacement?.adopt ?? [], opening: null },
+    });
+    expect(result).toEqual({ error: 'financial-adoption-changed' });
+    expect(calls.filter(([path]) => path.endsWith('/map'))).toEqual([]);
+  });
+
+  it("takes over the old link's opening row for the new link's opening", async () => {
+    const { old } = await seedOld();
+    const openingRow = await db.insertTransaction({
+      account: 'acct-open',
+      date: '2026-10-31',
+      amount: 50000,
+      imported_id: 'big-money:opening:old-account',
+      starting_balance_flag: true,
+    });
+    fakeServer(old, null, { opening: openingRow });
+    const preview = await previewed();
+    expect(preview.replacement?.opening).toBe(openingRow);
+    // No second Starting Balance is counted.
+    expect(preview.summary.opening).toBeNull();
+    await mapAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: {
+        adopt: preview.replacement?.adopt ?? [],
+        opening: preview.replacement?.opening ?? null,
+      },
+    });
+    expect(calls.find(([path]) => path.endsWith('/map'))?.[1]).toEqual(
+      expect.objectContaining({ adoptOpening: openingRow }),
+    );
+  });
+
+  it.each([
+    ['keeps the rows when the server replaced', 'applied' as const],
+    ['puts the rows back when it did not', 'not-applied' as const],
+  ])('after a lost answer, %s', async (_, lost) => {
+    const { rent, old } = await seedOld();
+    fakeServer(old, null, { lost });
+    const preview = await previewed();
+    const result = await mapAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: { adopt: preview.replacement?.adopt ?? [], opening: null },
+    });
+    const row = (await rows()).find(r => r.id === rent);
+    if (lost === 'applied') {
+      expect(result).toEqual({
+        data: expect.objectContaining({ id: 'new-account' }),
+      });
+      expect(row?.imported_id).toBe('big-money:new-rent');
+    } else {
+      expect(result).toEqual({ error: 'network-failure' });
+      expect(row?.imported_id).toBe('big-money:old-rent');
+    }
+  });
+
+  it('undoes the replacement on the server and in the budget, exactly', async () => {
+    const { old } = await seedOld();
+    fakeServer(old);
+    const preview = await previewed();
+    const before = await rows();
+    await mapAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: { adopt: preview.replacement?.adopt ?? [], opening: null },
+    });
+    calls = [];
+    const undone = await undoReplacement({ actualAccountId: 'acct-open' });
+    expect(undone).toEqual({ data: expect.anything() });
+    // The old link maps back, replacing the new one.
+    expect(calls).toEqual([
+      [
+        '/accounts/old-account/map',
+        {
+          actualAccountId: 'acct-open',
+          importStartDate: null,
+          offBudget: false,
+          replaces: 'new-account',
+        },
+      ],
+    ]);
+    expect(await rows()).toEqual(before);
+  });
+
+  it('keeps the replacement when the server says the undo expired, and forgets the undo', async () => {
+    const { old } = await seedOld();
+    fakeServer(old);
+    const preview = await previewed();
+    await mapAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: { adopt: preview.replacement?.adopt ?? [], opening: null },
+    });
+    const replaced = await rows();
+    fakeServer(old, new PostError('financial-undo-expired'));
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      error: 'financial-undo-expired',
+    });
+    expect(await rows()).toEqual(replaced);
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      error: 'financial-replacement-not-found',
+    });
+  });
+});
+
 describe('financial account mapping changes', () => {
   const unmap = app.handlers['financial-account-unmap'];
   const mapNew = app.handlers['financial-account-map-new'];
