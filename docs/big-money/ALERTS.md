@@ -352,8 +352,10 @@ The server owner replaced the backup key in Settings (W8.2 M2.1). An event,
 `backup:key-changed:<changedAt>`, so a later change raises another. The
 inbox reads "Backup key changed", `key changed`, and "Keep your old key:
 backups made before <date> need it." Like every event, it stays open seven
-days, then moves to Resolved. The server keeps only the time of the last
-change (`backup_settings.key_changed_at`), never a key.
+days, then moves to Resolved. The source reports it only while the change is
+within those seven days, so once the sweep resolves it and later purges it,
+it never opens again. The server keeps only the time of the last change
+(`backup_settings.key_changed_at`), never a key.
 
 ## When evaluation runs
 

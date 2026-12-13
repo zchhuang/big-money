@@ -72,5 +72,10 @@
   - `/health`: `backups` left out when off; `status` is `ok` or
     `attention`, never `no-key`; the same-disk note is Settings' only.
   - Each has a test that fails with the fix reverted (checked by mutation).
+- **Merge review fix:** the key-changed event is reported only within the
+  event window (7 days from the change). Before, every evaluation reported
+  it, so after expiry (7 days) and purge (30 more) it opened again, every
+  ~37 days. A test sweeps daily for 120 days: open, resolved, gone, never
+  open again; it shows the loop with the window check removed.
 - **Not done:** no stored resolution reason (`turned-off`). The desktop app
   path (Electron `app://` is a secure context) is not exercised.

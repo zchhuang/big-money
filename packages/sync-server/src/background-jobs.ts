@@ -72,7 +72,6 @@ export function plaidRuntimeForJobs(): PlaidRuntime | null {
   }
 }
 
-/** Call before the job system starts. */
 // Set by registerBackgroundJobs: what a change to the owner's backup setup
 // sets off (M2.1).
 let onBackupSetupChange: (() => void) | null = null;
@@ -86,6 +85,7 @@ export function backupSetupChanged() {
   onBackupSetupChange?.();
 }
 
+/** Call before the job system starts. */
 export function registerBackgroundJobs(
   db: Database.Database,
   plaid: PlaidRuntime | null,
@@ -259,7 +259,10 @@ function registerAlertJobs({ db, vaultKey, plaid, backups }: AlertJobsOptions) {
             backupState(),
             offsiteOn ? offsiteSkipped() : 0,
           ),
-          backupKeyChanged(readStoredBackupSettings(db).keyChangedAt),
+          backupKeyChanged(
+            readStoredBackupSettings(db).keyChangedAt,
+            evaluatedAt,
+          ),
         );
       }
       return reports;

@@ -444,7 +444,8 @@ describe('background job registration at startup', () => {
 
       // The owner saves a key, then replaces it.
       saveBackupKey(db, (await generateBackupKey()).recipient);
-      const changedAt = new Date('2026-11-03T12:00:00.000Z');
+      // An hour ago: within the week the event is reported.
+      const changedAt = new Date(Date.now() - 3_600_000);
       saveBackupKey(db, (await generateBackupKey()).recipient, changedAt);
       backupSetupChanged();
       await vi.waitFor(
