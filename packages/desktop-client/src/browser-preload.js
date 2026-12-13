@@ -231,8 +231,12 @@ global.Actual = {
     temp.rel = 'noopener';
 
     const blob = new Blob([contents]);
-    temp.href = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
+    temp.href = url;
     temp.dispatchEvent(new MouseEvent('click'));
+    // The download has its own copy once it starts; don't keep the contents
+    // (a backup key, say) reachable until the page unloads.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 
   openURLInBrowser: url => {

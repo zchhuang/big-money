@@ -882,7 +882,24 @@ schedule that writes a backup and then prunes to 7 daily, 4 ISO-weekly and
 ever deleted); a read-only backup before startup applies pending migrations,
 which stops the upgrade if it fails; and `/health` times and flags; a `backup.attention` alert (W10) on the server owner's personal profile when a run fails for good or none succeeded in 48 hours. The
 backup job registers without Plaid, so backups alone start the job system.
-M3 (2026-12-12, branch `claude/w8-2-m3-offsite`): an optional off-site
+M2.1 (2026-12-12, branch `claude/w8-2-m2-1-backups-default`): on by
+default. With no `BACKUP_DIR` they go to `<data>/backups` (restore leaves
+it in place). The owner's switch and the **public** key are stored in a
+`backup_settings` row (migration `1797600000000-backup-settings`), read at
+each run. The key pair is made in the app (age in the browser, secure
+contexts only) and only the public half is posted to the owner-only
+`/backups` routes, so the server still never holds a key that opens a
+backup. `BACKUP=off`, `BACKUP_DIR` and `BACKUP_RECIPIENTS` win over the
+stored values, and off stops the off-site copy too. Replacing a stored key
+needs an explicit `replace`; the time is kept (`key_changed_at`), logged
+with the owner's user id, and raised as a `backup.key-changed` info event.
+Alerts are now gated on the vault key, not on Plaid: their payloads were
+always sealed with `PLAID_ENCRYPTION_KEY`, which other connectors use
+without Plaid too, so a server with backups and the key gets backup alerts.
+The unauthenticated `/health` says only `ok` or `attention` of backups,
+leaves them out when off, and never why (no key, same disk): that is the
+owner's, in Settings and the alert. Restore keeps a `BACKUP_DIR` at the top
+of the target and refuses one deeper inside. M3 (2026-12-12, branch `claude/w8-2-m3-offsite`): an optional off-site
 copy, `backups.offsite`, a separate `system` job that mirrors `BACKUP_DIR`
 into an S3-compatible bucket (`BACKUP_S3_…`, signed with `aws4fetch`'s
 SigV4 signer) after each backup and once per start, pruning the bucket with

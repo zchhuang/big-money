@@ -77,6 +77,7 @@ export {
   connectionKey,
 } from './sources/connection-attention';
 export { backupAttention } from './sources/backup-attention';
+export { backupKeyChanged } from './sources/backup-key-changed';
 export {
   readLargeTransactions,
   readLowBalances,

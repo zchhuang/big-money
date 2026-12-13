@@ -113,6 +113,8 @@ export const BACKUP_ERRORS = {
     'This backup was written in a format this server does not read. Restore it with the server version that wrote it.',
   'unknown-migration':
     'This backup comes from a newer server version. Upgrade this server first, then restore.',
+  'backups-inside-data':
+    'BACKUP_DIR, or the folder of the backup being restored, is inside a folder of the target that the restore would move aside. Move the backups to the top of the data folder or outside it, then restore.',
   'target-not-empty':
     'The target folder is not empty. Choose an empty folder, or pass --replace to move the old data aside first.',
   'vault-key-missing':

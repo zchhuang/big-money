@@ -231,6 +231,20 @@ export function describeAlert(
   if (alert.type === 'transaction.large') {
     return describeLarge(t, alert, now, language);
   }
+  if (alert.type === 'backup.key-changed') {
+    const date = new Date(alert.payload.changedAt).toLocaleDateString(
+      language,
+      { year: 'numeric', month: 'short', day: 'numeric' },
+    );
+    return {
+      title: t('Backup key changed'),
+      status: { label: t('key changed'), tone: 'quiet' },
+      hint: t('Keep your old key: backups made before {{date}} need it.', {
+        date,
+      }),
+      when: openedOrResolved(t, alert, now),
+    };
+  }
   if (alert.type === 'balance.low') {
     return describeLow(t, alert, now, language);
   }
@@ -242,11 +256,22 @@ export function describeAlert(
       return {
         title,
         status: { label: t('resolved'), tone: 'ok' },
-        hint: t('Backups are working again.'),
+        // Fixed, or turned off in Settings: either way, nothing to do.
+        hint: t('Backups no longer need attention.'),
         when: resolvedWhen(t, resolvedAt, now),
       };
     }
     const { reason, code, lastSuccessAt, skipped } = alert.payload;
+    if (reason === 'no-key') {
+      return {
+        title,
+        status: { label: `! ${t('not set up')}`, tone: 'attention' },
+        hint: t(
+          'Backups are on, but no backup key is saved yet. Open Settings to save one.',
+        ),
+        when: since(t, alert, now),
+      };
+    }
     if (code === 'offsite-skipped') {
       return {
         title,

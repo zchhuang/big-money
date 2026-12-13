@@ -37,6 +37,7 @@ import * as prefs from './prefs';
 import { app as reportsApp } from './reports/app';
 import { app as rulesApp } from './rules/app';
 import { app as schedulesApp } from './schedules/app';
+import { app as serverBackupsApp } from './server-backups/app';
 import { getServer, setServer } from './server-config';
 import { app as spreadsheetApp } from './spreadsheet/app';
 import { fullSync, setSyncingMode } from './sync';
@@ -150,6 +151,7 @@ app.combine(
   encryptionApp,
   tagsApp,
   financialApp,
+  serverBackupsApp,
   categorizationApp,
 );
 
