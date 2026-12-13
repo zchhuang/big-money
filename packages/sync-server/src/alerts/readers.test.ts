@@ -22,6 +22,7 @@ import {
   readProfileReports,
 } from './readers';
 import { addAlertTables } from './schema';
+import { recoversAt } from './sources/balance-low';
 import type { ConnectionFacts } from './sources/connection-attention';
 
 import {
@@ -707,6 +708,31 @@ describe('balance.low', () => {
     });
   }
 
+  // On, watching the checking account at 200.00 (as an evaluation would
+  // read it from settings).
+  function watchLow(enabled = true) {
+    const accountId = account('item-1', 'acct-checking', 'Fixture Checking').id;
+    createAlertSettings(db, vault, PROFILE, () =>
+      financial().accounts(),
+    ).change(
+      'user-a',
+      {
+        profile: {
+          'balance.low': {
+            enabled,
+            accounts: [{ accountId, threshold: { ...usd, minor: '20000' } }],
+          },
+        },
+      },
+      Date.now(),
+    );
+  }
+  beforeEach(() => watchLow());
+
+  function states() {
+    return alertsOf('balance.low').map(alert => alert.state);
+  }
+
   function evaluateLow(threshold = '20000') {
     const watched = [
       {
@@ -722,7 +748,7 @@ describe('balance.low', () => {
     );
   }
 
-  it('alerts below the threshold, keeps one alert while low, and resolves above it', () => {
+  it('alerts below the threshold, keeps one alert while low, and resolves once it clears the margin', () => {
     balance('15000');
     evaluateLow();
     later(3_600_000);
@@ -737,15 +763,21 @@ describe('balance.low', () => {
       accountName: 'Fixture Checking',
       balance: { ...usd, minor: '12000' },
       threshold: { ...usd, minor: '20000' },
+      // 200.00 plus the larger of 5% (10.00) and 25.00.
+      recoversAt: { ...usd, minor: '22500' },
       asOf: new Date(now).toISOString(),
     });
 
     later(3_600_000);
-    balance('20000');
+    balance('22500');
     evaluateLow();
-    expect(alertsOf('balance.low').map(alert => alert.state)).toEqual([
-      'resolved',
-    ]);
+    const [resolved] = alertsOf('balance.low');
+    expect(states()).toEqual(['resolved']);
+    // It resolves with the balance that cleared it, and says why.
+    expect(resolved.payload).toMatchObject({
+      balance: { ...usd, minor: '22500' },
+      ended: 'recovered',
+    });
     const keys = JSON.stringify(
       db
         .prepare(`SELECT dedupe_key FROM alerts WHERE type = 'balance.low'`)
@@ -763,13 +795,132 @@ describe('balance.low', () => {
     // The bank stopped reporting a balance: nothing to judge.
     balance(null);
     evaluateLow();
-    expect(alertsOf('balance.low').map(alert => alert.state)).toEqual(['open']);
+    expect(states()).toEqual(['open']);
+  });
+
+  it('keeps one alert while the balance moves around the threshold', () => {
+    const surfaced: string[] = [];
+    for (const minor of ['19000', '20500', '19500', '22499']) {
+      balance(minor);
+      surfaced.push(...evaluateLow().surfaced);
+      later(3_600_000);
+    }
+    // Opened once, never raised again, and still open short of 225.00.
+    expect(surfaced).toHaveLength(1);
+    expect(states()).toEqual(['open']);
+
+    balance('22500');
+    evaluateLow();
+    later(3_600_000);
+    // Back at the threshold, not below it: nothing opens.
+    balance('20000');
+    evaluateLow();
+    expect(states()).toEqual(['resolved']);
+  });
+
+  it('raises the margin to 5% for a large threshold', () => {
+    expect(recoversAt({ ...usd, minor: '10000000' })).toEqual({
+      ...usd,
+      minor: '10500000',
+    });
+    expect(recoversAt({ ...usd, minor: '20000' })).toEqual({
+      ...usd,
+      minor: '22500',
+    });
+  });
+
+  it('cannot be reopened by an evaluation read before it was turned off', () => {
+    balance('15000');
+    evaluateLow();
+    later(3_600_000);
+    // An evaluation reads its report while low balances are on...
+    const evaluatedAt = Date.now();
+    const report = readLowBalances({
+      financial: financial(),
+      alerts: alerts(),
+      watched: [
+        {
+          accountId: account('item-1', 'acct-checking', 'Fixture Checking').id,
+          threshold: { ...usd, minor: '20000' },
+        },
+      ],
+    });
+    // ...the person turns them off before it is applied...
+    later(1000);
+    watchLow(false);
+    // ...and it is applied late, and again later, as if newer.
+    alerts().apply(report, evaluatedAt, Date.now());
+    later(1000);
+    alerts().apply(report, Date.now(), Date.now());
+
+    const [low] = alertsOf('balance.low');
+    expect(states()).toEqual(['resolved']);
+    expect(low.payload).toMatchObject({ ended: 'turned-off' });
+  });
+
+  it('drops a report read before it was turned off, even once it is back on', () => {
+    balance('15000');
+    evaluateLow();
+    later(3_600_000);
+    const evaluatedAt = Date.now();
+    const report = readLowBalances({
+      financial: financial(),
+      alerts: alerts(),
+      watched: [
+        {
+          accountId: account('item-1', 'acct-checking', 'Fixture Checking').id,
+          threshold: { ...usd, minor: '20000' },
+        },
+      ],
+    });
+    later(1000);
+    watchLow(false);
+    later(1000);
+    watchLow(true);
+    alerts().apply(report, evaluatedAt, Date.now());
+    expect(states()).toEqual(['resolved']);
   });
 
   it('raises nothing for an account without a balance yet', () => {
     account('item-1', 'acct-checking', 'Fixture Checking');
     evaluateLow();
     expect(alertsOf('balance.low')).toEqual([]);
+  });
+
+  it('resolves, not deletes, the alert of an account no longer watched, and says so', () => {
+    balance('15000');
+    evaluateLow();
+    later(3_600_000);
+    // The last watched account is unwatched: nothing is watched now.
+    alerts().apply(
+      readLowBalances({
+        financial: financial(),
+        alerts: alerts(),
+        watched: [],
+      }),
+      Date.now(),
+      Date.now(),
+    );
+    const [low] = alertsOf('balance.low');
+    expect(alertsOf('balance.low')).toHaveLength(1);
+    expect(low.state).toBe('resolved');
+    expect(low.payload).toEqual({
+      accountId: account('item-1', 'acct-checking', 'Fixture Checking').id,
+      accountName: 'Fixture Checking',
+      balance: { ...usd, minor: '15000' },
+      threshold: { ...usd, minor: '20000' },
+      recoversAt: { ...usd, minor: '22500' },
+      asOf: expect.any(String),
+      ended: 'unwatched',
+    });
+
+    // Watched again and still low: the same alert opens again, without the note.
+    later(3_600_000);
+    evaluateLow();
+    const [again] = alertsOf('balance.low');
+    expect(alertsOf('balance.low')).toHaveLength(1);
+    expect(again.state).toBe('open');
+    expect(again.payload).not.toHaveProperty('ended');
   });
 });
 
@@ -829,6 +980,48 @@ describe('settings decide what is evaluated', () => {
     expect(inbox().map(alert => payloadOf(alert).merchant)).toEqual([
       'Fixture purchase after-on',
     ]);
+  });
+
+  it('still raises a connection alert when the stored settings cannot be read', () => {
+    const id = account('item-1', 'acct-checking', 'Fixture Checking').id;
+    createAlertSettings(db, vault, PROFILE, () =>
+      financial().accounts(),
+    ).change(
+      'user-a',
+      {
+        profile: {
+          'balance.low': {
+            enabled: true,
+            accounts: [{ accountId: id, threshold: { ...usd, minor: '5000' } }],
+          },
+        },
+      },
+      now,
+    );
+    // Damaged (or sealed under another key).
+    db.prepare(`UPDATE alert_profile_settings SET params = 'not-sealed'`).run();
+    const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+    try {
+      const loginExpired = connection('item-2', true);
+      loginExpired.health = {
+        ...loginExpired.health,
+        state: 'action_needed',
+        action: 'reauthorize',
+        code: 'ITEM_LOGIN_REQUIRED',
+      };
+      evaluateProfile(loginExpired);
+      later(60_000);
+      evaluateProfile(loginExpired);
+      expect(
+        alertsOf('connection.attention').map(alert => alert.state),
+      ).toEqual(['open']);
+      // One warning, with the type and nothing of what was stored.
+      expect(warn.mock.calls).toEqual([
+        ['alert-settings-unreadable', { type: 'balance.low' }],
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('evaluates low balances only when they are on', () => {

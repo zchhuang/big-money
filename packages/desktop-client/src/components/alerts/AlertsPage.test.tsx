@@ -108,6 +108,7 @@ function lowAlert(
   id: string,
   patch: Partial<Omit<LowAlert, 'type' | 'payload'>> = {},
   balance = '12050',
+  ended?: LowAlert['payload']['ended'],
 ): LowAlert {
   return {
     id,
@@ -119,7 +120,9 @@ function lowAlert(
       accountName: `Fixture Checking ${id}`,
       balance: { code: 'USD', scale: 2, minor: balance },
       threshold: { code: 'USD', scale: 2, minor: '20000' },
+      recoversAt: { code: 'USD', scale: 2, minor: '22500' },
       asOf: ago(HOUR),
+      ...(ended && { ended }),
     },
     openedAt: ago(HOUR),
     lastSeenAt: ago(HOUR),
@@ -430,8 +433,15 @@ describe('AlertsPage', () => {
   it('shows a low balance with the balance and the threshold set', async () => {
     alerts = [
       lowAlert('a'),
-      lowAlert('b', { state: 'resolved', resolvedAt: ago(HOUR), isRead: true }),
+      lowAlert(
+        'b',
+        { state: 'resolved', resolvedAt: ago(HOUR), isRead: true },
+        '23000',
+        'recovered',
+      ),
       lowAlert('c', {}, '-2500'),
+      // Back over the threshold, short of the margin: still open.
+      lowAlert('d', {}, '21000'),
     ];
     renderPage();
     const low = await rowIn('Needs you', 'Fixture Checking a');
@@ -448,9 +458,36 @@ describe('AlertsPage', () => {
     // Overdrawn keeps its sign.
     const overdrawn = await rowIn('Needs you', 'Fixture Checking c');
     expect(within(overdrawn).getByText('-$25.00')).toBeInTheDocument();
+    const band = await rowIn('Needs you', 'Fixture Checking d');
+    expect(
+      within(band).getByText('Not yet back above $225.00.'),
+    ).toBeInTheDocument();
+    // Resolved with the balance that cleared it.
     const back = await rowIn('Resolved', 'Fixture Checking b');
-    expect(within(back).getByText('Back above $200.00.')).toBeInTheDocument();
+    expect(within(back).getByText('$230.00')).toBeInTheDocument();
+    expect(within(back).getByText('Back to $230.00.')).toBeInTheDocument();
   });
+
+  it.each([
+    ['unwatched', 'No longer watched.'],
+    ['turned-off', 'Low-balance alerts were turned off.'],
+  ] as const)(
+    'says a low balance ended because it was %s',
+    async (ended, text) => {
+      alerts = [
+        lowAlert(
+          'u',
+          { state: 'resolved', resolvedAt: ago(HOUR), isRead: true },
+          '15000',
+          ended,
+        ),
+      ];
+      renderPage();
+      const row = await rowIn('Resolved', 'Fixture Checking u');
+      expect(within(row).getByText(text)).toBeInTheDocument();
+      expect(within(row).queryByText('Back to $150.00.')).toBeNull();
+    },
+  );
 
   it('says "resolved just now" under a minute, for every type', async () => {
     alerts = [

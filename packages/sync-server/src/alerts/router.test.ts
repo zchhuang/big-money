@@ -48,10 +48,18 @@ function settingsOf(profileId: string) {
 function app(
   open: OpenAlerts = store,
   openSettings: OpenSettings = settingsOf,
+  onSettingsChanged?: (profileId: string) => void,
 ) {
   return express()
     .use(express.json())
-    .use(createAlertsRouter(open, () => T0 + 1000, openSettings));
+    .use(
+      createAlertsRouter(
+        open,
+        () => T0 + 1000,
+        openSettings,
+        onSettingsChanged,
+      ),
+    );
 }
 function raise(profileId: string, connectionId: string) {
   const [id] = store(profileId).apply(
@@ -266,6 +274,37 @@ describe('/alerts', () => {
         .get('/settings')
         .set('x-actual-token', 'valid-token-user');
       expect(theirs.body.data.profile['transaction.large'].enabled).toBe(true);
+    });
+
+    it('queues an evaluation of the profile after a change, and none after a refusal', async () => {
+      const queued: string[] = [];
+      const withQueue = app(store, settingsOf, profileId =>
+        queued.push(profileId),
+      );
+      await request(withQueue)
+        .patch('/settings')
+        .set('x-actual-token', 'valid-token')
+        .send({ person: { summaryTime: '25:00' } });
+      expect(queued).toEqual([]);
+      const changed = await request(withQueue)
+        .patch('/settings')
+        .set('x-actual-token', 'valid-token')
+        .send({ profile: { 'transaction.large': { enabled: false } } });
+      expect(changed.status).toBe(200);
+      expect(queued).toEqual([ME]);
+    });
+
+    it('still answers the change when queueing the evaluation fails', async () => {
+      const res = await request(
+        app(store, settingsOf, () => {
+          throw new Error('jobs-unavailable');
+        }),
+      )
+        .patch('/settings')
+        .set('x-actual-token', 'valid-token')
+        .send({ profile: { 'transaction.large': { enabled: false } } });
+      expect(res.status).toBe(200);
+      expect(res.body.data.profile['transaction.large'].enabled).toBe(false);
     });
 
     it('answers 503 when alerts are off', async () => {

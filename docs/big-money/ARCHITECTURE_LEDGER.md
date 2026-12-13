@@ -973,7 +973,15 @@ Contract: [ALERTS.md](ALERTS.md) (Settings, `transaction.large`,
   in two profiles gets unrelated keys, and nothing in the database turns a
   key back into an id. Sources find their open alerts by sealed payloads.
   This replaces L025's plain `txn:<id>` key; rows raised under it keep it
-  until they resolve.
+  until they resolve. **Bound on that leak:** an event is open at most 7
+  days (the hourly sweep resolves it), and a resolved alert is purged 30
+  days after it resolves, so the last plain key leaves the database at
+  most about 37 days after this ships. No new plain key is written.
+- **Settings decide inside the transaction.** Turning a type off resolves
+  its alerts and stamps the type's evaluation time in one transaction, and
+  `apply` reads whether the type is on in its own. A slow evaluation
+  cannot reopen what turning off resolved. Unreadable settings read as the
+  defaults rather than failing the evaluation.
 - **Still plain:** an alert's type and times, the settings' `enabled` flag
   and `enabled_at`, and a person's timezone and summary time (needed by the
   M4.4 schedule; a timezone says roughly where someone is, which their

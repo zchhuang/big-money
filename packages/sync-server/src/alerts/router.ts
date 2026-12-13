@@ -40,6 +40,8 @@ export function createAlertsRouter(
   openAlerts: OpenAlerts,
   now: () => number = Date.now,
   openSettings: OpenSettings = () => null,
+  /** Called with the profile after its settings changed (queues an evaluation). */
+  onSettingsChanged?: (profileId: string) => void,
 ) {
   const router = express.Router();
   router.use(validateSessionMiddleware);
@@ -135,6 +137,12 @@ export function createAlertsRouter(
         status: 'ok',
         data: settings.change(res.locals.user_id, req.body, now()),
       });
+      // New thresholds apply now, not at the next refresh or sweep.
+      try {
+        onSettingsChanged?.(res.locals.profileId);
+      } catch {
+        // The hourly sweep evaluates it anyway.
+      }
     } catch (error) {
       if (isSettingsRefusal(error)) {
         res.status(400).send({ status: 'error', reason: error.message });

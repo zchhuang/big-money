@@ -196,25 +196,46 @@ transactions there were and when.
 evaluated and its open alerts resolve. Turned back on, only what arrives
 after that time can raise.
 
+**Turning off cannot race an evaluation.** Turning a type off resolves its
+alerts and counts as an evaluation of it at that moment, in one
+transaction. A report read before then is older, so it changes nothing,
+even once the type is back on. `apply` also reads, inside its transaction,
+whether the type is on, and drops a report for a type that is off.
+
 ### `balance.low`
 
 A condition (W10 M4.2): a watched account's latest current balance is
 below the threshold the profile set for it. Severity `warning`.
 
-- **Watched accounts** come from settings: the profile's own `bank`
-  accounts, each with a threshold in its currency. Off by default, with
-  none watched.
+- **Watched accounts** come from settings: the profile's own `bank` and
+  `wallet` (a Venmo balance) accounts, each with a threshold in its
+  currency. Off by default, with none watched.
 - **Judged** on every evaluation from the financial store's balances, the
-  latest a source reported per account. Strictly below alerts; equal does
-  not.
+  latest a source reported per account. Strictly below the threshold
+  opens an alert; equal does not.
+- **It resolves only once the balance clears a margin:** the threshold
+  plus the larger of 5% of it and 25 units of its currency (200.00 USD
+  resolves at 225.00; 100,000.00 at 105,000.00). Until then the one alert
+  stays open and is not raised again, so a balance moving around the
+  threshold does not alert each time it dips. That matters most once
+  alerts reach a phone. The payload carries this as `recoversAt`.
 - **Unknown** (left as it is) while the account has no balance, or one in
-  another currency. An account that is gone, or no longer watched, has its
-  alert deleted (as for any condition subject that is gone).
+  another currency. An account that is gone has its alert deleted (as for
+  any condition subject that is gone).
+- **Why it resolved** is sealed in the payload's `ended`: `recovered`
+  (with the balance that cleared it), `unwatched` (the account is no
+  longer watched; the inbox keeps it), or `turned-off` (low balances were
+  turned off). Watched again and still low, the same alert opens again
+  without it. A condition report can carry such endings (`ended`: drafts
+  whose payload the alert resolves with).
 - **The key** is a keyed digest of `account:<id>`, as above.
-- **The payload:** account id and name, the balance, the threshold, and
-  when the bank reported the balance. The inbox shows the account, the
-  balance in Mono, "Below the $X you set." and, once resolved, "Back above
-  $X.", with Dismiss.
+- **The payload:** account id and name, the balance, the threshold,
+  `recoversAt`, when the bank reported the balance, and, once resolved,
+  `ended`. The inbox shows the account and the balance in Mono, with
+  Dismiss, and words it by state: "Below the $X you set.", "Not yet back
+  above $Y." (over the threshold, short of the margin), and once resolved
+  "Back to $Z.", "No longer watched." or "Low-balance alerts were turned
+  off."
 - **Limit:** it uses the current balance, which can lag pending debits;
   Plaid's available balance is not stored (plans/alerts.md, Not in M4).
 
@@ -309,13 +330,20 @@ stays. It is applied whole or not at all.
 - **Refusals** (400, nothing saved): `invalid-alert-settings`,
   `invalid-alert-type`, `invalid-alert-threshold` (not a positive whole
   number of minor units, or not in a currency and scale of one of the
-  profile's accounts), `invalid-alert-account` (not this profile's bank
+  profile's accounts), `invalid-alert-account` (not this profile's bank or wallet
   account, or listed twice; at most 50), `invalid-alert-timezone`,
   `invalid-alert-summary-time`.
 - **Storage:** `alert_profile_settings` (one row per type once changed,
   `params` sealed with the profile and type bound in, `enabled_at` when it
   was last turned on) and `alert_person_settings` (per user). With alerts
   off (Plaid unset), both routes answer 503 `alerts-disabled`.
+- **A change queues an evaluation** of the profile, so a new threshold
+  applies at once. If queueing fails, the change still stands and the
+  hourly sweep evaluates it.
+- **Unreadable stored settings** (sealed under another key, or damaged)
+  read as the defaults, with one warning per profile and type for each
+  process (`alert-settings-unreadable`, with the type only). They never
+  fail an evaluation, which would stop connection alerts too.
 
 ## The inbox screen
 

@@ -5,7 +5,7 @@ import type { ConnectorAction } from '#connectors/models';
 import { actionMessages } from '#connectors/refresh';
 import type { Money } from '#financial/models';
 
-import type { AlertPayloads, AlertType } from './models';
+import type { AlertPayloads, AlertType, BalanceLowEnding } from './models';
 
 const healthStates = new Set<string>([
   'pending',
@@ -113,8 +113,22 @@ function balanceLow(raw: unknown): AlertPayloads['balance.low'] {
     accountName,
     balance: readMoney(field(raw, 'balance')),
     threshold: readMoney(field(raw, 'threshold')),
+    recoversAt: readMoney(field(raw, 'recoversAt')),
     asOf,
+    ...lowEnded(field(raw, 'ended')),
   };
+}
+
+function lowEnded(ended: unknown): { ended?: BalanceLowEnding } {
+  if (ended === undefined) return {};
+  if (
+    ended === 'recovered' ||
+    ended === 'unwatched' ||
+    ended === 'turned-off'
+  ) {
+    return { ended };
+  }
+  throw new Error('alert-payload-invalid');
 }
 
 function largeBatch(raw: object): AlertPayloads['transaction.large'] {

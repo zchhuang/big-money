@@ -579,13 +579,15 @@ ledger L025.
 `claude/alerts-m4-2-settings`: the settings tables, routes and handlers,
 the threshold and on/off read from them, `balance.low`, and keyed digests
 for `transaction.large` and `balance.low` keys (L026). As built, it differs
-from this plan in three ways:
+from this plan in four ways (all approved by the coordinator, 2026-12-12):
 
 - **`PATCH /alerts/settings`, not `PUT`.** A change names only what it
   changes.
 - **`connection.attention` cannot be switched off.**
-- **Watched accounts are bank accounts only**, each threshold in its own
-  currency and scale.
+- **Watched accounts are bank and wallet accounts** (wallet: a Venmo
+  balance), each threshold in its own currency and scale.
+- **An account no longer watched resolves its alert** (with "No longer
+  watched."), rather than having it deleted.
 
 **What the code has today (checked 2026-12-12):**
 
@@ -728,8 +730,10 @@ Never account numbers or provider text.
 - **M4.3, Alerts settings screen** (UI, Night Shift, `theme.*`):
   - Settings gets an "Alerts" section on desktop and phone, with a row per
     type: on or off, the large-transaction threshold, and the low-balance
-    accounts with their thresholds (bank accounts listed by name from the
-    financial account list).
+    accounts with their thresholds (bank and wallet accounts listed by name
+    from the financial account list).
+  - `connection.attention` has no switch; the screen says it is always on,
+    because it is how a person learns collecting stopped.
   - It also has the summary time, and the timezone it is read in.
   - Acceptance: before and after screenshots, Normal and Late, 1280 and 375. Saving a threshold changes what alerts, and a failed save leaves
     the old value with the reason shown.

@@ -116,10 +116,6 @@ function describeLarge(
   };
 }
 
-/**
- * An alert in the app's words. A connection alert uses the same functions
- * as its row on Bank Sync, so the two always say the same thing.
- */
 function resolvedWhen(t: TFunction, resolvedAt: string, now: number) {
   return now - Date.parse(resolvedAt) < 60_000
     ? t('resolved just now')
@@ -140,25 +136,57 @@ function describeLow(
   now: number,
   language: string,
 ): AlertText {
-  const { accountName, balance, threshold } = alert.payload;
-  const isOpen = alert.state === 'open';
+  const { accountName, balance } = alert.payload;
   return {
     title: accountName,
     status: {
       label: formatMoney(balance, language),
-      tone: isOpen ? 'attention' : 'quiet',
+      tone: alert.state === 'open' ? 'attention' : 'quiet',
     },
-    hint: isOpen
-      ? t('Below the {{threshold}} you set.', {
-          threshold: formatMoney(threshold, language),
-        })
-      : t('Back above {{threshold}}.', {
-          threshold: formatMoney(threshold, language),
-        }),
+    hint: lowHint(t, alert, language),
     when: openedOrResolved(t, alert, now),
   };
 }
 
+/** `a` below `b`, exactly, in the same currency. */
+function isBelow(a: AlertMoney, b: AlertMoney) {
+  const scale = Math.max(a.scale, b.scale);
+  return (
+    BigInt(a.minor) * 10n ** BigInt(scale - a.scale) <
+    BigInt(b.minor) * 10n ** BigInt(scale - b.scale)
+  );
+}
+
+function lowHint(t: TFunction, alert: LowAlert, language: string) {
+  const { balance, threshold, recoversAt, ended } = alert.payload;
+  if (alert.state === 'open') {
+    // Back over the threshold, but not yet clear of it: still open.
+    return isBelow(balance, threshold)
+      ? t('Below the {{threshold}} you set.', {
+          threshold: formatMoney(threshold, language),
+        })
+      : t('Not yet back above {{amount}}.', {
+          amount: formatMoney(recoversAt, language),
+        });
+  }
+  switch (ended) {
+    case 'recovered':
+      return t('Back to {{balance}}.', {
+        balance: formatMoney(balance, language),
+      });
+    case 'unwatched':
+      return t('No longer watched.');
+    case 'turned-off':
+      return t('Low-balance alerts were turned off.');
+    default:
+      return t('No longer low.');
+  }
+}
+
+/**
+ * An alert in the app's words. A connection alert uses the same functions
+ * as its row on Bank Sync, so the two always say the same thing.
+ */
 export function describeAlert(
   t: TFunction,
   alert: AlertEntity,

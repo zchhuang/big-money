@@ -13,6 +13,15 @@ export type StoredTypeSetting = {
   enabledAt: number | null;
 };
 
+// One warning per profile and type for each process, with no data in it.
+const warned = new Set<string>();
+function warnUnreadable(profileId: string, type: SwitchableType) {
+  const key = `${profileId}\u0000${type}`;
+  if (warned.has(key)) return;
+  warned.add(key);
+  console.warn('alert-settings-unreadable', { type });
+}
+
 export function createAlertSettingsRepository(
   db: Database.Database,
   vault: AlertVault,
@@ -39,10 +48,20 @@ export function createAlertSettingsRepository(
         )
         .get(profileId, type);
       if (!row) return null;
+      let params: unknown = null;
+      if (row.params !== null) {
+        try {
+          params = vault.open(row.params, context(type));
+        } catch {
+          // Unreadable (another key, or damaged): the defaults, never a
+          // failed evaluation, which would stop connection alerts too.
+          warnUnreadable(profileId, type);
+          return null;
+        }
+      }
       return {
         enabled: row.enabled === 1,
-        params:
-          row.params === null ? null : vault.open(row.params, context(type)),
+        params,
         enabledAt: row.enabled_at,
       };
     },

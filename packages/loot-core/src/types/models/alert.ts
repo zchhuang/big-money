@@ -69,6 +69,10 @@ export type BalanceLowAlert = {
     threshold: AlertMoney;
     /** When the bank reported the balance (ISO). */
     asOf: string;
+    /** The balance an open alert must reach to resolve (threshold + margin). */
+    recoversAt: AlertMoney;
+    /** Why a resolved alert ended. */
+    ended?: 'recovered' | 'unwatched' | 'turned-off';
   };
 };
 

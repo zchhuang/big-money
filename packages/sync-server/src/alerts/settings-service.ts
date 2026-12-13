@@ -31,7 +31,8 @@ const DEFAULTS: ProfileAlertSettings = {
 };
 
 /** Low balances are watched on bank accounts only (plans/alerts.md M4). */
-const LOW_BALANCE_ACCOUNTS = new Set(['bank']);
+// Accounts that hold money: a bank's, and a wallet's (a Venmo balance).
+const LOW_BALANCE_ACCOUNTS = new Set(['bank', 'wallet']);
 const SUMMARY_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MINOR = /^\d{1,30}$/;
 const ID = /^[\x21-\x7e]{1,200}$/;
@@ -118,6 +119,26 @@ function storedAccounts(
   });
 }
 
+/** What a profile is told: its stored settings, or the defaults. */
+export function readProfileSettings(
+  repository: Pick<AlertSettingsRepository, 'typeSetting'>,
+): ProfileAlertSettings {
+  const large = repository.typeSetting('transaction.large');
+  const low = repository.typeSetting('balance.low');
+  return {
+    'transaction.large': {
+      enabled: large?.enabled ?? DEFAULTS['transaction.large'].enabled,
+      threshold:
+        storedThreshold(large?.params) ??
+        DEFAULTS['transaction.large'].threshold,
+    },
+    'balance.low': {
+      enabled: low?.enabled ?? DEFAULTS['balance.low'].enabled,
+      accounts: storedAccounts(low?.params),
+    },
+  };
+}
+
 export function createAlertSettingsService(
   repository: AlertSettingsRepository,
   deps: {
@@ -127,21 +148,8 @@ export function createAlertSettingsService(
     resolveType: (type: SwitchableType, now: number) => void;
   },
 ) {
-  function profile(): ProfileAlertSettings {
-    const large = repository.typeSetting('transaction.large');
-    const low = repository.typeSetting('balance.low');
-    return {
-      'transaction.large': {
-        enabled: large?.enabled ?? DEFAULTS['transaction.large'].enabled,
-        threshold:
-          storedThreshold(large?.params) ??
-          DEFAULTS['transaction.large'].threshold,
-      },
-      'balance.low': {
-        enabled: low?.enabled ?? DEFAULTS['balance.low'].enabled,
-        accounts: storedAccounts(low?.params),
-      },
-    };
+  function profile() {
+    return readProfileSettings(repository);
   }
 
   function person(userId: string): PersonAlertSettings {

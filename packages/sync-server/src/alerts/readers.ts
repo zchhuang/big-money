@@ -193,9 +193,14 @@ export function readLowBalances({
   watched,
 }: {
   financial: BalanceReads;
-  alerts: Pick<AlertService, 'keyFor'>;
+  alerts: Pick<AlertService, 'keyFor' | 'eventsSince'>;
   watched: readonly { accountId: string; threshold: Money }[];
 }): SourceReport<'balance.low'> {
+  // Only the open ones: nothing is opened after the end of time.
+  const open = alerts
+    .eventsSince('balance.low', Number.MAX_SAFE_INTEGER)
+    .filter(alert => alert.state === 'open')
+    .map(({ key, payload }) => ({ key, payload }));
   // The latest balance any source reported, per account.
   const balances = new Map<string, { current: Money; asOf: string }>();
   if (watched.length > 0) {
@@ -209,12 +214,13 @@ export function readLowBalances({
   return lowBalances({
     watched,
     accounts: new Map(
-      watched.length > 0
+      watched.length > 0 || open.length > 0
         ? financial.accounts().map(a => [a.id, { name: a.name }] as const)
         : [],
     ),
     balances,
     keyOf: accountId => alerts.keyFor('balance.low', `account:${accountId}`),
+    open,
   });
 }
 

@@ -88,7 +88,16 @@ export type BalanceLowPayload = {
   threshold: Money;
   /** When the bank reported the balance (ISO). */
   asOf: string;
+  /**
+   * The balance an open alert must reach to resolve: the threshold plus a
+   * margin, so a balance hovering at the threshold keeps one alert.
+   */
+  recoversAt: Money;
+  /** Why a resolved alert ended. */
+  ended?: BalanceLowEnding;
 };
+
+export type BalanceLowEnding = 'recovered' | 'unwatched' | 'turned-off';
 
 /** Every alert type and its payload. A new type is a new entry here. */
 export type AlertPayloads = {
@@ -175,6 +184,8 @@ export type AlertDraft<T extends AlertType = AlertType> = {
  * - `raised`: what should be open now.
  * - `unknown`: keys the source cannot judge yet (a refresh is running or
  *   retrying); their open alerts stay as they are.
+ * - `ended`: open alerts that end now for a reason the person should see
+ *   (an account no longer watched): each resolves with this payload.
  * Every other open alert of the type is resolved: the condition ended.
  */
 export type SourceReport<T extends AlertType = AlertType> = {
@@ -182,6 +193,7 @@ export type SourceReport<T extends AlertType = AlertType> = {
   subjects: string[];
   raised: AlertDraft<T>[];
   unknown: string[];
+  ended?: AlertDraft<T>[];
 };
 
 /**

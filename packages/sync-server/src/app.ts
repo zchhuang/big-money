@@ -12,6 +12,7 @@ import {
   createAlertSettings,
   createAlertsRouter,
   createAlertStore,
+  enqueueEvaluation,
 } from './alerts/index';
 import * as accountApp from './app-account';
 import * as akahuApp from './app-akahu/app-akahu.js';
@@ -28,7 +29,11 @@ import {
 } from './background-jobs';
 import { createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
-import { serverJobsHealth, stopServerJobs } from './jobs/runtime';
+import {
+  getServerJobs,
+  serverJobsHealth,
+  stopServerJobs,
+} from './jobs/runtime';
 import { config } from './load-config';
 import { readPlaidConfig } from './plaid/config';
 import {
@@ -135,6 +140,7 @@ app.use(
         createFinancialStore(db, vault, profileId).accounts(),
       );
     },
+    profileId => enqueueEvaluation(getServerJobs(), profileId),
   ),
 );
 

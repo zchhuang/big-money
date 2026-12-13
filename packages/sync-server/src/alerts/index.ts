@@ -1,11 +1,15 @@
 // Composition entry for alerts (W10, docs/big-money/ALERTS.md).
 import type Database from 'better-sqlite3';
 
-import type { AlertVault } from './models';
+import { SWITCHABLE_TYPES } from './models';
+import type { AlertType, AlertVault, SwitchableType } from './models';
 import { createAlertHousekeeping, createAlertRepository } from './repository';
 import { createAlertService } from './service';
 import { createAlertSettingsRepository } from './settings-repository';
-import { createAlertSettingsService } from './settings-service';
+import {
+  createAlertSettingsService,
+  readProfileSettings,
+} from './settings-service';
 import type { SettingsAccount } from './settings-service';
 
 /**
@@ -28,7 +32,15 @@ export function createAlertStore(
   profileId: string,
 ) {
   checkProfile(profileId);
-  return createAlertService(createAlertRepository(db, vault, profileId));
+  const settings = createAlertSettingsRepository(db, vault, profileId);
+  return createAlertService(createAlertRepository(db, vault, profileId), {
+    isEnabled: type =>
+      isSwitchable(type) ? readProfileSettings(settings)[type].enabled : true,
+  });
+}
+
+function isSwitchable(type: AlertType): type is SwitchableType {
+  return SWITCHABLE_TYPES.some(switchable => switchable === type);
 }
 
 /**

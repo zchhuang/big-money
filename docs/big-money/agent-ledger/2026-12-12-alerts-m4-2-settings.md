@@ -19,6 +19,19 @@
     context). `transaction.large` and `balance.low` keys are digests keyed
     per profile. Open alerts are found by their payloads, and alerts with
     the old plain keys carry on (architecture ledger L026).
+  - **After the coordinator's decisions:** wallet accounts can be
+    watched; an account no longer watched resolves its alert with
+    `ended: 'unwatched'` ("No longer watched.") instead of deleting it
+    (condition reports gain `ended`); L026 records the bound on legacy
+    plain keys (about 37 days).
+  - **After the review of #103:** turning a type off stamps its
+    evaluation time and `apply` drops reports for types that are off (no
+    reopen race); a resolved `balance.low` stores why (`recovered` with the
+    balance, `unwatched`, `turned-off`) and the inbox words it so; corrupt
+    settings read as defaults with one warning; `PATCH` queues an
+    evaluation; `balance.low` resolves only above the threshold plus the
+    larger of 5% and 25 units (`recoversAt`); the screenshot fixture
+    matches what the server writes.
   - **Client:** the loot-core types; the inbox row for `balance.low`
     (account, balance in Mono with its sign, the threshold).
     "resolved just now" for an alert resolved under a minute ago, for
@@ -31,6 +44,6 @@
   while off; no balance resolving; equal counting as low; off keeping
   alerts open; a resave moving the turned-on time; currency unchecked; a
   card watched; a refusal answered 500; a negative balance without its
-  sign; the "just now" test red before its fix.
+  sign; the "just now" test red before its fix; unwatched alerts not resolved with the note (three breaks); a wallet refused; off not stamping the evaluation time; apply ignoring off; the off and recovered reasons not stored; corrupt settings throwing; warning every time; no enqueue; no margin; no 5%; and the client's band, recovered and turned-off wording.
 - **Remaining:** M4.3 (the settings screen), M4.4 (`summary.daily`). M3
   waits on the owner's Bark answer.

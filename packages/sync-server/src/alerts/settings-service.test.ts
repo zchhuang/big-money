@@ -357,6 +357,26 @@ describe('alert settings', () => {
     ).toThrow('invalid-alert-account');
   });
 
+  it('watches a wallet account (a Venmo balance) as well as a bank account', () => {
+    const wallet = createFinancialStore(db, vault, 'profile-a').registerAccount(
+      { provider: 'venmo', connectionId: 'wallet-1' },
+      'venmo',
+      { name: 'Fixture Wallet', type: 'wallet', currency: usd },
+    ).id;
+    const accounts = [
+      { accountId: checking, threshold: { ...usd, minor: '10000' } },
+      { accountId: wallet, threshold: { ...usd, minor: '2500' } },
+    ];
+    settings().change(
+      'user-a',
+      { profile: { 'balance.low': { enabled: true, accounts } } },
+      T0,
+    );
+    expect(settings().read('user-a').profile['balance.low'].accounts).toEqual(
+      accounts,
+    );
+  });
+
   it('creates its tables once, and drops and recreates them', () => {
     const tables = () =>
       db
