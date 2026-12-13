@@ -532,6 +532,18 @@ describe('AlertsPage', () => {
       status: '! backup overdue',
       hint: 'No backup has been made yet. Check the server log or /health for details.',
     },
+    {
+      name: 'backups that could not go off-site, by how many',
+      payload: {
+        reason: 'failed',
+        lastSuccessAt: ago(HOUR),
+        lastFailureAt: null,
+        code: 'offsite-skipped',
+        skipped: 2,
+      },
+      status: '! not all off-site',
+      hint: '2 backups could not be uploaded off-site; the others are there. Check the server log or /health for details.',
+    },
   ] satisfies Array<{
     name: string;
     payload: BackupAttentionAlert['payload'];

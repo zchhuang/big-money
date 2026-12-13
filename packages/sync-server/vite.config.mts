@@ -77,6 +77,10 @@ export default defineConfig({
           __dirname,
           'src/scripts/backup-restore.ts',
         ),
+        'scripts/backup-list': path.resolve(
+          __dirname,
+          'src/scripts/backup-list.ts',
+        ),
       },
       output: {
         format: 'esm',

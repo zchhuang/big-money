@@ -104,6 +104,100 @@ describe('the backup.attention source', () => {
     }
   });
 
+  it('raises the offsite problem when the off-site copy failed for good, and the backup is fine', () => {
+    const offsite = status({
+      state: 'dead',
+      lastSuccessAt: null,
+      lastFailureAt: new Date(NOW - HOUR).toISOString(),
+      lastError: {
+        code: 'backup.offsite-503',
+        action: null,
+        message: 'The off-site copy could not be uploaded.',
+      },
+    });
+    const report = backupAttention(status({}), NOW, offsite);
+    expect(report.raised).toEqual([
+      expect.objectContaining({
+        severity: 'action',
+        payload: {
+          reason: 'failed',
+          lastSuccessAt: new Date(NOW - 9 * HOUR).toISOString(),
+          lastFailureAt: new Date(NOW - HOUR).toISOString(),
+          code: 'offsite',
+        },
+      }),
+    ]);
+    // A failed backup is the bigger problem, and says its own code.
+    const both = backupAttention(
+      status({
+        state: 'failed',
+        lastError: { code: 'backup.ENOSPC', action: null, message: null },
+      }),
+      NOW,
+      offsite,
+    );
+    expect(both.raised[0].payload.code).toBe('space');
+  });
+
+  it('says how many backups could not be uploaded off-site, after a run that skipped them', () => {
+    const report = backupAttention(status({}), NOW, status({}), 2);
+    expect(report.raised).toEqual([
+      expect.objectContaining({
+        severity: 'action',
+        variant: 'action:offsite-skipped',
+        payload: {
+          reason: 'failed',
+          lastSuccessAt: new Date(NOW - 9 * HOUR).toISOString(),
+          lastFailureAt: null,
+          code: 'offsite-skipped',
+          skipped: 2,
+        },
+      }),
+    ]);
+    // It survives being stored and read back.
+    expect(
+      parseAlertPayload('backup.attention', report.raised[0].payload),
+    ).toEqual(report.raised[0].payload);
+    expect(() =>
+      parseAlertPayload('backup.attention', {
+        ...report.raised[0].payload,
+        skipped: 0,
+      }),
+    ).toThrow('alert-payload-invalid');
+    // None skipped: nothing to say.
+    expect(backupAttention(status({}), NOW, status({}), 0).raised).toEqual([]);
+  });
+
+  it('leaves the alert as it is until the first off-site run since start has counted', () => {
+    const unknown = backupAttention(status({}), NOW, status({}), null);
+    expect(unknown.unknown).toEqual(['backup:server']);
+    expect(unknown.raised).toEqual([]);
+    // A failed copy still says so.
+    const failedCopy = backupAttention(
+      status({}),
+      NOW,
+      status({
+        state: 'dead',
+        lastFailureAt: new Date(NOW).toISOString(),
+        lastError: { code: 'backup.offsite-503', action: null, message: null },
+      }),
+      null,
+    );
+    expect(failedCopy.raised[0]?.payload.code).toBe('offsite');
+  });
+
+  it('leaves the alert as it is while the off-site copy is still being tried', () => {
+    const report = backupAttention(
+      status({}),
+      NOW,
+      status({ state: 'queued', lastFailureAt: new Date(NOW).toISOString() }),
+    );
+    expect(report.unknown).toEqual(['backup:server']);
+    expect(report.raised).toEqual([]);
+    // Done: the alert resolves.
+    expect(backupAttention(status({}), NOW, status({})).raised).toEqual([]);
+  });
+
   it('watches nothing when backups are off, so an old alert is deleted', () => {
     expect(backupAttention(null, NOW)).toEqual({
       type: 'backup.attention',

@@ -252,9 +252,20 @@ backup, and the vault key to open sealed bank data inside it.
 - [x] M1 — CLI backup and restore, drill test, BACKUP.md
 - [x] M2 — schedule, retention, health, backup before migrations, the
       owner's `backup.attention` alert (branch `claude/w8-2-m2-backup-schedule`)
-- [ ] M3 — off-site target (optional)
+- [x] M3 — off-site target (optional): `backups.offsite` mirror to an
+      S3-compatible bucket, `--from-offsite`, `backup:list` (branch
+      `claude/w8-2-m3-offsite`); the owner's real-bucket run is still to do
 
 ## Surprises
+
+- **M3: the `.sha256` beside an off-site backup proves nothing** against
+  someone who can write the bucket; age's authentication does, and a test
+  restores a tampered backup with a matching checksum to show it fails.
+- **M3: aws4fetch's client retries on its own and builds a Request without
+  `duplex`**, which Node needs for a streamed body. The target uses its
+  signer with `fetch` directly, so the job's retries are the only ones.
+- **M3: restore from off-site downloads outside `--to`**, into a private
+  temporary folder: it is ciphertext, and the target must stay empty.
 
 - **Restore does not run migrations.** Migrations use the server's config
   singleton and some need the vault key, so a separate run inside the restore

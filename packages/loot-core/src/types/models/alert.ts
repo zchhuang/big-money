@@ -29,7 +29,14 @@ export type ConnectionAttentionAlert = {
  * `backups/problems.ts` gives each one fixed phrase, and the inbox says the
  * same.
  */
-export type BackupProblem = 'key' | 'folder' | 'space' | 'access' | 'other';
+export type BackupProblem =
+  | 'key'
+  | 'folder'
+  | 'space'
+  | 'access'
+  | 'offsite'
+  | 'offsite-skipped'
+  | 'other';
 
 /**
  * The server's scheduled backups need its owner: the last run failed for
@@ -44,6 +51,8 @@ export type BackupAttentionAlert = {
     lastFailureAt: string | null;
     /** For `failed`: what went wrong. */
     code: BackupProblem | null;
+    /** For `offsite-skipped`: how many backups could not be uploaded. */
+    skipped?: number;
   };
 };
 
