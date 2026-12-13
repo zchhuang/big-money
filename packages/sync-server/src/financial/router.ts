@@ -14,6 +14,7 @@ import {
   validateSessionMiddleware,
 } from '#util/middlewares';
 
+import type { AdoptedRow } from './models';
 import type { createFinancialService } from './service';
 
 type FinancialService = ReturnType<typeof createFinancialService>;
@@ -28,8 +29,14 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-already-mapped': 409,
   'financial-preview-changed': 409,
   'financial-mapping-changed': 409,
+  'investment-needs-off-budget': 409,
   'financial-account-looks-mapped': 409,
   'financial-replace-mismatch': 409,
+  'financial-adoption-mismatch': 409,
+  'financial-replace-investment': 409,
+  'invalid-financial-adoption': 400,
+  'financial-distinct-changed': 409,
+  'financial-undo-expired': 409,
   'financial-account-not-mapped': 404,
   'financial-transaction-not-found': 404,
   'financial-transaction-already-mapped': 409,
@@ -137,6 +144,11 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
     typeof body === 'object' && body !== null && 'openings' in body
       ? body.openings
       : [];
+  // Optional: apps older than W5.1 M2 send none.
+  const valuations: unknown =
+    typeof body === 'object' && body !== null && 'valuations' in body
+      ? body.valuations
+      : [];
   // Optional: apps older than transfer matching send none.
   const transfers: unknown =
     typeof body === 'object' && body !== null && 'transfers' in body
@@ -151,11 +163,13 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
     !Array.isArray(transactions) ||
     !Array.isArray(removals) ||
     !Array.isArray(openings) ||
+    !Array.isArray(valuations) ||
     !Array.isArray(transfers) ||
     !Array.isArray(refunds) ||
     transactions.length +
       removals.length +
       openings.length +
+      valuations.length +
       transfers.length +
       refunds.length >
       MAX_ACKNOWLEDGEMENTS ||
@@ -194,6 +208,25 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
       }
       return {
         financialAccountId: entry.financialAccountId,
+        actualTransactionId: entry.actualTransactionId,
+      };
+    }),
+    valuations: valuations.map((entry: unknown) => {
+      if (
+        typeof entry !== 'object' ||
+        entry === null ||
+        !('financialAccountId' in entry) ||
+        !('month' in entry) ||
+        !('actualTransactionId' in entry) ||
+        !isString(entry.financialAccountId) ||
+        !isString(entry.month) ||
+        !isString(entry.actualTransactionId)
+      ) {
+        throw new Error('invalid-acknowledgement');
+      }
+      return {
+        financialAccountId: entry.financialAccountId,
+        month: entry.month,
         actualTransactionId: entry.actualTransactionId,
       };
     }),
@@ -247,6 +280,28 @@ const TRANSFER_OUTCOMES: readonly LedgerTransferOutcome[] = [
 function isTransferOutcome(value: unknown): value is LedgerTransferOutcome {
   return TRANSFER_OUTCOMES.some(outcome => outcome === value);
 }
+// Pairs of a canonical transaction and a budget row, or absent.
+function optionalAdoption(value: unknown): AdoptedRow[] | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      (item: unknown) =>
+        typeof item === 'object' &&
+        item !== null &&
+        'canonicalId' in item &&
+        'actualTransactionId' in item &&
+        typeof item.canonicalId === 'string' &&
+        typeof item.actualTransactionId === 'string',
+    )
+  ) {
+    throw new Error('invalid-financial-adoption');
+  }
+  return value.map(({ canonicalId, actualTransactionId }) => ({
+    canonicalId,
+    actualTransactionId,
+  }));
+}
 // A replacement's old financial account, when one is sent.
 function optionalAccountId(value: unknown): string | undefined {
   if (value === undefined) return undefined;
@@ -255,10 +310,11 @@ function optionalAccountId(value: unknown): string | undefined {
   }
   return value;
 }
-// The owner's "This is a different account": true, or absent.
-function optionalFlag(value: unknown): boolean {
-  if (value === undefined) return false;
-  if (typeof value !== 'boolean') {
+// The owner's "This is a different account": the account it was shown to
+// look like, or absent.
+function optionalConfirmation(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') {
     throw new Error('invalid-financial-confirmation');
   }
   return value;
@@ -324,8 +380,20 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     if (moveFrom !== undefined && typeof moveFrom !== 'string') {
       throw new Error('invalid-actual-account-id');
     }
+    // Whether the budget account is off budget, which only the app can see.
+    const offBudget: unknown = req.body?.offBudget;
+    if (offBudget !== undefined && typeof offBudget !== 'boolean') {
+      throw new Error('invalid-off-budget');
+    }
     const replaces = optionalAccountId(req.body?.replaces);
-    const confirmDistinct = optionalFlag(req.body?.confirmDistinct);
+    const confirmDistinct = optionalConfirmation(req.body?.confirmDistinct);
+    // The budget rows a replacement takes over (the service checks they
+    // are the new account's, and only in a replacement).
+    const adopt = optionalAdoption(req.body?.adopt);
+    const adoptOpening: unknown = req.body?.adoptOpening;
+    if (adoptOpening !== undefined && typeof adoptOpening !== 'string') {
+      throw new Error('invalid-financial-adoption');
+    }
     if (previewRevision === undefined && budgetCurrency !== undefined) {
       throw new Error('invalid-preview-revision');
     }
@@ -350,8 +418,11 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
           ? { preview: { revision: previewRevision, budgetCurrency } }
           : {}),
         ...(isString(moveFrom) ? { moveFrom } : {}),
+        offBudget: offBudget === true,
         ...(replaces !== undefined ? { replaces } : {}),
-        confirmDistinct,
+        ...(confirmDistinct !== undefined ? { confirmDistinct } : {}),
+        ...(adopt !== undefined ? { adopt } : {}),
+        ...(typeof adoptOpening === 'string' ? { adoptOpening } : {}),
       },
     );
   });
@@ -371,14 +442,17 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
       throw new Error('invalid-budget-currency');
     }
     const replaces = optionalAccountId(req.body?.replaces);
-    const confirmDistinct = optionalFlag(req.body?.confirmDistinct);
+    const confirmDistinct = optionalConfirmation(req.body?.confirmDistinct);
     return store.previewMapping(
       String(req.params.id),
       fileId,
       actualAccountId,
       importStartDate,
       budgetCurrency,
-      { ...(replaces !== undefined ? { replaces } : {}), confirmDistinct },
+      {
+        ...(replaces !== undefined ? { replaces } : {}),
+        ...(confirmDistinct !== undefined ? { confirmDistinct } : {}),
+      },
     );
   });
   route('/accounts/:id/unmap', (req, store, fileId) =>

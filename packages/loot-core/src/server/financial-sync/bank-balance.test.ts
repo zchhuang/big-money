@@ -87,6 +87,10 @@ describe('readBankBalanceCheck', () => {
       difference: -51299,
       openingFollows: false,
       openingWaiting: false,
+      valuationWaiting: false,
+      // Not a tracking account (W5.1).
+      trackingTransfers: 0,
+      reconciledValuationDifference: 0,
     });
     // Actual's reconcile offers it as the last balance from the bank.
     expect(await lastBankBalance('checking')).toBe(50000);

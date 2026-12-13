@@ -61,16 +61,18 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
   // Bank accounts with a change in flight; each row saves on its own.
   const [saving, setSaving] = useState<string[]>([]);
   // Accounts the owner said are not the mapped account they look like
-  // ("This is a different account"); their preview and mapping say so, and
-  // the server records it.
-  const [distinct, setDistinct] = useState<string[]>([]);
-  function markDistinct(account: FinancialAccountEntity) {
-    setDistinct(previous =>
-      previous.includes(account.id) ? previous : [...previous, account.id],
-    );
+  // ("This is a different account"), each with the account it was shown:
+  // their preview and mapping name it, the server refuses if it is no
+  // longer the one it finds, and records it.
+  const [distinct, setDistinct] = useState<Record<string, string>>({});
+  function markDistinct(account: FinancialAccountListEntity) {
+    const twin = account.looksLike;
+    if (!twin) return;
+    setDistinct(previous => ({ ...previous, [account.id]: twin }));
   }
   function distinctFlag(account: FinancialAccountEntity) {
-    return distinct.includes(account.id) ? { confirmDistinct: true } : {};
+    const twin = distinct[account.id];
+    return twin === undefined ? {} : { confirmDistinct: twin };
   }
   const inFlight = useRef(new Set<string>());
   const loadRun = useRef(0);

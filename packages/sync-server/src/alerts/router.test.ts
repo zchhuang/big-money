@@ -9,10 +9,10 @@ import { createVault } from '#plaid/vault';
 import { createProfileService } from '#profiles/service';
 
 import { createAlertsRouter } from './router';
-import type { OpenAlerts } from './router';
+import type { OpenAlerts, OpenSettings } from './router';
 import { connectionAttention } from './sources/connection-attention';
 
-import { createAlertStore } from './index';
+import { createAlertSettings, createAlertStore } from './index';
 
 const vault = createVault(randomBytes(32));
 // valid-token signs in as genericAdmin, valid-token-user as genericUser; ME
@@ -25,10 +25,41 @@ const T0 = Date.parse('2026-12-12T12:00:00Z');
 function store(profileId: string) {
   return createAlertStore(getAccountDb().db, vault, profileId);
 }
-function app(open: OpenAlerts = store) {
+// Each profile's own fixture account, in USD.
+const ACCOUNTS: Record<
+  string,
+  { id: string; type: string; currency: { code: string; scale: number } }[]
+> = {
+  [ME]: [
+    { id: 'acct-mine', type: 'bank', currency: { code: 'USD', scale: 2 } },
+  ],
+  [THEM]: [
+    { id: 'acct-theirs', type: 'bank', currency: { code: 'USD', scale: 2 } },
+  ],
+};
+function settingsOf(profileId: string) {
+  return createAlertSettings(
+    getAccountDb().db,
+    vault,
+    profileId,
+    () => ACCOUNTS[profileId] ?? [],
+  );
+}
+function app(
+  open: OpenAlerts = store,
+  openSettings: OpenSettings = settingsOf,
+  onSettingsChanged?: (profileId: string) => void,
+) {
   return express()
     .use(express.json())
-    .use(createAlertsRouter(open, () => T0 + 1000));
+    .use(
+      createAlertsRouter(
+        open,
+        () => T0 + 1000,
+        openSettings,
+        onSettingsChanged,
+      ),
+    );
 }
 function raise(profileId: string, connectionId: string) {
   const [id] = store(profileId).apply(
@@ -58,6 +89,14 @@ afterEach(() => {
     ME,
     THEM,
   ]);
+  getAccountDb().mutate(
+    'DELETE FROM alert_profile_settings WHERE profile_id IN (?, ?)',
+    [ME, THEM],
+  );
+  getAccountDb().mutate(
+    'DELETE FROM alert_person_settings WHERE user_id IN (?, ?)',
+    ['genericAdmin', 'genericUser'],
+  );
 });
 
 describe('/alerts', () => {
@@ -152,5 +191,137 @@ describe('/alerts', () => {
       .set('x-actual-token', 'valid-token')
       .send({ ids: ['x'] });
     expect(read.status).toBe(503);
+  });
+
+  describe('/settings', () => {
+    it("reads and changes the profile's settings and the person's own", async () => {
+      const changed = await request(app())
+        .patch('/settings')
+        .set('x-actual-token', 'valid-token')
+        .send({
+          profile: {
+            'balance.low': {
+              enabled: true,
+              accounts: [
+                {
+                  accountId: 'acct-mine',
+                  threshold: { code: 'USD', scale: 2, minor: '25000' },
+                },
+              ],
+            },
+          },
+          person: { timezone: 'Europe/Berlin', summaryTime: '07:15' },
+        });
+      expect(changed.status).toBe(200);
+      expect(changed.body.data.profile['balance.low']).toEqual({
+        enabled: true,
+        accounts: [
+          {
+            accountId: 'acct-mine',
+            threshold: { code: 'USD', scale: 2, minor: '25000' },
+          },
+        ],
+      });
+      // Read back through the route, and from storage directly.
+      const read = await request(app())
+        .get('/settings')
+        .set('x-actual-token', 'valid-token');
+      expect(read.body).toEqual({ status: 'ok', data: changed.body.data });
+      expect(
+        getAccountDb().all(
+          'SELECT user_id, timezone, summary_time FROM alert_person_settings',
+        ),
+      ).toEqual([
+        {
+          user_id: 'genericAdmin',
+          timezone: 'Europe/Berlin',
+          summary_time: '07:15',
+        },
+      ]);
+    });
+
+    it("refuses another profile's account, saves nothing, and keeps each profile's settings apart", async () => {
+      const refused = await request(app())
+        .patch('/settings')
+        .set('x-actual-token', 'valid-token-user')
+        .send({
+          profile: {
+            'balance.low': {
+              enabled: true,
+              accounts: [
+                {
+                  accountId: 'acct-mine',
+                  threshold: { code: 'USD', scale: 2, minor: '1' },
+                },
+              ],
+            },
+          },
+        });
+      expect(refused.status).toBe(400);
+      expect(refused.body).toEqual({
+        status: 'error',
+        reason: 'invalid-alert-account',
+      });
+      expect(
+        getAccountDb().all('SELECT * FROM alert_profile_settings'),
+      ).toEqual([]);
+
+      await request(app())
+        .patch('/settings')
+        .set('x-actual-token', 'valid-token')
+        .send({ profile: { 'transaction.large': { enabled: false } } });
+      const theirs = await request(app())
+        .get('/settings')
+        .set('x-actual-token', 'valid-token-user');
+      expect(theirs.body.data.profile['transaction.large'].enabled).toBe(true);
+    });
+
+    it('queues an evaluation of the profile after a change, and none after a refusal', async () => {
+      const queued: string[] = [];
+      const withQueue = app(store, settingsOf, profileId =>
+        queued.push(profileId),
+      );
+      await request(withQueue)
+        .patch('/settings')
+        .set('x-actual-token', 'valid-token')
+        .send({ person: { summaryTime: '25:00' } });
+      expect(queued).toEqual([]);
+      const changed = await request(withQueue)
+        .patch('/settings')
+        .set('x-actual-token', 'valid-token')
+        .send({ profile: { 'transaction.large': { enabled: false } } });
+      expect(changed.status).toBe(200);
+      expect(queued).toEqual([ME]);
+    });
+
+    it('still answers the change when queueing the evaluation fails', async () => {
+      const res = await request(
+        app(store, settingsOf, () => {
+          throw new Error('jobs-unavailable');
+        }),
+      )
+        .patch('/settings')
+        .set('x-actual-token', 'valid-token')
+        .send({ profile: { 'transaction.large': { enabled: false } } });
+      expect(res.status).toBe(200);
+      expect(res.body.data.profile['transaction.large'].enabled).toBe(false);
+    });
+
+    it('answers 503 when alerts are off', async () => {
+      const off = app(
+        () => null,
+        () => null,
+      );
+      const read = await request(off)
+        .get('/settings')
+        .set('x-actual-token', 'valid-token');
+      expect(read.status).toBe(503);
+      expect(read.body.reason).toBe('alerts-disabled');
+    });
+
+    it('needs a signed-in person', async () => {
+      const res = await request(app()).get('/settings');
+      expect(res.status).toBe(401);
+    });
   });
 });

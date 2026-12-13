@@ -1,8 +1,8 @@
 import type {
   AlertEntity,
+  AlertMoney,
   BackupProblem,
   BankConnectionHealth,
-  LargeTransactionPayload,
 } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
 
@@ -24,6 +24,7 @@ export type AlertText = {
 
 type ConnectionAlert = Extract<AlertEntity, { type: 'connection.attention' }>;
 type LargeAlert = Extract<AlertEntity, { type: 'transaction.large' }>;
+type LowAlert = Extract<AlertEntity, { type: 'balance.low' }>;
 
 // The alert carries the connection's health fields as Bank Sync read them;
 // the times Bank Sync shows beside them are not part of the alert.
@@ -75,16 +76,23 @@ function backupProblemPhrase(t: TFunction, problem: BackupProblem): string {
 }
 
 /** An exact amount in its own currency, as money out (no minus sign). */
-export function formatOutflow(
-  amount: LargeTransactionPayload['amount'],
-  language: string,
-) {
+export function formatOutflow(amount: AlertMoney, language: string) {
   const minor = BigInt(amount.minor);
+  return formatMoney(
+    { ...amount, minor: (minor < 0n ? -minor : minor).toString() },
+    language,
+  );
+}
+
+/** An exact amount in its own currency, with its sign. */
+export function formatMoney(amount: AlertMoney, language: string) {
+  const minor = BigInt(amount.minor);
+  const sign = minor < 0n ? '-' : '';
   const units = minor < 0n ? -minor : minor;
   const divisor = 10n ** BigInt(amount.scale);
   const whole = units / divisor;
   const fraction = (units % divisor).toString().padStart(amount.scale, '0');
-  const decimal = amount.scale > 0 ? `${whole}.${fraction}` : `${whole}`;
+  const decimal = `${sign}${amount.scale > 0 ? `${whole}.${fraction}` : whole}`;
   try {
     return new Intl.NumberFormat(language, {
       style: 'currency',
@@ -139,15 +147,75 @@ function describeLarge(
     title,
     status: { label, tone: alert.state === 'open' ? 'attention' : 'quiet' },
     hint,
-    when:
-      alert.state === 'resolved' && alert.resolvedAt
-        ? t('resolved {{age}} ago', {
-            age: formatAge(t, alert.resolvedAt, now),
-          })
-        : now - Date.parse(alert.openedAt) < 60_000
-          ? t('just now')
-          : t('{{age}} ago', { age: formatAge(t, alert.openedAt, now) }),
+    when: openedOrResolved(t, alert, now),
   };
+}
+
+function resolvedWhen(t: TFunction, resolvedAt: string, now: number) {
+  return now - Date.parse(resolvedAt) < 60_000
+    ? t('resolved just now')
+    : t('resolved {{age}} ago', { age: formatAge(t, resolvedAt, now) });
+}
+
+function openedOrResolved(t: TFunction, alert: AlertEntity, now: number) {
+  return alert.state === 'resolved' && alert.resolvedAt
+    ? resolvedWhen(t, alert.resolvedAt, now)
+    : now - Date.parse(alert.openedAt) < 60_000
+      ? t('just now')
+      : t('{{age}} ago', { age: formatAge(t, alert.openedAt, now) });
+}
+
+function describeLow(
+  t: TFunction,
+  alert: LowAlert,
+  now: number,
+  language: string,
+): AlertText {
+  const { accountName, balance } = alert.payload;
+  return {
+    title: accountName,
+    status: {
+      label: formatMoney(balance, language),
+      tone: alert.state === 'open' ? 'attention' : 'quiet',
+    },
+    hint: lowHint(t, alert, language),
+    when: openedOrResolved(t, alert, now),
+  };
+}
+
+/** `a` below `b`, exactly, in the same currency. */
+function isBelow(a: AlertMoney, b: AlertMoney) {
+  const scale = Math.max(a.scale, b.scale);
+  return (
+    BigInt(a.minor) * 10n ** BigInt(scale - a.scale) <
+    BigInt(b.minor) * 10n ** BigInt(scale - b.scale)
+  );
+}
+
+function lowHint(t: TFunction, alert: LowAlert, language: string) {
+  const { balance, threshold, recoversAt, ended } = alert.payload;
+  if (alert.state === 'open') {
+    // Back over the threshold, but not yet clear of it: still open.
+    return isBelow(balance, threshold)
+      ? t('Below the {{threshold}} you set.', {
+          threshold: formatMoney(threshold, language),
+        })
+      : t('Not yet back above {{amount}}.', {
+          amount: formatMoney(recoversAt, language),
+        });
+  }
+  switch (ended) {
+    case 'recovered':
+      return t('Back to {{balance}}.', {
+        balance: formatMoney(balance, language),
+      });
+    case 'unwatched':
+      return t('No longer watched.');
+    case 'turned-off':
+      return t('Low-balance alerts were turned off.');
+    default:
+      return t('No longer low.');
+  }
 }
 
 /**
@@ -174,28 +242,23 @@ export function describeAlert(
       hint: t('Keep your old key: backups made before {{date}} need it.', {
         date,
       }),
-      when:
-        now - Date.parse(alert.openedAt) < 60_000
-          ? t('just now')
-          : t('{{age}} ago', { age: formatAge(t, alert.openedAt, now) }),
+      when: openedOrResolved(t, alert, now),
     };
   }
-  const resolved = alert.state === 'resolved' && alert.resolvedAt;
-  const resolvedWhen = !resolved
-    ? null
-    : now - Date.parse(resolved) < 60_000
-      ? t('resolved just now')
-      : t('resolved {{age}} ago', { age: formatAge(t, resolved, now) });
+  if (alert.type === 'balance.low') {
+    return describeLow(t, alert, now, language);
+  }
+  const resolvedAt = alert.state === 'resolved' ? alert.resolvedAt : null;
 
   if (alert.type === 'backup.attention') {
     const title = t('Server backups');
-    if (resolvedWhen) {
+    if (resolvedAt) {
       return {
         title,
         status: { label: t('resolved'), tone: 'ok' },
         // Fixed, or turned off in Settings: either way, nothing to do.
         hint: t('Backups no longer need attention.'),
-        when: resolvedWhen,
+        when: resolvedWhen(t, resolvedAt, now),
       };
     }
     const { reason, code, lastSuccessAt, skipped } = alert.payload;
@@ -237,12 +300,12 @@ export function describeAlert(
   }
 
   const title = alert.payload.institutionName ?? t('Bank connection');
-  if (resolvedWhen) {
+  if (resolvedAt) {
     return {
       title,
       status: { label: t('resolved'), tone: 'ok' },
       hint: t('This connection is working again.'),
-      when: resolvedWhen,
+      when: resolvedWhen(t, resolvedAt, now),
     };
   }
   const health = healthOf(alert);

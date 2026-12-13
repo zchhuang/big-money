@@ -15,6 +15,7 @@ export type HeldSentence = { why: string; ends: string };
 export function describeHeld(t: TFunction, row: HeldRow): HeldSentence {
   if (row.kind === 'removal') return describeRemoval(t, row);
   if (row.kind === 'opening') return describeOpening(t, row);
+  if (row.kind === 'valuation') return describeValuation(t, row);
   switch (row.reason) {
     case 'locked':
       return {
@@ -75,6 +76,8 @@ export function describeHeld(t: TFunction, row: HeldRow): HeldSentence {
             ),
             ends: elsewhere(t),
           };
+    case 'value-incomplete':
+      return valueIncomplete(t);
     default:
       return unknownReason(t, row.reason);
   }
@@ -125,6 +128,8 @@ function describeRemoval(t: TFunction, row: HeldRow): HeldSentence {
         ),
         ends: t('Reopen the account to let the removal in, or delete it.'),
       };
+    case 'value-incomplete':
+      return valueIncomplete(t);
     default:
       return unknownReason(t, row.reason);
   }
@@ -181,9 +186,77 @@ function describeOpening(t: TFunction, row: HeldRow): HeldSentence {
         ),
         ends: syncs(t),
       };
+    case 'value-incomplete':
+      return valueIncomplete(t);
     default:
       return unknownReason(t, row.reason);
   }
+}
+
+/** A month's change in an investment account's market value (W5.1). */
+function describeValuation(t: TFunction, row: HeldRow): HeldSentence {
+  switch (row.reason) {
+    case 'locked':
+      return {
+        why: t(
+          'You reconciled this market value change, so bank sync does not change it.',
+        ),
+        ends: t('Unreconcile it to let the change in, or keep it as it is.'),
+      };
+    case 'split':
+      return {
+        why: t(
+          'You split this market value change, so bank sync does not change it.',
+        ),
+        ends: t('Remove the split to let the change in.'),
+      };
+    case 'duplicate-rows':
+      return {
+        why: t(
+          'Bank sync cannot tell which copy of this market value change is its own: there is more than one, or the one it wrote has not reached this budget yet.',
+        ),
+        ends: t(
+          'If you see two, delete the one you do not want. Otherwise it clears once this budget syncs.',
+        ),
+      };
+    case 'account-unavailable':
+      return row.rowId
+        ? {
+            why: t(
+              'The account is closed, so bank sync does not change its market value.',
+            ),
+            ends: t('Reopen the account to let the change in.'),
+          }
+        : {
+            why: t(
+              'The account is closed or deleted, so bank sync does not record its market value.',
+            ),
+            ends: elsewhere(t),
+          };
+    case 'missing-row':
+    case 'mapping-conflict':
+      return {
+        why: t(
+          'Another device recorded this market value change, and it has not reached this budget yet.',
+        ),
+        ends: syncs(t),
+      };
+    case 'value-incomplete':
+      return valueIncomplete(t);
+    default:
+      return unknownReason(t, row.reason);
+  }
+}
+
+// A month whose change in market value is unknown: a holding had no price
+// (W5.1). Only a valuation is held for it.
+function valueIncomplete(t: TFunction): HeldSentence {
+  return {
+    why: t(
+      'A holding in this investment account had no price this month, so its change in market value is not known. Bank sync does not record it.',
+    ),
+    ends: t('It is recorded once the price arrives, at a later sync.'),
+  };
 }
 
 function syncs(t: TFunction) {

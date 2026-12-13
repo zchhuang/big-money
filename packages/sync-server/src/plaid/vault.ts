@@ -1,4 +1,10 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHmac,
+  hkdfSync,
+  randomBytes,
+} from 'node:crypto';
 
 // AAD binds each encrypted value to its budget, Item, and record identity.
 // The master key lives outside SQLite and must be backed up separately.
@@ -46,6 +52,18 @@ export function createVault(key: Buffer) {
       } catch {
         throw new Error('Invalid Plaid ciphertext');
       }
+    },
+    /**
+     * A keyed, one-way digest of `value`: the same value and context give
+     * the same digest, and nothing gives the value back. The key is derived
+     * from the master key for `context` alone, so a digest made for one
+     * context (a profile's alert keys) says nothing about another.
+     */
+    digest(value: string, context: string): string {
+      const derived = Buffer.from(
+        hkdfSync('sha256', key, Buffer.alloc(0), `digest:${context}`, 32),
+      );
+      return createHmac('sha256', derived).update(value).digest('base64url');
     },
   };
 }

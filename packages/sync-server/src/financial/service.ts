@@ -16,9 +16,11 @@ import type {
   AccountBalance,
   AccountDefinition,
   AccountEntry,
+  AdoptedRow,
   FinancialAccount,
   FinancialTransaction,
   IngestionResult,
+  MappingSnapshot,
   Observation,
   Source,
   SourceBatch,
@@ -36,8 +38,10 @@ import {
   createPortfolioService,
   validatePortfolioBatch,
 } from './portfolio/service';
+import { trackingRows } from './portfolio/tracking';
 import { valueHistory } from './portfolio/valuation';
-import { buildLedgerProjection } from './projection';
+import { buildLedgerProjection, valuationKey } from './projection';
+import type { Tracking } from './projection';
 import type { RefundRepository } from './refunds/repository';
 import { createRefundService, undoOfPick } from './refunds/service';
 import type { FinancialRepository } from './repository';
@@ -160,22 +164,33 @@ function latestBalances(balances: readonly StoredAccountBalance[]) {
 // through another connection (a Plaid Item linked again), unless the owner
 // said the two are different accounts. Two accounts of one connection (cards
 // of one login that report the same mask) never count as one.
-function twinAmong(me: AccountEntry, mapped: readonly AccountEntry[]) {
+// Whether a connection's latest batch left an account out: the source no
+// longer reports it there (it may have been given a new ID).
+type IsGone = (
+  accountId: string,
+  connection: FinancialAccount['connections'][number],
+) => boolean;
+function twinsAmong(
+  me: AccountEntry,
+  mapped: readonly AccountEntry[],
+  isGone: IsGone,
+) {
   const fingerprint = me.definition.fingerprint;
-  if (fingerprint === undefined) return undefined;
-  const mine = new Set(
-    me.account.connections.map(c => `${c.provider}\u0000${c.connectionId}`),
-  );
-  return mapped.find(
-    other =>
-      other.account.id !== me.account.id &&
-      other.definition.fingerprint === fingerprint &&
-      !other.account.connections.some(c =>
-        mine.has(`${c.provider}\u0000${c.connectionId}`),
-      ) &&
-      !(me.definition.distinctFrom ?? []).includes(other.account.id) &&
-      !(other.definition.distinctFrom ?? []).includes(me.account.id),
-  )?.account.id;
+  if (fingerprint === undefined) return [];
+  return mapped
+    .filter(
+      other =>
+        other.account.id !== me.account.id &&
+        other.definition.fingerprint === fingerprint &&
+        // Two accounts one connection still reports are two accounts; one
+        // it stopped reporting may be the same account under a new ID.
+        sharedConnections(other.account, me.account).every(c =>
+          isGone(other.account.id, c),
+        ) &&
+        !(me.definition.distinctFrom ?? []).includes(other.account.id) &&
+        !(other.definition.distinctFrom ?? []).includes(me.account.id),
+    )
+    .map(other => other.account.id);
 }
 // A start date: a calendar day or null (all history); left out only to undo
 // a replacement, which puts the old one back.
@@ -191,9 +206,9 @@ function validStartDate(
     throw new Error('invalid-financial-date');
   }
 }
-// Whether two accounts share a connection (siblings of one login).
-function shareConnection(a: FinancialAccount, b: FinancialAccount) {
-  return a.connections.some(c =>
+// The connections two accounts share (siblings of one login).
+function sharedConnections(a: FinancialAccount, b: FinancialAccount) {
+  return a.connections.filter(c =>
     b.connections.some(
       d => d.provider === c.provider && d.connectionId === c.connectionId,
     ),
@@ -278,11 +293,14 @@ export function createFinancialService(
       (existing.actualTransactionId &&
         existing.actualTransactionId !== actualTransactionId) ||
       (holder && holder !== id) ||
-      repository.openingForActual(fileId, actualTransactionId)
+      repository.openingForActual(fileId, actualTransactionId) ||
+      portfolioRepository.valuationForActual(fileId, actualTransactionId)
     ) {
       throw new Error('financial-transaction-already-mapped');
     }
     repository.mapTransaction(fileId, id, actualTransactionId);
+    // Whether this recorded a pair, rather than acknowledging one again.
+    return existing.actualTransactionId !== actualTransactionId;
   }
   // The budget row holding an account's opening. One row per opening, and a
   // row holds one opening or one transaction, never both.
@@ -301,11 +319,75 @@ export function createFinancialService(
     if (
       (existing && existing !== actualTransactionId) ||
       (holder && holder !== id) ||
-      repository.transactionForActual(fileId, actualTransactionId)
+      repository.transactionForActual(fileId, actualTransactionId) ||
+      portfolioRepository.valuationForActual(fileId, actualTransactionId)
     ) {
       throw new Error('financial-transaction-already-mapped');
     }
     repository.acknowledgeOpening(fileId, id, actualTransactionId);
+    return existing !== actualTransactionId;
+  }
+  // The budget row holding one month's valuation row of an investment
+  // account mapped in this budget (W5.1). A row holds one valuation, and
+  // nothing else; repeating the same pair is harmless.
+  function acknowledgeValuation(
+    fileId: string,
+    id: string,
+    month: string,
+    actualTransactionId: string,
+  ) {
+    identifier(id);
+    identifier(actualTransactionId);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      throw new Error('invalid-acknowledgement');
+    }
+    const acct = account(id, fileId);
+    if (acct.actualAccountId === null) {
+      throw new Error('financial-account-not-mapped');
+    }
+    if (acct.type !== 'investment') {
+      throw new Error('financial-portfolio-account-not-investment');
+    }
+    const existing = portfolioRepository
+      .valuationRows(fileId)
+      .get(valuationKey(id, month));
+    if (existing === actualTransactionId) return;
+    if (
+      existing ||
+      portfolioRepository.valuationForActual(fileId, actualTransactionId) ||
+      repository.openingForActual(fileId, actualTransactionId) ||
+      repository.transactionForActual(fileId, actualTransactionId)
+    ) {
+      throw new Error('financial-transaction-already-mapped');
+    }
+    portfolioRepository.acknowledgeValuation(
+      fileId,
+      id,
+      month,
+      actualTransactionId,
+    );
+  }
+  // Each mapped investment account's tracking rows, from its value history.
+  function trackingOf(accounts: Iterable<FinancialAccount>) {
+    const result = new Map<string, Tracking>();
+    let securities: ReadonlyMap<string, Security> | null = null;
+    for (const acct of accounts) {
+      if (acct.type !== 'investment' || acct.actualAccountId === null) {
+        continue;
+      }
+      const latest = portfolio.reads.latestHoldings(acct.id);
+      if (!latest) continue;
+      securities ??= securityMap();
+      const rows = trackingRows(
+        valueHistory(
+          portfolioRepository.snapshots(acct.id),
+          securities,
+          acct.currency,
+        ),
+      );
+      if (rows) result.set(acct.id, { rows, asOf: latest.confirmedAt });
+    }
+    return result;
   }
   function writeAlias(source: Source, externalId: string, id: string) {
     const previous = repository.transactionSource(source, externalId);
@@ -687,6 +769,8 @@ export function createFinancialService(
       budgetCurrency,
       latestBalances(repository.balances()),
       repository.openingRows(fileId),
+      trackingOf(accounts.values()),
+      portfolioRepository.valuationRows(fileId),
     );
     return {
       ...plan,
@@ -698,25 +782,38 @@ export function createFinancialService(
   // like (lists only; each account is unsealed once).
   function lookalikes(entries: readonly AccountEntry[]) {
     const mapped = entries.filter(e => e.account.actualAccountId !== null);
+    const isGone = goneFrom();
     const result = new Map<string, string>();
     for (const entry of entries) {
       if (entry.account.actualAccountId !== null) continue;
-      const twin = twinAmong(entry, mapped);
+      const [twin] = twinsAmong(entry, mapped, isGone);
       if (twin !== undefined) result.set(entry.account.id, twin);
     }
     return result;
   }
-  // The mapped account this one looks like in a budget, reading only the
-  // accounts mapped there.
-  function twinOf(id: string, fileId: string) {
+  // Reads which accounts each connection stopped reporting (SQL only).
+  function goneFrom(): IsGone {
+    const collections = repository.accountCollections();
+    return (accountId, connection) =>
+      collections
+        .get(accountId)
+        ?.find(
+          c =>
+            c.provider === connection.provider &&
+            c.connectionId === connection.connectionId,
+        )?.missing === true;
+  }
+  // The mapped accounts this one looks like in a budget, first the one the
+  // list names, reading only the accounts mapped there.
+  function twinsOf(id: string, fileId: string): string[] {
     const me = repository.accountEntry(id, fileId);
-    if (!me?.definition.fingerprint) return undefined;
+    if (!me?.definition.fingerprint) return [];
     const mapped = repository
       .mappedAccountIds(fileId)
       .filter(other => other !== id)
       .map(other => repository.accountEntry(other, fileId))
       .filter((entry): entry is AccountEntry => entry !== undefined);
-    return twinAmong(me, mapped);
+    return twinsAmong(me, mapped, goneFrom());
   }
   function mapInTransaction(
     id: string,
@@ -725,8 +822,8 @@ export function createFinancialService(
     importStartDate: string | null,
     {
       guard = true,
-      confirmDistinct = false,
-    }: { guard?: boolean; confirmDistinct?: boolean } = {},
+      confirmDistinct,
+    }: { guard?: boolean; confirmDistinct?: string } = {},
   ) {
     const existing = account(id, fileId);
     if (
@@ -739,17 +836,23 @@ export function createFinancialService(
     // row a second time, with a second opening: it replaces the old one
     // instead (plans/w2-3-replace.md, decision 6). A move keeps its own
     // account and is not asked. The owner may say it is a different
-    // account: that is recorded, and the pair is not asked about again.
-    const twin =
-      guard && existing.actualAccountId === null
-        ? twinOf(id, fileId)
-        : undefined;
-    if (twin !== undefined) {
-      if (!confirmDistinct) throw new Error('financial-account-looks-mapped');
+    // account, naming the one it was shown: refused if that is no longer
+    // the one found (the screen is out of date). Every account it looks
+    // like and was shown is then recorded, and not asked about again; any
+    // other is asked about on its own.
+    const twins =
+      guard && existing.actualAccountId === null ? twinsOf(id, fileId) : [];
+    if (twins.length > 0) {
+      if (confirmDistinct === undefined) {
+        throw new Error('financial-account-looks-mapped');
+      }
+      if (confirmDistinct !== twins[0]) {
+        throw new Error('financial-distinct-changed');
+      }
       const definition = repository.definition(id);
       repository.updateDefinition(id, {
         ...definition,
-        distinctFrom: [...(definition.distinctFrom ?? []), twin],
+        distinctFrom: [...(definition.distinctFrom ?? []), twins[0]],
       });
     }
     repository.mapAccount(fileId, id, actualId, importStartDate);
@@ -771,6 +874,8 @@ export function createFinancialService(
     if (account(id, fileId).actualAccountId === null) {
       throw new Error('financial-account-not-mapped');
     }
+    endUndo(id, fileId);
+    portfolioRepository.forgetValuationRows(fileId, id);
     repository.unmapAccount(
       fileId,
       id,
@@ -796,42 +901,102 @@ export function createFinancialService(
     actualId: string,
     replaces: string,
     importStartDate: string | null | undefined,
-  ): string | null {
+  ): {
+    start: string | null;
+    isUndo: boolean;
+    /** The replaced account's mapping here, read before the unmap. */
+    mapping?: MappingSnapshot;
+  } {
     const old = account(replaces, fileId);
     const mine = account(id, fileId);
+    // An investment account's budget side is its valuation rows (W5.1),
+    // which an unmap forgets and the replacement record does not keep: it
+    // is never replaced, nor replaces another, here.
+    if (old.type === 'investment' || mine.type === 'investment') {
+      throw new Error('financial-replace-investment');
+    }
+    // An undo: the record of what `replaces` replaced here, which the first
+    // sync that writes to it, or its unmapping, clears.
+    const record = repository.definition(replaces).replaced?.[fileId];
+    const isUndo = record?.account === id;
+    // A sibling of one connection only once the connection stopped
+    // reporting it (the bank account given a new ID there), or to undo
+    // that replacement, when the connection still reports the new one.
+    const isGone = goneFrom();
     if (
       old.id === id ||
       old.actualAccountId !== actualId ||
-      shareConnection(old, mine)
+      (!isUndo && !sharedConnections(old, mine).every(c => isGone(old.id, c)))
     ) {
       throw new Error('financial-replace-mismatch');
     }
-    const oldDefinition = repository.definition(replaces);
-    const record = oldDefinition.replaced?.[fileId];
     const start =
       importStartDate !== undefined
         ? importStartDate
-        : record?.account === id
+        : isUndo
           ? record.importStartDate
           : undefined;
-    if (start === undefined) throw new Error('invalid-financial-date');
+    if (start === undefined) throw new Error('financial-undo-expired');
+    // The old mapping exactly as stored (its opening and every row link),
+    // read before the unmap drops it, so an undo puts it back as it was.
+    const mapping = isUndo
+      ? undefined
+      : repository.mappingSnapshot(fileId, replaces);
     unmapInTransaction(replaces, fileId);
-    if (record) {
-      const { [fileId]: _undone, ...rest } = oldDefinition.replaced ?? {};
-      repository.updateDefinition(replaces, {
-        ...oldDefinition,
-        replaced: rest,
-      });
+    // An undo puts things back as they were, with nothing to undo. A row
+    // the snapshot holds that another link holds now (the new account's
+    // pending removal of an adopted row) means it can no longer be.
+    if (isUndo) {
+      if (record.mapping) {
+        if (!isFree(fileId, id, record.mapping)) {
+          throw new Error('financial-undo-expired');
+        }
+        repository.restoreMapping(fileId, id, record.mapping);
+      }
+      return { start, isUndo };
     }
     const definition = repository.definition(id);
     repository.updateDefinition(id, {
       ...definition,
       replaced: {
         ...definition.replaced,
-        [fileId]: { account: replaces, importStartDate: old.importStartDate },
+        [fileId]: {
+          account: replaces,
+          importStartDate: old.importStartDate,
+          ...(mapping ? { mapping } : {}),
+        },
       },
     });
-    return start;
+    return { start, isUndo, mapping };
+  }
+  // Whether every budget row a snapshot links is free for `id` to hold
+  // again: held by nothing, or already by the same transaction or opening.
+  function isFree(fileId: string, id: string, snapshot: MappingSnapshot) {
+    const opening = snapshot.openingTransactionId;
+    if (
+      opening !== null &&
+      (repository.transactionForActual(fileId, opening) ||
+        (repository.openingForActual(fileId, opening) ?? id) !== id ||
+        portfolioRepository.valuationForActual(fileId, opening))
+    ) {
+      return false;
+    }
+    return snapshot.transactions.every(
+      ({ transactionId, actualTransactionId }) =>
+        actualTransactionId === null ||
+        ((repository.transactionForActual(fileId, actualTransactionId) ??
+          transactionId) === transactionId &&
+          !repository.openingForActual(fileId, actualTransactionId) &&
+          !portfolioRepository.valuationForActual(fileId, actualTransactionId)),
+    );
+  }
+  // A replacement can be undone until the first sync writes to the new
+  // account here, or it is unmapped: then its record goes (D5).
+  function endUndo(id: string, fileId: string) {
+    const definition = repository.definition(id);
+    if (!definition.replaced?.[fileId]) return;
+    const { [fileId]: _ended, ...rest } = definition.replaced;
+    repository.updateDefinition(id, { ...definition, replaced: rest });
   }
   // This account's part of the budget's plan: its rows and its opening. The
   // revision hashes them without the Actual account's ID, so a preview for an
@@ -1035,8 +1200,11 @@ export function createFinancialService(
       {
         preview: expected,
         moveFrom,
+        offBudget,
         replaces,
-        confirmDistinct = false,
+        confirmDistinct,
+        adopt,
+        adoptOpening,
       }: {
         // The preview the user confirmed: refused if what it showed changed.
         preview?: { revision: string; budgetCurrency: string };
@@ -1044,22 +1212,41 @@ export function createFinancialService(
         // mapped again in the same transaction, so a refused move keeps the
         // old mapping; refused if the mapping is no longer this.
         moveFrom?: string;
+        // The app says the budget account is off budget. An investment
+        // account maps only to one (W5.1): on budget its value would count
+        // as income. The app checks first; this holds for any caller.
+        offBudget?: boolean;
         // A replacement: the financial account that fills this Actual
         // account now (the old link of a bank account linked again). It is
         // unmapped in the same transaction; refused unless it is mapped
         // here to this Actual account. Mapping it back the same way undoes
         // the replacement.
         replaces?: string;
-        // The owner says this account is not the mapped one it looks like.
-        confirmDistinct?: boolean;
+        // The owner says this account is not the mapped one it looks like,
+        // naming the account it was shown.
+        confirmDistinct?: string;
+        // In a replacement, the budget rows the new account takes over
+        // (each the old account's, paired with one of the new account's
+        // transactions) and the old opening row. Recorded in the same
+        // transaction, so the next sync's acknowledgement of them writes
+        // nothing new and the replacement can still be undone.
+        adopt?: readonly AdoptedRow[];
+        adoptOpening?: string;
       } = {},
     ) {
       activeBudget(fileId);
       identifier(actualId);
       if (moveFrom !== undefined) identifier(moveFrom);
+      const adopts = adopt !== undefined || adoptOpening !== undefined;
+      if (adopts && replaces === undefined) {
+        throw new Error('invalid-financial-adoption');
+      }
       if (replaces !== undefined) identifier(replaces);
       if (moveFrom !== undefined && replaces !== undefined) {
         throw new Error('invalid-financial-replacement');
+      }
+      if (account(id, fileId).type === 'investment' && offBudget !== true) {
+        throw new Error('investment-needs-off-budget');
       }
       validStartDate(importStartDate, replaces);
       return repository.atomic(() => {
@@ -1069,7 +1256,7 @@ export function createFinancialService(
           }
           if (moveFrom !== actualId) unmapInTransaction(id, fileId);
         }
-        const start =
+        const replaced =
           replaces !== undefined
             ? replaceInTransaction(
                 id,
@@ -1078,7 +1265,11 @@ export function createFinancialService(
                 replaces,
                 importStartDate,
               )
-            : importStartDate;
+            : undefined;
+        if (replaced?.isUndo && adopts) {
+          throw new Error('invalid-financial-adoption');
+        }
+        const start = replaced ? replaced.start : importStartDate;
         if (start === undefined) throw new Error('invalid-financial-date');
         mapInTransaction(id, fileId, actualId, start, {
           guard: moveFrom === undefined,
@@ -1092,6 +1283,29 @@ export function createFinancialService(
             expected.revision
         ) {
           throw new Error('financial-preview-changed');
+        }
+        // Only the replaced account's own rows here, as its mapping held
+        // them, can be taken over: never another row of the budget.
+        const oldRows = new Set(
+          (replaced?.mapping?.transactions ?? []).flatMap(t =>
+            t.actualTransactionId === null ? [] : [t.actualTransactionId],
+          ),
+        );
+        for (const { canonicalId, actualTransactionId } of adopt ?? []) {
+          identifier(canonicalId);
+          if (
+            transaction(canonicalId, fileId).value.accountId !== id ||
+            !oldRows.has(actualTransactionId)
+          ) {
+            throw new Error('financial-adoption-mismatch');
+          }
+          acknowledgeTransaction(fileId, canonicalId, actualTransactionId);
+        }
+        if (adoptOpening !== undefined) {
+          if (adoptOpening !== replaced?.mapping?.openingTransactionId) {
+            throw new Error('financial-adoption-mismatch');
+          }
+          acknowledgeOpening(fileId, id, adoptOpening);
         }
         return account(id, fileId);
       });
@@ -1108,8 +1322,8 @@ export function createFinancialService(
       budgetCurrency: string,
       {
         replaces,
-        confirmDistinct = false,
-      }: { replaces?: string; confirmDistinct?: boolean } = {},
+        confirmDistinct,
+      }: { replaces?: string; confirmDistinct?: string } = {},
     ): MappingPreview {
       activeBudget(fileId);
       identifier(actualId);
@@ -1134,7 +1348,7 @@ export function createFinancialService(
                   actualId,
                   replaces,
                   importStartDate,
-                )
+                ).start
               : importStartDate;
           if (start === undefined) throw new Error('invalid-financial-date');
           // A preview of a move is asked like a plain mapping; only an
@@ -1229,16 +1443,27 @@ export function createFinancialService(
         transactions,
         removals,
         openings = [],
+        valuations = [],
         transfers: transferReports = [],
         refunds: refundReports = [],
       }: LedgerAcknowledgement,
     ) {
       activeBudget(fileId);
       repository.atomic(() => {
+        // The accounts a sync wrote a new row or opening to, or removed a
+        // row from, whose replacement can no longer be undone. A pair
+        // acknowledged again (the rows a replacement adopted, every sync)
+        // writes nothing.
+        const written = new Set<string>();
         for (const { canonicalId, actualTransactionId } of transactions) {
           identifier(canonicalId);
-          requireInBudget(transaction(canonicalId).value, fileId);
-          acknowledgeTransaction(fileId, canonicalId, actualTransactionId);
+          const { value } = transaction(canonicalId);
+          requireInBudget(value, fileId);
+          if (
+            acknowledgeTransaction(fileId, canonicalId, actualTransactionId)
+          ) {
+            written.add(value.accountId);
+          }
         }
         for (const canonicalId of removals) {
           identifier(canonicalId);
@@ -1248,9 +1473,29 @@ export function createFinancialService(
             throw new Error('financial-transaction-not-removed');
           }
           repository.acknowledgeRemoval(fileId, canonicalId);
+          // An applied removal deletes the row: an undo would link a row
+          // that is gone.
+          written.add(record.value.accountId);
         }
         for (const { financialAccountId, actualTransactionId } of openings) {
-          acknowledgeOpening(fileId, financialAccountId, actualTransactionId);
+          if (
+            acknowledgeOpening(fileId, financialAccountId, actualTransactionId)
+          ) {
+            written.add(financialAccountId);
+          }
+        }
+        for (const accountId of written) endUndo(accountId, fileId);
+        for (const {
+          financialAccountId,
+          month,
+          actualTransactionId,
+        } of valuations) {
+          acknowledgeValuation(
+            fileId,
+            financialAccountId,
+            month,
+            actualTransactionId,
+          );
         }
         transfers.acknowledge(fileId, transferReports, id =>
           requireInBudget(transaction(id).value, fileId),

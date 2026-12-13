@@ -11,34 +11,40 @@ their phone. The plan, with the delivery comparison and the milestones, is
 storage, evaluation jobs, the `connection.attention` source, the inbox
 routes and loot-core handlers (M1), and the inbox screen with an unread
 count in the navigation (M2). M4.1 adds event alerts and
-`transaction.large`, with a fixed 500.00 USD threshold. There is no phone
-delivery (M3), and there are no preferences, `balance.low` or
-`summary.daily` yet (M4.2–M4.4).
+`transaction.large`. M4.2 adds settings (types on or off, thresholds,
+watched accounts, a person's timezone and summary time), `balance.low`,
+and keyed digests for the dedupe keys that would name a transaction or an
+account. There is no phone delivery (M3), no settings screen (M4.3) and no
+`summary.daily` (M4.4) yet.
 
 ## Where it lives
 
 `packages/sync-server/src/alerts/`:
 
-| File                                                        | Owns                                                                      |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `models.ts`                                                 | Alert types, severities, drafts, source and event reports, the inbox view |
-| `schema.ts`, migrations `…-alerts`, `…-alert-subject-marks` | `alerts`, `alert_user_state`, `alert_evaluations`, `alert_subject_marks`  |
-| `payloads.ts`                                               | Reading a stored payload back into its type; refuses what does not match  |
-| `repository.ts`                                             | Profile-scoped SQL, payloads sealed; the sweep's cross-profile purge      |
-| `service.ts`                                                | Raise, resolve, remove, list, mark read, dismiss; events (`applyEvents`)  |
-| `sources/connection-attention.ts`                           | Pure: connection health to alerts                                         |
-| `sources/transaction-large.ts`                              | Pure: new large outflows to event alerts                                  |
-| `sources/backup-attention.ts`                               | Pure: the backup job's status to the server owner's alert (W8.2)          |
-| `sources/backup-key-changed.ts`                             | Pure: the owner's last key replacement to a `backup.key-changed` event    |
-| `vault-key.ts`                                              | The key alerts are sealed with: `PLAID_ENCRYPTION_KEY`, Plaid on or not   |
-| `readers.ts`                                                | Gathers an event source's facts from the financial store and marks        |
-| `jobs.ts`                                                   | `alerts.evaluate`, `alerts.sweep`, `enqueueEvaluation`, `scheduleSweep`   |
-| `router.ts`                                                 | `/alerts` routes                                                          |
-| `index.ts`                                                  | `createAlertStore(db, vault, profileId)` and the public exports           |
+| File                                                                            | Owns                                                                                                                        |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `models.ts`                                                                     | Alert types, severities, drafts, source and event reports, the inbox view                                                   |
+| `schema.ts`, migrations `…-alerts`, `…-alert-subject-marks`, `…-alert-settings` | `alerts`, `alert_user_state`, `alert_evaluations`, `alert_subject_marks`, `alert_profile_settings`, `alert_person_settings` |
+| `payloads.ts`                                                                   | Reading a stored payload back into its type; refuses what does not match                                                    |
+| `repository.ts`                                                                 | Profile-scoped SQL, payloads sealed; the sweep's cross-profile purge                                                        |
+| `service.ts`                                                                    | Raise, resolve, remove, list, mark read, dismiss; events (`applyEvents`)                                                    |
+| `sources/connection-attention.ts`                                               | Pure: connection health to alerts                                                                                           |
+| `sources/transaction-large.ts`                                                  | Pure: new large outflows to event alerts                                                                                    |
+| `sources/balance-low.ts`                                                        | Pure: watched balances below their thresholds to condition alerts                                                           |
+| `sources/backup-attention.ts`                                                   | Pure: the backup job's status to the server owner's alert (W8.2)                                                            |
+| `sources/backup-key-changed.ts`                                                 | Pure: the owner's last key replacement to a `backup.key-changed` event                                                      |
+| `vault-key.ts`                                                                  | The key alerts are sealed with: `PLAID_ENCRYPTION_KEY`, Plaid on or not                                                     |
+| `readers.ts`                                                                    | Gathers each source's facts; `readProfileReports` runs the types that are on                                                |
+| `settings-repository.ts`                                                        | Settings SQL, parameters sealed                                                                                             |
+| `settings-service.ts`                                                           | Settings validation, defaults, and turning a type on or off                                                                 |
+| `jobs.ts`                                                                       | `alerts.evaluate`, `alerts.sweep`, `enqueueEvaluation`, `scheduleSweep`                                                     |
+| `router.ts`                                                                     | `/alerts` routes                                                                                                            |
+| `index.ts`                                                                      | `createAlertStore`, `createAlertSettings` and the public exports                                                            |
 
 loot-core calls the routes from `server/financial/alerts.ts`
-(`alerts-get`, `alerts-mark-read`, `alerts-dismiss`); the types are
-`AlertEntity` and `AlertInbox` in `types/models/alert.ts`.
+(`alerts-get`, `alerts-mark-read`, `alerts-dismiss`, `alerts-settings-get`,
+`alerts-settings-set`); the types are `AlertEntity`, `AlertInbox`,
+`AlertSettings` and `AlertSettingsChange` in `types/models/alert.ts`.
 
 Alerts are on exactly when the server has its vault key
 (`PLAID_ENCRYPTION_KEY`), with or without Plaid (W8.2 M2.1): the payloads
@@ -179,10 +185,64 @@ transactions", from that bank. This keeps a re-delivery from flooding a
 phone once M3 exists.
 
 **What the plain columns show.** Pending or posted lives only in the
-sealed payload; the variant is a neutral `event`. The `dedupe_key` is
-still `txn:<canonical id>`, so the database shows which canonical
-transactions were large outflows, and when. M4.2 replaces it with an HMAC
-of the id, keyed per profile from the vault (architecture ledger L025).
+sealed payload; the variant is a neutral `event`. Since M4.2 the
+`dedupe_key` is a keyed digest (HMAC-SHA-256, keyed per profile from the
+vault) of the source's own key (`txn:<id>`, or a batch's), so the
+database no longer shows which transactions were large. Open alerts are
+found by their sealed payloads (`eventsSince`), never by their keys. An
+alert raised before M4.2 under a plain key keeps that key until it
+resolves; nothing raises it twice, because the source knows its
+transaction from the payload (architecture ledger L026). The type and the
+times stay plain: someone with the database learns how many large
+transactions there were and when.
+
+**Threshold and on/off.** The threshold is the profile's setting (default
+500.00 USD; other currencies are not judged). Turned off, the type is not
+evaluated and its open alerts resolve. Turned back on, only what arrives
+after that time can raise.
+
+**Turning off cannot race an evaluation.** Turning a type off resolves its
+alerts and counts as an evaluation of it at that moment, in one
+transaction. A report read before then is older, so it changes nothing,
+even once the type is back on. `apply` also reads, inside its transaction,
+whether the type is on, and drops a report for a type that is off.
+
+### `balance.low`
+
+A condition (W10 M4.2): a watched account's latest current balance is
+below the threshold the profile set for it. Severity `warning`.
+
+- **Watched accounts** come from settings: the profile's own `bank` and
+  `wallet` (a Venmo balance) accounts, each with a threshold in its
+  currency. Off by default, with none watched.
+- **Judged** on every evaluation from the financial store's balances, the
+  latest a source reported per account. Strictly below the threshold
+  opens an alert; equal does not.
+- **It resolves only once the balance clears a margin:** the threshold
+  plus the larger of 5% of it and 25 units of its currency (200.00 USD
+  resolves at 225.00; 100,000.00 at 105,000.00). Until then the one alert
+  stays open and is not raised again, so a balance moving around the
+  threshold does not alert each time it dips. That matters most once
+  alerts reach a phone. The payload carries this as `recoversAt`.
+- **Unknown** (left as it is) while the account has no balance, or one in
+  another currency. An account that is gone has its alert deleted (as for
+  any condition subject that is gone).
+- **Why it resolved** is sealed in the payload's `ended`: `recovered`
+  (with the balance that cleared it), `unwatched` (the account is no
+  longer watched; the inbox keeps it), or `turned-off` (low balances were
+  turned off). Watched again and still low, the same alert opens again
+  without it. A condition report can carry such endings (`ended`: drafts
+  whose payload the alert resolves with).
+- **The key** is a keyed digest of `account:<id>`, as above.
+- **The payload:** account id and name, the balance, the threshold,
+  `recoversAt`, when the bank reported the balance, and, once resolved,
+  `ended`. The inbox shows the account and the balance in Mono, with
+  Dismiss, and words it by state: "Below the $X you set.", "Not yet back
+  above $Y." (over the threshold, short of the margin), and once resolved
+  "Back to $Z.", "No longer watched." or "Low-balance alerts were turned
+  off."
+- **Limit:** it uses the current balance, which can lag pending debits;
+  Plaid's available balance is not stored (plans/alerts.md, Not in M4).
 
 **Known limits** (each has a strict expected-failure test in
 `readers.test.ts`, which turns red when it is fixed):
@@ -333,6 +393,41 @@ from the framework, and no alert code runs a timer.
 An id of another profile is skipped, not an error, and nothing is written
 for it. With alerts off, `POST` answers 503 `alerts-disabled`.
 
+### Settings
+
+| Route             | Body                | Answers                                |
+| ----------------- | ------------------- | -------------------------------------- |
+| `GET /settings`   |                     | `{profile, person}`                    |
+| `PATCH /settings` | a change (any part) | the settings after it, or 400 `reason` |
+
+`PATCH`, not `PUT`: a change names only what it changes, and the rest
+stays. It is applied whole or not at all.
+
+- **`profile`** (decision 6, what is raised): `transaction.large`
+  `{enabled, threshold}` and `balance.low` `{enabled, accounts:
+  [{accountId, threshold}]}`. `connection.attention` cannot be turned off:
+  it is how the person learns collecting stopped.
+- **`person`** (how alerts reach this person): `timezone` (IANA, null until
+  the app sends one) and `summaryTime` (`HH:MM`, default `08:00`), for the
+  daily summary (M4.4).
+- **Refusals** (400, nothing saved): `invalid-alert-settings`,
+  `invalid-alert-type`, `invalid-alert-threshold` (not a positive whole
+  number of minor units, or not in a currency and scale of one of the
+  profile's accounts), `invalid-alert-account` (not this profile's bank or wallet
+  account, or listed twice; at most 50), `invalid-alert-timezone`,
+  `invalid-alert-summary-time`.
+- **Storage:** `alert_profile_settings` (one row per type once changed,
+  `params` sealed with the profile and type bound in, `enabled_at` when it
+  was last turned on) and `alert_person_settings` (per user). With alerts
+  off (Plaid unset), both routes answer 503 `alerts-disabled`.
+- **A change queues an evaluation** of the profile, so a new threshold
+  applies at once. If queueing fails, the change still stands and the
+  hourly sweep evaluates it.
+- **Unreadable stored settings** (sealed under another key, or damaged)
+  read as the defaults, with one warning per profile and type for each
+  process (`alert-settings-unreadable`, with the type only). They never
+  fail an evaluation, which would stop connection alerts too.
+
 ## The inbox screen
 
 `packages/desktop-client/src/components/alerts/`, route **`/inbox`** (the
@@ -407,7 +502,21 @@ Alerts:
   down and up.
 - `alerts/router.test.ts`: the list for the signed-in person only, marks
   stored for that person, another profile's id not marked, bad ids, no
-  session, and alerts off.
+  session, and alerts off; settings read and changed through the routes
+  and read back from storage, another profile's account refused with
+  nothing saved, each profile's settings apart, 503 when off, and no
+  session.
+- `alerts/settings-service.test.ts` (real SQLite): the defaults; a change
+  saved, the rest kept, amounts and account ids sealed; every refusal
+  saving nothing, a valid part included; turning a type off resolving only
+  its alerts and on starting from then; each profile and person apart; the
+  tables' up, down and up.
+- `alerts/readers.test.ts`, M4.2: keys that do not contain the transaction
+  or account id; an alert raised under a plain key kept as one alert until
+  it ends; `balance.low` alerting below, staying one alert, resolving at
+  the threshold, left as it is without a balance, and nothing before a
+  first balance; the threshold from settings; a type that is off not
+  evaluated, and nothing from while it was off once on again.
 - loot-core `server/financial/alerts.test.ts`: the handlers' URLs and
   bodies, errors as results, and no request without a session.
 - desktop-client `components/alerts/AlertsPage.test.tsx` (real page and
@@ -430,7 +539,6 @@ Alerts:
 
 - Phone delivery, the delivery log, quiet hours and the lock-screen policy
   (M3, waiting on the owner's answers in `plans/alerts.md`).
-- Settings (thresholds, on and off), `balance.low` and `summary.daily`
-  (M4.2–M4.4).
+- The settings screen (M4.3) and `summary.daily` (M4.4).
 - Budget-side alerts (overspent categories, held-back bank changes) and
   W4's bill alerts (W10.4).

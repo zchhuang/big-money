@@ -8,7 +8,12 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 
 import { bootstrap, getAccountDb } from './account-db';
-import { createAlertsRouter, createAlertStore } from './alerts/index';
+import {
+  createAlertSettings,
+  createAlertsRouter,
+  createAlertStore,
+  enqueueEvaluation,
+} from './alerts/index';
 import { alertsVaultKey } from './alerts/vault-key';
 import * as accountApp from './app-account';
 import * as akahuApp from './app-akahu/app-akahu.js';
@@ -131,12 +136,27 @@ app.use(
 // it the list is empty.
 app.use(
   '/alerts',
-  createAlertsRouter(profileId => {
-    const vaultKey = alertsVaultKey();
-    return vaultKey
-      ? createAlertStore(getAccountDb().db, createVault(vaultKey), profileId)
-      : null;
-  }),
+  createAlertsRouter(
+    // Sealed with the vault key, Plaid or not (backup alerts need no bank).
+    profileId => {
+      const vaultKey = alertsVaultKey();
+      return vaultKey
+        ? createAlertStore(getAccountDb().db, createVault(vaultKey), profileId)
+        : null;
+    },
+    Date.now,
+    // Alert settings name financial accounts, which exist only with Plaid.
+    profileId => {
+      const plaid = readPlaidConfig();
+      if (!plaid) return null;
+      const db = getAccountDb().db;
+      const vault = createVault(plaid.encryptionKey);
+      return createAlertSettings(db, vault, profileId, () =>
+        createFinancialStore(db, vault, profileId).accounts(),
+      );
+    },
+    profileId => enqueueEvaluation(getServerJobs(), profileId),
+  ),
 );
 
 if (config.get('corsProxy.enabled')) {

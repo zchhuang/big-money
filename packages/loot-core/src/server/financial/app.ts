@@ -49,7 +49,13 @@ import type {
   TransferReviewEntry,
 } from '#types/models';
 
-import { dismissAlerts, getAlerts, markAlertsRead } from './alerts';
+import {
+  dismissAlerts,
+  getAlerts,
+  getAlertSettings,
+  markAlertsRead,
+  setAlertSettings,
+} from './alerts';
 import { refreshBanks } from './bank-refresh';
 import type { BankRefresh } from './bank-refresh';
 import {
@@ -90,6 +96,8 @@ export type FinancialHandlers = {
   'alerts-get': typeof getAlerts;
   'alerts-mark-read': typeof markAlertsRead;
   'alerts-dismiss': typeof dismissAlerts;
+  'alerts-settings-get': typeof getAlertSettings;
+  'alerts-settings-set': typeof setAlertSettings;
   'bank-connections-get': typeof getBankConnections;
   'bank-connection-link-scope': typeof getBankConnectionLinkScope;
   'bank-connection-link': typeof startBankConnectionLink;
@@ -133,6 +141,27 @@ async function readMapping(
   return { data: accounts.data.find(a => a.id === id) ?? null };
 }
 
+/**
+ * An investment account's value goes only to an off-budget account (W5.1):
+ * on budget its market value and Starting Balance would count as income.
+ * The type comes from the server's list (`read`). When that list could not
+ * be read the mapping goes ahead as before, and the sync holds the
+ * account's rows `on-budget` instead, with a warning.
+ */
+function refusesOnBudgetInvestment(
+  account: { offbudget: number | boolean },
+  read: FinancialResult<FinancialAccountListEntity | null>,
+): boolean {
+  return (
+    !account.offbudget && 'data' in read && read.data?.type === 'investment'
+  );
+}
+
+/** Whether a budget account is off budget, for the server's check. */
+async function isOffBudget(actualAccountId: string) {
+  return Boolean((await db.getAccount(actualAccountId))?.offbudget);
+}
+
 /** The bank account's mapping in this budget now, if the server says. */
 async function currentMapping(
   id: FinancialAccountEntity['id'],
@@ -168,11 +197,15 @@ function mapBody(
   importStartDate: string | null,
   previewRevision: string | undefined,
   moveFrom: string | undefined,
-  confirmDistinct = false,
+  offBudget: boolean,
+  // The mapped account the owner said this one is not.
+  confirmDistinct?: string,
 ) {
   return {
     actualAccountId,
     importStartDate,
+    // The server refuses an investment account without it (W5.1).
+    offBudget,
     ...(confirmDistinct ? { confirmDistinct } : {}),
     ...(previewRevision === undefined
       ? {}
@@ -222,7 +255,7 @@ type MapArgs = {
   adopt?: Adoption[];
   moveFrom?: string;
   /** The owner says it is not the mapped account it looks like. */
-  confirmDistinct?: boolean;
+  confirmDistinct?: string;
 };
 
 async function mapAndAdopt({
@@ -247,6 +280,9 @@ async function mapAndAdopt({
   // An adoption may have to put the mapping back, so it starts only from a
   // mapping it could read.
   const read = await readMapping(id);
+  if (refusesOnBudgetInvestment(account, read)) {
+    return { error: 'investment-needs-off-budget' };
+  }
   if (adopt.length > 0 && 'error' in read) return read;
   const before = 'data' in read ? read.data : null;
   let mapped = await request<FinancialAccountEntity>(
@@ -256,6 +292,7 @@ async function mapAndAdopt({
       importStartDate,
       previewRevision,
       moveFrom,
+      Boolean(account.offbudget),
       confirmDistinct,
     ),
   );
@@ -293,12 +330,17 @@ async function mapAndAdopt({
           actualAccountId: moveFrom,
           importStartDate: before?.importStartDate ?? null,
           moveFrom: actualAccountId,
+          offBudget: await isOffBudget(moveFrom),
         },
       );
     } else if (before?.actualAccountId === actualAccountId) {
       undone = await request<FinancialAccountEntity>(
         `/accounts/${encodeURIComponent(id)}/map`,
-        { actualAccountId, importStartDate: before.importStartDate },
+        {
+          actualAccountId,
+          importStartDate: before.importStartDate,
+          offBudget: await isOffBudget(actualAccountId),
+        },
       );
     } else {
       undone = await requestUnmap(id);
@@ -348,12 +390,18 @@ async function previewFinancialAccount({
   actualAccountId: string | null;
   importStartDate: string | null;
   /** The owner says it is not the mapped account it looks like. */
-  confirmDistinct?: boolean;
+  confirmDistinct?: string;
 }): Promise<FinancialResult<HistoryPreview>> {
   if (actualAccountId !== null) {
     const account = await db.getAccount(actualAccountId);
     if (!account || account.tombstone) return { error: 'account-not-found' };
     if (account.closed) return { error: 'account-closed' };
+    if (
+      !account.offbudget &&
+      refusesOnBudgetInvestment(account, await readMapping(id))
+    ) {
+      return { error: 'investment-needs-off-budget' };
+    }
   }
   const preview = await request<MappingPreview>(
     `/accounts/${encodeURIComponent(id)}/preview`,
@@ -401,7 +449,7 @@ async function mapFinancialAccountToNew({
   /** The budget account it fills now: a move, in one server call. */
   moveFrom?: string;
   /** The owner says it is not the mapped account it looks like. */
-  confirmDistinct?: boolean;
+  confirmDistinct?: string;
 }): Promise<FinancialResult<FinancialAccountEntity>> {
   const trimmed = name.trim();
   if (!trimmed) return { error: 'invalid-account-name' };
@@ -418,6 +466,9 @@ async function mapFinancialAccountToNew({
       importStartDate,
       previewRevision,
       moveFrom,
+      // The account made here is off budget for an investment account
+      // (OFF_BUDGET_TYPES), the only kind the server checks.
+      true,
       confirmDistinct,
     ),
   );
@@ -452,6 +503,7 @@ async function mapFinancialAccountToNew({
           actualAccountId: moveFrom,
           importStartDate: before?.importStartDate ?? null,
           moveFrom: actualAccountId,
+          offBudget: await isOffBudget(moveFrom),
         },
       );
     }
@@ -894,6 +946,8 @@ app.method('portfolio-account-get', getPortfolioAccount);
 app.method('alerts-get', getAlerts);
 app.method('alerts-mark-read', markAlertsRead);
 app.method('alerts-dismiss', dismissAlerts);
+app.method('alerts-settings-get', getAlertSettings);
+app.method('alerts-settings-set', setAlertSettings);
 app.method('bank-connections-get', getBankConnections);
 app.method('bank-connection-link-scope', getBankConnectionLinkScope);
 app.method('bank-connection-link', startBankConnectionLink);

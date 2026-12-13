@@ -328,7 +328,9 @@ describe('opening balances and the bank balance', () => {
         bankBalance: null,
         asOf: null,
         unavailable: [
-          { financialAccountId: 'broker', reason: 'not-a-cash-account' },
+          // Valued from its holdings, never from the broker's balance: with
+          // no holdings it has no balance (W5.1 M2).
+          { financialAccountId: 'broker', reason: 'balance-unknown' },
         ],
       },
       {

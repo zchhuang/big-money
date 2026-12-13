@@ -46,13 +46,13 @@ import { createVault } from '#plaid/vault';
 import {
   backupAttention,
   backupKeyChanged,
-  connectionAttention,
   connectionKey,
   createAlertHousekeeping,
+  createAlertSettings,
   createAlertStore,
   enqueueEvaluation,
   evaluateJob,
-  readLargeTransactions,
+  readProfileReports,
   scheduleSweep,
   sweepJob,
 } from './alerts/index';
@@ -223,11 +223,14 @@ function registerAlertJobs({ db, vaultKey, plaid, backups }: AlertJobsOptions) {
         // The same connection list and health Bank Sync shows.
         const items = plaid.service.list(profileId);
         const connections = plaidConnections(items, getServerJobs(), profileId);
+        const financial = createFinancialStore(db, vault, profileId);
         reports.push(
-          connectionAttention(connections),
-          readLargeTransactions({
-            financial: createFinancialStore(db, vault, profileId),
+          ...readProfileReports({
+            financial,
             alerts: createAlertStore(db, vault, profileId),
+            settings: createAlertSettings(db, vault, profileId, () =>
+              financial.accounts(),
+            ),
             connections,
             linkedAt: new Map(
               items.map(item => [

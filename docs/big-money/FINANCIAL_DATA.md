@@ -39,12 +39,12 @@ a session (`X-ACTUAL-TOKEN`), a financial profile the person is a member of
 they can access that belongs to that profile; the store is opened only after
 these checks pass (see [PROFILES.md](PROFILES.md)). Responses are `no-store`.
 
-| Route                                  | Body                                                                                                              | Returns                                |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `POST /financial/accounts`             | `{}`                                                                                                              | The profile's accounts                 |
-| `POST /financial/accounts/:id/preview` | `{actualAccountId, importStartDate, budgetCurrency}`, optionally `replaces`                                       | What the mapping would plan; no change |
-| `POST /financial/accounts/:id/map`     | `{actualAccountId, importStartDate}`, optionally `{previewRevision, budgetCurrency}` and `moveFrom` or `replaces` | The account after mapping              |
-| `POST /financial/accounts/:id/unmap`   | `{}`                                                                                                              | The account after unmapping            |
+| Route                                  | Body                                                                                                                                                                    | Returns                                |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `POST /financial/accounts`             | `{}`                                                                                                                                                                    | The profile's accounts                 |
+| `POST /financial/accounts/:id/preview` | `{actualAccountId, importStartDate, budgetCurrency}`, optionally `replaces` and `confirmDistinct`                                                                       | What the mapping would plan; no change |
+| `POST /financial/accounts/:id/map`     | `{actualAccountId, importStartDate}`, optionally `{previewRevision, budgetCurrency}`, `moveFrom` or `replaces` (with `adopt` and `adoptOpening`), and `confirmDistinct` | The account after mapping              |
+| `POST /financial/accounts/:id/unmap`   | `{}`                                                                                                                                                                    | The account after unmapping            |
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
@@ -302,7 +302,12 @@ loot-core calls these through the `financial-accounts-get`,
 `financial-account-map`, `financial-account-unmap` and
 `financial-account-map-new` handlers
 (`packages/loot-core/src/server/financial/app.ts`). Mapping checks that the
-Actual account exists and is open before calling the server.
+Actual account exists and is open before calling the server, and refuses
+an investment account into an on-budget account
+(`investment-needs-off-budget`, W5.1 M2; the preview refuses it too). The
+account's type comes from `/financial/accounts`; if that list cannot be
+read, the mapping goes ahead as before and the sync holds the account's
+rows `on-budget`.
 `financial-account-map-new` maps the account to a new Actual account ID first
 and creates the account under that ID only once the server agreed (off
 budget for investment and loan accounts, on budget otherwise; the local
@@ -703,7 +708,10 @@ last point is what the overview shows.
 **Value history.** One point per day the current snapshot changed, at each
 moment a snapshot was first or last read; the value holds until the next
 point. **Days are UTC dates**, not the user's local day; the screens label
-times in local time. Several changes in one day keep the last. An identical
+times in local time. Several changes in one day keep the last with every
+holding valued, else the last (see Tracking accounts, Unknown values); so
+the last point is the overview's snapshot unless that read is incomplete
+and an earlier one that day was not. An identical
 re-read writes no snapshot: it adds no point while its snapshot is already
 current, and adds one only when it makes its connection's snapshot current
 again over another connection's (a relink read again).
@@ -722,6 +730,95 @@ again over another connection's (a relink read again).
 
 The app reads them through the loot-core handlers `portfolio-overview-get`
 and `portfolio-account-get` (`server/financial/portfolio.ts`).
+
+### Tracking accounts
+
+W5.1 M2. A mapped investment account is a tracking account: its budget
+account holds its market value, written as rows, off budget, so a market
+move is neither income nor spending. `projection.ts` builds them from the
+value history (`portfolio/tracking.ts`, pure):
+
+- **Starting Balance:** the opening (`tracking: true`) is the first value
+  with every holding valued, dated on its day. The import start date does
+  not apply: holdings have no history before the first read.
+- **Monthly rows** (`valuations`): one for every calendar month, from the
+  opening's, that has a point in the history: the month's closing value
+  (its last point with every holding valued) less the previous close (for
+  the first month, less the opening), dated on that point's day. Import ID
+  `big-money:valuation:<financial account>:<YYYY-MM>`, payee "Market value
+  change", notes saying that until W5.2 imports activity, money added or
+  taken out is in the change too. A month with no change is planned at 0:
+  never added, but a row written for it earlier is set back to 0 (a later
+  read that returns to the previous close). A month the server holds a row
+  for that is no longer in the history (a restated history) is planned at
+  0 too, dated on its first day.
+- **Months are UTC.** A point's day is its UTC date (as in the value
+  history), so a read at 7 p.m. on 31 December in New York (00:00 UTC on
+  1 January) closes January, not December. The server does not know the
+  budget's time zone; this matches the history the screens show.
+- **Unknown values** (a holding with no price, or one in another currency):
+  such a read is not a market value. A day's point is its last read with
+  every holding valued, if any, else its last read (marked by
+  `unknownValues`), so a later incomplete read never replaces a complete
+  one that day. A month's close is its last complete point. A past month
+  with no complete point is planned at 0, never held: its change is in the
+  next complete month's. Only the latest month, while it has no complete
+  point, is planned `incomplete` and held `value-incomplete` (listed in
+  Review) until a complete read arrives. Each change is from the previous
+  close by this rule, so the rows always add up to the latest complete
+  close (`tracking.test.ts` checks this after every read of random
+  sequences). While the latest point has unknown values the balance is
+  unavailable (`value-incomplete`); with no complete point at all there are
+  no rows.
+- **Balance:** the latest complete total, as of the snapshot's
+  `confirmedAt` (its last read), so the opening plus the rows always add up
+  to it. Also unavailable as `balance-unknown` before any snapshot,
+  `currency-mismatch` in another currency, `amount-not-representable` past
+  hundredths.
+
+An identical re-read writes no snapshot and adds no point, so the plan does
+not change. The server keeps which budget row holds each month
+(`portfolio_valuation_rows`: file, profile, account, month, Actual
+transaction; acknowledged in `valuations` on `/ledger/acknowledge`, cleared
+on unmap). One row cannot hold two months, a month and an opening, or a
+month and a transaction (`financial-transaction-already-mapped`), and a
+month must be `YYYY-MM` on a mapped investment account.
+
+The app (`financial-sync/valuations.ts`) follows each month as an opening
+follows the bank, with the same held reasons: found by its acknowledged row
+or import ID; followed until the user reconciles it (`locked`); a split
+one (`split`) and a deleted one (`deleted-by-user`) are left alone; another
+device's row that has not arrived (`missing-row`) or two copies
+(`duplicate-rows`) make the balance check wait, with no adjustment offered,
+until the row is here once. A month never waits for the account's own
+history. Written straight to the budget, cleared, no category, no rules.
+
+**Reconciling locks a month for good.** Reconciling the account mid-month
+reconciles that month's row too, and bank sync never changes it again, so
+later reads in the month stay out of it. The balance check says how far the
+reconciled months are from the market value ("Your reconciled months differ
+from the market value by …"); unreconcile the row to let it follow again.
+
+**Transfers into a tracking account** are counted twice: the market value
+already includes money moved in. The balance check counts the rows in a
+tracking account that bank sync did not write (`trackingTransfers`) and
+says so, offering no adjustment: categorize the outflow in checking as a
+transfer to an off-budget account without a matching row here, or delete
+the row. Until W5.2 imports investment activity, nothing pairs them.
+
+Only off budget. Mapping refuses an investment account in an on-budget
+account (`investment-needs-off-budget`), in the app and again on the server:
+the app says whether the budget account is off budget (`offBudget` on
+`/accounts/:id/map`; the server cannot see the budget) and the server
+refuses an investment account without `offBudget: true`. A mapping made
+before this check, or an account moved on budget later, is held at sync:
+the opening is held `on-budget`, once per account, no month is written or
+decided, and the account's balance is unavailable (`on-budget`), so no
+adjustment adds the value as income. Bank sync warns once per such account,
+saying to map it off budget in Bank Sync; Review does not list it (the fix
+is the mapping, not a row), so the held count, which is Review's, leaves it
+out too. Months held for other reasons are listed as kind `valuation`, key
+`valuation:<account>:<YYYY-MM>`.
 
 ## Connector Sequence
 
@@ -816,18 +913,24 @@ with a second Starting Balance.
   the app.
 - **`looksLike`.** In a budget's account list, an account not mapped there
   whose fingerprint matches an account mapped there through another
-  connection names that account. Two accounts of one connection (cards of one
-  login reporting the same mask) never count as one. Null otherwise; an older
-  server omits it.
+  connection names that account. Two accounts one connection still reports
+  (cards of one login with the same mask) never count as one. An account the
+  connection's latest batch left out does count: Plaid can give a bank account
+  a new `account_id` inside the same Item, and the old one then drops out of
+  the Item's accounts. Null otherwise; an older server omits it.
 - **The guard.** `/map` and `/preview` of such an account are refused with 409
   `financial-account-looks-mapped`, and nothing is saved. A move (`moveFrom`)
   is not checked. The guard does not see an old link the user unmapped first:
   the old rows stay in the budget, and mapping the new link still adds them
   again. Replacing (below) is the way through.
-- **"This is a different account."** `confirmDistinct: true` on `/map` or
-  `/preview` maps the account despite the likeness. The map records the pair
-  in the new account's sealed definition (`distinctFrom`), so the guard does
-  not fire for it again, after a refresh or an unmap included. Bank Sync
+- **"This is a different account."** `confirmDistinct` on `/map` or
+  `/preview`, naming the account `looksLike` showed, maps the account despite
+  the likeness. It is refused with 409 `financial-distinct-changed` if that
+  is no longer the account the guard finds first. The map records that
+  account, the one the owner saw, in the new one's sealed definition
+  (`distinctFrom`), so the guard does not fire for that pair again, after a
+  refresh or an unmap included. Any other lookalike is asked about on its
+  own. Bank Sync
   offers it on the row's note, which until M2 also tells the owner to keep the
   old link and not import the new one when it is the same account.
 - **Cost.** A refresh unseals only the account it re-sends; listing unseals
@@ -836,14 +939,47 @@ with a second Starting Balance.
 - **`replaces`.** `/map` with `replaces`, the financial account that fills the
   Actual account now, unmaps it and maps this one in one transaction; refused
   with 409 `financial-replace-mismatch` unless it is another account mapped in
-  this budget to the same Actual account, 404 for another profile's account,
-  400 with `moveFrom`. `/preview` with `replaces` plans the same without
-  saving. Mapping the old account back with `replaces` set to the new one
-  undoes it on the server. The plan then carries one opening for the Actual
+  this budget to the same Actual account, sharing no connection with the new
+  one that still reports it (so never a sibling); 404 for another profile's
+  account; 400 `invalid-financial-replacement` with `moveFrom`, or on
+  `/preview` for an account mapped elsewhere in the budget. `/preview` with
+  `replaces` plans the same without saving. `/map` with `replaces` may also
+  take `adopt`, pairs `{canonicalId, actualTransactionId}` of the new
+  account's transactions and the budget rows they take over, and
+  `adoptOpening`, the old opening row. They are recorded in the same
+  transaction, after the old account's links are gone. Each row must be one
+  the old account's mapping held, and `adoptOpening` its opening row;
+  otherwise, or for a transaction of another account, it is 409
+  `financial-adoption-mismatch`. A row already held
+  409 `financial-transaction-already-mapped`, and either field outside a
+  replacement (a plain map or an undo) or malformed is 400
+  `invalid-financial-adoption`. Replacing an investment account, or
+  with one, is 409 `financial-replace-investment` on `/map` and `/preview`:
+  its valuation rows (W5.1) are forgotten on unmap and not kept in the
+  replacement record. Nothing is saved when any pair fails. The
+  new account records, per budget, the account it replaced, that account's
+  start date and its whole mapping there as stored (its opening row and
+  every row link with its removal flags). Mapping the
+  old account back with `replaces` set to the new one and no
+  `importStartDate` undoes it, and the server puts the old mapping back
+  exactly (a record from before W2.3 slice 4 M2 puts back the start date); an undo checks no siblings (a replacement within one connection is
+  undone while the connection still reports the new account) and leaves no
+  record of its own. The record goes when a sync first records a new row or
+  opening of the new account in that budget, or applies the removal of one
+  of its rows (an acknowledgement of a pair already recorded, such as an
+  adopted row, writes nothing), or when the new account is unmapped there.
+  An undo after that, with no record, or while another link holds a row the
+  old mapping held (the new account's pending removal of an adopted row) is
+  409 `financial-undo-expired`, and changes nothing. The record is sealed
+  with the new account's definition, at about 190 bytes per row link
+  (tested with 3,000 links, under 200 each), and is sealed again on each
+  refresh while it lasts. Leaving the start date out of a plain map is 400
+  `invalid-financial-date`. The plan then carries one opening for the Actual
   account, the new account's (tested, with its undo).
-- **Not yet** (M2, M3): the app does not send `replaces`. The budget side
-  (taking over the old rows' import IDs, the old opening, Actual's own link
-  fields, and the undo record) comes with M2.
+- **Not yet** (M2b, M3): the app does not send `replaces`, `adopt` or
+  `adoptOpening`. The budget side (taking over the old rows' import IDs,
+  the old opening, Actual's own link fields, and the budget's undo record)
+  comes with M2b.
 - **Decisions** (approved 2026-12-12 with conditions):
   - A reconciled or split row that is the only candidate for a bank row is
     adopted in a replacement, relaxing slice 1's "never adopted by default"
@@ -970,6 +1106,9 @@ that canonical transaction was created, from migration
 - `transactionsFirstSeenSince(since)` returns a profile's transactions that
   first arrived after `since`, oldest first, so alerts open only those
   payloads. `transactionsById(ids)` reads the given ones, this profile's only.
+- `connectionsWithTransactions()` lists the connections that have delivered
+  at least one transaction (from `financial_transaction_sources`, plain
+  identifiers), so alerts know a bank's initial import is in.
 
 It stays unsealed for the same reason ids and versions do: the query needs
 it. What it reveals is when activity reached the server, which the
@@ -1046,8 +1185,12 @@ still applies):
   sorted by account: `bankBalance`, the sum of their balances in hundredths,
   and `asOf`, the oldest of their as-of times. Both are null when any of them
   has no usable balance, listed in `unavailable` with a reason
-  (`balance-unknown`, `currency-mismatch`, `amount-not-representable`,
-  `not-a-cash-account` for investment accounts, which get no opening row).
+  (`balance-unknown`, `currency-mismatch`, `amount-not-representable`).
+  An investment account's balance and opening come from its holdings, not
+  its cash balance (W5.1 M2; see
+  [Tracking accounts](#tracking-accounts)); servers before M2 sent
+  `not-a-cash-account` for it and no opening. The app sets `on-budget` for
+  an investment account whose budget account is on budget.
 
 The coordinator (`financial-sync/openings.ts`) applies openings like bank
 rows, with the same ownership (user decision D1, "follow until reconciled"):

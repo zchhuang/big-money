@@ -50,6 +50,48 @@ describe('alert handlers', () => {
     );
   });
 
+  it('reads and changes the alert settings at /alerts/settings', async () => {
+    const settings = {
+      profile: {
+        'transaction.large': {
+          enabled: true,
+          threshold: { code: 'USD', scale: 2, minor: '75000' },
+        },
+        'balance.low': { enabled: false, accounts: [] },
+      },
+      person: { timezone: null, summaryTime: '08:00' },
+    };
+    const read = vi.spyOn(requests, 'getJSON').mockResolvedValue(settings);
+    expect(await app.handlers['alerts-settings-get']()).toEqual({
+      data: settings,
+    });
+    expect(read).toHaveBeenCalledWith(alertsUrl('/settings'), headers);
+
+    const change = {
+      profile: {
+        'transaction.large': {
+          threshold: { code: 'USD', scale: 2, minor: '75000' },
+        },
+      },
+    };
+    const patch = vi.spyOn(requests, 'patch').mockResolvedValue(settings);
+    expect(await app.handlers['alerts-settings-set'](change)).toEqual({
+      data: settings,
+    });
+    expect(patch).toHaveBeenCalledWith(alertsUrl('/settings'), change, headers);
+  });
+
+  it('returns a refused setting as its reason', async () => {
+    vi.spyOn(requests, 'patch').mockRejectedValue(
+      new PostError('invalid-alert-threshold'),
+    );
+    expect(
+      await app.handlers['alerts-settings-set']({
+        person: { summaryTime: 'x' },
+      }),
+    ).toEqual({ error: 'invalid-alert-threshold' });
+  });
+
   it("returns the server's reason instead of throwing", async () => {
     vi.spyOn(requests, 'post').mockRejectedValue(
       new PostError('alerts-disabled'),

@@ -261,6 +261,10 @@ export function describeError(t: TFunction, reason: string): string {
       return t(
         'This looks like a bank account already importing into this budget through an earlier link, so it was not imported. If it is a different account, say so above, then choose again.',
       );
+    case 'financial-distinct-changed':
+      return t(
+        'This bank account now looks like a different account than the one shown. Reload the page and check it again.',
+      );
     case 'financial-replace-mismatch':
       return t(
         'The account this was replacing changed somewhere else. Reload the page and choose again.',
@@ -289,6 +293,10 @@ export function describeError(t: TFunction, reason: string): string {
       return t('A bank sync is running. Try again when it finishes.');
     case 'account-closed':
       return t('That budget account is closed. Choose another.');
+    case 'investment-needs-off-budget':
+      return t(
+        'An investment account can only go to an off-budget account, where its market value is not counted as income or spending. Choose an off-budget account, or create a new account.',
+      );
     case 'account-not-found':
       return t('That budget account no longer exists. Choose another.');
     case 'financial-account-not-mapped':
