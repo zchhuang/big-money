@@ -21,6 +21,8 @@
     the old plain keys carry on (architecture ledger L026).
   - **Client:** the loot-core types; the inbox row for `balance.low`
     (account, balance in Mono with its sign, the threshold).
+    "resolved just now" for an alert resolved under a minute ago, for
+    every type (it read "resolved now ago").
   - **Docs:** ALERTS.md, L026, FINANCIAL_DATA, ROADMAP, plans/alerts.md
     progress, and a release note.
 - **Checks:** see the PR. Every new behavior was red under a deliberate
@@ -29,6 +31,6 @@
   while off; no balance resolving; equal counting as low; off keeping
   alerts open; a resave moving the turned-on time; currency unchecked; a
   card watched; a refusal answered 500; a negative balance without its
-  sign.
+  sign; the "just now" test red before its fix.
 - **Remaining:** M4.3 (the settings screen), M4.4 (`summary.daily`). M3
   waits on the owner's Bark answer.
