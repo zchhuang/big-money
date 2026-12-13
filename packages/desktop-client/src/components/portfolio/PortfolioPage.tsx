@@ -141,9 +141,22 @@ export function PortfolioPage() {
       <>
         {/* A previous read's figures stay; the failure shows above them. */}
         {portfolio.isRefetchError && (
-          <Text role="alert" style={{ color: theme.errorText }}>
-            <Trans>Could not refresh. These are the last figures read.</Trans>
-          </Text>
+          <View
+            role="alert"
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <Text style={{ flex: '1 1 240px', color: theme.errorText }}>
+              <Trans>Could not refresh. These are the last figures read.</Trans>
+            </Text>
+            <Button variant="normal" onPress={() => void portfolio.refetch()}>
+              <Trans>Retry</Trans>
+            </Button>
+          </View>
         )}
         {overview.totals.map(totals => {
           const attention = attentionLine(t, totals);
@@ -161,7 +174,9 @@ export function PortfolioPage() {
                     label: several
                       ? t('Value ({{code}})', { code: totals.currency.code })
                       : t('Value'),
-                    value: formatMoney(totals.total, format, { bareCode }),
+                    value: totals.total
+                      ? formatMoney(totals.total, format, { bareCode })
+                      : unknown,
                     context: valueContext(t, totals),
                   },
                   {
@@ -176,7 +191,9 @@ export function PortfolioPage() {
                   },
                   {
                     label: t('Cash'),
-                    value: formatMoney(totals.cash, format, { bareCode }),
+                    value: totals.cash
+                      ? formatMoney(totals.cash, format, { bareCode })
+                      : unknown,
                     context: t('cash and sweep'),
                   },
                 ]}

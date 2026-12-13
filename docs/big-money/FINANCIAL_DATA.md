@@ -647,7 +647,11 @@ price out so the broker's value counts instead.
 With no price, or a price in another currency, the broker's own value for
 the position is used (`valueFrom: 'broker'`). With neither, the value is
 `null`: the account total leaves it out and counts it in `unknownValues`, so
-the screen marks the total partial. Unknown is never zero.
+the screen marks the total partial. When no holding of an account has a
+value, its `total` and `cash` are `null` (unknown), and so is its value
+history point; a currency's totals leave such an account out, counting its
+`unknownValues`, and are `null` only when no account's value is known.
+Unknown is never zero.
 
 **Cash.** A holding whose security has type `cash` or is a cash equivalent
 (settled cash, a money market or sweep fund) counts in the account's `cash`

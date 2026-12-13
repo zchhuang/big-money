@@ -23,7 +23,13 @@ export class PortfolioPage {
     return this.accounts.getByRole('row', { name });
   }
 
-  status(name: string) {
-    return this.account(name).getByRole('cell', { name: 'Status' });
+  /** An account's cell in the column with this header. */
+  async column(account: string, header: string) {
+    const headers = await this.accounts
+      .getByRole('columnheader')
+      .allTextContents();
+    const index = headers.indexOf(header);
+    if (index === -1) throw new Error(`No "${header}" column`);
+    return this.account(account).getByRole('cell').nth(index);
   }
 }

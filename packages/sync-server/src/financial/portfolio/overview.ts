@@ -124,6 +124,8 @@ export function portfolioTotals(
       cash: bigint;
       gain: bigint;
       accounts: number;
+      /** Accounts whose total is known, so the sum is not all unknown. */
+      known: number;
       unknownValues: number;
       knownBasis: number;
       unknownBasis: number;
@@ -140,6 +142,7 @@ export function portfolioTotals(
       cash: 0n,
       gain: 0n,
       accounts: 0,
+      known: 0,
       unknownValues: 0,
       knownBasis: 0,
       unknownBasis: 0,
@@ -147,8 +150,13 @@ export function portfolioTotals(
       stale: 0,
     };
     byCurrency.set(key, entry);
-    entry.total += BigInt(account.total?.minor ?? '0');
-    entry.cash += BigInt(account.cash?.minor ?? '0');
+    // An account with no known value adds nothing; its `unknownValues`
+    // mark the sum partial.
+    if (account.total !== null) {
+      entry.known++;
+      entry.total += BigInt(account.total.minor);
+      entry.cash += BigInt(account.cash?.minor ?? '0');
+    }
     entry.gain += BigInt(account.unrealizedGain?.minor ?? '0');
     entry.accounts++;
     entry.unknownValues += account.unknownValues;
@@ -166,8 +174,9 @@ export function portfolioTotals(
       });
       return {
         currency: entry.currency,
-        total: at(entry.total),
-        cash: at(entry.cash),
+        // No account with a known value: unknown, never zero.
+        total: entry.known === 0 ? null : at(entry.total),
+        cash: entry.known === 0 ? null : at(entry.cash),
         // As for an account: no known gain is unknown, not zero.
         unrealizedGain: entry.knownBasis === 0 ? null : at(entry.gain),
         accounts: entry.accounts,

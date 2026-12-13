@@ -9,7 +9,7 @@ import { View } from '@actual-app/components/view';
 import type { PortfolioAccountSummary } from '@actual-app/core/types/models';
 import { format as formatDate } from 'date-fns';
 
-import type { StatusTone } from '#components/banksync/connectionStatus';
+import { toneColor } from '#components/banksync/toneColor';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useFormat } from '#hooks/useFormat';
@@ -19,15 +19,6 @@ import {
   formatMoney,
   notCheckedReason,
 } from './portfolioFigures';
-
-// The same tones as Source Health and the alerts inbox (BankConnectionRow,
-// AlertRow): "needs attention" is whatever they show it in.
-const toneColor: Record<StatusTone, string> = {
-  ok: theme.noticeText,
-  quiet: theme.pageTextSubdued,
-  attention: theme.warningText,
-  error: theme.errorText,
-};
 
 const figure = {
   ...styles.tnum,
@@ -104,33 +95,46 @@ export function PortfolioAccountsTable({
         backgroundColor: theme.tableBackground,
       }}
     >
-      {!isNarrowWidth && (
-        <View
-          role="row"
-          style={{
-            flexDirection: 'row',
-            gap: 16,
-            padding: '8px 16px',
-            borderBottom: `1px solid ${theme.tableBorder}`,
-          }}
-        >
-          <HeaderCell align="left">
-            <Trans>Account</Trans>
-          </HeaderCell>
-          <HeaderCell width={COLUMNS.value}>
-            <Trans>Value</Trans>
-          </HeaderCell>
+      {/* On a phone the headers are for screen readers only, in the
+          phone's cell order: account, value, status, as of. */}
+      <View
+        role="row"
+        style={
+          isNarrowWidth
+            ? styles.visuallyHidden
+            : {
+                flexDirection: 'row',
+                gap: 16,
+                padding: '8px 16px',
+                borderBottom: `1px solid ${theme.tableBorder}`,
+              }
+        }
+      >
+        <HeaderCell align="left">
+          <Trans>Account</Trans>
+        </HeaderCell>
+        <HeaderCell width={COLUMNS.value}>
+          <Trans>Value</Trans>
+        </HeaderCell>
+        {!isNarrowWidth && (
           <HeaderCell width={COLUMNS.gain}>
             <Trans>Unrealized gain</Trans>
           </HeaderCell>
+        )}
+        {!isNarrowWidth && (
           <HeaderCell width={COLUMNS.asOf}>
             <Trans>As of</Trans>
           </HeaderCell>
-          <HeaderCell width={COLUMNS.status}>
-            <Trans>Status</Trans>
+        )}
+        <HeaderCell width={COLUMNS.status}>
+          <Trans>Status</Trans>
+        </HeaderCell>
+        {isNarrowWidth && (
+          <HeaderCell>
+            <Trans>As of</Trans>
           </HeaderCell>
-        </View>
-      )}
+        )}
+      </View>
       {sortByName(accounts).map((account, index) => {
         const status = accountStatus(t, account);
         const reason = notCheckedReason(t, account);
@@ -140,7 +144,6 @@ export function PortfolioAccountsTable({
         const value = (
           <Text
             role="cell"
-            aria-label={t('Value')}
             style={{
               ...figure,
               textAlign: 'right',
@@ -157,7 +160,6 @@ export function PortfolioAccountsTable({
         const statusCell = (
           <Text
             role="cell"
-            aria-label={t('Status')}
             style={{
               ...figure,
               fontSize: 12,
@@ -211,7 +213,6 @@ export function PortfolioAccountsTable({
             {!isNarrowWidth && (
               <Text
                 role="cell"
-                aria-label={t('Unrealized gain')}
                 style={{
                   ...figure,
                   width: COLUMNS.gain,
@@ -230,7 +231,6 @@ export function PortfolioAccountsTable({
             {!isNarrowWidth && (
               <Text
                 role="cell"
-                aria-label={t('As of')}
                 style={{
                   ...figure,
                   fontSize: 12,
@@ -253,6 +253,7 @@ export function PortfolioAccountsTable({
               >
                 {statusCell}
                 <Text
+                  role="cell"
                   style={{
                     ...figure,
                     fontSize: 12,

@@ -73,6 +73,14 @@ export function accountStatus(
       tone: 'attention',
     };
   }
+  if (account.total === null) {
+    return {
+      label: t('unknown · {{count}} unpriced', {
+        count: account.unknownValues,
+      }),
+      tone: 'quiet',
+    };
+  }
   if (account.unknownValues > 0) {
     return {
       label: t('partial · {{count}} unpriced', {
@@ -100,7 +108,9 @@ export function notCheckedReason(
     case 'currency-mismatch':
       return t("The broker's total is in another currency.");
     case 'values-unknown':
-      return t('Some holdings have no price, so the total is partial.');
+      return account.total === null
+        ? t('No holding has a price, so the value is unknown.')
+        : t('Some holdings have no price, so the total is partial.');
     case 'no-holdings':
       return null;
     case 'broker-total-stale':
@@ -150,6 +160,9 @@ export function bareCurrency(totals: PortfolioTotals[]): string | null {
 
 /** The context under the value cell: whether the total is whole. */
 export function valueContext(t: TFunction, totals: PortfolioTotals): string {
+  if (totals.total === null) {
+    return t('no holding has a price');
+  }
   if (totals.unknownValues > 0) {
     return t('partial · {{count}} holdings unpriced', {
       count: totals.unknownValues,

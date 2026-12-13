@@ -124,10 +124,17 @@ async function row(name: string) {
   return within(table).getByRole('row', { name });
 }
 
-/** The text of one account's cell. */
+/** The text of one account's cell, found by its column header. */
 async function shown(account: string, column: string) {
-  const found = await row(account);
-  return within(found).getByRole('cell', { name: column }).textContent;
+  const table = await screen.findByRole('table', {
+    name: 'Investment accounts',
+  });
+  const headers = within(table)
+    .getAllByRole('columnheader')
+    .map(header => header.textContent);
+  expect(headers).toContain(column);
+  const cells = within(await row(account)).getAllByRole('cell');
+  return cells[headers.indexOf(column)].textContent;
 }
 
 describe('PortfolioPage', () => {
@@ -171,31 +178,41 @@ describe('PortfolioPage', () => {
     expect(await shown('Fixture IRA', 'Value')).toBe('4,562.34');
     expect(await shown('Fixture IRA', 'Unrealized gain')).toBe('-19.99');
     expect(await shown('Fixture IRA', 'Status')).toBe('ok · matches broker');
+    // A cell is named by what it shows, not by its column.
+    expect(
+      within(await row('Fixture IRA')).getByRole('cell', { name: '4,562.34' }),
+    ).toBeTruthy();
     expect(screen.queryByText(/^! /)).toBeNull();
   });
 
-  it('reads an unknown value or gain as unknown, never zero', async () => {
+  // What the server sends for an account with holdings and not one price
+  // (sync-server portfolio/overview.test.ts, "every holding unpriced"):
+  // null value and cash, not zero.
+  const unpriced = account('Unpriced', {
+    priceAsOf: null,
+    total: null,
+    cash: null,
+    unrealizedGain: null,
+    holdings: 2,
+    unknownValues: 2,
+    knownBasis: 0,
+    unknownBasis: 2,
+    reconciliation: { status: 'not-checked', reason: 'values-unknown' },
+  });
+
+  it('reads an account with no prices as unknown, never zero', async () => {
     replies = [
       {
         data: {
-          accounts: [
-            account('Unpriced', {
-              total: null,
-              unrealizedGain: null,
-              unknownValues: 1,
-              reconciliation: {
-                status: 'not-checked',
-                reason: 'values-unknown',
-              },
-            } as Partial<PortfolioAccountSummary>),
-          ],
+          accounts: [unpriced],
           totals: [
             totals({
-              total: usd('0'),
+              total: null,
+              cash: null,
               unrealizedGain: null,
-              unknownValues: 1,
-              unknownBasis: 4,
+              unknownValues: 2,
               knownBasis: 0,
+              unknownBasis: 2,
             }),
           ],
         },
@@ -203,23 +220,44 @@ describe('PortfolioPage', () => {
     ];
     renderPage();
 
-    const unpriced = await row('Fixture Unpriced');
+    const found = await row('Fixture Unpriced');
     expect(await shown('Fixture Unpriced', 'Value')).toBe('unknown');
     expect(await shown('Fixture Unpriced', 'Unrealized gain')).toBe('unknown');
     expect(await shown('Fixture Unpriced', 'Status')).toBe(
-      'partial · 1 unpriced',
+      'unknown · 2 unpriced',
     );
     expect(
-      within(unpriced).getByText(
-        'Some holdings have no price, so the total is partial.',
+      within(found).getByText(
+        'No holding has a price, so the value is unknown.',
       ),
     ).toBeTruthy();
-    const gain = await cell('Unrealized gain');
-    expect(gain.textContent).toContain('unknown');
-    expect(gain.textContent).toContain('no cost basis reported');
-    expect((await cell('Value')).textContent).toContain(
-      'partial · 1 holding unpriced',
+    const value = await cell('Value');
+    expect(value.textContent).toContain('unknown');
+    expect(value.textContent).toContain('no holding has a price');
+    expect((await cell('Cash')).textContent).toContain('unknown');
+    expect((await cell('Unrealized gain')).textContent).toContain(
+      'no cost basis reported',
     );
+    // No figure anywhere stands in for the unknown one.
+    expect(document.body.textContent).not.toMatch(/0\.00/);
+  });
+
+  it('adds up the known accounts and marks the sum partial', async () => {
+    replies = [
+      {
+        data: {
+          accounts: [account('Taxable'), unpriced],
+          totals: [totals({ accounts: 2, unknownValues: 2, unknownBasis: 2 })],
+        },
+      },
+    ];
+    renderPage();
+
+    const value = await cell('Value');
+    expect(value.textContent).toContain('3,275.77');
+    expect(value.textContent).toContain('partial · 2 holdings unpriced');
+    expect(await shown('Fixture Taxable', 'Value')).toBe('3,275.77');
+    expect(await shown('Fixture Unpriced', 'Value')).toBe('unknown');
   });
 
   it('marks a partial gain as partial', async () => {
@@ -403,9 +441,22 @@ describe('PortfolioPage', () => {
       .refetchQueries({ queryKey: ['portfolio'] })
       .catch(() => undefined);
 
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toContain(
       'Could not refresh. These are the last figures read.',
     );
     expect((await cell('Value')).textContent).toContain('3,275.77');
+
+    // Retry reads again; a good read clears the failure.
+    replies = [
+      {
+        data: {
+          accounts: [account('Taxable', { total: usd('400000') })],
+          totals: [totals({ total: usd('400000') })],
+        },
+      },
+    ];
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await shown('Fixture Taxable', 'Value')).toBe('4,000.00');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

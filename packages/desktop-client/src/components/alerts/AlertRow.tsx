@@ -8,17 +8,10 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { AlertEntity } from '@actual-app/core/types/models';
 
-import type { StatusTone } from '#components/banksync/connectionStatus';
+import { toneColor } from '#components/banksync/toneColor';
 import { useNavigate } from '#hooks/useNavigate';
 
 import { describeAlert } from './alertMessages';
-
-const toneColor: Record<StatusTone, string> = {
-  ok: theme.noticeText,
-  quiet: theme.pageTextSubdued,
-  attention: theme.warningText,
-  error: theme.errorText,
-};
 
 const figure = {
   ...styles.tnum,

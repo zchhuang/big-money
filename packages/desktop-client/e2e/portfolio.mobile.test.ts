@@ -24,13 +24,11 @@ test.describe('Mobile Portfolio', () => {
 
   test('opens from More and shows each account with its status', async () => {
     await expect(portfolioPage.cell('Value')).toContainText('7,838.11');
-    await expect(portfolioPage.status('Fixture Brokerage IRA')).toHaveText(
-      '! prices out of date',
-    );
     await expect(
-      portfolioPage
-        .account('Fixture Brokerage IRA')
-        .getByRole('cell', { name: 'Value' }),
+      await portfolioPage.column('Fixture Brokerage IRA', 'Status'),
+    ).toHaveText('! prices out of date');
+    await expect(
+      await portfolioPage.column('Fixture Brokerage IRA', 'Value'),
     ).toHaveText('4,562.34');
 
     await expect(page).toMatchThemeScreenshots();

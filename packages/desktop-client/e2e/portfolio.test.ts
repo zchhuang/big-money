@@ -38,14 +38,12 @@ test.describe('Portfolio', () => {
     await expect(page.getByText('! 2 accounts are out of date')).toBeVisible();
 
     for (const name of ['Fixture Brokerage Taxable', 'Fixture Brokerage IRA']) {
-      await expect(portfolioPage.status(name)).toHaveText(
+      await expect(await portfolioPage.column(name, 'Status')).toHaveText(
         '! prices out of date',
       );
     }
     await expect(
-      portfolioPage
-        .account('Fixture Brokerage Taxable')
-        .getByRole('cell', { name: 'Value' }),
+      await portfolioPage.column('Fixture Brokerage Taxable', 'Value'),
     ).toHaveText('3,275.77');
 
     await expect(page).toMatchThemeScreenshots();

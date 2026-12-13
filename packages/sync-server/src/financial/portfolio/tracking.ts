@@ -1,4 +1,7 @@
-import type { PortfolioValuePoint } from '@actual-app/core/types/models';
+import type {
+  PortfolioMoney,
+  PortfolioValuePoint,
+} from '@actual-app/core/types/models';
 
 // An investment account's off-budget tracking account (W5.1 M2): what its
 // budget rows should be, from the value history. Pure.
@@ -34,7 +37,12 @@ export type TrackingRows = {
   incomplete: boolean;
 };
 
-const isComplete = (point: PortfolioValuePoint) => point.unknownValues === 0;
+/** Every holding valued, so the value is known. */
+function isComplete(
+  point: PortfolioValuePoint,
+): point is PortfolioValuePoint & { value: PortfolioMoney } {
+  return point.unknownValues === 0 && point.value !== null;
+}
 
 /**
  * The tracking rows for a value history, oldest point first: null with no
@@ -44,9 +52,9 @@ export function trackingRows(
   points: readonly PortfolioValuePoint[],
 ): TrackingRows | 'value-incomplete' | null {
   if (points.length === 0) return null;
-  const start = points.findIndex(isComplete);
-  if (start === -1) return 'value-incomplete';
-  const first = points[start];
+  const first = points.find(isComplete);
+  if (!first) return 'value-incomplete';
+  const start = points.indexOf(first);
   const byMonth = new Map<string, PortfolioValuePoint[]>();
   for (const point of points.slice(start)) {
     const month = point.date.slice(0, 7);

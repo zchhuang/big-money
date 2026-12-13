@@ -18,14 +18,7 @@ import {
   needsSignIn,
   refreshSchedule,
 } from './connectionStatus';
-import type { StatusTone } from './connectionStatus';
-
-const toneColor: Record<StatusTone, string> = {
-  ok: theme.noticeText,
-  quiet: theme.pageTextSubdued,
-  attention: theme.warningText,
-  error: theme.errorText,
-};
+import { toneColor } from './toneColor';
 
 const figure = {
   ...styles.tnum,
