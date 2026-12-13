@@ -1998,6 +1998,29 @@ describe('financial API replacing a mapping', () => {
       });
     });
 
+    it("previews a replacement with the old account's rows and opening in this budget, and stores nothing", async () => {
+      const { before, after, oldRent } = seedInBudget();
+      const planBefore = plan();
+      const response = await send(`/accounts/${after.id}/preview`, {
+        ...body,
+        budgetCurrency: 'USD',
+        replaces: before.id,
+      }).expect(200);
+      expect(response.body.data.replaced).toEqual({
+        rows: [{ canonicalId: oldRent, actualTransactionId: 'row-rent' }],
+        opening: 'row-open',
+      });
+      expect(plan()).toEqual(planBefore);
+      expect(mapped(before.id).actualAccountId).toBe('actual-checking');
+      // A plain preview has none.
+      store().unmapAccount(before.id, fileId);
+      const plain = await send(`/accounts/${after.id}/preview`, {
+        ...body,
+        budgetCurrency: 'USD',
+      }).expect(200);
+      expect(plain.body.data.replaced).toBeUndefined();
+    });
+
     it('refuses an adoption that does not hold, and changes nothing', async () => {
       const { before, after, oldRent, newRent } = seedInBudget();
       // The old account held three rows; the new one reports two more.

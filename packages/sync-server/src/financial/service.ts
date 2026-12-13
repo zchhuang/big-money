@@ -1333,6 +1333,11 @@ export function createFinancialService(
       try {
         repository.atomic(() => {
           const existing = account(id, fileId).actualAccountId;
+          // What the replaced account holds here, read before it goes.
+          const old =
+            replaces === undefined
+              ? undefined
+              : repository.mappingSnapshot(fileId, replaces);
           if (existing !== null && existing !== actualId) {
             // A move and a replacement at once is refused, as by the map.
             if (replaces !== undefined) {
@@ -1358,6 +1363,17 @@ export function createFinancialService(
             confirmDistinct,
           });
           result = preview(id, fileId, actualId, budgetCurrency);
+          if (old) {
+            result.replaced = {
+              rows: old.transactions.flatMap(
+                ({ transactionId, actualTransactionId }) =>
+                  actualTransactionId === null
+                    ? []
+                    : [{ canonicalId: transactionId, actualTransactionId }],
+              ),
+              opening: old.openingTransactionId,
+            };
+          }
           throw ROLLBACK;
         });
       } catch (error) {
