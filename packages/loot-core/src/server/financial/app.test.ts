@@ -1550,6 +1550,41 @@ describe('replacing a re-linked bank account in the budget', () => {
     },
   );
 
+  it.each([
+    ['a new replacement', 'map'],
+    ['an undo', 'undo'],
+  ])(
+    'after a new node, settles its own half-done replacement before %s, with no sync between',
+    async (_, step) => {
+      const { rent, old } = await seedOld();
+      fakeServer(old);
+      const before = await rows();
+      const node = getClock().timestamp.node();
+      getClock().timestamp.setNode('eeeeeeeeeeeeeeee');
+      try {
+        await writtenOnly(rent);
+      } finally {
+        getClock().timestamp.setNode(node);
+      }
+      if (step === 'map') {
+        // The server never got the first one: its rows go back, and the
+        // new one takes over the rent again from its old import ID.
+        const preview = await previewed();
+        expect(await mapAccount(replaceArgs(preview))).toEqual({
+          data: expect.objectContaining({ id: 'new-account' }),
+        });
+        expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual(
+          { data: expect.objectContaining({ id: 'old-account' }) },
+        );
+      } else {
+        expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual(
+          { error: 'financial-replacement-not-found' },
+        );
+      }
+      expect(await rows()).toEqual(before);
+    },
+  );
+
   it('keeps the record out of the synced data', async () => {
     const { old } = await seedOld();
     fakeServer(old);

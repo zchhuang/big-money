@@ -393,6 +393,9 @@ async function settleConfirmed(actualAccountId: string) {
 async function reconcileReplacement(
   actualAccountId: string,
 ): Promise<FinancialResult<ReplacementRecord | null>> {
+  // Its own records from before a reset or download first, so a new
+  // replacement never writes over one of them unsettled.
+  await adoptOrphanedReplacements();
   const record = await readReplacement(actualAccountId);
   if (!record || record.phase === 'server-confirmed') return { data: record };
   const mapping = await readMapping(record.account);

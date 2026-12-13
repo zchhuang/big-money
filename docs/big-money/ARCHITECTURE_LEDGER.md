@@ -1026,8 +1026,11 @@ source).
   table to a device with a new node, which ignores it. An exported or
   imported file drops the table (`cloud-storage.ts`, `importers/actual.ts`,
   as with `kvcache`), so any other node's rows a device holds are its own,
-  from before a reset: it takes on a half-done one and drops a confirmed
-  one.
+  from before a reset: at its next sync, replacement or undo it takes on
+  a half-done one and drops a confirmed one. A budget folder copied by
+  hand, or a desktop backup restored onto another device, carries the
+  table under the same node; that is rare, and a shared node already
+  breaks the CRDT itself.
 - **Why not a synced preference:** a second device syncing while the first
   device's server call was in flight would settle the record wrongly (see
   that the new link was not mapped yet and put the rows back), and a large

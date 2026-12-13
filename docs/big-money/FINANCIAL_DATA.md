@@ -1038,11 +1038,16 @@ with a second Starting Balance.
     undo, a revert). A batch that fails leaves the record, and the next
     try finishes the job (tested by failing the batch where it applies).
   - After a reset or a download gives this device a new CRDT node, the
-    records it wrote under the old node are taken on at the next sync: a
+    records it wrote under the old node are taken on at its next sync,
+    replacement or undo: a
     half-done one is settled, and a confirmed one goes (its undo is no
     longer offered). Other nodes' rows can only be this device's own,
     because the table never syncs and an exported or imported file drops
-    it (tested for the export).
+    it (tested for the export). Not covered: copying a budget folder by
+    hand, or restoring a desktop backup, onto another device brings the
+    table along under the same node, so both devices would act on the
+    record. That is rare, and two devices sharing a node already break
+    the CRDT sync itself.
   - Above 20,000 taken-over rows there is no undo: the preview's
     `replacement.undo` is `none` (one count, `keepsUndoFor`: the preview
     counts the most rows the replacement can take over, the write the rows
