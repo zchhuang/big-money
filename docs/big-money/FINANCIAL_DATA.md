@@ -731,6 +731,17 @@ again over another connection's (a relink read again).
 The app reads them through the loot-core handlers `portfolio-overview-get`
 and `portfolio-account-get` (`server/financial/portfolio.ts`).
 
+- `/financial/dev/portfolio-fixture`, on a dev or e2e server only
+  (`NODE_ENV` `development` or `test`, `allowsFixtureData`; a deployment has
+  no such route and answers 404): loads the invented fixture brokerage
+  (`portfolio/testing.ts`) into the request's profile; a second load changes
+  nothing. Its one caller is `portfolio-fixture-load`, from `/dev/demo?portfolio=1`
+  in a dev or e2e build. The e2e portfolio tests run it on a server of their
+  own (`packages/desktop-client/README.md`).
+
+The Portfolio overview screen (`/portfolio`, W5.1 M3a) shows these figures:
+`components/portfolio/` in the app.
+
 ### Tracking accounts
 
 W5.1 M2. A mapped investment account is a tracking account: its budget

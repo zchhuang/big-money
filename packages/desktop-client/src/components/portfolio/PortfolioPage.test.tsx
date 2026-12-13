@@ -124,6 +124,12 @@ async function row(name: string) {
   return within(table).getByRole('row', { name });
 }
 
+/** The text of one account's cell. */
+async function shown(account: string, column: string) {
+  const found = await row(account);
+  return within(found).getByRole('cell', { name: column }).textContent;
+}
+
 describe('PortfolioPage', () => {
   it('shows the totals and each account, matched to the broker', async () => {
     replies = [
@@ -162,16 +168,9 @@ describe('PortfolioPage', () => {
         .map(r => r.getAttribute('aria-label'))
         .filter(Boolean),
     ).toEqual(['Fixture IRA', 'Fixture Taxable']);
-    const ira = await row('Fixture IRA');
-    expect(within(ira).getByRole('cell', { name: 'Value' }).textContent).toBe(
-      '4,562.34',
-    );
-    expect(
-      within(ira).getByRole('cell', { name: 'Unrealized gain' }).textContent,
-    ).toBe('-19.99');
-    expect(within(ira).getByRole('cell', { name: 'Status' }).textContent).toBe(
-      'ok · matches broker',
-    );
+    expect(await shown('Fixture IRA', 'Value')).toBe('4,562.34');
+    expect(await shown('Fixture IRA', 'Unrealized gain')).toBe('-19.99');
+    expect(await shown('Fixture IRA', 'Status')).toBe('ok · matches broker');
     expect(screen.queryByText(/^! /)).toBeNull();
   });
 
@@ -205,16 +204,11 @@ describe('PortfolioPage', () => {
     renderPage();
 
     const unpriced = await row('Fixture Unpriced');
-    expect(
-      within(unpriced).getByRole('cell', { name: 'Value' }).textContent,
-    ).toBe('unknown');
-    expect(
-      within(unpriced).getByRole('cell', { name: 'Unrealized gain' })
-        .textContent,
-    ).toBe('unknown');
-    expect(
-      within(unpriced).getByRole('cell', { name: 'Status' }).textContent,
-    ).toBe('partial · 1 unpriced');
+    expect(await shown('Fixture Unpriced', 'Value')).toBe('unknown');
+    expect(await shown('Fixture Unpriced', 'Unrealized gain')).toBe('unknown');
+    expect(await shown('Fixture Unpriced', 'Status')).toBe(
+      'partial · 1 unpriced',
+    );
     expect(
       within(unpriced).getByText(
         'Some holdings have no price, so the total is partial.',
@@ -292,10 +286,7 @@ describe('PortfolioPage', () => {
     ];
     renderPage();
 
-    const flagged = await row('Fixture Flagged');
-    expect(
-      within(flagged).getByRole('cell', { name: 'Status' }).textContent,
-    ).toBe(c.status);
+    expect(await shown('Fixture Flagged', 'Status')).toBe(c.status);
     expect(screen.getByText(c.line)).toBeTruthy();
   });
 
@@ -319,9 +310,7 @@ describe('PortfolioPage', () => {
     renderPage();
 
     const later = await row('Fixture Later');
-    expect(
-      within(later).getByRole('cell', { name: 'Status' }).textContent,
-    ).toBe('not checked');
+    expect(await shown('Fixture Later', 'Status')).toBe('not checked');
     expect(
       within(later).getByText(
         "The broker's total was not read with these holdings, so it is not compared.",
@@ -361,14 +350,8 @@ describe('PortfolioPage', () => {
       within(euros).getByRole('group', { name: 'Value (EUR)' }).textContent,
     ).toContain('1,000.50 EUR');
     // Two currencies in a budget with none set: each figure says which.
-    const dollarRow = await row('Fixture Dollars');
-    expect(
-      within(dollarRow).getByRole('cell', { name: 'Value' }).textContent,
-    ).toBe('3,275.77 USD');
-    const euroRow = await row('Fixture Euros');
-    expect(
-      within(euroRow).getByRole('cell', { name: 'Value' }).textContent,
-    ).toBe('1,000.50 EUR');
+    expect(await shown('Fixture Dollars', 'Value')).toBe('3,275.77 USD');
+    expect(await shown('Fixture Euros', 'Value')).toBe('1,000.50 EUR');
   });
 
   it('sends a person with no investment accounts to Bank Sync', async () => {
