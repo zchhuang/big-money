@@ -102,11 +102,44 @@ function removeStalePartialBackups(dir: string): void {
 }
 
 /**
+ * The finished backup folder whose name holds the latest start time, if
+ * any. Unfinished (`.partial`) backups are ignored.
+ */
+function newestBackupDir(targetDir: string): string | null {
+  let newest: { dir: string; startedAt: number } | null = null;
+  for (const name of fs.readdirSync(targetDir)) {
+    if (!name.startsWith(BACKUP_DIR_PREFIX) || name.endsWith('.partial')) {
+      continue;
+    }
+    // A name may carry a `-n` suffix when two backups started in the same
+    // millisecond; the time is what comes before it.
+    const startedAt = Number(
+      name.slice(BACKUP_DIR_PREFIX.length).split('-')[0],
+    );
+    if (!Number.isFinite(startedAt)) continue;
+    if (!newest || startedAt >= newest.startedAt) {
+      newest = { dir: path.join(targetDir, name), startedAt };
+    }
+  }
+  return newest?.dir ?? null;
+}
+
+function isPlainFile(file: string): boolean {
+  try {
+    return fs.lstatSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Copies every file in `targetDir` that a file in `sourceDir` would replace
  * with different content into `backupDir`, keeping relative paths. A file
  * that already matches the old app's copy (left by an earlier attempt) holds
- * nothing to lose and is skipped, so repeated attempts back up only what the
- * app wrote in between. The backup is built under a temporary name and
+ * nothing to lose and is skipped. So is a file that matches its copy in the
+ * newest backup: a merge that failed before reaching it left it as it was,
+ * and that backup already holds it. Repeated attempts thus back up only what
+ * the app wrote in between. The backup is built under a temporary name and
  * renamed once complete, so a crash never leaves a partial backup behind
  * that looks finished. Makes no folder when nothing needs keeping.
  */
@@ -117,6 +150,7 @@ function backUpFilesToReplace(
 ): void {
   const partialBackupDir = `${backupDir}.partial`;
   fs.rmSync(partialBackupDir, { recursive: true, force: true });
+  const latestBackup = newestBackupDir(targetDir);
   let hasBackedUp = false;
   for (const entry of fs.readdirSync(sourceDir, {
     recursive: true,
@@ -140,6 +174,15 @@ function backUpFilesToReplace(
       !fs.lstatSync(existing).isSymbolicLink() &&
       !fs.lstatSync(source).isSymbolicLink() &&
       hasSameContent(existing, source)
+    ) {
+      continue;
+    }
+    const previous = latestBackup && path.join(latestBackup, relative);
+    if (
+      previous &&
+      isPlainFile(existing) &&
+      isPlainFile(previous) &&
+      hasSameContent(existing, previous)
     ) {
       continue;
     }

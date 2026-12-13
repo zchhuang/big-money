@@ -3516,3 +3516,19 @@ and completed-task reports. Their checks are historical results, not new reruns.
   - A stored evaluation time later than the current clock is ignored, so a clock that jumped back cannot freeze evaluation. `apply` takes the time it is applied as a third argument. The test was red first.
   - The purge test checks that another profile's recent alerts survive. Its evaluations report nothing, so the asserts cannot race them.
   - JOBS.md and ALERTS.md: the hook is at most once (an alert can be up to about an hour late until the sweep), and switching Plaid between Sandbox and Production deletes the other environment's alerts.
+
+## 2026-12-12 — One backup per change when the old-folder merge keeps failing (`claude/electron-backup-once`)
+
+- **Scope:** a bug in the desktop app's copy of the old Actual data folder,
+  found when CI first ran its tests on Linux (PR #76).
+- **Cause:** when the merge into an existing folder fails, it may stop before
+  reaching some files, depending on the file system's listing order. Those
+  files kept the app's own content, so every later attempt backed them up
+  again. macOS lists names in order, so the existing test passed there and
+  failed on Linux.
+- **Change:** a file that matches its copy in the newest finished backup is
+  not backed up again (`legacy-data-dir.ts`).
+- **Checks:** the existing test now runs with the blocked folder sorting both
+  after and before the settings file; the second case fails on main on macOS
+  and passes with the fix. desktop-electron tests 24/24, its typecheck clean,
+  `yarn lint` (see the PR).

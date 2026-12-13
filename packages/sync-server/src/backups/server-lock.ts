@@ -30,21 +30,33 @@ function isBusy(error: unknown): boolean {
   );
 }
 
-/** Takes the lock now, or returns null when another process holds it. */
-export function tryAcquireServerLock(dataDir: string): ServerLock | null {
-  // A short busy wait rides out another process that is only trying to
-  // take the lock at the same moment; a holder keeps it far longer.
+/**
+ * Takes the lock now, or returns null when another process holds it.
+ * `contentionWaitMs` is how long to ride out another process that is only
+ * trying to take it at the same moment; a holder keeps it far longer.
+ */
+export function tryAcquireServerLock(
+  dataDir: string,
+  { contentionWaitMs = CONTENTION_WAIT_MS } = {},
+): ServerLock | null {
   const db = new Database(join(dataDir, SERVER_LOCK_FILE), {
-    timeout: CONTENTION_WAIT_MS,
+    timeout: contentionWaitMs,
   });
   try {
-    // In exclusive locking mode a connection keeps the exclusive lock its
-    // first write takes, until it closes.
+    // Take the exclusive lock in normal locking mode first. There, a
+    // contender that loses gives up all its locks before retrying. In
+    // exclusive mode it would keep the SHARED lock it took on the way, while
+    // the winner waits for that SHARED lock to go: each waits for the other
+    // and both give up busy, so no one gets the folder.
+    db.exec('BEGIN EXCLUSIVE');
+    // Only now, while holding it: in exclusive locking mode the connection
+    // keeps its lock after the commit, until it closes.
     db.pragma('locking_mode = EXCLUSIVE');
     db.exec(
-      'BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS holder (pid INTEGER); DELETE FROM holder; COMMIT;',
+      'CREATE TABLE IF NOT EXISTS holder (pid INTEGER); DELETE FROM holder;',
     );
     db.prepare('INSERT INTO holder (pid) VALUES (?)').run(process.pid);
+    db.exec('COMMIT');
   } catch (error) {
     db.close();
     if (isBusy(error)) return null;
