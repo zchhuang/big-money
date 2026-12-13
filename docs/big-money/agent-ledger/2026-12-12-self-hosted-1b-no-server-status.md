@@ -35,5 +35,12 @@
   20 (it failed 3 of 8 before). One other multitab test timed out once in
   its setup, before the first sign-in screen showed within its 60 s budget
   under that load; not investigated here.
+- **Review fixes:** the sidebar sync line says "Synced" only once a sync of
+  the open budget has succeeded ("Offline" or "Not synced yet" before; the
+  finished sync is remembered per budget across remounts, in
+  `useSyncStatus`). `loadPrefs` drops results from before a `resetApp` via
+  a generation in the prefs state, closing the rest of the close race; the
+  interleaving test fails without it. Full VRT in docker: 164 passed,
+  3 flaky (unrelated, passed on retry), 1 skipped.
 - **Remaining:** the multitab setup timeout under heavy load; PR 2 (upload offer), PR 3 (desktop app onto the server,
   desktop e2e and its export-download test), PR 4.
