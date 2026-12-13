@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  copyFileSync,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -11,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { gzipSync } from 'node:zlib';
 
@@ -476,6 +477,30 @@ describe('restore refuses', () => {
     expect(existsSync(join(dataDir, 'server-files', 'account.sqlite'))).toBe(
       true,
     );
+  });
+
+  it('nothing over a target that holds only the default backup folder, and keeps that folder out of --replace', async () => {
+    // The default folder (M2.1) is <data>/backups, so a restore onto the
+    // same data folder reads its archive from inside the target.
+    const inside = join(dataDir, 'backups');
+    mkdirSync(inside, { recursive: true });
+    const name = basename(archive);
+    copyFileSync(archive, join(inside, name));
+    copyFileSync(`${archive}.sha256`, join(inside, `${name}.sha256`));
+
+    const report = await restoreBackup(restoreOptions(join(inside, name)));
+    expect(report.movedAside).toBeNull();
+    expect(existsSync(join(dataDir, 'server-files', 'account.sqlite'))).toBe(
+      true,
+    );
+
+    const again = await restoreBackup({
+      ...restoreOptions(join(inside, name)),
+      replace: true,
+    });
+    // The old data moved aside; the backups stayed where they were.
+    expect(readdirSync(again.movedAside!)).not.toContain('backups');
+    expect(readdirSync(inside)).toEqual([name, `${name}.sha256`]);
   });
 
   it('a backup from a newer server version', async () => {

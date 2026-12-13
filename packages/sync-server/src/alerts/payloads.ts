@@ -77,7 +77,7 @@ function backupAttention(raw: unknown): AlertPayloads['backup.attention'] {
   const code =
     rawCode === null ? null : isBackupProblem(rawCode) ? rawCode : undefined;
   if (
-    (reason !== 'failed' && reason !== 'stale') ||
+    (reason !== 'failed' && reason !== 'stale' && reason !== 'no-key') ||
     lastSuccessAt === undefined ||
     lastFailureAt === undefined ||
     code === undefined

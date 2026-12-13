@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,6 +14,11 @@ import { defaultLayout } from '#backups/models';
 import { startS3Stub } from '#backups/s3-stub';
 import { createS3Target } from '#backups/s3-target';
 import { createBackup } from '#backups/service';
+import {
+  readStoredBackupSettings,
+  resolveBackupSetup,
+  storeBackupSettings,
+} from '#backups/settings';
 import {
   connectorRefreshJob,
   enqueueRefresh,
@@ -33,6 +38,7 @@ import { createVault } from '#plaid/vault';
 
 import { createAlertStore } from './alerts/index';
 import {
+  backupSetupChanged,
   scheduleConnectionRefreshes,
   startBackgroundJobs,
 } from './background-jobs';
@@ -164,6 +170,51 @@ describe('background job registration at startup', () => {
     } finally {
       await stopServerJobs(1_000);
       await stub.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('backs up by default once the owner saves a key, and stops when turned off', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bm-jobs-default-'));
+    const dataDir = join(root, 'data');
+    const db = getAccountDb().db;
+    db.exec('DELETE FROM backup_settings');
+    try {
+      // No BACKUP_DIR, no BACKUP_RECIPIENTS: on, into the data folder.
+      const config = readBackupConfig({});
+      const setup = () =>
+        resolveBackupSetup(config, readStoredBackupSettings(db), dataDir);
+      const deps = {
+        ...backupDeps(root, ''),
+        config,
+        target: createLocalTarget(setup().config.directory),
+        setup,
+      };
+      const jobs = startBackgroundJobs(db, null, deps);
+      if (!jobs) throw new Error('jobs expected: backups are on by default');
+      // No key yet: nothing can be encrypted, so nothing is scheduled.
+      expect(jobs.listSchedules('backups.run')).toEqual([]);
+
+      storeBackupSettings(db, {
+        recipient: (await generateBackupKey()).recipient,
+      });
+      backupSetupChanged();
+      expect(jobs.listSchedules('backups.run')).toHaveLength(1);
+      await vi.waitFor(
+        () =>
+          expect(
+            readdirSync(join(dataDir, 'backups')).filter(name =>
+              name.endsWith('.age'),
+            ),
+          ).toHaveLength(1),
+        { timeout: 10_000, interval: 20 },
+      );
+
+      storeBackupSettings(db, { enabled: false });
+      backupSetupChanged();
+      expect(jobs.listSchedules('backups.run')).toEqual([]);
+    } finally {
+      db.exec('DELETE FROM backup_settings');
       rmSync(root, { recursive: true, force: true });
     }
   });

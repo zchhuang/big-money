@@ -7,6 +7,7 @@ import {
   BACKUP_JOB_KEY,
   BACKUP_OWNER,
   backupJob,
+  reconcileBackups,
   scheduleBackups,
   unscheduleBackups,
 } from '#backups/jobs';
@@ -18,6 +19,7 @@ import {
   OFFSITE_OWNER,
   offsiteJob,
 } from '#backups/offsite';
+import type { BackupState } from '#backups/settings';
 import {
   connectorRefreshJob,
   REFRESH_JOB,
@@ -68,6 +70,19 @@ export function plaidRuntimeForJobs(): PlaidRuntime | null {
 }
 
 /** Call before the job system starts. */
+// Set by registerBackgroundJobs: what a change to the owner's backup setup
+// sets off (M2.1).
+let onBackupSetupChange: (() => void) | null = null;
+
+/**
+ * The owner changed the backup setup in the app: reschedule backups (on, off,
+ * a first backup with a new key) and re-check the owner's alert now rather
+ * than at the next sweep. Nothing to do before jobs start.
+ */
+export function backupSetupChanged() {
+  onBackupSetupChange?.();
+}
+
 export function registerBackgroundJobs(
   db: Database.Database,
   plaid: PlaidRuntime | null,
@@ -75,6 +90,13 @@ export function registerBackgroundJobs(
 ) {
   // A profile's jobs run only while it has an enabled owner.
   const profiles = createProfileService(db);
+  onBackupSetupChange = () => {
+    const jobs = getServerJobs();
+    if (!jobs) return;
+    if (backups?.setup) reconcileBackups(jobs, backups.setup());
+    const owner = plaid ? profiles.serverOwnerProfile() : null;
+    if (owner) enqueueEvaluation(jobs, owner.id);
+  };
   let announcedOwner: string | undefined;
   registerOwnerCheck('profile', profileId => profiles.isActive(profileId));
   // Backups (W8.2) need no Plaid: they run whenever they are configured.
@@ -157,6 +179,7 @@ export function registerBackgroundJobs(
     plaid,
     backups !== null,
     Boolean(backups?.offsite && backups.target),
+    () => (backups?.setup ? backups.setup().state : backups ? 'on' : 'off'),
   );
 }
 
@@ -170,6 +193,7 @@ function registerAlertJobs(
   plaid: PlaidRuntime,
   backupsOn: boolean,
   offsiteOn = false,
+  backupState: () => BackupState = () => (backupsOn ? 'on' : 'off'),
 ) {
   const vault = createVault(plaid.config.encryptionKey);
   const profiles = createProfileService(db);
@@ -198,8 +222,9 @@ function registerAlertJobs(
           evaluatedAt,
         }),
       ];
-      // Backups are the server's, so only its owner is told (W8.2). With
-      // backups off, the report has no subject and an old alert goes.
+      // Backups are the server's, so only its owner is told (W8.2). Turned
+      // off, the report watches the subject and raises nothing: an open
+      // alert resolves (M2.1).
       if (profileId === profiles.serverOwnerProfileId()) {
         const jobs = getServerJobs();
         reports.push(
@@ -211,6 +236,7 @@ function registerAlertJobs(
             offsiteOn && jobs
               ? jobs.status(OFFSITE_OWNER, OFFSITE_JOB, OFFSITE_JOB_KEY)
               : null,
+            backupState(),
           ),
         );
       }
@@ -218,7 +244,8 @@ function registerAlertJobs(
     },
     watchedProfiles: () => {
       const watched = plaid.store.connections().current.map(c => c.profileId);
-      const owner = backupsOn ? profiles.serverOwnerProfileId() : null;
+      // Always, so an alert from before backups were turned off resolves.
+      const owner = profiles.serverOwnerProfileId();
       return owner ? [...watched, owner] : watched;
     },
     housekeeping: createAlertHousekeeping(db),
@@ -283,7 +310,11 @@ export function startBackgroundJobs(
   if (!hasRegisteredJobs()) return null;
   try {
     if (backups) {
-      scheduleBackups(jobs, backups.config);
+      if (backups.setup) {
+        reconcileBackups(jobs, backups.setup());
+      } else {
+        scheduleBackups(jobs, backups.config);
+      }
       // Catches up on start: the backup before an upgrade, and any copy a
       // stopped server did not finish. Never awaited, so a slow bucket
       // holds nothing up.

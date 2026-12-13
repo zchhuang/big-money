@@ -12,6 +12,7 @@ import { backupsToKeep } from './retention';
 import type { KeepOptions, RetentionPolicy } from './retention';
 import type { OffsiteTarget } from './s3-target';
 import { createBackup } from './service';
+import type { BackupSetup } from './settings';
 
 // Scheduled backups (W8.2 M2): one system job that writes a backup and then
 // prunes old ones. Runs through the job framework, like every background task.
@@ -52,6 +53,11 @@ export type BackupJobDeps = {
   offsite?: OffsiteTarget | null;
   /** After a backup is written: queues the off-site copy. */
   onWritten?: () => void;
+  /**
+   * The owner's current setup (M2.1), read at each run: the key the app
+   * sent, and whether backups are on. Without it, `config` is all there is.
+   */
+  setup?: () => BackupSetup;
 };
 
 // What a backup error tells the owner. Our own messages only, never a path,
@@ -132,6 +138,17 @@ export function backupJob(deps: BackupJobDeps): JobDefinition<EmptyPayload> {
         });
       }
       const target = deps.target;
+      const setup = deps.setup?.();
+      // Changing the setup unschedules the job, so this is only a run that
+      // was already queued when the owner turned backups off.
+      if (setup && setup.state !== 'on') {
+        log(
+          setup.state === 'off'
+            ? 'Backups are off; nothing was backed up.'
+            : 'Backups are not set up (no backup key); nothing was backed up.',
+        );
+        return;
+      }
       let name: string;
       log(
         `Backup starting (schedule ${deps.config.schedule}, time zone ${scheduleTimeZone(deps.config)})`,
@@ -154,7 +171,7 @@ export function backupJob(deps: BackupJobDeps): JobDefinition<EmptyPayload> {
           ({ name } = await createBackup({
             accountDb: deps.accountDb(),
             layout: deps.layout,
-            recipients: deps.config.recipients,
+            recipients: setup?.config.recipients ?? deps.config.recipients,
             target,
             appVersion: deps.appVersion,
             now: now(),
@@ -233,6 +250,28 @@ export function scheduleBackups(
 }
 
 /** Removes the schedule when backups are no longer configured. */
+/**
+ * Matches the schedule to the owner's setup (M2.1): scheduled while backups
+ * are on and have a key, removed otherwise. Run at start and after every
+ * change in the app, so neither needs a restart.
+ */
+export function reconcileBackups(
+  jobs: Jobs,
+  setup: BackupSetup,
+  log: (message: string) => void = console.log,
+) {
+  if (setup.state === 'on') {
+    scheduleBackups(jobs, setup.config, log);
+    return;
+  }
+  unscheduleBackups(jobs);
+  log(
+    setup.state === 'off'
+      ? `Backups are off (${setup.offBy === 'env' ? 'BACKUP=off' : 'turned off in the app'}).`
+      : 'Backups are not set up: the server owner saves a backup key in Settings.',
+  );
+}
+
 export function unscheduleBackups(jobs: Jobs) {
   for (const { id, owner } of jobs.listSchedules(BACKUP_JOB)) {
     jobs.unschedule(id, owner);

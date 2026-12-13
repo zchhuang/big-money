@@ -3,6 +3,7 @@ import type { AlertDraft, SourceReport } from '#alerts/models';
 // it reads the backup job's status, the same one `/health` reports.
 import { BACKUP_STALE_AFTER_MS } from '#backups/health';
 import { backupProblem } from '#backups/problems';
+import type { BackupState } from '#backups/settings';
 import type { JobStatus } from '#jobs/models';
 
 /** One server, one subject. */
@@ -16,13 +17,19 @@ export const BACKUP_ALERT_KEY = 'backup:server';
  * - A run queued or running (the first one, or a retry after a failure):
  *   not judged yet, so an open alert stays as it is until the run ends.
  * - Otherwise: nothing; an open alert resolves.
- * With backups not configured (`status` null) there is no subject, and an
- * alert left from when they were is deleted.
+ * Before all of these, the owner's setup (M2.1):
+ * - backups turned off (`BACKUP=off` or the app's switch): the subject is
+ *   watched and nothing raised, so an open alert resolves and stays listed;
+ * - on but with no backup key yet: an `action` alert, reason `no-key`, until
+ *   the owner saves one in Settings.
+ * With no setup and no status (a caller without backups) there is no
+ * subject, and an old alert is deleted.
  */
 export function backupAttention(
   status: JobStatus | null,
   now: number,
   offsite: JobStatus | null = null,
+  state: BackupState = 'on',
 ): SourceReport<'backup.attention'> {
   const report: SourceReport<'backup.attention'> = {
     type: 'backup.attention',
@@ -30,6 +37,26 @@ export function backupAttention(
     raised: [],
     unknown: [],
   };
+  if (state === 'off') {
+    report.subjects.push(BACKUP_ALERT_KEY);
+    return report;
+  }
+  if (state === 'no-key') {
+    report.subjects.push(BACKUP_ALERT_KEY);
+    report.raised.push({
+      type: 'backup.attention',
+      dedupeKey: BACKUP_ALERT_KEY,
+      severity: 'action',
+      variant: 'action:no-key',
+      payload: {
+        reason: 'no-key',
+        lastSuccessAt: status?.lastSuccessAt ?? null,
+        lastFailureAt: null,
+        code: null,
+      },
+    });
+    return report;
+  }
   if (!status) return report;
   report.subjects.push(BACKUP_ALERT_KEY);
   if (status.state === 'queued' || status.state === 'running') {

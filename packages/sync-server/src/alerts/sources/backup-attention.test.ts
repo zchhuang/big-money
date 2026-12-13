@@ -151,6 +151,45 @@ describe('the backup.attention source', () => {
     expect(backupAttention(status({}), NOW, status({})).raised).toEqual([]);
   });
 
+  it('asks the owner to save a key while backups are on without one', () => {
+    const report = backupAttention(null, NOW, null, 'no-key');
+    expect(report).toEqual({
+      type: 'backup.attention',
+      subjects: ['backup:server'],
+      unknown: [],
+      raised: [
+        {
+          type: 'backup.attention',
+          dedupeKey: 'backup:server',
+          severity: 'action',
+          variant: 'action:no-key',
+          payload: {
+            reason: 'no-key',
+            lastSuccessAt: null,
+            lastFailureAt: null,
+            code: null,
+          },
+        },
+      ],
+    });
+    expect(
+      parseAlertPayload('backup.attention', report.raised[0].payload),
+    ).toEqual(report.raised[0].payload);
+  });
+
+  it('resolves, rather than deletes, an open alert when backups are turned off', () => {
+    const failing = status({
+      state: 'dead',
+      lastError: { code: 'backup.ENOSPC', action: null, message: null },
+    });
+    expect(backupAttention(failing, NOW, null, 'off')).toEqual({
+      type: 'backup.attention',
+      subjects: ['backup:server'],
+      raised: [],
+      unknown: [],
+    });
+  });
+
   it('watches nothing when backups are off, so an old alert is deleted', () => {
     expect(backupAttention(null, NOW)).toEqual({
       type: 'backup.attention',

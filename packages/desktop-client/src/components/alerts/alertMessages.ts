@@ -172,11 +172,22 @@ export function describeAlert(
       return {
         title,
         status: { label: t('resolved'), tone: 'ok' },
-        hint: t('Backups are working again.'),
+        // Fixed, or turned off in Settings: either way, nothing to do.
+        hint: t('Backups no longer need attention.'),
         when: resolvedWhen,
       };
     }
     const { reason, code, lastSuccessAt } = alert.payload;
+    if (reason === 'no-key') {
+      return {
+        title,
+        status: { label: `! ${t('not set up')}`, tone: 'attention' },
+        hint: t(
+          'Backups are on, but no backup key is saved yet. Open Settings to save one.',
+        ),
+        when: since(t, alert, now),
+      };
+    }
     const failed = reason === 'failed';
     const lastBackup = lastSuccessAt
       ? t('The last backup was {{age}} ago.', {

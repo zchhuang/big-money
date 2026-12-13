@@ -37,8 +37,11 @@ export type ConnectionAttentionPayload = {
  * Times and a job error code only, never a path.
  */
 export type BackupAttentionPayload = {
-  /** `failed`: the last run failed for good; `stale`: none in 48 hours. */
-  reason: 'failed' | 'stale';
+  /**
+   * `failed`: the last run failed for good; `stale`: none in 48 hours;
+   * `no-key`: backups are on but no backup key is saved yet (M2.1).
+   */
+  reason: 'failed' | 'stale' | 'no-key';
   lastSuccessAt: string | null;
   lastFailureAt: string | null;
   /** For `failed`: what went wrong, from a closed set with fixed phrases. */

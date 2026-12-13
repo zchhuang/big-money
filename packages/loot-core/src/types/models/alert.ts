@@ -39,13 +39,14 @@ export type BackupProblem =
 
 /**
  * The server's scheduled backups need its owner: the last run failed for
- * good, or none succeeded in 48 hours. Raised only for the server owner's
+ * good, none succeeded in 48 hours, or no backup key is saved yet. Raised only for the server owner's
  * personal profile. Times and a problem code only, never a path.
  */
 export type BackupAttentionAlert = {
   type: 'backup.attention';
   payload: {
-    reason: 'failed' | 'stale';
+    /** `no-key`: on, but the owner has not saved a backup key yet. */
+    reason: 'failed' | 'stale' | 'no-key';
     lastSuccessAt: string | null;
     lastFailureAt: string | null;
     /** For `failed`: what went wrong. */

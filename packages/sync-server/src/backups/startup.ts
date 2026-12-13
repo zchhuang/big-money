@@ -8,6 +8,8 @@ import { createLocalTarget } from './local-target';
 import { BackupError } from './models';
 import type { BackupResult, ServerLayout } from './models';
 import { createBackup } from './service';
+import { readStoredBackupSettings, resolveBackupSetup } from './settings';
+import type { BackupSetup } from './settings';
 import { appliedMigrations } from './snapshot';
 import {
   BACKUP_STAGING_DIR,
@@ -46,6 +48,8 @@ export type BackupBeforeMigrationsOptions = {
   onProgress?: (bytes: number) => void;
   /** The clock for throttling progress; tests move it. */
   clock?: () => number;
+  /** Says why the backup was skipped (M2.1). */
+  log?: (message: string) => void;
 };
 
 export const PROGRESS_INTERVAL_MS = 10_000;
@@ -92,9 +96,9 @@ export async function backupBeforeMigrations({
   onBackingUp,
   onProgress,
   clock,
+  log = message => console.log(message),
 }: BackupBeforeMigrationsOptions): Promise<BackupResult | null> {
-  if (!config.beforeMigrations) return null;
-  if (!config.directory || config.recipients.length === 0) return null;
+  if (!config.beforeMigrations || config.off) return null;
   const accountPath = join(layout.serverFiles, 'account.sqlite');
   if (!existsSync(accountPath)) return null;
   const appliedTitles = await appliedMigrations(layout.migrationState);
@@ -110,13 +114,37 @@ export async function backupBeforeMigrations({
     readonly: true,
     fileMustExist: true,
   });
+  // The owner's switch and key from the app (M2.1). Before the migration
+  // that stores them has run, nothing is stored and there is no key.
+  let setup: BackupSetup;
+  try {
+    setup = resolveBackupSetup(
+      config,
+      readStoredBackupSettings(accountDb),
+      layout.dataDir,
+    );
+  } catch (error) {
+    accountDb.close();
+    throw error;
+  }
+  if (setup.state !== 'on') {
+    accountDb.close();
+    // Without a key nothing can be encrypted; holding back the upgrade
+    // would leave the owner on an old version with no way to set one.
+    if (setup.state === 'no-key') {
+      log(
+        'Upgrading without a backup first: no backup key is saved yet. The server owner sets one in Settings.',
+      );
+    }
+    return null;
+  }
   onBackingUp?.();
   try {
     return await createBackup({
       accountDb,
       layout,
-      recipients: config.recipients,
-      target: createLocalTarget(config.directory),
+      recipients: setup.config.recipients,
+      target: createLocalTarget(setup.config.directory),
       appVersion,
       now,
       upgrade,

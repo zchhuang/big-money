@@ -34,6 +34,7 @@ import type {
   VaultCheck,
 } from './models';
 import { SERVER_LOCK_FILE, tryAcquireServerLock } from './server-lock';
+import { DEFAULT_BACKUP_FOLDER } from './settings';
 import { describeFile } from './snapshot';
 import {
   removeStaleStaging,
@@ -350,14 +351,17 @@ async function swapContents(
   return aside;
 }
 
-// What in a data folder is data: everything but the lock, restore staging
-// and earlier move-asides.
+// What in a data folder is data: everything but the lock, restore staging,
+// earlier move-asides and the default backup folder.
 async function dataEntries(dir: string): Promise<string[]> {
   return (await fs.readdir(dir)).filter(
     name =>
       !name.startsWith(SERVER_LOCK_FILE) &&
       !name.startsWith(STAGING_PREFIX) &&
-      !name.startsWith(ASIDE_PREFIX),
+      !name.startsWith(ASIDE_PREFIX) &&
+      // The default backup folder (M2.1) stays where it is: it holds the
+      // backups, perhaps the one being restored, and is never data.
+      name !== DEFAULT_BACKUP_FOLDER,
   );
 }
 

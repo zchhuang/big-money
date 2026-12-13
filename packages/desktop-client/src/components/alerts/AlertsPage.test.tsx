@@ -424,6 +424,17 @@ describe('AlertsPage', () => {
       status: '! backup overdue',
       hint: 'No backup has been made yet. Check the server log or /health for details.',
     },
+    {
+      name: 'backups not set up, pointing to Settings',
+      payload: {
+        reason: 'no-key',
+        lastSuccessAt: null,
+        lastFailureAt: null,
+        code: null,
+      },
+      status: '! not set up',
+      hint: 'Backups are on, but no backup key is saved yet. Open Settings to save one.',
+    },
   ] satisfies Array<{
     name: string;
     payload: BackupAttentionAlert['payload'];
@@ -469,7 +480,7 @@ describe('AlertsPage', () => {
     const row = await rowIn('Resolved', 'Server backups');
     expect(within(row).getByText('resolved just now')).toBeInTheDocument();
     expect(
-      within(row).getByText('Backups are working again.'),
+      within(row).getByText('Backups no longer need attention.'),
     ).toBeInTheDocument();
     expect(within(row).queryByRole('button')).toBeNull();
   });

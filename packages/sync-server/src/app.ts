@@ -19,11 +19,13 @@ import * as secretApp from './app-secrets';
 import * as simpleFinApp from './app-simplefin/app-simplefin';
 import * as syncApp from './app-sync';
 import {
+  backupSetupChanged,
   plaidRuntimeForJobs,
   startBackgroundJobs as startBackgroundJobsFor,
 } from './background-jobs';
-import { backupHealth, offsiteHealth } from './backups/health';
-import { backupJobDepsFromEnv } from './backups/runtime';
+import { backupStatusHealth } from './backups/health';
+import { createBackupsRouter } from './backups/router';
+import { backupJobDepsFromEnv, currentBackupSetup } from './backups/runtime';
 import { createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
 import {
@@ -96,6 +98,17 @@ app.use('/akahu', akahuApp.handlers);
 app.use('/enablebanking', enableBankingApp.handlers);
 app.use('/secret', secretApp.handlers);
 app.use('/plaid', plaidHandlers);
+// The server owner's backup settings (W8.2 M2.1), whatever the environment:
+// with BACKUP=off they say so, and the switch is locked.
+app.use(
+  '/backups',
+  createBackupsRouter({
+    accountDb: () => getAccountDb().db,
+    setup: () => currentBackupSetup(getAccountDb().db),
+    offsite: () => Boolean(backups?.offsite),
+    onChanged: backupSetupChanged,
+  }),
+);
 // Financial records are sealed with the Plaid encryption key, so the financial
 // API is available exactly when Plaid is configured.
 app.use(
@@ -188,14 +201,11 @@ app.get('/health', (_req, res) => {
     status: 'UP',
     ...(jobs ? { jobs } : {}),
     // Times and flags only: this route is unauthenticated.
-    ...(backups && serverJobs
-      ? {
-          backups: {
-            ...backupHealth(serverJobs),
-            ...(backups.offsite ? { offsite: offsiteHealth(serverJobs) } : {}),
-          },
-        }
-      : {}),
+    backups: backupStatusHealth(
+      backups?.setup?.() ?? null,
+      serverJobs,
+      Boolean(backups?.offsite),
+    ),
   });
 });
 
@@ -274,7 +284,7 @@ export function parseHTTPSConfig(value: string) {
 // the server take over SIGTERM and SIGINT, to hand running jobs back first.
 // It then raises the signal again, so the process still ends by that signal
 // as stock Actual does (exit status 143 or 130, not 0).
-// Backups (W8.2) are on when BACKUP_DIR or BACKUP_RECIPIENTS is set.
+// Backups (W8.2) are on unless BACKUP=off (M2.1).
 const backups = backupJobDepsFromEnv(() => getAccountDb().db);
 
 function startBackgroundJobs() {
