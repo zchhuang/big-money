@@ -89,10 +89,20 @@ export type TransactionLargePayload =
   | LargeTransactionPayload
   | LargeBatchPayload;
 
+/**
+ * `backup.key-changed`: the server owner replaced the backup key (W8.2
+ * M2.1). Backups made before `changedAt` still need the old private key.
+ * Informational, raised once per change, for the owner only.
+ */
+export type BackupKeyChangedPayload = {
+  changedAt: string;
+};
+
 /** Every alert type and its payload. A new type is a new entry here. */
 export type AlertPayloads = {
   'connection.attention': ConnectionAttentionPayload;
   'backup.attention': BackupAttentionPayload;
+  'backup.key-changed': BackupKeyChangedPayload;
   'transaction.large': TransactionLargePayload;
 };
 
@@ -101,6 +111,7 @@ export type AlertType = keyof AlertPayloads;
 export const ALERT_TYPES: readonly AlertType[] = [
   'connection.attention',
   'backup.attention',
+  'backup.key-changed',
   'transaction.large',
 ];
 
@@ -108,7 +119,10 @@ export const ALERT_TYPES: readonly AlertType[] = [
  * Condition types are open while their source reports them (a
  * `SourceReport`). Event types happen once (an `EventReport`).
  */
-export const EVENT_TYPES: readonly AlertType[] = ['transaction.large'];
+export const EVENT_TYPES: readonly AlertType[] = [
+  'transaction.large',
+  'backup.key-changed',
+];
 
 /** What a source says should be open. */
 export type AlertDraft<T extends AlertType = AlertType> = {

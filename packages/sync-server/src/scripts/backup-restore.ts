@@ -103,6 +103,8 @@ try {
     vaultKey: readVaultKey(),
     withoutVaultKey: values['without-vault-key'],
     replace: values.replace,
+    // BACKUP_DIR stays where it is, as the default backups folder does.
+    keep: process.env.BACKUP_DIR ? [resolve(process.env.BACKUP_DIR)] : [],
     dryRun,
     knownMigrations: migrationTitles(),
     // The target's own history is always read; this adds the history of the

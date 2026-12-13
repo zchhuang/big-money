@@ -9,6 +9,7 @@ import rateLimit from 'express-rate-limit';
 
 import { bootstrap, getAccountDb } from './account-db';
 import { createAlertsRouter, createAlertStore } from './alerts/index';
+import { alertsVaultKey } from './alerts/vault-key';
 import * as accountApp from './app-account';
 import * as akahuApp from './app-akahu/app-akahu.js';
 import * as corsApp from './app-cors-proxy';
@@ -125,18 +126,15 @@ app.use(
   }),
 );
 
-// Alerts describe what Plaid collects and are sealed with its key, so the
-// inbox is on exactly when Plaid is configured; without it the list is empty.
+// Alerts are sealed with the server's vault key, so the inbox is on exactly
+// when it is set (with or without Plaid: backup alerts need no bank); without
+// it the list is empty.
 app.use(
   '/alerts',
   createAlertsRouter(profileId => {
-    const plaid = readPlaidConfig();
-    return plaid
-      ? createAlertStore(
-          getAccountDb().db,
-          createVault(plaid.encryptionKey),
-          profileId,
-        )
+    const vaultKey = alertsVaultKey();
+    return vaultKey
+      ? createAlertStore(getAccountDb().db, createVault(vaultKey), profileId)
       : null;
   }),
 );
@@ -197,15 +195,17 @@ app.get('/info', (_req, res) => {
 app.get('/health', (_req, res) => {
   const jobs = serverJobsHealth();
   const serverJobs = getServerJobs();
+  const backupsHealth = backupStatusHealth(
+    backups?.setup?.() ?? null,
+    serverJobs,
+    backups?.offsite ? (backups.offsiteReport ?? null) : null,
+  );
   res.status(200).json({
     status: 'UP',
     ...(jobs ? { jobs } : {}),
-    // Times and flags only: this route is unauthenticated.
-    backups: backupStatusHealth(
-      backups?.setup?.() ?? null,
-      serverJobs,
-      backups?.offsite ? (backups.offsiteReport ?? null) : null,
-    ),
+    // Times and flags only: this route is unauthenticated. Left out while
+    // backups are off.
+    ...(backupsHealth ? { backups: backupsHealth } : {}),
   });
 });
 

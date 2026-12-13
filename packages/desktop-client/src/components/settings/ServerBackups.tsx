@@ -11,6 +11,7 @@ import type { ServerBackupSettings } from '@actual-app/core/types/models';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { ServerBackupKeyStep } from './ServerBackupKeyStep';
+import { backupReasonText } from './serverBackupReasons';
 import { SettingsRow } from './SettingsRow';
 
 const QUERY_KEY = ['server-backups'];
@@ -47,6 +48,7 @@ export function ServerBackups() {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: QUERY_KEY, queryFn: loadSettings });
   const [makingKey, setMakingKey] = useState(false);
+  const [confirmingNewKey, setConfirmingNewKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!query.data || query.data.kind === 'hidden') return null;
@@ -71,8 +73,13 @@ export function ServerBackups() {
     setError(show(await send('server-backups-set-enabled', { enabled })));
   }
 
+  // A key already saved here is replaced only by the owner's confirmed choice.
+  const replacing = settings.keyFrom === 'app';
+
   async function saveKey(recipient: string) {
-    const reason = show(await send('server-backups-save-key', { recipient }));
+    const reason = show(
+      await send('server-backups-save-key', { recipient, replace: replacing }),
+    );
     if (!reason) setMakingKey(false);
     return reason;
   }
@@ -81,7 +88,7 @@ export function ServerBackups() {
     settings.state === 'on'
       ? { label: t('on'), color: theme.noticeText }
       : settings.state === 'no-key'
-        ? { label: `! ${t('not set up')}`, color: theme.warningText }
+        ? { label: `! ${t('not set up')}`, color: theme.brand }
         : { label: t('off'), color: theme.pageTextSubdued };
 
   const description =
@@ -155,7 +162,7 @@ export function ServerBackups() {
             ) : (
               <Trans>
                 Public key. It must match the "# public key:" line in your saved
-                key; if it does not, make a new key.
+                key; if it does not, make a new key below.
               </Trans>
             )}
           </Text>
@@ -166,16 +173,50 @@ export function ServerBackups() {
           </Text>
         </View>
       )}
+      {settings.state === 'on' &&
+        settings.keyFrom === 'app' &&
+        !makingKey &&
+        !confirmingNewKey && (
+          <View style={{ flexDirection: 'row' }}>
+            <Button onPress={() => setConfirmingNewKey(true)}>
+              <Trans>Make a new backup key</Trans>
+            </Button>
+          </View>
+        )}
+      {confirmingNewKey && (
+        <View style={{ gap: 8 }}>
+          <Text style={{ lineHeight: 1.5 }}>
+            <Trans>
+              Backups made until now still need your current key: keep it. The
+              new key opens only backups made after you save it.
+            </Trans>
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Button
+              onPress={() => {
+                setConfirmingNewKey(false);
+                setMakingKey(true);
+              }}
+            >
+              <Trans>Make the new key</Trans>
+            </Button>
+            <Button variant="bare" onPress={() => setConfirmingNewKey(false)}>
+              <Trans>Cancel</Trans>
+            </Button>
+          </View>
+        </View>
+      )}
       {makingKey && (
         <ServerBackupKeyStep
           onSave={saveKey}
           onCancel={() => setMakingKey(false)}
+          replacing={replacing}
         />
       )}
       {error && (
         <Text role="alert" style={{ color: theme.errorText }}>
-          {t('The backup setting could not be changed ({{reason}}).', {
-            reason: error,
+          {t('The backup setting could not be changed. {{reason}}', {
+            reason: backupReasonText(t, error),
           })}
         </Text>
       )}

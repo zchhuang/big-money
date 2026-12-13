@@ -11,11 +11,14 @@ import { Checkbox } from '#components/forms';
 
 import { canMakeBackupKey, makeBackupKey } from './serverBackupKey';
 import type { BackupKey } from './serverBackupKey';
+import { backupReasonText } from './serverBackupReasons';
 
 type ServerBackupKeyStepProps = {
   /** Sends the public key; resolves to an error reason, or null when saved. */
   onSave: (recipient: string) => Promise<string | null>;
   onCancel: () => void;
+  /** This key replaces one already saved. */
+  replacing?: boolean;
 };
 
 const figure = {
@@ -31,6 +34,7 @@ const figure = {
 export function ServerBackupKeyStep({
   onSave,
   onCancel,
+  replacing = false,
 }: ServerBackupKeyStepProps) {
   const { t } = useTranslation();
   const secure = canMakeBackupKey();
@@ -38,17 +42,26 @@ export function ServerBackupKeyStep({
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Each try at making the key; a failed one can be tried again.
+  const [attempt, setAttempt] = useState(0);
+  const [makeFailed, setMakeFailed] = useState(false);
 
   useEffect(() => {
     if (!secure) return;
     let current = true;
-    void makeBackupKey().then(made => {
-      if (current) setKey(made);
-    });
+    setMakeFailed(false);
+    makeBackupKey().then(
+      made => {
+        if (current) setKey(made);
+      },
+      () => {
+        if (current) setMakeFailed(true);
+      },
+    );
     return () => {
       current = false;
     };
-  }, [secure]);
+  }, [secure, attempt]);
 
   const panel = {
     gap: 12,
@@ -61,7 +74,7 @@ export function ServerBackupKeyStep({
   if (!secure) {
     return (
       <View style={panel}>
-        <Text role="alert" style={{ color: theme.warningText }}>
+        <Text role="alert" style={{ color: theme.brand }}>
           <Trans>
             Open Big Money over HTTPS or in the desktop app to set up backups.
           </Trans>
@@ -103,6 +116,19 @@ export function ServerBackupKeyStep({
           key.
         </Trans>
       </Text>
+      {makeFailed && (
+        <View style={{ gap: 8, alignItems: 'flex-start' }}>
+          <Text role="alert" style={{ color: theme.errorText }}>
+            <Trans>
+              The key could not be made in this browser. Nothing was sent to the
+              server.
+            </Trans>
+          </Text>
+          <Button onPress={() => setAttempt(attempt + 1)}>
+            <Trans>Try again</Trans>
+          </Button>
+        </View>
+      )}
       <textarea
         aria-label={t('Backup key')}
         readOnly
@@ -156,8 +182,8 @@ export function ServerBackupKeyStep({
       </label>
       {error && (
         <Text role="alert" style={{ color: theme.errorText }}>
-          {t('The key could not be saved ({{reason}}). Try again.', {
-            reason: error,
+          {t('The key could not be saved. {{reason}}', {
+            reason: backupReasonText(t, error),
           })}
         </Text>
       )}
@@ -167,7 +193,11 @@ export function ServerBackupKeyStep({
           isDisabled={!key || !saved || busy}
           onPress={() => void save()}
         >
-          <Trans>Turn on backups</Trans>
+          {replacing ? (
+            <Trans>Use the new key</Trans>
+          ) : (
+            <Trans>Turn on backups</Trans>
+          )}
         </Button>
         <Button variant="bare" onPress={onCancel}>
           <Trans>Cancel</Trans>

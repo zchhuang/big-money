@@ -31,7 +31,7 @@ export type OffsiteHealth = {
 };
 
 export function offsiteHealth(
-  jobs: Jobs,
+  jobs: Pick<Jobs, 'status'>,
   report: OffsiteReport = { skipped: null },
 ): OffsiteHealth {
   const status = jobs.status(OFFSITE_OWNER, OFFSITE_JOB, OFFSITE_JOB_KEY);
@@ -51,7 +51,10 @@ export function offsiteHealth(
   };
 }
 
-export function backupHealth(jobs: Jobs, now = Date.now()): BackupHealth {
+export function backupHealth(
+  jobs: Pick<Jobs, 'status'>,
+  now = Date.now(),
+): BackupHealth {
   const status = jobs.status(BACKUP_OWNER, BACKUP_JOB, BACKUP_JOB_KEY);
   const lastSuccess = status.lastSuccessAt
     ? Date.parse(status.lastSuccessAt)
@@ -69,51 +72,44 @@ export function backupHealth(jobs: Jobs, now = Date.now()): BackupHealth {
   };
 }
 
-/** What /health says of backups (M2.1): their state first, fixed text only. */
+/**
+ * What the unauthenticated /health says of backups (M2.1): `ok` or
+ * `attention`, with the times and flags it has always shown. Why they need
+ * attention (no key yet, same disk only) is for the owner, in Settings and
+ * the alert; turned off, backups are left out entirely.
+ */
 export type BackupStatusHealth =
-  | { state: 'off' | 'no-key'; note: string }
+  | { status: 'attention' }
   | (BackupHealth & {
-      state: 'on';
+      status: 'ok' | 'attention';
       offsite?: OffsiteHealth;
-      /** Only in the data folder's own disk: no BACKUP_DIR, no bucket. */
-      sameDiskOnly: boolean;
-      note?: string;
     });
-
-export const BACKUP_NOTES = {
-  off: 'Backups are off.',
-  'no-key':
-    'Backups are not set up: the server owner saves a backup key in Settings.',
-  sameDisk:
-    "Backups are on this server's own disk only. They cover a damaged database or a bad upgrade, not losing the disk: add an external disk (BACKUP_DIR) or an off-site bucket.",
-} as const;
 
 export function backupStatusHealth(
   setup: BackupSetup | null,
-  jobs: Jobs | null,
+  jobs: Pick<Jobs, 'status'> | null,
   /** The off-site copy's report when BACKUP_S3_… is set, else null. */
   offsite: OffsiteReport | null,
   now = Date.now(),
-): BackupStatusHealth {
-  if (!setup || setup.state === 'off') {
-    return { state: 'off', note: BACKUP_NOTES.off };
-  }
-  if (setup.state === 'no-key') {
-    return { state: 'no-key', note: BACKUP_NOTES['no-key'] };
-  }
-  const sameDiskOnly = setup.defaultFolder && !offsite;
+): BackupStatusHealth | null {
+  if (!setup || setup.state === 'off') return null;
+  if (setup.state === 'no-key') return { status: 'attention' };
+  const local = jobs
+    ? backupHealth(jobs, now)
+    : {
+        lastSuccessAt: null,
+        lastFailureAt: null,
+        failing: false,
+        stale: true,
+      };
+  const copy = offsite && jobs ? offsiteHealth(jobs, offsite) : null;
+  const attention =
+    local.failing ||
+    local.stale ||
+    Boolean(copy && (copy.failing || (copy.skipped ?? 0) > 0));
   return {
-    state: 'on',
-    ...(jobs
-      ? backupHealth(jobs, now)
-      : {
-          lastSuccessAt: null,
-          lastFailureAt: null,
-          failing: false,
-          stale: true,
-        }),
-    ...(offsite && jobs ? { offsite: offsiteHealth(jobs, offsite) } : {}),
-    sameDiskOnly,
-    ...(sameDiskOnly ? { note: BACKUP_NOTES.sameDisk } : {}),
+    status: attention ? 'attention' : 'ok',
+    ...local,
+    ...(copy ? { offsite: copy } : {}),
   };
 }

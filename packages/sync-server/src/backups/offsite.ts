@@ -41,6 +41,11 @@ export type OffsiteJobDeps = {
   afterOutcome?: () => void;
   /** Where each successful run leaves the backups it could not upload. */
   report?: OffsiteReport;
+  /**
+   * True while backups are off (BACKUP=off, or the owner's switch in the
+   * app), read at each run: nothing is copied off-site then either.
+   */
+  isOff?: () => boolean;
 };
 
 /** A backup the bucket would not take, and why. */
@@ -269,6 +274,11 @@ export function offsiteJob(deps: OffsiteJobDeps): JobDefinition<EmptyPayload> {
           code: 'OWNER_INVALID',
           action: 'configuration',
         });
+      }
+      // Turning backups off does not cancel a run already queued.
+      if (deps.isOff?.()) {
+        log('Backups are off; nothing was copied off-site.');
+        return;
       }
       let sync: OffsiteSync;
       try {

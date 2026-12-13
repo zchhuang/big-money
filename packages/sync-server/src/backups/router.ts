@@ -10,7 +10,7 @@ import { validateSessionMiddleware } from '#util/middlewares';
 
 import { checkRecipients } from './archive';
 import { BackupError } from './models';
-import { storeBackupSettings } from './settings';
+import { saveBackupKey, storeBackupSettings } from './settings';
 import type { BackupSetup } from './settings';
 
 /** What the settings screen shows: public facts only. */
@@ -31,6 +31,8 @@ export type BackupRouterDeps = {
   offsite: () => boolean;
   /** After a change: reschedules backups and re-checks the owner's alert. */
   onChanged: () => void;
+  now?: () => Date;
+  log?: (line: string) => void;
 };
 
 function isServerOwner(db: Database.Database, userId: unknown): boolean {
@@ -76,12 +78,23 @@ export function createBackupsRouter(deps: BackupRouterDeps) {
 
   router.post('/key', async (req, res) => {
     const recipient: unknown = req.body?.recipient;
-    if (deps.setup().keyFrom === 'env') {
+    const replace: unknown = req.body?.replace ?? false;
+    const setup = deps.setup();
+    if (setup.keyFrom === 'env') {
       res.status(409).json({ status: 'error', reason: 'key-from-env' });
       return;
     }
-    if (typeof recipient !== 'string' || recipient.length > 200) {
+    if (
+      typeof recipient !== 'string' ||
+      recipient.length > 200 ||
+      typeof replace !== 'boolean'
+    ) {
       res.status(400).json({ status: 'error', reason: 'invalid-recipient' });
+      return;
+    }
+    // Replacing a key is its own, confirmed step in the app.
+    if (setup.keyFrom === 'app' && !replace) {
+      res.status(409).json({ status: 'error', reason: 'key-exists' });
       return;
     }
     try {
@@ -92,8 +105,21 @@ export function createBackupsRouter(deps: BackupRouterDeps) {
       res.status(400).json({ status: 'error', reason: 'invalid-recipient' });
       return;
     }
-    storeBackupSettings(deps.accountDb(), { recipient });
-    deps.onChanged();
+    const now = deps.now?.() ?? new Date();
+    const { replaced, changed } = saveBackupKey(
+      deps.accountDb(),
+      recipient,
+      now,
+    );
+    if (changed) {
+      // Who and when, never key material (not even the public key).
+      (deps.log ?? console.log)(
+        replaced
+          ? `Backup key changed at ${now.toISOString()} by the server owner (user ${String(res.locals.user_id)}). Backups made before then still need the old key.`
+          : `Backup key saved at ${now.toISOString()} by the server owner (user ${String(res.locals.user_id)}).`,
+      );
+      deps.onChanged();
+    }
     res.json({ status: 'ok', data: view() });
   });
 

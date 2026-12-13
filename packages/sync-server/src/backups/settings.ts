@@ -18,9 +18,15 @@ export type StoredBackupSettings = {
   enabled: boolean;
   /** The age public key the app sent, once the owner saved the private key. */
   recipient: string | null;
+  /** When the owner last replaced that key with a new one (ISO time). */
+  keyChangedAt: string | null;
 };
 
-const NOTHING_STORED: StoredBackupSettings = { enabled: true, recipient: null };
+const NOTHING_STORED: StoredBackupSettings = {
+  enabled: true,
+  recipient: null,
+  keyChangedAt: null,
+};
 
 export function applyBackupSettingsSchema(db: Database.Database) {
   db.exec(`
@@ -28,6 +34,7 @@ export function applyBackupSettingsSchema(db: Database.Database) {
       id INTEGER PRIMARY KEY CHECK (id = 1),
       enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
       recipient TEXT,
+      key_changed_at TEXT,
       updated_at TEXT NOT NULL
     );
   `);
@@ -56,12 +63,23 @@ export function readStoredBackupSettings(
 ): StoredBackupSettings {
   if (!hasSettingsTable(db)) return NOTHING_STORED;
   const row = db
-    .prepare<[], { enabled: number; recipient: string | null }>(
-      'SELECT enabled, recipient FROM backup_settings WHERE id = 1',
+    .prepare<
+      [],
+      {
+        enabled: number;
+        recipient: string | null;
+        key_changed_at: string | null;
+      }
+    >(
+      'SELECT enabled, recipient, key_changed_at FROM backup_settings WHERE id = 1',
     )
     .get();
   if (!row) return NOTHING_STORED;
-  return { enabled: row.enabled === 1, recipient: row.recipient };
+  return {
+    enabled: row.enabled === 1,
+    recipient: row.recipient,
+    keyChangedAt: row.key_changed_at,
+  };
 }
 
 export function storeBackupSettings(
@@ -71,13 +89,45 @@ export function storeBackupSettings(
 ) {
   const next = { ...readStoredBackupSettings(db), ...change };
   db.prepare(
-    `INSERT INTO backup_settings (id, enabled, recipient, updated_at)
-       VALUES (1, ?, ?, ?)
+    `INSERT INTO backup_settings (id, enabled, recipient, key_changed_at, updated_at)
+       VALUES (1, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET
        enabled = excluded.enabled,
        recipient = excluded.recipient,
+       key_changed_at = excluded.key_changed_at,
        updated_at = excluded.updated_at`,
-  ).run(next.enabled ? 1 : 0, next.recipient, now.toISOString());
+  ).run(
+    next.enabled ? 1 : 0,
+    next.recipient,
+    next.keyChangedAt,
+    now.toISOString(),
+  );
+}
+
+/**
+ * Saves the public key the app made. `replaced` when it takes the place of
+ * a different key: the time is kept, since backups made before it still
+ * need the old private key.
+ */
+export function saveBackupKey(
+  db: Database.Database,
+  recipient: string,
+  now = new Date(),
+): { replaced: boolean; changed: boolean } {
+  const stored = readStoredBackupSettings(db);
+  if (stored.recipient === recipient) {
+    return { replaced: false, changed: false };
+  }
+  const replaced = stored.recipient !== null;
+  storeBackupSettings(
+    db,
+    {
+      recipient,
+      ...(replaced ? { keyChangedAt: now.toISOString() } : {}),
+    },
+    now,
+  );
+  return { replaced, changed: true };
 }
 
 /**

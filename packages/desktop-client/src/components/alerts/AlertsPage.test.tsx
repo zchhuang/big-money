@@ -475,6 +475,28 @@ describe('AlertsPage', () => {
     },
   );
 
+  it('says the backup key changed, and that backups before then need the old key', async () => {
+    alerts = [
+      {
+        ...alert('key', {}, { severity: 'info' }),
+        type: 'backup.key-changed',
+        payload: { changedAt: '2026-11-03T12:00:00.000Z' },
+      },
+    ];
+    renderPage();
+    const row = await rowIn('Needs you', 'Backup key changed');
+    expect(within(row).getByText('key changed')).toBeInTheDocument();
+    expect(
+      within(row).getByText(
+        'Keep your old key: backups made before Nov 3, 2026 need it.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Dismiss' })).toBeEnabled();
+    expect(
+      within(row).queryByRole('button', { name: 'Open Bank Sync' }),
+    ).toBeNull();
+  });
+
   it('says a backup resolved a moment ago resolved just now, with no actions', async () => {
     alerts = [
       {

@@ -33,13 +33,20 @@ async function getServerBackups(): Promise<Result> {
   return call((url, headers) => getJSON(`${url}/settings`, headers));
 }
 
-/** Saves the public key the app made; the private key never leaves the app. */
+/**
+ * Saves the public key the app made; the private key never leaves the app.
+ * `replace` is the owner's confirmed choice to replace the current key.
+ */
 async function saveServerBackupKey({
   recipient,
+  replace = false,
 }: {
   recipient: string;
+  replace?: boolean;
 }): Promise<Result> {
-  return call((url, headers) => post(`${url}/key`, { recipient }, headers));
+  return call((url, headers) =>
+    post(`${url}/key`, { recipient, replace }, headers),
+  );
 }
 
 async function setServerBackupsEnabled({

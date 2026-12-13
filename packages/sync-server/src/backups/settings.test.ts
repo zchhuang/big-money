@@ -18,7 +18,7 @@ function resolve(
 ) {
   return resolveBackupSetup(
     readBackupConfig(env),
-    { enabled, recipient },
+    { enabled, recipient, keyChangedAt: null },
     '/data',
   );
 }
@@ -76,6 +76,7 @@ describe('the stored backup settings', () => {
     expect(readStoredBackupSettings(db)).toEqual({
       enabled: true,
       recipient: null,
+      keyChangedAt: null,
     });
     applyBackupSettingsSchema(db);
     storeBackupSettings(db, { recipient: APP_KEY });
@@ -83,6 +84,7 @@ describe('the stored backup settings', () => {
     expect(readStoredBackupSettings(db)).toEqual({
       enabled: false,
       recipient: APP_KEY,
+      keyChangedAt: null,
     });
     db.close();
   });

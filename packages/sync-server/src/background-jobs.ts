@@ -19,6 +19,7 @@ import {
   OFFSITE_OWNER,
   offsiteJob,
 } from '#backups/offsite';
+import { readStoredBackupSettings } from '#backups/settings';
 import type { BackupState } from '#backups/settings';
 import {
   connectorRefreshJob,
@@ -44,6 +45,7 @@ import { createVault } from '#plaid/vault';
 
 import {
   backupAttention,
+  backupKeyChanged,
   connectionAttention,
   connectionKey,
   createAlertHousekeeping,
@@ -55,6 +57,7 @@ import {
   sweepJob,
 } from './alerts/index';
 import type { EventReport, SourceReport } from './alerts/models';
+import { alertsVaultKey } from './alerts/vault-key';
 import { createFinancialStore } from './financial/store';
 import { createProfileService } from './profiles/service';
 
@@ -87,14 +90,17 @@ export function registerBackgroundJobs(
   db: Database.Database,
   plaid: PlaidRuntime | null,
   backups: BackupJobDeps | null = null,
-) {
+): { alertsOn: boolean } {
   // A profile's jobs run only while it has an enabled owner.
   const profiles = createProfileService(db);
+  // Alerts need the vault key, and something to watch: Plaid or backups.
+  const alertsKey =
+    plaid || backups ? (plaid?.config.encryptionKey ?? alertsVaultKey()) : null;
   onBackupSetupChange = () => {
     const jobs = getServerJobs();
     if (!jobs) return;
     if (backups?.setup) reconcileBackups(jobs, backups.setup());
-    const owner = plaid ? profiles.serverOwnerProfile() : null;
+    const owner = alertsKey ? profiles.serverOwnerProfile() : null;
     if (owner) enqueueEvaluation(jobs, owner.id);
   };
   let announcedOwner: string | undefined;
@@ -102,7 +108,7 @@ export function registerBackgroundJobs(
   // Backups (W8.2) need no Plaid: they run whenever they are configured.
   // With alerts on, each attempt's result is checked for the owner's alert.
   if (backups) {
-    const checkAlert = plaid
+    const checkAlert = alertsKey
       ? () => {
           const owner = profiles.serverOwnerProfile();
           if (owner) {
@@ -124,7 +130,7 @@ export function registerBackgroundJobs(
           }
         }
       : undefined;
-    const { offsite, target } = backups;
+    const { offsite, setup, target } = backups;
     registerJob(
       backupJob({
         ...backups,
@@ -148,12 +154,16 @@ export function registerBackgroundJobs(
           ...(backups.now ? { now: backups.now } : {}),
           ...(backups.log ? { log: backups.log } : {}),
           ...(backups.offsiteReport ? { report: backups.offsiteReport } : {}),
+          ...(setup ? { isOff: () => setup().state === 'off' } : {}),
           afterOutcome: checkAlert,
         }),
       );
     }
   }
-  if (!plaid) return;
+  if (alertsKey) {
+    registerAlertJobs({ db, vaultKey: alertsKey, plaid, backups });
+  }
+  if (!plaid) return { alertsOn: alertsKey !== null };
   registerJob(activityBackfillJob(plaid));
   registerJob(
     connectorRefreshJob(
@@ -175,34 +185,32 @@ export function registerBackgroundJobs(
       },
     ),
   );
-  registerAlertJobs(
-    db,
-    plaid,
-    backups !== null,
-    Boolean(backups?.offsite && backups.target),
-    () => (backups?.setup ? backups.setup().state : backups ? 'on' : 'off'),
-    () =>
-      backups?.offsiteReport
-        ? (backups.offsiteReport.skipped?.length ?? null)
-        : 0,
-  );
+  return { alertsOn: alertsKey !== null };
 }
 
 /**
- * Alerts (W10) watch what Plaid collects, so they run exactly when Plaid is
- * configured. Their payloads are sealed with Plaid's key, like the financial
- * records they describe.
+ * Alerts (W10) watch what Plaid collects and, for the server owner, backups
+ * (W8.2). They run whenever the server has its vault key, with or without
+ * Plaid: their payloads are sealed with it, like the financial records they
+ * describe.
  */
-function registerAlertJobs(
-  db: Database.Database,
-  plaid: PlaidRuntime,
-  backupsOn: boolean,
-  offsiteOn = false,
-  backupState: () => BackupState = () => (backupsOn ? 'on' : 'off'),
-  offsiteSkipped: () => number | null = () => 0,
-) {
-  const vault = createVault(plaid.config.encryptionKey);
+type AlertJobsOptions = {
+  db: Database.Database;
+  vaultKey: Buffer;
+  plaid: PlaidRuntime | null;
+  backups: BackupJobDeps | null;
+};
+
+function registerAlertJobs({ db, vaultKey, plaid, backups }: AlertJobsOptions) {
+  const vault = createVault(vaultKey);
   const profiles = createProfileService(db);
+  const offsiteOn = Boolean(backups?.offsite && backups.target);
+  const backupState = (): BackupState =>
+    backups?.setup ? backups.setup().state : backups ? 'on' : 'off';
+  const offsiteSkipped = () =>
+    backups?.offsiteReport
+      ? (backups.offsiteReport.skipped?.length ?? null)
+      : 0;
   const deps = {
     openAlerts: (profileId: string) => createAlertStore(db, vault, profileId),
     readReports: (
@@ -210,24 +218,27 @@ function registerAlertJobs(
       _signal: AbortSignal,
       evaluatedAt: number,
     ) => {
-      // The same connection list and health Bank Sync shows.
-      const items = plaid.service.list(profileId);
-      const connections = plaidConnections(items, getServerJobs(), profileId);
-      const reports: (SourceReport | EventReport)[] = [
-        connectionAttention(connections),
-        readLargeTransactions({
-          financial: createFinancialStore(db, vault, profileId),
-          alerts: createAlertStore(db, vault, profileId),
-          connections,
-          linkedAt: new Map(
-            items.map(item => [
-              connectionKey('plaid', item.id),
-              item.createdAt,
-            ]),
-          ),
-          evaluatedAt,
-        }),
-      ];
+      const reports: (SourceReport | EventReport)[] = [];
+      if (plaid) {
+        // The same connection list and health Bank Sync shows.
+        const items = plaid.service.list(profileId);
+        const connections = plaidConnections(items, getServerJobs(), profileId);
+        reports.push(
+          connectionAttention(connections),
+          readLargeTransactions({
+            financial: createFinancialStore(db, vault, profileId),
+            alerts: createAlertStore(db, vault, profileId),
+            connections,
+            linkedAt: new Map(
+              items.map(item => [
+                connectionKey('plaid', item.id),
+                item.createdAt,
+              ]),
+            ),
+            evaluatedAt,
+          }),
+        );
+      }
       // Backups are the server's, so only its owner is told (W8.2). Turned
       // off, the report watches the subject and raises nothing: an open
       // alert resolves (M2.1).
@@ -235,7 +246,7 @@ function registerAlertJobs(
         const jobs = getServerJobs();
         reports.push(
           backupAttention(
-            backupsOn && jobs
+            backups && jobs
               ? jobs.status(BACKUP_OWNER, BACKUP_JOB, BACKUP_JOB_KEY)
               : null,
             Date.now(),
@@ -245,12 +256,15 @@ function registerAlertJobs(
             backupState(),
             offsiteOn ? offsiteSkipped() : 0,
           ),
+          backupKeyChanged(readStoredBackupSettings(db).keyChangedAt),
         );
       }
       return reports;
     },
     watchedProfiles: () => {
-      const watched = plaid.store.connections().current.map(c => c.profileId);
+      const watched = plaid
+        ? plaid.store.connections().current.map(c => c.profileId)
+        : [];
       // Always, so an alert from before backups were turned off resolves.
       const owner = profiles.serverOwnerProfileId();
       return owner ? [...watched, owner] : watched;
@@ -312,7 +326,7 @@ export function startBackgroundJobs(
   plaid: PlaidRuntime | null,
   backups: BackupJobDeps | null = null,
 ) {
-  registerBackgroundJobs(db, plaid, backups);
+  const { alertsOn } = registerBackgroundJobs(db, plaid, backups);
   const jobs = startServerJobs(db);
   if (!hasRegisteredJobs()) return null;
   try {
@@ -325,7 +339,8 @@ export function startBackgroundJobs(
       // Catches up on start: the backup before an upgrade, and any copy a
       // stopped server did not finish. Never awaited, so a slow bucket
       // holds nothing up.
-      if (backups.offsite && backups.target) enqueueOffsite(jobs);
+      const isOff = backups.setup?.().state === 'off';
+      if (backups.offsite && backups.target && !isOff) enqueueOffsite(jobs);
     } else {
       unscheduleBackups(jobs);
     }
@@ -340,7 +355,7 @@ export function startBackgroundJobs(
   } catch {
     console.warn('Scheduling connection refreshes failed');
   }
-  if (plaid) {
+  if (alertsOn) {
     try {
       scheduleSweep(jobs);
     } catch {

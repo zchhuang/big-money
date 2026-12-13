@@ -11,12 +11,14 @@ import { readBackupConfig } from '#backups/config';
 import { generateBackupKey } from '#backups/keys';
 import { createLocalTarget } from '#backups/local-target';
 import { defaultLayout } from '#backups/models';
+import { enqueueOffsite } from '#backups/offsite';
 import { startS3Stub } from '#backups/s3-stub';
 import { createS3Target } from '#backups/s3-target';
 import { createBackup } from '#backups/service';
 import {
   readStoredBackupSettings,
   resolveBackupSetup,
+  saveBackupKey,
   storeBackupSettings,
 } from '#backups/settings';
 import {
@@ -36,7 +38,7 @@ import { applyPlaidSchema } from '#plaid/schema';
 import { createPlaidStore } from '#plaid/store';
 import { createVault } from '#plaid/vault';
 
-import { createAlertStore } from './alerts/index';
+import { createAlertStore, enqueueEvaluation } from './alerts/index';
 import {
   backupSetupChanged,
   scheduleConnectionRefreshes,
@@ -54,7 +56,7 @@ afterEach(async () => {
     DELETE FROM job_runs WHERE job_id IN (SELECT id FROM jobs WHERE type IN ('backups.run', 'backups.offsite'));
     DELETE FROM jobs WHERE type IN ('backups.run', 'backups.offsite');
     DELETE FROM job_schedules WHERE type = 'backups.run';
-    DELETE FROM alerts WHERE type = 'backup.attention';
+    DELETE FROM alerts WHERE type IN ('backup.attention', 'backup.key-changed');
   `);
 });
 
@@ -170,6 +172,69 @@ describe('background job registration at startup', () => {
     } finally {
       await stopServerJobs(1_000);
       await stub.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('copies nothing off-site while the owner has turned backups off', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bm-jobs-offsite-off-'));
+    const db = getAccountDb().db;
+    const credentials = {
+      accessKeyId: 'fixture-key-id',
+      secretAccessKey: 'fixture-secret-0f3a9c',
+      region: 'us-west-004',
+    };
+    const stub = await startS3Stub('demo-big-money-backups', credentials);
+    try {
+      const { recipient } = await generateBackupKey();
+      const deps = backupDeps(root, recipient);
+      // A backup from before they were turned off.
+      await createBackup({
+        accountDb: db,
+        layout: deps.layout,
+        recipients: [recipient],
+        target: deps.target,
+        appVersion: 'test',
+        upgrade: { from: '1', to: '2' },
+      });
+      storeBackupSettings(db, { enabled: false });
+      const setup = () =>
+        resolveBackupSetup(
+          deps.config,
+          readStoredBackupSettings(db),
+          join(root, 'data'),
+        );
+      const jobs = startBackgroundJobs(db, null, {
+        ...deps,
+        setup,
+        offsite: createS3Target({
+          endpoint: new URL(stub.endpoint),
+          bucket: 'demo-big-money-backups',
+          ...credentials,
+        }),
+      });
+      if (!jobs) throw new Error('jobs expected with a bucket set');
+      // Not queued at start…
+      expect(
+        jobs.listJobs({ kind: 'system' }, { type: 'backups.offsite' }),
+      ).toEqual([]);
+      // …and a run queued before the switch copies nothing.
+      enqueueOffsite(jobs);
+      await vi.waitFor(
+        () => {
+          const [run] = jobs.listJobs(
+            { kind: 'system' },
+            { type: 'backups.offsite' },
+          );
+          expect(run?.state).toBe('succeeded');
+        },
+        { timeout: 10_000, interval: 20 },
+      );
+      expect(stub.requests).toEqual([]);
+    } finally {
+      await stopServerJobs(1_000);
+      await stub.close();
+      db.exec('DELETE FROM backup_settings');
       rmSync(root, { recursive: true, force: true });
     }
   });
@@ -327,6 +392,74 @@ describe('background job registration at startup', () => {
         { timeout: 10_000, interval: 50 },
       );
     } finally {
+      db.prepare('UPDATE users SET owner = 1 WHERE owner = 2').run();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('alerts the owner about backups without Plaid, once the vault key is set, and says when the key changed', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bm-jobs-backup-noplaid-'));
+    const dataDir = join(root, 'data');
+    const db = getAccountDb().db;
+    db.exec('DELETE FROM backup_settings');
+    const profiles = createProfileService(db);
+    db.prepare(
+      "UPDATE users SET owner = 2 WHERE owner = 1 AND id <> 'genericAdmin'",
+    ).run();
+    db.prepare("UPDATE users SET owner = 1 WHERE id = 'genericAdmin'").run();
+    const ownerProfile = profiles.ensurePersonalProfile('genericAdmin');
+    const vaultKey = randomBytes(32);
+    vi.stubEnv('PLAID_ENABLED', '');
+    vi.stubEnv('PLAID_ENCRYPTION_KEY', vaultKey.toString('base64'));
+    const vault = createVault(vaultKey);
+    const inbox = () =>
+      createAlertStore(db, vault, ownerProfile)
+        .list('genericAdmin', Date.now())
+        .alerts.filter(alert => alert.state === 'open')
+        .map(({ type, severity, payload }) => ({ type, severity, payload }));
+    try {
+      // On by default, no key yet, and no Plaid.
+      const config = readBackupConfig({});
+      const setup = () =>
+        resolveBackupSetup(config, readStoredBackupSettings(db), dataDir);
+      const jobs = startBackgroundJobs(db, null, {
+        ...backupDeps(root, ''),
+        config,
+        target: createLocalTarget(setup().config.directory),
+        setup,
+      });
+      if (!jobs) throw new Error('jobs expected');
+      expect(jobs.health().types).toContain('alerts.evaluate');
+      enqueueEvaluation(jobs, ownerProfile);
+      await vi.waitFor(
+        () =>
+          expect(inbox()).toEqual([
+            expect.objectContaining({
+              type: 'backup.attention',
+              payload: expect.objectContaining({ reason: 'no-key' }),
+            }),
+          ]),
+        { timeout: 10_000, interval: 50 },
+      );
+
+      // The owner saves a key, then replaces it.
+      saveBackupKey(db, (await generateBackupKey()).recipient);
+      const changedAt = new Date('2026-11-03T12:00:00.000Z');
+      saveBackupKey(db, (await generateBackupKey()).recipient, changedAt);
+      backupSetupChanged();
+      await vi.waitFor(
+        () =>
+          expect(inbox()).toContainEqual({
+            type: 'backup.key-changed',
+            severity: 'info',
+            payload: { changedAt: changedAt.toISOString() },
+          }),
+        { timeout: 10_000, interval: 50 },
+      );
+    } finally {
+      await stopServerJobs(1_000);
+      vi.unstubAllEnvs();
+      db.exec('DELETE FROM backup_settings');
       db.prepare('UPDATE users SET owner = 1 WHERE owner = 2').run();
       rmSync(root, { recursive: true, force: true });
     }

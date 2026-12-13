@@ -58,6 +58,15 @@ export type BackupAttentionAlert = {
 };
 
 /**
+ * The server owner replaced the backup key. Backups made before `changedAt`
+ * still need the old private key. Raised only for the server owner.
+ */
+export type BackupKeyChangedAlert = {
+  type: 'backup.key-changed';
+  payload: { changedAt: string };
+};
+
+/**
  * A large outflow arrived (W10 M4.1). The amount is exact: signed minor
  * units of its currency, negative for money out.
  */
@@ -95,6 +104,7 @@ export type LargeBatchPayload = {
 export type AlertEntity = (
   | ConnectionAttentionAlert
   | BackupAttentionAlert
+  | BackupKeyChangedAlert
   | TransactionLargeAlert
 ) & {
   id: string;

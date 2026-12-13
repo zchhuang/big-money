@@ -18,6 +18,8 @@ const NOT_OWNER_TOKEN = 'valid-token-backups-not-owner';
 
 let env: NodeJS.ProcessEnv;
 let changed: number;
+let logged: string[];
+const NOW = new Date('2026-12-01T09:30:00.000Z');
 
 beforeAll(() => {
   const db = getAccountDb();
@@ -40,6 +42,7 @@ afterAll(() => {
 beforeEach(() => {
   env = {};
   changed = 0;
+  logged = [];
   getAccountDb().mutate('DELETE FROM backup_settings');
 });
 
@@ -59,6 +62,8 @@ function app() {
       onChanged: () => {
         changed++;
       },
+      now: () => NOW,
+      log: line => logged.push(line),
     }),
   );
 }
@@ -95,8 +100,53 @@ describe('the owner backup settings routes', () => {
       keyFrom: 'app',
       recipient,
     });
-    expect(stored()).toEqual({ enabled: true, recipient });
+    expect(stored()).toEqual({ enabled: true, recipient, keyChangedAt: null });
     expect(changed).toBe(1);
+    expect(logged).toEqual([
+      'Backup key saved at 2026-12-01T09:30:00.000Z by the server owner (user genericAdmin).',
+    ]);
+  });
+
+  it('replace a key only when asked to, and record and log when', async () => {
+    const first = await generateBackupKey();
+    const second = await generateBackupKey();
+    const owner = request(app());
+    await owner
+      .post('/key')
+      .send({ recipient: first.recipient })
+      .set('x-actual-token', 'valid-token');
+    logged = [];
+
+    // A second save without `replace` (a stale tab, a double click) is refused.
+    const refused = await request(app())
+      .post('/key')
+      .send({ recipient: second.recipient })
+      .set('x-actual-token', 'valid-token');
+    expect(refused.status).toBe(409);
+    expect(refused.body.reason).toBe('key-exists');
+    expect(stored()).toMatchObject({
+      recipient: first.recipient,
+      keyChangedAt: null,
+    });
+
+    const replaced = await request(app())
+      .post('/key')
+      .send({ recipient: second.recipient, replace: true })
+      .set('x-actual-token', 'valid-token');
+    expect(replaced.status).toBe(200);
+    expect(replaced.body.data.recipient).toBe(second.recipient);
+    expect(stored()).toEqual({
+      enabled: true,
+      recipient: second.recipient,
+      keyChangedAt: NOW.toISOString(),
+    });
+    expect(logged).toEqual([
+      'Backup key changed at 2026-12-01T09:30:00.000Z by the server owner (user genericAdmin). Backups made before then still need the old key.',
+    ]);
+    for (const secret of [first, second]) {
+      expect(logged.join('\n')).not.toContain(secret.recipient);
+      expect(logged.join('\n')).not.toContain(secret.identity);
+    }
   });
 
   it('refuse a private key, without storing or echoing it', async () => {
@@ -143,7 +193,11 @@ describe('the owner backup settings routes', () => {
       .set('x-actual-token', 'valid-token');
     expect(on.status).toBe(409);
     expect(on.body.reason).toBe('off-by-env');
-    expect(stored()).toEqual({ enabled: true, recipient: null });
+    expect(stored()).toEqual({
+      enabled: true,
+      recipient: null,
+      keyChangedAt: null,
+    });
     expect(changed).toBe(0);
   });
 
@@ -164,7 +218,11 @@ describe('the owner backup settings routes', () => {
     }
     const anonymous = await request(app()).get('/settings');
     expect(anonymous.status).toBe(401);
-    expect(stored()).toEqual({ enabled: true, recipient: null });
+    expect(stored()).toEqual({
+      enabled: true,
+      recipient: null,
+      keyChangedAt: null,
+    });
     expect(changed).toBe(0);
   });
 });

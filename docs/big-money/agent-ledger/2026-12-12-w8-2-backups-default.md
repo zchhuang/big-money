@@ -22,7 +22,8 @@
     with the subject kept. The alert model has no resolution reason, so the
     resolved hint is the neutral "Backups no longer need attention".
   - `/health` `backups` always present: `state`, plus `sameDiskOnly` and a
-    note when on the default folder without an off-site copy.
+    note when on the default folder without an off-site copy (narrowed by
+    the review fixes below).
   - Restore keeps `backups/` out of the emptiness check and the `--replace`
     swap. A backup never contains it (its manifest is tested).
 - **App:** Settings → Data → Server backups (owner only). Its key step makes
@@ -49,5 +50,27 @@
   `docs/pr-evidence/w8-2-backups-default/` (Normal and Late, 1280 and 375,
   throwaway key, secret line masked). The mobile settings VRT was
   regenerated in docker (3 images).
+- **Review fixes (same PR, coordinator's review of fec2cde58):**
+  - Off stops the off-site copy: not queued at start, and a run already
+    queued does nothing (`isOff`).
+  - Replacing the key: `POST /key` needs `replace: true` once a key is
+    stored (409 `key-exists`); the change is logged (time, owner's user id,
+    no key) and kept in `backup_settings.key_changed_at`, which raises a
+    `backup.key-changed` info event for the owner. Settings has an
+    owner-only "Make a new backup key" with a confirm that old backups need
+    the old key.
+  - Colour: "not set up" and the insecure-context message use Bullion
+    (`theme.brand`), not the undecided warning colour. Screenshots and the
+    mobile settings VRT retaken.
+  - Alerts run whenever the vault key is set, Plaid or not
+    (`alerts/vault-key.ts`), so backup alerts no longer need Plaid.
+  - Restore keeps a `BACKUP_DIR` at the top of the data folder (and the
+    archive's own folder) out of `--replace`, and refuses one deeper inside
+    (`backups-inside-data`).
+  - App: a failed key generation says so and offers "Try again"; server
+    reason codes read as sentences.
+  - `/health`: `backups` left out when off; `status` is `ok` or
+    `attention`, never `no-key`; the same-disk note is Settings' only.
+  - Each has a test that fails with the fix reverted (checked by mutation).
 - **Not done:** no stored resolution reason (`turned-off`). The desktop app
   path (Electron `app://` is a secure context) is not exercised.

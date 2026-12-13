@@ -163,6 +163,23 @@ export function describeAlert(
   if (alert.type === 'transaction.large') {
     return describeLarge(t, alert, now, language);
   }
+  if (alert.type === 'backup.key-changed') {
+    const date = new Date(alert.payload.changedAt).toLocaleDateString(
+      language,
+      { year: 'numeric', month: 'short', day: 'numeric' },
+    );
+    return {
+      title: t('Backup key changed'),
+      status: { label: t('key changed'), tone: 'quiet' },
+      hint: t('Keep your old key: backups made before {{date}} need it.', {
+        date,
+      }),
+      when:
+        now - Date.parse(alert.openedAt) < 60_000
+          ? t('just now')
+          : t('{{age}} ago', { age: formatAge(t, alert.openedAt, now) }),
+    };
+  }
   const resolved = alert.state === 'resolved' && alert.resolvedAt;
   const resolvedWhen = !resolved
     ? null

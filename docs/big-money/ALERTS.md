@@ -29,6 +29,8 @@ delivery (M3), and there are no preferences, `balance.low` or
 | `sources/connection-attention.ts`                           | Pure: connection health to alerts                                         |
 | `sources/transaction-large.ts`                              | Pure: new large outflows to event alerts                                  |
 | `sources/backup-attention.ts`                               | Pure: the backup job's status to the server owner's alert (W8.2)          |
+| `sources/backup-key-changed.ts`                             | Pure: the owner's last key replacement to a `backup.key-changed` event    |
+| `vault-key.ts`                                              | The key alerts are sealed with: `PLAID_ENCRYPTION_KEY`, Plaid on or not   |
 | `readers.ts`                                                | Gathers an event source's facts from the financial store and marks        |
 | `jobs.ts`                                                   | `alerts.evaluate`, `alerts.sweep`, `enqueueEvaluation`, `scheduleSweep`   |
 | `router.ts`                                                 | `/alerts` routes                                                          |
@@ -38,11 +40,12 @@ loot-core calls the routes from `server/financial/alerts.ts`
 (`alerts-get`, `alerts-mark-read`, `alerts-dismiss`); the types are
 `AlertEntity` and `AlertInbox` in `types/models/alert.ts`.
 
-Alerts are on exactly when Plaid is configured: the payloads are sealed with
-Plaid's encryption key. Without Plaid, scheduled backups still run and
-`/health` still reports them, but nothing is alerted. Without
-it no alert job is registered, and `GET /alerts` answers an empty inbox with
-`enabled: false`.
+Alerts are on exactly when the server has its vault key
+(`PLAID_ENCRYPTION_KEY`), with or without Plaid (W8.2 M2.1): the payloads
+are sealed with it, like the financial records they describe. Their jobs run
+when there is something to watch: Plaid connections or backups. Without the
+key no alert job is registered, `GET /alerts` answers an empty inbox with
+`enabled: false`, and backups still run and `/health` still reports them.
 
 ## The model
 
@@ -276,11 +279,21 @@ need attention"; the phrase is the detail. Key `backup:server`. Evaluation
 runs after every backup attempt (the job's `afterOutcome`) and in the hourly
 sweep, which watches the owner's profile while backups are configured.
 
-Alerts are on only with Plaid (their payloads are sealed with its key), so
-without Plaid there is no backup alert. The job then logs every failed run
-(`Backup failed (backup.ENOSPC): The backup folder is full. It will be tried
-again.`) and `/health` reports it. Backups do not make alerts depend on Plaid
-in any new way.
+Alerts need the vault key, not Plaid: a server with backups and the key
+but no Plaid gets backup alerts. Without the key there is no backup alert.
+The job then logs every failed run (`Backup failed (backup.ENOSPC): The
+backup folder is full. It will be tried again.`) and `/health` reports it.
+
+### `backup.key-changed`
+
+The server owner replaced the backup key in Settings (W8.2 M2.1). An event,
+`info`, raised once per change on the server owner's personal profile, as
+`backup.attention` is. Payload `{ changedAt }` (an ISO time); key
+`backup:key-changed:<changedAt>`, so a later change raises another. The
+inbox reads "Backup key changed", `key changed`, and "Keep your old key:
+backups made before <date> need it." Like every event, it stays open seven
+days, then moves to Resolved. The server keeps only the time of the last
+change (`backup_settings.key_changed_at`), never a key.
 
 ## When evaluation runs
 
