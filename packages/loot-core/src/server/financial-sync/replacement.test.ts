@@ -224,6 +224,112 @@ describe('writing a replacement and undoing it', () => {
     expect(await undoReplacementRows(ACCOUNT)).toBeNull();
   });
 
+  it("keeps the user's edits, deletions and moves after the replacement, and puts back only the import IDs", async () => {
+    const { ids, old } = await seedOld();
+    const sorted = await sortReplacement(ACCOUNT, NEW_ROWS, old);
+    await writeReplacement(ACCOUNT, {
+      replaces: 'old-account',
+      account: 'new-account',
+      adopt: sorted.adopt,
+      opening: null,
+    });
+    await db.updateTransaction({ id: ids.rent, notes: 'edited after' });
+    await db.deleteTransaction({ id: ids.coffee });
+    const edited = await rows();
+    await undoReplacementRows(ACCOUNT);
+    const byId = (id: string) =>
+      db.first<Record<string, unknown>>(
+        'SELECT * FROM v_transactions_internal WHERE id = ?',
+        [id],
+      );
+    expect(await byId(ids.rent)).toEqual({
+      ...edited.find(r => r.id === ids.rent),
+      imported_id: 'big-money:old-rent',
+    });
+    // Deleted stays deleted, with its old import ID.
+    expect(await byId(ids.coffee)).toMatchObject({
+      tombstone: 1,
+      imported_id: 'big-money:old-coffee',
+    });
+  });
+
+  it('puts back the import ID of a row moved to another account, and leaves it there', async () => {
+    const { ids, old } = await seedOld();
+    const sorted = await sortReplacement(ACCOUNT, NEW_ROWS, old);
+    await writeReplacement(ACCOUNT, {
+      replaces: 'old-account',
+      account: 'new-account',
+      adopt: sorted.adopt,
+      opening: null,
+    });
+    await db.updateTransaction({ id: ids.rent, account: 'savings' });
+    await undoReplacementRows(ACCOUNT);
+    expect(
+      await db.first(
+        'SELECT account, imported_id FROM v_transactions_internal WHERE id = ?',
+        [ids.rent],
+      ),
+    ).toEqual({ account: 'savings', imported_id: 'big-money:old-rent' });
+  });
+
+  it("lets the old link's sync find its rows by import ID after an undo that kept only the start date", async () => {
+    const { old } = await seedOld();
+    const sorted = await sortReplacement(ACCOUNT, NEW_ROWS, old);
+    const before = await rows();
+    await writeReplacement(ACCOUNT, {
+      replaces: 'old-account',
+      account: 'new-account',
+      adopt: sorted.adopt,
+      opening: null,
+    });
+    await undoReplacementRows(ACCOUNT);
+    // The server kept no links: the old link's plan names no rows.
+    const oldPlanned = [
+      planned('old-rent', '2026-11-03', -120000),
+      planned('old-coffee', '2026-11-20', -450),
+      planned('old-kept', '2026-11-25', -999),
+    ];
+    const result = await applyLedgerPlan(
+      {
+        upserts: oldPlanned.map(transaction => ({
+          canonicalId: transaction.imported_id.slice('big-money:'.length),
+          actualTransactionId: null,
+          transaction,
+        })),
+        deletions: [],
+        excluded: [],
+      },
+      async () => undefined,
+    );
+    expect(result.added).toBe(0);
+    expect(await rows()).toEqual(before);
+  });
+
+  it('keeps the record small: under 110 bytes a row', async () => {
+    await seedOld();
+    const count = 2000;
+    const adopt = [];
+    for (let i = 0; i < count; i++) {
+      const rowId = await db.insertTransaction({
+        account: ACCOUNT,
+        date: '2026-11-10',
+        amount: -i - 1,
+        imported_id: `big-money:old-${i}-${'x'.repeat(26)}`,
+      });
+      adopt.push({ importedId: `big-money:new-${i}-${'x'.repeat(26)}`, rowId });
+    }
+    await writeReplacement(ACCOUNT, {
+      replaces: 'old-account',
+      account: 'new-account',
+      adopt,
+      opening: null,
+    });
+    const stored = await db.first<{ value: string }>(
+      "SELECT value FROM preferences WHERE id = 'big-money-replacement-checking'",
+    );
+    expect((stored?.value.length ?? 0) / count).toBeLessThan(110);
+  });
+
   it('writes nothing when a row changed since the preview', async () => {
     const { ids, old } = await seedOld();
     const sorted = await sortReplacement(ACCOUNT, NEW_ROWS, old);

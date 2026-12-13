@@ -1004,10 +1004,32 @@ with a second Starting Balance.
     `start-date`. The budget's own undo always restores the rows' import
     IDs; after a start-date-only undo, the old account's next sync finds its
     rows by import ID.
-  - `financial-account-replace-undo` maps the old account back on the
-    server, then restores the rows' import IDs and drops the record. On 409
-    `financial-undo-expired` the replacement stays and the record is
-    dropped. No record is `financial-replacement-not-found`.
+  - The write is two-phase, and survives a device that stops between the
+    phases. The record is written with the rows as `budget-written`, and
+    marked `server-confirmed` once the server answers. A `budget-written`
+    record found later (at the next sync, map or undo) is settled against
+    the server's mapping of the new account: if it mapped here, it is
+    confirmed; if not, the rows are put back. While the server cannot be
+    read, it waits (`financial-replacement-unresolved`). A refusal whose
+    rows cannot be put back is `financial-adoption-not-undone`, and the next
+    sync puts them back.
+  - `financial-account-replace-undo` settles a half-done replacement first.
+    It skips the server's step when the old account is already mapped back
+    here, so an undo stopped after that step finishes with the budget's
+    alone: it restores the rows' import IDs (edits, deletions and moves
+    stay) and drops the record. A budget step that fails, or a lost answer
+    while the server cannot be read, is `financial-undo-not-finished`, and
+    trying again finishes it. On 409 `financial-undo-expired` the
+    replacement stays and the record is dropped. No record is
+    `financial-replacement-not-found`.
+  - The record (`big-money-replacement-<account>`, a synced preference)
+    holds each taken-over row's ID and previous import ID, under 110 bytes a
+    row (tested). It goes at the first sync that writes a new row or
+    opening of the new link to that account or applies a removal there, as
+    the server's undo does. It is not capped: a start-date-only undo still
+    needs the old import IDs, or the old link's next sync would add every
+    row again. A new import ID that is not a Big Money one is
+    `invalid-financial-adoption`.
 - **Not yet:** the app does not send `replaces` (M3). Replacing Actual's own
   bank sync (clearing its link fields, adopting its rows) is not built.
 - **Decisions** (approved 2026-12-12 with conditions):

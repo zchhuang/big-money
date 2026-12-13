@@ -1,6 +1,10 @@
 import * as db from '#server/db';
 import { addDays, subDays } from '#shared/months';
-import type { PlannedTransaction } from '#types/models';
+import type {
+  LedgerAcknowledgement,
+  LedgerPlan,
+  PlannedTransaction,
+} from '#types/models';
 
 // W2.3 slice 4, M2b (plans/w2-3-replace.md): a bank account linked again
 // replaces its old link in the budget account it fills. The old link's rows
@@ -48,16 +52,24 @@ export type ReplacementPreview = SortedReplacement & {
   undo: 'exact' | 'start-date';
 };
 
-/** What the budget changed for a replacement, so it can be undone. */
+/**
+ * What the budget changed for a replacement, so it can be undone. Written
+ * before the server is asked (`budget-written`), so a device that stops in
+ * between can find out on its next start whether the server replaced, and
+ * put the rows back if not; `server-confirmed` once it did.
+ */
 export type ReplacementRecord = {
   /** The replaced financial account, and the one that replaced it. */
   replaces: string;
   account: string;
-  /** Each taken-over row, with the import ID it had before. */
-  rows: Array<{ rowId: string; previous: string | null; importedId: string }>;
+  phase: 'budget-written' | 'server-confirmed';
+  /** Each taken-over row and the import ID it had before, compactly. */
+  rows: Array<[rowId: string, previous: string | null]>;
   /** The old opening row the new link took over, if any. */
   opening: string | null;
 };
+
+const IMPORTED_PREFIX = 'big-money:';
 
 type OldRow = {
   id: string;
@@ -196,6 +208,15 @@ export async function writeReplacement(
     (await readRows(adopt.map(a => a.rowId))).map(row => [row.id, row]),
   );
   const seen = new Set<string>();
+  for (const { importedId } of adopt) {
+    // Only a Big Money import ID names the new link's transaction.
+    if (
+      !importedId.startsWith(IMPORTED_PREFIX) ||
+      importedId.length === IMPORTED_PREFIX.length
+    ) {
+      return { error: 'invalid-financial-adoption' };
+    }
+  }
   for (const { importedId, rowId } of adopt) {
     const row = rows.get(rowId);
     const holder = await db.first<{ id: string }>(
@@ -220,15 +241,15 @@ export async function writeReplacement(
   const record: ReplacementRecord = {
     replaces,
     account: replacement,
-    rows: adopt.map(({ importedId, rowId }) => ({
+    phase: 'budget-written',
+    rows: adopt.map(({ rowId }) => [
       rowId,
-      previous: rows.get(rowId)?.imported_id ?? null,
-      importedId,
-    })),
+      rows.get(rowId)?.imported_id ?? null,
+    ]),
     opening,
   };
   await saveReplacement(account, record);
-  for (const { rowId, importedId } of record.rows) {
+  for (const { rowId, importedId } of adopt) {
     await db.updateTransaction({ id: rowId, imported_id: importedId });
   }
   return { data: record };
@@ -244,7 +265,7 @@ export async function undoReplacementRows(
 ): Promise<ReplacementRecord | null> {
   const record = await readReplacement(account);
   if (!record) return null;
-  for (const { rowId, previous } of record.rows) {
+  for (const [rowId, previous] of record.rows) {
     await db.updateTransaction({ id: rowId, imported_id: previous });
   }
   await saveReplacement(account, null);
@@ -254,6 +275,65 @@ export async function undoReplacementRows(
 /** Forgets a replacement's record, keeping its rows as they are. */
 export async function forgetReplacement(account: string) {
   await saveReplacement(account, null);
+}
+
+/** The server made the replacement: the record is kept for the undo. */
+export async function confirmReplacement(account: string) {
+  const record = await readReplacement(account);
+  if (record) {
+    await saveReplacement(account, { ...record, phase: 'server-confirmed' });
+  }
+}
+
+/** Every budget account with a replacement record, and the record. */
+export async function listReplacements(): Promise<
+  Array<{ account: string; record: ReplacementRecord }>
+> {
+  const prefs = await db.all<{ id: string; value: string | null }>(
+    `SELECT id, value FROM preferences WHERE id LIKE '${PREF_PREFIX}%' AND value IS NOT NULL`,
+  );
+  return prefs.flatMap(({ id, value }) =>
+    value
+      ? [
+          {
+            account: id.slice(PREF_PREFIX.length),
+            record: JSON.parse(value) as ReplacementRecord,
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * Forgets the undo of each confirmed replacement a sync wrote to, as the
+ * server ends its own on the same acknowledgement: a new row or opening of
+ * the new link in that budget account, or a removal applied there. The
+ * rows the replacement took over, acknowledged again, do not count.
+ */
+export async function endReplacementsWrittenBy(
+  acknowledgement: LedgerAcknowledgement,
+  deletions: LedgerPlan['deletions'],
+) {
+  const records = (await listReplacements()).filter(
+    ({ record }) => record.phase === 'server-confirmed',
+  );
+  if (records.length === 0) return;
+  const written = await readRows(
+    acknowledgement.transactions.map(t => t.actualTransactionId),
+  );
+  const removed = new Set(acknowledgement.removals);
+  for (const { account, record } of records) {
+    const taken = new Set(record.rows.map(([rowId]) => rowId));
+    const ended =
+      written.some(row => row.account === account && !taken.has(row.id)) ||
+      (acknowledgement.openings ?? []).some(
+        o =>
+          o.financialAccountId === record.account &&
+          o.actualTransactionId !== record.opening,
+      ) ||
+      deletions.some(d => d.account === account && removed.has(d.canonicalId));
+    if (ended) await saveReplacement(account, null);
+  }
 }
 
 /** Takes back a replacement the server refused: as an undo. */

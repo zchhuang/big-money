@@ -30,14 +30,20 @@ import type {
   RefundReviewItem,
 } from '#server/financial-sync/refunds';
 import {
+  confirmReplacement,
+  endReplacementsWrittenBy,
   forgetReplacement,
+  listReplacements,
   readReplacement,
   revertReplacement,
   sortReplacement,
   undoReplacementRows,
   writeReplacement,
 } from '#server/financial-sync/replacement';
-import type { ReplacementAdoption } from '#server/financial-sync/replacement';
+import type {
+  ReplacementAdoption,
+  ReplacementRecord,
+} from '#server/financial-sync/replacement';
 import { reviewTransfers } from '#server/financial-sync/transfers';
 import type { TransferReviewItem } from '#server/financial-sync/transfers';
 import { runMutator } from '#server/mutators';
@@ -292,6 +298,9 @@ async function replaceAndMap({
   const account = await db.getAccount(actualAccountId);
   if (!account || account.tombstone) return { error: 'account-not-found' };
   if (account.closed) return { error: 'account-closed' };
+  // A replacement this device left half done comes first.
+  const pending = await reconcileReplacement(actualAccountId);
+  if ('error' in pending) return pending;
   const adopt = replacement?.adopt ?? [];
   const opening = replacement?.opening ?? null;
   let written: Awaited<ReturnType<typeof writeReplacement>> = {
@@ -339,6 +348,8 @@ async function replaceAndMap({
   if ('error' in mapped && mapped.error === 'network-failure') {
     // The answer was lost, perhaps after the server replaced. The rows stay
     // only if it did, so the replacement is never left half done.
+    // Unread, the record stays `budget-written` for the next start to
+    // resolve.
     const after = await readMapping(id);
     if ('error' in after) return { error: 'financial-adoption-not-undone' };
     if (after.data?.actualAccountId === actualAccountId) {
@@ -358,8 +369,55 @@ async function replaceAndMap({
     }
     return mapped;
   }
+  await settleConfirmed(actualAccountId);
   await forgetChecks([actualAccountId]);
   return mapped;
+}
+
+// Marks a replacement the server made; a failure leaves it for the next
+// start to find, which reads the same answer from the server.
+async function settleConfirmed(actualAccountId: string) {
+  try {
+    await runMutator(() =>
+      batchMessages(() => confirmReplacement(actualAccountId)),
+    );
+  } catch (error) {
+    logger.warn('The replacement could not be marked as made', error);
+  }
+}
+
+/**
+ * Settles a replacement this device wrote to the budget but did not hear
+ * the server on (stopped, or failed to put the rows back): if the server
+ * mapped the new link here it is marked made, otherwise its rows are put
+ * back. The confirmed record, null when there is none or it was put back;
+ * `financial-replacement-unresolved` while the server cannot be read, or
+ * the rows cannot be written, leaving it as it is.
+ */
+async function reconcileReplacement(
+  actualAccountId: string,
+): Promise<FinancialResult<ReplacementRecord | null>> {
+  const record = await readReplacement(actualAccountId);
+  if (!record || record.phase === 'server-confirmed') return { data: record };
+  const mapping = await readMapping(record.account);
+  if ('error' in mapping) return { error: 'financial-replacement-unresolved' };
+  try {
+    if (mapping.data?.actualAccountId === actualAccountId) {
+      await runMutator(() =>
+        batchMessages(() => confirmReplacement(actualAccountId)),
+      );
+      return { data: { ...record, phase: 'server-confirmed' } };
+    }
+    await runMutator(() =>
+      batchMessages(async () => {
+        await revertReplacement(actualAccountId);
+      }),
+    );
+    return { data: null };
+  } catch (error) {
+    logger.warn('A half-done replacement could not be settled', error);
+    return { error: 'financial-replacement-unresolved' };
+  }
 }
 
 /**
@@ -374,20 +432,29 @@ async function undoFinancialReplacement({
   actualAccountId: string;
 }): Promise<FinancialResult<FinancialAccountEntity>> {
   return locked(async () => {
-    const record = await readReplacement(actualAccountId);
+    const settled = await reconcileReplacement(actualAccountId);
+    if ('error' in settled) return settled;
+    const record = settled.data;
     if (!record) return { error: 'financial-replacement-not-found' };
-    let mapped = await request<FinancialAccountEntity>(
-      `/accounts/${encodeURIComponent(record.replaces)}/map`,
-      {
-        actualAccountId,
-        importStartDate: null,
-        offBudget: await isOffBudget(actualAccountId),
-        replaces: record.account,
-      },
-    );
+    // The server's step is done when the old link is mapped back here: an
+    // undo stopped after it finishes with the budget's step alone.
+    const back = await readMapping(record.replaces);
+    let mapped: FinancialResult<FinancialAccountEntity> =
+      'data' in back && back.data?.actualAccountId === actualAccountId
+        ? { data: back.data }
+        : await request<FinancialAccountEntity>(
+            `/accounts/${encodeURIComponent(record.replaces)}/map`,
+            {
+              actualAccountId,
+              importStartDate: null,
+              offBudget: await isOffBudget(actualAccountId),
+              replaces: record.account,
+            },
+          );
     if ('error' in mapped && mapped.error === 'network-failure') {
       const after = await readMapping(record.replaces);
-      if ('data' in after && after.data?.actualAccountId === actualAccountId) {
+      if ('error' in after) return { error: 'financial-undo-not-finished' };
+      if (after.data?.actualAccountId === actualAccountId) {
         mapped = { data: after.data };
       }
     }
@@ -399,11 +466,17 @@ async function undoFinancialReplacement({
       }
       return mapped;
     }
-    await runMutator(() =>
-      batchMessages(async () => {
-        await undoReplacementRows(actualAccountId);
-      }),
-    );
+    try {
+      await runMutator(() =>
+        batchMessages(async () => {
+          await undoReplacementRows(actualAccountId);
+        }),
+      );
+    } catch (error) {
+      // The server's step stands; trying again does only this one.
+      logger.warn('The undo could not put the rows back', error);
+      return { error: 'financial-undo-not-finished' };
+    }
     await forgetChecks([actualAccountId]);
     return mapped;
   });
@@ -764,6 +837,12 @@ async function runSync({
     ? await refreshBanks(current)
     : { configured: true, refreshed: 0, failed: [] };
 
+  // A replacement left half done is settled first, so its rows are not
+  // held as missing (one the server cannot be read on waits).
+  for (const { account, record } of await listReplacements()) {
+    if (record.phase === 'budget-written') await reconcileReplacement(account);
+  }
+
   // Amounts are planned in the budget's currency; Big Money budgets are USD
   // until a currency setting exists.
   const plan = await request<LedgerPlan>('/plan', { budgetCurrency: 'USD' });
@@ -788,6 +867,12 @@ async function runSync({
           current.server.FINANCIAL_SERVER + '/acknowledge',
           acknowledgement,
           current.headers,
+        );
+        // The server ended those replacements' undo with this.
+        await runMutator(() =>
+          batchMessages(() =>
+            endReplacementsWrittenBy(acknowledgement, plan.data.deletions),
+          ),
         );
       },
     );
