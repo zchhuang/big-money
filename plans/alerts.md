@@ -537,7 +537,7 @@ channel.**
 - M3 no longer needs HTTPS.
 
 **Progress (2026-12-12):** M3 is implemented with Bark on
-`claude/alerts-m3-bark` (architecture ledger L027, ALERTS.md Phone
+`claude/alerts-m3-bark` (architecture ledger L028, ALERTS.md Phone
 delivery), with the coordinator's adjustments: quiet hours 22:00 to 07:00
 by default in the person's timezone (none allowed, nothing breaks
 through); a resolved or dismissed alert's queued push suppressed; more

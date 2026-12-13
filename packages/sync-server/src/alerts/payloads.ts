@@ -77,15 +77,26 @@ function backupAttention(raw: unknown): AlertPayloads['backup.attention'] {
   const rawCode = field(raw, 'code');
   const code =
     rawCode === null ? null : isBackupProblem(rawCode) ? rawCode : undefined;
+  const skipped = field(raw, 'skipped');
   if (
     (reason !== 'failed' && reason !== 'stale') ||
     lastSuccessAt === undefined ||
     lastFailureAt === undefined ||
-    code === undefined
+    code === undefined ||
+    (skipped !== undefined &&
+      (typeof skipped !== 'number' ||
+        !Number.isSafeInteger(skipped) ||
+        skipped < 1))
   ) {
     throw new Error('alert-payload-invalid');
   }
-  return { reason, lastSuccessAt, lastFailureAt, code };
+  return {
+    reason,
+    lastSuccessAt,
+    lastFailureAt,
+    code,
+    ...(typeof skipped === 'number' ? { skipped } : {}),
+  };
 }
 
 function isCurrency(raw: unknown): raw is { code: string; scale: number } {

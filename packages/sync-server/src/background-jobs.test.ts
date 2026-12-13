@@ -11,6 +11,9 @@ import { readBackupConfig } from '#backups/config';
 import { generateBackupKey } from '#backups/keys';
 import { createLocalTarget } from '#backups/local-target';
 import { defaultLayout } from '#backups/models';
+import { startS3Stub } from '#backups/s3-stub';
+import { createS3Target } from '#backups/s3-target';
+import { createBackup } from '#backups/service';
 import {
   connectorRefreshJob,
   enqueueRefresh,
@@ -42,8 +45,8 @@ afterEach(async () => {
   resetServerJobsForTests();
   // Backup jobs and their alerts are server-wide: leave none for the next test.
   getAccountDb().db.exec(`
-    DELETE FROM job_runs WHERE job_id IN (SELECT id FROM jobs WHERE type = 'backups.run');
-    DELETE FROM jobs WHERE type = 'backups.run';
+    DELETE FROM job_runs WHERE job_id IN (SELECT id FROM jobs WHERE type IN ('backups.run', 'backups.offsite'));
+    DELETE FROM jobs WHERE type IN ('backups.run', 'backups.offsite');
     DELETE FROM job_schedules WHERE type = 'backups.run';
     DELETE FROM alerts WHERE type = 'backup.attention';
   `);
@@ -115,6 +118,54 @@ describe('background job registration at startup', () => {
   it('registers no job type when Plaid and backups are off, so the server runs as stock Actual', () => {
     expect(startBackgroundJobs(getAccountDb().db, null, null)).toBeNull();
     expect(hasRegisteredJobs()).toBe(false);
+  });
+
+  it('copies backups off-site at start and after each backup, when a bucket is set', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bm-jobs-offsite-'));
+    const credentials = {
+      accessKeyId: 'fixture-key-id',
+      secretAccessKey: 'fixture-secret-0f3a9c',
+      region: 'us-west-004',
+    };
+    const stub = await startS3Stub('demo-big-money-backups', credentials);
+    try {
+      const { recipient } = await generateBackupKey();
+      const deps = backupDeps(root, recipient);
+      // The backup written before an upgrade, before jobs start.
+      const early = await createBackup({
+        accountDb: getAccountDb().db,
+        layout: deps.layout,
+        recipients: [recipient],
+        target: deps.target,
+        appVersion: 'test',
+        upgrade: { from: '1', to: '2' },
+      });
+      const jobs = startBackgroundJobs(getAccountDb().db, null, {
+        ...deps,
+        offsite: createS3Target({
+          endpoint: new URL(stub.endpoint),
+          bucket: 'demo-big-money-backups',
+          ...credentials,
+        }),
+      });
+      if (!jobs) throw new Error('jobs expected with backups on');
+      expect(jobs.health().types).toEqual(['backups.offsite', 'backups.run']);
+      // The first scheduled backup, then its copy, join the early one.
+      await vi.waitFor(
+        () => {
+          const names = [...stub.objects.keys()].filter(key =>
+            key.endsWith('.age'),
+          );
+          expect(names).toContain(early.name);
+          expect(names).toHaveLength(2);
+        },
+        { timeout: 10_000, interval: 20 },
+      );
+    } finally {
+      await stopServerJobs(1_000);
+      await stub.close();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('runs backups without Plaid, and drops their schedule once they are turned off', async () => {

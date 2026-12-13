@@ -111,7 +111,8 @@
     "health-check": "yarn build && node build/scripts/health-check.js",
     "backup:keygen": "yarn build && node build/scripts/backup-keygen.js",
     "backup:now": "yarn build && node build/scripts/backup-now.js",
-    "backup:restore": "yarn build && node build/scripts/backup-restore.js"
+    "backup:restore": "yarn build && node build/scripts/backup-restore.js",
+    "backup:list": "yarn build && node build/scripts/backup-list.js"
   },
   "dependencies": {
     "@actual-app/crdt": "workspace:*",
@@ -119,6 +120,7 @@
     "age-encryption": "0.3.1",
     "akahu": "^2.5.1",
     "argon2": "^0.45.1",
+    "aws4fetch": "1.0.20",
     "bcrypt": "^6.0.0",
     "better-sqlite3": "^13.0.3",
     "convict": "^6.2.5",

@@ -962,7 +962,7 @@ inbox screen at `/inbox` with an unread count in the navigation, is on main
 (#88). Milestone 4 (large transactions, low balances, the daily summary and
 their settings) is planned in four PRs in `plans/alerts.md`. Phone delivery
 (M3) is implemented through Bark, end-to-end encrypted, with quiet hours,
-a delivery log and a lock-screen choice (L027).
+a delivery log and a lock-screen choice (L028).
 
 **Owns:** alert sources, the alert model and inbox, per-person preferences,
 delivery channels and their log. Other workstreams raise their alerts

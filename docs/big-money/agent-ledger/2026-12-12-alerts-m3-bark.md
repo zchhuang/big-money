@@ -20,7 +20,7 @@
     delivery, quiet hours, lock screen); the inbox marks the alert a push
     opened (`?alert=id`) and sends a stopped phone to Settings.
   - **Docs:** ALERTS.md (Channels, Phone delivery with Bark source
-    citations, the owner's check list), L027, plans/alerts.md progress,
+    citations, the owner's check list), L028, plans/alerts.md progress,
     ROADMAP, a release note.
   - **After the review of #109:** rows claimed atomically before sending
     (`sending`, claim id, stale after 5 minutes), with the cap checked in
