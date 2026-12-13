@@ -24,7 +24,7 @@ import {
 } from './background-jobs';
 import { backupHealth } from './backups/health';
 import { backupJobDepsFromEnv } from './backups/runtime';
-import { createFinancialRouter } from './financial/router';
+import { allowsFixtureData, createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
 import {
   getServerJobs,
@@ -100,16 +100,19 @@ app.use('/plaid', plaidHandlers);
 // API is available exactly when Plaid is configured.
 app.use(
   '/financial',
-  createFinancialRouter(profileId => {
-    const plaid = readPlaidConfig();
-    return plaid
-      ? createFinancialStore(
-          getAccountDb().db,
-          createVault(plaid.encryptionKey),
-          profileId,
-        )
-      : null;
-  }),
+  createFinancialRouter(
+    profileId => {
+      const plaid = readPlaidConfig();
+      return plaid
+        ? createFinancialStore(
+            getAccountDb().db,
+            createVault(plaid.encryptionKey),
+            profileId,
+          )
+        : null;
+    },
+    { fixtureData: allowsFixtureData() },
+  ),
 );
 
 // Alerts describe what Plaid collects and are sealed with its key, so the

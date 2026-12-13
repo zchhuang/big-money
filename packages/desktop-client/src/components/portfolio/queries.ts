@@ -1,0 +1,45 @@
+import { send } from '@actual-app/core/platform/client/connection';
+import type { PortfolioOverview } from '@actual-app/core/types/models';
+import { queryOptions } from '@tanstack/react-query';
+
+// As the alerts inbox: a budget the server does not serve (signed out, no
+// server, not synced), or a server with no bank connections set up, has no
+// portfolio to show; the page says so. Any other failure is a problem to
+// show, never an empty portfolio.
+const NOT_SERVED = new Set([
+  'unauthorized',
+  'budget-not-synced',
+  'no-server',
+  'financial-not-configured',
+]);
+
+export type PortfolioState =
+  | { kind: 'unavailable' }
+  | { kind: 'ready'; overview: PortfolioOverview };
+
+/** A failure the page shows with its reason. */
+export class PortfolioError extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+  }
+}
+
+export const portfolioQueries = {
+  all: () => ['portfolio'],
+  overview: () =>
+    queryOptions<PortfolioState>({
+      queryKey: [...portfolioQueries.all(), 'overview'],
+      queryFn: async () => {
+        const result = await send('portfolio-overview-get');
+        if ('error' in result) {
+          if (NOT_SERVED.has(result.error)) return { kind: 'unavailable' };
+          throw new PortfolioError(result.error);
+        }
+        return { kind: 'ready', overview: result.data };
+      },
+      // Holdings change only when a connection is read: the figures are
+      // asked for again when the person comes back to the app.
+      refetchOnWindowFocus: true,
+      staleTime: 60_000,
+    }),
+};

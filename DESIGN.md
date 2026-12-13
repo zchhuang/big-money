@@ -96,7 +96,13 @@ Where the code differs from this document, this document is the target:
 
 - **Wordmark.** The code ships `$knowthywealth` and an open-K icon (see
   [BRAND.md](BRAND.md)). The cursor monogram in section 3 is not built.
-- **Stat Strip** (section 5) is not built. **The Review Queue** is built
+- **Stat Strip** (section 5) is built (`components/portfolio/StatStrip.tsx`)
+  and used on the Portfolio overview (`/portfolio`), whose cells are value,
+  unrealized gain and cash, all in Chalk: there is no net worth cell yet, so
+  no Bullion value. Its accounts table gives each account's status in Source
+  Health's words and tones (`StatusTone`): "needs attention" is
+  `theme.warningText`, which is Bullion until a warning color is chosen.
+  **The Review Queue** is built
   (`components/review/`, route `/review`). **Source Health** is built for bank
   connections on Bank Sync (`components/banksync/BankConnections.tsx`); the
   phone alert above the review queue is not.

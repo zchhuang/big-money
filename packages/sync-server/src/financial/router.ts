@@ -14,6 +14,7 @@ import {
   validateSessionMiddleware,
 } from '#util/middlewares';
 
+import { fixtureBrokerageBatch } from './portfolio/testing';
 import type { createFinancialService } from './service';
 
 type FinancialService = ReturnType<typeof createFinancialService>;
@@ -303,7 +304,19 @@ function failure(error: unknown, res: Response) {
   }
 }
 
-export function createFinancialRouter(openStore: OpenFinancialStore) {
+/**
+ * Whether this server may load invented fixture data: a development or e2e
+ * server (NODE_ENV `development` or `test`). A deployment sets neither; an
+ * unset NODE_ENV is a deployment too.
+ */
+export function allowsFixtureData(env = process.env) {
+  return env.NODE_ENV === 'development' || env.NODE_ENV === 'test';
+}
+
+export function createFinancialRouter(
+  openStore: OpenFinancialStore,
+  { fixtureData = false }: { fixtureData?: boolean } = {},
+) {
   const router = express.Router();
   router.use(validateSessionMiddleware);
   router.use(requireProfileMiddleware);
@@ -425,6 +438,16 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
   route('/portfolio/accounts/:id', (req, store, fileId) =>
     store.portfolioAccount(String(req.params.id), { fileId }),
   );
+  // Dev and e2e servers only (`allowsFixtureData`): loads the invented
+  // fixture brokerage into the request's profile, for `/dev/demo?portfolio`
+  // in the app. Repeatable: a second load changes nothing. A deployment has
+  // no such route.
+  if (fixtureData) {
+    route('/dev/portfolio-fixture', (_req, store) => {
+      store.ingestBatch(fixtureBrokerageBatch());
+      return null;
+    });
+  }
   // The ledger plan and its acknowledgement are the coordinator's two calls:
   // read what the budget should contain, then report what was written.
   route('/plan', (req, store, fileId) => {

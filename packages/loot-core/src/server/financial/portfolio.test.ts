@@ -8,6 +8,7 @@ import { app } from './app';
 
 const getOverview = app.handlers['portfolio-overview-get'];
 const getAccount = app.handlers['portfolio-account-get'];
+const loadFixture = app.handlers['portfolio-fixture-load'];
 const headers = {
   'X-ACTUAL-TOKEN': 'test-token',
   'X-Actual-File-Id': 'financial-budget',
@@ -51,5 +52,18 @@ describe('portfolio handlers', () => {
     await savePrefs({ cloudFileId: undefined });
     expect(await getOverview()).toEqual({ error: 'budget-not-synced' });
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it("asks the server to load the fixture, and passes on a server's refusal", async () => {
+    const request = vi.spyOn(requests, 'post').mockResolvedValue(null);
+    expect(await loadFixture()).toEqual({ data: null });
+    expect(request).toHaveBeenLastCalledWith(
+      getServer()?.FINANCIAL_SERVER + '/dev/portfolio-fixture',
+      {},
+      headers,
+    );
+    // A deployed server has no such route.
+    request.mockRejectedValue(new PostError('not-found'));
+    expect(await loadFixture()).toEqual({ error: 'not-found' });
   });
 });

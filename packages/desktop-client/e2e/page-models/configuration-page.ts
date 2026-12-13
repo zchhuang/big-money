@@ -44,6 +44,16 @@ export class ConfigurationPage {
     return this.openDemo();
   }
 
+  /**
+   * As `createTestFile`, and loads the invented fixture brokerage into the
+   * owner's profile (`/dev/demo?portfolio=1`). Only the portfolio project's
+   * server has the financial store on.
+   */
+  async createPortfolioTestFile() {
+    await this.signIn();
+    return this.openDemo('/dev/demo?portfolio=1');
+  }
+
   /** Signs in and makes a new, empty budget on the server. */
   async createEmptyFile() {
     await this.signIn();
@@ -60,8 +70,8 @@ export class ConfigurationPage {
    * only then shows it. No budget may be open: the app would reopen it
    * instead.
    */
-  async openDemo() {
-    await this.page.goto('/dev/demo');
+  async openDemo(path = '/dev/demo') {
+    await this.page.goto(path);
     const budgetPage = new BudgetPage(this.page);
     await budgetPage.waitFor({ timeout: 60_000 });
     return budgetPage;

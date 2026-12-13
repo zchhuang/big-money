@@ -14,7 +14,7 @@ import {
   FIXTURE_TAXABLE_TOTAL,
   fixtureBrokerageBatch,
 } from './portfolio/testing';
-import { createFinancialRouter } from './router';
+import { allowsFixtureData, createFinancialRouter } from './router';
 import type { OpenFinancialStore } from './router';
 import { createFinancialStore } from './store';
 
@@ -1712,5 +1712,51 @@ describe('financial API portfolio', () => {
     const checking = store().registerAccount(source, 'account-1', definition);
     const bank = await send(`/portfolio/accounts/${checking.id}`).expect(404);
     expect(bank.body.reason).toBe('financial-portfolio-account-not-investment');
+  });
+});
+
+describe('financial API fixture data', () => {
+  function seed(fixtureData: boolean, token = 'valid-token', budget = fileId) {
+    const fixtureApp = express()
+      .use(express.json())
+      .use(
+        createFinancialRouter(profileId => store(profileId), { fixtureData }),
+      );
+    return request(fixtureApp)
+      .post('/dev/portfolio-fixture')
+      .set('x-actual-token', token)
+      .set('x-actual-file-id', budget)
+      .send({});
+  }
+
+  it.each([
+    { env: { NODE_ENV: 'development' }, allowed: true },
+    { env: { NODE_ENV: 'test' }, allowed: true },
+    { env: { NODE_ENV: 'production' }, allowed: false },
+    { env: {}, allowed: false },
+  ])('allows fixture data when NODE_ENV is $env.NODE_ENV: $allowed', c => {
+    expect(allowsFixtureData(c.env)).toBe(c.allowed);
+  });
+
+  it('has no fixture route on a deployment, and loads nothing', async () => {
+    await seed(false).expect(404);
+    expect(store().portfolioOverview({ fileId }).accounts).toEqual([]);
+  });
+
+  it("loads the fixture brokerage into the caller's profile only, once", async () => {
+    await seed(true).expect(200);
+    await seed(true).expect(200);
+
+    const mine = store().portfolioOverview({ fileId }).accounts;
+    expect(mine.map(a => a.name).sort()).toEqual([
+      'Fixture Brokerage IRA',
+      'Fixture Brokerage Taxable',
+    ]);
+    expect(
+      mine.find(a => a.name === 'Fixture Brokerage Taxable')?.total,
+    ).toEqual(FIXTURE_TAXABLE_TOTAL);
+    expect(
+      store(THEM).portfolioOverview({ fileId: userFileId }).accounts,
+    ).toEqual([]);
   });
 });

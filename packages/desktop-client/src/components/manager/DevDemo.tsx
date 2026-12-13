@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
 
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
@@ -14,11 +15,15 @@ import { useDispatch } from '#redux';
 /**
  * Dev and e2e builds only (see `devDemoRoute`): makes the demo budget, saves
  * it on the server for the signed-in account and opens it, for screenshots,
- * e2e tests and manual checks.
+ * e2e tests and manual checks. With `?portfolio=1` it also loads the
+ * invented fixture brokerage into the account's profile, on a server that
+ * allows fixture data and has its financial store configured.
  */
 export function DevDemo() {
   const { t } = useTranslation();
   const dispatch = useDispatch();
+  const [searchParams] = useSearchParams();
+  const withPortfolio = searchParams.get('portfolio') === '1';
   // Once per visit: StrictMode runs the effect twice.
   const hasStarted = useRef(false);
 
@@ -59,12 +64,22 @@ export function DevDemo() {
       dispatch(setAppState({ loadingText: t('Making demo...') }));
       await send('create-budget', { testMode: true });
       await saveOnServer();
+      if (withPortfolio) {
+        const loaded = await send('portfolio-fixture-load');
+        if ('error' in loaded) {
+          notifyFailure(
+            t('The fixture portfolio was not loaded: {{reason}}', {
+              reason: loaded.error,
+            }),
+          );
+        }
+      }
       await dispatch(loadAllFiles());
       await dispatch(loadPrefs());
       dispatch(setAppState({ loadingText: null }));
     }
     void run();
-  }, [dispatch, t]);
+  }, [dispatch, t, withPortfolio]);
 
   return (
     <Text style={{ color: theme.pageTextSubdued }}>

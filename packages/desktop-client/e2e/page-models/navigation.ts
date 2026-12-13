@@ -5,6 +5,7 @@ import { AccountPage } from './account-page';
 import { BankSyncPage } from './bank-sync-page';
 import { BudgetPage } from './budget-page';
 import { PayeesPage } from './payees-page';
+import { PortfolioPage } from './portfolio-page';
 import { ReportsPage } from './reports-page';
 import { RulesPage } from './rules-page';
 import { SchedulesPage } from './schedules-page';
@@ -164,6 +165,14 @@ export class Navigation {
     await settingsPage.goToSection('Bank Sync');
 
     return new BankSyncPage(this.page);
+  }
+
+  async goToPortfolioPage() {
+    await this.page.getByRole('link', { name: 'Portfolio' }).click();
+
+    const portfolioPage = new PortfolioPage(this.page);
+    await portfolioPage.waitFor();
+    return portfolioPage;
   }
 
   async goToSettingsPage() {

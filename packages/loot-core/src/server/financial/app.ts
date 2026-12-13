@@ -62,7 +62,11 @@ import {
   removeBankConnection,
   startBankConnectionLink,
 } from './connections';
-import { getPortfolioAccount, getPortfolioOverview } from './portfolio';
+import {
+  getPortfolioAccount,
+  getPortfolioOverview,
+  loadPortfolioFixture,
+} from './portfolio';
 import { session, settle } from './session';
 import type { FinancialResult } from './session';
 
@@ -87,6 +91,7 @@ export type FinancialHandlers = {
   'financial-refund-pick': typeof pickRefund;
   'portfolio-overview-get': typeof getPortfolioOverview;
   'portfolio-account-get': typeof getPortfolioAccount;
+  'portfolio-fixture-load': typeof loadPortfolioFixture;
   'alerts-get': typeof getAlerts;
   'alerts-mark-read': typeof markAlertsRead;
   'alerts-dismiss': typeof dismissAlerts;
@@ -934,6 +939,7 @@ app.method('financial-refund-candidates', getRefundCandidates);
 app.method('financial-refund-pick', pickRefund);
 app.method('portfolio-overview-get', getPortfolioOverview);
 app.method('portfolio-account-get', getPortfolioAccount);
+app.method('portfolio-fixture-load', loadPortfolioFixture);
 app.method('alerts-get', getAlerts);
 app.method('alerts-mark-read', markAlertsRead);
 app.method('alerts-dismiss', dismissAlerts);
