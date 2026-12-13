@@ -40,8 +40,8 @@
   then releases the loop. On this branch's build: 20/20 failed, with the same
   screen as CI (budget name, empty body, no invite heading). On #97's build
   (921aa77cc): 20/20 passed. An earlier version that held the loop 1.5 s
-  passed on both, because the backend had finished closing and the late load
-  failed instead of restoring prefs.
+  failed only 3/29 on this branch (0/26 on #97): usually the backend had
+  finished closing, so the late load failed instead of restoring prefs.
 - **What this PR still fixes:** the #77/#93 failure (menu replaced by
   "Connecting..." during a sync), shown by those screenshots and the unit
   test, not reproduced in e2e. The accounts test needs both this PR and #97;
