@@ -8,6 +8,9 @@ import type {
 
 export type NavigationLink = { path: string; label: string };
 
+/** The alerts inbox (W10); the server's own routes are `/alerts`. */
+export const ALERTS_PATH = '/inbox';
+
 export type NavigationModel = {
   /** The desktop top bar, in order. */
   desktop: NavigationLink[];
@@ -57,12 +60,14 @@ export function getNavigationModel({
   });
 
   const settings = { path: '/settings', label: t('Settings') };
+  const alerts = { path: ALERTS_PATH, label: t('Alerts') };
   const phoneTabs = getPhoneTabs(t);
 
   return {
     desktop: [
       ...sidebarItems.map(item => link(item.id)),
       { path: '/accounts', label: t('Accounts') },
+      alerts,
       settings,
     ],
     phoneTabs,
@@ -73,6 +78,7 @@ export function getNavigationModel({
         .filter(
           item => !(PHONE_TAB_PATHS as readonly string[]).includes(item.path),
         ),
+      alerts,
       settings,
       { path: '/notifications', label: t('Notifications') },
     ],

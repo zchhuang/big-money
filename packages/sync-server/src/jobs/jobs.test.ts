@@ -617,7 +617,10 @@ describe('jobs', () => {
             message: 'Sign in to the bank again.',
           });
         }
-        throw new Error('access-sandbox-secret-token for account 1234 $99.10');
+        // Not hex: a random job ID can never contain the account number.
+        throw new Error(
+          'access-sandbox-secret-token for account q-1234 $99.10',
+        );
       }),
     ]);
     const login = runner.enqueue('test.refresh', {
@@ -647,7 +650,7 @@ describe('jobs', () => {
     });
     const stored = JSON.stringify([rows('jobs'), rows('job_runs')]);
     expect(stored).not.toContain('secret');
-    expect(stored).not.toContain('1234');
+    expect(stored).not.toContain('q-1234');
     expect(stored).not.toContain('99.10');
   });
 

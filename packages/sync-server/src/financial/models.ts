@@ -64,6 +64,8 @@ export type AccountBalance = { current: Money; asOf: string };
 export type StoredAccountBalance = AccountBalance & {
   accountId: string;
   source: Source;
+  /** The batch of that source that last read it. */
+  version: number;
 };
 /**
  * Who the money went to or came from, as the source names them. Used to

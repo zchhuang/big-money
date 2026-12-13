@@ -608,9 +608,119 @@ latest version the store has seen for it:
     oldest first;
   - `portfolio.activity(accountId)`, by date.
 - Another profile's account reads as not found.
-- No HTTP route exists until a screen needs one (W5.1).
 - The Plaid adapter (`plaid/source.ts`) sends these parts; see Source
   Adapters.
+
+### Valuation and reconciliation
+
+Since 2026-12-12 (W5.1 M1, `plans/w5-1-overview.md`). Pure functions in
+`portfolio/valuation.ts`, `portfolio/reconciliation.ts` and
+`portfolio/overview.ts` turn the stored snapshots into the read models of
+`loot-core/src/types/models/portfolio.ts`. They read no clock and no SQL;
+the financial service gathers the rows and passes the time.
+
+**Rounding order.** It is fixed, and a test fails if it changes:
+
+1. Per holding, quantity × price is computed exactly, as an integer at the
+   sum of the two scales (a 1-decimal quantity times a 3-decimal price is
+   exact at 4 decimals). Nothing is rounded on the way.
+2. That product is rounded **once** to the account currency's minor unit
+   (cents), half away from zero. A short position's value is the negative.
+3. Account totals, cash and unrealized gain are **sums of those rounded
+   values**, so a total always equals the rows on screen.
+
+The fixture (`portfolio/testing.ts`) holds 2.5 × 10.002 = 25.005 and
+0.5 × 40.01 = 20.005. Rounded one by one they give 25.01 + 20.01; rounding
+the account's exact total (3,275.755) once would give 3,275.76 instead of
+the broker's 3,275.77.
+
+**Holding value.** Quantity × the broker's price, in the account currency.
+A price is never negative: a stored one is refused (`invalid-financial-price`,
+rejecting that account's snapshot), and the Plaid adapter leaves a negative
+price out so the broker's value counts instead.
+With no price, or a price in another currency, the broker's own value for
+the position is used (`valueFrom: 'broker'`). With neither, the value is
+`null`: the account total leaves it out and counts it in `unknownValues`, so
+the screen marks the total partial. Unknown is never zero.
+
+**Cash.** A holding whose security has type `cash` or is a cash equivalent
+(settled cash, a money market or sweep fund) counts in the account's `cash`
+line as well as in its total, once.
+
+**Unrealized gain** is value − cost basis for a long position whose basis is
+known. A `null` basis gives a `null` gain, counted in `unknownBasis`; a short
+position's gain is unknown until lots (W5.3). Cash has no gain and is not
+counted as unknown. An account's or a currency total's `unrealizedGain` is
+the sum of the known gains, counted in `knownBasis`: `null` when
+`knownBasis` is 0 (unknown, never $0), and partial when both `knownBasis`
+and `unknownBasis` are above 0. **Weight** is the value over the account total, in
+percent to 2 decimals, rounded half away from zero from exact integers.
+
+**The value check** (`reconcileValue`), against the broker's account total
+(Plaid's `balances.current`). Only a total read in the same batch as the
+holdings is checked: the snapshot's own connection's entry in
+`financial_account_balances`, whose batch version is between the batches
+that first and last read the snapshot. Its `asOf` is the institution's own
+time (a Friday close read on Monday is still Friday's), so it is shown as
+`brokerAsOf`, not compared. Any other total (a later read that left the
+holdings out, or another connection's) gives `not-checked`
+(`broker-total-stale`, with `brokerAsOf`) rather than a false break.
+
+- `reconciled`: the account total is within one minor unit (a cent) per
+  holding of the broker's total, **and** no holding's computed value is more
+  than one minor unit off the broker's own value for it.
+- `unreconciled`: otherwise, with `difference` (total − broker),
+  `tolerance` and the number of `holdingBreaks`. Each holding carries its
+  own `valueBreak`.
+- `not-checked`, with a reason: no broker total (`no-broker-total`), a total
+  in another currency (`currency-mismatch`), an unknown value
+  (`values-unknown`, since a missing value would read as a break), or no
+  holdings yet (`no-holdings`).
+
+The quantity, cash and basis roll-forward checks of the W5 plan need
+activity and lots, and come with W5.2 and W5.3.
+
+**Stale.** An account's figures are stale when the connection that sent its
+latest snapshot left the account out of its last refresh
+(`not-in-last-refresh`), or when its oldest price is dated before the
+previous weekday (`price-old`; the date is the UTC day of the request).
+Market holidays are not known until W8.1's calendar, so a holiday can read
+as stale for a day. Each carries `lastSeenAt`, when that connection last
+returned the account.
+
+**Which snapshot is current** (`portfolio/selection.ts`), one rule for the
+overview and the history, at any moment: each connection's current
+snapshot is the last it had read by then; across connections (a relink, or
+two feeding one account), the one with the latest known read by then. Reads
+are discrete: a snapshot is known to have been read at its `observedAt` and
+its `confirmedAt` (the last re-read), and not in between, so before its
+`confirmedAt` its latest known read is its `observedAt`. Equal reads go to
+the snapshot first read later, then to the greater snapshot ID. The history
+on any day is the snapshot this rule gives at the end of that day, and its
+last point is what the overview shows.
+
+**Value history.** One point per day the current snapshot changed, at each
+moment a snapshot was first or last read; the value holds until the next
+point. **Days are UTC dates**, not the user's local day; the screens label
+times in local time. Several changes in one day keep the last. An identical
+re-read writes no snapshot: it adds no point while its snapshot is already
+current, and adds one only when it makes its connection's snapshot current
+again over another connection's (a relink read again).
+
+**Routes** (POST, with the usual session, profile and budget checks):
+
+- `/financial/portfolio/overview`: every investment account of the profile
+  (`PortfolioOverview`), each with this budget's mapping, and totals per
+  currency. An investment account no source has sent holdings for is listed
+  as `no-holdings`.
+- `/financial/portfolio/accounts/:id`: one account's summary, holdings
+  (largest value first, unknown last) and value history
+  (`PortfolioAccountDetail`). Another profile's account answers 404
+  `financial-account-not-found`; an account that is not an investment
+  account answers 404 `financial-portfolio-account-not-investment`.
+
+The app reads them through the loot-core handlers `portfolio-overview-get`
+and `portfolio-account-get` (`server/financial/portfolio.ts`).
 
 ## Connector Sequence
 

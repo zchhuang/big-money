@@ -26,9 +26,14 @@ import { useFinancialAccounts } from './useFinancialAccounts';
 type BankConnectionsProps = {
   /** Placement, such as padding: applied only when the section shows. */
   style?: CSSProperties;
+  /** The connection to bring into view, as when an alert opens Bank Sync. */
+  focusConnection?: string | null;
 };
 
-export function BankConnections({ style }: BankConnectionsProps = {}) {
+export function BankConnections({
+  style,
+  focusConnection = null,
+}: BankConnectionsProps = {}) {
   const { t } = useTranslation();
   const {
     connections,
@@ -256,6 +261,7 @@ export function BankConnections({ style }: BankConnectionsProps = {}) {
               isAddingInvestments={adding.includes(connection.connectionId)}
               onDisconnect={() => void remove(connection.connectionId)}
               showAccounts={connection.connectionId === justConnected}
+              isTarget={connection.connectionId === focusConnection}
               {...accountsOf(connection)}
             />
           ))
