@@ -244,9 +244,17 @@ comes first:
 | succeeded in the last 48 hours                      | resolves                          |
 | off-site copy (M3) `failed` or `dead`, backups fine | open, `action`, code `offsite`    |
 | off-site copy queued or running, backups fine       | unknown: an open alert stays open |
-| backups not configured                              | no subject: the alert is deleted  |
+| on, but no backup key saved yet (M2.1)              | open, `action`, reason `no-key`   |
+| turned off (`BACKUP=off` or Settings, M2.1)         | resolves, and is kept as resolved |
 
-The payload is `reason` (`failed` or `stale`), `lastSuccessAt`,
+The owner's setup comes first: off resolves, no key raises `no-key`
+("Backups are on, but no backup key is saved yet. Open Settings to save
+one."). The alert model has no resolution reason, so a resolved row reads
+"Backups no longer need attention" whether it was fixed or turned off. The
+sweep always watches the owner's profile, so an alert from before backups
+were turned off still resolves.
+
+The payload is `reason` (`failed`, `stale` or `no-key`), `lastSuccessAt`,
 `lastFailureAt` and, for `failed`, a `code` from a closed set
 (`backups/problems.ts`), each with one fixed phrase. Never a path, a host
 name or a library's text, since a notification may reach a lock screen:
