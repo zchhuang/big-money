@@ -292,9 +292,31 @@ with the conditions below each decision; the user may revisit any of them.
 ## Progress
 
 - [x] Decisions approved (coordinator, 2026-12-12, with conditions)
-- [ ] M1 server replace
+- [x] M1 server replace, and the re-link guard (2026-12-12; Sandbox: a
+      second Item for the same bank account was refused and its note shown)
+  - Review fixes (coordinator, #93): "This is a different account"
+    (`confirmDistinct`, recorded), siblings of one connection never count as
+    one, no profile-wide unseals, preview refuses a move with `replaces`, and
+    the server restores the old start date on undo.
 - [ ] M2 budget preview, write and undo
 - [ ] M3 on screen
 - [ ] M4 Sandbox acceptance
 
 ## Surprises
+
+- The Plaid adapter had no way to recognise a bank account across Items, so
+  M1 added a fingerprint (institution, type, subtype, mask), sealed with the
+  account. Accounts stored before it get it on their next refresh; in the
+  Sandbox run the server's start-up refresh filled it in before the screen
+  was opened.
+- The guard only sees an old link that is still mapped. An owner who unmaps
+  the old link first and then maps the new one still gets the duplicates;
+  M2's replacement is the fix. Disconnecting an Item keeps its mapping, so
+  the usual re-link is covered.
+- `replaces` has no caller in the app until M2. It is a field on the existing
+  `/map` and `/preview` routes, not a new route.
+- Without a way through, M1 would have left an owner who re-links with no
+  choice but unmap-then-map, which brings the duplicates back. The
+  coordinator added "This is a different account" to M1, recorded on the
+  account so it is not asked again, and the note tells the owner to keep the
+  old link until replacing lands.

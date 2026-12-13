@@ -60,6 +60,18 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Bank accounts with a change in flight; each row saves on its own.
   const [saving, setSaving] = useState<string[]>([]);
+  // Accounts the owner said are not the mapped account they look like
+  // ("This is a different account"); their preview and mapping say so, and
+  // the server records it.
+  const [distinct, setDistinct] = useState<string[]>([]);
+  function markDistinct(account: FinancialAccountEntity) {
+    setDistinct(previous =>
+      previous.includes(account.id) ? previous : [...previous, account.id],
+    );
+  }
+  function distinctFlag(account: FinancialAccountEntity) {
+    return distinct.includes(account.id) ? { confirmDistinct: true } : {};
+  }
   const inFlight = useRef(new Set<string>());
   const loadRun = useRef(0);
 
@@ -103,6 +115,7 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
         id: account.id,
         actualAccountId: choice.kind === 'account' ? choice.accountId : null,
         importStartDate,
+        ...distinctFlag(account),
       }),
     );
   }
@@ -177,6 +190,7 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
             ...move,
             ...revision,
             ...adopt,
+            ...distinctFlag(account),
           })
         : send('financial-account-map-new', {
             id: account.id,
@@ -184,6 +198,7 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
             importStartDate,
             ...move,
             ...revision,
+            ...distinctFlag(account),
           }),
     );
     if ('error' in result) return result.error;
@@ -200,6 +215,8 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
     available,
     errors,
     saving,
+    distinct,
+    markDistinct,
     forConnection,
     preview,
     choose,

@@ -176,10 +176,12 @@ function mapBody(
   importStartDate: string | null,
   previewRevision: string | undefined,
   moveFrom: string | undefined,
+  confirmDistinct = false,
 ) {
   return {
     actualAccountId,
     importStartDate,
+    ...(confirmDistinct ? { confirmDistinct } : {}),
     ...(previewRevision === undefined
       ? {}
       : { previewRevision, budgetCurrency: 'USD' }),
@@ -227,6 +229,8 @@ type MapArgs = {
   previewRevision?: string;
   adopt?: Adoption[];
   moveFrom?: string;
+  /** The owner says it is not the mapped account it looks like. */
+  confirmDistinct?: boolean;
 };
 
 async function mapAndAdopt({
@@ -236,6 +240,7 @@ async function mapAndAdopt({
   previewRevision,
   adopt = [],
   moveFrom,
+  confirmDistinct,
 }: MapArgs): Promise<
   FinancialResult<
     FinancialAccountEntity & {
@@ -254,7 +259,13 @@ async function mapAndAdopt({
   const before = 'data' in read ? read.data : null;
   let mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
-    mapBody(actualAccountId, importStartDate, previewRevision, moveFrom),
+    mapBody(
+      actualAccountId,
+      importStartDate,
+      previewRevision,
+      moveFrom,
+      confirmDistinct,
+    ),
   );
   if (
     adopt.length > 0 &&
@@ -339,10 +350,13 @@ async function previewFinancialAccount({
   id,
   actualAccountId,
   importStartDate,
+  confirmDistinct,
 }: {
   id: FinancialAccountEntity['id'];
   actualAccountId: string | null;
   importStartDate: string | null;
+  /** The owner says it is not the mapped account it looks like. */
+  confirmDistinct?: boolean;
 }): Promise<FinancialResult<HistoryPreview>> {
   if (actualAccountId !== null) {
     const account = await db.getAccount(actualAccountId);
@@ -355,6 +369,7 @@ async function previewFinancialAccount({
       actualAccountId: actualAccountId ?? uuidv4(),
       importStartDate,
       budgetCurrency: 'USD',
+      ...(confirmDistinct ? { confirmDistinct } : {}),
     },
   );
   if ('error' in preview) return preview;
@@ -385,6 +400,7 @@ async function mapFinancialAccountToNew({
   importStartDate,
   previewRevision,
   moveFrom,
+  confirmDistinct,
 }: {
   id: FinancialAccountEntity['id'];
   name: string;
@@ -392,6 +408,8 @@ async function mapFinancialAccountToNew({
   previewRevision?: string;
   /** The budget account it fills now: a move, in one server call. */
   moveFrom?: string;
+  /** The owner says it is not the mapped account it looks like. */
+  confirmDistinct?: boolean;
 }): Promise<FinancialResult<FinancialAccountEntity>> {
   const trimmed = name.trim();
   if (!trimmed) return { error: 'invalid-account-name' };
@@ -403,7 +421,13 @@ async function mapFinancialAccountToNew({
   const before = 'data' in read ? read.data : null;
   const mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
-    mapBody(actualAccountId, importStartDate, previewRevision, moveFrom),
+    mapBody(
+      actualAccountId,
+      importStartDate,
+      previewRevision,
+      moveFrom,
+      confirmDistinct,
+    ),
   );
   if ('error' in mapped) return mapped;
   // Investments and loans are tracked off budget, as Actual suggests for
