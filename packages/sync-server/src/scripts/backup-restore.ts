@@ -9,7 +9,7 @@
 // backup key is asked for and not echoed. Refuses while a server runs on the
 // target. With --allow-unknown, an unrecorded backup needs "restore" typed,
 // or piped in (`echo restore | …`); the end of input counts as no.
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -17,7 +17,7 @@ import { parseIdentities } from '#backups/archive';
 import { readVaultKey } from '#backups/config';
 import { confirmRestore } from '#backups/confirm';
 import { BACKUP_HISTORY, BackupError } from '#backups/models';
-import { downloadOffsiteBackup } from '#backups/offsite';
+import { downloadOffsiteBackup, makeOffsiteStaging } from '#backups/offsite';
 import { readOffsiteConfig } from '#backups/offsite-config';
 import { restoreBackup } from '#backups/restore';
 import type { UnknownBackup } from '#backups/restore';
@@ -73,8 +73,7 @@ try {
     const parent = values.to
       ? dirname(resolve(values.to))
       : resolve(config.get('dataDir'));
-    await mkdir(parent, { recursive: true });
-    download = await mkdtemp(join(parent, '.big-money-offsite-'));
+    download = await makeOffsiteStaging(parent);
     const downloaded = await downloadOffsiteBackup(
       createS3Target(offsite),
       archive,

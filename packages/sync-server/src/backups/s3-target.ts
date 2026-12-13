@@ -131,6 +131,43 @@ export const OFFSITE_MAX_UPLOAD_BYTES = 5 * 1024 ** 3;
 /** Nothing larger than one upload can be a backup this server put there. */
 export const OFFSITE_MAX_DOWNLOAD_BYTES = OFFSITE_MAX_UPLOAD_BYTES;
 
+/** A `.sha256` is one line; anything longer is not ours. */
+export const OFFSITE_MAX_CHECKSUM_BYTES = 1024;
+
+async function md5Base64(path: string): Promise<string> {
+  const hash = createHash('md5');
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest('base64');
+}
+
+/** A small text body, refused past `maxBytes` by its length or as it streams. */
+async function readSmallText(
+  operation: string,
+  response: Response,
+  maxBytes: number,
+): Promise<string> {
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel();
+    throw new OffsiteError(operation, 'too-large');
+  }
+  if (!response.body) return '';
+  const chunks: Buffer[] = [];
+  let received = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.length;
+    if (received > maxBytes) {
+      await reader.cancel();
+      throw new OffsiteError(operation, 'too-large');
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 const EMPTY_SHA256 =
   'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
@@ -233,6 +270,7 @@ export function createS3Target(
     const response = await send('upload', 'PUT', url(key), {
       headers: {
         'content-length': String(bytes.length),
+        'content-md5': createHash('md5').update(bytes).digest('base64'),
         'content-type': 'text/plain',
       },
       body: () => bytes,
@@ -294,9 +332,14 @@ export function createS3Target(
     checkName(name);
     const { size } = await stat(path);
     if (size > maxUploadBytes) throw new OffsiteError('upload', 'too-large');
+    // Content-MD5 as well as the signed SHA-256: a bucket with object lock
+    // (S3) refuses a PUT without one, and every S3-compatible provider
+    // checks it. One more read of the file, before the upload.
+    const contentMd5 = await md5Base64(path);
     const response = await send('upload', 'PUT', url(name), {
       headers: {
         'content-length': String(size),
+        'content-md5': contentMd5,
         'content-type': 'application/octet-stream',
       },
       body: () => Readable.toWeb(createReadStream(path)) as ReadableStream,
@@ -398,11 +441,15 @@ export function createS3Target(
       }
       try {
         await expectOk('download', sidecar);
+        return await readSmallText(
+          'download',
+          sidecar,
+          OFFSITE_MAX_CHECKSUM_BYTES,
+        );
       } catch (error) {
         await rm(path, { force: true });
         throw error;
       }
-      return sidecar.text();
     },
   };
 }

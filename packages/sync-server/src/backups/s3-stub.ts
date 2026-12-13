@@ -25,6 +25,10 @@ export type S3Stub = {
   redirectTo: string | null;
   /** Send object bodies without a Content-Length (chunked). */
   chunked: boolean;
+  /** Refuse a PUT without Content-MD5 (400), as S3 does with object lock. */
+  requireContentMd5: boolean;
+  /** Answer every PUT, and only PUTs, with this status. */
+  failPutWith: number | null;
   /** Keys per list page, to exercise continuation. */
   pageSize: number;
   /** Requests seen, as `METHOD key`. */
@@ -85,6 +89,8 @@ export async function startS3Stub(
     failKeys: new Map(),
     redirectTo: null,
     chunked: false,
+    requireContentMd5: false,
+    failPutWith: null,
     pageSize: 1000,
     requests: [],
   };
@@ -99,7 +105,10 @@ export async function startS3Stub(
         response.writeHead(307, { location: stub.redirectTo }).end();
         return;
       }
-      const failWith = stub.failWith ?? stub.failKeys.get(key);
+      const failWith =
+        stub.failWith ??
+        stub.failKeys.get(key) ??
+        (request.method === 'PUT' ? stub.failPutWith : null);
       if (failWith) {
         response.writeHead(failWith).end();
         return;
@@ -118,6 +127,17 @@ export async function startS3Stub(
           response
             .writeHead(400)
             .end('<Error><Code>XAmzContentSHA256Mismatch</Code></Error>');
+          return;
+        }
+        const contentMd5 = request.headers['content-md5'];
+        if (
+          (stub.requireContentMd5 && !contentMd5) ||
+          (contentMd5 !== undefined &&
+            contentMd5 !== createHash('md5').update(body).digest('base64'))
+        ) {
+          response
+            .writeHead(400)
+            .end('<Error><Code>InvalidRequest</Code></Error>');
           return;
         }
         stub.objects.set(key, body);

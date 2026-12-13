@@ -33,7 +33,8 @@ export function backupAttention(
   now: number,
   offsite: JobStatus | null = null,
   state: BackupState = 'on',
-  offsiteSkipped = 0,
+  /** Null until the first off-site run since start: not judged yet. */
+  offsiteSkipped: number | null = 0,
 ): SourceReport<'backup.attention'> {
   const report: SourceReport<'backup.attention'> = {
     type: 'backup.attention',
@@ -95,7 +96,12 @@ export function backupAttention(
     });
     return report;
   }
-  if (!failed && !stale && offsiteSkipped > 0) {
+  // Not counted yet since the server started: leave the alert as it is.
+  if (!failed && !stale && offsiteSkipped === null) {
+    report.unknown.push(BACKUP_ALERT_KEY);
+    return report;
+  }
+  if (!failed && !stale && offsiteSkipped) {
     report.raised.push({
       type: 'backup.attention',
       dedupeKey: BACKUP_ALERT_KEY,
