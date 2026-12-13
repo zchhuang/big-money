@@ -871,7 +871,13 @@ schedule that writes a backup and then prunes to 7 daily, 4 ISO-weekly and
 ever deleted); a read-only backup before startup applies pending migrations,
 which stops the upgrade if it fails; and `/health` times and flags; a `backup.attention` alert (W10) on the server owner's personal profile when a run fails for good or none succeeded in 48 hours. The
 backup job registers without Plaid, so backups alone start the job system.
-An S3-compatible target is M3. Contract: [BACKUP.md](BACKUP.md).
+M3 (2026-12-12, branch `claude/w8-2-m3-offsite`): an optional off-site
+copy, `backups.offsite`, a separate `system` job that mirrors `BACKUP_DIR`
+into an S3-compatible bucket (`BACKUP_S3_…`, signed with `aws4fetch`'s
+SigV4 signer) after each backup and once per start, pruning the bucket with
+the same retention; a refused delete is skipped. The bucket is untrusted
+storage: its `.sha256` is not an integrity check, the restore is. Settings
+are checked before the server takes its lock. Contract: [BACKUP.md](BACKUP.md).
 
 A backup is the whole server: `account.sqlite`, every budget blob and group
 database the snapshot's `files` rows name, and `.migrate`. It is a gzipped tar

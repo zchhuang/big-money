@@ -5,9 +5,11 @@ server writes an encrypted copy of everything it holds to a folder you choose,
 and restores it onto an empty data folder with one command. Code:
 `packages/sync-server/src/backups/`.
 
-**Status (M2):** scheduled backups, pruning, a backup before every upgrade's
-migrations and a `/health` status, on top of M1's backups on demand
-(`backup:now`) and restore. An off-site S3-compatible target is M3.
+**Status (M3):** an optional off-site copy to an S3-compatible bucket
+(B2, R2), on top of M2's scheduled backups, pruning, a backup before every
+upgrade's migrations and a `/health` status, and M1's backups on demand
+(`backup:now`) and restore. The off-site code is tested against a local S3
+stub only; a run against a real bucket is the owner's (below).
 
 ## What a backup holds
 
@@ -187,6 +189,139 @@ logs one line, for example:
 Backup failed (backup.ENOSPC): The backup folder is full. It will be tried again.
 Backup failed (backup.no-recipients): The backup key is missing or not valid. Fix the setting and restart the server.
 ```
+
+## Off-site copy (optional)
+
+A backup folder on the same Mac as the server is lost with that Mac. The
+server can also copy every backup to a bucket at an S3-compatible provider.
+We document Backblaze B2 (recommended: it offers object lock, so a
+compromised Mac cannot delete what is already there) and Cloudflare R2. Any
+S3-compatible provider should work. Backups are encrypted before they leave
+the server, so the provider holds only ciphertext.
+
+**What it does.** The bucket mirrors `BACKUP_DIR`. After each backup is
+written and sealed, the `backups.offsite` job uploads every kept backup the
+bucket lacks, with its `.sha256`, and then deletes from the bucket what
+retention no longer keeps. Retention is the same 7, 4 and 12 periods plus the
+3 newest pre-upgrade backups, judged over both places together. The job also
+runs once each time the server starts. That run uploads the backup made
+before an upgrade, which the server makes before its job system starts. The
+upload never holds up a backup, the server's start or an upgrade. Only files
+named like our backups are touched; anything else in the bucket stays.
+
+**Cost.** One backup of a typical household's data is tens of megabytes, and
+retention keeps about 23 of them, so expect around 1 GB. Both providers
+include 10 GB free. Beyond that, B2 costs about $6 per TB a month, and R2
+about $15 per TB a month with no download fees. Check the providers' current
+prices.
+
+### Set it up
+
+1. **Create a private bucket.**
+   - **B2:** Buckets → Create a Bucket, with Files in Bucket set to _Private_.
+     Optionally enable _Object Lock_ with a default retention of, say, 30
+     days. B2 keeps every version of a file by default, so also set the
+     lifecycle rule to _Keep only the last version_ (or keep prior versions
+     for 30 days, to match the lock). Note the bucket's _Endpoint_, such as
+     `s3.us-west-004.backblazeb2.com`; its region is the part after `s3.`
+     (`us-west-004`).
+   - **R2:** R2 → Create bucket. The endpoint is
+     `https://<account-id>.r2.cloudflarestorage.com`, and the region is
+     `auto`.
+2. **Create a key that can reach only that bucket.** It needs three
+   permissions: upload (PutObject), download (GetObject) and list
+   (ListBucket). Delete is optional. A key without it cannot remove old
+   backups. The job then logs `offsite.delete-denied`, leaves them in the
+   bucket and still succeeds. Remove them yourself, or let a lifecycle rule
+   do it.
+   - **B2:** Application Keys → Add a New Application Key, restricted to the
+     one bucket. In the web page, _Read and Write_ includes delete. For a key
+     without delete, use the `b2` command-line tool with the capabilities
+     `listBuckets`, `listFiles`, `readFiles` and `writeFiles`.
+   - **R2:** Manage R2 API Tokens → Create API token, with _Object Read &
+     Write_ applied to the one bucket (it includes delete).
+
+   Store the key ID and secret in your password manager. You will not see
+   the secret again.
+
+3. **Set the variables** where you start the server, alongside `BACKUP_DIR`:
+
+   | Variable                      | Example                                  |
+   | ----------------------------- | ---------------------------------------- |
+   | `BACKUP_S3_ENDPOINT`          | `https://s3.us-west-004.backblazeb2.com` |
+   | `BACKUP_S3_BUCKET`            | `my-big-money-backups`                   |
+   | `BACKUP_S3_REGION`            | `us-west-004` (R2: `auto`)               |
+   | `BACKUP_S3_ACCESS_KEY_ID`     | the key's ID                             |
+   | `BACKUP_S3_SECRET_ACCESS_KEY` | the key's secret                         |
+
+   Each variable can be given as a file instead: `BACKUP_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/s3`
+   reads it from a Docker or Podman secret. Setting both a variable and its
+   `_FILE` is an error. The desktop app does not store these settings yet.
+
+4. **Restart the server.** It checks these settings before it starts.
+   - It refuses to start if any setting is missing, if the endpoint is not
+     `https://` (plain `http://` is allowed only for `localhost`), or if a
+     name is not valid. The message names the variable, never its value.
+   - Once it is up, the log shows `Off-site copy uploaded: big-money-….age`.
+5. **Run the check below** once, to prove you can restore from the bucket.
+
+The secret never appears in `/health`, job errors, alerts or logs.
+
+### When the copy fails
+
+A failed upload leaves the local backup as it was. The job retries a failing
+provider up to 4 times over about two hours, then the next backup tries
+again. Each request has a one-hour limit, so a provider that stops answering
+cannot hold the job forever. The log says, for example,
+`Off-site copy failed (backup.offsite-503). The local backups are fine. It will be tried again.`
+A key the bucket refuses (`backup.offsite-denied`) is not retried: fix the
+key and restart.
+
+- `/health`'s `backups` gains `offsite`: `lastSuccessAt`, `lastFailureAt`
+  and `failing`.
+- The owner's `backup.attention` alert ([ALERTS.md](ALERTS.md)) raises the
+  `offsite` problem when the copy fails for good while local backups are
+  fine.
+
+### The `.sha256` in the bucket is not the protection
+
+Anyone who can write to the bucket can replace a backup and rewrite its
+`.sha256` to match. The checksum file catches only a damaged download.
+
+What proves a backup is the restore:
+
+- age's authenticated decryption fails on any changed byte;
+- every file is checked against the manifest inside the encryption;
+- the backup history in your data folder lists each backup's checksum.
+
+A tampered off-site backup fails at the restore, as the tests show.
+
+### Restore from the bucket
+
+```bash
+yarn workspace @actual-app/sync-server backup:list --offsite
+yarn workspace @actual-app/sync-server backup:restore latest --from-offsite --to /path/to/empty-data-folder --identity /path/to/key.txt --dry-run
+```
+
+With `--from-offsite`, the first argument is a backup's name from
+`backup:list --offsite`, or `latest`. The restore command:
+
+- reads the same `BACKUP_S3_…` variables;
+- downloads the backup and its `.sha256` into a new private folder in the
+  system's temporary folder, readable only by you;
+- restores exactly as from a local file, with every other option meaning the
+  same, then deletes the download.
+
+Only ciphertext is downloaded there; the decrypted data goes only to the
+`--to` folder, as usual. Restoring on a new machine also needs the history
+check: if that machine's data folder has no `backup-history.log`, pass
+`--allow-unknown`
+([Backups you did not make](#backups-you-did-not-make)).
+
+**Check it once after setup.** Run the dry run above against your bucket. It
+proves the key, the bucket and the backup key work together. We could test
+the bucket code only against a local S3 stub, not against B2 or R2
+themselves.
 
 ## Make a backup now
 

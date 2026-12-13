@@ -58,6 +58,10 @@ function backupProblemPhrase(t: TFunction, problem: BackupProblem): string {
       return t('The backup folder is full.');
     case 'access':
       return t("The server can't write to the backup folder.");
+    case 'offsite':
+      return t(
+        'The off-site copy could not be uploaded; the local backups are fine.',
+      );
     case 'other':
       return t('The backup could not be made.');
     default:

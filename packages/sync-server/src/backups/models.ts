@@ -135,6 +135,14 @@ export const BACKUP_ERRORS = {
     'The restore could not be finished. Nothing was changed in the target folder.',
   'restore-rollback-failed':
     'The restore could not be finished, and the old data could not be moved back.',
+  'offsite-config-invalid':
+    'The off-site backup settings (BACKUP_S3_…) are not valid, so the server did not start.',
+  'offsite-not-configured':
+    'Off-site backups are not set up. Set the BACKUP_S3_… variables, as in BACKUP.md.',
+  'offsite-missing':
+    'That backup is not in the off-site bucket. List what is there with backup:list --offsite.',
+  'offsite-unavailable':
+    'The off-site bucket could not be reached, or refused the request. Check the endpoint, the bucket and the key.',
 } as const;
 
 export type BackupErrorCode = keyof typeof BACKUP_ERRORS;

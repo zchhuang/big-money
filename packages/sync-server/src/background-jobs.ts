@@ -12,6 +12,13 @@ import {
 } from '#backups/jobs';
 import type { BackupJobDeps } from '#backups/jobs';
 import {
+  enqueueOffsite,
+  OFFSITE_JOB,
+  OFFSITE_JOB_KEY,
+  OFFSITE_OWNER,
+  offsiteJob,
+} from '#backups/offsite';
+import {
   connectorRefreshJob,
   REFRESH_JOB,
   scheduleRefresh,
@@ -73,33 +80,55 @@ export function registerBackgroundJobs(
   // Backups (W8.2) need no Plaid: they run whenever they are configured.
   // With alerts on, each attempt's result is checked for the owner's alert.
   if (backups) {
+    const checkAlert = plaid
+      ? () => {
+          const owner = profiles.serverOwnerProfile();
+          if (owner) {
+            // Once per server start, and again if it changes, so the
+            // owner can see where backup alerts go.
+            if (owner.id !== announcedOwner) {
+              announcedOwner = owner.id;
+              console.log(
+                owner.hasAccount
+                  ? `Backup alerts go to the server owner's personal profile (${owner.id}).`
+                  : `Backup alerts go to the personal profile (${owner.id}) of the owner from shared-password days, because no owner with an account has a personal profile.`,
+              );
+            }
+            enqueueEvaluation(getServerJobs(), owner.id);
+          } else {
+            console.warn(
+              'Backup alerts: the server owner has no personal profile yet, so no backup alert was raised.',
+            );
+          }
+        }
+      : undefined;
+    const { offsite, target } = backups;
     registerJob(
       backupJob({
         ...backups,
-        afterOutcome: plaid
-          ? () => {
-              const owner = profiles.serverOwnerProfile();
-              if (owner) {
-                // Once per server start, and again if it changes, so the
-                // owner can see where backup alerts go.
-                if (owner.id !== announcedOwner) {
-                  announcedOwner = owner.id;
-                  console.log(
-                    owner.hasAccount
-                      ? `Backup alerts go to the server owner's personal profile (${owner.id}).`
-                      : `Backup alerts go to the personal profile (${owner.id}) of the owner from shared-password days, because no owner with an account has a personal profile.`,
-                  );
-                }
-                enqueueEvaluation(getServerJobs(), owner.id);
-              } else {
-                console.warn(
-                  'Backup alerts: the server owner has no personal profile yet, so no backup alert was raised.',
-                );
+        afterOutcome: checkAlert,
+        // The off-site copy (M3) follows each backup, as its own job.
+        onWritten:
+          offsite && target
+            ? () => {
+                const jobs = getServerJobs();
+                if (jobs) enqueueOffsite(jobs);
               }
-            }
-          : undefined,
+            : undefined,
       }),
     );
+    if (offsite && target) {
+      registerJob(
+        offsiteJob({
+          local: target,
+          offsite,
+          ...(backups.retention ? { retention: backups.retention } : {}),
+          ...(backups.now ? { now: backups.now } : {}),
+          ...(backups.log ? { log: backups.log } : {}),
+          afterOutcome: checkAlert,
+        }),
+      );
+    }
   }
   if (!plaid) return;
   registerJob(activityBackfillJob(plaid));
@@ -123,7 +152,12 @@ export function registerBackgroundJobs(
       },
     ),
   );
-  registerAlertJobs(db, plaid, backups !== null);
+  registerAlertJobs(
+    db,
+    plaid,
+    backups !== null,
+    Boolean(backups?.offsite && backups.target),
+  );
 }
 
 /**
@@ -135,6 +169,7 @@ function registerAlertJobs(
   db: Database.Database,
   plaid: PlaidRuntime,
   backupsOn: boolean,
+  offsiteOn = false,
 ) {
   const vault = createVault(plaid.config.encryptionKey);
   const profiles = createProfileService(db);
@@ -173,6 +208,9 @@ function registerAlertJobs(
               ? jobs.status(BACKUP_OWNER, BACKUP_JOB, BACKUP_JOB_KEY)
               : null,
             Date.now(),
+            offsiteOn && jobs
+              ? jobs.status(OFFSITE_OWNER, OFFSITE_JOB, OFFSITE_JOB_KEY)
+              : null,
           ),
         );
       }
@@ -246,6 +284,10 @@ export function startBackgroundJobs(
   try {
     if (backups) {
       scheduleBackups(jobs, backups.config);
+      // Catches up on start: the backup before an upgrade, and any copy a
+      // stopped server did not finish. Never awaited, so a slow bucket
+      // holds nothing up.
+      if (backups.offsite && backups.target) enqueueOffsite(jobs);
     } else {
       unscheduleBackups(jobs);
     }

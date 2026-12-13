@@ -10,6 +10,7 @@ import type { ServerLayout } from './models';
 import { backupProblem, backupProblemPhrase } from './problems';
 import { backupsToKeep } from './retention';
 import type { KeepOptions, RetentionPolicy } from './retention';
+import type { OffsiteTarget } from './s3-target';
 import { createBackup } from './service';
 
 // Scheduled backups (W8.2 M2): one system job that writes a backup and then
@@ -47,6 +48,10 @@ export type BackupJobDeps = {
   log?: (message: string) => void;
   /** After each attempt's result is recorded: alerts check it (W10). */
   afterOutcome?: () => void;
+  /** The off-site bucket, when BACKUP_S3_… is set (M3). */
+  offsite?: OffsiteTarget | null;
+  /** After a backup is written: queues the off-site copy. */
+  onWritten?: () => void;
 };
 
 // What a backup error tells the owner. Our own messages only, never a path,
@@ -175,6 +180,9 @@ export function backupJob(deps: BackupJobDeps): JobDefinition<EmptyPayload> {
         throw error;
       }
       log(`Backup written: ${name}`);
+      // The off-site copy is a job of its own, so a slow bucket never holds
+      // this one; it also prunes the bucket.
+      deps.onWritten?.();
       // A failed prune leaves extra backups, never fewer: the backup itself
       // succeeded, so the run does too, and the next run prunes again.
       try {

@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -85,6 +91,33 @@ describe('server startup', () => {
     // Still held after the work at startup is long done.
     await new Promise(resolve => setTimeout(resolve, 200));
     expect(tryAcquireServerLock(dataDir)).toBeNull();
+  });
+
+  it('refuses to start on an invalid off-site setting, before touching the data folder, and never prints the secret', async () => {
+    const secret = 'fixture-secret-0f3a9c';
+    vi.stubEnv('BACKUP_DIR', join(root, 'backups'));
+    vi.stubEnv('BACKUP_S3_ENDPOINT', 'http://s3.example.com');
+    vi.stubEnv('BACKUP_S3_BUCKET', 'demo-big-money-backups');
+    vi.stubEnv('BACKUP_S3_REGION', 'us-west-004');
+    vi.stubEnv('BACKUP_S3_ACCESS_KEY_ID', 'fixture-key-id');
+    vi.stubEnv('BACKUP_S3_SECRET_ACCESS_KEY', secret);
+    // Stops the entry where the real exit would.
+    const exit = vi.spyOn(process, 'exit').mockImplementation(code => {
+      throw new Error(`exit ${code}`);
+    });
+    const printed = vi
+      .spyOn(console, 'log')
+      .mockImplementation(() => undefined);
+    try {
+      await expect(import('./app')).rejects.toThrow('exit 1');
+      const output = printed.mock.calls.flat().map(String).join('\n');
+      expect(output).toContain('must start with https://');
+      expect(output).not.toContain(secret);
+      expect(existsSync(dataDir)).toBe(false);
+    } finally {
+      exit.mockRestore();
+      printed.mockRestore();
+    }
   });
 
   it("backs up before applying an upgrade's migrations", async () => {

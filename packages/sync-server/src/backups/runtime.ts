@@ -7,6 +7,8 @@ import { backupsConfigured, readBackupConfig } from './config';
 import type { BackupJobDeps } from './jobs';
 import { createLocalTarget } from './local-target';
 import type { ServerLayout } from './models';
+import { readOffsiteConfig } from './offsite-config';
+import { createS3Target } from './s3-target';
 
 /** This server's data layout, from its configuration. */
 export function serverLayout(): ServerLayout {
@@ -34,6 +36,7 @@ export function backupJobDepsFromEnv(
 ): BackupJobDeps | null {
   const backupConfig = readBackupConfig(env);
   if (!backupsConfigured(backupConfig)) return null;
+  const offsite = readOffsiteConfig(env);
   return {
     accountDb,
     layout: serverLayout(),
@@ -42,5 +45,7 @@ export function backupJobDepsFromEnv(
       ? createLocalTarget(backupConfig.directory)
       : null,
     appVersion: APP_VERSION,
+    // Checked at start (app.ts), so an invalid setting never gets here.
+    offsite: offsite ? createS3Target(offsite) : null,
   };
 }

@@ -22,7 +22,7 @@ import {
   plaidRuntimeForJobs,
   startBackgroundJobs as startBackgroundJobsFor,
 } from './background-jobs';
-import { backupHealth } from './backups/health';
+import { backupHealth, offsiteHealth } from './backups/health';
 import { backupJobDepsFromEnv } from './backups/runtime';
 import { createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
@@ -188,7 +188,14 @@ app.get('/health', (_req, res) => {
     status: 'UP',
     ...(jobs ? { jobs } : {}),
     // Times and flags only: this route is unauthenticated.
-    ...(backups && serverJobs ? { backups: backupHealth(serverJobs) } : {}),
+    ...(backups && serverJobs
+      ? {
+          backups: {
+            ...backupHealth(serverJobs),
+            ...(backups.offsite ? { offsite: offsiteHealth(serverJobs) } : {}),
+          },
+        }
+      : {}),
   });
 });
 

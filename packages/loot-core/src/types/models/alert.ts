@@ -29,7 +29,13 @@ export type ConnectionAttentionAlert = {
  * `backups/problems.ts` gives each one fixed phrase, and the inbox says the
  * same.
  */
-export type BackupProblem = 'key' | 'folder' | 'space' | 'access' | 'other';
+export type BackupProblem =
+  | 'key'
+  | 'folder'
+  | 'space'
+  | 'access'
+  | 'offsite'
+  | 'other';
 
 /**
  * The server's scheduled backups need its owner: the last run failed for

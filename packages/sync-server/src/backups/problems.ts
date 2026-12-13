@@ -7,6 +7,7 @@ export const BACKUP_PROBLEMS = [
   'folder',
   'space',
   'access',
+  'offsite',
   'other',
 ] as const;
 
@@ -17,6 +18,8 @@ const PHRASES: Record<BackupProblem, string> = {
   folder: 'No backup folder is set.',
   space: 'The backup folder is full.',
   access: "The server can't write to the backup folder.",
+  offsite:
+    'The off-site copy could not be uploaded; the local backups are fine.',
   other: 'The backup could not be made.',
 };
 
@@ -36,6 +39,7 @@ export function backupProblem(jobErrorCode: string | null): BackupProblem {
     : '';
   if (code === 'no-recipients' || code === 'invalid-recipient') return 'key';
   if (code === 'no-directory') return 'folder';
+  if (code.startsWith('offsite-')) return 'offsite';
   if (SPACE_ERRNOS.has(code)) return 'space';
   if (ACCESS_ERRNOS.has(code)) return 'access';
   return 'other';
