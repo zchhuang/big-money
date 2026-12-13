@@ -169,6 +169,7 @@ export function createPlaidStore(
           row.metadata,
           sealContext(profileId, row.id, 'metadata'),
         ),
+        createdAt: row.created_at,
         updatedAt: row.updated_at,
       }));
     },

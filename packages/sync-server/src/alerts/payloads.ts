@@ -87,9 +87,105 @@ function backupAttention(raw: unknown): AlertPayloads['backup.attention'] {
   return { reason, lastSuccessAt, lastFailureAt, code };
 }
 
+function isCurrency(raw: unknown): raw is { code: string; scale: number } {
+  if (typeof raw !== 'object' || raw === null) return false;
+  const code = field(raw, 'code');
+  const scale = field(raw, 'scale');
+  return (
+    typeof code === 'string' &&
+    /^[A-Z]{3}$/.test(code) &&
+    typeof scale === 'number' &&
+    Number.isInteger(scale) &&
+    scale >= 0 &&
+    scale <= 8
+  );
+}
+
+function largeBatch(raw: object): AlertPayloads['transaction.large'] {
+  const provider = field(raw, 'provider');
+  const connectionId = field(raw, 'connectionId');
+  const institutionName = field(raw, 'institutionName');
+  const ids = field(raw, 'transactionIds');
+  if (
+    typeof provider !== 'string' ||
+    typeof connectionId !== 'string' ||
+    (institutionName !== null && typeof institutionName !== 'string') ||
+    !Array.isArray(ids) ||
+    ids.length === 0 ||
+    !ids.every(id => typeof id === 'string')
+  ) {
+    throw new Error('alert-payload-invalid');
+  }
+  return {
+    kind: 'batch',
+    provider,
+    connectionId,
+    institutionName:
+      typeof institutionName === 'string' ? institutionName : null,
+    transactionIds: ids.map(String),
+  };
+}
+
+function transactionLarge(raw: unknown): AlertPayloads['transaction.large'] {
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('alert-payload-invalid');
+  }
+  const kind = field(raw, 'kind');
+  if (kind === 'batch') return largeBatch(raw);
+  if (kind !== 'transaction') throw new Error('alert-payload-invalid');
+  const strings = [
+    'provider',
+    'connectionId',
+    'accountId',
+    'accountName',
+    'transactionId',
+    'merchant',
+    'date',
+  ] as const;
+  const values = strings.map(name => field(raw, name));
+  const amount = field(raw, 'amount');
+  const pending = field(raw, 'pending');
+  const minor =
+    typeof amount === 'object' && amount !== null
+      ? field(amount, 'minor')
+      : undefined;
+  if (
+    !values.every(value => typeof value === 'string') ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(String(field(raw, 'date'))) ||
+    !isCurrency(amount) ||
+    typeof minor !== 'string' ||
+    !/^-?\d{1,30}$/.test(minor) ||
+    typeof pending !== 'boolean'
+  ) {
+    throw new Error('alert-payload-invalid');
+  }
+  const [
+    provider,
+    connectionId,
+    accountId,
+    accountName,
+    transactionId,
+    merchant,
+    date,
+  ] = values as string[];
+  return {
+    kind: 'transaction',
+    provider,
+    connectionId,
+    accountId,
+    accountName,
+    transactionId,
+    amount: { code: amount.code, scale: amount.scale, minor },
+    merchant,
+    date,
+    pending,
+  };
+}
+
 const parsers: { [T in AlertType]: (raw: unknown) => AlertPayloads[T] } = {
   'connection.attention': connectionAttention,
   'backup.attention': backupAttention,
+  'transaction.large': transactionLarge,
 };
 
 export function isAlertType(value: unknown): value is AlertType {

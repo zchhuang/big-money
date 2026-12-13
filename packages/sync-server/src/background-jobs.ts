@@ -36,14 +36,17 @@ import { createVault } from '#plaid/vault';
 import {
   backupAttention,
   connectionAttention,
+  connectionKey,
   createAlertHousekeeping,
   createAlertStore,
   enqueueEvaluation,
   evaluateJob,
+  readLargeTransactions,
   scheduleSweep,
   sweepJob,
 } from './alerts/index';
-import type { SourceReport } from './alerts/models';
+import type { EventReport, SourceReport } from './alerts/models';
+import { createFinancialStore } from './financial/store';
 import { createProfileService } from './profiles/service';
 
 /** Plaid's runtime, or null when it is off or its configuration is invalid. */
@@ -137,16 +140,28 @@ function registerAlertJobs(
   const profiles = createProfileService(db);
   const deps = {
     openAlerts: (profileId: string) => createAlertStore(db, vault, profileId),
-    readReports: (profileId: string) => {
+    readReports: (
+      profileId: string,
+      _signal: AbortSignal,
+      evaluatedAt: number,
+    ) => {
       // The same connection list and health Bank Sync shows.
-      const reports: SourceReport[] = [
-        connectionAttention(
-          plaidConnections(
-            plaid.service.list(profileId),
-            getServerJobs(),
-            profileId,
+      const items = plaid.service.list(profileId);
+      const connections = plaidConnections(items, getServerJobs(), profileId);
+      const reports: (SourceReport | EventReport)[] = [
+        connectionAttention(connections),
+        readLargeTransactions({
+          financial: createFinancialStore(db, vault, profileId),
+          alerts: createAlertStore(db, vault, profileId),
+          connections,
+          linkedAt: new Map(
+            items.map(item => [
+              connectionKey('plaid', item.id),
+              item.createdAt,
+            ]),
           ),
-        ),
+          evaluatedAt,
+        }),
       ];
       // Backups are the server's, so only its owner is told (W8.2). With
       // backups off, the report has no subject and an old alert goes.
