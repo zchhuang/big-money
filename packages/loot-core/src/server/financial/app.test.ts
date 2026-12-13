@@ -52,7 +52,12 @@ describe('financial account handlers', () => {
     expect(result).toEqual({ data: serverAccount });
     expect(request).toHaveBeenCalledWith(
       getServer()?.FINANCIAL_SERVER + '/accounts/canonical%2Fchecking/map',
-      { actualAccountId: 'acct-open', importStartDate: '2026-11-01' },
+      {
+        actualAccountId: 'acct-open',
+        importStartDate: '2026-11-01',
+        // The server refuses an investment account without it.
+        offBudget: false,
+      },
       {
         'X-ACTUAL-TOKEN': 'test-token',
         'X-Actual-File-Id': 'financial-budget',
@@ -77,6 +82,74 @@ describe('financial account handlers', () => {
       expect(request).not.toHaveBeenCalled();
     },
   );
+
+  describe('an investment account and an on-budget account', () => {
+    // The server's list says what kind of account each bank account is.
+    function server(type: string) {
+      return vi
+        .spyOn(requests, 'post')
+        .mockImplementation(async url =>
+          String(url).endsWith('/accounts')
+            ? [{ ...serverAccount, type, actualAccountId: null }]
+            : { ...serverAccount, type },
+        );
+    }
+    const mapped = (request: ReturnType<typeof server>) =>
+      request.mock.calls.filter(([url]) => String(url).endsWith('/map'));
+
+    it.each([
+      ['map', () => mapAccount],
+      ['preview', () => previewAccount],
+    ] as const)(
+      'refuses to %s an investment account into an on-budget account',
+      async (_case, handler) => {
+        const request = server('investment');
+        expect(
+          await handler()({
+            id: 'canonical-checking',
+            actualAccountId: 'acct-open',
+            importStartDate: null,
+          }),
+        ).toEqual({ error: 'investment-needs-off-budget' });
+        // Nothing reached the server but the read of its list.
+        expect(request.mock.calls.map(([url]) => url)).toEqual([
+          getServer()?.FINANCIAL_SERVER + '/accounts',
+        ]);
+      },
+    );
+
+    it('maps an investment account into an off-budget account', async () => {
+      await db.insertAccount({
+        id: 'acct-tracking',
+        name: 'Brokerage',
+        offbudget: 1,
+      });
+      const request = server('investment');
+      expect(
+        await mapAccount({
+          id: 'canonical-checking',
+          actualAccountId: 'acct-tracking',
+          importStartDate: null,
+        }),
+      ).toEqual({ data: { ...serverAccount, type: 'investment' } });
+      expect(mapped(request)).toHaveLength(1);
+    });
+
+    it.each(['bank', 'credit_card'])(
+      'still maps a %s account into an on-budget account',
+      async type => {
+        const request = server(type);
+        expect(
+          await mapAccount({
+            id: 'canonical-checking',
+            actualAccountId: 'acct-open',
+            importStartDate: null,
+          }),
+        ).toEqual({ data: { ...serverAccount, type } });
+        expect(mapped(request)).toHaveLength(1);
+      },
+    );
+  });
 
   it('passes on the owner\'s "This is a different account", naming the account it looks like, to the preview and the mapping', async () => {
     const request = vi.spyOn(requests, 'post').mockResolvedValue(serverAccount);
@@ -469,6 +542,7 @@ describe('financial account history preview and adoption', () => {
     expect(calls.find(([path]) => path.endsWith('/map'))?.[1]).toEqual({
       actualAccountId: 'acct-open',
       importStartDate: '2026-11-01',
+      offBudget: false,
       previewRevision: preview.revision,
       budgetCurrency: 'USD',
     });
@@ -510,6 +584,7 @@ describe('financial account history preview and adoption', () => {
       {
         actualAccountId: 'acct-open',
         importStartDate: null,
+        offBudget: false,
         previewRevision: preview.revision,
         budgetCurrency: 'USD',
         moveFrom: 'acct-before',
@@ -519,6 +594,7 @@ describe('financial account history preview and adoption', () => {
         actualAccountId: 'acct-before',
         importStartDate: '2026-11-01',
         moveFrom: 'acct-open',
+        offBudget: false,
       },
     ]);
     expect(calls.some(([path]) => path.endsWith('/unmap'))).toBe(false);
@@ -844,6 +920,7 @@ describe('financial account mapping changes', () => {
         {
           actualAccountId: 'acct-other',
           importStartDate: null,
+          offBudget: false,
           moveFrom: 'acct-open',
         },
         expect.anything(),
@@ -895,6 +972,8 @@ describe('financial account mapping changes', () => {
       {
         actualAccountId: result.data.actualAccountId,
         importStartDate: '2026-11-01',
+        // Made off budget if it is an investment account.
+        offBudget: true,
       },
       expect.anything(),
     );
@@ -981,12 +1060,14 @@ describe('financial account mapping changes', () => {
     expect(moved).toEqual({
       actualAccountId: expect.any(String),
       importStartDate: null,
+      offBudget: true,
       moveFrom: 'acct-open',
     });
     expect(back).toEqual({
       actualAccountId: 'acct-open',
       importStartDate: '2026-10-01',
       moveFrom: moved.actualAccountId,
+      offBudget: false,
     });
     expect(bodies).toHaveLength(2);
   });
@@ -1162,6 +1243,7 @@ describe('financial sync handler', () => {
           excluded: 1,
           // This server's plan carries no openings or balances.
           openings: { added: 0, updated: 0, held: [] },
+          valuations: { added: 0, updated: 0, held: [] },
           balances: [],
         },
       },

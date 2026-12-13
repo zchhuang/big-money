@@ -302,7 +302,12 @@ loot-core calls these through the `financial-accounts-get`,
 `financial-account-map`, `financial-account-unmap` and
 `financial-account-map-new` handlers
 (`packages/loot-core/src/server/financial/app.ts`). Mapping checks that the
-Actual account exists and is open before calling the server.
+Actual account exists and is open before calling the server, and refuses
+an investment account into an on-budget account
+(`investment-needs-off-budget`, W5.1 M2; the preview refuses it too). The
+account's type comes from `/financial/accounts`; if that list cannot be
+read, the mapping goes ahead as before and the sync holds the account's
+rows `on-budget`.
 `financial-account-map-new` maps the account to a new Actual account ID first
 and creates the account under that ID only once the server agreed (off
 budget for investment and loan accounts, on budget otherwise; the local
@@ -703,7 +708,10 @@ last point is what the overview shows.
 **Value history.** One point per day the current snapshot changed, at each
 moment a snapshot was first or last read; the value holds until the next
 point. **Days are UTC dates**, not the user's local day; the screens label
-times in local time. Several changes in one day keep the last. An identical
+times in local time. Several changes in one day keep the last with every
+holding valued, else the last (see Tracking accounts, Unknown values); so
+the last point is the overview's snapshot unless that read is incomplete
+and an earlier one that day was not. An identical
 re-read writes no snapshot: it adds no point while its snapshot is already
 current, and adds one only when it makes its connection's snapshot current
 again over another connection's (a relink read again).
@@ -722,6 +730,95 @@ again over another connection's (a relink read again).
 
 The app reads them through the loot-core handlers `portfolio-overview-get`
 and `portfolio-account-get` (`server/financial/portfolio.ts`).
+
+### Tracking accounts
+
+W5.1 M2. A mapped investment account is a tracking account: its budget
+account holds its market value, written as rows, off budget, so a market
+move is neither income nor spending. `projection.ts` builds them from the
+value history (`portfolio/tracking.ts`, pure):
+
+- **Starting Balance:** the opening (`tracking: true`) is the first value
+  with every holding valued, dated on its day. The import start date does
+  not apply: holdings have no history before the first read.
+- **Monthly rows** (`valuations`): one for every calendar month, from the
+  opening's, that has a point in the history: the month's closing value
+  (its last point with every holding valued) less the previous close (for
+  the first month, less the opening), dated on that point's day. Import ID
+  `big-money:valuation:<financial account>:<YYYY-MM>`, payee "Market value
+  change", notes saying that until W5.2 imports activity, money added or
+  taken out is in the change too. A month with no change is planned at 0:
+  never added, but a row written for it earlier is set back to 0 (a later
+  read that returns to the previous close). A month the server holds a row
+  for that is no longer in the history (a restated history) is planned at
+  0 too, dated on its first day.
+- **Months are UTC.** A point's day is its UTC date (as in the value
+  history), so a read at 7 p.m. on 31 December in New York (00:00 UTC on
+  1 January) closes January, not December. The server does not know the
+  budget's time zone; this matches the history the screens show.
+- **Unknown values** (a holding with no price, or one in another currency):
+  such a read is not a market value. A day's point is its last read with
+  every holding valued, if any, else its last read (marked by
+  `unknownValues`), so a later incomplete read never replaces a complete
+  one that day. A month's close is its last complete point. A past month
+  with no complete point is planned at 0, never held: its change is in the
+  next complete month's. Only the latest month, while it has no complete
+  point, is planned `incomplete` and held `value-incomplete` (listed in
+  Review) until a complete read arrives. Each change is from the previous
+  close by this rule, so the rows always add up to the latest complete
+  close (`tracking.test.ts` checks this after every read of random
+  sequences). While the latest point has unknown values the balance is
+  unavailable (`value-incomplete`); with no complete point at all there are
+  no rows.
+- **Balance:** the latest complete total, as of the snapshot's
+  `confirmedAt` (its last read), so the opening plus the rows always add up
+  to it. Also unavailable as `balance-unknown` before any snapshot,
+  `currency-mismatch` in another currency, `amount-not-representable` past
+  hundredths.
+
+An identical re-read writes no snapshot and adds no point, so the plan does
+not change. The server keeps which budget row holds each month
+(`portfolio_valuation_rows`: file, profile, account, month, Actual
+transaction; acknowledged in `valuations` on `/ledger/acknowledge`, cleared
+on unmap). One row cannot hold two months, a month and an opening, or a
+month and a transaction (`financial-transaction-already-mapped`), and a
+month must be `YYYY-MM` on a mapped investment account.
+
+The app (`financial-sync/valuations.ts`) follows each month as an opening
+follows the bank, with the same held reasons: found by its acknowledged row
+or import ID; followed until the user reconciles it (`locked`); a split
+one (`split`) and a deleted one (`deleted-by-user`) are left alone; another
+device's row that has not arrived (`missing-row`) or two copies
+(`duplicate-rows`) make the balance check wait, with no adjustment offered,
+until the row is here once. A month never waits for the account's own
+history. Written straight to the budget, cleared, no category, no rules.
+
+**Reconciling locks a month for good.** Reconciling the account mid-month
+reconciles that month's row too, and bank sync never changes it again, so
+later reads in the month stay out of it. The balance check says how far the
+reconciled months are from the market value ("Your reconciled months differ
+from the market value by …"); unreconcile the row to let it follow again.
+
+**Transfers into a tracking account** are counted twice: the market value
+already includes money moved in. The balance check counts the rows in a
+tracking account that bank sync did not write (`trackingTransfers`) and
+says so, offering no adjustment: categorize the outflow in checking as a
+transfer to an off-budget account without a matching row here, or delete
+the row. Until W5.2 imports investment activity, nothing pairs them.
+
+Only off budget. Mapping refuses an investment account in an on-budget
+account (`investment-needs-off-budget`), in the app and again on the server:
+the app says whether the budget account is off budget (`offBudget` on
+`/accounts/:id/map`; the server cannot see the budget) and the server
+refuses an investment account without `offBudget: true`. A mapping made
+before this check, or an account moved on budget later, is held at sync:
+the opening is held `on-budget`, once per account, no month is written or
+decided, and the account's balance is unavailable (`on-budget`), so no
+adjustment adds the value as income. Bank sync warns once per such account,
+saying to map it off budget in Bank Sync; Review does not list it (the fix
+is the mapping, not a row), so the held count, which is Review's, leaves it
+out too. Months held for other reasons are listed as kind `valuation`, key
+`valuation:<account>:<YYYY-MM>`.
 
 ## Connector Sequence
 
@@ -1064,8 +1161,12 @@ still applies):
   sorted by account: `bankBalance`, the sum of their balances in hundredths,
   and `asOf`, the oldest of their as-of times. Both are null when any of them
   has no usable balance, listed in `unavailable` with a reason
-  (`balance-unknown`, `currency-mismatch`, `amount-not-representable`,
-  `not-a-cash-account` for investment accounts, which get no opening row).
+  (`balance-unknown`, `currency-mismatch`, `amount-not-representable`).
+  An investment account's balance and opening come from its holdings, not
+  its cash balance (W5.1 M2; see
+  [Tracking accounts](#tracking-accounts)); servers before M2 sent
+  `not-a-cash-account` for it and no opening. The app sets `on-budget` for
+  an investment account whose budget account is on budget.
 
 The coordinator (`financial-sync/openings.ts`) applies openings like bank
 rows, with the same ownership (user decision D1, "follow until reconciled"):

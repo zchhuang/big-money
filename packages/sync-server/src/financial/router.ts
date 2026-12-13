@@ -28,6 +28,7 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-already-mapped': 409,
   'financial-preview-changed': 409,
   'financial-mapping-changed': 409,
+  'investment-needs-off-budget': 409,
   'financial-account-looks-mapped': 409,
   'financial-replace-mismatch': 409,
   'financial-distinct-changed': 409,
@@ -139,6 +140,11 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
     typeof body === 'object' && body !== null && 'openings' in body
       ? body.openings
       : [];
+  // Optional: apps older than W5.1 M2 send none.
+  const valuations: unknown =
+    typeof body === 'object' && body !== null && 'valuations' in body
+      ? body.valuations
+      : [];
   // Optional: apps older than transfer matching send none.
   const transfers: unknown =
     typeof body === 'object' && body !== null && 'transfers' in body
@@ -153,11 +159,13 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
     !Array.isArray(transactions) ||
     !Array.isArray(removals) ||
     !Array.isArray(openings) ||
+    !Array.isArray(valuations) ||
     !Array.isArray(transfers) ||
     !Array.isArray(refunds) ||
     transactions.length +
       removals.length +
       openings.length +
+      valuations.length +
       transfers.length +
       refunds.length >
       MAX_ACKNOWLEDGEMENTS ||
@@ -196,6 +204,25 @@ function parseAcknowledgement(body: unknown): LedgerAcknowledgement {
       }
       return {
         financialAccountId: entry.financialAccountId,
+        actualTransactionId: entry.actualTransactionId,
+      };
+    }),
+    valuations: valuations.map((entry: unknown) => {
+      if (
+        typeof entry !== 'object' ||
+        entry === null ||
+        !('financialAccountId' in entry) ||
+        !('month' in entry) ||
+        !('actualTransactionId' in entry) ||
+        !isString(entry.financialAccountId) ||
+        !isString(entry.month) ||
+        !isString(entry.actualTransactionId)
+      ) {
+        throw new Error('invalid-acknowledgement');
+      }
+      return {
+        financialAccountId: entry.financialAccountId,
+        month: entry.month,
         actualTransactionId: entry.actualTransactionId,
       };
     }),
@@ -327,6 +354,11 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
     if (moveFrom !== undefined && typeof moveFrom !== 'string') {
       throw new Error('invalid-actual-account-id');
     }
+    // Whether the budget account is off budget, which only the app can see.
+    const offBudget: unknown = req.body?.offBudget;
+    if (offBudget !== undefined && typeof offBudget !== 'boolean') {
+      throw new Error('invalid-off-budget');
+    }
     const replaces = optionalAccountId(req.body?.replaces);
     const confirmDistinct = optionalConfirmation(req.body?.confirmDistinct);
     if (previewRevision === undefined && budgetCurrency !== undefined) {
@@ -353,6 +385,7 @@ export function createFinancialRouter(openStore: OpenFinancialStore) {
           ? { preview: { revision: previewRevision, budgetCurrency } }
           : {}),
         ...(isString(moveFrom) ? { moveFrom } : {}),
+        offBudget: offBudget === true,
         ...(replaces !== undefined ? { replaces } : {}),
         ...(confirmDistinct !== undefined ? { confirmDistinct } : {}),
       },

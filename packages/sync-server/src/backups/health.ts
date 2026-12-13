@@ -1,0 +1,34 @@
+import type { Jobs } from '#jobs/models';
+
+import { BACKUP_JOB, BACKUP_JOB_KEY, BACKUP_OWNER } from './jobs';
+
+/** No successful backup for this long is a problem: `/health` and alerts. */
+export const BACKUP_STALE_AFTER_MS = 48 * 60 * 60 * 1000;
+
+/** For the unauthenticated `/health`: times and flags only, never a path. */
+export type BackupHealth = {
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  /** The most recent attempt failed (a retry may still be pending). */
+  failing: boolean;
+  /** No successful backup in the last 48 hours. */
+  stale: boolean;
+};
+
+export function backupHealth(jobs: Jobs, now = Date.now()): BackupHealth {
+  const status = jobs.status(BACKUP_OWNER, BACKUP_JOB, BACKUP_JOB_KEY);
+  const lastSuccess = status.lastSuccessAt
+    ? Date.parse(status.lastSuccessAt)
+    : null;
+  const lastFailure = status.lastFailureAt
+    ? Date.parse(status.lastFailureAt)
+    : null;
+  return {
+    lastSuccessAt: status.lastSuccessAt,
+    lastFailureAt: status.lastFailureAt,
+    failing:
+      lastFailure !== null &&
+      (lastSuccess === null || lastFailure > lastSuccess),
+    stale: lastSuccess === null || now - lastSuccess > BACKUP_STALE_AFTER_MS,
+  };
+}

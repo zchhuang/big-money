@@ -2,19 +2,10 @@ import { MemoryRouter } from 'react-router';
 
 import { render, screen } from '@testing-library/react';
 
-import { useIsTestEnv } from '#hooks/useIsTestEnv';
-import { useSyncServerStatus } from '#hooks/useSyncServerStatus';
 import { createTestAppStore, TestProviders } from '#mocks';
 import { mergeSyncedPrefs } from '#prefs/prefsSlice';
 
 import { SettingsNav } from './SettingsNav';
-
-vi.mock('#hooks/useSyncServerStatus', () => ({
-  useSyncServerStatus: vi.fn(),
-}));
-vi.mock('#hooks/useIsTestEnv', () => ({
-  useIsTestEnv: vi.fn(),
-}));
 
 function renderNav(initialPath: string, sidebarMenuItems?: unknown[]) {
   const store = createTestAppStore();
@@ -36,11 +27,6 @@ function renderNav(initialPath: string, sidebarMenuItems?: unknown[]) {
 }
 
 describe('SettingsNav', () => {
-  beforeEach(() => {
-    vi.mocked(useSyncServerStatus).mockReturnValue('online');
-    vi.mocked(useIsTestEnv).mockReturnValue(false);
-  });
-
   it('links every section under /settings', () => {
     renderNav('/settings');
 
@@ -79,16 +65,6 @@ describe('SettingsNav', () => {
       '/settings/advanced',
       '/settings/experimental',
     ]);
-  });
-
-  it('hides bank sync without a server', () => {
-    vi.mocked(useSyncServerStatus).mockReturnValue('no-server');
-
-    renderNav('/settings');
-
-    expect(
-      screen.queryByRole('link', { name: 'Bank Sync' }),
-    ).not.toBeInTheDocument();
   });
 
   it('marks the current section as active', () => {

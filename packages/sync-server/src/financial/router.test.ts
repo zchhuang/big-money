@@ -307,7 +307,12 @@ describe('financial API ledger plan', () => {
     userStore.ingest(bank, [
       observation(account.id, 'removed', { version: 2, status: 'removed' }),
     ]);
-    return { posted: posted.id, pending: pending.id, removed: removed.id };
+    return {
+      account: account.id,
+      posted: posted.id,
+      pending: pending.id,
+      removed: removed.id,
+    };
   }
   function acknowledgedRows(budget: string, profileId = ME) {
     return store(profileId)
@@ -432,6 +437,43 @@ describe('financial API ledger plan', () => {
       () => ({ transactions: [{ canonicalId: 1 }], removals: [] }),
       400,
       'invalid-acknowledgement',
+    ],
+    // With a row that would be recorded, so the whole body is refused.
+    [
+      'a malformed market value row',
+      (ids: ReturnType<typeof seed>) => ({
+        transactions: [
+          { canonicalId: ids.posted, actualTransactionId: 'row-posted' },
+        ],
+        removals: [],
+        valuations: [
+          {
+            financialAccountId: ids.account,
+            month: 202612,
+            actualTransactionId: 'row-value',
+          },
+        ],
+      }),
+      400,
+      'invalid-acknowledgement',
+    ],
+    [
+      'a market value row for a bank account that is not an investment',
+      (ids: ReturnType<typeof seed>) => ({
+        transactions: [
+          { canonicalId: ids.posted, actualTransactionId: 'row-posted' },
+        ],
+        removals: [],
+        valuations: [
+          {
+            financialAccountId: ids.account,
+            month: '2026-12',
+            actualTransactionId: 'row-value',
+          },
+        ],
+      }),
+      404,
+      'financial-portfolio-account-not-investment',
     ],
   ])('refuses %s and records nothing', async (_case, body, code, reason) => {
     const ids = seed(fileId);
@@ -1853,9 +1895,34 @@ describe('financial API portfolio', () => {
     store().ingestBatch(fixtureBrokerageBatch());
     // The other profile has a brokerage of its own.
     store(THEM).ingestBatch(fixtureBrokerageBatch());
+    // An investment account maps only to an off-budget account, which the
+    // app says; without it, or with a malformed flag, nothing is mapped.
+    const refused = await send(`/accounts/${taxable()}/map`, {
+      actualAccountId: 'actual-brokerage',
+      importStartDate: null,
+    }).expect(409);
+    expect(refused.body.reason).toBe('investment-needs-off-budget');
     await send(`/accounts/${taxable()}/map`, {
       actualAccountId: 'actual-brokerage',
       importStartDate: null,
+      offBudget: 'yes',
+    }).expect(400);
+    await send(`/accounts/${taxable()}/map`, {
+      actualAccountId: 'actual-brokerage',
+      importStartDate: null,
+      offBudget: false,
+    }).expect(409);
+    expect(
+      store()
+        .accounts()
+        .find(a => a.id === taxable()),
+    ).toMatchObject({
+      actualAccountId: null,
+    });
+    await send(`/accounts/${taxable()}/map`, {
+      actualAccountId: 'actual-brokerage',
+      importStartDate: null,
+      offBudget: true,
     }).expect(200);
 
     const overview = await send('/portfolio/overview').expect(200);

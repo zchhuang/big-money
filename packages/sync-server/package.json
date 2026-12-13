@@ -97,7 +97,7 @@
     "start": "yarn build && node build/app.js",
     "start-monitor": "nodemon --exec 'yarn build && node build/app.js' --ignore './build/**/*' --ext 'ts,js' build/app.js",
     "build": "vite build",
-    "typecheck": "tsgo -b && tsc-strict",
+    "typecheck": "tsgo -b && tsc-strict --composite false --incremental false",
     "test": "NODE_ENV=test NODE_OPTIONS='--experimental-vm-modules --trace-warnings' vitest --run",
     "plaid:check": "yarn build && node build/scripts/check-plaid-sandbox.js",
     "plaid:check-investments": "yarn build && node build/scripts/check-plaid-investments.js",

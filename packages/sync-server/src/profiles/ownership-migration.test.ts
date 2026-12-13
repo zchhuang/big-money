@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { addValuationRows } from '#financial/portfolio/schema';
 import { addRefundTables } from '#financial/refunds/schema';
 import {
   addAccountBalances,
@@ -212,6 +213,7 @@ describe('moving bank data from users to profiles', () => {
     addOpeningRows(db);
     addTransferTables(db);
     addRefundTables(db);
+    addValuationRows(db);
 
     const [ada, bob, cy] = ['ada', 'bob', 'cy'].map(profileOf);
     expect(new Set([ada, bob, cy]).size).toBe(3);

@@ -22,9 +22,15 @@ import {
   plaidRuntimeForJobs,
   startBackgroundJobs as startBackgroundJobsFor,
 } from './background-jobs';
+import { backupHealth } from './backups/health';
+import { backupJobDepsFromEnv } from './backups/runtime';
 import { createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
-import { serverJobsHealth, stopServerJobs } from './jobs/runtime';
+import {
+  getServerJobs,
+  serverJobsHealth,
+  stopServerJobs,
+} from './jobs/runtime';
 import { config } from './load-config';
 import { readPlaidConfig } from './plaid/config';
 import {
@@ -177,7 +183,13 @@ app.get('/info', (_req, res) => {
 
 app.get('/health', (_req, res) => {
   const jobs = serverJobsHealth();
-  res.status(200).json(jobs ? { status: 'UP', jobs } : { status: 'UP' });
+  const serverJobs = getServerJobs();
+  res.status(200).json({
+    status: 'UP',
+    ...(jobs ? { jobs } : {}),
+    // Times and flags only: this route is unauthenticated.
+    ...(backups && serverJobs ? { backups: backupHealth(serverJobs) } : {}),
+  });
 });
 
 app.get('/metrics', (_req, res) => {
@@ -255,8 +267,15 @@ export function parseHTTPSConfig(value: string) {
 // the server take over SIGTERM and SIGINT, to hand running jobs back first.
 // It then raises the signal again, so the process still ends by that signal
 // as stock Actual does (exit status 143 or 130, not 0).
+// Backups (W8.2) are on when BACKUP_DIR or BACKUP_RECIPIENTS is set.
+const backups = backupJobDepsFromEnv(() => getAccountDb().db);
+
 function startBackgroundJobs() {
-  const jobs = startBackgroundJobsFor(getAccountDb().db, plaidRuntimeForJobs());
+  const jobs = startBackgroundJobsFor(
+    getAccountDb().db,
+    plaidRuntimeForJobs(),
+    backups,
+  );
   if (!jobs) return;
   let stopping = false;
   const shutdown = (signal: NodeJS.Signals) => {

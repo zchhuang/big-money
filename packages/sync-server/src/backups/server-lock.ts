@@ -16,10 +16,34 @@ export const SERVER_LOCK_FILE = '.server.lock.sqlite';
 
 const CONTENTION_WAIT_MS = 250;
 
+/**
+ * How long a starting server waits for the lock. The desktop app mirrors it
+ * (desktop-electron/sync-server-timing.ts) and waits longer.
+ */
+export const SERVER_LOCK_WAIT_MS = 30_000;
+
 export type ServerLock = {
   /** Gives the folder up. Also happens when the process ends in any way. */
   release(): void;
 };
+
+// Each held lock's connection, referenced here so that nothing but release()
+// or the end of the process can close it.
+const held = new Set<Database.Database>();
+
+// SQLite's code, or better-sqlite3's own message (a missing folder has no
+// code). Neither carries more than the path.
+function errorDetail(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown error';
+  return 'code' in error ? String(error.code) : error.message;
+}
+
+// Says what to check: a server in a restart loop (Docker) logs only this.
+function lockFileError(path: string, dataDir: string, error: unknown) {
+  return new Error(
+    `Can't create or lock ${path} (${errorDetail(error)}). Is the data folder ${dataDir} writable, and on a local disk?`,
+  );
+}
 
 function isBusy(error: unknown): boolean {
   return (
@@ -39,9 +63,13 @@ export function tryAcquireServerLock(
   dataDir: string,
   { contentionWaitMs = CONTENTION_WAIT_MS } = {},
 ): ServerLock | null {
-  const db = new Database(join(dataDir, SERVER_LOCK_FILE), {
-    timeout: contentionWaitMs,
-  });
+  const path = join(dataDir, SERVER_LOCK_FILE);
+  let db: Database.Database;
+  try {
+    db = new Database(path, { timeout: contentionWaitMs });
+  } catch (error) {
+    throw lockFileError(path, dataDir, error);
+  }
   try {
     // Take the exclusive lock in normal locking mode first. There, a
     // contender that loses gives up all its locks before retrying. In
@@ -60,10 +88,12 @@ export function tryAcquireServerLock(
   } catch (error) {
     db.close();
     if (isBusy(error)) return null;
-    throw error;
+    throw lockFileError(path, dataDir, error);
   }
+  held.add(db);
   return {
     release() {
+      held.delete(db);
       if (db.open) db.close();
     },
   };
@@ -76,12 +106,23 @@ export function tryAcquireServerLock(
  */
 export async function acquireServerLock(
   dataDir: string,
-  { waitMs = 30_000, retryMs = 200 } = {},
+  {
+    waitMs = SERVER_LOCK_WAIT_MS,
+    retryMs = 200,
+    log = (message: string) => console.log(message),
+  } = {},
 ): Promise<ServerLock> {
   const deadline = Date.now() + waitMs;
+  let waiting = false;
   for (;;) {
     const lock = tryAcquireServerLock(dataDir);
     if (lock) return lock;
+    if (!waiting) {
+      waiting = true;
+      log(
+        `Waiting for another Big Money server, or a restore, to stop using ${dataDir}…`,
+      );
+    }
     if (Date.now() >= deadline) {
       throw new Error(
         `Another Big Money server, or a restore, is using the data folder ${dataDir}. Stop it first.`,

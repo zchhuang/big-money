@@ -18,6 +18,8 @@ export type AppInitFailurePayload = {
   code?: string;
   /** Any other startup failure (bundle import, crash, unexpected exit). */
   BackendInitFailure?: true;
+  /** The local sync server's backup before an upgrade failed or stalled. */
+  SyncServerBackupFailure?: true;
   message: string;
   stack?: string;
 };

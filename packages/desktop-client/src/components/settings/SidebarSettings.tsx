@@ -24,8 +24,7 @@ import { SidebarMenuListItem } from './SidebarMenuListItem';
 export function SidebarSettings() {
   const { t } = useTranslation();
   const itemDetails = useSidebarMenuItemDetails();
-  const { items, availableItems, startPage, saveItems, saveStartPage } =
-    useSidebarMenu();
+  const { items, startPage, saveItems, saveStartPage } = useSidebarMenu();
 
   const onToggleItem = (id: SidebarMenuItemId, isVisible: boolean) => {
     saveItems(
@@ -85,7 +84,7 @@ export function SidebarSettings() {
       >
         <GridList
           aria-label={t('Navigation pages')}
-          items={availableItems}
+          items={items}
           dragAndDropHooks={dragAndDropHooks}
           dependencies={[itemDetails, startPage]}
           className={css({ display: 'flex', flexDirection: 'column' })}
@@ -111,10 +110,7 @@ export function SidebarSettings() {
             id="settings-sidebarStartPage"
             value={startPage}
             onChange={saveStartPage}
-            options={availableItems.map(item => [
-              item.id,
-              itemDetails[item.id].title,
-            ])}
+            options={items.map(item => [item.id, itemDetails[item.id].title])}
           />
         }
       />

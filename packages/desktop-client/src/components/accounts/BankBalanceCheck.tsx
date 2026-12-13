@@ -132,6 +132,11 @@ export function BankBalanceCheck({
             {described.openingNote}
           </Text>
         )}
+        {described.trackingNote && (
+          <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+            <PrivacyFilter>{described.trackingNote}</PrivacyFilter>
+          </Text>
+        )}
         {held !== null && held > 0 && (
           <View
             style={{
