@@ -163,7 +163,8 @@ function KeyPanel({
           color: theme.pageText,
           userSelect: 'all',
           wordBreak: 'break-all',
-          flex: '1 1 200px',
+          flex: '1 1 120px',
+          minWidth: 0,
         }}
       >
         {value}
@@ -197,9 +198,7 @@ function KeyPanel({
         }}
       >
         <li>
-          <Trans>
-            In Bark, open Settings, then Encryption (Push Encryption).
-          </Trans>
+          <Trans>In Bark, open its encryption settings.</Trans>
         </li>
         <li>
           <Trans>Choose AES256 and mode GCM.</Trans>

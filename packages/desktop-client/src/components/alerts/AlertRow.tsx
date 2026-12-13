@@ -83,9 +83,7 @@ export function AlertRow({
         gap: 10,
         padding: '12px 16px',
         borderTop: isFirst ? undefined : `1px solid ${theme.tableBorder}`,
-        boxShadow: isFocused
-          ? `inset 3px 0 0 ${theme.warningBorder}`
-          : undefined,
+        boxShadow: isFocused ? `inset 3px 0 0 ${theme.warningText}` : undefined,
       }}
     >
       <View style={{ flex: '1 1 220px', gap: 2, minWidth: 0 }}>
