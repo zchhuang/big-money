@@ -14,6 +14,14 @@ inputs:
     description: 'Whether to restore and save dependency and Lage caches, default true'
     required: false
     default: 'true'
+  cache-key-suffix:
+    description: >-
+      Suffix for the node_modules cache key, default none. Jobs that rebuild
+      native modules in node_modules (for Electron, or for another
+      architecture) must set one, so the builds they leave there are never
+      restored by jobs that run them under Node.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -37,7 +45,7 @@ runs:
       id: cache
       with:
         path: ${{ format('{0}/**/node_modules', inputs.working-directory) }}
-        key: yarn-v1-${{ runner.os }}-${{ steps.get-node.outputs.version }}-${{ hashFiles(format('{0}/**/yarn.lock', inputs.working-directory)) }}
+        key: yarn-v1-${{ runner.os }}-${{ steps.get-node.outputs.version }}-${{ hashFiles(format('{0}/**/yarn.lock', inputs.working-directory)) }}${{ inputs.cache-key-suffix && format('-{0}', inputs.cache-key-suffix) || '' }}
     - name: Cache Yarn download cache
       uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
       if: ${{ inputs.cache == 'true' && steps.cache.outputs.cache-hit != 'true' }}

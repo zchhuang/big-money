@@ -53,6 +53,9 @@ jobs:
           python3 -m pip install setuptools
       - name: Set up environment
         uses: ./.github/actions/setup
+        with:
+          # Packaging rebuilds native modules for Electron in node_modules.
+          cache-key-suffix: electron
       - if: ${{ startsWith(matrix.os, 'ubuntu') }}
         name: Validate Flathub metainfo
         run: |
