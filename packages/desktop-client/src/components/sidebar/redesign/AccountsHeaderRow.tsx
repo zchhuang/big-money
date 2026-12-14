@@ -37,7 +37,7 @@ export function AccountsHeaderRow({
   const dispatch = useDispatch();
 
   const onAddAccount = () => {
-    dispatch(replaceModal({ modal: { name: 'add-account', options: {} } }));
+    dispatch(replaceModal({ modal: { name: 'add-account' } }));
   };
 
   return (

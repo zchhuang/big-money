@@ -817,7 +817,6 @@ export function useSyncAndDownloadMutation() {
   const dispatch = useDispatch();
   const { t } = useTranslation();
 
-  const syncAccounts = useSyncAccountsMutation();
   const { data: accounts = [] } = useAccounts();
   const store = useStore();
   const navigate = useNavigate();
@@ -862,18 +861,10 @@ export function useSyncAndDownloadMutation() {
         accounts,
         mappedAccountIds(financialAccounts),
       );
-      // A mapped account with no connector link of its own has nothing for
-      // Actual's connectors to download.
-      const target = accounts.find(account => account.id === id);
-      const connectorsHaveWork = !(target && !target.bank);
-      let hasDownloaded = connectorsHaveWork
-        ? await syncAccounts.mutateAsync({ id })
-        : false;
-
-      if (mapped.length > 0) {
-        const updatedLedger = await syncMappedAccounts(mapped);
-        hasDownloaded = hasDownloaded || updatedLedger;
-      }
+      // Only accounts connected through Plaid refresh: Actual's own
+      // bank-sync providers are not offered in Big Money.
+      const hasDownloaded =
+        mapped.length > 0 ? await syncMappedAccounts(mapped) : false;
 
       if (hasDownloaded) {
         // Sync again afterwards if new transactions were created

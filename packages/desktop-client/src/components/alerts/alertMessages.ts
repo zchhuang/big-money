@@ -26,8 +26,8 @@ type ConnectionAlert = Extract<AlertEntity, { type: 'connection.attention' }>;
 type LargeAlert = Extract<AlertEntity, { type: 'transaction.large' }>;
 type LowAlert = Extract<AlertEntity, { type: 'balance.low' }>;
 
-// The alert carries the connection's health fields as Bank Sync read them;
-// the times Bank Sync shows beside them are not part of the alert.
+// The alert carries the connection's health fields as Connections read them;
+// the times Connections shows beside them are not part of the alert.
 function healthOf(alert: ConnectionAlert): BankConnectionHealth {
   const { state, action, code } = alert.payload;
   return {
@@ -220,7 +220,7 @@ function lowHint(t: TFunction, alert: LowAlert, language: string) {
 
 /**
  * An alert in the app's words. A connection alert uses the same functions
- * as its row on Bank Sync, so the two always say the same thing.
+ * as its row on Connections, so the two always say the same thing.
  */
 export function describeAlert(
   t: TFunction,

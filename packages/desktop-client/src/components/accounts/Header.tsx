@@ -37,6 +37,7 @@ import { useQuery } from '@tanstack/react-query';
 import { format as formatDate } from 'date-fns';
 
 import { isAccountFailedSync } from '#accounts/syncStatus';
+import { isOnActualBankSync } from '#components/accounts/actualBankSync';
 import { AnimatedRefresh } from '#components/AnimatedRefresh';
 import { Search } from '#components/common/Search';
 import { FilterButton } from '#components/filters/FiltersMenu';
@@ -205,8 +206,10 @@ export function AccountHeader({
     ...financialQueries.accounts(),
   });
   const mappedIds = mappedAccountIds(financialAccounts);
+  // Only accounts connected through Plaid refresh; Actual's own bank-sync
+  // providers are not offered in Big Money.
   function isSyncable(candidate: AccountEntity) {
-    return !!candidate.account_id || mappedIds.includes(candidate.id);
+    return mappedIds.includes(candidate.id);
   }
 
   let canSync = !!(account && isSyncable(account));
@@ -362,7 +365,7 @@ export function AccountHeader({
                     : accountsSyncing.length > 0
                 }
               />{' '}
-              {isServerOffline ? t('Bank Sync Offline') : t('Bank Sync')}
+              {isServerOffline ? t('Server offline') : t('Refresh')}
             </Button>
           )}
 
@@ -518,7 +521,6 @@ export function AccountHeader({
                   <Dialog>
                     <AccountMenu
                       account={account}
-                      canSync={canSync}
                       showNetWorthChart={showNetWorthChart}
                       isSorted={isSorted}
                       showReconciled={showReconciled}
@@ -741,13 +743,11 @@ function AccountNameField({
 
 type AccountMenuProps = {
   account: AccountEntity;
-  canSync: boolean;
   showNetWorthChart: boolean;
   showReconciled: boolean;
   isSorted: boolean;
   onMenuSelect: (
     item:
-      | 'link'
       | 'unlink'
       | 'close'
       | 'reopen'
@@ -760,16 +760,14 @@ type AccountMenuProps = {
   ) => void;
 };
 
-function AccountMenu({
+export function AccountMenu({
   account,
-  canSync,
   showNetWorthChart,
   showReconciled,
   isSorted,
   onMenuSelect,
 }: AccountMenuProps) {
   const { t } = useTranslation();
-  const syncServerStatus = useSyncServerStatus();
   const newSidebarUIEnabled = useFeatureFlag('newSidebarUI');
 
   return (
@@ -812,24 +810,11 @@ function AccountMenu({
             : t('Show reconciled transactions'),
         },
         { name: 'export', text: t('Export') },
-        ...(account && !account.closed
-          ? canSync
-            ? [
-                {
-                  name: 'unlink',
-                  text: t('Unlink account'),
-                } as const,
-              ]
-            : syncServerStatus === 'online'
-              ? [
-                  {
-                    name: 'link',
-                    text: t('Link account'),
-                  } as const,
-                ]
-              : []
+        // Only for an account a budget made before Big Money went Plaid-only
+        // still has on Actual's own bank sync: unlinking makes it plain.
+        ...(isOnActualBankSync(account)
+          ? [{ name: 'unlink', text: t('Unlink account') } as const]
           : []),
-
         ...(account.closed
           ? [{ name: 'reopen', text: t('Reopen account') } as const]
           : [{ name: 'close', text: t('Close account') } as const]),

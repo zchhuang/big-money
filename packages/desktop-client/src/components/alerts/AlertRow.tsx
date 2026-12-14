@@ -31,7 +31,7 @@ type AlertRowProps = {
 
 /**
  * One alert in Source Health's row grammar: what it is about, what fixes
- * it, and a Mono status at the right in the same words as Bank Sync.
+ * it, and a Mono status at the right in the same words as Connections.
  */
 export function AlertRow({
   alert,
@@ -50,7 +50,7 @@ export function AlertRow({
   // Dismissed alerts keep the way to the fix, without Dismiss again: the
   // server has no un-dismiss.
   const canDismiss = isOpen && !alert.isDismissed;
-  // Bank Sync fixes a connection; a large charge has nothing to fix there.
+  // Connections fixes a connection; a large charge has nothing to fix there.
   const canOpenBankSync = isOpen && alert.type === 'connection.attention';
 
   return (
@@ -112,18 +112,18 @@ export function AlertRow({
             alignItems: 'center',
           }}
         >
-          {/* Only a connection is fixed in Bank Sync: not a backup or a charge. */}
+          {/* Only a connection is fixed in Connections: not a backup or a charge. */}
           {canOpenBankSync && (
             <Button
               size={size}
               variant="normal"
               onPress={() =>
                 navigate(
-                  `/bank-sync?connection=${encodeURIComponent(alert.payload.connectionId)}`,
+                  `/connections?connection=${encodeURIComponent(alert.payload.connectionId)}`,
                 )
               }
             >
-              <Trans>Open Bank Sync</Trans>
+              <Trans>Open Connections</Trans>
             </Button>
           )}
           {canDismiss && (

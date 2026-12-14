@@ -822,7 +822,6 @@ class AccountInternal extends PureComponent<
 
   onMenuSelect = async (
     item:
-      | 'link'
       | 'unlink'
       | 'close'
       | 'reopen'
@@ -839,18 +838,6 @@ class AccountInternal extends PureComponent<
     )!;
 
     switch (item) {
-      case 'link':
-        this.props.dispatch(
-          pushModal({
-            modal: {
-              name: 'add-account',
-              options: {
-                upgradingAccountId: accountId,
-              },
-            },
-          }),
-        );
-        break;
       case 'unlink':
         this.props.dispatch(
           pushModal({
@@ -1963,7 +1950,7 @@ class AccountInternal extends PureComponent<
                         onAdd={() =>
                           this.props.dispatch(
                             replaceModal({
-                              modal: { name: 'add-account', options: {} },
+                              modal: { name: 'add-account' },
                             }),
                           )
                         }
@@ -2151,8 +2138,8 @@ export function Account() {
             savedFilters={savedFiters}
             onReopenAccount={onReopenAccount}
             onUpdateAccount={onUpdateAccount}
-            onUnlinkAccount={onUnlinkAccount}
             onSyncAndDownload={onSyncAndDownload}
+            onUnlinkAccount={onUnlinkAccount}
             onCreatePayee={onCreatePayee}
           />
         </SplitsExpandedProvider>

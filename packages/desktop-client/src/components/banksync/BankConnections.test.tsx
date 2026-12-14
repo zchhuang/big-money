@@ -165,13 +165,33 @@ describe('BankConnections', () => {
     ).toBeNull();
   });
 
-  it('stays hidden when the server has no bank connections set up', async () => {
+  it('says the server owner must add Plaid keys, and offers no other way to connect', async () => {
     serve({
       'bank-connections-get': () => ({ error: 'plaid-not-configured' }),
     });
-    const { container } = renderSection();
-    await waitFor(() => expect(send).toHaveBeenCalled());
-    expect(container).toBeEmptyDOMElement();
+    renderSection();
+    expect(
+      await screen.findByText(
+        'Connecting accounts is not set up on this server',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: /Read the Plaid setup guide/ }),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Connect/ })).toBeNull();
+    expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('says when the budget is not on the server yet, without blaming Plaid', async () => {
+    serve({
+      'bank-connections-get': () => ({ error: 'budget-not-synced' }),
+    });
+    renderSection();
+    expect(
+      await screen.findByText('This budget is not on your server yet'),
+    ).toBeVisible();
+    expect(screen.queryByText(/Plaid keys/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Connect/ })).toBeNull();
   });
 
   it('does not claim there are no banks when the list could not be read', async () => {
@@ -180,7 +200,7 @@ describe('BankConnections', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not reach the server',
     );
-    expect(screen.queryByText(/No banks connected yet/)).toBeNull();
+    expect(screen.queryByText(/Nothing connected yet/)).toBeNull();
     expect(
       screen.getByText('Your connections could not be loaded.'),
     ).toBeVisible();
@@ -232,7 +252,7 @@ describe('BankConnections', () => {
     });
     renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Connect a bank' }),
+      await screen.findByRole('button', { name: 'Connect an account' }),
     );
     expect(send).toHaveBeenCalledWith('bank-connection-link', {
       connectionId: undefined,
@@ -277,7 +297,7 @@ describe('BankConnections', () => {
     });
     renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Connect a bank' }),
+      await screen.findByRole('button', { name: 'Connect an account' }),
     );
     // Each failure waits twice as long before asking again.
     await act(() => vi.advanceTimersByTimeAsync(LINK_POLL_MS));
@@ -300,7 +320,7 @@ describe('BankConnections', () => {
     });
     const first = renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Connect a bank' }),
+      await screen.findByRole('button', { name: 'Connect an account' }),
     );
     first.unmount();
 
@@ -335,7 +355,7 @@ describe('BankConnections', () => {
     });
     renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Connect a bank' }),
+      await screen.findByRole('button', { name: 'Connect an account' }),
     );
     await poll();
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -355,7 +375,7 @@ describe('BankConnections', () => {
     });
     renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Connect a bank' }),
+      await screen.findByRole('button', { name: 'Connect an account' }),
     );
     await userEvent.click(screen.getByRole('button', { name: 'Stop waiting' }));
     await poll();
@@ -384,7 +404,7 @@ describe('BankConnections', () => {
     expect(send).toHaveBeenCalledWith('bank-connection-remove', {
       connectionId: 'conn-a',
     });
-    expect(await screen.findByText(/No banks connected yet/)).toBeVisible();
+    expect(await screen.findByText(/Nothing connected yet/)).toBeVisible();
   });
 
   it("never shows another person's pending sign-in on a shared browser", async () => {
@@ -399,7 +419,7 @@ describe('BankConnections', () => {
       'bank-connection-link-complete': () => ({ error: 'plaid-link-pending' }),
     });
     renderSection();
-    expect(await screen.findByText(/No banks connected yet/)).toBeVisible();
+    expect(await screen.findByText(/Nothing connected yet/)).toBeVisible();
     await poll();
     expect(
       screen.queryByText(/Finish signing in|Open the bank sign-in/),
@@ -476,7 +496,7 @@ describe('BankConnections', () => {
     });
     renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Connect a bank' }),
+      await screen.findByRole('button', { name: 'Connect an account' }),
     );
     await act(() => vi.advanceTimersByTimeAsync(LINK_POLL_MS));
     expect(completions()).toHaveLength(1);
@@ -500,7 +520,7 @@ describe('BankConnections', () => {
     });
     renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Connect a bank' }),
+      await screen.findByRole('button', { name: 'Connect an account' }),
     );
     await poll();
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -519,7 +539,7 @@ describe('BankConnections', () => {
     });
     renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Connect a bank' }),
+      await screen.findByRole('button', { name: 'Connect an account' }),
     );
     expect(
       await screen.findByText(/Open the bank sign-in to finish/),
@@ -545,7 +565,7 @@ describe('BankConnections', () => {
     });
     const view = renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Connect a bank' }),
+      await screen.findByRole('button', { name: 'Connect an account' }),
     );
     await poll();
     expect(completions()).toHaveLength(1);
@@ -679,7 +699,7 @@ describe('BankConnections', () => {
     });
     renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Connect a bank' }),
+      await screen.findByRole('button', { name: 'Connect an account' }),
     );
     expect(await screen.findByText(/Finish signing in/)).toBeVisible();
     expect(stored()).toBeNull();
@@ -706,7 +726,7 @@ describe('BankConnections', () => {
     });
     renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Connect a bank' }),
+      await screen.findByRole('button', { name: 'Connect an account' }),
     );
     await userEvent.click(
       await screen.findByRole('button', { name: 'Stop waiting' }),
@@ -1532,7 +1552,7 @@ describe('bank account mapping', () => {
     });
     renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Connect a bank' }),
+      await screen.findByRole('button', { name: 'Connect an account' }),
     );
     await poll();
     expect(

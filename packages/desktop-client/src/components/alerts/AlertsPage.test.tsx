@@ -196,7 +196,7 @@ function renderPage() {
               </>
             }
           />
-          <Route path="/bank-sync" element={<Landed />} />
+          <Route path="/connections" element={<Landed />} />
           <Route path="/more" element={<Landed />} />
         </Routes>
       </MemoryRouter>
@@ -254,7 +254,7 @@ describe('AlertsPage', () => {
     status: string;
     hint: string;
   }>)(
-    'says $name in the words of its Bank Sync row',
+    'says $name in the words of its Connections row',
     async ({ payload, status, hint }) => {
       alerts = [alert('a', payload)];
       renderPage();
@@ -306,7 +306,7 @@ describe('AlertsPage', () => {
     expect(await rowIn('Dismissed', 'Fixture a')).toBeInTheDocument();
   });
 
-  it('offers only Open Bank Sync on a dismissed alert', async () => {
+  it('offers only Open Connections on a dismissed alert', async () => {
     alerts = [alert('a', {}, { isDismissed: true, isRead: true })];
     renderPage();
     await userEvent.click(
@@ -314,7 +314,7 @@ describe('AlertsPage', () => {
     );
     const row = await rowIn('Dismissed', 'Fixture a');
     expect(
-      within(row).getByRole('button', { name: 'Open Bank Sync' }),
+      within(row).getByRole('button', { name: 'Open Connections' }),
     ).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: 'Dismiss' })).toBeNull();
   });
@@ -389,7 +389,7 @@ describe('AlertsPage', () => {
     ).toBeInTheDocument();
     expect(within(posted).getByText('2h ago')).toBeInTheDocument();
     expect(
-      within(posted).queryByRole('button', { name: 'Open Bank Sync' }),
+      within(posted).queryByRole('button', { name: 'Open Connections' }),
     ).toBeNull();
     expect(
       within(posted).getByRole('button', { name: 'Dismiss' }),
@@ -429,7 +429,7 @@ describe('AlertsPage', () => {
     ).toBeInTheDocument();
     expect(within(batch).getByText('3 more')).toBeInTheDocument();
     expect(
-      within(batch).queryByRole('button', { name: 'Open Bank Sync' }),
+      within(batch).queryByRole('button', { name: 'Open Connections' }),
     ).toBeNull();
   });
 
@@ -453,7 +453,7 @@ describe('AlertsPage', () => {
       within(low).getByText('Below the $200.00 you set.'),
     ).toBeInTheDocument();
     expect(
-      within(low).queryByRole('button', { name: 'Open Bank Sync' }),
+      within(low).queryByRole('button', { name: 'Open Connections' }),
     ).toBeNull();
     expect(
       within(low).getByRole('button', { name: 'Dismiss' }),
@@ -561,7 +561,7 @@ describe('AlertsPage', () => {
     status: string;
     hint: string;
   }>)(
-    'says $name, with Dismiss and no Bank Sync',
+    'says $name, with Dismiss and no Connections link',
     async ({ payload, status, hint }) => {
       alerts = [
         {
@@ -578,7 +578,7 @@ describe('AlertsPage', () => {
         within(row).getByRole('button', { name: 'Dismiss' }),
       ).toBeEnabled();
       expect(
-        within(row).queryByRole('button', { name: 'Open Bank Sync' }),
+        within(row).queryByRole('button', { name: 'Open Connections' }),
       ).toBeNull();
     },
   );
@@ -601,7 +601,7 @@ describe('AlertsPage', () => {
     ).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'Dismiss' })).toBeEnabled();
     expect(
-      within(row).queryByRole('button', { name: 'Open Bank Sync' }),
+      within(row).queryByRole('button', { name: 'Open Connections' }),
     ).toBeNull();
   });
 
@@ -646,16 +646,16 @@ describe('AlertsPage', () => {
     expect(calls.filter(([name]) => name === 'alerts-mark-read')).toEqual([]);
   });
 
-  it('opens Bank Sync from an alert', async () => {
+  it('opens Connections from an alert', async () => {
     alerts = [alert('a', {})];
     renderPage();
     const row = await rowIn('Needs you', 'Fixture a');
     await userEvent.click(
-      within(row).getByRole('button', { name: 'Open Bank Sync' }),
+      within(row).getByRole('button', { name: 'Open Connections' }),
     );
-    // Bank Sync opens on the alert's own connection.
+    // Connections opens on the alert's own connection.
     expect(screen.getByTestId('landed')).toHaveTextContent(
-      '/bank-sync?connection=item-a',
+      '/connections?connection=item-a',
     );
   });
 

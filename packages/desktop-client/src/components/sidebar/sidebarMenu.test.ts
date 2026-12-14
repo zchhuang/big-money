@@ -17,7 +17,7 @@ describe('parseSidebarMenuItems', () => {
       { id: 'payees', hidden: true },
       { id: 'tags', hidden: true },
       { id: 'rules', hidden: true },
-      { id: 'bank-sync', hidden: true },
+      { id: 'connections', hidden: true },
     ]);
   });
 
@@ -36,10 +36,24 @@ describe('parseSidebarMenuItems', () => {
       { id: 'schedules', hidden: true },
       { id: 'tags', hidden: true },
       { id: 'rules', hidden: false },
-      { id: 'bank-sync', hidden: true },
+      { id: 'connections', hidden: true },
     ];
 
     expect(parseSidebarMenuItems(JSON.stringify(saved))).toEqual(saved);
+  });
+
+  it('keeps a saved Bank Sync entry as Connections, where it was', () => {
+    const saved = [
+      { id: 'bank-sync', hidden: false },
+      { id: 'budget', hidden: false },
+    ];
+
+    const items = parseSidebarMenuItems(JSON.stringify(saved));
+    // Shown, as saved, though Connections is hidden by default.
+    expect(items.filter(item => item.id === 'connections')).toEqual([
+      { id: 'connections', hidden: false },
+    ]);
+    expect(items.map(item => item.id)).not.toContain('bank-sync');
   });
 
   it('drops unknown and duplicate entries', () => {
@@ -74,7 +88,7 @@ describe('parseSidebarMenuItems', () => {
       'payees',
       'tags',
       'rules',
-      'bank-sync',
+      'connections',
     ]);
     expect(items.find(item => item.id === 'reports')?.hidden).toBe(false);
     expect(items.find(item => item.id === 'payees')?.hidden).toBe(true);
@@ -118,6 +132,10 @@ describe('parseSidebarStartPage', () => {
     expect(parseSidebarStartPage('review', items)).toBe('review');
   });
 
+  it('opens Connections for a start page saved as Bank Sync', () => {
+    expect(parseSidebarStartPage('bank-sync', items)).toBe('connections');
+  });
+
   it('keeps Budget as the start page for the default menu', () => {
     expect(parseSidebarStartPage(undefined, getDefaultSidebarMenuItems())).toBe(
       'budget',
@@ -158,7 +176,7 @@ describe('isInMobileSettingsNav', () => {
     expect(isInMobileSettingsNav('schedules')).toBe(false);
     expect(isInMobileSettingsNav('tags')).toBe(false);
     expect(isInMobileSettingsNav('payees')).toBe(true);
-    expect(isInMobileSettingsNav('bank-sync')).toBe(true);
+    expect(isInMobileSettingsNav('connections')).toBe(true);
   });
 });
 

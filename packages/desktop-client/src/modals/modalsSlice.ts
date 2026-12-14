@@ -51,9 +51,6 @@ export type Modal =
     }
   | {
       name: 'add-account';
-      options: {
-        upgradingAccountId?: string;
-      };
     }
   | {
       name: 'add-local-account';

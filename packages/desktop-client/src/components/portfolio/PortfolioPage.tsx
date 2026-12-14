@@ -119,17 +119,17 @@ export function PortfolioPage() {
       <Note>
         <Text>
           <Trans>
-            No investment accounts yet. Connect a brokerage in Bank Sync and its
-            holdings show here.
+            No investment accounts yet. Connect a brokerage in Connections and
+            its holdings show here.
           </Trans>
         </Text>
         <Link
           variant="button"
           buttonVariant="primary"
-          to="/bank-sync"
+          to="/connections"
           style={{ alignSelf: 'flex-start' }}
         >
-          <Trans>Open Bank Sync</Trans>
+          <Trans>Open Connections</Trans>
         </Link>
       </Note>
     );

@@ -254,7 +254,7 @@ export function KeyboardShortcutModal() {
             id: 'bank-sync',
             shortcut: 'B',
             meta: ctrl,
-            description: t('Bank sync'),
+            description: t('Refresh connected accounts'),
           },
           {
             id: 'import-transactions',
