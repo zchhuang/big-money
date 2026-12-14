@@ -54,6 +54,7 @@ import { useSyncedPref } from '#hooks/useSyncedPref';
 import { useSyncServerStatus } from '#hooks/useSyncServerStatus';
 
 import type { TableRef } from './Account';
+import { isOnActualBankSync } from './actualBankSync';
 import { Balances } from './Balance';
 import { BalanceHistoryGraph } from './BalanceHistoryGraph';
 import { BankBalanceCheck } from './BankBalanceCheck';
@@ -747,6 +748,7 @@ type AccountMenuProps = {
   isSorted: boolean;
   onMenuSelect: (
     item:
+      | 'unlink'
       | 'close'
       | 'reopen'
       | 'export'
@@ -758,7 +760,7 @@ type AccountMenuProps = {
   ) => void;
 };
 
-function AccountMenu({
+export function AccountMenu({
   account,
   showNetWorthChart,
   showReconciled,
@@ -808,6 +810,11 @@ function AccountMenu({
             : t('Show reconciled transactions'),
         },
         { name: 'export', text: t('Export') },
+        // Only for an account a budget made before Big Money went Plaid-only
+        // still has on Actual's own bank sync: unlinking makes it plain.
+        ...(isOnActualBankSync(account)
+          ? [{ name: 'unlink', text: t('Unlink account') } as const]
+          : []),
         ...(account.closed
           ? [{ name: 'reopen', text: t('Reopen account') } as const]
           : [{ name: 'close', text: t('Close account') } as const]),

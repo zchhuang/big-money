@@ -280,8 +280,8 @@ export function MappingPreviewPanel({
           <Trans>
             This budget account uses Actual's own bank sync, which keeps adding
             its own copies of these transactions, so none of them can be kept.
-            Turn it off first: open the account, choose Bank sync settings, then
-            Unlink account. Then choose this account here again.
+            Turn it off first: open the account and choose Unlink account in its
+            menu. Then choose this account here again.
           </Trans>
         </Text>
       )}
