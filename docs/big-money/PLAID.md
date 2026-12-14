@@ -206,7 +206,7 @@ asks consent for that one product (`additional_consented_products`, and no
 **Adding Investments to an existing Item.** `GET /connections` gives each
 connection `investments`: `collected` when the Item has the product, `can_add`
 when it does not but one of its accounts is an investment account, otherwise
-null (also null when the server does not collect Investments). Bank Sync shows
+null (also null when the server does not collect Investments). Connections shows
 **Add investments** for `can_add`, and `POST /items/:id/investments` does it:
 
 1. One `/investments/holdings/get` call, after the person asks. Plaid adds
@@ -452,10 +452,10 @@ L009) that the `connectors.refresh` background job runs.
       The job's code and message, and Plaid's own text, stay on the server.
   - A load that found the login expired or the Item gone, after the
     refresh's last success, sets the connection's health to `action_needed`
-    with that action. Bank Sync then shows Reconnect and hides
+    with that action. Connections then shows Reconnect and hides
     Load history. Once a later refresh succeeds, the sign-in reason is
     dropped.
-  - Bank Sync shows "Investment activity since <month>", with
+  - Connections shows "Investment activity since <month>", with
     **Load history** while it is incomplete or failed. A failed load says
     why, for example "Loading investment history stopped. Sign in to this
     bank again, then load history."
@@ -517,9 +517,27 @@ L009) that the `connectors.refresh` background job runs.
 
 ## Connections Screen
 
-Settings → Bank Sync (and the phone Bank Sync page) opens with a Connections
-section, DESIGN.md's Source Health component. It is hidden unless the server
-has Plaid configured and the budget is synced to it.
+Settings → Connections (`/connections`, `/settings/connections`, and the
+phone Connections page) is the only place accounts are connected: Plaid is the
+only provider (decision of 2026-12-14). It shows DESIGN.md's Source Health
+component with one primary "Connect an account" button, which opens Plaid
+Link. Old `/bank-sync` and `/settings/bank-sync` addresses redirect there,
+keeping their query.
+
+- **No Plaid keys:** when the server answers `plaid-not-configured`, the page
+  says the server owner must add Plaid keys and links to this guide; it offers
+  no other provider. `budget-not-synced` says the budget is not on the server
+  yet, and the other unavailable answers ask the person to sign in again.
+- **Secondary:** "Add an account by hand" opens the local-account form; bank
+  files (OFX, QFX, QIF, CSV) are imported from that account's page.
+- **Not offered:** Actual's GoCardless, SimpleFIN, Pluggy.ai, Enable Banking
+  and Akahu providers, its automatic sync interval, and the per-account
+  "Link account" menu item. "Unlink account" stays only for an account a
+  budget still has on one of those providers, so it can become a plain
+  account. Their server and loot-core code is kept but unreachable from the
+  UI. The account header's "Refresh"
+  button shows only for accounts mapped from Plaid and runs `financial-sync`
+  alone.
 
 - **List:** `GET /plaid/connections` returns, for the request's profile and
   the current environment and in the order they were connected, each Item's

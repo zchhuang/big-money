@@ -15,18 +15,20 @@ import { accountQueries } from '#accounts';
 import { BankAccountMappings } from './BankAccountMappings';
 import { BankConnectionRow } from './BankConnectionRow';
 import { collectionThrough, describeError } from './connectionStatus';
+import { ConnectionsUnavailable } from './ConnectionsUnavailable';
 import { reopenSignIn, useBankConnections } from './useBankConnections';
 import { useFinancialAccounts } from './useFinancialAccounts';
 
 /**
  * Source health for bank connections (DESIGN.md section 5): each connection
  * with its freshness and, when it stops collecting, the fix on its own row.
- * Hidden unless the server has Plaid configured.
+ * Plaid is the only way to connect an account; when the server cannot
+ * connect any, the section says why instead.
  */
 type BankConnectionsProps = {
   /** Placement, such as padding: applied only when the section shows. */
   style?: CSSProperties;
-  /** The connection to bring into view, as when an alert opens Bank Sync. */
+  /** The connection to bring into view, as when an alert opens Connections. */
   focusConnection?: string | null;
 };
 
@@ -38,6 +40,7 @@ export function BankConnections({
   const {
     connections,
     available,
+    unavailableReason,
     loading,
     loaded,
     listError,
@@ -75,7 +78,7 @@ export function BankConnections({
     return () => clearInterval(timer);
   }, []);
 
-  if (loading || !available) return null;
+  if (loading) return null;
 
   // Where its bank accounts go, when the budget can map them at all.
   function accountsOf(connection: BankConnectionEntity) {
@@ -146,25 +149,32 @@ export function BankConnections({
         }}
       >
         <View style={{ gap: 4 }}>
-          <Text style={{ fontSize: 20, fontWeight: 600 }}>
-            <Trans>Connections</Trans>
-          </Text>
+          {/* On a phone the page header already says Connections. */}
+          {!isNarrowWidth && (
+            <Text style={{ fontSize: 20, fontWeight: 600 }}>
+              <Trans>Connections</Trans>
+            </Text>
+          )}
           <Text style={{ color: theme.pageTextSubdued }}>
             <Trans>
-              Banks and cards collected for you. Each one refreshes on its own
-              and tells you here when it needs you.
+              Banks, cards, investments and loans, connected through Plaid. Each
+              one refreshes on its own and tells you here when it needs you.
             </Trans>
           </Text>
         </View>
-        <Button
-          size={size}
-          variant="primary"
-          isDisabled={isLinking}
-          onPress={() => connect()}
-        >
-          <Trans>Connect a bank</Trans>
-        </Button>
+        {available && (
+          <Button
+            size={size}
+            variant="primary"
+            isDisabled={isLinking}
+            onPress={() => connect()}
+          >
+            <Trans>Connect an account</Trans>
+          </Button>
+        )}
       </View>
+
+      {!available && <ConnectionsUnavailable reason={unavailableReason} />}
 
       {link.status === 'waiting' && (
         <View
@@ -213,60 +223,66 @@ export function BankConnections({
         </Text>
       ))}
 
-      <View
-        role="list"
-        aria-label={t('Bank connections')}
-        style={{
-          border: `1px solid ${theme.tableBorder}`,
-          borderRadius: 6,
-          backgroundColor: theme.tableBackground,
-          overflow: 'hidden',
-        }}
-      >
-        {!loaded ? (
-          <Text style={{ padding: '14px 16px', color: theme.pageTextSubdued }}>
-            <Trans>Your connections could not be loaded.</Trans>
-          </Text>
-        ) : connections.length === 0 ? (
-          <Text style={{ padding: '14px 16px', color: theme.pageTextSubdued }}>
-            <Trans>
-              No banks connected yet. Connect one to start collecting its
-              accounts and transactions.
-            </Trans>
-          </Text>
-        ) : (
-          connections.map((connection, index) => (
-            <BankConnectionRow
-              key={connection.connectionId}
-              connection={connection}
-              isFirst={index === 0}
-              now={now}
-              isLinking={isLinking}
-              onReconnect={() =>
-                connect(
-                  connection.health.action === 'reconnect'
-                    ? { replaces: connection.connectionId }
-                    : { connectionId: connection.connectionId },
-                )
-              }
-              onRefresh={() => void refresh(connection.connectionId)}
-              onLoadHistory={() => void loadHistory(connection.connectionId)}
-              onAddInvestments={() =>
-                void addInvestments(connection.connectionId)
-              }
-              onAllowInvestments={() =>
-                allowInvestments(connection.connectionId)
-              }
-              needsInvestmentsConsent={consentFor === connection.connectionId}
-              isAddingInvestments={adding.includes(connection.connectionId)}
-              onDisconnect={() => void remove(connection.connectionId)}
-              showAccounts={connection.connectionId === justConnected}
-              isTarget={connection.connectionId === focusConnection}
-              {...accountsOf(connection)}
-            />
-          ))
-        )}
-      </View>
+      {available && (
+        <View
+          role="list"
+          aria-label={t('Bank connections')}
+          style={{
+            border: `1px solid ${theme.tableBorder}`,
+            borderRadius: 6,
+            backgroundColor: theme.tableBackground,
+            overflow: 'hidden',
+          }}
+        >
+          {!loaded ? (
+            <Text
+              style={{ padding: '14px 16px', color: theme.pageTextSubdued }}
+            >
+              <Trans>Your connections could not be loaded.</Trans>
+            </Text>
+          ) : connections.length === 0 ? (
+            <Text
+              style={{ padding: '14px 16px', color: theme.pageTextSubdued }}
+            >
+              <Trans>
+                Nothing connected yet. Connect an account to start collecting
+                its balances and transactions.
+              </Trans>
+            </Text>
+          ) : (
+            connections.map((connection, index) => (
+              <BankConnectionRow
+                key={connection.connectionId}
+                connection={connection}
+                isFirst={index === 0}
+                now={now}
+                isLinking={isLinking}
+                onReconnect={() =>
+                  connect(
+                    connection.health.action === 'reconnect'
+                      ? { replaces: connection.connectionId }
+                      : { connectionId: connection.connectionId },
+                  )
+                }
+                onRefresh={() => void refresh(connection.connectionId)}
+                onLoadHistory={() => void loadHistory(connection.connectionId)}
+                onAddInvestments={() =>
+                  void addInvestments(connection.connectionId)
+                }
+                onAllowInvestments={() =>
+                  allowInvestments(connection.connectionId)
+                }
+                needsInvestmentsConsent={consentFor === connection.connectionId}
+                isAddingInvestments={adding.includes(connection.connectionId)}
+                onDisconnect={() => void remove(connection.connectionId)}
+                showAccounts={connection.connectionId === justConnected}
+                isTarget={connection.connectionId === focusConnection}
+                {...accountsOf(connection)}
+              />
+            ))
+          )}
+        </View>
+      )}
     </View>
   );
 }

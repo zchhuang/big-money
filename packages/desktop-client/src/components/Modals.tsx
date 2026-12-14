@@ -133,7 +133,7 @@ export function Modals() {
           return <ImportTransactionsModal key={key} {...modal.options} />;
 
         case 'add-account':
-          return <CreateAccountModal key={key} {...modal.options} />;
+          return <CreateAccountModal key={key} />;
 
         case 'add-local-account':
           return <CreateLocalAccountModal key={key} />;

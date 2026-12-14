@@ -13,7 +13,6 @@ import { getLatestAppVersion, sync } from '#app/appSlice';
 import { APP_NAME } from '#appName';
 import { ProtectedRoute } from '#auth/ProtectedRoute';
 import { Permissions } from '#auth/types';
-import { useAutomaticBankSync } from '#hooks/useAutomaticBankSync';
 import { useGlobalPref } from '#hooks/useGlobalPref';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { useMetaThemeColor } from '#hooks/useMetaThemeColor';
@@ -34,7 +33,6 @@ import { ContextMenu } from './ContextMenu';
 import { EnableBankingCallback } from './EnableBankingCallback';
 import { FeatureErrorFallback } from './FeatureErrorFallback';
 import { GlobalKeys } from './GlobalKeys';
-import { MobileBankSyncAccountEditPage } from './mobile/banksync/MobileBankSyncAccountEditPage';
 import { MobileDashboardNavTabs } from './mobile/MobileDashboardNavTabs';
 import { MobileNavTabs } from './mobile/MobileNavTabs';
 import { MorePage } from './mobile/MorePage';
@@ -125,7 +123,6 @@ export function FinancesApp() {
 
   const multiuserEnabled = useMultiuserEnabled();
 
-  useAutomaticBankSync();
   useNewsNotification();
 
   const init = useEffectEvent(() => {
@@ -360,19 +357,6 @@ export function FinancesApp() {
                         >
                           <WideNotSupported redirectTo="/settings/rules">
                             <NarrowAlternate name="RuleEdit" />
-                          </WideNotSupported>
-                        </ErrorBoundary>
-                      }
-                    />
-                    <Route
-                      path="/bank-sync/account/:accountId/edit"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <WideNotSupported redirectTo="/settings/connections">
-                            <MobileBankSyncAccountEditPage />
                           </WideNotSupported>
                         </ErrorBoundary>
                       }

@@ -24,6 +24,13 @@ extended with portfolio and subscription tracking. Everything stays on the
 user's own machine. Success looks like trusting the numbers, clearing the review
 queue in a few minutes, and seeing at a glance when a source needs attention.
 
+Big Money is positioned like Copilot Money: the person connects their
+institutions once through Plaid (bank accounts, credit cards, investments,
+loans) and the app keeps them current. Plaid is the only way to connect an
+account; Actual's own bank-sync providers are not offered (owner's decision,
+2026-12-14). Accounts kept by hand, and bank files imported into them, remain
+as a secondary way in.
+
 See [ROADMAP.md](docs/big-money/ROADMAP.md) for workstreams and what is actually built.
 
 ## Brand Personality

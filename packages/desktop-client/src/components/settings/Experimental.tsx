@@ -270,18 +270,6 @@ export function ExperimentalFeatures() {
       >
         <Trans>Monte Carlo Analysis Report</Trans>
       </FeatureToggle>
-      <FeatureToggle
-        flag="enableBanking"
-        feedbackLink="https://github.com/zchhuang/big-money/issues"
-      >
-        <Trans>Enable Banking sync (EU banks)</Trans>
-      </FeatureToggle>
-      <FeatureToggle
-        flag="akahuBankSync"
-        feedbackLink="https://github.com/zchhuang/big-money/issues"
-      >
-        <Trans>Akahu Bank Sync (NZ banks)</Trans>
-      </FeatureToggle>
       {showServerPrefs && (
         <ServerFeatureToggle
           prefName="flags.plugins"

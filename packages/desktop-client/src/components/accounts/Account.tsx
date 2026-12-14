@@ -42,7 +42,6 @@ import { v4 as uuidv4 } from 'uuid';
 import {
   useReopenAccountMutation,
   useSyncAndDownloadMutation,
-  useUnlinkAccountMutation,
   useUpdateAccountMutation,
 } from '#accounts';
 import { markAccountRead } from '#accounts/accountsSlice';
@@ -260,7 +259,6 @@ type AccountInternalProps = {
   onSetTransfer: ReturnType<typeof useTransactionBatchActions>['onSetTransfer'];
   onReopenAccount: (id: AccountEntity['id']) => void;
   onUpdateAccount: (account: AccountEntity) => void;
-  onUnlinkAccount: (id: AccountEntity['id']) => void;
   onSyncAndDownload: (accountId?: AccountEntity['id']) => void;
   onCreatePayee: (name: PayeeEntity['name']) => Promise<PayeeEntity['id']>;
 };
@@ -822,8 +820,6 @@ class AccountInternal extends PureComponent<
 
   onMenuSelect = async (
     item:
-      | 'link'
-      | 'unlink'
       | 'close'
       | 'reopen'
       | 'export'
@@ -839,34 +835,6 @@ class AccountInternal extends PureComponent<
     )!;
 
     switch (item) {
-      case 'link':
-        this.props.dispatch(
-          pushModal({
-            modal: {
-              name: 'add-account',
-              options: {
-                upgradingAccountId: accountId,
-              },
-            },
-          }),
-        );
-        break;
-      case 'unlink':
-        this.props.dispatch(
-          pushModal({
-            modal: {
-              name: 'confirm-unlink-account',
-              options: {
-                accountName: account.name,
-                isViewBankSyncSettings: false,
-                onUnlink: () => {
-                  this.props.onUnlinkAccount(accountId);
-                },
-              },
-            },
-          }),
-        );
-        break;
       case 'close':
         void this.props.dispatch(openAccountCloseModal({ accountId }));
         break;
@@ -2102,9 +2070,6 @@ export function Account() {
   const onUpdateAccount = (account: AccountEntity) =>
     updateAccount({ account });
 
-  const { mutate: unlinkAccount } = useUnlinkAccountMutation();
-  const onUnlinkAccount = (id: AccountEntity['id']) => unlinkAccount({ id });
-
   const { mutate: syncAndDownload } = useSyncAndDownloadMutation();
   const onSyncAndDownload = (id?: AccountEntity['id']) =>
     syncAndDownload({ id });
@@ -2151,7 +2116,6 @@ export function Account() {
             savedFilters={savedFiters}
             onReopenAccount={onReopenAccount}
             onUpdateAccount={onUpdateAccount}
-            onUnlinkAccount={onUnlinkAccount}
             onSyncAndDownload={onSyncAndDownload}
             onCreatePayee={onCreatePayee}
           />

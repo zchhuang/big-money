@@ -18,6 +18,17 @@ planning targets, not claims of completed features or assigned agent tasks.
   workstreams, with shared data contracts rather than one large feature branch.
 - Portfolio work starts with visibility, analysis, and proposed allocation changes.
   Trade execution needs a separate user decision and scope.
+- **Plaid is the only way to connect accounts (owner, 2026-12-14).** Big Money
+  is positioned like Copilot Money: connect institutions once through Plaid
+  (bank accounts, cards, investments, loans) and the app keeps them current.
+  Actual's own bank-sync providers (GoCardless, SimpleFIN, Pluggy.ai, Enable
+  Banking, Akahu), its provider setup, its automatic sync interval and the
+  per-account link/sync-with-provider choices are out of the UI; one
+  Connections page replaces Bank Sync. Hand-entered accounts and file import
+  stay as secondary ways in. Provider code on the server and in loot-core is
+  kept, unreachable. An account a budget still has on Actual's sync keeps
+  "Unlink account", which makes it a plain account. W2.3's "replace Actual's
+  own bank sync" is dropped for the same reason.
 
 ## Current Baseline
 
@@ -633,8 +644,9 @@ sync will not change are listed with why and what ends the hold (slice 2).
 Not done in W2.3:
 
 - **Slice 4, source replacement:** moving an account from one source or
-  link to another (a re-linked Item, Actual's own bank sync, a file import)
-  without duplicates or lost edits. Today an account on Actual's own sync
+  link to another (a re-linked Item, a file import) without duplicates or
+  lost edits. Replacing Actual's own bank sync is **dropped**: Big Money is
+  Plaid-only (owner's decision, 2026-12-14). An account on Actual's own sync
   holds every overlap and is told to unlink first.
 - **Slice 5, reprocessing with balance history:** replaying stored source
   data after a rule change, and keeping each account's balance over time.

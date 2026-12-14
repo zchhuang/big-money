@@ -123,6 +123,11 @@ export function reopenSignIn(url: string) {
 export function useBankConnections() {
   const [connections, setConnections] = useState<BankConnectionEntity[]>([]);
   const [available, setAvailable] = useState(false);
+  // Why connections are off, when they are: the server has no Plaid keys,
+  // or this budget cannot reach the server.
+  const [unavailableReason, setUnavailableReason] = useState<string | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
   // Whether the list was read at least once; an empty list means "none"
   // only then.
@@ -173,10 +178,12 @@ export function useBankConnections() {
     if ('error' in result) {
       const unavailable = UNAVAILABLE.has(result.error);
       setAvailable(!unavailable);
+      setUnavailableReason(unavailable ? result.error : null);
       setListError(unavailable ? null : result.error);
       return;
     }
     setAvailable(true);
+    setUnavailableReason(null);
     setLoaded(true);
     setListError(null);
     setConnections(result.data);
@@ -410,6 +417,7 @@ export function useBankConnections() {
   return {
     connections,
     available,
+    unavailableReason,
     loading,
     loaded,
     listError,
