@@ -32,7 +32,7 @@ import {
 import { backupStatusHealth } from './backups/health';
 import { createBackupsRouter } from './backups/router';
 import { backupJobDepsFromEnv, currentBackupSetup } from './backups/runtime';
-import { createFinancialRouter } from './financial/router';
+import { allowsFixtureData, createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
 import {
   getServerJobs,
@@ -119,16 +119,19 @@ app.use(
 // API is available exactly when Plaid is configured.
 app.use(
   '/financial',
-  createFinancialRouter(profileId => {
-    const plaid = readPlaidConfig();
-    return plaid
-      ? createFinancialStore(
-          getAccountDb().db,
-          createVault(plaid.encryptionKey),
-          profileId,
-        )
-      : null;
-  }),
+  createFinancialRouter(
+    profileId => {
+      const plaid = readPlaidConfig();
+      return plaid
+        ? createFinancialStore(
+            getAccountDb().db,
+            createVault(plaid.encryptionKey),
+            profileId,
+          )
+        : null;
+    },
+    { fixtureData: allowsFixtureData() },
+  ),
 );
 
 // Alerts are sealed with the server's vault key, so the inbox is on exactly

@@ -8,12 +8,17 @@
 //                    port 3001; otherwise serve packages/desktop-client/build
 //   E2E_SERVER_HOSTNAME  address to listen on (default 127.0.0.1); a VRT run
 //                    in docker on macOS needs the machine's LAN address
+//   E2E_SERVER_FINANCIAL  1: turn the financial store on, with invented Plaid
+//                    credentials and a key made for this run, so the portfolio
+//                    tests can load fixture data. Nothing is ever sent to
+//                    Plaid: the run makes no connections.
 //   ACTUAL_HTTPS_KEY, ACTUAL_HTTPS_CERT  passed through, for HTTPS
 //
 // The server must already be built (packages/sync-server/build/app.js); the
 // config builds it first for local runs.
 
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -83,6 +88,16 @@ function removeDataDir() {
 }
 
 const isDev = process.env.E2E_SERVER_DEV === '1';
+const financial =
+  process.env.E2E_SERVER_FINANCIAL === '1'
+    ? {
+        PLAID_ENABLED: 'true',
+        PLAID_ENV: 'sandbox',
+        PLAID_CLIENT_ID: 'e2e-no-plaid',
+        PLAID_SECRET: 'e2e-no-plaid',
+        PLAID_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+      }
+    : { PLAID_ENABLED: '' };
 // NODE_ENV test is what lets the test-only rate-limit switch below work; no
 // deployment runs with it. Dev mode needs development, to proxy Vite, and
 // keeps the failed sign-in limit, which a run of up to 4 workers stays under.
@@ -100,8 +115,11 @@ const server = spawn(process.execPath, [serverEntry], {
     ACTUAL_WEB_ROOT: webRoot,
     // Many Playwright workers share one client address.
     BIG_MONEY_TEST_ONLY_DISABLE_RATE_LIMIT: '1',
-    // A run never talks to Plaid.
-    PLAID_ENABLED: '',
+    // A run never talks to Plaid; see E2E_SERVER_FINANCIAL.
+    PLAID_CLIENT_ID: '',
+    PLAID_SECRET: '',
+    PLAID_ENCRYPTION_KEY: '',
+    ...financial,
   },
 });
 

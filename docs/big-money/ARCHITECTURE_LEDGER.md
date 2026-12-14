@@ -426,7 +426,11 @@ investment account into an on-budget account in the app and on the server
 (`/accounts/:id/map` takes `offBudget`, which only the app can see). Still
 derived from the
 snapshots: the server stores only which budget row holds each month (see
-FINANCIAL_DATA.md, Tracking accounts).
+FINANCIAL_DATA.md, Tracking accounts). The Portfolio overview screen is W5.1 M3a
+(`claude/w5-1-m3a-overview`): the app only reads the overview. Its e2e
+fixture comes from `/financial/dev/portfolio-fixture`, a route only a server
+with `NODE_ENV` `development` or `test` has; a deployment cannot load
+invented data into a profile.
 
 Decision (coordinator, W1.2 plan D1, 2026-12-11): W1.2 builds the ingest half
 of W5.1 in `financial/portfolio/`, following the approved W5 plan.

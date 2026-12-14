@@ -8,9 +8,10 @@ E2E (end-to-end) tests use [Playwright](https://playwright.dev/). Every run talk
 
 `yarn e2e` starts what it needs (`playwright.config.ts`):
 
-- two sync servers (`e2e/server/start-server.mjs`), each on a temporary data directory that is removed when the run ends:
+- three sync servers (`e2e/server/start-server.mjs`), each on a temporary data directory that is removed when the run ends:
   - the app server on `E2E_PORT` (default 5106). `e2e/global-setup.ts` claims it by signing up one owner with a password made for this run, which reaches the test workers only through their environment. Each test signs in as that owner and opens `/dev/demo`, which makes the demo budget, saves it on the server and opens it (`ConfigurationPage.createTestFile()`).
   - the accounts server on `E2E_PORT + 100`, left unclaimed for `e2e/accounts-auth.test.ts`, whose first sign-up claims it.
+  - the portfolio server on `E2E_PORT + 200`, for `e2e/portfolio*.test.ts`, claimed by the same owner. `E2E_SERVER_FINANCIAL=1` turns its financial store on with invented Plaid credentials and a key made for the run (nothing is sent to Plaid: no connection is ever made), and its tests open `/dev/demo?portfolio=1`, which also loads the invented fixture brokerage. The other servers keep Plaid off, so Bank Sync and Alerts look as they do without it. The fixture route exists only on a server with `NODE_ENV` `test` or `development`.
 - without `E2E_USE_BUILD`: `yarn start` (Vite on 3001), which the servers proxy in development mode. It builds the sync server first.
 - with `E2E_USE_BUILD=1`: the servers serve the prebuilt `build/`, as CI does. Build both first:
 
@@ -24,7 +25,7 @@ E2E_USE_BUILD=1 yarn e2e
 
 ### Against servers you started
 
-`E2E_START_URL` points the run at an app server instead of starting one; it must be fresh, because the global setup claims it. `E2E_ACCOUNTS_START_URL` does the same for the accounts test, which is skipped without it.
+`E2E_START_URL` points the run at an app server instead of starting one; it must be fresh, because the global setup claims it. `E2E_ACCOUNTS_START_URL` does the same for the accounts test, which is skipped without it, and `E2E_PORTFOLIO_START_URL` for the portfolio tests (a fresh server started with `E2E_SERVER_FINANCIAL=1`), which do not run without it.
 
 ```sh
 E2E_SERVER_PORT=5106 node packages/desktop-client/e2e/server/start-server.mjs

@@ -26,3 +26,14 @@ export async function getPortfolioAccount({ id }: { id: string }) {
     `/portfolio/accounts/${encodeURIComponent(id)}`,
   );
 }
+
+/**
+ * Loads the invented fixture brokerage into the profile, for screenshots
+ * and tests of the portfolio screens. Its one caller is `/dev/demo`, which
+ * only dev and e2e builds have; only a dev or e2e server has the route
+ * (`allowsFixtureData`), and any other answers not found. (The worker cannot
+ * tell a dev build itself: its `process.env` is empty.)
+ */
+export async function loadPortfolioFixture() {
+  return request<null>('/dev/portfolio-fixture');
+}

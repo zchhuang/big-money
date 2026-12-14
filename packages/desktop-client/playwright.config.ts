@@ -7,11 +7,18 @@ import { defineConfig } from '@playwright/test';
 // it stops (e2e/server/start-server.mjs):
 // - the app server, which e2e/global-setup.ts claims by signing up one owner;
 //   every test but the accounts one signs in as that owner;
-// - the accounts server, left unclaimed for e2e/accounts-auth.test.ts.
-// With E2E_START_URL (and E2E_ACCOUNTS_START_URL) nothing is started: point
-// them at fresh servers. See README.md.
+// - the accounts server, left unclaimed for e2e/accounts-auth.test.ts;
+// - the portfolio server, with the financial store on (and so Plaid
+//   configured, with invented credentials), claimed by the same owner, for
+//   the portfolio tests' fixture data. The app server keeps Plaid off, so
+//   Bank Sync and Alerts look as they do without it.
+// With E2E_START_URL (and E2E_ACCOUNTS_START_URL, E2E_PORTFOLIO_START_URL)
+// nothing is started: point them at fresh servers. Without
+// E2E_PORTFOLIO_START_URL there, the portfolio tests do not run. See
+// README.md.
 const serverPort = Number(process.env.E2E_PORT) || 5106;
 const accountsServerPort = serverPort + 100;
+const portfolioServerPort = serverPort + 200;
 const isBuild = Boolean(process.env.E2E_USE_BUILD);
 const repoRoot = path.join(__dirname, '..', '..');
 
@@ -20,8 +27,18 @@ const appBaseURL =
 const accountsBaseURL = process.env.E2E_START_URL
   ? process.env.E2E_ACCOUNTS_START_URL
   : `http://127.0.0.1:${accountsServerPort}`;
+const portfolioBaseURL = process.env.E2E_START_URL
+  ? process.env.E2E_PORTFOLIO_START_URL
+  : `http://127.0.0.1:${portfolioServerPort}`;
+const PORTFOLIO_TESTS = /portfolio(\.mobile)?\.test\.ts$/;
 
-function syncServer(port: number, { buildFirst }: { buildFirst: boolean }) {
+function syncServer(
+  port: number,
+  {
+    buildFirst,
+    financial = false,
+  }: { buildFirst: boolean; financial?: boolean },
+) {
   const start = 'node packages/desktop-client/e2e/server/start-server.mjs';
   return {
     cwd: repoRoot,
@@ -31,6 +48,7 @@ function syncServer(port: number, { buildFirst }: { buildFirst: boolean }) {
     env: {
       E2E_SERVER_PORT: String(port),
       E2E_SERVER_DEV: isBuild ? '0' : '1',
+      E2E_SERVER_FINANCIAL: financial ? '1' : '0',
     },
     url: `http://127.0.0.1:${port}/health`,
     // A server left from another run is already claimed.
@@ -63,6 +81,7 @@ const webServers = process.env.E2E_START_URL
       // CI builds the sync server once, beside the web bundle.
       syncServer(serverPort, { buildFirst: !isBuild }),
       syncServer(accountsServerPort, { buildFirst: false }),
+      syncServer(portfolioServerPort, { buildFirst: false, financial: true }),
     ];
 
 export default defineConfig({
@@ -112,9 +131,18 @@ export default defineConfig({
     },
     {
       name: 'app',
-      testIgnore: /accounts-auth\.test\.ts$/,
+      testIgnore: [/accounts-auth\.test\.ts$/, PORTFOLIO_TESTS],
       use: { baseURL: appBaseURL },
     },
+    ...(portfolioBaseURL
+      ? [
+          {
+            name: 'portfolio',
+            testMatch: PORTFOLIO_TESTS,
+            use: { baseURL: portfolioBaseURL },
+          },
+        ]
+      : []),
   ],
   webServer: webServers,
 });

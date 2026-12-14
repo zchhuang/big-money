@@ -781,7 +781,16 @@ two, L three or more.
     balance is unknown until the price arrives; transfers in and reconciled
     months are explained in the balance check; the server refuses an
     on-budget investment mapping too. The Plaid Sandbox run is not done
-    yet (unverified, blocked on the owner). _Depends on:_ W2.1; W6.1
+    yet (unverified, blocked on the owner).
+  - _Portfolio overview screen (M3a, `claude/w5-1-m3a-overview`):_ `/portfolio`,
+    on the desktop top bar and the phone More page. A Stat Strip of value,
+    unrealized gain and cash per currency, then each account with its value,
+    gain, as-of date and status in Source Health's words. Empty, unavailable,
+    stale, partial, unreconciled and error states (the error keeps the last
+    figures); an unknown value or gain reads "unknown", never $0
+    (`PortfolioPage.test.tsx`). An e2e run loads the fixture brokerage on a
+    server of its own (`portfolio.test.ts`). The Account holdings screen is
+    M3b. _Depends on:_ W2.1; W6.1
     profiles own the records; W8.1 for the daily snapshot job (manual refresh
     until it is registered); W1.2 before relying on real Fidelity data.
 

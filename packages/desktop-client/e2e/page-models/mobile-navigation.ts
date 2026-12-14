@@ -9,6 +9,7 @@ import { MobileReportsPage } from './mobile-reports-page';
 import { MobileRulesPage } from './mobile-rules-page';
 import { MobileSchedulesPage } from './mobile-schedules-page';
 import { MobileTransactionEntryPage } from './mobile-transaction-entry-page';
+import { PortfolioPage } from './portfolio-page';
 import { SettingsPage } from './settings-page';
 
 // Budget, Accounts and Reports are tabs in the bottom bar; every other page is
@@ -19,6 +20,7 @@ const PAGES = {
   Reports: { route: '/reports', tab: 'Reports' },
   Transaction: { route: '/transactions/new', moreLink: 'Add transaction' },
   Schedules: { route: '/schedules', moreLink: 'Schedules' },
+  Portfolio: { route: '/portfolio', moreLink: 'Portfolio' },
   Settings: { route: '/settings', moreLink: 'Settings' },
 } satisfies Record<
   string,
@@ -138,6 +140,13 @@ export class MobileNavigation {
     const bankSyncPage = new MobileBankSyncPage(this.page);
     await bankSyncPage.waitFor();
     return bankSyncPage;
+  }
+
+  async goToPortfolioPage() {
+    return await this.navigateToPage(
+      'Portfolio',
+      () => new PortfolioPage(this.page),
+    );
   }
 
   async goToSettingsPage() {

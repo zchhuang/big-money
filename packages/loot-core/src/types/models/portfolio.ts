@@ -113,7 +113,11 @@ export type PortfolioAccountSummary = {
   asOf: string | null;
   /** The oldest price date among its holdings. */
   priceAsOf: string | null;
-  /** Sum of the known holding values; partial when `unknownValues` > 0. */
+  /**
+   * Sum of the known holding values; partial when `unknownValues` > 0.
+   * Null with no holdings, or when no holding's value is known: unknown,
+   * never zero.
+   */
   total: PortfolioMoney | null;
   /** Settled cash plus money market and sweep funds; part of `total`. */
   cash: PortfolioMoney | null;
@@ -136,8 +140,12 @@ export type PortfolioAccountSummary = {
 /** The accounts of one currency added up. */
 export type PortfolioTotals = {
   currency: { code: string; scale: number };
-  total: PortfolioMoney;
-  cash: PortfolioMoney;
+  /**
+   * Sum of the known account totals; partial when `unknownValues` > 0.
+   * Null when no account's value is known: unknown, never zero.
+   */
+  total: PortfolioMoney | null;
+  cash: PortfolioMoney | null;
   /** As an account's: null when no gain is known, partial when some are. */
   unrealizedGain: PortfolioMoney | null;
   /** Valued accounts in the sum. */
@@ -162,7 +170,8 @@ export type PortfolioOverview = {
 export type PortfolioValuePoint = {
   /** YYYY-MM-DD, a UTC date: not the user's local day. */
   date: string;
-  value: PortfolioMoney;
+  /** Null when no holding's value was known that day. */
+  value: PortfolioMoney | null;
   unknownValues: number;
 };
 
