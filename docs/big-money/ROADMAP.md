@@ -18,6 +18,16 @@ planning targets, not claims of completed features or assigned agent tasks.
   workstreams, with shared data contracts rather than one large feature branch.
 - Portfolio work starts with visibility, analysis, and proposed allocation changes.
   Trade execution needs a separate user decision and scope.
+- **Plaid is the only way to connect accounts (owner, 2026-12-14).** Big Money
+  is positioned like Copilot Money: connect institutions once through Plaid
+  (bank accounts, cards, investments, loans) and the app keeps them current.
+  Actual's own bank-sync providers (GoCardless, SimpleFIN, Pluggy.ai, Enable
+  Banking, Akahu), its provider setup, its automatic sync interval and the
+  per-account link/sync-with-provider choices are out of the UI; one
+  Connections page replaces Bank Sync. Hand-entered accounts and file import
+  stay as secondary ways in. Provider code on the server and in loot-core is
+  kept, unreachable. W2.3's "replace Actual's own bank sync" now matters only
+  for budgets that were linked to Actual's providers before this decision.
 
 ## Current Baseline
 

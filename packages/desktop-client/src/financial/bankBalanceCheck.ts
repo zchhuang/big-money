@@ -42,7 +42,7 @@ function unavailableDetail(
       return t('Investment accounts are not compared with the bank yet.');
     case 'on-budget':
       return t(
-        'This is an investment account on budget, so its value is left out. Map it to an off-budget account in Bank Sync.',
+        'This is an investment account on budget, so its value is left out. Map it to an off-budget account in Connections.',
       );
     case 'value-incomplete':
       return t(

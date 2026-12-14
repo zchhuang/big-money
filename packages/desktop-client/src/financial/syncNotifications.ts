@@ -131,14 +131,14 @@ function describe(
     notifications.push({
       type: 'warning',
       message: t(
-        '{{count}} investment accounts are mapped to on-budget accounts, so their value was left out. In Bank Sync, map them to off-budget accounts.',
+        '{{count}} investment accounts are mapped to on-budget accounts, so their value was left out. In Connections, map them to off-budget accounts.',
         {
           count: onBudget,
           defaultValue_one:
-            '{{count}} investment account is mapped to an on-budget account, so its value was left out. In Bank Sync, map it to an off-budget account.',
+            '{{count}} investment account is mapped to an on-budget account, so its value was left out. In Connections, map it to an off-budget account.',
         },
       ),
-      // Not in Review: the fix is the mapping, in Bank Sync.
+      // Not in Review: the fix is the mapping, in Connections.
     });
   }
   if (refresh.failed.length > 0) {

@@ -257,7 +257,7 @@ below the threshold the profile set for it. Severity `warning`.
 
 ### `connection.attention`
 
-Reads the same connection list and health Bank Sync shows
+Reads the same connection list and health Connections shows
 (`plaidConnections()`, which calls `connectionHealth()`), so the alert is
 open exactly while the connection row asks for something:
 
@@ -273,7 +273,7 @@ open exactly while the connection row asks for something:
 The payload carries `provider`, `connectionId`, `institutionName`, and the
 health's `state`, `action` and `code`, never its message. The inbox (M2) words
 the alert with the same functions as the connection row
-(`connectionStatus`, `connectionHint`), so the inbox and Bank Sync cannot
+(`connectionStatus`, `connectionHint`), so the inbox and Connections cannot
 disagree. A `retrying` connection is not alerted on: the job is still
 trying, and the row itself says so.
 
@@ -444,15 +444,15 @@ Alerts:
   unread alerts"); it is not a live region, since it sits inside links and
   would speak each poll once per copy on screen. The inbox is read with
   TanStack Query (`alertQueries.inbox`), every minute, when the app regains
-  focus, and when Bank Sync sees a connection's health change (at once and
+  focus, and when Connections sees a connection's health change (at once and
   again 5 seconds later, since the server evaluates alerts in a job just
   after the refresh is recorded).
 - **Rows** follow Source Health: the institution, the same hint and Mono
-  status as its Bank Sync row (`alertMessages.ts` calls `connectionStatus`
+  status as its Connections row (`alertMessages.ts` calls `connectionStatus`
   and `connectionHint` with the alert's health fields), and since when.
-  Open alerts offer "Open Bank Sync" and "Dismiss"; dismissed ones only
-  "Open Bank Sync" (the server has no un-dismiss). "Open Bank Sync" goes to
-  `/bank-sync?connection=<id>`, which scrolls to that connection and marks
+  Open alerts offer "Open Connections" and "Dismiss"; dismissed ones only
+  "Open Connections" (the server has no un-dismiss). "Open Connections" goes to
+  `/connections?connection=<id>`, which scrolls to that connection and marks
   its row with the signal color.
 - **Backup rows** (`backup.attention`, the server owner only) read "Server
   backups", with `! backup failed` (error tone) or `! backup overdue`
@@ -524,10 +524,10 @@ Alerts:
 - desktop-client `components/alerts/AlertsPage.test.tsx` (real page and
   router; only `send` is a fake inbox): four connection states in Bank
   Sync's words, a failed and an overdue backup in their fixed phrases with
-  Dismiss and no Bank Sync, marking read once and keeping "new", dismissing into the
-  dismissed list, only "Open Bank Sync" on a dismissed alert, the "Needs
+  Dismiss and no Connections, marking read once and keeping "new", dismissing into the
+  dismissed list, only "Open Connections" on a dismissed alert, the "Needs
   you" heading, a failed mark kept unread, quiet and retried, Dismiss not
-  held while marking, resolved alerts without actions, "Open Bank Sync" to
+  held while marking, resolved alerts without actions, "Open Connections" to
   the alert's connection, the phone Back button, the problem and "Try
   again", the not-served and alerts-off notes, and the unread count read
   as words with its link.

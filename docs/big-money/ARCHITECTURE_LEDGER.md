@@ -1079,6 +1079,29 @@ Rejected:
   still puts the record in the CRDT log, for an undo that is worth having
   only on the device where the owner just replaced.
 
+### L028 — Plaid is the only connector the app offers
+
+**Status:** implemented on `claude/plaid-only-connections` (2026-12-14,
+owner's decision). Contract: [PLAID.md](PLAID.md) (Connections Screen).
+
+- **One way in.** Accounts are connected only through Plaid, on Connections
+  (`components/banksync/`). The client no longer offers Actual's providers
+  (GoCardless, SimpleFIN, Pluggy.ai, Enable Banking, Akahu), its automatic
+  sync interval, or per-account link and unlink. Refresh runs
+  `financial-sync` for Plaid-mapped accounts only.
+- **Hidden at the UI, kept below it.** Actual's provider code in
+  `sync-server` and `loot-core` (`accounts-bank-sync` and the provider
+  handlers) is unchanged and unreachable from the app, so a later removal
+  is a separate, server-side change.
+- **Budgets linked before.** An account already linked to one of Actual's
+  providers keeps its link but is no longer refreshed through it; W2.3's
+  source replacement is how such an account moves to Plaid.
+
+Rejected:
+
+- Deleting the provider modules from the server and loot-core in the same
+  change: it touches shared Actual code and migrations for no visible gain.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

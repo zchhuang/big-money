@@ -104,7 +104,7 @@ function renderPage() {
       <MemoryRouter initialEntries={['/portfolio']}>
         <Routes>
           <Route path="/portfolio" element={<PortfolioPage />} />
-          <Route path="/bank-sync" element={<Landed />} />
+          <Route path="/connections" element={<Landed />} />
         </Routes>
       </MemoryRouter>
     </TestProviders>,
@@ -392,14 +392,14 @@ describe('PortfolioPage', () => {
     expect(await shown('Fixture Euros', 'Value')).toBe('1,000.50 EUR');
   });
 
-  it('sends a person with no investment accounts to Bank Sync', async () => {
+  it('sends a person with no investment accounts to Connections', async () => {
     replies = [{ data: { accounts: [], totals: [] } }];
     renderPage();
 
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Open Bank Sync' }),
+      await screen.findByRole('button', { name: 'Open Connections' }),
     );
-    expect(screen.getByTestId('landed').textContent).toBe('/bank-sync');
+    expect(screen.getByTestId('landed').textContent).toBe('/connections');
   });
 
   it.each(['no-server', 'financial-not-configured'])(

@@ -1,8 +1,8 @@
 import type { Locator, Page } from '@playwright/test';
 
+import { ConnectionsPage } from './connections-page';
 import { MobileAccountPage } from './mobile-account-page';
 import { MobileAccountsPage } from './mobile-accounts-page';
-import { MobileBankSyncPage } from './mobile-bank-sync-page';
 import { MobileBudgetPage } from './mobile-budget-page';
 import { MobilePayeesPage } from './mobile-payees-page';
 import { MobileReportsPage } from './mobile-reports-page';
@@ -133,13 +133,13 @@ export class MobileNavigation {
     return rulesPage;
   }
 
-  async goToBankSyncPage() {
+  async goToConnectionsPage() {
     const settingsPage = await this.goToSettingsPage();
-    await settingsPage.goToSection('Bank Sync');
+    await settingsPage.goToSection('Connections');
 
-    const bankSyncPage = new MobileBankSyncPage(this.page);
-    await bankSyncPage.waitFor();
-    return bankSyncPage;
+    const connectionsPage = new ConnectionsPage(this.page);
+    await connectionsPage.waitFor();
+    return connectionsPage;
   }
 
   async goToPortfolioPage() {

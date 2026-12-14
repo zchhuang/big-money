@@ -6,7 +6,7 @@ export const SIDEBAR_MENU_ITEM_IDS = [
   'payees',
   'tags',
   'rules',
-  'bank-sync',
+  'connections',
 ] as const;
 
 export type SidebarMenuItemId = (typeof SIDEBAR_MENU_ITEM_IDS)[number];
@@ -21,7 +21,7 @@ const SETTINGS_SECTION_IDS = [
   'payees',
   'tags',
   'rules',
-  'bank-sync',
+  'connections',
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
@@ -52,6 +52,15 @@ function isKnownItemId(id: unknown): id is SidebarMenuItemId {
   return SIDEBAR_MENU_ITEM_IDS.some(itemId => itemId === id);
 }
 
+/** Ids saved before an item was renamed: Bank Sync became Connections. */
+const RENAMED_ITEM_IDS: Record<string, SidebarMenuItemId> = {
+  'bank-sync': 'connections',
+};
+
+function currentItemId(id: unknown): unknown {
+  return typeof id === 'string' ? (RENAMED_ITEM_IDS[id] ?? id) : id;
+}
+
 export function getDefaultSidebarMenuItems(): SidebarMenuItem[] {
   return SIDEBAR_MENU_ITEM_IDS.map(id => ({
     id,
@@ -76,19 +85,17 @@ export function parseSidebarMenuItems(
       const parsed: unknown = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         for (const entry of parsed) {
-          if (
-            entry &&
-            typeof entry === 'object' &&
-            'id' in entry &&
-            isKnownItemId(entry.id) &&
-            !saved.some(item => item.id === entry.id)
-          ) {
+          if (!entry || typeof entry !== 'object' || !('id' in entry)) {
+            continue;
+          }
+          const id = currentItemId(entry.id);
+          if (isKnownItemId(id) && !saved.some(item => item.id === id)) {
             saved.push({
-              id: entry.id,
+              id,
               hidden:
                 'hidden' in entry &&
                 entry.hidden === true &&
-                !isSidebarMenuItemLocked(entry.id),
+                !isSidebarMenuItemLocked(id),
             });
           }
         }
@@ -122,7 +129,7 @@ export function parseSidebarStartPage(
   // Review is chosen, never a fallback: it arrived after people had menus,
   // and adding it must not change where anyone's budget opens.
   return (
-    items.find(item => item.id === raw) ??
+    items.find(item => item.id === currentItemId(raw)) ??
     items.find(item => item.id !== 'review') ??
     items[0]
   ).id;

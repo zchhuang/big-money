@@ -145,7 +145,7 @@ const CASES: Case[] = [
     reason: 'account-unavailable',
     hasRow: false,
     why: 'Its account is closed or deleted, so bank sync does not add it.',
-    ends: 'Reopen the account, or map the bank account to another account in Bank Sync.',
+    ends: 'Reopen the account, or map the bank account to another account in Connections.',
   },
   {
     kind: 'removal',
@@ -222,7 +222,7 @@ const CASES: Case[] = [
     reason: 'account-unavailable',
     hasRow: false,
     why: 'The account is closed or deleted, so bank sync does not set its starting balance.',
-    ends: 'Reopen the account, or map the bank account to another account in Bank Sync.',
+    ends: 'Reopen the account, or map the bank account to another account in Connections.',
   },
   {
     kind: 'opening',

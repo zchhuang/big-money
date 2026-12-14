@@ -104,7 +104,7 @@ Where the code differs from this document, this document is the target:
   `theme.warningText`, which is Bullion until a warning color is chosen.
   **The Review Queue** is built
   (`components/review/`, route `/review`). **Source Health** is built for bank
-  connections on Bank Sync (`components/banksync/BankConnections.tsx`); the
+  connections on Connections (`components/banksync/BankConnections.tsx`); the
   phone alert above the review queue is not.
 - `.impeccable/design.json` was generated from the earlier implementation
   write-up, not from this file. Regenerate it before relying on it.

@@ -224,14 +224,8 @@ function getBudgetTourSteps({
         <Trans>
           Transactions live in accounts, so adding your first account is the
           best way to get started with {{ appName: APP_NAME }}. Click here to
-          add one. You can enter transactions yourself, or{' '}
-          <Link
-            variant="external"
-            to="https://actualbudget.org/docs/advanced/bank-sync"
-          >
-            link the account to your bank
-          </Link>{' '}
-          to import them automatically.
+          add one. Connect your bank through Plaid to collect transactions
+          automatically, or add an account by hand and enter them yourself.
         </Trans>
       ),
     },

@@ -4,7 +4,7 @@ type SettingsSection =
   | 'General'
   | 'Payees'
   | 'Rules'
-  | 'Bank Sync'
+  | 'Connections'
   | 'Tags'
   | 'Advanced'
   | 'Experimental';
