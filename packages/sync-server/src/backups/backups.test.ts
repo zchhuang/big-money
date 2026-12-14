@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  copyFileSync,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -11,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { gzipSync } from 'node:zlib';
 
@@ -476,6 +477,76 @@ describe('restore refuses', () => {
     expect(existsSync(join(dataDir, 'server-files', 'account.sqlite'))).toBe(
       true,
     );
+  });
+
+  it('nothing over a target that holds only the default backup folder, and keeps that folder out of --replace', async () => {
+    // The default folder (M2.1) is <data>/backups, so a restore onto the
+    // same data folder reads its archive from inside the target.
+    const inside = join(dataDir, 'backups');
+    mkdirSync(inside, { recursive: true });
+    const name = basename(archive);
+    copyFileSync(archive, join(inside, name));
+    copyFileSync(`${archive}.sha256`, join(inside, `${name}.sha256`));
+
+    const report = await restoreBackup(restoreOptions(join(inside, name)));
+    expect(report.movedAside).toBeNull();
+    expect(existsSync(join(dataDir, 'server-files', 'account.sqlite'))).toBe(
+      true,
+    );
+
+    const again = await restoreBackup({
+      ...restoreOptions(join(inside, name)),
+      replace: true,
+    });
+    // The old data moved aside; the backups stayed where they were.
+    expect(readdirSync(again.movedAside!)).not.toContain('backups');
+    expect(readdirSync(inside)).toEqual([name, `${name}.sha256`]);
+  });
+
+  it('anything a BACKUP_DIR inside the data folder holds, and refuses one that would move aside with its parent', async () => {
+    // A BACKUP_DIR of any name at the top of the data folder stays put.
+    const custom = join(dataDir, 'nightly');
+    mkdirSync(custom, { recursive: true });
+    const name = basename(archive);
+    copyFileSync(archive, join(custom, name));
+    writeFileSync(join(custom, 'older.tar.gz.age'), 'an older backup');
+    writeFileSync(join(dataDir, 'old-data'), 'old');
+    const restored = await restoreBackup({
+      ...restoreOptions(archive),
+      replace: true,
+      keep: [custom],
+    });
+    expect(readdirSync(restored.movedAside!)).toEqual(['old-data']);
+    expect(readdirSync(custom).sort()).toEqual(
+      [name, 'older.tar.gz.age'].sort(),
+    );
+
+    // A BACKUP_DIR deeper inside: refused, and nothing moves.
+    const nested = join(dataDir, 'server-files', 'backups');
+    mkdirSync(nested, { recursive: true });
+    const before = readdirSync(dataDir).sort();
+    await expectCode(
+      restoreBackup({
+        ...restoreOptions(archive),
+        replace: true,
+        keep: [nested],
+      }),
+      'backups-inside-data',
+    );
+    expect(readdirSync(dataDir).sort()).toEqual(before);
+  });
+
+  it('the backup being restored when it lies at the top of the target', async () => {
+    mkdirSync(dataDir);
+    const top = join(dataDir, basename(archive));
+    copyFileSync(archive, top);
+    writeFileSync(join(dataDir, 'old-data'), 'old');
+    const report = await restoreBackup({
+      ...restoreOptions(top),
+      replace: true,
+    });
+    expect(readdirSync(report.movedAside!)).toEqual(['old-data']);
+    expect(existsSync(top)).toBe(true);
   });
 
   it('a backup from a newer server version', async () => {

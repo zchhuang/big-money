@@ -16,6 +16,7 @@ import Database from 'better-sqlite3';
 import { readBackupConfig } from './config';
 import { generateBackupKey } from './keys';
 import { defaultLayout } from './models';
+import { applyBackupSettingsSchema, storeBackupSettings } from './settings';
 import {
   backupBeforeMigrations,
   removeStaleStagingAtStart,
@@ -100,8 +101,9 @@ describe('the backup before migrations', () => {
       () => server(KNOWN.slice(0, 1)),
       { BACKUP_BEFORE_MIGRATIONS: 'off' },
     ],
+    ['BACKUP=off', () => server(KNOWN.slice(0, 1)), { BACKUP: 'off' }],
     [
-      'backups are not configured',
+      'no backup key is set or saved yet',
       () => server(KNOWN.slice(0, 1)),
       { BACKUP_DIR: '', BACKUP_RECIPIENTS: '' },
     ],
@@ -113,7 +115,37 @@ describe('the backup before migrations', () => {
       backupBeforeMigrations({ ...options(env), onBackingUp }),
     ).resolves.toBeNull();
     expect(existsSync(backupsDir)).toBe(false);
+    expect(existsSync(join(dataDir, 'backups'))).toBe(false);
     expect(onBackingUp).not.toHaveBeenCalled();
+  });
+
+  it('upgrades without a backup, and says so, when no key is saved yet', async () => {
+    server(KNOWN.slice(0, 1));
+    const log = vi.fn();
+    await expect(
+      backupBeforeMigrations({ ...options({ BACKUP_RECIPIENTS: '' }), log }),
+    ).resolves.toBeNull();
+    expect(log).toHaveBeenCalledWith(
+      'Upgrading without a backup first: no backup key is saved yet. The server owner sets one in Settings.',
+    );
+  });
+
+  it('backs up with the key the app saved, into the data folder, and never backs up that folder', async () => {
+    server(KNOWN.slice(0, 2));
+    const db = new Database(join(dataDir, 'server-files', 'account.sqlite'));
+    applyBackupSettingsSchema(db);
+    storeBackupSettings(db, { recipient });
+    db.close();
+    // An earlier backup already in the default folder.
+    mkdirSync(join(dataDir, 'backups'));
+    writeFileSync(join(dataDir, 'backups', 'big-money-older.tar.gz.age'), 'x');
+    const result = await backupBeforeMigrations(
+      options({ BACKUP_DIR: '', BACKUP_RECIPIENTS: '' }),
+    );
+    expect(readdirSync(join(dataDir, 'backups'))).toContain(result?.name);
+    expect(
+      result?.manifest.files.filter(file => file.path.includes('backups')),
+    ).toEqual([]);
   });
 
   it('reports a growing total as the backup advances, at most every 10 seconds', async () => {

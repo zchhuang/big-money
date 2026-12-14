@@ -17,6 +17,7 @@ import type { PreferencesHandlers } from '#server/preferences/app';
 import type { ReportsHandlers } from '#server/reports/app';
 import type { RulesHandlers } from '#server/rules/app';
 import type { SchedulesHandlers } from '#server/schedules/app';
+import type { ServerBackupsHandlers } from '#server/server-backups/app';
 import type { SpreadsheetHandlers } from '#server/spreadsheet/app';
 import type { SyncHandlers } from '#server/sync/app';
 import type { TagsHandlers } from '#server/tags/app';
@@ -42,6 +43,7 @@ export type Handlers = {} & ServerHandlers &
   AdminHandlers &
   ToolsHandlers &
   FinancialHandlers &
+  ServerBackupsHandlers &
   CategorizationHandlers &
   AccountHandlers &
   AccountGroupsHandlers &

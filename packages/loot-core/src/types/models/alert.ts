@@ -40,13 +40,15 @@ export type BackupProblem =
 
 /**
  * The server's scheduled backups need its owner: the last run failed for
- * good, or none succeeded in 48 hours. Raised only for the server owner's
- * personal profile. Times and a problem code only, never a path.
+ * good, none succeeded in 48 hours, or no backup key is saved yet. Raised
+ * only for the server owner's personal profile. Times and a problem code
+ * only, never a path.
  */
 export type BackupAttentionAlert = {
   type: 'backup.attention';
   payload: {
-    reason: 'failed' | 'stale';
+    /** `no-key`: on, but the owner has not saved a backup key yet. */
+    reason: 'failed' | 'stale' | 'no-key';
     lastSuccessAt: string | null;
     lastFailureAt: string | null;
     /** For `failed`: what went wrong. */
@@ -54,6 +56,15 @@ export type BackupAttentionAlert = {
     /** For `offsite-skipped`: how many backups could not be uploaded. */
     skipped?: number;
   };
+};
+
+/**
+ * The server owner replaced the backup key. Backups made before `changedAt`
+ * still need the old private key. Raised only for the server owner.
+ */
+export type BackupKeyChangedAlert = {
+  type: 'backup.key-changed';
+  payload: { changedAt: string };
 };
 
 /**
@@ -144,6 +155,7 @@ export type AlertSettingsChange = {
 export type AlertEntity = (
   | ConnectionAttentionAlert
   | BackupAttentionAlert
+  | BackupKeyChangedAlert
   | TransactionLargeAlert
   | BalanceLowAlert
 ) & {

@@ -252,6 +252,9 @@ backup, and the vault key to open sealed bank data inside it.
 - [x] M1 — CLI backup and restore, drill test, BACKUP.md
 - [x] M2 — schedule, retention, health, backup before migrations, the
       owner's `backup.attention` alert (branch `claude/w8-2-m2-backup-schedule`)
+- [x] M2.1 — backups on by default: default folder, the key made in the
+      app (public half only to the server), `BACKUP=off` and an owner-only
+      switch (branch `claude/w8-2-m2-1-backups-default`)
 - [x] M3 — off-site target (optional): `backups.offsite` mirror to an
       S3-compatible bucket, `--from-offsite`, `backup:list` (branch
       `claude/w8-2-m3-offsite`); the owner's real-bucket run is still to do

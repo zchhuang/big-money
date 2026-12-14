@@ -2,6 +2,7 @@
 import * as fs from '#platform/server/fs';
 import * as sqlite from '#platform/server/sqlite';
 import * as cloudStorage from '#server/cloud-storage';
+import { DROP_REPLACEMENTS_SQL } from '#server/financial-sync/replacement';
 import { handlers } from '#server/main';
 import { waitOnSpreadsheet } from '#server/sheet';
 
@@ -36,6 +37,8 @@ export async function importActual(_filepath: string, buffer: Buffer) {
           DELETE FROM kvcache_key;
         `,
   );
+  // A replacement's undo record belongs to the device that made it.
+  sqlite.execQuery(sqliteDb, DROP_REPLACEMENTS_SQL);
   sqlite.closeDatabase(sqliteDb);
 
   // Load the budget, force everything to be computed, and try

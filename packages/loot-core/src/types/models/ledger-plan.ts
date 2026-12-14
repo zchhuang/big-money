@@ -422,4 +422,19 @@ export type MappingPreview = {
    * when they changed since.
    */
   revision: string;
+  /**
+   * In a preview of a replacement (W2.3 slice 4): the replaced account's
+   * rows in this budget, each its canonical transaction and budget row,
+   * and its opening row. Not part of the revision. Missing otherwise, and
+   * from servers older than slice 4 M2b.
+   */
+  replaced?: {
+    rows: Array<{ canonicalId: string; actualTransactionId: string }>;
+    opening: string | null;
+    /**
+     * `start-date`: the old account has more row links than the undo keeps
+     * (20,000), so undoing it puts back only its start date.
+     */
+    undo: 'exact' | 'start-date';
+  };
 };

@@ -14,6 +14,7 @@ import {
   createAlertStore,
   enqueueEvaluation,
 } from './alerts/index';
+import { alertsVaultKey } from './alerts/vault-key';
 import * as accountApp from './app-account';
 import * as akahuApp from './app-akahu/app-akahu.js';
 import * as corsApp from './app-cors-proxy';
@@ -24,11 +25,13 @@ import * as secretApp from './app-secrets';
 import * as simpleFinApp from './app-simplefin/app-simplefin';
 import * as syncApp from './app-sync';
 import {
+  backupSetupChanged,
   plaidRuntimeForJobs,
   startBackgroundJobs as startBackgroundJobsFor,
 } from './background-jobs';
-import { backupHealth, offsiteHealth } from './backups/health';
-import { backupJobDepsFromEnv } from './backups/runtime';
+import { backupStatusHealth } from './backups/health';
+import { createBackupsRouter } from './backups/router';
+import { backupJobDepsFromEnv, currentBackupSetup } from './backups/runtime';
 import { allowsFixtureData, createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
 import {
@@ -101,6 +104,17 @@ app.use('/akahu', akahuApp.handlers);
 app.use('/enablebanking', enableBankingApp.handlers);
 app.use('/secret', secretApp.handlers);
 app.use('/plaid', plaidHandlers);
+// The server owner's backup settings (W8.2 M2.1), whatever the environment:
+// with BACKUP=off they say so, and the switch is locked.
+app.use(
+  '/backups',
+  createBackupsRouter({
+    accountDb: () => getAccountDb().db,
+    setup: () => currentBackupSetup(getAccountDb().db),
+    offsite: () => Boolean(backups?.offsite),
+    onChanged: backupSetupChanged,
+  }),
+);
 // Financial records are sealed with the Plaid encryption key, so the financial
 // API is available exactly when Plaid is configured.
 app.use(
@@ -120,22 +134,21 @@ app.use(
   ),
 );
 
-// Alerts describe what Plaid collects and are sealed with its key, so the
-// inbox is on exactly when Plaid is configured; without it the list is empty.
+// Alerts are sealed with the server's vault key, so the inbox is on exactly
+// when it is set (with or without Plaid: backup alerts need no bank); without
+// it the list is empty.
 app.use(
   '/alerts',
   createAlertsRouter(
+    // Sealed with the vault key, Plaid or not (backup alerts need no bank).
     profileId => {
-      const plaid = readPlaidConfig();
-      return plaid
-        ? createAlertStore(
-            getAccountDb().db,
-            createVault(plaid.encryptionKey),
-            profileId,
-          )
+      const vaultKey = alertsVaultKey();
+      return vaultKey
+        ? createAlertStore(getAccountDb().db, createVault(vaultKey), profileId)
         : null;
     },
     Date.now,
+    // Alert settings name financial accounts, which exist only with Plaid.
     profileId => {
       const plaid = readPlaidConfig();
       if (!plaid) return null;
@@ -205,20 +218,17 @@ app.get('/info', (_req, res) => {
 app.get('/health', (_req, res) => {
   const jobs = serverJobsHealth();
   const serverJobs = getServerJobs();
+  const backupsHealth = backupStatusHealth(
+    backups?.setup?.() ?? null,
+    serverJobs,
+    backups?.offsite ? (backups.offsiteReport ?? null) : null,
+  );
   res.status(200).json({
     status: 'UP',
     ...(jobs ? { jobs } : {}),
-    // Times and flags only: this route is unauthenticated.
-    ...(backups && serverJobs
-      ? {
-          backups: {
-            ...backupHealth(serverJobs),
-            ...(backups.offsite
-              ? { offsite: offsiteHealth(serverJobs, backups.offsiteReport) }
-              : {}),
-          },
-        }
-      : {}),
+    // Times and flags only: this route is unauthenticated. Left out while
+    // backups are off.
+    ...(backupsHealth ? { backups: backupsHealth } : {}),
   });
 });
 
@@ -297,7 +307,7 @@ export function parseHTTPSConfig(value: string) {
 // the server take over SIGTERM and SIGINT, to hand running jobs back first.
 // It then raises the signal again, so the process still ends by that signal
 // as stock Actual does (exit status 143 or 130, not 0).
-// Backups (W8.2) are on when BACKUP_DIR or BACKUP_RECIPIENTS is set.
+// Backups (W8.2) are on unless BACKUP=off (M2.1).
 const backups = backupJobDepsFromEnv(() => getAccountDb().db);
 
 function startBackgroundJobs() {

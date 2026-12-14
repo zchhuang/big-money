@@ -1,3 +1,5 @@
+import { getClock } from '@actual-app/crdt';
+
 import * as asyncStorage from '#platform/server/asyncStorage';
 import * as connection from '#platform/server/connection';
 import * as db from '#server/db';
@@ -6,6 +8,12 @@ import {
   readBankBalanceCheck,
   saveBankBalances,
 } from '#server/financial-sync/bank-balance';
+import * as replacement from '#server/financial-sync/replacement';
+import {
+  readReplacement,
+  REPLACEMENT_LIMITS,
+  writeReplacement,
+} from '#server/financial-sync/replacement';
 import * as requests from '#server/post';
 import { loadPrefs, savePrefs } from '#server/prefs';
 import { getServer } from '#server/server-config';
@@ -827,6 +835,854 @@ describe('financial account history preview and adoption', () => {
     await syncing;
     expect(calls.some(([path]) => path.endsWith('/map'))).toBe(false);
     expect(await importedIdOf(id)).toBe('ofx-1');
+  });
+});
+
+describe('replacing a re-linked bank account in the budget', () => {
+  const previewAccount = app.handlers['financial-account-preview'];
+  const mapAccount = app.handlers['financial-account-map'];
+  const undoReplacement = app.handlers['financial-account-replace-undo'];
+  const syncLedger = app.handlers['financial-sync'];
+  const planned = (id: string, date: string, amount: number) => ({
+    account: 'acct-open',
+    date,
+    amount,
+    imported_id: `big-money:${id}`,
+    imported_payee: `Bank ${id}`,
+    pending: false,
+  });
+  let calls: Array<[string, unknown]>;
+  // The server, with each link's mapping as it holds it: the old link fills
+  // the budget account until a replacement. /preview with `replaces`
+  // answers the new link's rows and the old link's rows here; /map moves
+  // the mapping as the server would (refusing a stale one), or answers
+  // `mapAnswer`; /plan answers `plan`. `opening` gives both links an
+  // opening, the old one's at that row; `lost` loses /map's answer after
+  // the server did, or did not, apply it; `accountsFail` fails /accounts.
+  type Server = {
+    mapping: Record<string, string | null>;
+    mapAnswer: unknown;
+    lost?: 'applied' | 'not-applied';
+    accountsFail: boolean;
+    plan: LedgerPlan;
+  };
+  function fakeServer(
+    old: Array<{ canonicalId: string; actualTransactionId: string }>,
+    mapAnswer: unknown = null,
+    {
+      opening,
+      lost,
+      undo = 'exact',
+    }: {
+      opening?: string;
+      lost?: 'applied' | 'not-applied';
+      undo?: 'exact' | 'start-date';
+    } = {},
+  ): Server {
+    calls = [];
+    const server: Server = {
+      mapping: { 'old-account': 'acct-open', 'new-account': null },
+      mapAnswer,
+      lost,
+      accountsFail: false,
+      plan: { upserts: [], deletions: [], excluded: [] },
+    };
+    vi.spyOn(requests, 'post').mockImplementation(async (url, body) => {
+      const path = String(url).slice(
+        String(getServer()?.FINANCIAL_SERVER).length,
+      );
+      calls.push([path, body]);
+      if (path === '/accounts') {
+        if (server.accountsFail) throw new PostError('network-failure');
+        return Object.entries(server.mapping).map(([id, actualAccountId]) => ({
+          ...serverAccount,
+          id,
+          actualAccountId,
+        }));
+      }
+      if (path === '/plan') return server.plan;
+      if (path === '/acknowledge') return {};
+      if (path.endsWith('/preview')) {
+        return {
+          upserts: [
+            {
+              canonicalId: 'new-rent',
+              actualTransactionId: null,
+              transaction: planned('new-rent', '2026-11-03', -120000),
+            },
+            {
+              canonicalId: 'new-fee',
+              actualTransactionId: null,
+              transaction: planned('new-fee', '2026-11-09', -300),
+            },
+          ],
+          openings: opening
+            ? [
+                {
+                  financialAccountId: 'new-account',
+                  actualTransactionId: null,
+                  transaction: planned('new-opening', '2026-11-01', 50000),
+                },
+              ]
+            : [],
+          deletions: [],
+          transfers: [],
+          walletRows: [],
+          revision: 'r'.repeat(64),
+          ...((body as { replaces?: string }).replaces
+            ? { replaced: { rows: old, opening: opening ?? null, undo } }
+            : {}),
+        };
+      }
+      if (server.mapAnswer instanceof Error) throw server.mapAnswer;
+      const id = decodeURIComponent(path.split('/')[2]);
+      const { actualAccountId, replaces } = body as {
+        actualAccountId: string;
+        replaces?: string;
+      };
+      if (
+        replaces !== undefined &&
+        server.mapping[replaces] !== actualAccountId
+      ) {
+        throw new PostError('financial-replace-mismatch');
+      }
+      if (server.lost !== 'not-applied') {
+        if (replaces !== undefined) server.mapping[replaces] = null;
+        server.mapping[id] = actualAccountId;
+      }
+      if (server.lost) throw new PostError('network-failure');
+      return { ...serverAccount, id, actualAccountId };
+    });
+    return server;
+  }
+  async function seedOld() {
+    const rent = await db.insertTransaction({
+      account: 'acct-open',
+      date: '2026-11-03',
+      amount: -120000,
+      imported_id: 'big-money:old-rent',
+      notes: 'November rent',
+    });
+    const kept = await db.insertTransaction({
+      account: 'acct-open',
+      date: '2026-11-20',
+      amount: -999,
+      imported_id: 'big-money:old-kept',
+    });
+    return {
+      rent,
+      kept,
+      old: [
+        { canonicalId: 'old-rent', actualTransactionId: rent },
+        { canonicalId: 'old-kept', actualTransactionId: kept },
+      ],
+    };
+  }
+  async function rows() {
+    return db.all<Record<string, unknown>>(
+      "SELECT * FROM v_transactions_internal WHERE account = 'acct-open' ORDER BY id",
+    );
+  }
+  async function previewed() {
+    const result = await previewAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      replaces: 'old-account',
+    });
+    if (!('data' in result)) throw new Error(result.error);
+    return result.data;
+  }
+
+  it("previews the old link's rows the new one takes over and the ones it keeps, and counts only the rest as added", async () => {
+    const { rent, kept, old } = await seedOld();
+    fakeServer(old);
+    const preview = await previewed();
+    expect(calls.find(([path]) => path.endsWith('/preview'))?.[1]).toEqual(
+      expect.objectContaining({ replaces: 'old-account' }),
+    );
+    expect(preview.replacement).toEqual({
+      replaces: 'old-account',
+      adopt: [{ importedId: 'big-money:new-rent', rowId: rent }],
+      choose: [],
+      kept: [kept],
+      opening: null,
+      undo: 'exact',
+    });
+    // Only the fee is new: the rent is the old row, taken over.
+    expect(preview.summary.rows).toBe(1);
+    expect(preview.overlaps).toEqual([]);
+  });
+
+  it('says when the undo will put back only the start date', async () => {
+    const { old } = await seedOld();
+    fakeServer(old, null, { undo: 'start-date' });
+    expect((await previewed()).replacement?.undo).toBe('start-date');
+  });
+
+  it('writes the new import IDs and maps in the replacement, sending what it took over', async () => {
+    const { rent, old } = await seedOld();
+    fakeServer(old);
+    const preview = await previewed();
+    const before = await rows();
+    const result = await mapAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: { adopt: preview.replacement?.adopt ?? [], opening: null },
+    });
+    expect(result).toEqual({
+      data: expect.objectContaining({ id: 'new-account' }),
+    });
+    expect(calls.filter(([path]) => path.endsWith('/map'))).toEqual([
+      [
+        '/accounts/new-account/map',
+        {
+          actualAccountId: 'acct-open',
+          importStartDate: '2026-11-01',
+          offBudget: false,
+          previewRevision: preview.revision,
+          budgetCurrency: 'USD',
+          replaces: 'old-account',
+          adopt: [{ canonicalId: 'new-rent', actualTransactionId: rent }],
+        },
+      ],
+    ]);
+    const after = await rows();
+    expect(after.find(row => row.id === rent)).toEqual({
+      ...before.find(row => row.id === rent),
+      imported_id: 'big-money:new-rent',
+    });
+  });
+
+  it('puts the rows back when the server refuses the replacement', async () => {
+    const { old } = await seedOld();
+    fakeServer(old, new PostError('financial-preview-changed'));
+    const preview = await previewed();
+    const before = await rows();
+    const result = await mapAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: { adopt: preview.replacement?.adopt ?? [], opening: null },
+    });
+    expect(result).toEqual({ error: 'financial-preview-changed' });
+    expect(await rows()).toEqual(before);
+    // Nothing to undo.
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      error: 'financial-replacement-not-found',
+    });
+  });
+
+  it('maps nothing when a row changed since the preview', async () => {
+    const { rent, old } = await seedOld();
+    fakeServer(old);
+    const preview = await previewed();
+    await db.deleteTransaction({ id: rent });
+    const result = await mapAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: { adopt: preview.replacement?.adopt ?? [], opening: null },
+    });
+    expect(result).toEqual({ error: 'financial-adoption-changed' });
+    expect(calls.filter(([path]) => path.endsWith('/map'))).toEqual([]);
+  });
+
+  it("takes over the old link's opening row for the new link's opening", async () => {
+    const { old } = await seedOld();
+    const openingRow = await db.insertTransaction({
+      account: 'acct-open',
+      date: '2026-10-31',
+      amount: 50000,
+      imported_id: 'big-money:opening:old-account',
+      starting_balance_flag: true,
+    });
+    fakeServer(old, null, { opening: openingRow });
+    const preview = await previewed();
+    expect(preview.replacement?.opening).toBe(openingRow);
+    // No second Starting Balance is counted.
+    expect(preview.summary.opening).toBeNull();
+    await mapAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: {
+        adopt: preview.replacement?.adopt ?? [],
+        opening: preview.replacement?.opening ?? null,
+      },
+    });
+    expect(calls.find(([path]) => path.endsWith('/map'))?.[1]).toEqual(
+      expect.objectContaining({ adoptOpening: openingRow }),
+    );
+  });
+
+  it.each([
+    ['keeps the rows when the server replaced', 'applied' as const],
+    ['puts the rows back when it did not', 'not-applied' as const],
+  ])('after a lost answer, %s', async (_, lost) => {
+    const { rent, old } = await seedOld();
+    fakeServer(old, null, { lost });
+    const preview = await previewed();
+    const result = await mapAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: { adopt: preview.replacement?.adopt ?? [], opening: null },
+    });
+    const row = (await rows()).find(r => r.id === rent);
+    if (lost === 'applied') {
+      expect(result).toEqual({
+        data: expect.objectContaining({ id: 'new-account' }),
+      });
+      expect(row?.imported_id).toBe('big-money:new-rent');
+    } else {
+      expect(result).toEqual({ error: 'network-failure' });
+      expect(row?.imported_id).toBe('big-money:old-rent');
+    }
+  });
+
+  it('undoes the replacement on the server and in the budget, exactly', async () => {
+    const { old } = await seedOld();
+    fakeServer(old);
+    const preview = await previewed();
+    const before = await rows();
+    await mapAccount({
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: { adopt: preview.replacement?.adopt ?? [], opening: null },
+    });
+    calls = [];
+    const undone = await undoReplacement({ actualAccountId: 'acct-open' });
+    expect(undone).toEqual({ data: expect.anything() });
+    // The old link maps back, replacing the new one.
+    expect(calls.filter(([path]) => path.endsWith('/map'))).toEqual([
+      [
+        '/accounts/old-account/map',
+        {
+          actualAccountId: 'acct-open',
+          importStartDate: null,
+          offBudget: false,
+          replaces: 'new-account',
+        },
+      ],
+    ]);
+    expect(await rows()).toEqual(before);
+  });
+
+  // The replacement as far as the budget write: what a device killed
+  // before the server call, or before its answer, leaves.
+  async function writtenOnly(rent: string) {
+    await writeReplacement('acct-open', {
+      replaces: 'old-account',
+      account: 'new-account',
+      adopt: [{ importedId: 'big-money:new-rent', rowId: rent }],
+      opening: null,
+    });
+  }
+  function replaceArgs(preview: {
+    revision: string;
+    replacement?: { adopt: Array<{ importedId: string; rowId: string }> };
+  }) {
+    return {
+      id: 'new-account',
+      actualAccountId: 'acct-open',
+      importStartDate: '2026-11-01',
+      previewRevision: preview.revision,
+      replaces: 'old-account',
+      replacement: { adopt: preview.replacement?.adopt ?? [], opening: null },
+    };
+  }
+  // Fails `db.updateTransaction` from its `from`th call on, until restored.
+  function failWritesFrom(from: number) {
+    const original = db.updateTransaction;
+    let call = 0;
+    return vi.spyOn(db, 'updateTransaction').mockImplementation(async t => {
+      call += 1;
+      if (call >= from) throw new Error('disk');
+      return original(t);
+    });
+  }
+
+  it.each([
+    ['the next sync', async () => syncLedger({ refresh: false })],
+    ['an undo', async () => undoReplacement({ actualAccountId: 'acct-open' })],
+  ])(
+    'puts the rows back when the server never got the replacement, found by %s',
+    async (_, recover) => {
+      const { rent, old } = await seedOld();
+      fakeServer(old);
+      const before = await rows();
+      await writtenOnly(rent);
+      await recover();
+      expect(await rows()).toEqual(before);
+      expect(await readReplacement('acct-open')).toBeNull();
+    },
+  );
+
+  it('replaces again after a replacement the server never got', async () => {
+    const { rent, old } = await seedOld();
+    fakeServer(old);
+    await writtenOnly(rent);
+    const preview = await previewed();
+    expect(await mapAccount(replaceArgs(preview))).toEqual({
+      data: expect.objectContaining({ id: 'new-account' }),
+    });
+    expect((await rows()).find(r => r.id === rent)?.imported_id).toBe(
+      'big-money:new-rent',
+    );
+  });
+
+  it('keeps a replacement the server made before the device stopped, and can still undo it', async () => {
+    const { rent, old } = await seedOld();
+    const server = fakeServer(old);
+    const before = await rows();
+    await writtenOnly(rent);
+    server.mapping = { 'old-account': null, 'new-account': 'acct-open' };
+    await syncLedger({ refresh: false });
+    expect(await readReplacement('acct-open')).toMatchObject({
+      phase: 'server-confirmed',
+    });
+    expect((await rows()).find(r => r.id === rent)?.imported_id).toBe(
+      'big-money:new-rent',
+    );
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      data: expect.anything(),
+    });
+    expect(await rows()).toEqual(before);
+  });
+
+  it('leaves an unresolved replacement as it is while the server cannot be read', async () => {
+    const { rent, old } = await seedOld();
+    const server = fakeServer(old);
+    await writtenOnly(rent);
+    const written = await rows();
+    server.accountsFail = true;
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      error: 'financial-replacement-unresolved',
+    });
+    await syncLedger({ refresh: false });
+    expect(await rows()).toEqual(written);
+    expect(await readReplacement('acct-open')).toMatchObject({
+      phase: 'budget-written',
+    });
+  });
+
+  it('says so when the rows cannot be put back after a refusal, and the next sync puts them back', async () => {
+    const { old } = await seedOld();
+    const server = fakeServer(old, new PostError('financial-preview-changed'));
+    const preview = await previewed();
+    const before = await rows();
+    // The write's one row succeeds; the revert fails.
+    const failing = failWritesFrom(2);
+    expect(await mapAccount(replaceArgs(preview))).toEqual({
+      error: 'financial-adoption-not-undone',
+    });
+    failing.mockRestore();
+    server.mapAnswer = null;
+    await syncLedger({ refresh: false });
+    expect(await rows()).toEqual(before);
+    expect(await readReplacement('acct-open')).toBeNull();
+  });
+
+  it('finishes an undo whose budget step failed, without asking the server again', async () => {
+    const { old } = await seedOld();
+    fakeServer(old);
+    const preview = await previewed();
+    const before = await rows();
+    await mapAccount(replaceArgs(preview));
+    const failing = failWritesFrom(1);
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      error: 'financial-undo-not-finished',
+    });
+    failing.mockRestore();
+    calls = [];
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      data: expect.objectContaining({ id: 'old-account' }),
+    });
+    expect(calls.filter(([path]) => path.endsWith('/map'))).toEqual([]);
+    expect(await rows()).toEqual(before);
+  });
+
+  it('finishes an undo whose answer was lost while the server could not be read', async () => {
+    const { old } = await seedOld();
+    const server = fakeServer(old);
+    const preview = await previewed();
+    const before = await rows();
+    await mapAccount(replaceArgs(preview));
+    server.lost = 'applied';
+    server.accountsFail = true;
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      error: 'financial-undo-not-finished',
+    });
+    server.lost = undefined;
+    server.accountsFail = false;
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      data: expect.objectContaining({ id: 'old-account' }),
+    });
+    expect(await rows()).toEqual(before);
+  });
+
+  it('forgets the undo at the first sync that writes a new row of the new link, not at one that acknowledges the taken-over rows', async () => {
+    const { rent, old } = await seedOld();
+    const server = fakeServer(old);
+    const preview = await previewed();
+    await mapAccount(replaceArgs(preview));
+    // The taken-over rent, found by its import ID and acknowledged again
+    // (a server that has not recorded it says no row): the undo stays.
+    server.plan = {
+      upserts: [
+        {
+          canonicalId: 'new-rent',
+          actualTransactionId: null,
+          transaction: planned('new-rent', '2026-11-03', -120000),
+        },
+      ],
+      deletions: [],
+      excluded: [],
+    };
+    await syncLedger({ refresh: false });
+    expect(
+      calls.filter(([path]) => path === '/acknowledge').map(([, body]) => body),
+    ).toEqual([
+      expect.objectContaining({
+        transactions: [{ canonicalId: 'new-rent', actualTransactionId: rent }],
+      }),
+    ]);
+    expect(await readReplacement('acct-open')).not.toBeNull();
+    // The fee is new: written, and the undo goes with the server's.
+    server.plan = {
+      upserts: [
+        ...server.plan.upserts,
+        {
+          canonicalId: 'new-fee',
+          actualTransactionId: null,
+          transaction: planned('new-fee', '2026-11-09', -300),
+        },
+      ],
+      deletions: [],
+      excluded: [],
+    };
+    await syncLedger({ refresh: false });
+    expect(await readReplacement('acct-open')).toBeNull();
+  });
+
+  it('refuses a taken-over row whose new import ID is not a Big Money one, and writes nothing', async () => {
+    const { rent, old } = await seedOld();
+    fakeServer(old);
+    const preview = await previewed();
+    const before = await rows();
+    expect(
+      await mapAccount({
+        ...replaceArgs(preview),
+        replacement: {
+          adopt: [{ importedId: 'ofx-9', rowId: rent }],
+          opening: null,
+        },
+      }),
+    ).toEqual({ error: 'invalid-financial-adoption' });
+    expect(await rows()).toEqual(before);
+    expect(calls.filter(([path]) => path.endsWith('/map'))).toEqual([]);
+  });
+
+  // Runs `work` as device B: another CRDT node, and B's own local table,
+  // which never holds A's records (the table does not sync, and a file
+  // leaving A drops it); the synced rows are shared.
+  async function asDeviceB(work: () => Promise<unknown>) {
+    const nodeA = getClock().timestamp.node();
+    const tableA = db.runQuery<{
+      account: string;
+      node: string;
+      record: string;
+    }>('SELECT account, node, record FROM big_money_replacements', [], true);
+    db.runQuery('DELETE FROM big_money_replacements');
+    getClock().timestamp.setNode('ffffffffffffffff');
+    try {
+      await work();
+    } finally {
+      getClock().timestamp.setNode(nodeA);
+      db.runQuery('DELETE FROM big_money_replacements');
+      for (const { account, node, record } of tableA) {
+        db.runQuery(
+          'INSERT INTO big_money_replacements (account, node, record) VALUES (?, ?, ?)',
+          [account, node, record],
+        );
+      }
+    }
+  }
+
+  it("leaves another device's half-done replacement alone, so only the device that made it settles it", async () => {
+    const { rent, old } = await seedOld();
+    const server = fakeServer(old);
+    await writtenOnly(rent);
+    const written = await rows();
+    // Device B syncs while A's /map is still in flight, so the new link
+    // is not mapped yet.
+    await asDeviceB(async () => {
+      await syncLedger({ refresh: false });
+      expect(await rows()).toEqual(written);
+      expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+        error: 'financial-replacement-not-found',
+      });
+    });
+    // A's /map lands; A settles its own.
+    server.mapping = { 'old-account': null, 'new-account': 'acct-open' };
+    await syncLedger({ refresh: false });
+    expect(await rows()).toEqual(written);
+    expect(await readReplacement('acct-open')).toMatchObject({
+      phase: 'server-confirmed',
+    });
+  });
+
+  it("leaves another device's record alone when its own sync writes to the account", async () => {
+    const { old } = await seedOld();
+    const server = fakeServer(old);
+    await mapAccount(replaceArgs(await previewed()));
+    server.plan = {
+      upserts: [
+        {
+          canonicalId: 'new-fee',
+          actualTransactionId: null,
+          transaction: planned('new-fee', '2026-11-09', -300),
+        },
+      ],
+      deletions: [],
+      excluded: [],
+    };
+    await asDeviceB(() => syncLedger({ refresh: false }));
+    // A learns from the server that its undo ended.
+    expect(await readReplacement('acct-open')).not.toBeNull();
+  });
+
+  // Fails the budget's batches from the `from`th one on, where they apply
+  // their writes (after the steps inside them ran), until restored.
+  function failBatchesFrom(from: number) {
+    const original = db.transaction;
+    let call = 0;
+    return vi.spyOn(db, 'transaction').mockImplementation((fn, options) => {
+      call += 1;
+      if (call >= from) throw new Error('apply');
+      return original(fn, options);
+    });
+  }
+
+  it("keeps the record when the undo's budget writes fail to apply, and finishes on retry", async () => {
+    const { old } = await seedOld();
+    fakeServer(old);
+    const before = await rows();
+    await mapAccount(replaceArgs(await previewed()));
+    const failing = failBatchesFrom(1);
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      error: 'financial-undo-not-finished',
+    });
+    failing.mockRestore();
+    expect(await readReplacement('acct-open')).not.toBeNull();
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      data: expect.objectContaining({ id: 'old-account' }),
+    });
+    expect(await rows()).toEqual(before);
+  });
+
+  it('keeps the record when putting the rows back after a refusal fails to apply, and the next sync puts them back', async () => {
+    const { old } = await seedOld();
+    const server = fakeServer(old, new PostError('financial-preview-changed'));
+    const preview = await previewed();
+    const before = await rows();
+    // The write's batch applies; the revert's does not.
+    const failing = failBatchesFrom(2);
+    expect(await mapAccount(replaceArgs(preview))).toEqual({
+      error: 'financial-adoption-not-undone',
+    });
+    failing.mockRestore();
+    expect(await readReplacement('acct-open')).toMatchObject({
+      phase: 'budget-written',
+    });
+    server.mapAnswer = null;
+    await syncLedger({ refresh: false });
+    expect(await rows()).toEqual(before);
+    expect(await readReplacement('acct-open')).toBeNull();
+  });
+
+  it.each([
+    ['puts back the rows of its own half-done replacement', 'budget-written'],
+    [
+      'drops its own confirmed replacement, whose undo is gone',
+      'server-confirmed',
+    ],
+  ])(
+    'after this device got a new node (a reset or download), %s',
+    async (_, phase) => {
+      const { rent, old } = await seedOld();
+      fakeServer(old);
+      const before = await rows();
+      const node = getClock().timestamp.node();
+      getClock().timestamp.setNode('eeeeeeeeeeeeeeee');
+      try {
+        await writtenOnly(rent);
+        if (phase === 'server-confirmed') {
+          await replacement.confirmReplacement('acct-open');
+        }
+      } finally {
+        getClock().timestamp.setNode(node);
+      }
+      const written = await rows();
+      await syncLedger({ refresh: false });
+      // The server never mapped the new link: a half-done one is put back.
+      expect(await rows()).toEqual(
+        phase === 'budget-written' ? before : written,
+      );
+      expect(
+        db.runQuery('SELECT account FROM big_money_replacements', [], true),
+      ).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['a new replacement', 'map'],
+    ['an undo', 'undo'],
+  ])(
+    'after a new node, settles its own half-done replacement before %s, with no sync between',
+    async (_, step) => {
+      const { rent, old } = await seedOld();
+      fakeServer(old);
+      const before = await rows();
+      const node = getClock().timestamp.node();
+      getClock().timestamp.setNode('eeeeeeeeeeeeeeee');
+      try {
+        await writtenOnly(rent);
+      } finally {
+        getClock().timestamp.setNode(node);
+      }
+      if (step === 'map') {
+        // The server never got the first one: its rows go back, and the
+        // new one takes over the rent again from its old import ID.
+        const preview = await previewed();
+        expect(await mapAccount(replaceArgs(preview))).toEqual({
+          data: expect.objectContaining({ id: 'new-account' }),
+        });
+        expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual(
+          { data: expect.objectContaining({ id: 'old-account' }) },
+        );
+      } else {
+        expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual(
+          { error: 'financial-replacement-not-found' },
+        );
+      }
+      expect(await rows()).toEqual(before);
+    },
+  );
+
+  it('keeps the record out of the synced data', async () => {
+    const { old } = await seedOld();
+    fakeServer(old);
+    await mapAccount(replaceArgs(await previewed()));
+    expect(await readReplacement('acct-open')).not.toBeNull();
+    expect(
+      await db.all(
+        "SELECT id FROM preferences WHERE id LIKE 'big-money-replacement%'",
+      ),
+    ).toEqual([]);
+    expect(
+      await db.all(
+        "SELECT row FROM messages_crdt WHERE row LIKE '%replacement%'",
+      ),
+    ).toEqual([]);
+  });
+
+  it('offers no undo for an account above the row limit, and keeps none once the server replaced', async () => {
+    const { rent, old } = await seedOld();
+    fakeServer(old);
+    const limit = REPLACEMENT_LIMITS.undoRows;
+    REPLACEMENT_LIMITS.undoRows = 0;
+    try {
+      const preview = await previewed();
+      expect(preview.replacement?.undo).toBe('none');
+      expect(await mapAccount(replaceArgs(preview))).toEqual({
+        data: expect.objectContaining({ id: 'new-account' }),
+      });
+      expect((await rows()).find(r => r.id === rent)?.imported_id).toBe(
+        'big-money:new-rent',
+      );
+      expect(await readReplacement('acct-open')).toBeNull();
+      calls = [];
+      expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+        error: 'financial-replacement-not-found',
+      });
+      expect(calls.filter(([path]) => path.endsWith('/map'))).toEqual([]);
+    } finally {
+      REPLACEMENT_LIMITS.undoRows = limit;
+    }
+  });
+
+  it('keeps the undo the preview promised at exactly the row limit', async () => {
+    const { old } = await seedOld();
+    fakeServer(old);
+    const limit = REPLACEMENT_LIMITS.undoRows;
+    // The preview takes over one row: the rent.
+    REPLACEMENT_LIMITS.undoRows = 1;
+    try {
+      const preview = await previewed();
+      expect(preview.replacement?.undo).toBe('exact');
+      await mapAccount(replaceArgs(preview));
+      expect(await readReplacement('acct-open')).toMatchObject({
+        keepsUndo: true,
+        phase: 'server-confirmed',
+      });
+    } finally {
+      REPLACEMENT_LIMITS.undoRows = limit;
+    }
+  });
+
+  it('counts a sync as acknowledged when forgetting an ended undo fails', async () => {
+    const { old } = await seedOld();
+    const server = fakeServer(old);
+    await mapAccount(replaceArgs(await previewed()));
+    server.plan = {
+      upserts: [
+        {
+          canonicalId: 'new-fee',
+          actualTransactionId: null,
+          transaction: planned('new-fee', '2026-11-09', -300),
+        },
+      ],
+      deletions: [],
+      excluded: [],
+    };
+    vi.spyOn(replacement, 'endReplacementsWrittenBy').mockRejectedValue(
+      new Error('disk'),
+    );
+    expect(await syncLedger({ refresh: false })).toEqual({
+      data: expect.anything(),
+    });
+  });
+
+  it('keeps the replacement when the server says the undo expired, and forgets the undo', async () => {
+    const { old } = await seedOld();
+    const server = fakeServer(old);
+    const preview = await previewed();
+    await mapAccount(replaceArgs(preview));
+    const replaced = await rows();
+    server.mapAnswer = new PostError('financial-undo-expired');
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      error: 'financial-undo-expired',
+    });
+    expect(await rows()).toEqual(replaced);
+    expect(await undoReplacement({ actualAccountId: 'acct-open' })).toEqual({
+      error: 'financial-replacement-not-found',
+    });
   });
 });
 
