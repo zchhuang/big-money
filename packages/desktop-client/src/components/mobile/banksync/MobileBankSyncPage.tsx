@@ -30,7 +30,7 @@ import { useDispatch } from '#redux';
 import { BankSyncAccountsList } from './BankSyncAccountsList';
 
 export function MobileBankSyncPage() {
-  // Set when an alert opens Bank Sync on its connection.
+  // Set when an alert opens Connections on one of them.
   const [searchParams] = useSearchParams();
   const focusConnection = searchParams.get('connection');
   const { t } = useTranslation();
@@ -109,7 +109,7 @@ export function MobileBankSyncPage() {
     <Page
       header={
         <MobilePageHeader
-          title={t('Bank Sync')}
+          title={t('Connections')}
           leftContent={<SettingsBackButton />}
         />
       }

@@ -14,7 +14,7 @@ const titles = {
   payees: 'Payees',
   tags: 'Tags',
   rules: 'Rules',
-  'bank-sync': 'Bank Sync',
+  connections: 'Connections',
 };
 
 const availableItems: SidebarMenuItem[] = [

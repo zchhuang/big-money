@@ -34,8 +34,8 @@ const getPageDocs = (page: string) => {
     case '/tags':
     case '/settings/tags':
       return 'https://actualbudget.org/docs/transactions/tags';
-    case '/bank-sync':
-    case '/settings/bank-sync':
+    case '/connections':
+    case '/settings/connections':
       return 'https://actualbudget.org/docs/advanced/bank-sync';
     case '/settings/experimental':
       return 'https://actualbudget.org/docs/experimental';

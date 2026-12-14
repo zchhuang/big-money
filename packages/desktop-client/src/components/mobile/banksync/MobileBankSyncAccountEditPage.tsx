@@ -47,12 +47,12 @@ export function MobileBankSyncAccountEditPage() {
   } = useBankSyncAccountSettings(accountId!);
 
   const handleCancel = () => {
-    void navigate('/settings/bank-sync');
+    void navigate('/settings/connections');
   };
 
   const handleSave = async () => {
     saveSettings();
-    void navigate('/settings/bank-sync');
+    void navigate('/settings/connections');
   };
 
   const unlinkAccount = useUnlinkAccountMutation();
@@ -69,7 +69,7 @@ export function MobileBankSyncAccountEditPage() {
                 unlinkAccount.mutate(
                   { id: accountId },
                   {
-                    onSuccess: () => navigate('/settings/bank-sync'),
+                    onSuccess: () => navigate('/settings/connections'),
                   },
                 );
               }
