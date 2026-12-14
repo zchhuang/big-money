@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
+import { useUnlinkAccountMutation } from '#accounts';
+import { isOnActualBankSync } from '#components/accounts/actualBankSync';
 import { MobileSheet } from '#components/mobile/MobileSheet';
 import { MobileSheetNotes } from '#components/mobile/MobileSheetNotes';
 import { MobileSheetRow } from '#components/mobile/MobileSheetRow';
@@ -29,6 +31,7 @@ export function AccountMenuModal({
   const account = useAccount(accountId);
   const { data: accounts = [] } = useAccounts();
   const notes = useNotes(`account-${accountId}`);
+  const unlinkAccount = useUnlinkAccountMutation();
   const [showBalances, setShowBalances] = useSyncedPref(
     `show-balances-${accountId}`,
   );
@@ -93,6 +96,12 @@ export function AccountMenuModal({
                 setHideReconciled(hideReconciled === 'true' ? 'false' : 'true');
               }}
             />
+            {isOnActualBankSync(account) && (
+              <MobileSheetRow
+                label={t('Unlink account')}
+                onPress={() => unlinkAccount.mutate({ id: account.id })}
+              />
+            )}
             {account.closed ? (
               <MobileSheetRow
                 label={t('Reopen account')}

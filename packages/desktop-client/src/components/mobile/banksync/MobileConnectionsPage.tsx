@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
+import { AutomaticUpdates } from '#components/banksync/AutomaticUpdates';
 import { BankConnections } from '#components/banksync/BankConnections';
 import { ManualAccountActions } from '#components/banksync/ManualAccountActions';
 import { MobilePageHeader, Page } from '#components/Page';
@@ -27,6 +28,7 @@ export function MobileConnectionsPage() {
         style={{ padding: '15px 15px 0', flexShrink: 0 }}
         focusConnection={focusConnection}
       />
+      <AutomaticUpdates style={{ padding: '32px 15px 0', flexShrink: 0 }} />
       <ManualAccountActions style={{ padding: '32px 15px 15px' }} />
     </Page>
   );

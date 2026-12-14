@@ -556,7 +556,7 @@ export function AccountsPage() {
   );
 
   const onAddAccount = useCallback(() => {
-    dispatch(replaceModal({ modal: { name: 'add-account', options: {} } }));
+    dispatch(replaceModal({ modal: { name: 'add-account' } }));
   }, [dispatch]);
 
   const syncAndDownload = useSyncAndDownloadMutation();

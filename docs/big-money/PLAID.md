@@ -531,13 +531,17 @@ keeping their query.
 - **Secondary:** "Add an account by hand" opens the local-account form; bank
   files (OFX, QFX, QIF, CSV) are imported from that account's page.
 - **Not offered:** Actual's GoCardless, SimpleFIN, Pluggy.ai, Enable Banking
-  and Akahu providers, its automatic sync interval, and the per-account
-  "Link account" menu item. "Unlink account" stays only for an account a
-  budget still has on one of those providers, so it can become a plain
-  account. Their server and loot-core code is kept but unreachable from the
-  UI. The account header's "Refresh"
-  button shows only for accounts mapped from Plaid and runs `financial-sync`
-  alone.
+  and Akahu providers, and the per-account "Link account" menu item.
+  "Unlink account" stays only for an account a budget still has on one of
+  those providers (account menu on desktop and phone, and the titlebar
+  warning of a failed update), so it can become a plain account. Their server
+  and loot-core code is kept but unreachable from the UI. The account
+  header's "Refresh" button shows only for accounts mapped from Plaid and
+  runs `financial-sync` alone.
+- **Automatic updates:** once an account is mapped, Connections shows the
+  interval setting (`bank-sync-interval`). While the app is open it runs the
+  same `financial-sync` on that interval, so the budget takes in what the
+  server's jobs collected from Plaid without a click.
 
 - **List:** `GET /plaid/connections` returns, for the request's profile and
   the current environment and in the order they were connected, each Item's

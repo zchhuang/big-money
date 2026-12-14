@@ -1,188 +1,101 @@
-import React from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router';
 
 import type { AccountEntity } from '@actual-app/core/types/models';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useAccounts } from '#hooks/useAccounts';
-import { useFailedAccounts } from '#hooks/useFailedAccounts';
-import { TestProviders } from '#mocks';
-import { pushModal } from '#modals/modalsSlice';
+import { accountQueries } from '#accounts/queries';
+import { createTestQueryClient, TestProviders } from '#mocks';
+import { installFakeBackend } from '#mocks/fakeBackend';
 
 import { AccountSyncCheck } from './AccountSyncCheck';
 
-const mockDispatch = vi.fn();
+const setHandlers = installFakeBackend();
 
-vi.mock('react-router', async importOriginal => ({
-  ...(await importOriginal()),
-  useParams: () => ({ id: 'acc-1' }),
-}));
+function account(fields: Partial<AccountEntity>): AccountEntity {
+  return {
+    id: 'acc-1',
+    account_group_id: null,
+    name: 'Fixture Checking',
+    offbudget: 0,
+    closed: 0,
+    sort_order: 0,
+    last_reconciled: null,
+    tombstone: 0,
+    account_id: null,
+    bank: null,
+    bankName: null,
+    bankId: null,
+    mask: null,
+    official_name: null,
+    balance_current: null,
+    balance_available: null,
+    balance_limit: null,
+    account_sync_source: null,
+    last_sync: null,
+    bank_sync_status: null,
+    ...fields,
+  };
+}
 
-vi.mock('#hooks/useAccounts', () => ({
-  useAccounts: vi.fn(),
-}));
+function renderBanner(target: AccountEntity) {
+  const queryClient = createTestQueryClient();
+  queryClient.setQueryData(accountQueries.lists(), [target]);
+  render(
+    <MemoryRouter initialEntries={[`/accounts/${target.id}`]}>
+      <TestProviders queryClient={queryClient}>
+        <Routes>
+          <Route path="/accounts/:id" element={<AccountSyncCheck />} />
+        </Routes>
+      </TestProviders>
+    </MemoryRouter>,
+  );
+}
 
-vi.mock('#hooks/useFailedAccounts', () => ({
-  useFailedAccounts: vi.fn(),
-}));
-
-vi.mock('#accounts', () => ({
-  useUnlinkAccountMutation: () => ({ mutate: vi.fn() }),
-}));
-
-vi.mock('#redux', async importOriginal => ({
-  ...(await importOriginal()),
-  useDispatch: () => mockDispatch,
-}));
+const banner = 'This account stopped updating.';
 
 describe('AccountSyncCheck', () => {
-  const baseAccount = {
-    id: 'acc-1',
-    name: 'Checking',
-    bank_sync_status: 'failed',
-    account_sync_source: 'goCardless',
-    account_id: 'gocardless-acc-1',
-    bank: 'bank-1',
-  } as unknown as AccountEntity;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(useAccounts).mockReturnValue({
-      data: [baseAccount],
-      isLoading: false,
-    } as ReturnType<typeof useAccounts>);
-  });
-
-  it('renders clear error message and Configure button when GoCardless credentials are missing', async () => {
-    vi.mocked(useFailedAccounts).mockReturnValue(
-      new Map([
-        [
-          'acc-1',
-          {
-            type: 'GOCARDLESS_NOT_CONFIGURED',
-            code: 'GOCARDLESS_NOT_CONFIGURED',
-          },
-        ],
-      ]),
-    );
-
-    render(
-      <TestProviders>
-        <AccountSyncCheck />
-      </TestProviders>,
-    );
-
-    // Click banner to open popover
-    const bannerButton = screen.getByText(
-      "This account is experiencing connection problems. Let's fix it.",
-    );
-    await userEvent.click(bannerButton);
-
-    // Verify error message
-    expect(
-      screen.getByText(
-        'Your GoCardless credentials are missing. Please re-enter them to restore bank sync.',
-      ),
-    ).toBeInTheDocument();
-
-    // Verify Configure and Unlink buttons are shown
-    const configureButton = screen.getByRole('button', { name: 'Configure' });
-    expect(configureButton).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Unlink' })).toBeInTheDocument();
-
-    // Clicking Configure opens gocardless-init modal
-    await userEvent.click(configureButton);
-    expect(mockDispatch).toHaveBeenCalledWith(
-      pushModal({
-        modal: {
-          name: 'gocardless-init',
-          options: {
-            onSuccess: expect.any(Function),
-          },
-        },
+  it("offers only Unlink for a failed account on Actual's bank sync", async () => {
+    const unlinked: unknown[] = [];
+    setHandlers({ 'account-unlink': args => void unlinked.push(args) });
+    renderBanner(
+      account({
+        account_id: 'ext-1',
+        account_sync_source: 'goCardless',
+        bank: 'bank-1',
+        bank_sync_status: 'reauth-required',
       }),
     );
+
+    await userEvent.click(screen.getByRole('button', { name: banner }));
+
+    // The popover's only action (react-aria adds unnamed dismiss buttons).
+    const actions = screen
+      .getAllByRole('button')
+      .map(button => button.textContent)
+      .filter(Boolean);
+    expect(actions).toEqual(['Unlink account']);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Unlink account' }),
+    );
+    await waitFor(() => expect(unlinked).toEqual([{ id: 'acc-1' }]));
   });
 
-  it('renders Reauthorize button for expired authentication', async () => {
-    vi.mocked(useFailedAccounts).mockReturnValue(
-      new Map([
-        [
-          'acc-1',
-          {
-            type: 'ITEM_ERROR',
-            code: 'ITEM_LOGIN_REQUIRED',
-          },
-        ],
-      ]),
-    );
-
-    render(
-      <TestProviders>
-        <AccountSyncCheck />
-      </TestProviders>,
-    );
-
-    const bannerButton = screen.getByText(
-      "This account is experiencing connection problems. Let's fix it.",
-    );
-    await userEvent.click(bannerButton);
-
-    expect(
-      screen.getByText(
-        'Your password or something else has changed with your bank and you need to login again.',
-      ),
-    ).toBeInTheDocument();
-
-    expect(
-      screen.getByRole('button', { name: 'Reauthorize' }),
-    ).toBeInTheDocument();
-  });
-
-  it('preserves GoCardless missing credentials error and Configure button across client reloads', async () => {
-    vi.mocked(useAccounts).mockReturnValue({
-      data: [
-        {
-          ...baseAccount,
-          bank_sync_status: 'not-configured',
-        },
-      ],
-      isLoading: false,
-    } as ReturnType<typeof useAccounts>);
-    vi.mocked(useFailedAccounts).mockReturnValue(new Map());
-
-    render(
-      <TestProviders>
-        <AccountSyncCheck />
-      </TestProviders>,
-    );
-
-    const bannerButton = screen.getByText(
-      "This account is experiencing connection problems. Let's fix it.",
-    );
-    await userEvent.click(bannerButton);
-
-    expect(
-      screen.getByText(
-        'Your GoCardless credentials are missing. Please re-enter them to restore bank sync.',
-      ),
-    ).toBeInTheDocument();
-
-    const configureButton = screen.getByRole('button', { name: 'Configure' });
-    expect(configureButton).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Unlink' })).toBeInTheDocument();
-
-    await userEvent.click(configureButton);
-    expect(mockDispatch).toHaveBeenCalledWith(
-      pushModal({
-        modal: {
-          name: 'gocardless-init',
-          options: {
-            onSuccess: expect.any(Function),
-          },
-        },
-      }),
-    );
+  it.each<[string, Partial<AccountEntity>]>([
+    [
+      'the account is not linked to a bank sync service',
+      { bank_sync_status: 'reauth-required' },
+    ],
+    [
+      'the last update did not fail',
+      {
+        account_id: 'ext-1',
+        account_sync_source: 'simpleFin',
+        bank_sync_status: 'ok',
+      },
+    ],
+  ])('shows nothing when %s', (_name, fields) => {
+    renderBanner(account(fields));
+    expect(screen.queryByRole('button', { name: banner })).toBeNull();
   });
 });

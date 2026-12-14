@@ -641,13 +641,15 @@ Imports and backfills are previewed before anything is written, and rows
 the budget already has are adopted, not duplicated (slice 1). Rows the
 sync will not change are listed with why and what ends the hold (slice 2).
 
+Slice 4, source replacement, is done: a re-linked Item's account replaces
+the old one in the budget, adopting its rows, with a preview, the write and
+an exact undo (M2a #108, M2b #111). Replacing Actual's own bank sync is
+**dropped**: Big Money is Plaid-only (owner's decision, 2026-12-14). An
+account on Actual's own sync holds every overlap and is told to unlink
+first.
+
 Not done in W2.3:
 
-- **Slice 4, source replacement:** moving an account from one source or
-  link to another (a re-linked Item, a file import) without duplicates or
-  lost edits. Replacing Actual's own bank sync is **dropped**: Big Money is
-  Plaid-only (owner's decision, 2026-12-14). An account on Actual's own sync
-  holds every overlap and is told to unlink first.
 - **Slice 5, reprocessing with balance history:** replaying stored source
   data after a rule change, and keeping each account's balance over time.
 - Replayable migrations beyond replay of the stored observations.

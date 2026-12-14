@@ -1086,17 +1086,18 @@ owner's decision). Contract: [PLAID.md](PLAID.md) (Connections Screen).
 
 - **One way in.** Accounts are connected only through Plaid, on Connections
   (`components/banksync/`). The client no longer offers Actual's providers
-  (GoCardless, SimpleFIN, Pluggy.ai, Enable Banking, Akahu), its automatic
-  sync interval, or per-account link and unlink. Refresh runs
-  `financial-sync` for Plaid-mapped accounts only.
+  (GoCardless, SimpleFIN, Pluggy.ai, Enable Banking, Akahu) or per-account
+  linking. Refresh, and the automatic update on the `bank-sync-interval`
+  pref, run `financial-sync` for Plaid-mapped accounts only.
 - **Hidden at the UI, kept below it.** Actual's provider code in
   `sync-server` and `loot-core` (`accounts-bank-sync` and the provider
   handlers) is unchanged and unreachable from the app, so a later removal
   is a separate, server-side change.
 - **Budgets linked before.** An account already linked to one of Actual's
   providers is no longer refreshed through it, and its menu keeps "Unlink
-  account" (`isOnActualBankSync`) so it can become a plain account and then
-  be mapped from Plaid. W2.3's replacement of Actual's own sync is dropped.
+  account" (`isOnActualBankSync`, desktop and phone, and the failed-update
+  banner) so it can become a plain account and then be mapped from Plaid.
+  W2.3's replacement of Actual's own sync is dropped.
 
 Rejected:
 

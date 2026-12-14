@@ -1950,7 +1950,7 @@ class AccountInternal extends PureComponent<
                         onAdd={() =>
                           this.props.dispatch(
                             replaceModal({
-                              modal: { name: 'add-account', options: {} },
+                              modal: { name: 'add-account' },
                             }),
                           )
                         }

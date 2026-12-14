@@ -16,6 +16,7 @@ vi.mock('@actual-app/core/platform/client/connection', () => ({
 function account(fields: Partial<AccountEntity>): AccountEntity {
   return {
     id: 'acct-1',
+    account_group_id: null,
     name: 'Fixture Checking',
     offbudget: 0,
     closed: 0,
@@ -33,8 +34,9 @@ function account(fields: Partial<AccountEntity>): AccountEntity {
     balance_limit: null,
     account_sync_source: null,
     last_sync: null,
+    bank_sync_status: null,
     ...fields,
-  } as AccountEntity;
+  };
 }
 
 function renderMenu(target: AccountEntity) {

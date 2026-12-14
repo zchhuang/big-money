@@ -4,6 +4,7 @@ import { View } from '@actual-app/components/view';
 
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 
+import { AutomaticUpdates } from './AutomaticUpdates';
 import { BankConnections } from './BankConnections';
 import { ManualAccountActions } from './ManualAccountActions';
 
@@ -19,6 +20,7 @@ export function Connections() {
   return (
     <View style={{ flexShrink: 0, gap: 32, paddingBottom: MOBILE_NAV_HEIGHT }}>
       <BankConnections focusConnection={focusConnection} />
+      <AutomaticUpdates />
       <ManualAccountActions />
     </View>
   );

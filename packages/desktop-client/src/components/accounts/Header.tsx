@@ -37,6 +37,7 @@ import { useQuery } from '@tanstack/react-query';
 import { format as formatDate } from 'date-fns';
 
 import { isAccountFailedSync } from '#accounts/syncStatus';
+import { isOnActualBankSync } from '#components/accounts/actualBankSync';
 import { AnimatedRefresh } from '#components/AnimatedRefresh';
 import { Search } from '#components/common/Search';
 import { FilterButton } from '#components/filters/FiltersMenu';
@@ -54,7 +55,6 @@ import { useSyncedPref } from '#hooks/useSyncedPref';
 import { useSyncServerStatus } from '#hooks/useSyncServerStatus';
 
 import type { TableRef } from './Account';
-import { isOnActualBankSync } from './actualBankSync';
 import { Balances } from './Balance';
 import { BalanceHistoryGraph } from './BalanceHistoryGraph';
 import { BankBalanceCheck } from './BankBalanceCheck';

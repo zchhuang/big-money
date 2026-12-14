@@ -40,6 +40,7 @@
     "#components/banksync/pendingBankLink": "./src/components/banksync/pendingBankLink.ts",
     "#components/banksync/connectionStatus": "./src/components/banksync/connectionStatus.ts",
     "#components/banksync/toneColor": "./src/components/banksync/toneColor.ts",
+    "#components/accounts/actualBankSync": "./src/components/accounts/actualBankSync.ts",
     "#components/alerts/alertMessages": "./src/components/alerts/alertMessages.ts",
     "#components/alerts/queries": "./src/components/alerts/queries.ts",
     "#components/alerts/useAlerts": "./src/components/alerts/useAlerts.ts",

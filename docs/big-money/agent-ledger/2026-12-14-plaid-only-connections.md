@@ -22,20 +22,30 @@
     `financial-sync` only, no longer Actual's connector download. The account
     menu's "Link account" is gone; "Unlink account" stays only for an account
     still on Actual's sync (`isOnActualBankSync`).
-  - Automatic updates: `useAutomaticBankSync` ran only when an account had
-    Actual's `bank` link, so it never applied Plaid data; nothing scheduled
-    applies Plaid data to the budget today (the server's jobs refresh Plaid
-    into the financial store; the budget applies it on Refresh).
+  - Automatic updates: `useAutomaticBankSync` (in `FinancesApp`) now
+    brings Plaid data into the budget (`financial-sync`) on the existing
+    `bank-sync-interval` pref whenever an open budget account is mapped from
+    Plaid; it no longer looks at Actual's `bank` links. Before this change it
+    also applied Plaid data, but only in budgets that still had an Actual
+    link. The interval setting shows on Connections once an account is mapped
+    (`AutomaticUpdates`). Tests use the real client connection against a fake
+    backend (`#mocks/fakeBackend`), because `vi.mock` of the connection does
+    not reach modules the test setup has already loaded.
   - Deleted (UI only): `BuiltInProviders`, `useBuiltInBankSyncProviders`,
-    `AutomaticSyncSettings`, `useAutomaticBankSync`, `bankSyncInterval`,
     `bankSyncUtils`, the Actual linked-accounts table (desktop and phone) and
     the phone bank-sync account edit page. The Enable Banking and Akahu
     toggles left Experimental.
-  - Kept but unreachable: the GoCardless, SimpleFIN, Pluggy.ai and Enable
-    Banking setup modals, `select-linked-accounts`, `synced-account-edit`, and
-    all sync-server and loot-core provider code.
-- **W2.3 (`claude/w2-3-replace-actual-sync`):** nothing hidden here depends on
-  it; the owner dropped it (never pushed), and ROADMAP marks it dropped.
+  - Accounts still on Actual's sync: the account menu (desktop and phone)
+    offers "Unlink account"; a saved failed-sync banner in the titlebar
+    (`AccountSyncCheck`) explains the service is gone and offers only Unlink,
+    which clears the saved failure. No Reauthorize or Configure.
+  - Kept but unreachable from the UI: the GoCardless, SimpleFIN, Pluggy.ai
+    and Enable Banking setup modals, `select-linked-accounts`,
+    `synced-account-edit`, and all sync-server and loot-core provider code.
+- **W2.3:** slice 4 (source replacement, #108 and #111) is done and
+  unaffected. Only replacing Actual's own bank sync
+  (`claude/w2-3-replace-actual-sync`, never pushed) is dropped, and ROADMAP
+  says so.
 - **Checks:** see the PR's Testing section for the commands and results.
 - **Limits:** live Plaid Link was not driven (no Plaid keys on the dev or e2e
   servers); the connected list and mapping UI are covered by the existing
