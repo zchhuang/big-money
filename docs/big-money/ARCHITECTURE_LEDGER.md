@@ -1104,6 +1104,30 @@ Rejected:
 - Deleting the provider modules from the server and loot-core in the same
   change: it touches shared Actual code and migrations for no visible gain.
 
+### L030 — Balance history is recorded by the financial module, per day
+
+**Status:** implemented on `claude/balance-history` (2026-12-15), server only;
+no route reads it until the wealth home (W9.1). Contract:
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#balance-history). L029 is left for the
+phone alerts branch, which also numbered its entry L028.
+
+- **Beside the latest balance, at the same write.** Each balance ingestion
+  accepts is also kept in `financial_balance_history` (migration
+  `1797800000000-financial-balance-history`): one row per account, source and
+  UTC day of the as-of time. Profile-scoped, amount sealed and bound to its day.
+- **Why the ledger is not enough.** A loan with no transactions has one opening
+  row that follows the latest balance, so its past changes with every refresh.
+- **Investments stay in the portfolio.** Their holding snapshots already keep
+  the past; a second record could disagree with it.
+- **Nothing is invented.** No backfill, and no row for a day no source dated.
+  Readers show that as unknown or carry the last balance forward.
+
+Rejected:
+
+- Keeping every reading: refreshes run several times a day, and a wealth chart
+  needs one value per day.
+- Writing dated rows into the budget: they would look like spending in it.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

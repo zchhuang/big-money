@@ -12,6 +12,7 @@ import { dropRefundTables } from './refunds/schema';
 import {
   applyFinancialSchema,
   dropAccountSeen,
+  dropBalanceHistory,
   dropFinancialSchema,
 } from './schema';
 import { createFinancialStore } from './store';
@@ -450,6 +451,7 @@ describe('atomic source ingestion', () => {
     db.prepare('DELETE FROM users WHERE id=?').run('user-a');
     for (const table of [
       'financial_account_balances',
+      'financial_balance_history',
       'financial_transfer_matches',
       'financial_refund_matches',
       'financial_observations',
@@ -465,6 +467,7 @@ describe('atomic source ingestion', () => {
     dropRefundTables(db);
     dropTransferTables(db);
     dropAccountSeen(db);
+    dropBalanceHistory(db);
     db.exec(
       'DROP TABLE financial_account_balances; DROP TABLE financial_transaction_links; DROP TABLE financial_account_links;',
     );

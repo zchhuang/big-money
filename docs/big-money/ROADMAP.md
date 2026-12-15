@@ -391,7 +391,8 @@ Not verified, or not done, for W2.2:
     funding and withdrawals, split purchases shared with others, card
     settlements beyond a payment between two linked accounts, and matching
     two sources' observations of one payment.
-  - Balance history is not kept.
+  - Balance history is kept from the first refresh after 2026-12-15 (one
+    balance per account and day); earlier days cannot be recovered.
   - W2's own gate (bank, card, Venmo and PayPal fixtures replayed without
     duplicated spending) runs on fixtures since W2.3 slice 3. Running it
     on the user's real sources waits on W1.3 (Gmail) and W1.4 (PayPal).
