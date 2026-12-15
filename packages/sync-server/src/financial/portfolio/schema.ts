@@ -138,3 +138,23 @@ export function addValuationRows(db: Database.Database) {
 export function dropValuationRows(db: Database.Database) {
   db.exec('DROP TABLE IF EXISTS portfolio_valuation_rows');
 }
+
+// Each security's closing price on each day one was dated (W5.1). The
+// security itself keeps only the latest close, and an earlier one cannot be
+// read again later (FINANCIAL_DATA.md, Daily closing prices).
+export function addClosePrices(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS portfolio_close_prices (
+      profile_id TEXT NOT NULL,
+      security_id TEXT NOT NULL,
+      day TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      payload TEXT NOT NULL,
+      PRIMARY KEY(profile_id, security_id, day),
+      FOREIGN KEY(profile_id, security_id) REFERENCES portfolio_securities(profile_id, id) ON DELETE CASCADE
+    );
+  `);
+}
+export function dropClosePrices(db: Database.Database) {
+  db.exec('DROP TABLE IF EXISTS portfolio_close_prices');
+}
