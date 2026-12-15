@@ -31,7 +31,8 @@ export function AddsUpPanel({ account, money }: AddsUpPanelProps) {
           <Amount
             sum={{
               value: total && BigInt(total.minor),
-              missing: unknownValues,
+              // Not read yet is unknown too, with no holding to count.
+              missing: total === null ? 1 : unknownValues,
             }}
             money={money}
           />
