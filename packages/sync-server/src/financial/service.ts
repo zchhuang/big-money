@@ -1383,7 +1383,7 @@ export function createFinancialService(
     },
     /**
      * One security at every account of the profile that holds it, or did:
-     * `id` is a holding's `holdingId` (W5.1).
+     * `id` is a holding's `holdingId`, or any of its securities' IDs (W5.1).
      */
     portfolioHolding(
       id: string,
@@ -1391,12 +1391,14 @@ export function createFinancialService(
     ): PortfolioHoldingDetail {
       if (fileId !== undefined) activeBudget(fileId);
       identifier(id);
-      const stored = portfolio.reads.securities();
-      const securities = new Map(stored.map(entry => [entry.id, entry]));
-      const holdingIds = matchHoldings(stored);
-      const isThis = (securityId: string) => holdingIds.get(securityId) === id;
-      const named = stored.find(entry => isThis(entry.id));
+      const { securities, holdingIds } = holdingMatches();
+      // A holding ID can change (matching.ts), so a link finds the holding by
+      // any of its securities.
+      const holdingId = holdingIds.get(id);
+      const named = holdingId && securities.get(holdingId);
       if (!named) throw new Error('financial-portfolio-holding-not-found');
+      const isThis = (securityId: string) =>
+        holdingIds.get(securityId) === holdingId;
 
       const accounts = repository
         .accounts(fileId ?? null)
@@ -1404,7 +1406,7 @@ export function createFinancialService(
       const figures = portfolioFigures(accounts, now);
       const summaries = figures.map(({ summary }) => summary);
       return {
-        holdingId: id,
+        holdingId,
         name: named.name,
         ticker: named.ticker,
         accounts: summaries,
@@ -1412,7 +1414,7 @@ export function createFinancialService(
         positions: figures
           .flatMap(({ summary, holdings }) =>
             holdings
-              .filter(holding => holding.holdingId === id)
+              .filter(holding => holding.holdingId === holdingId)
               .map(holding => ({ ...holding, accountId: summary.accountId })),
           )
           .sort((a, b) => largestFirst(a.value, b.value)),

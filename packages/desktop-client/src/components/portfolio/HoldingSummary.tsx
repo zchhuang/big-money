@@ -76,12 +76,12 @@ export function HoldingSummary({
       label: t('Price'),
       figure: plain(
         only?.price ? formatPrice(only.price) : null,
-        only && !only.price && only.priceAsOf && accounts > 1
+        only && !only.price && only.pricedOn && accounts > 1
           ? t('varies')
           : undefined,
       ),
-      context: only?.priceAsOf
-        ? t('on {{date}}', { date: shortDay(only.priceAsOf) })
+      context: only?.pricedOn
+        ? t('on {{date}}', { date: shortDay(only.pricedOn) })
         : t('no price date'),
     },
     {

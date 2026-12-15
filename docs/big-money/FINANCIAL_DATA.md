@@ -852,7 +852,8 @@ again over another connection's (a relink read again).
   account answers 404 `financial-portfolio-account-not-investment`.
 - `/financial/portfolio/holdings/:id`: one security at every investment
   account that holds it, or did (`PortfolioHoldingDetail`); `:id` is the
-  `holdingId` of `/financial/portfolio/holdings`. It has the positions, the tax
+  `holdingId` of `/financial/portfolio/holdings`, or the ID of any security in
+  it, so a link still works after that ID changes. It has the positions, the tax
   lots (the oldest first in each account), what the shares held were worth and
   cost by day, and its activity. A position whose broker sends no lots is one
   lot with `isReported` false and no date. A day with any part unknown has a

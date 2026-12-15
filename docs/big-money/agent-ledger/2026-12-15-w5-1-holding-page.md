@@ -13,3 +13,5 @@
   Two brokers' entries for one security join only when `matchHoldings` can
   match them. An account that stopped being read keeps its last value in the
   line.
+- **After #124's review:** a holding ID can change, so the route finds a
+  holding by any of its securities' IDs and an old link still works.

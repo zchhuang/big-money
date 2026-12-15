@@ -630,6 +630,23 @@ describe('one holding', () => {
     expect(history[0].points.map(p => p.value?.minor)).toEqual(['100000', '0']);
   });
 
+  it("is still found by a link from before its brokers' entries were joined", () => {
+    const unnamed = { ticker: null };
+    read({ broker: 'one', day: '2026-12-10', price: '10000' });
+    read({
+      broker: 'two',
+      day: '2026-12-10',
+      price: '10000',
+      security: unnamed,
+    });
+    const links = store.portfolioHoldings().positions.map(p => p.holdingId);
+    expect(new Set(links).size).toBe(2);
+    read({ broker: 'two', day: '2026-12-11', price: '10000' });
+    const found = links.map(id => store.portfolioHolding(id));
+    expect(found.map(f => f.positions.length)).toEqual([2, 2]);
+    expect(new Set(found.map(f => f.holdingId)).size).toBe(1);
+  });
+
   it('values each tax lot at the price now', () => {
     const lot = (units: string, minor: string | null, on: string) => ({
       quantity: { units, scale: 0 },
