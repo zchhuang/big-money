@@ -118,7 +118,7 @@ export function OverTimeHeader({
             // On a phone the button below is taller than a line of text.
             minHeight:
               isNarrowWidth && month !== current ? styles.mobileMinHeight : 18,
-            justifyContent: 'center',
+            justifyContent: month === current ? undefined : 'center',
             marginTop: 4,
             alignItems: isNarrowWidth ? 'center' : 'flex-start',
             fontSize: 12,
