@@ -131,7 +131,11 @@ function connector(
     config,
     createPlaidIngestion(db, readKey, store),
   );
-  return { plaid: createPlaidConnector({ service, config, scope }), store };
+  return {
+    plaid: createPlaidConnector({ service, config, scope }),
+    service,
+    store,
+  };
 }
 
 function seed(products: string[], scope = profileId, id = itemId) {
@@ -471,6 +475,168 @@ describe('Plaid connector collect', () => {
       respond = defaults;
       await plaid.collect(itemId, signal);
       expect(activityReads()).toHaveLength(2);
+    });
+
+    describe('after holdings that changed', () => {
+      const brokerage = { ...checking, type: 'investment', subtype: null };
+      const usd = { iso_currency_code: 'USD', unofficial_currency_code: null };
+      type Held = { price: number; on: string; cash?: number };
+      // Ten shares of a fund, and cash, as a broker reports them.
+      function holdingsOf({ price, on, cash = 100 }: Held) {
+        const security = { ticker_symbol: null, figi: null, subtype: null };
+        return {
+          accounts: [brokerage],
+          holdings: [
+            {
+              account_id: 'account-1',
+              security_id: 'fund',
+              quantity: 10,
+              institution_price: price,
+              institution_price_as_of: on,
+              institution_value: price * 10,
+              cost_basis: null,
+              ...usd,
+            },
+            {
+              account_id: 'account-1',
+              security_id: 'cash',
+              quantity: cash,
+              institution_price: 1,
+              institution_price_as_of: null,
+              institution_value: cash,
+              cost_basis: null,
+              ...usd,
+            },
+          ],
+          securities: [
+            {
+              ...security,
+              security_id: 'fund',
+              name: 'Fixture fund',
+              type: 'etf',
+              is_cash_equivalent: false,
+              close_price: price,
+              close_price_as_of: on,
+              ...usd,
+            },
+            {
+              ...security,
+              security_id: 'cash',
+              name: 'Cash',
+              type: 'cash',
+              is_cash_equivalent: true,
+              close_price: null,
+              close_price_as_of: null,
+              ...usd,
+            },
+          ],
+        };
+      }
+      const thursday = { price: 100, on: '2026-12-10' };
+      const friday = { price: 101, on: '2026-12-11' };
+      const deposit = {
+        investment_transaction_id: 'deposit',
+        account_id: 'account-1',
+        security_id: null,
+        date: '2026-12-11',
+        name: 'Deposit',
+        quantity: 0,
+        amount: -500,
+        price: 0,
+        fees: null,
+        type: 'cash',
+        subtype: 'deposit',
+        ...usd,
+      };
+      // One refresh job at this time, and what the broker then answers.
+      async function refresh(
+        time: string,
+        held: Held,
+        activity: () => unknown[] = () => [],
+      ) {
+        at(time);
+        respond = path => {
+          if (path === '/accounts/get') return { accounts: [brokerage] };
+          if (path === '/investments/holdings/get') return holdingsOf(held);
+          if (path === '/investments/transactions/get') {
+            const records = activity();
+            return {
+              investment_transactions: records,
+              securities: [],
+              total_investment_transactions: records.length,
+            };
+          }
+          return defaults(path);
+        };
+        const before = activityReads().length;
+        await connector().plaid.collect(itemId, signal);
+        return activityReads().length - before;
+      }
+      function figures() {
+        const { positions, history } = createFinancialStore(
+          db,
+          createVault(key),
+          profileId,
+        ).portfolioHoldings();
+        return {
+          dayChange: positions.find(({ type }) => type === 'etf')?.dayChange
+            ?.amount.minor,
+          added: history[0].points.at(-1)?.added?.minor,
+        };
+      }
+      // Friday's daily read comes just before Friday's close does.
+      beforeEach(async () => {
+        applyFinancialSchema(db);
+        seed(['investments']);
+        await refresh('2026-12-10T22:00:00Z', thursday);
+        await refresh('2026-12-11T19:00:00Z', thursday);
+      });
+
+      it('knows the day change of a new close once the job ends', async () => {
+        expect(await refresh('2026-12-11T23:00:00Z', friday)).toBe(1);
+        expect(figures()).toEqual({ dayChange: '1000', added: '0' });
+        // Nothing new since: back to once a day.
+        expect(await refresh('2026-12-12T05:00:00Z', friday)).toBe(0);
+        expect(figures().dayChange).toBe('1000');
+      });
+
+      it('tells a deposit made that day from the market', async () => {
+        const held = { ...thursday, cash: 600 };
+        const reads = await refresh('2026-12-11T23:00:00Z', held, () => [
+          deposit,
+        ]);
+        expect(reads).toBe(1);
+        expect(figures().added).toBe('50000');
+      });
+
+      it('stays unknown when the activity read fails, and is read by the next run', async () => {
+        await refresh('2026-12-11T23:00:00Z', { ...friday, cash: 600 }, () => {
+          throw plaidError('INTERNAL_SERVER_ERROR', 500, 'API_ERROR');
+        });
+        expect(figures()).toEqual({ dayChange: undefined, added: undefined });
+        // The holdings are as the last run left them.
+        const reads = await refresh(
+          '2026-12-12T05:00:00Z',
+          { ...friday, cash: 600 },
+          () => [deposit],
+        );
+        expect(reads).toBe(1);
+        expect(figures()).toEqual({ dayChange: '1000', added: '50000' });
+      });
+
+      it('is still due after a manual read of older dates', async () => {
+        await refresh('2026-12-11T23:00:00Z', friday, () => {
+          throw plaidError('INTERNAL_SERVER_ERROR', 500, 'API_ERROR');
+        });
+        respond = defaults;
+        await connector().service.investmentTransactions(
+          profileId,
+          itemId,
+          '2026-10-01',
+          '2026-11-30',
+        );
+        expect(await refresh('2026-12-12T05:00:00Z', friday)).toBe(1);
+      });
     });
   });
 

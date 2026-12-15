@@ -13,6 +13,7 @@ import {
 } from './activity-window';
 import type { PlaidClient } from './client';
 import type { PlaidConfig } from './config';
+import { holdingsChanged } from './holdings-change';
 import { itemProducts } from './item-products';
 import type { FinancialData } from './models';
 import { isShortHolding } from './normalize';
@@ -183,6 +184,29 @@ export function createPlaidService(
             data: s,
           })),
         );
+        // Committed with the holdings, so the activity read it calls for
+        // stays due if the run stops or that read fails.
+        const covered = coveredWindow(profileId, itemId);
+        const read = (kind: RecordKind) =>
+          records
+            .filter(record => record.kind === kind)
+            .map(({ id, data: value }) => ({ id, value }));
+        if (
+          covered &&
+          holdingsChanged(
+            {
+              holdings: store.entries(profileId, itemId, 'holding'),
+              securities: store.entries(profileId, itemId, 'security'),
+            },
+            { holdings: read('holding'), securities: read('security') },
+          )
+        ) {
+          records.push({
+            kind: 'activity_window',
+            id: 'covered',
+            data: { ...covered, isBehindHoldings: true },
+          });
+        }
       } else if (product === 'liabilities') {
         const { data } = await client.liabilitiesGet(
           { access_token },
@@ -321,7 +345,17 @@ export function createPlaidService(
         profileId,
         itemId,
         row.revision,
-        [...records, { kind: 'activity_window', id: 'covered', data: covered }],
+        [
+          ...records,
+          {
+            kind: 'activity_window',
+            id: 'covered',
+            data:
+              !trailing && stored?.isBehindHoldings
+                ? { ...covered, isBehindHoldings: true }
+                : covered,
+          },
+        ],
         removed,
       );
       return {
@@ -658,8 +692,9 @@ export function createPlaidService(
       );
     },
     /**
-     * The refresh's daily read of recent investment activity, or null when
-     * the last read was within a day (see `trailingRead`).
+     * The refresh's read of recent investment activity: once a day, and when
+     * the holdings have changed since the last. Null when neither is so (see
+     * `trailingRead`).
      */
     async refreshActivity(
       profileId: string,
