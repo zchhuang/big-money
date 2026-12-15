@@ -939,7 +939,8 @@ with a second Starting Balance.
   profile, never the fingerprint or a hash of it. `supersededBy` names the
   account that took over, mapped or not, and only when that is certain: the
   same fingerprint, name and currency, an old account no connection reports
-  any more, a new one a connection does, and no other account it could be.
+  any more, a new one a connection does, and no third account with that
+  fingerprint, working or ended.
   `maybeSameAs` lists likenesses short of that: both links still working, a
   different name, several candidates, or no mask with the same name and kind.
   Accounts the owner called different are in neither.

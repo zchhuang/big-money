@@ -41,8 +41,10 @@ function budgetAccount(
 function check(
   bankBalance: number,
   difference: number,
+  asOf = '2026-12-15T12:00:00Z',
 ): NonNullable<WealthLedger['checks'][string]> {
   return {
+    asOf,
     bankBalance,
     difference,
     pending: 0,
@@ -128,36 +130,131 @@ describe('buildAccounts', () => {
     ).toBe(-9);
   });
 
-  it("takes the bank's figure over rows that disagree, with no gain made", () => {
-    const start = [{ account: 'a', date: '2026-12-01', amount: -500 }];
-    const rows = { totals: start, startingRows: start };
-    const differs = build(budgetAccount('a'), {
-      ...rows,
-      sources: sources('bank'),
-      checks: { a: check(4_000, -4_500) },
+  describe('when the rows and the bank disagree', () => {
+    const item = { provider: 'plaid', connectionId: 'item-1' } as const;
+    const through = (
+      state: BankConnectionEntity['health']['state'] | null,
+    ) => ({
+      ...noSources,
+      accounts: [{ ...linkedTo('a', 'credit_card'), connections: [item] }],
+      // Null: the connection ended, and its account is still mapped.
+      connections:
+        state === null
+          ? []
+          : [{ ...item, health: { state } } as BankConnectionEntity],
     });
-    expect(differs).toMatchObject({
-      balance: 4_000,
-      disagreement: { here: -500, bank: 4_000 },
-    });
-    expect(summarizeTotal([differs], '2026-11-30').change.value).toBe(0);
+    const spent = { account: 'a', date: '2026-12-05', amount: -300 };
+    const start = { account: 'a', date: '2026-10-01', amount: -1_000 };
+    const withStart = { totals: [start, spent], startingRows: [start] };
 
-    // Rows on their way from another device: the figure, without a flag.
-    expect(
-      build(budgetAccount('a'), {
-        ...rows,
-        sources: sources('bank'),
-        checks: { a: { ...check(4_000, -4_500), openingWaiting: true } },
-      }),
-    ).toMatchObject({ balance: 4_000, disagreement: null });
-    // Pending rows are not in the bank's figure, and are no disagreement.
-    expect(
-      build(budgetAccount('a'), {
-        ...rows,
-        sources: sources('bank'),
-        checks: { a: { ...check(-400, 0), pending: -100 } },
-      }),
-    ).toMatchObject({ balance: -500, disagreement: null });
+    it('counts a payment the bank has not seen yet, on its own day', () => {
+      const day = '2026-12-14';
+      const [checking, card] = buildAccounts({
+        accounts: [budgetAccount('b'), budgetAccount('a')],
+        ledger: {
+          ...ledger,
+          totals: [
+            { account: 'b', date: '2026-10-01', amount: 5_000 },
+            { account: 'b', date: day, amount: -500 },
+            start,
+            { account: 'a', date: day, amount: 500 },
+          ],
+          startingRows: [
+            { account: 'b', date: '2026-10-01', amount: 5_000 },
+            start,
+          ],
+          checks: { a: check(-1_000, 500) },
+        },
+        sources: through('healthy'),
+        choices: {},
+      });
+      expect(card.disagreement).toMatchObject({
+        here: -500,
+        bank: -1_000,
+        counts: 'here',
+      });
+      const { points } = buildSeries(
+        [checking, card],
+        '2026-10-01',
+        ledger.today,
+      );
+      // Paying a card moves nothing, on no day.
+      expect(new Set(points.map(({ value }) => value))).toEqual(
+        new Set([4_000]),
+      );
+    });
+
+    it('counts a row made by hand after the connection ended', () => {
+      const account = build(budgetAccount('a'), {
+        ...withStart,
+        sources: through(null),
+        checks: { a: check(-1_000, -300, '2026-11-20T12:00:00Z') },
+      });
+      expect(account).toMatchObject({
+        balance: -1_300,
+        disagreement: { bank: -1_000, readOn: '2026-11-20', counts: 'here' },
+      });
+      const total = summarizeTotal([account], '2026-11-30');
+      expect([total.balance.value, total.change.value]).toEqual([-1_300, -300]);
+    });
+
+    it('counts a current reading from its day on when nothing else says', () => {
+      const account = build(budgetAccount('a'), {
+        totals: [spent],
+        sources: through('healthy'),
+        checks: { a: check(-900, 600, '2026-12-14T12:00:00Z') },
+      });
+      expect(account).toMatchObject({
+        balance: -900,
+        knownFrom: '2026-12-14',
+        disagreement: { counts: 'bank' },
+      });
+      const { points } = buildSeries([account], '2026-12-13', ledger.today);
+      expect(points).toEqual([
+        { date: '2026-12-13', value: 0, isPartial: true },
+        { date: '2026-12-14', value: -900, isPartial: false },
+        { date: '2026-12-15', value: -900, isPartial: false },
+      ]);
+      // Its arrival is no loss, and what moved before it nobody knows.
+      expect(summarizeTotal([account], '2026-11-30').change).toEqual({
+        value: null,
+        unknown: 1,
+      });
+    });
+
+    it.each([
+      ['the reading is old', 'healthy', '2026-12-05T12:00:00Z'],
+      ['the connection ended', null, '2026-12-14T12:00:00Z'],
+      ['the connection stopped', 'action_needed', '2026-12-14T12:00:00Z'],
+    ] as const)('is unknown without a start when %s', (_, state, asOf) => {
+      expect(
+        build(budgetAccount('a'), {
+          totals: [spent],
+          sources: through(state),
+          checks: { a: check(-900, 600, asOf) },
+        }),
+      ).toMatchObject({ balance: null, disagreement: { counts: null } });
+    });
+
+    it('does not flag rows on their way from another device', () => {
+      expect(
+        build(budgetAccount('a'), {
+          ...withStart,
+          sources: through('healthy'),
+          checks: { a: { ...check(-900, -400), valuationWaiting: true } },
+        }),
+      ).toMatchObject({ balance: -1_300, disagreement: null });
+    });
+
+    it('takes pending rows for no disagreement', () => {
+      expect(
+        build(budgetAccount('a'), {
+          ...withStart,
+          sources: through('healthy'),
+          checks: { a: { ...check(-1_000, 0), pending: -300 } },
+        }),
+      ).toMatchObject({ balance: -1_300, disagreement: null });
+    });
   });
 
   it('knows only what was never near a bank when the list cannot be read', () => {
