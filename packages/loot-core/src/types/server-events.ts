@@ -98,6 +98,7 @@ type ImportProgressEvent = {
 };
 
 type PrefsUpdatedEvent = undefined;
+type ScheduleSuggestionsUpdatedEvent = undefined;
 type SchedulesOfflineEvent = undefined;
 type ServerErrorEvent = undefined;
 type ShowBudgetsEvent = undefined;
@@ -115,6 +116,7 @@ export type ServerEvents = {
   'indexeddb-quota-error': IndexeddbQuotaErrorEvent;
   'orphaned-payees': OrphanedPayeesEvent;
   'prefs-updated': PrefsUpdatedEvent;
+  'schedule-suggestions-updated': ScheduleSuggestionsUpdatedEvent;
   'schedules-offline': SchedulesOfflineEvent;
   'server-error': ServerErrorEvent;
   'show-budgets': ShowBudgetsEvent;

@@ -49,6 +49,8 @@ export type DiscoverScheduleEntity = {
   date: RecurConfig;
   amount: ScheduleEntity['_amount'];
   _conditions: ScheduleEntity['_conditions'];
+  /** Dismissal keys under the payees since merged into `payee`. */
+  mergedKeys?: string[];
   evidence?: {
     transactionCount: number;
     firstDate: string;

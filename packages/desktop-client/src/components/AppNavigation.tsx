@@ -8,8 +8,9 @@ import * as Platform from '@actual-app/core/shared/platform';
 import { css } from '@emotion/css';
 
 import { UnreadCount } from './alerts/UnreadCount';
-import { ALERTS_PATH } from './navigation/navigationModel';
+import { ALERTS_PATH, SCHEDULES_PATH } from './navigation/navigationModel';
 import { useNavigationModel } from './navigation/useNavigationModel';
+import { SuggestionCount } from './schedules/SuggestionCount';
 import { EditableBudgetName } from './sidebar/BudgetName';
 import { Wordmark } from './Wordmark';
 
@@ -78,6 +79,7 @@ export function AppNavigation() {
             >
               {label}
               {path === ALERTS_PATH && <UnreadCount />}
+              {path === SCHEDULES_PATH && <SuggestionCount />}
             </NavLink>
           ))}
         </nav>
