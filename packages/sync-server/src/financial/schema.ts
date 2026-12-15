@@ -230,6 +230,7 @@ export function applyFinancialSchema(db: Database.Database) {
   addRefundTables(db);
   addValuationRows(db);
   addFirstSeen(db);
+  addBalanceHistory(db);
 }
 
 // A removal recorded before the account was mapped in this budget (while it
@@ -278,6 +279,29 @@ export function addAccountBalances(db: Database.Database) {
 }
 export function dropAccountBalances(db: Database.Database) {
   db.exec('DROP TABLE IF EXISTS financial_account_balances;');
+}
+// What each source said an account held on each day it dated a balance. The
+// latest balance above is overwritten on every refresh; a loan or card has no
+// other record of its past, and it cannot be fetched later
+// (docs/big-money/FINANCIAL_DATA.md, Balance history).
+export function addBalanceHistory(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS financial_balance_history (
+      profile_id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      connection_id TEXT NOT NULL,
+      day TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      as_of TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      PRIMARY KEY(profile_id, account_id, provider, connection_id, day),
+      FOREIGN KEY(profile_id, account_id) REFERENCES financial_accounts(profile_id, id) ON DELETE CASCADE
+    );
+  `);
+}
+export function dropBalanceHistory(db: Database.Database) {
+  db.exec('DROP TABLE IF EXISTS financial_balance_history;');
 }
 // The budget row holding each mapped account's opening (Starting Balance),
 // acknowledged like a transaction's, so a device that has not received it

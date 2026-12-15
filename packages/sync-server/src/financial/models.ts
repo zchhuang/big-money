@@ -83,6 +83,8 @@ export type AccountEntry = {
 // updated it. Signed like transactions: an asset is positive, a debt
 // (a card or loan balance owed) negative.
 export type AccountBalance = { current: Money; asOf: string };
+// What an account held on one day (YYYY-MM-DD, UTC day of `asOf`).
+export type DailyBalance = AccountBalance & { accountId: string; day: string };
 export type StoredAccountBalance = AccountBalance & {
   accountId: string;
   source: Source;

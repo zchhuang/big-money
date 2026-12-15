@@ -1257,6 +1257,41 @@ Rules:
   left alone. The code is `plaid/account-seen-backfill.ts`, so `financial/`
   stays provider-free.
 
+## Balance history
+
+Since 2026-12-15 (for W9.1), ingestion also keeps what each source said an
+account held on each day, in `financial_balance_history`, from migration
+`1797800000000-financial-balance-history`. `financial_account_balances` holds
+only the latest balance, and a loan or card has no other record of its past.
+
+- One row per account, source and day. The day is the UTC day of the
+  balance's as-of time, so a balance the bank dated last week is recorded
+  for that day, not for the day it was read. The amount is sealed; day, version
+  and as-of time are plain.
+- A later batch replaces the same day's balance; an older version never does.
+  A retry writes the same value again.
+- A source that stops reporting a balance, or sends one that is rejected,
+  changes nothing already recorded.
+- Plaid's balances can be cached. Without its `last_updated_datetime`, the
+  as-of time is when the server fetched the balance, so the day says when it
+  was read, not when the bank last changed it.
+- Investment accounts have no rows here, even when a source reports a balance
+  for one: their past is in the holding snapshots (see
+  [Portfolio](#portfolio)). One whose holdings were never read has no history
+  anywhere.
+- It starts empty, and the next refresh records each account's first day. Days
+  before that, and days with no refresh, have no row. They are unknown or
+  carried forward by the reader, never zero.
+- Rows are deleted with their account, but disconnecting deletes only the
+  `plaid_*` rows, so a disconnected account keeps its history. An account
+  linked again is a new financial account, and both can have a balance for the
+  same day. Nothing joins them here: a reader must end or join replaced and
+  disconnected accounts, or it counts the money twice.
+
+`balanceHistory()` returns one balance per account and day, sorted; when
+several connections report the same day, the one updated last wins. No route
+serves it yet: it ships with the app screen that reads it (the wealth home).
+
 ## Bank balances and opening rows
 
 W2.2's first slice (since 2026-12-11; plan in `plans/w2-2-reconciliation.md`,

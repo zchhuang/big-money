@@ -7,6 +7,7 @@ import type {
   AccountBalance,
   AccountDefinition,
   AccountEntry,
+  DailyBalance,
   FinancialAccount,
   FinancialTransaction,
   MappingSnapshot,
@@ -725,6 +726,72 @@ export function createFinancialRepository(
           context('balance', accountId, source.provider, source.connectionId),
         ),
       );
+    },
+    // The balance a source reported for `day`. A later read of the same day
+    // replaces it; an older version never does.
+    saveDailyBalance(
+      source: Source,
+      accountId: string,
+      day: string,
+      version: number,
+      balance: AccountBalance,
+    ) {
+      db.prepare(
+        `INSERT INTO financial_balance_history(profile_id,account_id,provider,connection_id,day,version,as_of,payload) VALUES (?,?,?,?,?,?,?,?)
+         ON CONFLICT(profile_id,account_id,provider,connection_id,day) DO UPDATE
+           SET version=excluded.version, as_of=excluded.as_of, payload=excluded.payload
+           WHERE excluded.version >= financial_balance_history.version`,
+      ).run(
+        profileId,
+        accountId,
+        source.provider,
+        source.connectionId,
+        day,
+        version,
+        balance.asOf,
+        vault.seal(
+          balance.current,
+          context(
+            'balance-history',
+            accountId,
+            source.provider,
+            source.connectionId,
+            day,
+          ),
+        ),
+      );
+    },
+    // Every recorded day of every account, one row per source.
+    dailyBalances(): DailyBalance[] {
+      return db
+        .prepare<
+          unknown[],
+          {
+            account_id: string;
+            provider: string;
+            connection_id: string;
+            day: string;
+            as_of: string;
+            payload: string;
+          }
+        >(
+          `SELECT account_id,provider,connection_id,day,as_of,payload FROM financial_balance_history
+           WHERE profile_id=? ORDER BY account_id,day,provider,connection_id`,
+        )
+        .all(profileId)
+        .map(row => ({
+          accountId: row.account_id,
+          day: row.day,
+          current: open<AccountBalance['current']>(
+            row.payload,
+            'balance-history',
+            row.account_id,
+            row.provider,
+            row.connection_id,
+            row.day,
+          ),
+          asOf: row.as_of,
+        }));
     },
     // The source reports no balance for the account at `version`.
     forgetBalance(source: Source, accountId: string, version: number) {

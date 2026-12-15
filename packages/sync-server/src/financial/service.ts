@@ -17,6 +17,7 @@ import type {
   AccountDefinition,
   AccountEntry,
   AdoptedRow,
+  DailyBalance,
   FinancialAccount,
   FinancialTransaction,
   IngestionResult,
@@ -159,6 +160,20 @@ function latestBalances(balances: readonly StoredAccountBalance[]) {
     }
   }
   return latest;
+}
+// One balance per account and day, by the same rule. Rows come sorted by
+// account and day.
+function oneBalancePerDay(rows: readonly DailyBalance[]) {
+  const result: DailyBalance[] = [];
+  for (const row of rows) {
+    const known = result.at(-1);
+    if (known?.accountId !== row.accountId || known.day !== row.day) {
+      result.push(row);
+    } else if (Date.parse(row.asOf) > Date.parse(known.asOf)) {
+      result[result.length - 1] = row;
+    }
+  }
+  return result;
 }
 // The account among `mapped` that `me` looks like: the same fingerprint
 // through another connection (a Plaid Item linked again), unless the owner
@@ -613,6 +628,16 @@ export function createFinancialService(
     }
     validateTimestamp(balance.asOf);
     repository.saveBalance(source, acct.id, version, balance);
+    // An investment account's past is its holding snapshots: a second record
+    // of the same days would count it twice.
+    if (acct.type === 'investment') return;
+    repository.saveDailyBalance(
+      source,
+      acct.id,
+      new Date(balance.asOf).toISOString().slice(0, 10),
+      version,
+      balance,
+    );
   }
   // One source batch in one transaction. A record the service refuses is
   // rolled back to its own savepoint and reported; the rest of the batch
@@ -1458,6 +1483,11 @@ export function createFinancialService(
     // The latest balance each source reported for each account.
     balances() {
       return repository.balances();
+    },
+    // What each account held on each day a source dated a balance, by account
+    // and day. A day without one was not reported: it is not zero.
+    balanceHistory(): DailyBalance[] {
+      return oneBalancePerDay(repository.dailyBalances());
     },
     history(source: Source, externalId: string): Observation[] {
       validateSource(source);
