@@ -531,7 +531,8 @@ behaves as before, and its summary has no `portfolio`.
     Plaid adapter (W1.2 PR 2b) decides whether to add them as optional
     fields.
 - `activity`: a **partial** read for one window (`from`..`to`, calendar
-  dates, inclusive).
+  dates, inclusive), with `readAt`, when the source was asked. A batch that
+  sends stored records again keeps their read's time.
   - Each record has a type (`buy`, `sell`, `cancel`, `cash`, `fee`,
     `transfer`, `other`), a subtype, a signed quantity, a price, an amount
     (inflow positive, like transactions), fees, and an optional security.
@@ -655,12 +656,25 @@ first, so it is the difference between two figures a person could check.
 - The later day is the price's own date. A price the broker sends without one
   takes the date of the latest close when the two prices are equal; otherwise
   its day is unknown.
+- A price dated on a weekend or a market holiday is the last close dated again,
+  so it counts as that trading day's: Saturday still shows Friday's change.
+  Each holding has that day as `pricedOn`, whether or not its change is known.
 - The earlier price is a kept close, never a broker's midday price. It must be
-  from the previous weekday, or for crypto from the calendar day before. An
+  from the previous trading day, or for crypto from the calendar day before. An
   older close is not used: the change would cover several days.
-- `null` is unknown, never zero: the first day, a day the server was off, the
-  day after a market holiday (holidays are not known until W8.1's calendar),
-  or a split, spin-off or merger in between.
+- `portfolio/trading-days.ts` works out the New York Stock Exchange's holidays
+  from its standing rules. Only prices in US dollars use them; in another
+  currency every weekday is a trading day, so the day after that country's
+  holiday is unknown. So is the day after a one-off closing.
+- `null` is unknown, never zero: the first day, a day the server was off, or a
+  split, spin-off or merger dated on or after the day of the earlier close, at
+  any broker that holds the security.
+- It is also unknown until the connection's activity answers for the whole
+  period: read from the earlier close's day to the price's, with no record
+  refused, and asked for after this price was first read. A split nobody has
+  reported yet would otherwise read as a crash. Plaid's activity is read about
+  once a day and its holdings about every six hours, so a new price can wait
+  up to a day for its change.
 - Shares bought that day count as if held since the close before.
 - Cash has none.
 
@@ -677,8 +691,9 @@ dividends, interest, fees and taxes).
 - **Neither:** trades, reinvestments, dividends, interest, fees, taxes, splits,
   mergers, exercises.
 - **Unknown (`null`, never zero),** for the whole step between two points: the
-  activity of those days was not read, the connection's latest read had a
-  record refused, a record does not say which it was (no subtype, "pending
+  activity of those days was not read, or was asked for before the later
+  holdings were read, the connection's latest read had a record refused, the
+  number of holdings without a value changed, a record does not say which it was (no subtype, "pending
   credit", "adjustment", another type) or what it was worth, or the account
   went from no positions to some or back, which is also what a source dropping
   an account looks like.
@@ -686,10 +701,16 @@ dividends, interest, fees and taxes).
   report the same days. A record its source no longer reports is left out.
 - `portfolio_activity_coverage` (migration
   `1798000000000-portfolio-activity-coverage`) keeps the dates each
-  connection's reads cover and how many records its latest read refused. It
+  connection's reads cover, when the source was last asked (`read_at`, never
+  when a batch sent the stored records again), and how many records that read
+  refused. It
   starts empty; the next refresh fills it. Rows are deleted with the profile.
-- A deposit is dated by the source, and a day's value is read at one moment, so
-  one made after that read shows as a market loss until the next.
+- A deposit is dated by the source, and a day's value is read at one moment. One
+  made after that read shows as a market loss that day and as a gain the next;
+  over both days they cancel. On an account's first day there is no step to
+  cancel it, so when money moved that day the next step is unknown.
+- `started`, on a point of every account together, is the first value of the
+  accounts first read that day, or `null` when one of them is unknown.
 
 ### One security at several brokers
 
@@ -698,11 +719,18 @@ security everywhere it is held, so a screen can show one row for it. Nothing is
 merged in storage: accounts, closes and activity stay under their own security.
 
 - The same FIGI is the same security.
-- So is the same ticker, type and price currency, unless the securities that
-  share it carry two different FIGIs; then only FIGI joins them.
-- The ID is the security stored first, so linking another broker does not
-  change it.
-- One with no close has no known currency and is joined by FIGI only.
+- So is the same ticker, type and price currency at different connections, for
+  equities, ETFs, mutual funds and crypto only: every bond and option of an
+  issuer can carry its ticker.
+- A ticker joins nothing when the securities that share it carry two different
+  FIGIs, or when joining them would put two securities of one connection
+  together, since a source that lists two means two.
+- The currency is the latest close's, or the last kept close's when a read
+  leaves it out. One that never had a close is joined by FIGI only.
+- The ID is that of the security stored first. It is worked out on each read
+  and **can change** when a source reports a FIGI, ticker or type differently,
+  or another broker is linked. Nothing may store it; a link made from one must
+  still find the holding through any of its securities' IDs.
 
 ### Valuation and reconciliation
 
@@ -780,9 +808,8 @@ activity and lots, and come with W5.2 and W5.3.
 **Stale.** An account's figures are stale when the connection that sent its
 latest snapshot left the account out of its last refresh
 (`not-in-last-refresh`), or when its oldest price is dated before the
-previous weekday (`price-old`; the date is the UTC day of the request).
-Market holidays are not known until W8.1's calendar, so a holiday can read
-as stale for a day. Each carries `lastSeenAt`, when that connection last
+previous trading day (`price-old`; the date is the UTC day of the request,
+and holidays are those of Day change). Each carries `lastSeenAt`, when that connection last
 returned the account.
 
 **Which snapshot is current** (`portfolio/selection.ts`), one rule for the

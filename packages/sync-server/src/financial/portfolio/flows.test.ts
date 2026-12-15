@@ -132,11 +132,18 @@ describe('moneyAdded', () => {
     from: '2026-12-01',
     to: '2026-12-14',
     rejected: 0,
+    readAt: '2026-12-14T22:00:00Z',
+  };
+  const step = {
+    after: '2026-12-09',
+    upTo: '2026-12-11',
+    heldAt: '2026-12-11T22:00:00Z',
+    isFirstStep: false,
   };
   const between = (
     activity: Activity[],
     coverage: ActivityCoverage | undefined = covered,
-    range = { after: '2026-12-09', upTo: '2026-12-11' },
+    range = step,
   ) => moneyAdded(activity, coverage, securities, usd, range);
 
   it('adds what moved after the first day and up to the last', () => {
@@ -159,13 +166,21 @@ describe('moneyAdded', () => {
     ['activity read from a later day', { ...covered, from: '2026-12-11' }],
     ['activity not read up to the last day', { ...covered, to: '2026-12-10' }],
     ['a record refused', { ...covered, rejected: 1 }],
+    [
+      'activity read before the holdings were',
+      { ...covered, readAt: '2026-12-11T21:59:59Z' },
+    ],
   ])('is unknown with %s', (_case, coverage) => {
-    expect(
-      moneyAdded([], coverage, securities, usd, {
-        after: '2026-12-09',
-        upTo: '2026-12-11',
-      }),
-    ).toBeNull();
+    expect(moneyAdded([], coverage, securities, usd, step)).toBeNull();
+  });
+
+  it("is unknown from an account's first day when money moved or activity was not read on it", () => {
+    const first = { ...step, isFirstStep: true };
+    const deposit = record({ date: '2026-12-09' });
+    const trade = record({ date: '2026-12-09', type: 'buy', subtype: 'buy' });
+    expect(between([deposit], covered, first)).toBeNull();
+    expect(between([trade], covered, first)).toBe(0n);
+    expect(between([], { ...covered, from: '2026-12-10' }, first)).toBeNull();
   });
 
   it('is unknown when one record cannot be told apart', () => {

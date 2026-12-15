@@ -45,6 +45,7 @@ function position(
     quantity: { units: shares, scale },
     price: { ...usd, units: '100' },
     priceAsOf: pricedOn === undefined ? (day?.on ?? null) : pricedOn,
+    pricedOn: pricedOn === undefined ? (day?.on ?? null) : pricedOn,
     value: value === null ? null : money(value),
     valueFrom: 'price',
     costBasis: null,
@@ -173,6 +174,18 @@ describe('the day change', () => {
     expect(total.day).toEqual({ value: 10n, missing: 2 });
     expect(total.dayBase).toBe(990n);
     expect(total.waiting).toBe(1);
+  });
+
+  it("keeps Friday's change when one broker dates its price again on Saturday", () => {
+    const friday = { on: '2026-12-11', amount: 10, before: 990 };
+    const positions = [
+      position('HTMX', 'a', { day: friday }),
+      position('HTMX', 'b', { day: friday }, { priceAsOf: '2026-12-12' }),
+    ];
+    expect(latestPriceDay(positions)).toBe('2026-12-11');
+    const total = totalOf(rowsOf(positions));
+    expect(total.day).toEqual({ value: 20n, missing: 0 });
+    expect(total.waiting).toBe(0);
   });
 
   it('is not held to a day only crypto has a price for', () => {

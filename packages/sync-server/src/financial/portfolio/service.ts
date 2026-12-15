@@ -8,7 +8,12 @@ import type {
   SourceRejection,
 } from '#financial/models';
 import { validateMoney } from '#financial/money';
-import { identifier, isCalendarDate, stable } from '#financial/validation';
+import {
+  identifier,
+  isCalendarDate,
+  stable,
+  validateTimestamp,
+} from '#financial/validation';
 
 import { ACTIVITY_TYPES } from './models';
 import type {
@@ -157,6 +162,7 @@ export function validatePortfolioBatch(batch: SourceBatch) {
     if (!isCalendarDate(from) || !isCalendarDate(to) || from > to) {
       throw new Error('invalid-financial-date');
     }
+    validateTimestamp(batch.activity.readAt);
   }
 }
 // How a record a source sent again compares with what the store holds:
@@ -391,7 +397,7 @@ export function createPortfolioService(
         if (outcome) summary.snapshots[outcome]++;
       }
       if (batch.activity) {
-        const { window, records } = batch.activity;
+        const { window, readAt, records } = batch.activity;
         // Records this read named, kept or not: one it rejected is still at
         // the source, so it is never taken as missing.
         const seen = new Set(
@@ -413,7 +419,7 @@ export function createPortfolioService(
           else rejected++;
         }
         repository.saveActivityCoverage(
-          { source: batch.source, ...window, rejected },
+          { source: batch.source, ...window, readAt, rejected },
           batch.version,
         );
         summary.activity.missing = repository.markActivityMissing(
