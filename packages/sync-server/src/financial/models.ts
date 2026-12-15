@@ -163,6 +163,9 @@ export type SourceRejection = {
     | 'activity';
   externalId: string;
   reason: string;
+  // An activity record's own date, when it can be read: only that day's
+  // figures are unknown without it.
+  date?: string;
 };
 // One read of one connection. `version` only ever increases for a connection
 // and is the same when the same source state is read again.

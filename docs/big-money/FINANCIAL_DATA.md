@@ -471,8 +471,9 @@ A double prints up to 17 significant digits, and its noise sits in the last
 ones: `3 * 123456.1` prints as `370368.30000000005`. Money past either limit
 is not stored as exact:
 
-- an activity amount or fee is cash, so the activity record is rejected
-  (`financial-precision-loss`);
+- an activity amount or fee is rounded to the currency's minor unit, half away
+  from zero, so a fraction of a cent never costs the record. One with more than
+  15 digits after rounding still rejects it (`financial-precision-loss`);
 - a holding's value or cost basis is optional, so it is left out, as below.
 
 What Plaid computed is optional, and is left out rather than rejected when it
@@ -670,12 +671,17 @@ first, so it is the difference between two figures a person could check.
   split, spin-off or merger dated on or after the day of the earlier close, at
   any broker that holds the security.
 - It is also unknown until the connection's activity answers for the whole
-  period: read from the earlier close's day to the price's, with no record
-  refused, and asked for after this price was first read. A split nobody has
+  period: read from the earlier close's day to the price's, with no record of
+  those days refused, and asked for after this price was first read. A split nobody has
   reported yet would otherwise read as a crash. A refresh reads
   Plaid's activity in the same job when the holdings changed, so a new close
   normally has its change when the job ends. If that read fails, the change
   waits for the next refresh.
+- And it is unknown when the account's share count changed and no record says
+  why (`portfolio/explanation.ts`): that can be a split the broker has shown
+  but not posted. Shares are counted from the read before the earlier close's,
+  so one unexplained change leaves two trading days unknown. A difference under
+  a thousandth of the position is rounding.
 - Shares bought that day count as if held since the close before.
 - Cash has none.
 
@@ -693,23 +699,35 @@ dividends, interest, fees and taxes).
   mergers, exercises.
 - **Unknown (`null`, never zero),** for the whole step between two points: the
   activity of those days was not read, or was asked for before the later
-  holdings were read, the connection's latest read had a record refused, the
+  holdings were read, the connection's latest read refused a record of those days
+  (or one with no readable date), the
   number of holdings without a value changed, a record does not say which it was (no subtype, "pending
   credit", "adjustment", another type) or what it was worth, or the account
   went from no positions to some or back, which is also what a source dropping
   an account looks like.
+- **The records must account for what changed** (`portfolio/explanation.ts`).
+  Every security whose share count changed needs a trade or transfer, and the
+  account's cash must have moved by the records' sum, within one dollar and the
+  fees they report. Otherwise a deposit the broker has not posted would read as
+  a gain, so the step is unknown until its record arrives.
+- **Records can be early or late.** When the step's own records do not account
+  for the change, those up to four calendar days beyond either end may, or the
+  step's last ones may still be waiting. A trade not settled yet therefore
+  leaves the step known, and a deposit counts on the day its cash comes, not
+  the day it is dated. When two readings give different amounts, it is unknown.
+- A broker that shows a trade's shares before its cash leaves both days
+  unknown: its total really is off by the trade until then. An account that
+  never lists cash has only its shares checked.
 - Only the connection the later point came from counts: after a relink, both
   report the same days. A record its source no longer reports is left out.
 - `portfolio_activity_coverage` (migration
   `1798000000000-portfolio-activity-coverage`) keeps the dates each
   connection's reads cover, when the source was last asked (`read_at`, never
-  when a batch sent the stored records again), and how many records that read
-  refused. It
+  when a batch sent the stored records again), and the date of each record that
+  read refused (`refused_on`, null when unknown). It
   starts empty; the next refresh fills it. Rows are deleted with the profile.
-- A deposit is dated by the source, and a day's value is read at one moment. One
-  made after that read shows as a market loss that day and as a gain the next;
-  over both days they cancel. On an account's first day there is no step to
-  cancel it, so when money moved that day the next step is unknown.
+- Money moved on an account's first day may be in its first value or not, so the
+  next step is unknown.
 - `started`, on a point of every account together, is the first value of the
   accounts first read that day, or `null` when one of them is unknown.
 

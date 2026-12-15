@@ -2,11 +2,13 @@ import type { PortfolioDayChange } from '@actual-app/core/types/models';
 
 import type { Currency } from '#financial/models';
 
+import { explainsShares } from './explanation';
 import { coversPeriod } from './flows';
 import type {
   Activity,
   ActivityCoverage,
   DailyClose,
+  HoldingSnapshot,
   Position,
   Security,
 } from './models';
@@ -91,12 +93,36 @@ export function pricedOn(
 }
 
 /**
+ * The read to count shares from: the last before any with the price of
+ * `since` or later, as a broker can show a split's new count a read before its
+ * new price. The oldest there is when every read has one.
+ */
+function heldAtClose(
+  reads: readonly HoldingSnapshot[],
+  { securityId, side }: Position,
+  security: Security | undefined,
+  closes: DayChangeInputs['closes'],
+  since: string,
+): HoldingSnapshot {
+  const index = reads.findIndex(({ positions }) =>
+    positions.some(entry => {
+      if (entry.securityId !== securityId || entry.side !== side) return false;
+      const on = pricedOn(entry, security, closes);
+      return on !== null && on >= since;
+    }),
+  );
+  return reads[Math.max(index - 1, 0)];
+}
+
+/**
  * The position at its price less the same shares at the close before. Null
  * is unknown, never zero: no dated price, no close kept for the trading day
  * before (the first day, or a day the server was off), a split since, after
  * which the two prices are not for the same share, or activity that cannot
- * say there was none: `coverage` is the position's connection's, and
- * `heldAt` when the position was first read as it is.
+ * say there was none. `coverage` is the position's connection's, and
+ * `reads` its account's snapshots from there, oldest first and ending with the
+ * one that holds the position. A share count they show changing with no record
+ * to say why may be a split the broker has not posted, so it is unknown too.
  */
 export function dayChange(
   position: Position,
@@ -104,10 +130,12 @@ export function dayChange(
   currency: Currency,
   { closes, holdingIds, splits }: DayChangeInputs,
   coverage: ActivityCoverage | undefined,
-  heldAt: string,
+  reads: readonly HoldingSnapshot[],
+  activity: readonly Activity[],
 ): PortfolioDayChange | null {
   const { price } = position;
-  if (!price) return null;
+  const held = reads.at(-1);
+  if (!price || !held) return null;
   const kept = closes.get(position.securityId) ?? [];
   const dated = priceDate(position, kept.at(-1));
   const on = pricedOn(position, security, closes);
@@ -119,7 +147,25 @@ export function dayChange(
     : previousTradingDay(on, price.code);
   const before = kept.filter(({ day }) => tradedOn(day) === since).at(-1);
   if (!before) return null;
-  if (!coversPeriod(coverage, { from: since, to: dated }, heldAt)) return null;
+  if (!coversPeriod(coverage, { from: since, to: dated }, held.observedAt)) {
+    return null;
+  }
+  const first = heldAtClose(reads, position, security, closes, since);
+  if (
+    !explainsShares(
+      first,
+      held,
+      { id: position.securityId, type: security?.type ?? 'other' },
+      activity.filter(
+        ({ missing, source }) =>
+          !missing &&
+          source.provider === held.source.provider &&
+          source.connectionId === held.source.connectionId,
+      ),
+    )
+  ) {
+    return null;
+  }
   // One dated the day of the earlier close can be in the later price only,
   // and a broker may date one after the price that already shows it.
   const isSplit = splits
