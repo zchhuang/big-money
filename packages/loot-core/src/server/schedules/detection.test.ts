@@ -143,14 +143,18 @@ describe('automatic recurring payment detection', () => {
   });
 
   it('scans again for rows imported while a scan was running', async () => {
-    const held = Promise.withResolvers<DiscoverScheduleEntity[]>();
-    scan.mockImplementationOnce(() => held.promise);
+    // Held for longer than the delay before the import asks for its own scan.
+    const heldFor = DETECTION_DELAY_MS * 2;
+    scan.mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, heldFor));
+      return [];
+    });
     const running = handlers['schedule/discover']();
     await importRows(monthly(5));
     await settle();
     expect(scan).toHaveBeenCalledTimes(1);
 
-    held.resolve([]);
+    await vi.advanceTimersByTimeAsync(heldFor);
     expect(await running).toEqual([]);
     await settle();
     expect(scan).toHaveBeenCalledTimes(2);

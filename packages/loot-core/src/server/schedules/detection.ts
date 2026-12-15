@@ -4,6 +4,7 @@ import { aqlQuery } from '#server/aql';
 import * as db from '#server/db';
 import * as prefs from '#server/prefs';
 import { currentDay } from '#shared/months';
+import * as Platform from '#shared/platform';
 import { q } from '#shared/query';
 import { getApproxNumberThreshold } from '#shared/rules';
 import {
@@ -181,7 +182,9 @@ function hasImportedTransactions({
  * payee text. A transaction typed by hand waits for the daily scan.
  */
 export function onSyncEvent(event: ServerEvents['sync-event']) {
-  if (!session) return;
+  // In e2e runs the count would appear partway through unrelated screenshots;
+  // those tests call `schedule/discover`, which updates it too.
+  if (!session || Platform.isPlaywright) return;
   if (event.type === 'applied') {
     if (hasImportedTransactions(event)) scheduleDetection();
     return;
