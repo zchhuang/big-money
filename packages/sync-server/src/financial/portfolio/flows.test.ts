@@ -131,7 +131,7 @@ describe('moneyAdded', () => {
     source,
     from: '2026-12-01',
     to: '2026-12-14',
-    rejected: 0,
+    refusedOn: ['2026-12-09', '2026-12-12'],
     readAt: '2026-12-14T22:00:00Z',
   };
   const step = {
@@ -139,6 +139,7 @@ describe('moneyAdded', () => {
     upTo: '2026-12-11',
     heldAt: '2026-12-11T22:00:00Z',
     isFirstStep: false,
+    change: { cash: null, securities: new Set<string>() },
   };
   const between = (
     activity: Activity[],
@@ -165,7 +166,11 @@ describe('moneyAdded', () => {
     ['activity never read', undefined],
     ['activity read from a later day', { ...covered, from: '2026-12-11' }],
     ['activity not read up to the last day', { ...covered, to: '2026-12-10' }],
-    ['a record refused', { ...covered, rejected: 1 }],
+    [
+      'a record of those days refused',
+      { ...covered, refusedOn: ['2026-12-11'] },
+    ],
+    ['a record of an unknown day refused', { ...covered, refusedOn: [null] }],
     [
       'activity read before the holdings were',
       { ...covered, readAt: '2026-12-11T21:59:59Z' },
@@ -179,7 +184,10 @@ describe('moneyAdded', () => {
     const deposit = record({ date: '2026-12-09' });
     const trade = record({ date: '2026-12-09', type: 'buy', subtype: 'buy' });
     expect(between([deposit], covered, first)).toBeNull();
-    expect(between([trade], covered, first)).toBe(0n);
+    const read = { ...covered, refusedOn: [] };
+    expect(between([trade], read, first)).toBe(0n);
+    // `covered` had one refused on that first day.
+    expect(between([trade], covered, first)).toBeNull();
     expect(between([], { ...covered, from: '2026-12-10' }, first)).toBeNull();
   });
 

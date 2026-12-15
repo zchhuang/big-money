@@ -49,6 +49,20 @@ export type Figures = {
   dayBase: bigint;
   /** Parts whose price is from before the latest day: not priced yet. */
   waiting: number;
+  later: Later;
+};
+
+/**
+ * The parts whose change is for a day after the latest one (crypto trades at
+ * weekends). `day` leaves them out: two days are never added up.
+ */
+export type Later = {
+  count: number;
+  /** The day they are for; null with none, or when they are for several. */
+  on: string | null;
+  /** Their change, and their value before it; null without one day. */
+  value: bigint | null;
+  base: bigint;
 };
 
 export type HoldingRow = Figures & {
@@ -74,6 +88,8 @@ export type HoldingFilter = {
   search: string;
   accountId: string | null;
   kind: HoldingKind | null;
+  /** What the cash row is called on screen, to find it by. */
+  cashLabel?: string;
 };
 
 export function kindOf({ isCash, type }: PortfolioPosition): HoldingKind {
@@ -108,6 +124,21 @@ function minorOf(money: PortfolioMoney | null) {
   return money === null ? null : BigInt(money.minor);
 }
 
+const NONE_LATER: Later = { count: 0, on: null, value: null, base: 0n };
+function addLater(a: Later, b: Later): Later {
+  if (a.count === 0) return b;
+  if (b.count === 0) return a;
+  const count = a.count + b.count;
+  return a.on === null || a.on !== b.on
+    ? { ...NONE_LATER, count }
+    : {
+        count,
+        on: a.on,
+        value: (a.value ?? 0n) + (b.value ?? 0n),
+        base: a.base + b.base,
+      };
+}
+
 /**
  * The latest day a holding has a price for: the day the day change is for.
  * Crypto is priced at weekends too, so it counts only when nothing else is
@@ -133,7 +164,7 @@ function figuresOf(
   // Cash has no cost, gain or day change: it is not a missing one.
   const invested = positions.filter(({ isCash }) => !isCash);
   const isCurrent = ({ dayChange }: PortfolioPosition) =>
-    dayChange !== null && day !== null && dayChange.on >= day;
+    dayChange !== null && dayChange.on === day;
   return {
     value: addUp(positions.map(({ value }) => minorOf(value))),
     cost: addUp(
@@ -165,6 +196,18 @@ function figuresOf(
         day !== null &&
         entry.pricedOn < day,
     ).length,
+    later: invested.reduce(
+      (sum, { dayChange }) =>
+        dayChange === null || day === null || dayChange.on <= day
+          ? sum
+          : addLater(sum, {
+              count: 1,
+              on: dayChange.on,
+              value: BigInt(dayChange.amount.minor),
+              base: BigInt(dayChange.previousValue.minor),
+            }),
+      NONE_LATER,
+    ),
   };
 }
 
@@ -180,7 +223,12 @@ function addQuantities(
   return { units: units.toString(), scale };
 }
 
-/** Cost for each share, to four decimals past the currency's. */
+/**
+ * Cost for each share: to the cent from one whole unit of the currency up,
+ * and below that to the four digits that count, so a coin worth a thousandth
+ * of a cent never costs "0.00".
+ */
+const MAX_EXTRA_DECIMALS = 16;
 function averageOf(
   cost: Sum,
   quantity: PortfolioQuantity,
@@ -188,13 +236,26 @@ function averageOf(
 ): PortfolioPrice | null {
   const units = BigInt(quantity.units);
   if (cost.value === null || cost.missing > 0 || units === 0n) return null;
-  const scaled = cost.value * 10n ** BigInt(quantity.scale);
   const half = units / 2n;
-  return {
-    code,
-    scale,
-    units: ((scaled + (scaled < 0n ? -half : half)) / units).toString(),
+  const averageAt = (extra: number) => {
+    const scaled = (cost.value ?? 0n) * 10n ** BigInt(quantity.scale + extra);
+    return (scaled + (scaled < 0n ? -half : half)) / units;
   };
+  const size = (value: bigint) => (value < 0n ? -value : value);
+  let extra = 0;
+  let average = averageAt(extra);
+  if (cost.value !== 0n && size(average) < 10n ** BigInt(scale)) {
+    while (size(average) < 1000n && extra < MAX_EXTRA_DECIMALS) {
+      extra++;
+      average = averageAt(extra);
+    }
+    // 0.5000 is 0.50, and 0.00001200 is 0.000012.
+    while (extra > 0 && average % 10n === 0n) {
+      extra--;
+      average /= 10n;
+    }
+  }
+  return { code, scale: scale + extra, units: average.toString() };
 }
 
 function joinPositions(
@@ -246,7 +307,7 @@ function joinPositions(
  */
 export function holdingRows(
   positions: readonly PortfolioPosition[],
-  { search, accountId, kind }: HoldingFilter,
+  { search, accountId, kind, cashLabel = 'Cash' }: HoldingFilter,
   grouping: Grouping,
   day: string | null,
   currency: { code: string; scale: number },
@@ -264,8 +325,10 @@ export function holdingRows(
   const wanted = search.trim().toLowerCase();
   return [...groups]
     .filter(([, members]) =>
-      members.some(({ ticker, name }) =>
-        `${ticker ?? ''} ${name ?? ''}`.toLowerCase().includes(wanted),
+      members.some(({ ticker, name, isCash }) =>
+        `${isCash ? cashLabel : ''} ${ticker ?? ''} ${name ?? ''}`
+          .toLowerCase()
+          .includes(wanted),
       ),
     )
     .map(([key, members]) => joinPositions(key, members, day, currency));
@@ -289,7 +352,23 @@ export function totalOf(rows: readonly HoldingRow[]): Figures {
     day: total('day'),
     dayBase: rows.reduce((sum, { dayBase }) => sum + dayBase, 0n),
     waiting: rows.reduce((sum, { waiting }) => sum + waiting, 0),
+    later: rows.reduce((sum, { later }) => addLater(sum, later), NONE_LATER),
   };
+}
+
+/**
+ * The day change to show for a holding: the latest day's or, when all of it
+ * was priced later, that day's. Its price's own day stands beside it.
+ */
+export function shownDay({ day, dayBase, later }: Figures): {
+  sum: Sum;
+  base: bigint;
+} {
+  return later.value !== null &&
+    later.count === day.missing &&
+    day.value === null
+    ? { sum: { value: later.value, missing: 0 }, base: later.base }
+    : { sum: day, base: dayBase };
 }
 
 /** `part` as a percentage of `whole`; null when there is no whole. */
@@ -328,8 +407,14 @@ function sortValue(row: HoldingRow, key: SortKey): number | string | null {
       return decimal(row.quantity);
     case 'price':
       return decimal(row.price);
-    case 'dayPercent':
-      return percentOf(row.day.value, row.dayBase);
+    case 'day': {
+      const { value } = shownDay(row).sum;
+      return value === null ? null : Number(value);
+    }
+    case 'dayPercent': {
+      const { sum, base } = shownDay(row);
+      return percentOf(sum.value, base);
+    }
     case 'averageCost':
       return decimal(row.averageCost);
     case 'gainPercent':

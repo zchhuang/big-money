@@ -68,6 +68,10 @@ export function AccountPage() {
   } else {
     const { detail } = account.data;
     const { currency } = detail.account;
+    const isSameCurrency = (entry: { currency: typeof currency }) =>
+      entry.currency.code === currency.code &&
+      entry.currency.scale === currency.scale;
+    const totals = portfolio?.totals.find(isSameCurrency);
     body = (
       <>
         {account.isRefetchError && (
@@ -88,12 +92,13 @@ export function AccountPage() {
           // A search or a range chosen for one account is not the next one's.
           key={detail.account.accountId}
           detail={detail}
-          portfolioTotal={
-            portfolio?.totals.find(
-              entry =>
-                entry.currency.code === currency.code &&
-                entry.currency.scale === currency.scale,
-            )?.total ?? null
+          portfolioTotal={totals?.total ?? null}
+          isPortfolioPartial={
+            (totals?.unknownValues ?? 0) > 0 ||
+            (portfolio?.accounts.some(
+              entry => entry.state === 'no-holdings' && isSameCurrency(entry),
+            ) ??
+              false)
           }
           isOnlyCurrency={
             portfolio?.accounts.every(

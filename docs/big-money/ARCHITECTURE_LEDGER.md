@@ -1248,7 +1248,12 @@ security at several brokers).
   which dates had been read, so it could not tell "no deposit" from "never
   looked". One row per connection says so, with the time the source was asked:
   holdings are read more often, and can show a deposit or a split that no
-  activity read has seen.
+  activity read has seen. It also keeps the date of each record refused, so one
+  bad record hides its own days only.
+- **Records must account for the change.** Having read the activity is not
+  enough: a broker can show shares or cash before it posts why. When its
+  records do not add up to what changed, day change or money added is unknown
+  until they do.
 - **A holding ID is for one read.** It follows what the sources say now, so it
   can change; nothing stores it.
 

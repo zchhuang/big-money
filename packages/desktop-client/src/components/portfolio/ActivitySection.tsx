@@ -15,6 +15,7 @@ import { useLocale } from '#hooks/useLocale';
 import { activityLabel, isEarned } from './activityLabel';
 import { Amount } from './Amount';
 import { formatPrice, formatQuantity } from './portfolioFigures';
+import { Private } from './Private';
 import type { MoneyFormat } from './usePortfolioMoney';
 
 const tableClass = css({
@@ -40,6 +41,8 @@ const FIRST_SHOWN = 8;
 type ActivitySectionProps = {
   title: string;
   activity: readonly PortfolioActivity[];
+  /** A price in another currency names it. */
+  currencyCode: string;
   /** Each amount in its own currency's format. */
   money: MoneyFormat;
   /** Says what no activity means here. */
@@ -50,6 +53,7 @@ type ActivitySectionProps = {
 export function ActivitySection({
   title,
   activity,
+  currencyCode,
   money,
   empty,
 }: ActivitySectionProps) {
@@ -64,6 +68,9 @@ export function ActivitySection({
     const { quantity, price, amount, date, isCash } = record;
     const isMoved = quantity.units !== '0' && !isCash;
     const size = { ...quantity, units: quantity.units.replace('-', '') };
+    // "Buy" and "Sell" say which way the shares went; nothing else does.
+    const isTrade = record.type === 'buy' || record.type === 'sell';
+    const direction = isTrade ? '' : quantity.units.startsWith('-') ? '−' : '+';
     return {
       id: record.id,
       date: monthUtils.format(
@@ -73,9 +80,14 @@ export function ActivitySection({
       ),
       what: activityLabel(t, record),
       holding: isCash ? t('Cash') : (record.ticker ?? record.name ?? ''),
-      quantity: isMoved ? formatQuantity(size) : '',
+      quantity: isMoved && (
+        <Private>{`${direction}${formatQuantity(size)}`}</Private>
+      ),
       // Plaid sends 0 for a price it does not know.
-      price: isMoved && price && price.units !== '0' ? formatPrice(price) : '',
+      price:
+        isMoved && price && price.units !== '0'
+          ? formatPrice(price, currencyCode)
+          : '',
       cash:
         // Shares that moved with no cash: nothing was paid.
         amount.minor === '0' ? (
@@ -115,9 +127,7 @@ export function ActivitySection({
             >
               <View style={{ gap: 2 }}>
                 <span style={styles.tnum}>
-                  {[row.what, row.quantity, row.holding]
-                    .filter(Boolean)
-                    .join(' ')}
+                  {row.what} {row.quantity} {row.holding}
                 </span>
                 <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
                   {row.date}

@@ -74,12 +74,13 @@ export function formatMoney(
 
 /**
  * An account's status at the right of its row, in Source Health's words
- * and tones (`connectionStatus`): what needs the person first.
+ * and tones (`connectionStatus`): what needs the person first. `money` is null
+ * in privacy mode, which names no amount.
  */
 export function accountStatus(
   t: TFunction,
   account: PortfolioAccountSummary,
-  money: (value: PortfolioMoney) => string,
+  money: ((value: PortfolioMoney) => string) | null,
 ): { label: string; tone: StatusTone } {
   if (account.state === 'no-holdings') {
     return { label: t('no holdings yet'), tone: 'quiet' };
@@ -88,7 +89,7 @@ export function accountStatus(
     const { difference } = account.reconciliation;
     const minor = BigInt(difference.minor);
     // The total agrees and a holding in it does not.
-    if (minor === 0n) {
+    if (minor === 0n || money === null) {
       return { label: `! ${t('differs from broker')}`, tone: 'attention' };
     }
     const amount = money({
@@ -208,9 +209,13 @@ export function formatQuantity(quantity: PortfolioQuantity): string {
   return digitsOf(quantity);
 }
 
-/** Every digit the broker sent, and at least cents. */
-export function formatPrice(price: PortfolioPrice): string {
-  return digitsOf(price, 2);
+/**
+ * Every digit the broker sent, and at least cents. A price in another currency
+ * than `mainCode`, the one the figures around it are in, says which.
+ */
+export function formatPrice(price: PortfolioPrice, mainCode: string): string {
+  const digits = digitsOf(price, 2);
+  return price.code === mainCode ? digits : `${digits} ${price.code}`;
 }
 
 export function formatPercent(

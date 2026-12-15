@@ -320,15 +320,15 @@ export function createPortfolioRepository(
     // The dates the source's activity reads cover, as its latest read gives
     // them: a source sends its whole window each time.
     saveActivityCoverage(
-      { source, from, to, readAt, rejected }: ActivityCoverage,
+      { source, from, to, readAt, refusedOn }: ActivityCoverage,
       version: number,
     ) {
       db.prepare(
-        `INSERT INTO portfolio_activity_coverage(profile_id,provider,connection_id,version,from_date,to_date,read_at,rejected) VALUES (?,?,?,?,?,?,?,?)
+        `INSERT INTO portfolio_activity_coverage(profile_id,provider,connection_id,version,from_date,to_date,read_at,refused_on) VALUES (?,?,?,?,?,?,?,?)
          ON CONFLICT(profile_id,provider,connection_id) DO UPDATE
            SET version=excluded.version, from_date=excluded.from_date,
                to_date=excluded.to_date, read_at=excluded.read_at,
-               rejected=excluded.rejected
+               refused_on=excluded.refused_on
            WHERE excluded.version >= portfolio_activity_coverage.version`,
       ).run(
         profileId,
@@ -338,7 +338,7 @@ export function createPortfolioRepository(
         from,
         to,
         readAt,
-        rejected,
+        JSON.stringify(refusedOn),
       );
     },
     activityCoverage(): ActivityCoverage[] {
@@ -351,10 +351,10 @@ export function createPortfolioRepository(
             from_date: string;
             to_date: string;
             read_at: string;
-            rejected: number;
+            refused_on: string;
           }
         >(
-          'SELECT provider,connection_id,from_date,to_date,read_at,rejected FROM portfolio_activity_coverage WHERE profile_id=?',
+          'SELECT provider,connection_id,from_date,to_date,read_at,refused_on FROM portfolio_activity_coverage WHERE profile_id=?',
         )
         .all(profileId)
         .map(row => ({
@@ -362,7 +362,7 @@ export function createPortfolioRepository(
           from: row.from_date,
           to: row.to_date,
           readAt: row.read_at,
-          rejected: row.rejected,
+          refusedOn: JSON.parse(row.refused_on),
         }));
     },
     // By date, then in the order first received. Version and missing come

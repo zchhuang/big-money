@@ -172,7 +172,7 @@ export function addActivityCoverage(db: Database.Database) {
       from_date TEXT NOT NULL,
       to_date TEXT NOT NULL,
       read_at TEXT NOT NULL,
-      rejected INTEGER NOT NULL,
+      refused_on TEXT NOT NULL,
       PRIMARY KEY(profile_id, provider, connection_id)
     );
   `);

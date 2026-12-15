@@ -282,6 +282,7 @@ export function valueDays(
   date: string;
   snapshot: HoldingSnapshot;
   total: Money | null;
+  cash: Money | null;
   unknownValues: number;
 }> {
   const valued = new Map<HoldingSnapshot, ReturnType<typeof valueSnapshot>>();
@@ -311,8 +312,8 @@ export function valueDays(
   for (const [date, snapshot] of byDate) {
     if (snapshot === previous) continue;
     previous = snapshot;
-    const { total, unknownValues } = value(snapshot);
-    points.push({ date, snapshot, total, unknownValues });
+    const { total, cash, unknownValues } = value(snapshot);
+    points.push({ date, snapshot, total, cash, unknownValues });
   }
   return points;
 }

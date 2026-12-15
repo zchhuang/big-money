@@ -721,6 +721,15 @@ export function createFinancialService(
     return portfolioInputs(accounts).map(input => {
       const { account: acct, snapshot } = input;
       const { summary, valued } = summarizeAccount(input, securities, now);
+      const snapshots = portfolioRepository.snapshots(acct.id);
+      const reads = snapshot
+        ? snapshots.filter(
+            ({ source, version }) =>
+              source.provider === snapshot.source.provider &&
+              source.connectionId === snapshot.source.connectionId &&
+              version <= snapshot.version,
+          )
+        : [];
       const positions = new Map(
         snapshot?.positions.map(entry => [
           `${entry.securityId}:${entry.side}`,
@@ -752,13 +761,14 @@ export function createFinancialService(
                         source.provider === snapshot.source.provider &&
                         source.connectionId === snapshot.source.connectionId,
                     ),
-                    snapshot.observedAt,
+                    reads,
+                    activity.get(acct.id) ?? [],
                   )
                 : null,
           };
         }),
         history: accountHistory(
-          portfolioRepository.snapshots(acct.id),
+          snapshots,
           activity.get(acct.id) ?? [],
           coverage,
           securities,
