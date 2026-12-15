@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { DiscoverScheduleEntity } from '#types/models';
 
-import { discoveryKey, readDismissedCandidates } from './schedule-discovery';
+import {
+  discoveryKey,
+  dismissalPrefs,
+  isDismissed,
+  readDismissedKeys,
+  restoreDismissedPrefs,
+} from './schedule-discovery';
 
 const candidate: DiscoverScheduleEntity = {
   id: 'suggestion',
@@ -36,10 +42,55 @@ describe('dismissed recurring candidates', () => {
       expect(discoveryKey(other)).not.toBe(discoveryKey(candidate));
     }
   });
+  it('covers the cadences one merchant drifts between, but not a yearly charge', () => {
+    const dismissed = readDismissedKeys(
+      dismissalPrefs([
+        { ...candidate, date: { ...candidate.date, frequency: 'weekly' } },
+      ]),
+    );
+    const withDate = (date: Partial<DiscoverScheduleEntity['date']>) => ({
+      ...candidate,
+      date: { ...candidate.date, ...date },
+    });
+    expect(
+      isDismissed(withDate({ frequency: 'weekly', interval: 2 }), dismissed),
+    ).toBe(true);
+    expect(
+      isDismissed(
+        withDate({
+          frequency: 'monthly',
+          patterns: [{ type: 'TU', value: 1 }],
+        }),
+        dismissed,
+      ),
+    ).toBe(true);
+    expect(
+      isDismissed(withDate({ frequency: 'monthly', interval: 3 }), dismissed),
+    ).toBe(false);
+    expect(isDismissed(candidate, dismissed)).toBe(false);
+  });
+  it('honors dismissals saved in the earlier single list, and restores both', () => {
+    const other = { ...candidate, payee: 'other' };
+    const prefs = {
+      'dismissed-schedule-candidates': JSON.stringify([
+        JSON.stringify(['card', 'merchant', -1, 'yearly', 1, []]),
+      ]),
+      ...dismissalPrefs([other]),
+      dateFormat: 'MM/dd/yyyy',
+    };
+    const dismissed = readDismissedKeys(prefs);
+    expect(isDismissed(candidate, dismissed)).toBe(true);
+    expect(isDismissed(other, dismissed)).toBe(true);
+
+    const restored = restoreDismissedPrefs(prefs);
+    expect(restored).not.toHaveProperty('dateFormat');
+    expect(readDismissedKeys({ ...prefs, ...restored }).size).toBe(0);
+  });
   it('handles missing or malformed saved preferences', () => {
-    expect(readDismissedCandidates(undefined)).toEqual([]);
-    expect(readDismissedCandidates('broken')).toEqual([]);
-    expect(readDismissedCandidates('{}')).toEqual([]);
-    expect(readDismissedCandidates('["saved",12,null]')).toEqual(['saved']);
+    for (const saved of [undefined, 'broken', '{}', '["saved",12,null]']) {
+      expect(
+        readDismissedKeys({ 'dismissed-schedule-candidates': saved }).size,
+      ).toBe(0);
+    }
   });
 });

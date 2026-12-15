@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import * as db from '#server/db';
 import { loadMappings } from '#server/db/mappings';
 import { loadRules } from '#server/transactions/transaction-rules';
+import { subDays } from '#shared/months';
 
 import { findSchedules } from './find-schedules';
 
@@ -112,6 +113,38 @@ describe('schedule discovery against the budget ledger', () => {
       expect(suggestions[0].evidence?.lastDate).toBe(
         shifted ? '2026-11-02' : '2026-11-01',
       );
+    },
+  );
+  // Two weekdays each, so at least one is not the day this test runs on.
+  it.each([
+    ['1st and 3rd Tuesday', 'TU', [1, 3], '2025-06-03'],
+    ['1st and 3rd Friday', 'FR', [1, 3], '2025-01-03'],
+    ['2nd and 4th Tuesday', 'TU', [2, 4], '2026-11-10'],
+    ['2nd and 4th Friday', 'FR', [2, 4], '2025-01-10'],
+  ] as const)(
+    'finds a payment made every %s, whatever day it is today',
+    async (_name, type, weeks, latest) => {
+      const account = await db.insertAccount({
+        name: 'Bank',
+        offbudget: 0,
+        closed: 0,
+      });
+      const payee = await db.insertPayee({ name: 'Twice a month' });
+      await loadMappings();
+      // The nth weekday of a month falls in its nth seven days. The 2nd and
+      // 4th are looked for eight months before the latest transaction.
+      for (let weeksAgo = 0; weeksAgo < 40; weeksAgo++) {
+        const date = subDays(latest, weeksAgo * 7);
+        const nth = Math.ceil(Number(date.slice(8)) / 7);
+        if (nth === weeks[0] || nth === weeks[1]) {
+          await db.insertTransaction({ account, payee, date, amount: -4200 });
+        }
+      }
+      const [suggestion] = await findSchedules();
+      expect(suggestion.date).toMatchObject({
+        frequency: 'monthly',
+        patterns: weeks.map(value => ({ type, value })),
+      });
     },
   );
 });
