@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { NavLink, useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
 
 import { theme } from '@actual-app/components/theme';
 import { tokens } from '@actual-app/components/tokens';
@@ -39,7 +39,7 @@ export function MobileNavTabs() {
             ? !PHONE_TAB_PATHS.some(value => pathname.startsWith(value))
             : pathname.startsWith(path);
         return (
-          <NavLink
+          <Link
             key={path}
             to={path}
             aria-current={selected ? 'page' : undefined}
@@ -59,7 +59,7 @@ export function MobileNavTabs() {
             {label}
             {/* Alerts is on the More page: its count shows from any tab. */}
             {path === '/more' && <UnreadCount />}
-          </NavLink>
+          </Link>
         );
       })}
     </nav>

@@ -1,0 +1,348 @@
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+
+import type { SyncedPrefs } from '@actual-app/core/types/prefs';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+import {
+  createTestAppStore,
+  createTestQueryClient,
+  TestProviders,
+} from '#mocks';
+import { installFakeBackend } from '#mocks/fakeBackend';
+import { mergeSyncedPrefs } from '#prefs/prefsSlice';
+
+import { WealthPage } from './WealthPage';
+
+// The real page, hooks and model over the real client connection; a fake
+// backend answers for the budget's engine. Every name and figure is invented.
+// Tests run on 2017-01-01.
+const setHandlers = installFakeBackend();
+
+type Row = { account: string; date: string; amount: number };
+const accounts = [
+  { id: 'checking', name: 'Fixture Checking', offbudget: 0, closed: 0 },
+  { id: 'broker', name: 'Fixture Brokerage', offbudget: 1, closed: 0 },
+  { id: 'loan', name: 'Fixture Loan', offbudget: 1, closed: 0 },
+  { id: 'car', name: 'Fixture Car', offbudget: 1, closed: 0 },
+];
+const starting: Row[] = [
+  { account: 'checking', date: '2016-10-01', amount: 100_000 },
+  { account: 'loan', date: '2016-10-01', amount: -400_000 },
+  { account: 'car', date: '2016-10-01', amount: 900_000 },
+];
+const totals: Row[] = [
+  ...starting,
+  { account: 'checking', date: '2017-01-01', amount: 2_500 },
+];
+
+function bankAccount(actualAccountId: string | null, type: string) {
+  return {
+    id: `bank-${actualAccountId}`,
+    name: 'Fixture',
+    type,
+    actualAccountId,
+    connections: [{ provider: 'plaid', connectionId: 'item-1' }],
+    collections: [],
+  };
+}
+
+let replies: Record<string, unknown>;
+let sourceRows: Array<{ account: string; imported_id: string }>;
+let recent: unknown[];
+let checks: Record<string, object>;
+
+beforeEach(() => {
+  sourceRows = [];
+  recent = [];
+  checks = {};
+  replies = {
+    'accounts-get': accounts,
+    'financial-accounts-get': {
+      data: [
+        bankAccount('checking', 'bank'),
+        bankAccount('broker', 'investment'),
+        bankAccount('loan', 'loan'),
+        bankAccount(null, 'credit_card'),
+      ],
+    },
+    'bank-connections-get': {
+      data: [
+        {
+          provider: 'plaid',
+          connectionId: 'item-1',
+          institution: { id: null, name: 'Fixture Bank' },
+          health: {
+            state: 'action_needed',
+            action: 'reauthorize',
+            lastSuccessAt: null,
+          },
+        },
+      ],
+    },
+    'portfolio-overview-get': { error: 'financial-not-configured' },
+    'categorization-queue': { items: [{}, {}], undo: null },
+    'envelope-budget-month': [
+      { name: 'budget201701!total-spent', value: -16_200 },
+      { name: 'budget201701!total-budgeted', value: -30_300 },
+      { name: 'budget201701!leftover-food', value: -500 },
+      { name: 'budget201701!leftover-fun', value: 700 },
+    ],
+    'get-categories': {
+      grouped: [],
+      list: [
+        { id: 'food', name: 'Food' },
+        { id: 'fun', name: 'Fun' },
+      ],
+    },
+  };
+  const answers = (name: string) => [name, () => replies[name]] as const;
+  setHandlers({
+    ...Object.fromEntries(Object.keys(replies).map(answers)),
+    'financial-balance-check': args => {
+      const { accountId } = args as { accountId: string };
+      const check = checks[accountId];
+      return check
+        ? {
+            pending: 0,
+            openingWaiting: false,
+            valuationWaiting: false,
+            ...check,
+          }
+        : null;
+    },
+    query: args => {
+      const query = JSON.stringify(args);
+      if (query.includes('imported_id')) return { data: sourceRows };
+      if (query.includes('payee.name')) return { data: recent };
+      if (query.includes('"transfer_id"')) return { data: [] };
+      return { data: query.includes('starting_balance') ? starting : totals };
+    },
+  });
+});
+
+function Landed() {
+  const { pathname, search } = useLocation();
+  return <p data-testid="landed">{pathname + search}</p>;
+}
+
+function renderPage(prefs: SyncedPrefs = {}) {
+  const store = createTestAppStore();
+  store.dispatch(mergeSyncedPrefs(prefs));
+  render(
+    <TestProviders store={store} queryClient={createTestQueryClient()}>
+      <MemoryRouter initialEntries={['/wealth']}>
+        <Routes>
+          <Route path="/wealth" element={<WealthPage />} />
+          <Route path="*" element={<Landed />} />
+        </Routes>
+      </MemoryRouter>
+    </TestProviders>,
+  );
+}
+
+async function row(table: string, name: RegExp) {
+  return within(await screen.findByRole('table', { name: table })).getByRole(
+    'row',
+    { name },
+  );
+}
+
+describe('WealthPage', () => {
+  it('adds up what is known and names what is not', async () => {
+    renderPage();
+    // 1,025.00 + 9,000.00 − 4,000.00; the brokerage was never read.
+    expect(await screen.findByTestId('net-worth')).toHaveTextContent(
+      '6,025.00',
+    );
+    const brokerage = await row('Assets', /Fixture Brokerage/);
+    expect(brokerage).toHaveTextContent(/unknown/);
+    expect(brokerage).not.toHaveTextContent('0.00');
+    expect(await row('Assets', /^Assets/)).toHaveTextContent('1 unknown');
+    const note = screen.getByRole('note');
+    expect(note).toHaveTextContent(
+      'Not counting Fixture Brokerage: balance unknown.',
+    );
+    expect(note).toHaveTextContent(
+      'Not counting 1 connected account that is not in this budget.',
+    );
+    expect(note).toHaveTextContent('Changes leave out Fixture Loan');
+    expect(await row('Liabilities', /^Loans/)).toHaveTextContent(/unknown/);
+  });
+
+  it('lists what needs the person, with the sign-in as the one primary step', async () => {
+    renderPage();
+    const panel = await screen.findByRole('region', {
+      name: 'Needs attention',
+    });
+    expect(panel).toHaveTextContent('! login expired');
+    expect(panel).toHaveTextContent(
+      '1 connected account is not in this budget',
+    );
+    expect(
+      await within(panel).findByText('2 transactions to review'),
+    ).toBeVisible();
+    expect(panel).toHaveTextContent('Fixture Car last updated Oct 1');
+
+    await userEvent.click(
+      within(panel).getByRole('button', { name: 'Reconnect' }),
+    );
+    expect(await screen.findByTestId('landed')).toHaveTextContent(
+      '/connections?connection=item-1',
+    );
+  });
+
+  it('asks about two accounts that may be one, and counts both', async () => {
+    replies['financial-accounts-get'] = {
+      data: [
+        { ...bankAccount('checking', 'bank'), maybeSameAs: ['bank-car'] },
+        { ...bankAccount('car', 'bank'), maybeSameAs: ['bank-checking'] },
+      ],
+    };
+    renderPage();
+    const panel = await screen.findByRole('region', {
+      name: 'Needs attention',
+    });
+    expect(
+      within(panel).getAllByText(
+        'Fixture Car and Fixture Checking may be one bank account. Both are counted; close one if they are.',
+      ),
+    ).toHaveLength(1);
+    expect(screen.getByTestId('net-worth')).toHaveTextContent('6,025.00');
+  });
+
+  it('shows the month against its budget and what ran over', async () => {
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'January budget' });
+    expect(panel).toHaveTextContent('162.00 of 303.00');
+    expect(panel).toHaveTextContent('Overspent: Food');
+    expect(panel).not.toHaveTextContent('Fun');
+  });
+
+  it('works from the budget alone without a bank server', async () => {
+    const error = { error: 'financial-not-configured' };
+    replies['financial-accounts-get'] = error;
+    replies['bank-connections-get'] = { error: 'plaid-not-configured' };
+    renderPage();
+    expect(await screen.findByTestId('net-worth')).toHaveTextContent(
+      '6,025.00',
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('offers to connect an account when there is nothing to add up', async () => {
+    replies['accounts-get'] = [];
+    replies['financial-accounts-get'] = { data: [] };
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Connect an account' }),
+    );
+    expect(await screen.findByTestId('landed')).toHaveTextContent(
+      '/connections',
+    );
+  });
+
+  // Every account below was filled by a bank, by what the budget holds.
+  function bankFilled() {
+    const opening = (account: string) => ({
+      account,
+      imported_id: `big-money:opening:bank-${account}`,
+    });
+    sourceRows = ['checking', 'broker', 'loan'].map(opening);
+  }
+
+  it.each(['network-failure', 'unauthorized', 'request-failed'])(
+    'never calls a bank account empty when the account list fails: %s',
+    async reason => {
+      bankFilled();
+      replies['financial-accounts-get'] = { error: reason };
+      renderPage();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Your bank accounts could not be read',
+      );
+      const brokerage = await row('Assets', /Fixture Brokerage/);
+      expect(brokerage).toHaveTextContent('unknown');
+      expect(brokerage).not.toHaveTextContent('0.00');
+      expect(brokerage).not.toHaveTextContent('by hand');
+      // Only the car is surely known; the rest is counted as unknown.
+      expect(screen.getByTestId('net-worth')).toHaveTextContent('9,000.00');
+      expect(screen.getByTestId('net-worth-unknown')).toHaveTextContent(
+        '3 unknown',
+      );
+    },
+  );
+
+  it.each([
+    ['bank-connections-get', 'Your connections could not be read'],
+    ['portfolio-overview-get', 'Your holdings could not be read'],
+  ])('keeps the rest when only %s fails', async (call, says) => {
+    replies[call] = { error: 'network-failure' };
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent(says);
+    expect(screen.getByTestId('net-worth')).toHaveTextContent('6,025.00');
+    expect(await row('Assets', /Fixture Brokerage/)).toHaveTextContent(
+      'unknown',
+    );
+    expect(screen.queryByText('! disconnected')).not.toBeInTheDocument();
+  });
+
+  it('counts the budget when the bank disagrees, and shows both', async () => {
+    checks = {
+      checking: {
+        asOf: '2016-12-28T12:00:00Z',
+        bankBalance: 400_000,
+        difference: -297_500,
+      },
+    };
+    renderPage();
+    expect(await row('Assets', /Fixture Checking/)).toHaveTextContent(
+      '1,025.00',
+    );
+    const panel = screen.getByRole('region', { name: 'Needs attention' });
+    expect(panel).toHaveTextContent(
+      'Fixture Checking holds 1,025.00 here. The bank said 4,000.00 on Dec 28. The budget counts.',
+    );
+  });
+
+  it('lists a paycheck both links brought in once', async () => {
+    replies['financial-accounts-get'] = {
+      data: [
+        { ...bankAccount('checking', 'bank'), supersededBy: 'bank-car' },
+        bankAccount('car', 'bank'),
+      ],
+    };
+    const pay = { date: '2016-12-30', amount: 210_000, notes: null };
+    recent = [
+      { ...pay, id: 'p1', account: 'checking', payee: 'Fixture Payroll' },
+      { ...pay, id: 'p2', account: 'car', payee: 'Fixture Payroll' },
+    ];
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'Recent changes' });
+    expect(await within(panel).findAllByText(/Fixture Payroll/)).toHaveLength(
+      1,
+    );
+    expect(panel).toHaveTextContent('Fixture Car');
+  });
+
+  it('points to mapping when bank accounts are connected but none is here', async () => {
+    replies['accounts-get'] = [];
+    renderPage();
+    expect(
+      await screen.findByText(/1 connected account is not in this budget/),
+    ).toBeVisible();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Choose where they go' }),
+    );
+    expect(await screen.findByTestId('landed')).toHaveTextContent(
+      '/connections',
+    );
+  });
+
+  it('keeps net worth out of the chart name in privacy mode', async () => {
+    renderPage({ isPrivacyEnabled: 'true' });
+    const chart = await screen.findByRole('group', {
+      name: /^Net worth since/,
+    });
+    expect(chart).not.toHaveAccessibleName(/6,025/);
+  });
+});

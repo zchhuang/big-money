@@ -106,6 +106,9 @@ Where the code differs from this document, this document is the target:
   (`components/review/`, route `/review`). **Source Health** is built for bank
   connections on Connections (`components/banksync/BankConnections.tsx`); the
   phone alert above the review queue is not.
+- **Wealth** (section 5) is built (`components/wealth/`, route `/wealth`) and
+  is where a budget opens. Its two companion views, "What it's made of" and
+  "What moved it", are decided but not built.
 - `.impeccable/design.json` was generated from the earlier implementation
   write-up, not from this file. Regenerate it before relying on it.
 
@@ -319,12 +322,38 @@ repetition. Every color routes through the semantic token layer.
 - **Desktop:** A 52px top bar on Graphite: wordmark, then text tabs. The active
   tab is Chalk 600 with a 2px Bullion underline; inactive tabs are Chalk Dim.
   Sync freshness sits at the right in Mono 12px
-- **Phone:** Bottom tab bar with four text tabs; the active tab carries a 2px
-  Bullion line on its top edge
+- **Phone:** Bottom tab bar with four text tabs: Wealth, Budget, Review and
+  More. The active tab carries a 2px Bullion line on its top edge. Accounts and
+  Reports are links on More, and each account opens from Wealth
 - **Mobile sheets (_inherited_):** Menus open as bottom sheets with a grab
   handle and hairline row dividers. Rows are full-width bare buttons,
   destructive rows in the error color. Dismiss by swipe down, tap outside or
   Escape; no close button
+
+### Wealth (home)
+
+Decided by the owner on 2026-12-15 from three prototypes: the **balance sheet**
+is home. "What it's made of" (the stacked chart) is to be a tab of its own, and
+"What moved it" (the month's changes) a view opened from here; neither is home.
+
+- **Header:** net worth in Display, in Chalk, with the change this month and
+  over the chosen range beside it. No card around it.
+- **Chart:** one Chalk line, no fill. Dashed and Chalk Dim while an account was
+  still to be added, with a dotted rule on the day each one was. The arrow keys
+  step through its days.
+- **Balance sheet:** Assets and Liabilities side by side, each class in Chalk
+  600 over its accounts in Chalk Dim. On phone the classes open to their
+  accounts. A connected account shows its age, or its failure in Outflow; one
+  kept by hand says so, and that label chooses its class.
+- **Unknown:** a balance the app does not know reads "unknown", never zero. A
+  total that leaves an account out shows the count beside the figure, the
+  headline included, and a note names it. When the server cannot be read, an
+  alert says what that leaves out.
+- **Disagreement:** where the bank's last reading and the rows here differ,
+  needs attention shows both, the reading's date, and which one counts. The
+  budget's total does, once the account has a starting balance.
+- **Side column:** needs attention, recent changes, this month's budget. Only
+  the first expired login is a Primary button.
 
 ### Stat Strip
 

@@ -49,6 +49,13 @@ test.describe('Portfolio', () => {
     await expect(page).toMatchThemeScreenshots();
   });
 
+  test('Wealth says it leaves the brokerage out until it is in the budget', async () => {
+    await new Navigation(page).goToWealthPage();
+    await expect(page.getByRole('note')).toContainText(
+      'Not counting 2 connected accounts that are not in this budget.',
+    );
+  });
+
   test('fits the top bar at 1280 wide, with Portfolio marked as here', async () => {
     const bar = page.getByRole('navigation', { name: 'Main navigation' });
     const links = bar.getByRole('link');

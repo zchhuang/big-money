@@ -23,7 +23,8 @@ describe('MobileDashboardNavTabs', () => {
     expect(
       screen.getByRole('navigation', { name: 'Main navigation' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Reports' })).toHaveAttribute(
+    // Reports is a link on More, so More is the tab that is here.
+    expect(screen.getByRole('link', { name: 'More' })).toHaveAttribute(
       'aria-current',
       'page',
     );

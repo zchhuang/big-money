@@ -962,6 +962,17 @@ with a second Starting Balance.
   connection's latest batch left out does count: Plaid can give a bank account
   a new `account_id` inside the same Item, and the old one then drops out of
   the Item's accounts. Null otherwise; an older server omits it.
+- **`supersededBy` and `maybeSameAs`.** In the same list, for a reader that
+  adds accounts up, such as Wealth. The server does the matching
+  (`financial/relinked.ts`) and sends only account IDs of the signed-in
+  profile, never the fingerprint or a hash of it. `supersededBy` names the
+  account that took over, mapped or not, and only when that is certain: the
+  same fingerprint, name and currency, an old account no connection reports
+  any more, a new one a connection does, and no third account with that
+  fingerprint, working or ended.
+  `maybeSameAs` lists likenesses short of that: both links still working, a
+  different name, several candidates, or no mask with the same name and kind.
+  Accounts the owner called different are in neither.
 - **The guard.** `/map` and `/preview` of such an account are refused with 409
   `financial-account-looks-mapped`, and nothing is saved. A move (`moveFrom`)
   is not checked. The guard does not see an old link the user unmapped first:

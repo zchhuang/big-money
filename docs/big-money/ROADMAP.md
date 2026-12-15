@@ -997,6 +997,11 @@ an integration accounts for both local records and provider access/billing.
 - **W9.1 — Financial overview:** reuse/extend Actual reports for net worth,
   income/spending, upcoming obligations, card/loan balances and due dates, and
   cash-flow projections with visible data freshness and forecast assumptions.
+  **Progress (2026-12-15):** the Wealth home page (`/wealth`) shows net worth,
+  its history from the ledger, every account by class with its freshness, and
+  the month's budget. Not built: what net worth is made of over time, what
+  moved it in a month, upcoming obligations and projections. The past balance
+  of a connected loan is unknown until daily balances are read here.
 - **W9.2 — Planning:** savings goals, debt-paydown scenarios, expected income,
   reimbursement follow-up, and an actionable review inbox.
 

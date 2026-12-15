@@ -1259,3 +1259,36 @@ Retain historical rationale when replacing a decision: mark its entry superseded
 and link to the replacement entry with the next `L` number. Routine implementation
 changes belong in Git history. Review is complete when affected ledger entries
 match the implemented code and remaining limitations are explicit.
+
+### L032 — Wealth is home, computed from the ledger in the client
+
+- **Decision (2026-12-15, owner):** a budget opens on `/wealth`. A start page
+  someone chose is kept. The phone tabs are Wealth, Budget, Review and More.
+- **Contract:** Wealth is a read model in `components/wealth/`: ledger totals by
+  account and day, joined with the server's account list, connection health and
+  portfolio overview. It stores nothing but the synced preference
+  `wealth-class-<account id>`, the class chosen for an account kept by hand. A
+  connected account takes its class from the bank account's type.
+- **Unknown values:** a connected account with neither a starting balance nor a
+  bank balance is unknown, left out of totals, and counted beside them. An
+  account's starting balance is not a change in net worth.
+- **A failed read is not an empty answer.** The server's three answers stand
+  alone. Without the account list, every account a bank ever filled is unknown,
+  and one kept by hand counts. An ended session is a failure too.
+- **The budget's total counts once an account has a starting balance**, whatever
+  the bank last said: a reading can be behind, as while a payment is on its way
+  or after a connection ended. Where the account page's balance check finds a
+  difference, "Needs attention" shows both. Without a starting balance, rows
+  that agree with the bank count; rows that do not give way to the bank's
+  reading if it is at most three days old and its connection works, and are
+  unknown otherwise. Such an account counts from the reading's day: its past is
+  unknown, never filled in, and its arrival is no change.
+- **A bank account linked again counts once, when that is certain.** The server
+  decides (`supersededBy`) and sends account IDs only. A third account with the
+  same last digits, working or ended, makes it uncertain. Two accounts that ever
+  shared a connection, or that the owner told apart, are never certain. The old budget account
+  is found by its mapping or by the import IDs its source wrote, and ends on
+  the day the new one starts; the hand-over is no change. A likeness that is
+  not certain (`maybeSameAs`) merges nothing: both count, and Wealth asks under
+  "Needs attention".
+- **Not in this contract:** the recorded daily balances (L030) are not read yet.

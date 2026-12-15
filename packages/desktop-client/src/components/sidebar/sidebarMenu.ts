@@ -1,4 +1,5 @@
 export const SIDEBAR_MENU_ITEM_IDS = [
+  'wealth',
   'budget',
   'review',
   'reports',
@@ -126,13 +127,9 @@ export function parseSidebarStartPage(
   raw: string | undefined,
   items: SidebarMenuItem[],
 ): SidebarMenuItemId {
-  // Review is chosen, never a fallback: it arrived after people had menus,
-  // and adding it must not change where anyone's budget opens.
-  return (
-    items.find(item => item.id === currentItemId(raw)) ??
-    items.find(item => item.id !== 'review') ??
-    items[0]
-  ).id;
+  // Wealth is home (owner's decision, 2026-12-15). Someone who chose another
+  // start page keeps it.
+  return items.find(item => item.id === currentItemId(raw))?.id ?? 'wealth';
 }
 
 export function moveSidebarMenuItem(

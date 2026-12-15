@@ -61,6 +61,7 @@ import { Titlebar } from './Titlebar';
 import { Tour } from './tour/Tour';
 import { TourAutoOffer } from './tour/TourAutoOffer';
 import { TourProvider } from './tour/TourProvider';
+import { WealthPage } from './wealth/WealthPage';
 
 function NarrowNotSupported({
   redirectTo = '/budget',
@@ -286,6 +287,18 @@ export function FinancesApp() {
                     <Route path="/more" element={<MorePage />} />
 
                     <Route path="/reports/*" element={<Reports />} />
+
+                    <Route
+                      path="/wealth"
+                      element={
+                        <ErrorBoundary
+                          FallbackComponent={FeatureErrorFallback}
+                          resetKeys={[location.pathname]}
+                        >
+                          <WealthPage />
+                        </ErrorBoundary>
+                      }
+                    />
 
                     <Route
                       path="/budget"
@@ -587,13 +600,14 @@ export function FinancesApp() {
                         }
                       />
                     )}
-                    {/* redirect all other traffic to the budget page */}
+                    {/* redirect all other traffic to the start page */}
                     <Route path="/*" element={<StartPageRedirect />} />
                   </Routes>
                 </View>
 
                 <Routes>
                   <Route path="/more" element={<MobileNavTabs />} />
+                  <Route path="/wealth" element={<MobileNavTabs />} />
                   <Route path="/budget" element={<MobileNavTabs />} />
                   <Route path="/accounts" element={<MobileNavTabs />} />
                   <Route path="/settings/*" element={<MobileNavTabs />} />

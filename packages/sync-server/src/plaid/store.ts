@@ -362,4 +362,16 @@ export function createPlaidStore(
     },
   };
 }
+/**
+ * Whether a source an account came from is still connected, for the financial
+ * module, which does not read Plaid's tables. Only Plaid's own can end here.
+ */
+export function plaidConnectionCheck(db: Database.Database, profileId: string) {
+  const find = db.prepare<[string, string]>(
+    'SELECT 1 FROM plaid_items WHERE profile_id = ? AND id = ?',
+  );
+  return (connection: { provider: string; connectionId: string }) =>
+    connection.provider !== 'plaid' ||
+    find.get(profileId, connection.connectionId) !== undefined;
+}
 export type PlaidStore = ReturnType<typeof createPlaidStore>;

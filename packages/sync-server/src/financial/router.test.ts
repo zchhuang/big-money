@@ -201,6 +201,8 @@ describe('financial API accounts', () => {
         connections: [source],
         holdings: null,
         looksLike: null,
+        supersededBy: null,
+        maybeSameAs: [],
         collections: [{ ...source, seenAt: null, missing: false }],
       },
     ]);
