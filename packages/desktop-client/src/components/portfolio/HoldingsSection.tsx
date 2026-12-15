@@ -141,11 +141,11 @@ export function HoldingsSection({
       ),
     unknownDay > 0 &&
       t(
-        'Day change needs the price of the trading day before; {{count}} holdings have none.',
+        'Day change is unknown for {{count}} holdings until their prices and activity are read.',
         {
           count: unknownDay,
           defaultValue_one:
-            'Day change needs the price of the trading day before; {{count}} holding has none.',
+            'Day change is unknown for {{count}} holding until its prices and activity are read.',
         },
       ),
   ].filter(note => typeof note === 'string');
