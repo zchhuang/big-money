@@ -106,4 +106,20 @@ test.describe('Budget over time', () => {
     await expect(page.getByTestId('budget-table')).toBeVisible();
     await expect(page.locator('[data-month="2016-12"]').first()).toBeVisible();
   });
+
+  test('reads a tracking budget, and fills its month', async () => {
+    const navigation = new Navigation(page);
+    const settingsPage = await navigation.goToSettingsPage();
+    await settingsPage.useBudgetType('Tracking');
+    budgetPage = await navigation.goToBudgetOverTimePage();
+    await expect(budgetPage.root.getByText('Saved')).toBeVisible();
+    await expect(budgetPage.toBudget).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Cover / })).toHaveCount(0);
+
+    await budgetPage.assign('Food', '250');
+    await expect(budgetPage.budgeted('Food')).toHaveText('250.00');
+    await page.getByRole('button', { name: 'Fill the month' }).click();
+    await page.getByRole('button', { name: 'Set budgets to zero' }).click();
+    await expect(budgetPage.budgeted('Food')).toHaveText('0.00');
+  });
 });
