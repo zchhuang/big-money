@@ -13,6 +13,7 @@ import type {
   Position,
   Security,
 } from './models';
+import { isSplitRecord, isSplitSizedPrice } from './split-size';
 import { dayBefore, previousTradingDay, tradingDayOf } from './trading-days';
 import { holdingValue } from './valuation';
 
@@ -25,8 +26,6 @@ export type DayChangeInputs = {
   /** The days each holding's share count was changed by its issuer. */
   splits: ReadonlyMap<string, readonly string[]>;
 };
-
-const SPLITS = new Set(['split', 'stock distribution', 'spin off', 'merger']);
 
 export function closesBySecurity(
   closes: readonly DailyClose[],
@@ -47,15 +46,15 @@ export function splitsByHolding(
 ): DayChangeInputs['splits'] {
   const splits = new Map<string, string[]>();
   for (const { securityId, subtype, date } of activity) {
-    if (!securityId || !subtype || !SPLITS.has(subtype)) continue;
+    if (!securityId || !isSplitRecord({ subtype })) continue;
     const id = holdingIds.get(securityId) ?? securityId;
     splits.set(id, [...(splits.get(id) ?? []), date]);
   }
   return splits;
 }
 
-// Crypto trades every day.
-function isAlwaysOpen(security: Security | undefined) {
+// Crypto trades every day, and does not split.
+export function isAlwaysOpen(security: Security | undefined) {
   return security?.type === 'cryptocurrency';
 }
 
@@ -151,7 +150,8 @@ function isCountKnown(
  * say there was none. `coverage` is the position's connection's, and
  * `reads` its account's snapshots from there, oldest first and ending with the
  * one that holds the position. A share count that changed must add up too
- * (`isCountKnown`).
+ * (`isCountKnown`). A price that moved by the size of a split may be one whose
+ * shares and record are still to come.
  */
 export function dayChange(
   position: Position,
@@ -201,6 +201,9 @@ export function dayChange(
     .get(holdingIds.get(position.securityId) ?? position.securityId)
     ?.some(date => date >= since);
   if (isSplit) return null;
+  if (!isAlwaysOpen(security) && isSplitSizedPrice(before.price, price)) {
+    return null;
+  }
   const now = holdingValue(position.quantity, price, position.side, currency);
   const then = holdingValue(
     position.quantity,
