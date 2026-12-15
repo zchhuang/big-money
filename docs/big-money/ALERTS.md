@@ -423,8 +423,10 @@ stays. It is applied whole or not at all.
   or a start equal to its end), `invalid-alert-lock-screen`.
 - **Storage:** `alert_profile_settings` (one row per type once changed,
   `params` sealed with the profile and type bound in, `enabled_at` when it
-  was last turned on) and `alert_person_settings` (per user). With alerts
-  off (Plaid unset), both routes answer 503 `alerts-disabled`.
+  was last turned on) and `alert_person_settings` (per user). Both
+  routes work whenever the server has its vault key, with or without Plaid
+  (without it there are no accounts to name); otherwise they answer 503
+  `alerts-disabled`.
 - **A change queues an evaluation** of the profile, so a new threshold
   applies at once. If queueing fails, the change still stands and the
   hourly sweep evaluates it.
