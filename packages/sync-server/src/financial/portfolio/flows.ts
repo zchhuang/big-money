@@ -1,5 +1,7 @@
 import type { Currency } from '#financial/models';
 
+import { addedByRecords, isInternalTransfer } from './explanation';
+import type { HoldingsChange } from './explanation';
 import type { Activity, ActivityCoverage, Security } from './models';
 import { dayAfter } from './trading-days';
 import { roundHalfAwayFromZero } from './valuation';
@@ -38,19 +40,6 @@ const EARNED_OR_CHARGED = new Set([
   'trust fee',
   'unqualified gain',
 ]);
-// A transfer that only changes what is held. An "adjustment" is neither
-// list's: the source does not say what it corrected.
-const INTERNAL_TRANSFERS = new Set([
-  'assignment',
-  'exercise',
-  'expire',
-  'merger',
-  'spin off',
-  'split',
-  'stock distribution',
-  'trade',
-]);
-
 function cents(minor: bigint, scale: number, currency: Currency) {
   return roundHalfAwayFromZero(minor, scale, currency.scale);
 }
@@ -61,10 +50,11 @@ function cents(minor: bigint, scale: number, currency: Currency) {
  * the source does not say which it was, or what it was worth.
  */
 export function moneyMoved(
-  { type, subtype, amount, quantity, price, securityId }: Activity,
+  record: Activity,
   securities: ReadonlyMap<string, Security>,
   currency: Currency,
 ): bigint | null {
+  const { type, subtype, amount, quantity, price, securityId } = record;
   const isCash = () => {
     if (securityId === null) return true;
     const security = securities.get(securityId);
@@ -94,7 +84,8 @@ export function moneyMoved(
     case 'fee':
       return 0n;
     case 'transfer': {
-      if (subtype !== null && INTERNAL_TRANSFERS.has(subtype)) return 0n;
+      if (isInternalTransfer(record)) return 0n;
+      // An "adjustment" does not say what it corrected.
       if (subtype !== null && !MOVED.has(subtype)) return null;
       const units = BigInt(quantity.units);
       if (isCash()) {
@@ -124,7 +115,8 @@ export function moneyMoved(
 /**
  * Whether the connection's activity answers for every day of `from`..`to`,
  * up to what was held at `heldAt`: it was read for all of them, with no
- * record refused, and not before the holdings were. Holdings are read more
+ * record of those days refused (or of a day nobody knows), and not before the
+ * holdings were. Holdings are read more
  * often than activity, so they can show what no activity read has seen yet.
  */
 export function coversPeriod(
@@ -134,7 +126,9 @@ export function coversPeriod(
 ): coverage is ActivityCoverage {
   return (
     coverage !== undefined &&
-    coverage.rejected === 0 &&
+    coverage.refusedOn.every(
+      date => date !== null && (date < from || date > to),
+    ) &&
     coverage.from <= from &&
     coverage.to >= to &&
     Date.parse(coverage.readAt) >= Date.parse(heldAt)
@@ -147,6 +141,12 @@ export function coversPeriod(
  * activity does not cover those days up to `heldAt`, when the later holdings
  * were read, or one record cannot be told apart. A record its source no
  * longer reports is left out.
+ *
+ * The records must also account for `change`, what the two reads show moved:
+ * a deposit the broker has not posted would otherwise read as a gain. When
+ * those of the days between do not, ones dated a few days off may (see
+ * `addedByRecords`), and the money counts in the step its cash moved. Null when
+ * no set of them does, or two sets disagree.
  *
  * `isFirstStep`: `after` is the account's first day. Money moved on that day
  * came before or after its first value was read, and no earlier step counts
@@ -162,25 +162,35 @@ export function moneyAdded(
     upTo,
     heldAt,
     isFirstStep,
-  }: { after: string; upTo: string; heldAt: string; isFirstStep: boolean },
+    change,
+  }: {
+    after: string;
+    upTo: string;
+    heldAt: string;
+    isFirstStep: boolean;
+    change: HoldingsChange;
+  },
 ): bigint | null {
   const from = isFirstStep ? after : dayAfter(after);
   if (!coversPeriod(coverage, { from, to: upTo }, heldAt)) return null;
-  let total = 0n;
-  for (const record of activity) {
-    if (
-      record.missing ||
-      record.source.provider !== coverage.source.provider ||
-      record.source.connectionId !== coverage.source.connectionId ||
-      record.date < from ||
-      record.date > upTo
-    ) {
-      continue;
-    }
+  const { provider, connectionId } = coverage.source;
+  const records = activity.filter(
+    ({ missing, source }) =>
+      !missing &&
+      source.provider === provider &&
+      source.connectionId === connectionId,
+  );
+  for (const record of records) {
+    if (record.date < from || record.date > upTo) continue;
     const moved = moneyMoved(record, securities, currency);
-    if (moved === null) return null;
-    if (record.date === after && moved !== 0n) return null;
-    total += moved;
+    if (moved === null || (record.date === after && moved !== 0n)) return null;
   }
-  return total;
+  return addedByRecords(
+    records,
+    { after, upTo },
+    change,
+    securities,
+    currency,
+    record => moneyMoved(record, securities, currency),
+  );
 }
