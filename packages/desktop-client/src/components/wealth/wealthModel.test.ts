@@ -120,6 +120,8 @@ describe('classifyAccount', () => {
     // A person, and words that only hold the letters.
     ["Ira's car", 'other'],
     ['Mirage', 'other'],
+    ['Philip Roth Checking', 'other'],
+    ['Roth family savings', 'other'],
     ['Growth fund house', 'other'],
   ])('reads the name %s as %s', (name, expected) => {
     const account = { ...byHand, name, isOffBudget: true, startedOwed: false };

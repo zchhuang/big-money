@@ -103,11 +103,12 @@ const INVESTMENT_NAMES = [
   /\b(?:401\s?\(?k|403\s?\(?b|roth|brokerage)\b/i,
   /\b(?:IRA|HSA)\b/,
 ];
+const BANK_NAMES = /\b(?:checking|savings)\b/i;
 
 /**
  * Where an account goes. The bank says what a connected account is. For one
  * kept by hand, the person's choice, else a guess from what the budget knows:
- * a name that says it is an investment, whether it is on budget, and whether
+ * a name that says it is an investment and not checking or savings, whether it is on budget, and whether
  * it started out owed, as a loan from a 401(k) does. A checking account that
  * is overdrawn today started with money, so it stays cash.
  */
@@ -126,7 +127,11 @@ export function classifyAccount({
 }): WealthClass {
   if (linkedTypes.length > 0) return CLASS_OF_TYPE[linkedTypes[0]];
   if (isWealthClass(chosen)) return chosen;
-  if (!startedOwed && INVESTMENT_NAMES.some(words => words.test(name))) {
+  if (
+    !startedOwed &&
+    !BANK_NAMES.test(name) &&
+    INVESTMENT_NAMES.some(words => words.test(name))
+  ) {
     return 'investment';
   }
   if (isOffBudget) return startedOwed ? 'loan' : 'other';
@@ -189,6 +194,15 @@ export function changeSince(
       .filter(day => day.date > since)
       .map(day => day.amount - day.opening),
   );
+}
+
+/** Whether its past is today's balance, held back over days nobody knows. */
+export function holdsLatestOnly({
+  balance,
+  hasHistory,
+  knownFrom,
+}: WealthAccount): boolean {
+  return balance !== null && !hasHistory && knownFrom === null;
 }
 
 /** Figures added up, and how many accounts had none to add. */

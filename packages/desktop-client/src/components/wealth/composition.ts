@@ -1,6 +1,11 @@
 import * as monthUtils from '@actual-app/core/shared/months';
 
-import { addUp, earliestDay, WEALTH_CLASSES } from './wealthModel';
+import {
+  addUp,
+  earliestDay,
+  holdsLatestOnly,
+  WEALTH_CLASSES,
+} from './wealthModel';
 import type { WealthAccount, WealthClass, WealthRange } from './wealthModel';
 
 /** Zero outward: what is owned stacks up, what is owed stacks down. */
@@ -21,6 +26,8 @@ export type CompositionMonth = {
   total: number | null;
   /** An account was still to be counted. */
   isPartial: boolean;
+  /** Classes that count a later balance, the only one known. */
+  held: WealthClass[];
 };
 
 export type Composition = {
@@ -81,9 +88,11 @@ export function buildComposition(
   );
   const months = shown.map(month => {
     const date = month === current ? today : monthUtils.lastDayOfMonth(month);
-    const there = known.filter(({ days }) => {
+    const there = known.filter(({ days, isLinked, continuedBy }) => {
       const start = days.at(0)?.date;
-      return start !== undefined && start <= date;
+      if (start !== undefined) return start <= date;
+      // No rows add up to zero. Of a bank account only today's zero is known.
+      return continuedBy === null && (isLinked === false || date === today);
     });
     const valueOf = (members: WealthAccount[]) =>
       members.length === 0
@@ -101,6 +110,13 @@ export function buildComposition(
       values,
       total: valueOf(there),
       isPartial: date < lastJoin,
+      held: WEALTH_CLASSES.filter(
+        entry =>
+          date < today &&
+          there.some(
+            account => account.class === entry && holdsLatestOnly(account),
+          ),
+      ),
     };
   });
   return { months, step };
