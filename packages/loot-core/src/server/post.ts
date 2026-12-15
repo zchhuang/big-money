@@ -39,6 +39,21 @@ function throwIfNot200(res: Response, text: string) {
   }
 }
 
+/**
+ * Logs what failed and the server's reason. Never the request body or the
+ * whole reply: either can carry a password or an API key.
+ */
+function logApiFailure(
+  url: RequestInfo,
+  reply: { status?: unknown; reason?: unknown },
+) {
+  logger.log('API call failed:', {
+    url,
+    status: reply.status,
+    reason: reply.reason,
+  });
+}
+
 export async function post(
   url: RequestInfo,
   data: unknown,
@@ -103,14 +118,7 @@ export async function post(
   }
 
   if (responseData.status !== 'ok') {
-    logger.log(
-      'API call failed: ' +
-        url +
-        '\nData: ' +
-        JSON.stringify(data, null, 2) +
-        '\nResponse: ' +
-        JSON.stringify(res, null, 2),
-    );
+    logApiFailure(url, responseData);
 
     throw new PostError(
       responseData.description || responseData.reason || 'unknown',
@@ -153,14 +161,7 @@ export async function del(url, data, headers = {}, timeout = null) {
   }
 
   if (res.status !== 'ok') {
-    logger.log(
-      'API call failed: ' +
-        url +
-        '\nData: ' +
-        JSON.stringify(data, null, 2) +
-        '\nResponse: ' +
-        JSON.stringify(res, null, 2),
-    );
+    logApiFailure(url, res);
 
     throw new PostError(res.description || res.reason || 'unknown');
   }
@@ -201,14 +202,7 @@ export async function patch(url, data, headers = {}, timeout = null) {
   }
 
   if (res.status !== 'ok') {
-    logger.log(
-      'API call failed: ' +
-        url +
-        '\nData: ' +
-        JSON.stringify(data, null, 2) +
-        '\nResponse: ' +
-        JSON.stringify(res, null, 2),
-    );
+    logApiFailure(url, res);
 
     throw new PostError(res.description || res.reason || 'unknown');
   }

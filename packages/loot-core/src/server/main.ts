@@ -27,6 +27,7 @@ import { app as filtersApp } from './filters/app';
 import { app as financialApp } from './financial/app';
 import { app as forecastApp } from './forecast/app';
 import { app as formulasApp } from './formulas/app';
+import { app as inferenceApp } from './inference/app';
 import { app } from './main-app';
 import { mutator, runHandler } from './mutators';
 import { app as notesApp } from './notes/app';
@@ -152,6 +153,7 @@ app.combine(
   tagsApp,
   financialApp,
   serverBackupsApp,
+  inferenceApp,
   categorizationApp,
 );
 

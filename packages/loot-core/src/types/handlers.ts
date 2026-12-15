@@ -11,6 +11,7 @@ import type { FiltersHandlers } from '#server/filters/app';
 import type { FinancialHandlers } from '#server/financial/app';
 import type { ForecastHandlers } from '#server/forecast/app';
 import type { FormulasHandlers } from '#server/formulas/app';
+import type { InferenceHandlers } from '#server/inference/app';
 import type { NotesHandlers } from '#server/notes/app';
 import type { PayeesHandlers } from '#server/payees/app';
 import type { PreferencesHandlers } from '#server/preferences/app';
@@ -44,6 +45,7 @@ export type Handlers = {} & ServerHandlers &
   ToolsHandlers &
   FinancialHandlers &
   ServerBackupsHandlers &
+  InferenceHandlers &
   CategorizationHandlers &
   AccountHandlers &
   AccountGroupsHandlers &
