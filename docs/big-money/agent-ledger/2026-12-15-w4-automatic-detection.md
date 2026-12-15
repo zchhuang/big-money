@@ -1,0 +1,26 @@
+# 2026-12-15 — Detect recurring payments automatically (w4-automatic-detection)
+
+- **Task:** W4.3 M1, the owner's request that detection be automatic. Branch
+  `claude/w4-automatic-detection`. Decision L031; M2 and M3 are planned in
+  ROADMAP.md (W4).
+- **Changes:** `detection.ts` runs the existing scan after imports and once a
+  day, keeps the result on the device, and answers `schedule/suggestions`.
+  Schedules and its navigation entry show the count; a button on the page opens
+  the existing review window, which the phone can now reach too. Dismissals are one synced
+  preference each.
+- **Faster scan:** each account's history is read once and matched in memory.
+  On an invented budget of 58,362 transactions in 8 accounts over 10 years:
+  36–44 s before, 1.3 s after. Results were identical to the old code (with the
+  weekday fix in both) on five invented budgets.
+- **Bug fixed:** the 1st/3rd and 2nd/4th weekday patterns used today's weekday.
+- **Found, not changed:** the 2nd/4th pattern starts eight months back
+  (`subMonths`) where the 1st/3rd starts eight weeks back, so it only finds
+  series at least that old and reports old evidence. Results were to stay the
+  same apart from the weekday bug.
+- **E2e runs:** the background triggers are off when `isPlaywright`, or the
+  count would appear partway through unrelated screenshots. Those tests call
+  `schedule/discover`, which updates the count.
+- **Checks:** see the PR's Testing section.
+- **Limits:** not run against a live Plaid connection. A price change of more
+  than 7.5% is suggested as a new series until M3. The count is not shown in
+  Settings when Schedules is hidden from the menu.

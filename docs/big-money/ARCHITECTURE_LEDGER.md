@@ -1166,6 +1166,35 @@ Rejected:
   needs one value per day.
 - Writing dated rows into the budget: they would look like spending in it.
 
+### L031 — Recurring payments are detected in the budget, on each device
+
+**Status:** implemented on `claude/w4-automatic-detection` (2026-12-15, W4.3
+M1). Code: `packages/loot-core/src/server/schedules/detection.ts`.
+
+- **In the app, not the sync server.** Only the app can read the budget, whose
+  payees, merges and schedules decide what counts as recurring. The scan runs in
+  the budget engine, three seconds after the last change.
+- **One place to notice new transactions.** Bank sync, file import and another
+  device's changes all end in the engine's `applied` sync event. A new row with
+  the bank's id or payee text asks for a scan; a row typed by hand waits for the
+  daily one, which follows any finished sync.
+- **Results belong to the device, decisions to the budget.** The last result is
+  kept in `metadata.json` (`scheduleDetection`, removed from uploads), since any
+  device can make it again. Dismissals are synced preferences, one per
+  suggestion (`dismissed-schedule:<key>`), so two devices that dismiss while
+  apart keep both; the earlier single list is still read.
+- **What a dismissal covers:** account, payee (and payees merged into it),
+  direction, and cadence, where weekly to monthly is one cadence because the
+  best match moves between them as history grows.
+- **What counts as scheduled:** any schedule, completed ones too, with the same
+  payee, the same or no account, and an amount within 7.5%. Another amount at
+  the same merchant is still suggested.
+
+Rejected:
+
+- A job on the sync server: it holds bank records, not the budget.
+- Syncing the results: every device would rewrite the others' list.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:
