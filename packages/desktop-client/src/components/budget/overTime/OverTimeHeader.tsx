@@ -19,6 +19,8 @@ type OverTimeHeaderProps = {
   budget: BudgetOverTime;
   bounds: { start: string; end: string };
   month: string;
+  /** The month asked for while it is read. */
+  loadingMonth: string | null;
   onSelectMonth: (month: string) => void;
   onBudgetAction: (month: string, action: string, arg?: unknown) => void;
 };
@@ -29,6 +31,7 @@ export function OverTimeHeader({
   budget,
   bounds,
   month,
+  loadingMonth,
   onSelectMonth,
   onBudgetAction,
 }: OverTimeHeaderProps) {
@@ -48,6 +51,7 @@ export function OverTimeHeader({
     >
       <MonthStepper
         month={month}
+        loadingMonth={loadingMonth}
         bounds={bounds}
         today={monthUtils.currentDay()}
         onSelect={onSelectMonth}

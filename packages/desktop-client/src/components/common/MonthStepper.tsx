@@ -15,6 +15,8 @@ import { useLocale } from '#hooks/useLocale';
 
 type MonthStepperProps = {
   month: string;
+  /** The month asked for while it is read. */
+  loadingMonth?: string | null;
   bounds: { start: string; end: string };
   /** YYYY-MM-DD: the day the page's figures are from. */
   today: string;
@@ -24,6 +26,7 @@ type MonthStepperProps = {
 /** The month a page shows, with arrows either side and a way back to today. */
 export function MonthStepper({
   month,
+  loadingMonth = null,
   bounds,
   today,
   onSelect,
@@ -32,6 +35,8 @@ export function MonthStepper({
   const { isNarrowWidth } = useResponsive();
   const locale = useLocale();
   const current = monthUtils.getMonth(today);
+  // Quick presses each count, though the month shown has yet to follow.
+  const asked = loadingMonth ?? month;
   const size = isNarrowWidth ? styles.mobileMinHeight : 28;
   const buttonStyle = { width: size, height: size, padding: 0 };
   return (
@@ -46,8 +51,8 @@ export function MonthStepper({
       >
         <Button
           aria-label={t('Previous month')}
-          isDisabled={month <= bounds.start}
-          onPress={() => onSelect(monthUtils.subMonths(month, 1))}
+          isDisabled={asked <= bounds.start}
+          onPress={() => onSelect(monthUtils.subMonths(asked, 1))}
           style={buttonStyle}
         >
           <SvgCheveronLeft width={14} height={14} />
@@ -66,8 +71,8 @@ export function MonthStepper({
         </h2>
         <Button
           aria-label={t('Next month')}
-          isDisabled={month >= bounds.end}
-          onPress={() => onSelect(monthUtils.addMonths(month, 1))}
+          isDisabled={asked >= bounds.end}
+          onPress={() => onSelect(monthUtils.addMonths(asked, 1))}
           style={buttonStyle}
         >
           <SvgCheveronRight width={14} height={14} />
@@ -75,14 +80,24 @@ export function MonthStepper({
       </View>
       <View
         style={{
-          minHeight: 18,
+          // On a phone the button below is taller than a line of text.
+          minHeight:
+            isNarrowWidth && month !== current ? styles.mobileMinHeight : 18,
+          justifyContent: month === current ? undefined : 'center',
           marginTop: 4,
           alignItems: isNarrowWidth ? 'center' : 'flex-start',
           fontSize: 12,
           color: theme.pageTextSubdued,
         }}
       >
-        {month === current ? (
+        {/* In the place of the line below, so nothing moves. */}
+        <span role="status">
+          {loadingMonth !== null &&
+            t('Loading {{month}}…', {
+              month: monthUtils.format(loadingMonth, 'MMMM yyyy', locale),
+            })}
+        </span>
+        {loadingMonth !== null ? null : month === current ? (
           t('day {{day}} of {{count}}', {
             day: Number(today.slice(8)),
             count: Number(monthUtils.lastDayOfMonth(month).slice(8)),

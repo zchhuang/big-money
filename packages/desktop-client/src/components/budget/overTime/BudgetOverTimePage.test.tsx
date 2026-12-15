@@ -168,6 +168,23 @@ describe('BudgetOverTimePage', () => {
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
+  it('counts two quick presses of an arrow as two months', async () => {
+    let release = () => undefined as void;
+    renderPage();
+    const back = await button('Previous month');
+    const held = new Promise<void>(resolve => (release = resolve));
+    readMonth = month => held.then(() => cells(month));
+    // Seven months back, past those read at the start.
+    for (let step = 0; step < 8; step++) await userEvent.click(back);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading May 2016');
+    await act(async () => release());
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('over-time-month')).toHaveTextContent(
+        'May 2016',
+      ),
+    );
+  });
+
   it.each(['envelope', 'tracking'])(
     'opens an overspent group on a phone in a budget of type %s',
     async budgetType => {
