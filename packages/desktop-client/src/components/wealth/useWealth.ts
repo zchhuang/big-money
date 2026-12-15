@@ -7,7 +7,7 @@ import { accountQueries } from '#accounts';
 import { useSelector } from '#redux';
 
 import { buildAccounts } from './buildAccounts';
-import { wealthQueries, WealthSourcesError } from './queries';
+import { wealthQueries } from './queries';
 import type { WealthAccount } from './wealthModel';
 import type { WealthSources } from './wealthSources';
 
@@ -18,10 +18,7 @@ export type WealthState =
       kind: 'ready';
       accounts: WealthAccount[];
       today: string;
-      /** Null when the server could not say where the accounts come from. */
-      sources: WealthSources | null;
-      /** Why not, when that was a failure. */
-      problem: string | null;
+      sources: WealthSources;
       retry: () => void;
     };
 
@@ -53,29 +50,23 @@ export function useWealth(): WealthState {
     void queryClient.invalidateQueries({ queryKey: wealthQueries.all() });
   };
   if (accounts.isError || ledger.isError) return { kind: 'failed', retry };
-  // What an account is depends on the server's answer, so wait for it
+  // What an account is depends on the server's answers, so wait for them
   // rather than move accounts between groups a moment later.
-  if (!accounts.data || !ledger.data || sources.isPending) {
+  if (!accounts.data || !ledger.data || !sources.data) {
     return { kind: 'loading' };
   }
-  const known = sources.data ?? null;
   return {
     kind: 'ready',
     accounts: buildAccounts({
       accounts: accounts.data,
       ledger: ledger.data,
-      sources: known,
+      sources: sources.data,
       choices: Object.fromEntries(
         ids.map(id => [id, prefs[`wealth-class-${id}`]]),
       ),
     }),
     today: ledger.data.today,
-    sources: known,
-    problem: !sources.isError
-      ? null
-      : sources.error instanceof WealthSourcesError
-        ? sources.error.reason
-        : 'internal',
+    sources: sources.data,
     retry,
   };
 }

@@ -230,7 +230,7 @@ export async function checkPlaidInvestmentsSandbox(
     ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
 
   await client.linkTokenCreate({
-    client_name: 'Know Thy Wealth',
+    client_name: 'Big Money',
     language: 'en',
     country_codes: config.countryCodes,
     user: { client_user_id: 'big-money-sandbox-check' },

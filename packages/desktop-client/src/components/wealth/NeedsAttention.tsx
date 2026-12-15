@@ -13,11 +13,13 @@ import {
   needsSignIn,
 } from '#components/banksync/connectionStatus';
 import { Link } from '#components/common/Link';
+import { PrivacyFilter } from '#components/PrivacyFilter';
+import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
 
 import { countUnmapped } from './buildAccounts';
 import { wealthQueries } from './queries';
-import { needsAction } from './wealthLabels';
+import { needsAction, withMinus } from './wealthLabels';
 import type { WealthAccount } from './wealthModel';
 import { WealthPanel } from './WealthPanel';
 import type { WealthSources } from './wealthSources';
@@ -27,7 +29,7 @@ const OLD_VALUE_DAYS = 60;
 
 type NeedsAttentionProps = {
   accounts: WealthAccount[];
-  sources: WealthSources | null;
+  sources: WealthSources;
   today: string;
   now: number;
 };
@@ -40,12 +42,13 @@ export function NeedsAttention({
 }: NeedsAttentionProps) {
   const { t } = useTranslation();
   const locale = useLocale();
+  const format = useFormat();
   const { data: toReview = 0 } = useQuery(wealthQueries.reviewCount());
   const rows: Array<{ key: string; text: ReactNode; action: ReactNode }> = [];
 
   // One primary button on the page: the first bank to sign in to again.
   let hasPrimary = false;
-  for (const connection of sources?.connections ?? []) {
+  for (const connection of sources.connections ?? []) {
     if (!needsAction(connection)) continue;
     const { health, connectionId, institution } = connection;
     const canSignIn = needsSignIn(health.action);
@@ -59,7 +62,6 @@ export function NeedsAttention({
           <span
             style={{
               ...styles.tnum,
-              fontFamily: 'var(--font-family-figure)',
               fontSize: 12,
               color: theme.errorText,
             }}
@@ -92,6 +94,30 @@ export function NeedsAttention({
       action: (
         <Link variant="internal" to="/review">
           <Trans>Review</Trans>
+        </Link>
+      ),
+    });
+  }
+
+  for (const { id, name, disagreement } of accounts) {
+    if (disagreement === null) continue;
+    rows.push({
+      key: `disagrees-${id}`,
+      text: (
+        <PrivacyFilter>
+          {t(
+            "{{name}} holds {{here}} here and {{bank}} at the bank. The bank's figure counts.",
+            {
+              name,
+              here: withMinus(format(disagreement.here, 'financial')),
+              bank: withMinus(format(disagreement.bank, 'financial')),
+            },
+          )}
+        </PrivacyFilter>
+      ),
+      action: (
+        <Link variant="internal" to={`/accounts/${id}`}>
+          <Trans>Check</Trans>
         </Link>
       ),
     });
@@ -139,7 +165,7 @@ export function NeedsAttention({
   const oldest = monthUtils.subDays(today, OLD_VALUE_DAYS);
   for (const account of accounts) {
     if (
-      account.isLinked ||
+      account.isLinked !== false ||
       account.continuedBy !== null ||
       account.closed ||
       account.class !== 'other' ||

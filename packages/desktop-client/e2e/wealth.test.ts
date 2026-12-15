@@ -39,10 +39,25 @@ test.describe('Wealth', () => {
     const range = (name: string) =>
       wealthPage.ranges.getByRole('button', { name, exact: true });
     await expect(range('1Y')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByText('past year')).toBeVisible();
+    // The demo budget is younger than a year, so it says from when.
+    await expect(page.getByText(/^since [A-Z][a-z]{2} \d/)).toBeVisible();
     await range('3M').click();
     await expect(page.getByText('past 3 months')).toBeVisible();
-    await expect(page.getByText('past year')).toHaveCount(0);
+    await expect(page.getByText(/^since /)).toHaveCount(0);
+  });
+
+  test('steps through the chart with the arrow keys', async () => {
+    const chart = page.getByRole('group', { name: /^Net worth since/ });
+    await chart.getByRole('application').focus();
+    // Past the axis's own labels, one day or week at a time.
+    const seen = new Set<string>();
+    for (let step = 1; step <= 10; step++) {
+      await page.keyboard.press('ArrowRight');
+      await expect(async () => {
+        seen.add(await chart.getByRole('status').innerText());
+        expect(seen.size).toBeGreaterThanOrEqual(step);
+      }).toPass({ timeout: 2000 });
+    }
   });
 
   test('remembers the group chosen for an account kept by hand', async () => {

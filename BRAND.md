@@ -1,21 +1,22 @@
-# Know Thy Wealth Identity
+# Big Money Identity
 
-- Product name: **Know Thy Wealth**.
+- Product name: **Big Money**.
 - Product line: **Your money, in view.**
 - Repository and support: <https://github.com/zchhuang/big-money>.
-- App mark: an open K, drawn from a steady upright and two outward arms. Use the authored SVG source for generated app icons.
+- App mark: still the open K of an earlier name, until the owner picks a new
+  one. Use the authored SVG source for generated app icons.
 - Implemented icon palette: carbon `#0e1014` with bullion `#f2b84b`.
-  The in-app mark inherits the current text/accent color; the wordmark is
-  `$knowthywealth` in IBM Plex Mono.
+  The in-app mark inherits the current text/accent color.
+- Wordmark: **Big Money** in Figtree 700. No monogram, no `$` prefix.
 
-Use Know Thy Wealth in application titles, onboarding, settings, errors, install
+Use Big Money in application titles, onboarding, settings, errors, install
 metadata, native display names, release notifications, and new project docs.
 Describe planned features as planned; the brand is not evidence of availability.
 
 Actual Budget attribution belongs in credits, license notices, and explanations
 of compatible upstream file formats. Preserve the MIT license and original
 copyright notices. Historical upstream documentation and release history remain
-reference material, not Know Thy Wealth marketing.
+reference material, not Big Money marketing.
 
 ## Compatibility
 
@@ -25,13 +26,16 @@ and existing budget paths retain their identifiers. Renaming those requires a
 separate compatibility/migration change. Mobile bundle identifiers also remain
 stable so existing installed mobile data is not silently orphaned.
 
-Desktop distribution uses `com.knowthywealth.desktop` to distinguish the fork from
-Actual installations. Existing budget folders retain their old names and can be
+The name went from Actual to Know Thy Wealth and, on 2026-12-15, to Big Money.
+Only what people read changed. The desktop app ID `com.knowthywealth.desktop`,
+the Linux executable `know-thy-wealth`, the Windows store identity and the data
+folder `Know Thy Wealth` keep the earlier name, so an update finds its data.
+Existing budget folders retain their old names and can be
 selected explicitly. Native store signing/publisher identities must be provided
-by Know Thy Wealth's distributor; do not ship Actual's publisher certificate identity.
+by Big Money's distributor; do not ship Actual's publisher certificate identity.
 
 The app fetches this fork's release and news endpoints. New releases/news should
-be published for Know Thy Wealth, independent of upstream Actual releases.
+be published for Big Money, independent of upstream Actual releases.
 
 ## Assets
 
@@ -44,9 +48,9 @@ than editing generated icon components by hand.
 ## Design Target
 
 The 2026-11-14 Night Shift/Bullion direction in `DESIGN.md` supersedes the
-forest/mint styling. Normal and Late modes, IBM Plex Sans/Mono typography,
-flat bordered surfaces, and the `$knowthywealth` wordmark are implemented.
+forest/mint styling. Normal and Late modes, Figtree typography,
+flat bordered surfaces, and the Big Money wordmark are implemented.
 Late is selected manually in Settings. K icons use the same carbon/bullion
 identity across web and native assets. Custom themes and user-defined data
 colors remain supported. Planned Review Queue and Source Health workflows
-remain separate roadmap work; the product name remains Know Thy Wealth.
+remain separate roadmap work; the product name remains Big Money.

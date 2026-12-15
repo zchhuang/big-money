@@ -92,7 +92,6 @@ export function StatStrip({
           <Text
             style={{
               ...styles.tnum,
-              fontFamily: 'var(--font-family-figure)',
               fontSize: isRows ? 15 : 22,
               fontWeight: 500,
               lineHeight: '28px',

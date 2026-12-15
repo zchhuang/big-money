@@ -68,7 +68,6 @@ export function CompositionTable({ months, classes }: CompositionTableProps) {
           key={`${key}-${month.month}`}
           style={{
             ...styles.tnum,
-            fontFamily: 'var(--font-family-figure)',
             color: value === null ? theme.pageTextSubdued : undefined,
           }}
         >

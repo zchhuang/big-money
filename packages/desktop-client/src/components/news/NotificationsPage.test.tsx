@@ -165,9 +165,7 @@ describe('NotificationsPage', () => {
     renderPage();
 
     expect(
-      screen.getByText(
-        'Update Know Thy Wealth to see the latest notifications.',
-      ),
+      screen.getByText('Update Big Money to see the latest notifications.'),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Try again' }),

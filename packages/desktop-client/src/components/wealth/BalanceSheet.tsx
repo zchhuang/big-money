@@ -14,6 +14,7 @@ import { useFormat } from '#hooks/useFormat';
 
 import { ChangeFigure } from './ChangeFigure';
 import { ClassPicker } from './ClassPicker';
+import { UnknownCount } from './UnknownCount';
 import { accountFreshness, classLabel, withMinus } from './wealthLabels';
 import { addUp } from './wealthModel';
 import type { ClassSummary, Total, WealthClass } from './wealthModel';
@@ -37,15 +38,12 @@ const tableClass = css({
   '& thead td, & tbody td': { textAlign: 'right' },
 });
 
-const figureStyle = {
-  ...styles.tnum,
-  fontFamily: 'var(--font-family-figure)',
-} as const;
+const figureStyle = styles.tnum;
 
 type BalanceSheetProps = {
   title: string;
   classes: ClassSummary[];
-  sources: WealthSources | null;
+  sources: WealthSources;
   now: number;
 };
 
@@ -75,11 +73,7 @@ export function BalanceSheet({
         ) : (
           <PrivacyFilter>{withMinus(format(value, 'financial'))}</PrivacyFilter>
         )}
-        {value !== null && unknown > 0 && (
-          <div style={{ fontSize: 11, color: theme.pageTextSubdued }}>
-            {t('{{count}} unknown', { count: unknown })}
-          </div>
-        )}
+        <UnknownCount total={{ value, unknown }} />
       </>
     );
   }
@@ -140,6 +134,10 @@ export function BalanceSheet({
                 ) : (
                   <ChangeFigure amount={entry.change.value} />
                 )}
+                {/* The balance beside it already counts an unknown balance. */}
+                {entry.change.unknown > entry.balance.unknown && (
+                  <UnknownCount total={entry.change} />
+                )}
               </td>
               <td style={{ ...figureStyle, fontWeight: 500 }}>
                 {figure(entry.balance)}
@@ -147,10 +145,9 @@ export function BalanceSheet({
             </tr>
             {isOpen &&
               entry.accounts.map(account => {
-                const freshness =
-                  account.isLinked && sources
-                    ? accountFreshness(t, account.id, sources, now)
-                    : null;
+                const freshness = account.isLinked
+                  ? accountFreshness(t, account.id, sources, now)
+                  : null;
                 return (
                   <tr key={account.id} style={{ color: theme.pageTextSubdued }}>
                     <th
@@ -181,7 +178,9 @@ export function BalanceSheet({
                         >
                           {account.name}
                         </Link>
-                        {!account.isLinked && <ClassPicker account={account} />}
+                        {account.isLinked === false && (
+                          <ClassPicker account={account} />
+                        )}
                         {freshness && (
                           <span
                             style={{

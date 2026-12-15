@@ -85,51 +85,51 @@ jobs:
       - name: Upload Linux x64 AppImage
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: KnowThyWealth-linux-x86_64.AppImage
+          name: BigMoney-linux-x86_64.AppImage
           if-no-files-found: ignore
-          path: packages/desktop-electron/dist/KnowThyWealth-linux-x86_64.AppImage
+          path: packages/desktop-electron/dist/BigMoney-linux-x86_64.AppImage
 
       - name: Upload Linux arm64 AppImage
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: KnowThyWealth-linux-arm64.AppImage
+          name: BigMoney-linux-arm64.AppImage
           if-no-files-found: ignore
-          path: packages/desktop-electron/dist/KnowThyWealth-linux-arm64.AppImage
+          path: packages/desktop-electron/dist/BigMoney-linux-arm64.AppImage
 
       - name: Upload Windows x32 exe
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: KnowThyWealth-windows-ia32.exe
+          name: BigMoney-windows-ia32.exe
           if-no-files-found: ignore
-          path: packages/desktop-electron/dist/KnowThyWealth-windows-ia32.exe
+          path: packages/desktop-electron/dist/BigMoney-windows-ia32.exe
 
       - name: Upload Windows x64 exe
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: KnowThyWealth-windows-x64.exe
+          name: BigMoney-windows-x64.exe
           if-no-files-found: ignore
-          path: packages/desktop-electron/dist/KnowThyWealth-windows-x64.exe
+          path: packages/desktop-electron/dist/BigMoney-windows-x64.exe
 
       - name: Upload Windows arm64 exe
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: KnowThyWealth-windows-arm64.exe
+          name: BigMoney-windows-arm64.exe
           if-no-files-found: ignore
-          path: packages/desktop-electron/dist/KnowThyWealth-windows-arm64.exe
+          path: packages/desktop-electron/dist/BigMoney-windows-arm64.exe
 
       - name: Upload Mac x64 dmg
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: KnowThyWealth-mac-x64.dmg
+          name: BigMoney-mac-x64.dmg
           if-no-files-found: ignore
-          path: packages/desktop-electron/dist/KnowThyWealth-mac-x64.dmg
+          path: packages/desktop-electron/dist/BigMoney-mac-x64.dmg
 
       - name: Upload Mac arm64 dmg
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: KnowThyWealth-mac-arm64.dmg
+          name: BigMoney-mac-arm64.dmg
           if-no-files-found: ignore
-          path: packages/desktop-electron/dist/KnowThyWealth-mac-arm64.dmg
+          path: packages/desktop-electron/dist/BigMoney-mac-arm64.dmg
 
       - name: Upload Windows Store Build
         if: ${{ startsWith(matrix.os, 'windows') }}

@@ -1,5 +1,6 @@
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
+import type { SyncedPrefs } from '@actual-app/core/types/prefs';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -9,6 +10,7 @@ import {
   TestProviders,
 } from '#mocks';
 import { installFakeBackend } from '#mocks/fakeBackend';
+import { mergeSyncedPrefs } from '#prefs/prefsSlice';
 
 import { WealthPage } from './WealthPage';
 
@@ -46,11 +48,16 @@ function bankAccount(actualAccountId: string | null, type: string) {
 }
 
 let replies: Record<string, unknown>;
+let sourceRows: Array<{ account: string; imported_id: string }>;
+let recent: unknown[];
+let checks: Record<string, object>;
 
 beforeEach(() => {
+  sourceRows = [];
+  recent = [];
+  checks = {};
   replies = {
     'accounts-get': accounts,
-    'financial-balance-check': null,
     'financial-accounts-get': {
       data: [
         bankAccount('checking', 'bank'),
@@ -92,10 +99,23 @@ beforeEach(() => {
   const answers = (name: string) => [name, () => replies[name]] as const;
   setHandlers({
     ...Object.fromEntries(Object.keys(replies).map(answers)),
+    'financial-balance-check': args => {
+      const { accountId } = args as { accountId: string };
+      const check = checks[accountId];
+      return check
+        ? {
+            pending: 0,
+            openingWaiting: false,
+            valuationWaiting: false,
+            ...check,
+          }
+        : null;
+    },
     query: args => {
       const query = JSON.stringify(args);
-      if (query.includes('transfer_id')) return { data: [] };
-      if (query.includes('imported_id')) return { data: [] };
+      if (query.includes('imported_id')) return { data: sourceRows };
+      if (query.includes('payee.name')) return { data: recent };
+      if (query.includes('"transfer_id"')) return { data: [] };
       return { data: query.includes('starting_balance') ? starting : totals };
     },
   });
@@ -106,12 +126,11 @@ function Landed() {
   return <p data-testid="landed">{pathname + search}</p>;
 }
 
-function renderPage(path = '/wealth') {
+function renderPage(prefs: SyncedPrefs = {}, path = '/wealth') {
+  const store = createTestAppStore();
+  store.dispatch(mergeSyncedPrefs(prefs));
   render(
-    <TestProviders
-      store={createTestAppStore()}
-      queryClient={createTestQueryClient()}
-    >
+    <TestProviders store={store} queryClient={createTestQueryClient()}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/wealth" element={<WealthPage />} />
@@ -215,17 +234,9 @@ describe('WealthPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('says so when the connections could not be read, and keeps the figures', async () => {
-    replies['bank-connections-get'] = { error: 'network-failure' };
-    renderPage();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not reach the server.',
-    );
-    expect(screen.getByTestId('net-worth')).toHaveTextContent('6,025.00');
-  });
-
   it('offers to connect an account when there is nothing to add up', async () => {
     replies['accounts-get'] = [];
+    replies['financial-accounts-get'] = { data: [] };
     renderPage();
     await userEvent.click(
       await screen.findByRole('button', { name: 'Connect an account' }),
@@ -267,5 +278,118 @@ describe('WealthPage', () => {
     expect(screen.getByRole('note')).toHaveTextContent(
       'Not counting Fixture Brokerage: balance unknown.',
     );
+  });
+
+  // Every account below was filled by a bank, by what the budget holds.
+  function bankFilled() {
+    const opening = (account: string) => ({
+      account,
+      imported_id: `big-money:opening:bank-${account}`,
+    });
+    sourceRows = ['checking', 'broker', 'loan'].map(opening);
+  }
+
+  it.each(['network-failure', 'unauthorized', 'request-failed'])(
+    'never calls a bank account empty when the account list fails: %s',
+    async reason => {
+      bankFilled();
+      replies['financial-accounts-get'] = { error: reason };
+      renderPage();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Your bank accounts could not be read',
+      );
+      const brokerage = await row('Assets', /Fixture Brokerage/);
+      expect(brokerage).toHaveTextContent('unknown');
+      expect(brokerage).not.toHaveTextContent('0.00');
+      expect(brokerage).not.toHaveTextContent('by hand');
+      // Only the car is surely known; the rest is counted as unknown.
+      expect(screen.getByTestId('net-worth')).toHaveTextContent('9,000.00');
+      expect(screen.getByTestId('net-worth-unknown')).toHaveTextContent(
+        '3 unknown',
+      );
+    },
+  );
+
+  it('keeps a bank account out of every month when the account list fails', async () => {
+    bankFilled();
+    replies['financial-accounts-get'] = { error: 'network-failure' };
+    renderPage({}, '/wealth/made-of');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your bank accounts could not be read',
+    );
+    // Only the car is surely known.
+    expect(await row('Balances by month', /^Net worth/)).toHaveTextContent(
+      '9,000',
+    );
+    expect(screen.getByRole('note')).toHaveTextContent(/Fixture Brokerage/);
+    expect(screen.getByRole('note')).toHaveTextContent('balance unknown');
+  });
+
+  it.each([
+    ['bank-connections-get', 'Your connections could not be read'],
+    ['portfolio-overview-get', 'Your holdings could not be read'],
+  ])('keeps the rest when only %s fails', async (call, says) => {
+    replies[call] = { error: 'network-failure' };
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent(says);
+    expect(screen.getByTestId('net-worth')).toHaveTextContent('6,025.00');
+    expect(await row('Assets', /Fixture Brokerage/)).toHaveTextContent(
+      'unknown',
+    );
+    expect(screen.queryByText('! disconnected')).not.toBeInTheDocument();
+  });
+
+  it("counts the bank's figure when the account disagrees, and says so", async () => {
+    checks = { checking: { bankBalance: 400_000, difference: -297_500 } };
+    renderPage();
+    expect(await row('Assets', /Fixture Checking/)).toHaveTextContent(
+      '4,000.00',
+    );
+    const panel = screen.getByRole('region', { name: 'Needs attention' });
+    expect(panel).toHaveTextContent(
+      'Fixture Checking holds 1,025.00 here and 4,000.00 at the bank.',
+    );
+  });
+
+  it('lists a paycheck both links brought in once', async () => {
+    replies['financial-accounts-get'] = {
+      data: [
+        { ...bankAccount('checking', 'bank'), supersededBy: 'bank-car' },
+        bankAccount('car', 'bank'),
+      ],
+    };
+    const pay = { date: '2016-12-30', amount: 210_000, notes: null };
+    recent = [
+      { ...pay, id: 'p1', account: 'checking', payee: 'Fixture Payroll' },
+      { ...pay, id: 'p2', account: 'car', payee: 'Fixture Payroll' },
+    ];
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'Recent changes' });
+    expect(await within(panel).findAllByText(/Fixture Payroll/)).toHaveLength(
+      1,
+    );
+    expect(panel).toHaveTextContent('Fixture Car');
+  });
+
+  it('points to mapping when bank accounts are connected but none is here', async () => {
+    replies['accounts-get'] = [];
+    renderPage();
+    expect(
+      await screen.findByText(/1 connected account is not in this budget/),
+    ).toBeVisible();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Choose where they go' }),
+    );
+    expect(await screen.findByTestId('landed')).toHaveTextContent(
+      '/connections',
+    );
+  });
+
+  it('keeps net worth out of the chart name in privacy mode', async () => {
+    renderPage({ isPrivacyEnabled: 'true' });
+    const chart = await screen.findByRole('group', {
+      name: /^Net worth since/,
+    });
+    expect(chart).not.toHaveAccessibleName(/6,025/);
   });
 });

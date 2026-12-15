@@ -21,7 +21,6 @@ export function ChangeFigure({ amount, suffix, style }: ChangeFigureProps) {
     <FinancialText
       style={{
         whiteSpace: 'nowrap',
-        fontFamily: 'var(--font-family-figure)',
         color:
           amount === 0
             ? theme.pageTextSubdued

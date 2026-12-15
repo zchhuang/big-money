@@ -3,4 +3,4 @@
  * `{{appName}}` value rather than spelling it out, so their keys do not change
  * with the name and existing translations keep working.
  */
-export const APP_NAME = 'Know Thy Wealth';
+export const APP_NAME = 'Big Money';

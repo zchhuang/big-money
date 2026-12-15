@@ -7,15 +7,16 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
-import { describeError } from '#components/banksync/connectionStatus';
 import { Link } from '#components/common/Link';
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 import { MobilePageHeader, Page } from '#components/Page';
 
+import { countUnmapped } from './buildAccounts';
 import { CompositionContent } from './CompositionContent';
 import { useWealth } from './useWealth';
 import { WealthAlert } from './WealthAlert';
 import { WealthContent } from './WealthContent';
+import { WealthFailures } from './WealthFailures';
 import { WealthTabs } from './WealthTabs';
 
 /**
@@ -54,43 +55,58 @@ export function WealthPage({
       </WealthAlert>
     );
   } else if (wealth.accounts.length === 0) {
+    const unmapped = countUnmapped(wealth.sources);
     body = (
-      <View
-        style={{
-          alignItems: 'flex-start',
-          gap: 12,
-          padding: 16,
-          border: `1px solid ${theme.tableBorder}`,
-          borderRadius: 6,
-          backgroundColor: theme.tableBackground,
-        }}
-      >
-        <span>
-          <Trans>
-            Nothing to add up yet. Connect your banks, cards, investments and
-            loans, and your net worth shows here.
-          </Trans>
-        </span>
-        <Link variant="button" buttonVariant="primary" to="/connections">
-          <Trans>Connect an account</Trans>
-        </Link>
-      </View>
+      <>
+        <WealthFailures sources={wealth.sources} retry={wealth.retry} />
+        <View
+          style={{
+            alignItems: 'flex-start',
+            gap: 12,
+            padding: 16,
+            border: `1px solid ${theme.tableBorder}`,
+            borderRadius: 6,
+            backgroundColor: theme.tableBackground,
+          }}
+        >
+          {unmapped > 0 ? (
+            <>
+              <span>
+                {t(
+                  '{{count}} connected accounts are not in this budget. Choose a budget account for each, and they add up here.',
+                  {
+                    count: unmapped,
+                    defaultValue_one:
+                      '{{count}} connected account is not in this budget. Choose a budget account for it, and it adds up here.',
+                  },
+                )}
+              </span>
+              <Link variant="button" buttonVariant="primary" to="/connections">
+                <Trans>Choose where they go</Trans>
+              </Link>
+            </>
+          ) : (
+            <>
+              <span>
+                <Trans>
+                  Nothing to add up yet. Connect your banks, cards, investments
+                  and loans, and your net worth shows here.
+                </Trans>
+              </span>
+              <Link variant="button" buttonVariant="primary" to="/connections">
+                <Trans>Connect an account</Trans>
+              </Link>
+            </>
+          )}
+        </View>
+      </>
     );
   } else {
-    const { accounts, today, sources, problem, retry } = wealth;
     const Content = view === 'made-of' ? CompositionContent : WealthContent;
     body = (
       <>
-        {problem && (
-          <WealthAlert onRetry={retry}>
-            <Trans>
-              Your connections could not be read, so how current each balance is
-              does not show.
-            </Trans>{' '}
-            {describeError(t, problem)}
-          </WealthAlert>
-        )}
-        <Content accounts={accounts} today={today} sources={sources} />
+        <WealthFailures sources={wealth.sources} retry={wealth.retry} />
+        <Content {...wealth} />
       </>
     );
   }

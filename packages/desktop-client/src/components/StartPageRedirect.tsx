@@ -1,12 +1,10 @@
 import { Navigate } from 'react-router';
 
-import { useResponsive } from '@actual-app/components/hooks/useResponsive';
-
 import { useSidebarMenu } from '#hooks/useSidebarMenu';
 
+/** Opens the start page the person chose, on any screen; Wealth by default. */
 export function StartPageRedirect() {
-  const { isNarrowWidth } = useResponsive();
   const { startPath } = useSidebarMenu();
 
-  return <Navigate to={isNarrowWidth ? '/wealth' : startPath} replace />;
+  return <Navigate to={startPath} replace />;
 }

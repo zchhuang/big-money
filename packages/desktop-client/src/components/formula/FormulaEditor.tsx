@@ -324,9 +324,9 @@ export function FormulaEditor({
           },
           '.cm-content': {
             caretColor: theme.brand,
-            fontFamily: 'var(--font-family-figure)',
+            fontFamily: 'var(--font-family-code)',
           },
-          '.cm-scroller': { fontFamily: 'var(--font-family-figure)' },
+          '.cm-scroller': { fontFamily: 'var(--font-family-code)' },
           '.cm-gutters': {
             backgroundColor: theme.formInputBackground,
             color: theme.pageTextSubdued,

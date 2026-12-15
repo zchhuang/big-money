@@ -25,7 +25,6 @@ export function UnreadCount() {
       style={{
         ...styles.tnum,
         marginLeft: 6,
-        fontFamily: 'var(--font-family-figure)',
         fontSize: 12,
         color: theme.warningText,
       }}

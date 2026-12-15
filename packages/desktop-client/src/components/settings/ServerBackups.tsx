@@ -18,7 +18,6 @@ const QUERY_KEY = ['server-backups'];
 
 const figure = {
   ...styles.tnum,
-  fontFamily: 'var(--font-family-figure)',
   fontSize: 12,
 };
 
@@ -167,7 +166,12 @@ export function ServerBackups() {
             )}
           </Text>
           <Text
-            style={{ ...figure, color: theme.pageText, wordBreak: 'break-all' }}
+            style={{
+              ...figure,
+              fontFamily: 'var(--font-family-code)',
+              color: theme.pageText,
+              wordBreak: 'break-all',
+            }}
           >
             {settings.recipient}
           </Text>

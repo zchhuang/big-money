@@ -11,8 +11,8 @@ import type { WealthLedger, WealthSources } from './wealthSources';
 
 // As the portfolio and the inbox: no server behind this budget, or no bank
 // connections on it, is not a failure. The page works from the budget alone.
+// A session that ended is one: the accounts are there, and cannot be read.
 const NOT_SERVED = new Set([
-  'unauthorized',
   'budget-not-synced',
   'no-server',
   'financial-not-configured',
@@ -20,17 +20,25 @@ const NOT_SERVED = new Set([
   'plaid-not-configured',
 ]);
 
-/** A failure the page shows with its reason. */
-export class WealthSourcesError extends Error {
-  constructor(readonly reason: string) {
-    super(reason);
+/**
+ * One of the server's answers: what it said, `none` when nothing serves it,
+ * or why it failed, with the last answer this session had, if any.
+ */
+async function readPart<T, None>(
+  request: Promise<{ data: T } | { error: string }>,
+  none: None,
+  last: T | None | null,
+): Promise<{ data: T | None | null; failure: string | null }> {
+  let failure: string;
+  try {
+    const result = await request;
+    if (!('error' in result)) return { data: result.data, failure: null };
+    if (NOT_SERVED.has(result.error)) return { data: none, failure: null };
+    failure = result.error;
+  } catch {
+    failure = 'internal';
   }
-}
-
-function served<T>(result: { data: T } | { error: string }, fallback: T): T {
-  if (!('error' in result)) return result.data;
-  if (NOT_SERVED.has(result.error)) return fallback;
-  throw new WealthSourcesError(result.error);
+  return { data: last, failure };
 }
 
 /** A change to what the person owns or owes, not a move between accounts. */
@@ -44,7 +52,6 @@ export type RecentChange = {
 };
 
 export const RECENT_DAYS = 30;
-const RECENT_COUNT = 5;
 
 export type BudgetSummary = {
   month: string;
@@ -136,11 +143,7 @@ export const wealthQueries = {
                 { start: 'starting_balance_flag' },
               ]),
           );
-        return data
-          .filter(row => !row.start && row.amount !== 0)
-          .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
-          .slice(0, RECENT_COUNT)
-          .sort((a, b) => b.date.localeCompare(a.date));
+        return data.filter(row => !row.start && row.amount !== 0);
       },
     }),
   reviewCount: () =>
@@ -182,16 +185,30 @@ export const wealthQueries = {
   sources: () =>
     queryOptions<WealthSources>({
       queryKey: [...wealthQueries.all(), 'sources'],
-      queryFn: async () => {
+      // Each answer stands alone: one that fails takes nothing else with it.
+      queryFn: async ({ client, queryKey }) => {
+        const last = client.getQueryData<WealthSources>(queryKey);
         const [accounts, connections, portfolio] = await Promise.all([
-          send('financial-accounts-get'),
-          send('bank-connections-get'),
-          send('portfolio-overview-get'),
+          readPart(send('financial-accounts-get'), [], last?.accounts ?? null),
+          readPart(send('bank-connections-get'), [], last?.connections ?? null),
+          readPart(
+            send('portfolio-overview-get'),
+            null,
+            last?.portfolio ?? null,
+          ),
         ]);
         return {
-          accounts: served(accounts, []),
-          connections: served(connections, []),
-          portfolio: served(portfolio, null),
+          accounts: accounts.data,
+          connections: connections.data,
+          portfolio: portfolio.data,
+          failures: [
+            { part: 'accounts', reason: accounts.failure },
+            { part: 'connections', reason: connections.failure },
+            { part: 'portfolio', reason: portfolio.failure },
+          ].filter(
+            (entry): entry is WealthSources['failures'][number] =>
+              entry.reason !== null,
+          ),
         };
       },
       // Balances and freshness change when the server refreshes.

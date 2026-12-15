@@ -37,6 +37,20 @@ function budgetAccount(
   } as AccountEntity;
 }
 
+/** A balance check: the bank's figure, and how far the rows are from it. */
+function check(
+  bankBalance: number,
+  difference: number,
+): NonNullable<WealthLedger['checks'][string]> {
+  return {
+    bankBalance,
+    difference,
+    pending: 0,
+    openingWaiting: false,
+    valuationWaiting: false,
+  };
+}
+
 function linkedTo(
   actualAccountId: string | null,
   type: FinancialAccountListEntity['type'],
@@ -67,6 +81,7 @@ const noSources: WealthSources = {
   accounts: [],
   connections: [],
   portfolio: null,
+  failures: [],
 };
 
 function build(
@@ -74,7 +89,7 @@ function build(
   {
     sources = noSources,
     ...rows
-  }: Partial<WealthLedger> & { sources?: WealthSources | null } = {},
+  }: Partial<WealthLedger> & { sources?: WealthSources } = {},
 ) {
   return buildAccounts({
     accounts: [account],
@@ -108,9 +123,66 @@ describe('buildAccounts', () => {
       build(budgetAccount('a'), {
         ...rows,
         sources: sources('bank'),
-        checks: { a: { bankBalance: -9 } },
+        checks: { a: check(-9, 0) },
       }).balance,
     ).toBe(-9);
+  });
+
+  it("takes the bank's figure over rows that disagree, with no gain made", () => {
+    const start = [{ account: 'a', date: '2026-12-01', amount: -500 }];
+    const rows = { totals: start, startingRows: start };
+    const differs = build(budgetAccount('a'), {
+      ...rows,
+      sources: sources('bank'),
+      checks: { a: check(4_000, -4_500) },
+    });
+    expect(differs).toMatchObject({
+      balance: 4_000,
+      disagreement: { here: -500, bank: 4_000 },
+    });
+    expect(summarizeTotal([differs], '2026-11-30').change.value).toBe(0);
+
+    // Rows on their way from another device: the figure, without a flag.
+    expect(
+      build(budgetAccount('a'), {
+        ...rows,
+        sources: sources('bank'),
+        checks: { a: { ...check(4_000, -4_500), openingWaiting: true } },
+      }),
+    ).toMatchObject({ balance: 4_000, disagreement: null });
+    // Pending rows are not in the bank's figure, and are no disagreement.
+    expect(
+      build(budgetAccount('a'), {
+        ...rows,
+        sources: sources('bank'),
+        checks: { a: { ...check(-400, 0), pending: -100 } },
+      }),
+    ).toMatchObject({ balance: -500, disagreement: null });
+  });
+
+  it('knows only what was never near a bank when the list cannot be read', () => {
+    const start = [{ account: 'a', date: '2026-12-01', amount: 900 }];
+    const unread = { ...noSources, accounts: null };
+    const rows = { totals: start, startingRows: start, sources: unread };
+    const of = (more: Partial<WealthLedger>) =>
+      build(budgetAccount('a'), { ...rows, ...more });
+    expect(of({})).toMatchObject({ balance: 900, isLinked: null });
+    expect(of({ checks: { a: check(900, 0) } }).balance).toBeNull();
+    const imported_id = 'big-money:opening:bank-a';
+    expect(
+      of({ sourceRows: [{ account: 'a', imported_id }] }).balance,
+    ).toBeNull();
+    expect(of({ totals: [], startingRows: [] }).balance).toBeNull();
+  });
+
+  it('keeps an overdrawn checking account in cash', () => {
+    const start = [{ account: 'a', date: '2026-12-01', amount: 100 }];
+    expect(
+      build(budgetAccount('a'), {
+        totals: [...start, { account: 'a', date: '2026-12-05', amount: -150 }],
+        startingRows: start,
+      }),
+    ).toMatchObject({ class: 'cash', balance: -50 });
   });
 
   it('takes only the first starting rows as the start', () => {
@@ -207,6 +279,7 @@ describe('a bank account linked again', () => {
         accounts: [old, next],
         connections: [connection],
         portfolio: null,
+        failures: [],
       },
       choices: {},
     });
@@ -272,6 +345,7 @@ describe('a bank account linked again', () => {
       ],
       connections: [connection],
       portfolio: null,
+      failures: [],
     });
     expect(countUnmapped(sources('new'))).toBe(0);
     expect(countUnmapped(sources(null))).toBe(1);
@@ -299,6 +373,6 @@ describe('countUnmapped', () => {
         connections: [{ ...item } as BankConnectionEntity],
       }),
     ).toBe(2);
-    expect(countUnmapped(null)).toBe(0);
+    expect(countUnmapped({ ...noSources, accounts: null })).toBe(0);
   });
 });

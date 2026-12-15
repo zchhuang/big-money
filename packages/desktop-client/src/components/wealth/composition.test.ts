@@ -18,10 +18,12 @@ function account(
     class: entry,
     isLinked: true,
     balance: days.reduce((total, [, amount]) => total + amount, 0),
+    disagreement: null,
     isPartial: false,
     hasHistory: true,
     openedOn: days.find(([, , opening]) => opening)?.[0] ?? null,
     continuedBy: null,
+    endedOn: null,
     maybeSameAs: [],
     lastChangedOn: days.at(-1)?.[0] ?? null,
     days: days.map(([date, amount, opening = 0]) => ({

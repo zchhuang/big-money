@@ -296,7 +296,6 @@ export function BankAccountMappingRow({
           <Text
             style={{
               ...styles.tnum,
-              fontFamily: 'var(--font-family-figure)',
               fontSize: 12,
               color: collected.isMissing
                 ? theme.warningText

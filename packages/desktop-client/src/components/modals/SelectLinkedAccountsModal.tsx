@@ -814,7 +814,7 @@ function TableRow({
           )}
         </PrivacyFilter>
       </Field>
-      {/* Account in Know Thy Wealth */}
+      {/* Account in Big Money */}
       <Field
         width="flex"
         truncate={focusedField !== 'account'}

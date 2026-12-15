@@ -13,6 +13,9 @@
   - New synced preference `wealth-class-<account id>`.
   - e2e: a new budget opens on Wealth, so `createTestFile` goes on to Budget
     (`goFromHomeToBudget`).
+  - After review: each server answer stands alone, the bank's figure wins over
+    rows that differ, fewer re-links are certain, recent changes skip rows a
+    newer link also brings in, and phones open the saved start page.
 - **Checks:** see the PR's Testing section.
 - **Gotcha:** `yarn typecheck` writes over the bundled
   `packages/sync-server/build`; build the server after it, before e2e runs.

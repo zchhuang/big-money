@@ -167,7 +167,6 @@ export function StackedMonthsChart({
                         <span
                           style={{
                             ...styles.tnum,
-                            fontFamily: 'var(--font-family-figure)',
                           }}
                         >
                           {value === null || value === undefined

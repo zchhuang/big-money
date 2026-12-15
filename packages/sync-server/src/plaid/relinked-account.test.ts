@@ -20,34 +20,41 @@ const profileId = 'profile-a';
 let db: Database.Database;
 let plaid: ReturnType<typeof createPlaidStore>;
 
-function linkLoan(itemId: string) {
+function linkLoan(itemId: string, ids = [`loan-${itemId}`]) {
   plaid.saveItem(profileId, itemId, 'access-sandbox-fixture', {
     institution_id: 'ins_fixture',
   });
-  const record: FinancialRecord = JSON.parse(
-    JSON.stringify({
-      kind: 'account',
-      id: `loan-${itemId}`,
-      accountId: `loan-${itemId}`,
-      data: {
-        account_id: `loan-${itemId}`,
-        name: 'Fixture Loan',
-        mask: '1234',
-        type: 'loan',
-        subtype: 'student',
-        balances: {
-          current: 4800,
-          iso_currency_code: 'USD',
-          unofficial_currency_code: null,
+  readLoans(itemId, ids);
+}
+
+/** What one refresh of the connection reports: these loans, all alike. */
+function readLoans(itemId: string, ids: string[]) {
+  const records = ids.map((id): FinancialRecord =>
+    JSON.parse(
+      JSON.stringify({
+        kind: 'account',
+        id,
+        accountId: id,
+        data: {
+          account_id: id,
+          name: 'Fixture Loan',
+          mask: '1234',
+          type: 'loan',
+          subtype: 'student',
+          balances: {
+            current: 4800,
+            iso_currency_code: 'USD',
+            unofficial_currency_code: null,
+          },
         },
-      },
-    }),
+      }),
+    ),
   );
   plaid.apply(
     profileId,
     itemId,
     plaid.item(profileId, itemId).revision,
-    [record],
+    records,
     [],
     undefined,
     ['account'],
@@ -99,6 +106,17 @@ describe('a loan linked again', () => {
       supersededBy: null,
       maybeSameAs: [],
     });
+  });
+
+  it('is only a maybe when one connection reported both and drops one', () => {
+    linkLoan('item-both', ['one', 'two']);
+    readLoans('item-both', ['two']);
+    const verdicts = createFinancialStore(db, createVault(key), profileId, {
+      isConnected: plaidConnectionCheck(db, profileId),
+    })
+      .accountList()
+      .map(account => account.supersededBy);
+    expect(verdicts).toEqual([null, null]);
   });
 });
 

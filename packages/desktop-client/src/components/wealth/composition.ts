@@ -1,6 +1,6 @@
 import * as monthUtils from '@actual-app/core/shared/months';
 
-import { addUp, balanceOn, earliestDay, WEALTH_CLASSES } from './wealthModel';
+import { addUp, earliestDay, WEALTH_CLASSES } from './wealthModel';
 import type { WealthAccount, WealthClass, WealthRange } from './wealthModel';
 
 /** Zero outward: what is owned stacks up, what is owed stacks down. */
@@ -39,6 +39,14 @@ const MONTHS: Record<WealthRange, number | null> = {
 
 // The most bars that stay readable side by side.
 const MAX_BARS = 24;
+
+/** What the account held at the end of a day. */
+function balanceOn({ days }: WealthAccount, date: string) {
+  return days.reduce(
+    (total, day) => (day.date <= date ? total + day.amount : total),
+    0,
+  );
+}
 
 /**
  * Each class at the end of each month, up to today. Accounts whose balance

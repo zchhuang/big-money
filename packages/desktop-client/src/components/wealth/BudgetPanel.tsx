@@ -40,7 +40,7 @@ export function BudgetPanel() {
         </Link>
       }
     >
-      <span style={{ ...styles.tnum, fontFamily: 'var(--font-family-figure)' }}>
+      <span style={styles.tnum}>
         <PrivacyFilter>
           <span style={{ fontSize: 18 }}>{format(spent, 'financial')}</span>{' '}
           <span style={{ color: theme.pageTextSubdued }}>

@@ -36,10 +36,7 @@ export function CompositionContent({
   accounts,
   today,
   sources,
-}: Pick<
-  Extract<WealthState, { kind: 'ready' }>,
-  'accounts' | 'today' | 'sources'
->) {
+}: Extract<WealthState, { kind: 'ready' }>) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const format = useFormat();

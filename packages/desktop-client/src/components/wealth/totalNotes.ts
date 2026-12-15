@@ -8,7 +8,7 @@ import type { WealthSources } from './wealthSources';
 export function totalNotes(
   t: TFunction,
   accounts: readonly WealthAccount[],
-  sources: WealthSources | null,
+  sources: WealthSources,
 ): string[] {
   const unread = accounts.filter(
     account => account.balance === null && !account.closed,
