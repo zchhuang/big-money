@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useLocale } from '#hooks/useLocale';
 
 import { ChangeFigure } from './ChangeFigure';
+import { pickRecent } from './pickRecent';
 import { RECENT_DAYS, wealthQueries } from './queries';
 import type { WealthAccount } from './wealthModel';
 import { WealthPanel } from './WealthPanel';
@@ -19,6 +20,7 @@ export function RecentChanges({ accounts }: { accounts: WealthAccount[] }) {
   const locale = useLocale();
   const { data } = useQuery(wealthQueries.recent());
   if (!data) return null;
+  const changes = pickRecent(data, accounts);
   return (
     <WealthPanel
       title={t('Recent changes')}
@@ -28,12 +30,12 @@ export function RecentChanges({ accounts }: { accounts: WealthAccount[] }) {
         </span>
       }
     >
-      {data.length === 0 && (
+      {changes.length === 0 && (
         <span style={{ color: theme.pageTextSubdued }}>
           <Trans>Nothing has changed lately.</Trans>
         </span>
       )}
-      {data.map(change => {
+      {changes.map(change => {
         const account = accounts.find(entry => entry.id === change.account);
         return (
           <View

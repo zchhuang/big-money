@@ -339,13 +339,18 @@ is home. "What it's made of" (the stacked chart) is to be a tab of its own, and
 - **Header:** net worth in Display, in Chalk, with the change this month and
   over the chosen range beside it. No card around it.
 - **Chart:** one Chalk line, no fill. Dashed and Chalk Dim while an account was
-  still to be added, with a dotted rule on the day each one was.
+  still to be added, with a dotted rule on the day each one was. The arrow keys
+  step through its days.
 - **Balance sheet:** Assets and Liabilities side by side, each class in Chalk
   600 over its accounts in Chalk Dim. On phone the classes open to their
   accounts. A connected account shows its age, or its failure in Outflow; one
   kept by hand says so, and that label chooses its class.
 - **Unknown:** a balance the app does not know reads "unknown", never zero. A
-  total that leaves an account out shows the count, and a note names it.
+  total that leaves an account out shows the count beside the figure, the
+  headline included, and a note names it. When the server cannot be read, an
+  alert says what that leaves out.
+- **Disagreement:** where the bank and the rows here differ, the bank's figure
+  counts and needs attention shows both.
 - **Side column:** needs attention, recent changes, this month's budget. Only
   the first expired login is a Primary button.
 

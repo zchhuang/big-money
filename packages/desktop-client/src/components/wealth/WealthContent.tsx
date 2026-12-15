@@ -7,10 +7,10 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
 
-import { describeError } from '#components/banksync/connectionStatus';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
+import { usePrivacyMode } from '#hooks/usePrivacyMode';
 
 import { BalanceSheet } from './BalanceSheet';
 import { BudgetPanel } from './BudgetPanel';
@@ -20,12 +20,15 @@ import { NeedsAttention } from './NeedsAttention';
 import { NetWorthChart } from './NetWorthChart';
 import { RangePicker } from './RangePicker';
 import { RecentChanges } from './RecentChanges';
+import { UnknownCount } from './UnknownCount';
+import { useNow } from './useNow';
 import type { WealthState } from './useWealth';
-import { WealthAlert } from './WealthAlert';
+import { WealthFailures } from './WealthFailures';
 import { rangeLabel, withMinus } from './wealthLabels';
 import {
   ASSET_CLASSES,
   buildSeries,
+  coversRange,
   earliestDay,
   LIABILITY_CLASSES,
   monthStart,
@@ -41,7 +44,6 @@ export function WealthContent({
   accounts,
   today,
   sources,
-  problem,
   retry,
 }: Extract<WealthState, { kind: 'ready' }>) {
   const { t } = useTranslation();
@@ -50,10 +52,11 @@ export function WealthContent({
   const locale = useLocale();
   const [range, setRange] = useState<WealthRange>('1Y');
   // Ages are read against one moment, so they agree with each other.
-  const [now] = useState(() => Date.now());
+  const now = useNow();
 
   const month = monthStart(today);
-  const start = rangeStart(range, today, earliestDay(accounts));
+  const earliest = earliestDay(accounts);
+  const start = rangeStart(range, today, earliest);
   const total = summarizeTotal(accounts, month);
   const inRange = summarizeTotal(accounts, start).change;
   const series = buildSeries(accounts, start, today);
@@ -70,6 +73,7 @@ export function WealthContent({
     ...styles.tnum,
     fontFamily: 'var(--font-family-figure)',
   } as const;
+  const isPrivate = usePrivacyMode();
   const netWorth =
     total.balance.value === null
       ? t('unknown')
@@ -160,6 +164,7 @@ export function WealthContent({
         >
           <PrivacyFilter>{netWorth}</PrivacyFilter>
         </span>
+        <UnknownCount total={total.balance} testId="net-worth-unknown" />
       </View>
       {[
         {
@@ -175,7 +180,12 @@ export function WealthContent({
             percent === null
               ? undefined
               : ` · ${percent > 0 ? '+' : percent < 0 ? '−' : ''}${Math.abs(percent).toFixed(1)}%`,
-          label: rangeLabel(t, range, since),
+          // Short of the whole range, it says from when instead.
+          label: rangeLabel(
+            t,
+            coversRange(range, today, earliest) ? range : null,
+            since,
+          ),
         },
       ].map(({ key, change, suffix, label }) => (
         <View key={key} style={{ paddingBottom: 3 }}>
@@ -189,6 +199,9 @@ export function WealthContent({
           <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
             {label}
           </span>
+          {change.unknown > total.balance.unknown && (
+            <UnknownCount total={change} />
+          )}
         </View>
       ))}
       {!isNarrowWidth && (
@@ -211,15 +224,7 @@ export function WealthContent({
 
   return (
     <>
-      {problem && (
-        <WealthAlert onRetry={retry}>
-          <Trans>
-            Your connections could not be read, so how current each balance is
-            does not show.
-          </Trans>{' '}
-          {describeError(t, problem)}
-        </WealthAlert>
-      )}
+      <WealthFailures sources={sources} retry={retry} />
       <View
         style={{
           flexDirection: isWide ? 'row' : 'column',
@@ -231,10 +236,14 @@ export function WealthContent({
           {header}
           <NetWorthChart
             series={series}
-            label={t('Net worth since {{date}}, now {{amount}}', {
-              date: since,
-              amount: netWorth,
-            })}
+            label={
+              isPrivate
+                ? t('Net worth since {{date}}', { date: since })
+                : t('Net worth since {{date}}, now {{amount}}', {
+                    date: since,
+                    amount: netWorth,
+                  })
+            }
           />
           {isNarrowWidth && <RangePicker range={range} onChange={setRange} />}
           {notes.length > 0 && (

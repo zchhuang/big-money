@@ -17,8 +17,11 @@ export type Relinked = {
  * Certain takes all of: one fingerprint (institution, kind and last digits),
  * one name and currency, an old account nothing reports any more, a new one
  * something does, and no other account it could be. Anything less is only a
- * maybe, so nobody's money is left out on a likeness. Two accounts the owner
- * called different, or that one connection reports side by side, are neither.
+ * maybe, so nobody's money is left out on a likeness. Two accounts that ever
+ * shared a connection were two accounts there, so they are never certain; nor
+ * is one of several old accounts that the owner told apart. Two accounts the
+ * owner called different, or that one connection reports side by side, are
+ * neither.
  */
 export function findRelinked(
   entries: readonly AccountEntry[],
@@ -44,6 +47,14 @@ export function findRelinked(
         stillReports(a.account.id, one) === stillReports(b.account.id, one),
     );
   }
+  const shareConnection = (a: AccountEntry, b: AccountEntry) =>
+    a.account.connections.some(one =>
+      b.account.connections.some(
+        other =>
+          other.provider === one.provider &&
+          other.connectionId === one.connectionId,
+      ),
+    );
   const isDistinct = (a: AccountEntry, b: AccountEntry) =>
     (a.definition.distinctFrom ?? []).includes(b.account.id) ||
     (b.definition.distinctFrom ?? []).includes(a.account.id);
@@ -77,16 +88,25 @@ export function findRelinked(
       next === undefined ||
       others.length > 0 ||
       next.definition.fingerprint === undefined ||
-      !sharesLabel(old, next)
+      !sharesLabel(old, next) ||
+      shareConnection(old, next)
     ) {
       return null;
     }
-    // Two ended accounts of one connection were two accounts: the new one is
-    // only one of them, and nothing says which.
-    const rivals = (like.get(next) ?? []).filter(
-      other => other !== old && areSiblings(other, old),
+    // The bank may have several accounts with these last digits. One that was
+    // reported beside either of the two, or that the owner told apart from
+    // either, is another account: the new one is one of them, and nothing
+    // says which.
+    const hasRival = entries.some(
+      other =>
+        other !== old &&
+        other !== next &&
+        other.definition.fingerprint === old.definition.fingerprint &&
+        [old, next].some(
+          entry => isDistinct(other, entry) || shareConnection(other, entry),
+        ),
     );
-    return rivals.length > 0 ? null : next;
+    return hasRival ? null : next;
   }
 
   const successors = new Map(entries.map(entry => [entry, successorOf(entry)]));

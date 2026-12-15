@@ -7,6 +7,7 @@ import {
   buildSeries,
   changeSince,
   classifyAccount,
+  coversRange,
   LIABILITY_CLASSES,
   monthStart,
   percentChange,
@@ -40,6 +41,8 @@ function account(
     hasHistory: true,
     openedOn: rows.find(row => row.opening !== 0)?.date ?? null,
     continuedBy: null,
+    endedOn: null,
+    disagreement: null,
     maybeSameAs: [],
     lastChangedOn: rows.at(-1)?.date ?? null,
     days: rows,
@@ -80,24 +83,24 @@ describe('classifyAccount', () => {
         linkedTypes: ['credit_card'],
         chosen: 'cash',
         isOffBudget: false,
-        balance: 10,
+        startedOwed: false,
       }),
     ).toBe('card');
   });
   it('takes the choice for an account kept by hand, and ignores an unknown one', () => {
-    const base = { linkedTypes: [], isOffBudget: true, balance: 10 };
+    const base = { linkedTypes: [], isOffBudget: true, startedOwed: false };
     expect(classifyAccount({ ...base, chosen: 'investment' })).toBe(
       'investment',
     );
     expect(classifyAccount({ ...base, chosen: 'yacht' })).toBe('other');
   });
   it('guesses from the budget and the sign otherwise', () => {
-    const guess = (isOffBudget: boolean, balance: number) =>
-      classifyAccount({ ...byHand, isOffBudget, balance });
-    expect(guess(false, 1)).toBe('cash');
-    expect(guess(false, -1)).toBe('card');
-    expect(guess(true, 1)).toBe('other');
-    expect(guess(true, -1)).toBe('loan');
+    const guess = (isOffBudget: boolean, startedOwed: boolean) =>
+      classifyAccount({ ...byHand, isOffBudget, startedOwed });
+    expect(guess(false, false)).toBe('cash');
+    expect(guess(false, true)).toBe('card');
+    expect(guess(true, false)).toBe('other');
+    expect(guess(true, true)).toBe('loan');
   });
 });
 
@@ -269,5 +272,14 @@ describe('percentChange', () => {
     expect(percentChange(change, { ...first, isPartial: true })).toBeNull();
     expect(percentChange(change, { ...first, value: -5 })).toBeNull();
     expect(percentChange({ ...change, unknown: 1 }, first)).toBeNull();
+  });
+});
+
+describe('coversRange', () => {
+  it('is true only when the history goes back that far', () => {
+    expect(coversRange('1Y', '2026-12-15', '2025-01-01')).toBe(true);
+    expect(coversRange('1Y', '2026-12-15', '2026-10-01')).toBe(false);
+    expect(coversRange('1M', '2026-12-15', '2026-10-01')).toBe(true);
+    expect(coversRange('1M', '2026-12-15', null)).toBe(false);
   });
 });

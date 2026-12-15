@@ -31,22 +31,35 @@ export type WealthLedger = {
   /** Each account's last comparison with its bank, where there is one. */
   checks: Record<
     AccountEntity['id'],
-    Pick<BankBalanceCheck, 'bankBalance'> | null
+    Pick<
+      BankBalanceCheck,
+      | 'bankBalance'
+      | 'difference'
+      | 'pending'
+      | 'openingWaiting'
+      | 'valuationWaiting'
+    > | null
   >;
   today: string;
 };
 
 /** What the server knows about where the accounts come from. */
 export type WealthSources = {
-  accounts: FinancialAccountListEntity[];
-  connections: BankConnectionEntity[];
+  /** Null when it could not be read: not the same as having none. */
+  accounts: FinancialAccountListEntity[] | null;
+  connections: BankConnectionEntity[] | null;
   portfolio: PortfolioOverview | null;
+  /** What could not be read now, and why. */
+  failures: Array<{
+    part: 'accounts' | 'connections' | 'portfolio';
+    reason: string;
+  }>;
 };
 
 /** The bank accounts that fill each budget account. */
-export function linksByAccount(sources: WealthSources | null) {
+export function linksByAccount(sources: WealthSources) {
   const links = new Map<AccountEntity['id'], FinancialAccountListEntity[]>();
-  for (const account of sources?.accounts ?? []) {
+  for (const account of sources.accounts ?? []) {
     const id = account.actualAccountId;
     if (id) links.set(id, [...(links.get(id) ?? []), account]);
   }
@@ -55,15 +68,17 @@ export function linksByAccount(sources: WealthSources | null) {
 
 /**
  * True while some connection still brings the bank account in. The server
- * lists Plaid's connections only, so one from elsewhere is never called gone.
+ * lists Plaid's connections only, so one from elsewhere is never called gone,
+ * and nor is any while that list could not be read.
  */
 export function isConnected(
   account: FinancialAccountListEntity,
-  connections: readonly BankConnectionEntity[],
+  connections: readonly BankConnectionEntity[] | null,
 ): boolean {
   return account.connections.some(
     ({ provider, connectionId }) =>
       provider !== 'plaid' ||
+      connections === null ||
       connections.some(entry => entry.connectionId === connectionId),
   );
 }
