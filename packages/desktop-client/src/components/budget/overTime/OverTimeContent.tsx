@@ -1,0 +1,124 @@
+import { Trans } from 'react-i18next';
+
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
+import { theme } from '@actual-app/components/theme';
+import { View } from '@actual-app/components/view';
+import * as monthUtils from '@actual-app/core/shared/months';
+
+import { Link } from '#components/common/Link';
+import { useNavigate } from '#hooks/useNavigate';
+import { SheetNameProvider } from '#hooks/useSheetName';
+
+import { GroupPanel } from './GroupPanel';
+import { MonthByGroup } from './MonthByGroup';
+import { OverallChart } from './OverallChart';
+import { OverTimeHeader } from './OverTimeHeader';
+import type { OverTimeState } from './useBudgetOverTime';
+
+type OverTimeContentProps = Extract<OverTimeState, { kind: 'ready' }> & {
+  onSelectMonth: (month: string) => void;
+  onBudgetAction: (month: string, action: string, arg?: unknown) => void;
+};
+
+/** The budget over time: all of it, then each group with its categories. */
+export function OverTimeContent({
+  budgetType,
+  month,
+  bounds,
+  budget,
+  onSelectMonth,
+  onBudgetAction,
+}: OverTimeContentProps) {
+  const { isNarrowWidth, atLeastMediumWidth } = useResponsive();
+  const navigate = useNavigate();
+  const overspent = new Set(budget.overspent.map(({ id }) => id));
+
+  function onShowActivity(categoryId: string) {
+    if (isNarrowWidth) {
+      void navigate(`/categories/${categoryId}?month=${month}`);
+      return;
+    }
+    void navigate('/accounts', {
+      state: {
+        goBack: true,
+        filterConditions: [
+          { field: 'category', op: 'is', value: categoryId, type: 'id' },
+          {
+            field: 'date',
+            op: 'is',
+            value: month,
+            options: { month: true },
+            type: 'date',
+          },
+        ],
+        categoryId,
+      },
+    });
+  }
+
+  return (
+    <SheetNameProvider name={monthUtils.sheetForMonth(month)}>
+      <OverTimeHeader
+        budgetType={budgetType}
+        budget={budget}
+        bounds={bounds}
+        month={month}
+        onSelectMonth={onSelectMonth}
+        onBudgetAction={onBudgetAction}
+      />
+      <View
+        style={{
+          display: 'grid',
+          gridTemplateColumns: atLeastMediumWidth
+            ? 'minmax(0, 1fr) 320px'
+            : 'minmax(0, 1fr)',
+          alignItems: 'start',
+          gap: isNarrowWidth ? 10 : 16,
+        }}
+      >
+        <OverallChart
+          budget={budget}
+          month={month}
+          onSelectMonth={onSelectMonth}
+        />
+        {!isNarrowWidth && <MonthByGroup budget={budget} month={month} />}
+      </View>
+      <View
+        style={{
+          display: 'grid',
+          gridTemplateColumns: isNarrowWidth
+            ? 'repeat(2, minmax(0, 1fr))'
+            : 'repeat(auto-fit, minmax(340px, 1fr))',
+          alignItems: 'start',
+          gap: isNarrowWidth ? 10 : 16,
+        }}
+      >
+        {budget.groups.map(group => (
+          <GroupPanel
+            key={group.id}
+            budgetType={budgetType}
+            group={group}
+            month={month}
+            current={monthUtils.currentMonth()}
+            needsAttention={group.categories.some(({ id }) =>
+              overspent.has(id),
+            )}
+            onBudgetAction={onBudgetAction}
+            onShowActivity={onShowActivity}
+          />
+        ))}
+      </View>
+      {isNarrowWidth && <MonthByGroup budget={budget} month={month} />}
+      <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+        <Trans>
+          Each group has its own scale. Add, rename, hide or sort categories in
+          the{' '}
+          <Link variant="internal" to="/budget/table">
+            table
+          </Link>
+          .
+        </Trans>
+      </span>
+    </SheetNameProvider>
+  );
+}

@@ -44,6 +44,7 @@ import {
   useSortCategoriesMutation,
 } from '#budget';
 import { closeBudget } from '#budgetfiles/budgetfilesSlice';
+import { BudgetTabs } from '#components/budget/BudgetTabs';
 import { prewarmMonth } from '#components/budget/util';
 import { FinancialText } from '#components/FinancialText';
 import { MobilePageHeader, Page } from '#components/Page';
@@ -581,6 +582,9 @@ export function BudgetPage() {
         >
           {({ onRefresh }) => (
             <>
+              <View style={{ padding: '4px 10px 0' }}>
+                <BudgetTabs />
+              </View>
               <Banners month={startMonth} onBudgetAction={onBudgetAction} />
               <BudgetTable
                 // This key forces the whole table rerender when the number

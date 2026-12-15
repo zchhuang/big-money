@@ -108,7 +108,10 @@ Where the code differs from this document, this document is the target:
   phone alert above the review queue is not.
 - **Wealth** (section 5) is built (`components/wealth/`, route `/wealth`) and
   is where a budget opens. Its two companion views, "What it's made of" and
-  "What moved it", are decided but not built.
+  "What moved it", are decided: the first is built, the second is not.
+- **Budget over time** (section 5) is built (`components/budget/overTime/`,
+  route `/budget`). The table it replaced as the first view is at
+  `/budget/table`, unchanged.
 - `.impeccable/design.json` was generated from the earlier implementation
   write-up, not from this file. Regenerate it before relying on it.
 
@@ -382,6 +385,28 @@ class, then one stacked bar a month: assets up from a zero line, debts down, net
 worth as a Chalk line with a dot a month, dashed while an account was still to be
 added. The table under it has every figure and is the key to the colors. Long
 histories show a bar a quarter or a year, and say so.
+
+### Budget Over Time
+
+`/budget` opens on seven months. The owner's pick of 2026-12-15: every group on
+its own, under one chart of everything.
+
+- **Header:** the month with arrows either side, spent over budget, To budget,
+  Fill the month, and one Primary button: cover the most overspent category. No
+  overspending, no gold button.
+- **Everything:** one bar a month, stacked by group. Each total has a row of its
+  own above the bars, so the dashed budget line never crosses a figure. A month
+  over its budget says "over" ("!" on phone) in Outflow. Pressing a month opens
+  it.
+- **Group panels:** one per group, each on its own scale, with that group's
+  budget as the dashed line and its categories below. On phone they are cards
+  two to a row; a group with overspending starts open.
+- **Acting on a figure:** a dotted underline means the figure can be changed.
+  Budgeted turns into a field; what is left opens move, cover and rollover; spent
+  opens its transactions.
+- **Colors:** by the budget's own order, so a group keeps its color whatever it
+  spends. Past six groups, the sixth color is "Everything else".
+- **This month** is drawn hollow, or dim when stacked: it is not over yet.
 
 ### Stat Strip
 

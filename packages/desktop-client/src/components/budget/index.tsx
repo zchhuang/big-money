@@ -29,6 +29,7 @@ import { SheetNameProvider } from '#hooks/useSheetName';
 import { useSpreadsheet } from '#hooks/useSpreadsheet';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 
+import { BudgetTabs } from './BudgetTabs';
 import { AutoSizingBudgetTable } from './DynamicBudgetTable';
 import * as envelopeBudget from './envelope/EnvelopeBudgetComponents';
 import { EnvelopeBudgetProvider } from './envelope/EnvelopeBudgetContext';
@@ -256,6 +257,9 @@ export function Budget() {
           overflow: 'hidden',
         }}
       >
+        <View style={{ margin: '0 12px 6px' }}>
+          <BudgetTabs />
+        </View>
         <View style={{ flex: 1 }}>{table}</View>
       </View>
     </SheetNameProvider>

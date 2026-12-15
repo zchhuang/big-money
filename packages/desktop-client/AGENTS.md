@@ -59,6 +59,7 @@ budgeting without a server: on the web the server is the page's origin
 
 Every e2e run starts its own sync servers on temporary data, signs up one
 owner, and has each test sign in and open `/dev/demo`
-(`ConfigurationPage.createTestFile()`); `e2e/accounts-auth.test.ts` gets an
+(`ConfigurationPage.createTestFile()`), which ends on the budget table
+(`/budget/table`); `e2e/accounts-auth.test.ts` gets an
 unclaimed server of its own. [README.md](README.md#e2e-tests) has the details,
 including VRT runs in docker.
