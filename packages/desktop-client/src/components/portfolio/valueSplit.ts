@@ -57,7 +57,7 @@ export function valuePoints(
       putIn = now;
     } else if (putIn !== null) {
       putIn =
-        added === null
+        added === null || started === null
           ? null
           : putIn + BigInt(added.minor) + BigInt(started.minor);
     }
@@ -68,7 +68,7 @@ export function valuePoints(
 /**
  * How much of the change was put in, and how much is the market's. Activity
  * can be read later than the holdings, so the split ends on the last day it
- * is known for. A gap before that, or a holding that had a value at only one
+ * is known for. A gap before that, an account whose first value is unknown, or a holding that had a value at only one
  * end, leaves it unknown.
  */
 export function splitChange(
@@ -78,7 +78,9 @@ export function splitChange(
   if (!first || points.length < 2) return null;
   const steps = points.slice(1);
   let known = steps.length - 1;
-  while (known >= 0 && steps[known].added === null) known--;
+  const isKnown = ({ added, started }: PortfolioHistoryPoint) =>
+    added !== null && started !== null;
+  while (known >= 0 && !isKnown(steps[known])) known--;
   // Nothing known at all still says over which days.
   const last = known === -1 ? steps[steps.length - 1] : steps[known];
   const covered = steps.slice(0, known + 1);
@@ -94,7 +96,9 @@ export function splitChange(
   let added = 0n;
   let started = 0n;
   for (const step of covered) {
-    if (step.added === null) return { ...result, parts: null };
+    if (step.added === null || step.started === null) {
+      return { ...result, parts: null };
+    }
     added += BigInt(step.added.minor);
     started += BigInt(step.started.minor);
   }

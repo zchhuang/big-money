@@ -39,7 +39,9 @@ export function accountHistory(
       index > 0 &&
       previous &&
       (previous.snapshot.positions.length === 0) ===
-        (snapshot.positions.length === 0)
+        (snapshot.positions.length === 0) &&
+      // A holding that gained or lost its price moved the value by its worth.
+      previous.unknownValues === unknownValues
     ) {
       added = moneyAdded(
         activity,
@@ -52,7 +54,12 @@ export function accountHistory(
         ),
         securities,
         currency,
-        { after: previous.date, upTo: date },
+        {
+          after: previous.date,
+          upTo: date,
+          heldAt: snapshot.observedAt,
+          isFirstStep: index === 1,
+        },
       );
     }
     return {
@@ -75,7 +82,7 @@ export function accountHistory(
  * The accounts' histories added up, one series per currency, by code. An
  * account keeps its value until its next point. Its first value is `started`:
  * it was there before it was first read, so the market did not make it and
- * nobody put it in that day.
+ * nobody put it in that day. Null when an account's first value is unknown.
  */
 export function portfolioHistory(
   accounts: ReadonlyArray<{
@@ -105,13 +112,16 @@ export function portfolioHistory(
       const points = dates.map((date): PortfolioHistoryPoint => {
         let value: bigint | null = null;
         let added: bigint | null = 0n;
-        let started = 0n;
+        let started: bigint | null = 0n;
         let unknownValues = 0;
         members.forEach(({ history }, index) => {
           if (history[next[index]]?.date === date) {
             const point = history[next[index]];
             if (next[index] === 0) {
-              started += BigInt(point.value?.minor ?? '0');
+              started =
+                started === null || point.value === null
+                  ? null
+                  : started + BigInt(point.value.minor);
             } else {
               added =
                 added === null || point.added === null
@@ -132,7 +142,7 @@ export function portfolioHistory(
           value: value === null ? null : money(value),
           unknownValues,
           added: added === null ? null : money(added),
-          started: money(started),
+          started: started === null ? null : money(started),
         };
       });
       return { currency: { code, scale }, points };

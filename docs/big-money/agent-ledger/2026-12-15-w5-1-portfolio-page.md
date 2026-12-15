@@ -14,3 +14,7 @@
 - **Limits:** no sector, because no source sends one. A holding whose brokers
   send different prices shows "varies". The phone list keeps Privacy Mode's
   existing limit: figures are not blurred at phone width.
+- **After #124's review:** the page goes by each price's trading day
+  (`pricedOn`), so a price dated again on Saturday does not push out Friday's
+  changes. An account whose first value is unknown leaves the split unknown.
+  `Tooltip` clears its timers when it is removed; they failed CI at random.

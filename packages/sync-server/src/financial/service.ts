@@ -33,7 +33,12 @@ import type {
 } from './models';
 import { validateCurrency, validateMoney } from './money';
 import { activityList } from './portfolio/activity';
-import { dayChange, dayChangeInputs } from './portfolio/day-change';
+import {
+  closesBySecurity,
+  dayChange,
+  pricedOn,
+  splitsByHolding,
+} from './portfolio/day-change';
 import { accountHistory, portfolioHistory } from './portfolio/history';
 import { matchHoldings } from './portfolio/matching';
 import type { HoldingSnapshot, Security } from './portfolio/models';
@@ -682,12 +687,28 @@ export function createFinancialService(
       };
     });
   }
+  // The profile's securities, and which of them are one holding.
+  function holdingMatches() {
+    const stored = portfolio.reads.securities();
+    const closes = closesBySecurity(portfolio.reads.closePrices());
+    return {
+      securities: new Map(stored.map(entry => [entry.id, entry])),
+      closes,
+      holdingIds: matchHoldings(stored, {
+        connections: portfolioRepository.securityConnections(),
+        currencies: new Map(
+          [...closes].flatMap(([id, kept]) => {
+            const latest = kept.at(-1);
+            return latest ? [[id, latest.price.code] as const] : [];
+          }),
+        ),
+      }),
+    };
+  }
   // The portfolio screens' figures for these accounts, each compared with the
   // closes and activity of the whole profile.
   function portfolioFigures(accounts: FinancialAccount[], now: Date) {
-    const stored = portfolio.reads.securities();
-    const securities = new Map(stored.map(entry => [entry.id, entry]));
-    const holdingIds = matchHoldings(stored);
+    const { securities, closes, holdingIds } = holdingMatches();
     const coverage = portfolioRepository.activityCoverage();
     const activity = new Map(
       repository
@@ -695,10 +716,8 @@ export function createFinancialService(
         .filter(acct => acct.type === 'investment')
         .map(acct => [acct.id, portfolio.reads.activity(acct.id)]),
     );
-    const inputs = dayChangeInputs(
-      portfolio.reads.closePrices(),
-      [...activity.values()].flat(),
-    );
+    const splits = splitsByHolding([...activity.values()].flat(), holdingIds);
+    const inputs = { closes, holdingIds, splits };
     return portfolioInputs(accounts).map(input => {
       const { account: acct, snapshot } = input;
       const { summary, valued } = summarizeAccount(input, securities, now);
@@ -717,13 +736,23 @@ export function createFinancialService(
           return {
             ...holding,
             holdingId: holdingIds.get(holding.securityId) ?? holding.securityId,
-            dayChange:
+            pricedOn:
               position && !holding.isCash
+                ? pricedOn(position, securities.get(holding.securityId), closes)
+                : null,
+            dayChange:
+              snapshot && position && !holding.isCash
                 ? dayChange(
                     position,
                     securities.get(holding.securityId),
                     acct.currency,
                     inputs,
+                    coverage.find(
+                      ({ source }) =>
+                        source.provider === snapshot.source.provider &&
+                        source.connectionId === snapshot.source.connectionId,
+                    ),
+                    snapshot.observedAt,
                   )
                 : null,
           };
@@ -1329,7 +1358,7 @@ export function createFinancialService(
         throw new Error('financial-portfolio-account-not-investment');
       }
       const [{ summary, holdings, history }] = portfolioFigures([acct], now);
-      const stored = portfolio.reads.securities();
+      const { securities, holdingIds } = holdingMatches();
       const coverage = portfolioRepository
         .activityCoverage()
         .find(
@@ -1343,8 +1372,8 @@ export function createFinancialService(
         history,
         activity: activityList(
           portfolio.reads.activity(acct.id),
-          new Map(stored.map(entry => [entry.id, entry])),
-          matchHoldings(stored),
+          securities,
+          holdingIds,
           acct.currency,
         ),
         activityThrough: coverage?.to ?? null,

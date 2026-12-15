@@ -1,6 +1,7 @@
 import type { Currency } from '#financial/models';
 
 import type { Activity, ActivityCoverage, Security } from './models';
+import { dayAfter } from './trading-days';
 import { roundHalfAwayFromZero } from './valuation';
 
 // Money a person put into or took out of an investment account (W5.1), told
@@ -121,38 +122,64 @@ export function moneyMoved(
 }
 
 /**
+ * Whether the connection's activity answers for every day of `from`..`to`,
+ * up to what was held at `heldAt`: it was read for all of them, with no
+ * record refused, and not before the holdings were. Holdings are read more
+ * often than activity, so they can show what no activity read has seen yet.
+ */
+export function coversPeriod(
+  coverage: ActivityCoverage | undefined,
+  { from, to }: { from: string; to: string },
+  heldAt: string,
+): coverage is ActivityCoverage {
+  return (
+    coverage !== undefined &&
+    coverage.rejected === 0 &&
+    coverage.from <= from &&
+    coverage.to >= to &&
+    Date.parse(coverage.readAt) >= Date.parse(heldAt)
+  );
+}
+
+/**
  * The net money put in after `after`, up to and with `upTo`, by the records
  * of the connection `coverage` belongs to. Null when that connection's
- * activity was not read for all of those days, a record of it was refused, or
- * one cannot be told apart. A record its source no longer reports is left
- * out.
+ * activity does not cover those days up to `heldAt`, when the later holdings
+ * were read, or one record cannot be told apart. A record its source no
+ * longer reports is left out.
+ *
+ * `isFirstStep`: `after` is the account's first day. Money moved on that day
+ * came before or after its first value was read, and no earlier step counts
+ * it, so it makes the step unknown.
  */
 export function moneyAdded(
   activity: readonly Activity[],
   coverage: ActivityCoverage | undefined,
   securities: ReadonlyMap<string, Security>,
   currency: Currency,
-  { after, upTo }: { after: string; upTo: string },
+  {
+    after,
+    upTo,
+    heldAt,
+    isFirstStep,
+  }: { after: string; upTo: string; heldAt: string; isFirstStep: boolean },
 ): bigint | null {
-  if (!coverage || coverage.rejected > 0) return null;
-  // Read from the day after `after` at the latest.
-  const dayAfter = new Date(Date.parse(after) + 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-  if (coverage.from > dayAfter || coverage.to < upTo) return null;
+  const from = isFirstStep ? after : dayAfter(after);
+  if (!coversPeriod(coverage, { from, to: upTo }, heldAt)) return null;
   let total = 0n;
   for (const record of activity) {
     if (
       record.missing ||
       record.source.provider !== coverage.source.provider ||
       record.source.connectionId !== coverage.source.connectionId ||
-      record.date <= after ||
+      record.date < from ||
       record.date > upTo
     ) {
       continue;
     }
     const moved = moneyMoved(record, securities, currency);
     if (moved === null) return null;
+    if (record.date === after && moved !== 0n) return null;
     total += moved;
   }
   return total;
