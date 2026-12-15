@@ -1,8 +1,6 @@
-import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
-import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import type { ScheduleMonth } from '@actual-app/core/shared/schedule-month';
 
@@ -10,6 +8,8 @@ import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 
 import type { ExpectedRow } from './expectedRows';
+import { SubduedLine } from './SubduedLine';
+import { SummaryFigure } from './SummaryFigure';
 import type { ScheduleText } from './useScheduleText';
 
 type MonthSummaryProps = {
@@ -97,7 +97,7 @@ export function MonthSummary({ figures, rows, text }: MonthSummaryProps) {
   if (isNarrowWidth) {
     return (
       <section aria-label={leftTitle} style={{ padding: '0 14px' }}>
-        <Subdued>{leftTitle}</Subdued>
+        <SubduedLine>{leftTitle}</SubduedLine>
         <FinancialText
           as="div"
           data-testid="still-to-pay"
@@ -110,16 +110,16 @@ export function MonthSummary({ figures, rows, text }: MonthSummaryProps) {
         >
           <PrivacyFilter>{leftText}</PrivacyFilter>
         </FinancialText>
-        <Subdued>
+        <SubduedLine>
           <PrivacyFilter>{paidText}</PrivacyFilter>
-        </Subdued>
+        </SubduedLine>
         {bar}
         {toCome.count > 0 && (
-          <Subdued style={{ marginTop: 8 }}>
+          <SubduedLine style={{ marginTop: 8 }}>
             <PrivacyFilter>
               {t('{{amount}} still to come in', { amount: text.total(toCome) })}
             </PrivacyFilter>
-          </Subdued>
+          </SubduedLine>
         )}
       </section>
     );
@@ -141,7 +141,7 @@ export function MonthSummary({ figures, rows, text }: MonthSummaryProps) {
         backgroundColor: theme.tableBorder,
       }}
     >
-      <Figure
+      <SummaryFigure
         title={leftTitle}
         value={<PrivacyFilter>{leftText}</PrivacyFilter>}
         testId="still-to-pay"
@@ -157,8 +157,8 @@ export function MonthSummary({ figures, rows, text }: MonthSummaryProps) {
         }
       >
         {bar}
-      </Figure>
-      <Figure
+      </SummaryFigure>
+      <SummaryFigure
         title={t('Next due')}
         value={next ? text.name(next) : t('Nothing')}
         note={
@@ -172,7 +172,7 @@ export function MonthSummary({ figures, rows, text }: MonthSummaryProps) {
           )
         }
       />
-      <Figure
+      <SummaryFigure
         title={t('Overdue')}
         value={<PrivacyFilter>{text.total(overdue)}</PrivacyFilter>}
         color={overdue.count > 0 ? theme.numberNegative : undefined}
@@ -185,7 +185,7 @@ export function MonthSummary({ figures, rows, text }: MonthSummaryProps) {
             : t('Nothing overdue')
         }
       />
-      <Figure
+      <SummaryFigure
         title={t('Still to come in')}
         value={<PrivacyFilter>{text.total(toCome)}</PrivacyFilter>}
         color={toCome.amount > 0 ? theme.numberPositive : undefined}
@@ -199,61 +199,5 @@ export function MonthSummary({ figures, rows, text }: MonthSummaryProps) {
         }
       />
     </section>
-  );
-}
-
-type FigureProps = {
-  title: string;
-  value: ReactNode;
-  note: ReactNode;
-  color?: string;
-  testId?: string;
-  children?: ReactNode;
-};
-
-function Figure({ title, value, note, color, testId, children }: FigureProps) {
-  return (
-    <div
-      style={{
-        minWidth: 0,
-        padding: '12px 16px',
-        backgroundColor: theme.tableBackground,
-      }}
-    >
-      <Subdued>{title}</Subdued>
-      <FinancialText
-        as="div"
-        data-testid={testId}
-        title={typeof value === 'string' ? value : undefined}
-        style={{
-          ...styles.ellipsisText,
-          fontSize: 22,
-          fontWeight: 500,
-          lineHeight: 1.3,
-          color,
-        }}
-      >
-        {value}
-      </FinancialText>
-      <Subdued>{note}</Subdued>
-      {children}
-    </div>
-  );
-}
-
-function Subdued({
-  children,
-  style,
-}: {
-  children: ReactNode;
-  style?: { marginTop?: number };
-}) {
-  return (
-    <FinancialText
-      as="div"
-      style={{ fontSize: 12, color: theme.pageTextSubdued, ...style }}
-    >
-      {children}
-    </FinancialText>
   );
 }

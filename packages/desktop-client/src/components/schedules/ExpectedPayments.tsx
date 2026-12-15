@@ -22,6 +22,7 @@ import type { CompletedRow, ExpectedRow, RowGroup } from './expectedRows';
 import { FoundForYou } from './FoundForYou';
 import { MonthSummary } from './MonthSummary';
 import { ScheduleFilterBar } from './ScheduleFilterBar';
+import { ScheduleNotice } from './ScheduleNotice';
 import { useExpectedPayments } from './useExpectedPayments';
 import { useScheduleText } from './useScheduleText';
 
@@ -103,12 +104,12 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
     body = (
       <>
         <FoundForYou text={text} />
-        <Notice title={t('Nothing tracked yet')}>
+        <ScheduleNotice title={t('Nothing tracked yet')}>
           <Trans>
             Add a payment that repeats, or let the app look for them in your
             transactions.
           </Trans>
-        </Notice>
+        </ScheduleNotice>
       </>
     );
   } else {
@@ -164,11 +165,11 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
             .sort((a, b) => a.name.localeCompare(b.name))}
         />
         {rows.length + completed.length === 0 && (
-          <Notice title={t('No schedules match these filters')}>
+          <ScheduleNotice title={t('No schedules match these filters')}>
             <Button onPress={() => setFilters(NO_FILTERS)}>
               <Trans>Clear all filters</Trans>
             </Button>
-          </Notice>
+          </ScheduleNotice>
         )}
         {ROW_GROUPS.map(group => {
           const groupRows = rows.filter(row => row.group === group);
@@ -216,31 +217,6 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
       {!isNarrowWidth && tools}
       {body}
       {isNarrowWidth && tools}
-    </View>
-  );
-}
-
-function Notice({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <View
-      style={{
-        alignItems: 'flex-start',
-        gap: 8,
-        padding: '28px 14px',
-        color: theme.pageTextSubdued,
-      }}
-    >
-      <h2
-        style={{
-          margin: 0,
-          fontSize: 15,
-          fontWeight: 600,
-          color: theme.pageText,
-        }}
-      >
-        {title}
-      </h2>
-      {children}
     </View>
   );
 }
