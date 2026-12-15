@@ -18,6 +18,12 @@
   changes. The split runs between the first and last checkpoint that can be compared
   (`addedSince`), and the dates beside it say which days those are.
   `Tooltip` clears its timers when it is removed; they failed CI at random.
+- **Split shown in two parts (same day, server):** a split's new price a day
+  before its shares read as a loss of half. A price that moves by a common split
+  ratio now leaves that day's change unknown, and the day is no checkpoint for
+  money added (`portfolio/split-size.ts`). The random test found the mirror case,
+  the new share count before the new price, which gave a wrong market figure; the
+  same rule covers it. 32,000 random histories with both cases: no wrong figure.
 - **Screens review (same day):** an average cost under one currency unit keeps
   four significant digits. A day change adds up one day only; crypto priced on a
   weekend is counted apart ("2 priced later"). The value is marked partial when

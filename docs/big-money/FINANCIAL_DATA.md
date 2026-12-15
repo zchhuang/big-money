@@ -682,6 +682,13 @@ first, so it is the difference between two figures a person could check.
   otherwise the change can be a split the broker has shown but not posted. The
   same count needs no record. A difference under a hundred-thousandth of the
   position is rounding.
+- **A price that moved by the size of a split** (`portfolio/split-size.ts`)
+  leaves the change unknown: 3:2, 2:1, 3:1, 4:1, 5:1, 10:1, 20:1 or the reverse,
+  each within 10% for the market's own move. A broker can show the new price
+  before the new share count and the record, and 10 shares going from $100 to
+  $50 would read as $500 lost. The cost: a real move of that size, such as a
+  fall of 50%, is unknown that day too, and options make such moves more often.
+  The next day's change is known again. Crypto does not split and is left out.
 - Shares bought that day count as if held since the close before.
 - Cash has none.
 
@@ -720,6 +727,11 @@ change is the market's (prices, dividends, interest, fees and taxes).
   an account looks like.
 - **Every account together:** `added` counts from the latest day that every
   account has a checkpoint with, so one unsettled account makes a longer period.
+- **A split shown in two parts:** a day with a split's price and no record of
+  it, or the record without the price, is no checkpoint, since its value is
+  wrong by the split. The next day counts from the checkpoint before. A real
+  move of that size is then in the next day's period. A broker that takes longer
+  than one day to show the other part still gives a wrong figure.
 - **What no read can tell apart:** a record that never comes and another of
   exactly the same size, still waiting, in one period. `random-histories.test.ts`
   plays invented accounts with late, lost and unsettled records, and requires

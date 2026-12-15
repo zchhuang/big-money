@@ -3,13 +3,24 @@ import { v4 as uuidv4 } from 'uuid';
 import { aqlQuery } from '#server/aql';
 import { batchUpdateTransactions } from '#server/transactions';
 import { createCategorizationReview } from '#shared/categorization/review';
-import type { QueueItem } from '#shared/categorization/types';
+import { sha256Hex } from '#shared/categorization/sha256';
+import type {
+  AiAnswer,
+  QueueItem,
+  RuleVerdict,
+} from '#shared/categorization/types';
 import { q } from '#shared/query';
 import { ungroupTransactions, updateTransaction } from '#shared/transactions';
-import type { TransactionEntity } from '#types/models';
+import type {
+  AiCategories,
+  AiFailure,
+  AiSettings,
+  TransactionEntity,
+} from '#types/models';
 
 import { createAppReviewLedger } from './ledger';
 import type { AppReviewTransaction } from './ledger';
+import { createOwnerRules } from './owner-rules';
 import { openAppReviewState } from './storage';
 
 /** Why a review action was refused, for the client to explain. */
@@ -19,6 +30,7 @@ export type ReviewErrorCode =
   | 'not-eligible'
   | 'invalid-category'
   | 'no-suggestion'
+  | 'suggestion-changed'
   | 'pending'
   | 'invalid-split'
   | 'unknown';
@@ -31,7 +43,10 @@ export type ReviewQueue = {
   undo: { batch: string; count: number; split: boolean } | null;
 };
 
-export type ReviewApproval = { id: string; category?: string };
+/** A suggestion, by the category that was on screen. */
+export type ReviewShown = { id: string; shown: string };
+/** An explicit choice, or a suggestion accepted as it was shown. */
+export type ReviewApproval = { id: string; category: string } | ReviewShown;
 
 export type ReviewBatchResult = {
   batch: string;
@@ -41,9 +56,31 @@ export type ReviewBatchResult = {
 
 export type ReviewSplitLine = { amount: number; category: string };
 
+/** One round of asking the AI about what is in the queue. */
+export type ReviewAiPass = {
+  /** Suggestions that came or went: the queue should be read again. */
+  changed: number;
+  /** More transactions wait to be asked about. */
+  hasMore: boolean;
+  /** Why the AI could not answer, or null. `off` also when it never was on. */
+  stopped: AiFailure | null;
+};
+
+/** As many as the server takes at once. */
+const AI_ROWS = 100;
+const AI_CATEGORIES = 300;
+/** A derived row (an opening, a fee) has a second colon and no record. */
+const BANK_ROW = /^big-money:([^:]+)$/;
+
+/** The server's ID for a row that came from a bank, or null. */
+function bankTransactionId(importedId?: string): string | null {
+  return importedId?.match(BANK_ROW)?.[1] ?? null;
+}
+
 export function reviewErrorCode(error: unknown): ReviewErrorCode {
   const message = error instanceof Error ? error.message : '';
   if (message.includes('changed since')) return 'changed';
+  if (message.includes('took the place')) return 'suggestion-changed';
   if (message.includes('already categorized')) return 'already-categorized';
   if (message.includes('not eligible')) return 'not-eligible';
   if (message.includes('generate a suggestion')) return 'no-suggestion';
@@ -57,6 +94,14 @@ export function reviewErrorCode(error: unknown): ReviewErrorCode {
 type ReviewServiceDeps = {
   /** The open budget's folder and the signed-in person's scope in it. */
   location: () => Promise<{ budgetDir: string; scope: string }>;
+  /** The server's model layer. Left out, no AI is ever asked. */
+  ai?: {
+    settings: () => Promise<{ data: AiSettings } | { error: string }>;
+    categories: (request: {
+      transactions: string[];
+      categories: string[];
+    }) => Promise<{ data: AiCategories } | { error: string }>;
+  };
 };
 
 /**
@@ -64,7 +109,12 @@ type ReviewServiceDeps = {
  * feedback kept per person in the budget folder. Calls run one at a time so
  * two approvals cannot interleave their journal writes.
  */
-export function createReviewService({ location }: ReviewServiceDeps) {
+export function createReviewService({ location, ai }: ReviewServiceDeps) {
+  const ownerRules = createOwnerRules();
+  // Versions of rows the server will not ask this provider about (a person,
+  // a transfer, a name Google may not be sent),
+  // so that they do not stand in the way of the rest. Until the next start.
+  const skippedByServer = new Set<string>();
   let tail: Promise<unknown> = Promise.resolve();
   function serialize<R>(work: () => Promise<R>): Promise<R> {
     const run = tail.then(work, work);
@@ -84,7 +134,7 @@ export function createReviewService({ location }: ReviewServiceDeps) {
       ...ids,
     ]);
     const engine = createCategorizationReview(ledger, persistence);
-    return { engine, ledger, persistence };
+    return { engine, ledger, persistence, scope };
   }
 
   async function groupedTransaction(id: string) {
@@ -142,12 +192,184 @@ export function createReviewService({ location }: ReviewServiceDeps) {
     );
   }
 
+  /** What to ask about next, after the owner's rules had their say. */
+  async function nextForAi(settings: AiSettings) {
+    const { engine, ledger, scope } = await open();
+    const categories = await ledger.categories();
+    const askedWith = sha256Hex(
+      JSON.stringify([
+        settings.provider,
+        settings.provider === 'local'
+          ? settings.localModel
+          : settings.geminiModel,
+        categories.map(({ id, name }) => `${id} ${name}`).sort(),
+      ]),
+    );
+    await ownerRules.refresh();
+
+    // A rule wins over anything suggested before it was made, and takes its
+    // suggestion along when it goes.
+    const verdicts: RuleVerdict[] = [];
+    const withoutRule = new Set<string>();
+    for (const item of await engine.queue()) {
+      if (item.state !== 'suggested') continue;
+      const rule = await ownerRules.decide(item.id);
+      if (rule) {
+        verdicts.push({
+          transactionId: item.id,
+          fingerprint: item.fingerprint,
+          category: rule.category,
+        });
+      } else {
+        withoutRule.add(item.id);
+      }
+    }
+    let changed = await engine.withdraw(['rule'], withoutRule);
+
+    const rows: { id: string; fingerprint: string; bankId: string }[] = [];
+    let hasMore = false;
+    const candidates = await engine.openForAi(
+      askedWith,
+      row => bankTransactionId(row.importedId) !== null,
+    );
+    for (const item of candidates) {
+      const bankId = bankTransactionId(item.importedId);
+      if (
+        bankId === null ||
+        skippedByServer.has(`${settings.provider} ${item.fingerprint}`)
+      ) {
+        continue;
+      }
+      const rule = await ownerRules.decide(item.id);
+      if (rule) {
+        verdicts.push({
+          transactionId: item.id,
+          fingerprint: item.fingerprint,
+          category: rule.category,
+        });
+        continue;
+      }
+      if (rows.length === AI_ROWS) {
+        hasMore = true;
+        break;
+      }
+      rows.push({ id: item.id, fingerprint: item.fingerprint, bankId });
+    }
+    changed += await engine.offerRules(verdicts);
+
+    // The model answers with a name, so a name two categories share cannot
+    // be told apart and is not offered.
+    const byName = new Map<string, string | null>();
+    for (const { id, name } of categories) {
+      const key = name.trim();
+      if (key && key.length <= 200) {
+        byName.set(key, byName.has(key) ? null : id);
+      }
+    }
+    const names = new Map(
+      [...byName].filter((e): e is [string, string] => e[1] !== null),
+    );
+    return { scope, changed, rows, hasMore, names, askedWith };
+  }
+
   return {
+    /**
+     * Asks the AI about uncategorized bank transactions, if the person turned
+     * it on, and keeps the answers as suggestions. The queue never waits for
+     * this: only the two ends hold it, not the question in between. Any
+     * trouble leaves the queue as it was.
+     */
+    async askAi(): Promise<ReviewAiPass> {
+      const none = (stopped: AiFailure | null, changed = 0): ReviewAiPass => ({
+        changed,
+        hasMore: false,
+        stopped,
+      });
+      const off = { reason: 'off', problem: null };
+      if (!ai) return none(off);
+      const settings = await ai.settings();
+      // The server cannot be reached, or cannot have AI at all.
+      if ('error' in settings) {
+        return none({ reason: 'no-server', problem: settings.error });
+      }
+      if (!settings.data.enabled) {
+        // Off takes along what a round like this one suggested. Turned on
+        // again, the server still knows the answers.
+        const changed = await serialize(async () =>
+          (await open()).engine.withdraw(['ai', 'rule']),
+        );
+        return none(off, changed);
+      }
+
+      const { provider } = settings.data;
+      const {
+        scope,
+        changed: before,
+        rows,
+        hasMore,
+        names,
+        askedWith,
+      } = await serialize(() => nextForAi(settings.data));
+      if (rows.length === 0 || names.size === 0) return none(null, before);
+      if (names.size > AI_CATEGORIES) {
+        return none(
+          { reason: 'not-allowed', problem: 'too-many-categories' },
+          before,
+        );
+      }
+      const result = await ai.categories({
+        transactions: rows.map(row => row.bankId),
+        categories: [...names.keys()],
+      });
+      if ('error' in result) {
+        return none({ reason: 'no-server', problem: result.error }, before);
+      }
+      const { answers, stopped, provenance } = result.data;
+
+      const made = await serialize(async () => {
+        const { engine, scope: current } = await open();
+        // Another budget or person since: these answers are not theirs.
+        if (current !== scope) return 0;
+        const toRecord: AiAnswer[] = [];
+        for (const { id, fingerprint, bankId } of rows) {
+          const answer = answers[bankId];
+          if (!answer) continue;
+          if (answer.kind === 'skipped') {
+            skippedByServer.add(`${provider} ${fingerprint}`);
+            continue;
+          }
+          const category =
+            answer.kind === 'answer' ? names.get(answer.value) : undefined;
+          toRecord.push({
+            transactionId: id,
+            fingerprint,
+            answer:
+              answer.kind === 'abstained'
+                ? { kind: 'abstained' }
+                : category && provenance
+                  ? {
+                      kind: 'category',
+                      category,
+                      model: provenance.model,
+                      version: `${provenance.task}-v${provenance.version}`,
+                    }
+                  : { kind: 'invalid' },
+          });
+        }
+        return engine.recordAi(toRecord, askedWith);
+      });
+      return {
+        changed: before + made,
+        hasMore: hasMore && stopped === null,
+        stopped,
+      };
+    },
+
     queue(): Promise<ReviewQueue> {
       return serialize(async () => {
         const { engine } = await open();
         // Finish any change an interruption left half done, then refresh
-        // correction suggestions. The app has no local model.
+        // correction suggestions. No AI is asked here: askAi does that.
         await engine.recover();
         await engine.suggest({ limit: 100 });
         const items = await engine.queue();
@@ -177,7 +399,14 @@ export function createReviewService({ location }: ReviewServiceDeps) {
         const result: ReviewBatchResult = { batch, applied: [], failed: [] };
         for (const item of items) {
           try {
-            await engine.approve(item.id, item.category, { batch });
+            if ('category' in item) {
+              await engine.approve(item.id, item.category, { batch });
+            } else {
+              await engine.approve(item.id, undefined, {
+                batch,
+                shown: item.shown,
+              });
+            }
             result.applied.push(item.id);
           } catch (error) {
             result.failed.push({ id: item.id, error: reviewErrorCode(error) });
@@ -187,13 +416,13 @@ export function createReviewService({ location }: ReviewServiceDeps) {
       });
     },
 
-    reject(ids: string[]) {
+    reject(items: ReviewShown[]) {
       return serialize(async () => {
         const { engine } = await open();
         const failed: { id: string; error: ReviewErrorCode }[] = [];
-        for (const id of ids) {
+        for (const { id, shown } of items) {
           try {
-            await engine.reject(id);
+            await engine.reject(id, shown);
           } catch (error) {
             failed.push({ id, error: reviewErrorCode(error) });
           }

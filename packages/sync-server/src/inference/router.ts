@@ -1,5 +1,5 @@
-// The model layer's routes: the profile's settings and the connection test.
-// A task's own route comes with the feature that calls it. Errors carry our
+// The model layer's routes: the profile's settings, the connection test and
+// category suggestions. A task's own route comes with the feature calling it. Errors carry our
 // reasons only, since a caught error could quote a request.
 import express from 'express';
 import type { Response } from 'express';
@@ -81,6 +81,26 @@ export function createInferenceRouter(openInference: OpenInference) {
       res
         .status(500)
         .send({ status: 'error', reason: 'inference-test-failed' });
+    }
+  });
+
+  // No answer (AI off, a limit, a provider that is down) is a result too.
+  router.post('/categorize', async (req, res) => {
+    const inference = inferenceFor(res);
+    if (!inference) return;
+    try {
+      const result = await inference.categorize(req.body);
+      if (result) {
+        res.send({ status: 'ok', data: result });
+      } else {
+        res
+          .status(400)
+          .send({ status: 'error', reason: 'invalid-categorize-request' });
+      }
+    } catch {
+      res
+        .status(500)
+        .send({ status: 'error', reason: 'inference-categorize-failed' });
     }
   });
 
