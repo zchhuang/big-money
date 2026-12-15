@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 
+import type { App, CommandLine } from 'electron';
+
 /** The product name Electron used for the data folder before the rebrand. */
 export const LEGACY_PRODUCT_NAME = 'Actual';
 
@@ -13,6 +15,19 @@ const DATA_FOLDER_NAME = 'Know Thy Wealth';
 
 export function userDataDir(appDataDir: string): string {
   return path.join(appDataDir, DATA_FOLDER_NAME);
+}
+
+/**
+ * Keeps the app on that folder. Call before anything reads `userData`. A
+ * folder given on the command line stays.
+ */
+export function pinUserDataDir(
+  app: Pick<App, 'getPath' | 'setPath'> & {
+    commandLine: Pick<CommandLine, 'hasSwitch'>;
+  },
+): void {
+  if (app.commandLine.hasSwitch('user-data-dir')) return;
+  app.setPath('userData', userDataDir(app.getPath('appData')));
 }
 
 /** Written into the new folder once the copy has finished. */

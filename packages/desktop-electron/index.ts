@@ -34,7 +34,7 @@ import type {
 } from 'electron';
 
 import { openExternalUrl, revealLocalFile } from './external-links';
-import { copyLegacyUserData, userDataDir } from './legacy-data-dir';
+import { copyLegacyUserData, pinUserDataDir } from './legacy-data-dir';
 import type { LegacyCopyResult } from './legacy-data-dir';
 import { getMenu } from './menu';
 import { retry as promiseRetry } from './retry';
@@ -73,9 +73,7 @@ if (isPlaywrightTest) {
   }
 } else {
   // Before anything reads it: the folder must not follow the app's name.
-  if (!app.commandLine.hasSwitch('user-data-dir')) {
-    app.setPath('userData', userDataDir(app.getPath('appData')));
-  }
+  pinUserDataDir(app);
 
   if (!isDev || !process.env.ACTUAL_DOCUMENT_DIR) {
     process.env.ACTUAL_DOCUMENT_DIR = app.getPath('documents');

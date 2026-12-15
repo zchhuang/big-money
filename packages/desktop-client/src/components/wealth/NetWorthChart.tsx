@@ -156,9 +156,7 @@ export function NetWorthChart({ series, label }: NetWorthChartProps) {
                     <span style={{ color: theme.pageTextSubdued }}>
                       {monthUtils.format(point.date, 'MMM d, yyyy', locale)}
                     </span>
-                    <FinancialText
-                      style={{ fontFamily: 'var(--font-family-figure)' }}
-                    >
+                    <FinancialText>
                       {isPrivate
                         ? '…'
                         : withMinus(format(point.value, 'financial'))}

@@ -9,24 +9,36 @@ import {
   COPIED_MARKER,
   copyLegacyUserData,
   FAILED_MARKER,
+  pinUserDataDir,
   userDataDir,
 } from '../legacy-data-dir';
-import packageJson from '../package.json';
 
-describe('userDataDir', () => {
-  it('stays where existing installs keep their data, whatever the app is called', () => {
-    expect(packageJson.productName).toBe('Big Money');
-    expect(userDataDir('/data')).toBe(path.join('/data', 'Know Thy Wealth'));
+describe('pinUserDataDir', () => {
+  // Electron names the folder after the app until it is told otherwise.
+  function fakeApp(switches: string[] = []) {
+    const paths: Record<string, string> = {
+      appData: '/data',
+      userData: path.join('/data', 'Big Money'),
+    };
+    return {
+      getPath: (name: string) => paths[name],
+      setPath: (name: string, value: string) => {
+        paths[name] = value;
+      },
+      commandLine: { hasSwitch: (name: string) => switches.includes(name) },
+    };
+  }
+
+  it('keeps the folder existing installs have, whatever the app is called', () => {
+    const app = fakeApp();
+    pinUserDataDir(app);
+    expect(app.getPath('userData')).toBe(path.join('/data', 'Know Thy Wealth'));
   });
 
-  it('is set before the app reads its data folder', () => {
-    const main = fs.readFileSync(
-      path.join(import.meta.dirname, '..', 'index.ts'),
-      'utf8',
-    );
-    const setAt = main.indexOf("app.setPath('userData', userDataDir(");
-    expect(setAt).toBeGreaterThan(0);
-    expect(main.indexOf("app.getPath('userData')")).toBeGreaterThan(setAt);
+  it('leaves a folder given on the command line alone', () => {
+    const app = fakeApp(['user-data-dir']);
+    pinUserDataDir(app);
+    expect(app.getPath('userData')).toBe(path.join('/data', 'Big Money'));
   });
 });
 
