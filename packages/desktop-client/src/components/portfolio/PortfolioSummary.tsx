@@ -21,6 +21,8 @@ type PortfolioSummaryProps = {
   label: string;
   valueLabel: string;
   totals: PortfolioTotals;
+  /** Accounts with no holdings read yet: the value leaves them out. */
+  unread: number;
   /** The same positions added up, with their day change and cost. */
   figures: Figures;
   /** The day the day change is for. */
@@ -36,6 +38,7 @@ export function PortfolioSummary({
   label,
   valueLabel,
   totals,
+  unread,
   figures,
   day,
   money,
@@ -53,8 +56,11 @@ export function PortfolioSummary({
   const join = (...parts: Array<string | null | false>) =>
     parts.filter(Boolean).join(', ');
 
-  const { waiting } = figures;
-  const unknownDay = figures.day.missing - waiting;
+  const { waiting, later } = figures;
+  const unknownDay = figures.day.missing - waiting - later.count;
+  // Only cash: a day change and a gain do not apply, so none is missing.
+  const hasNoDay = figures.day.value === null && figures.day.missing === 0;
+  const hasNoGain = totals.unrealizedGain === null && totals.unknownBasis === 0;
   const cells: Array<{
     key: string;
     label: string;
@@ -70,12 +76,15 @@ export function PortfolioSummary({
               date: monthUtils.format(day, 'MMM d', locale),
             }),
       figure: <Amount sum={figures.day} money={money} isChange />,
-      context:
-        figures.day.value === null
+      context: hasNoDay
+        ? ''
+        : figures.day.value === null
           ? t('waiting for prices and activity')
           : join(
               signed(percentOf(figures.day.value, figures.dayBase), 2),
               waiting > 0 && t('{{count}} not priced yet', { count: waiting }),
+              later.count > 0 &&
+                t('{{count}} priced later', { count: later.count }),
               unknownDay > 0 && t('{{count}} unknown', { count: unknownDay }),
             ),
     },
@@ -89,8 +98,9 @@ export function PortfolioSummary({
           isChange
         />
       ),
-      context:
-        totals.unrealizedGain === null
+      context: hasNoGain
+        ? ''
+        : totals.unrealizedGain === null
           ? t('no cost basis reported')
           : join(
               signed(percentOf(figures.gain.value, figures.cost.value)),
@@ -104,7 +114,12 @@ export function PortfolioSummary({
     {
       key: 'cash',
       label: t('Cash'),
-      figure: <Amount sum={sumOf(totals.cash, 0)} money={money} />,
+      figure: (
+        <Amount
+          sum={sumOf(totals.cash, totals.cash === null ? 1 : 0)}
+          money={money}
+        />
+      ),
       context: (() => {
         const share = percentOf(
           totals.cash && BigInt(totals.cash.minor),
@@ -118,6 +133,26 @@ export function PortfolioSummary({
       })(),
     },
   ];
+
+  const partial = [
+    totals.unknownValues > 0 &&
+      (totals.total === null
+        ? t('no holding has a price')
+        : t('partial · {{count}} holdings unpriced', {
+            count: totals.unknownValues,
+            defaultValue_one: 'partial · {{count}} holding unpriced',
+          })),
+    unread > 0 &&
+      (totals.total === null || totals.unknownValues > 0
+        ? t('{{count}} accounts not read yet', {
+            count: unread,
+            defaultValue_one: '{{count}} account not read yet',
+          })
+        : t('partial · {{count}} accounts not read yet', {
+            count: unread,
+            defaultValue_one: 'partial · {{count}} account not read yet',
+          })),
+  ].filter(part => typeof part === 'string');
 
   return (
     <View
@@ -146,7 +181,7 @@ export function PortfolioSummary({
           {valueLabel}
         </h2>
         <Amount
-          sum={sumOf(totals.total, totals.unknownValues)}
+          sum={sumOf(totals.total, totals.unknownValues + unread)}
           money={money}
           style={{
             fontSize: 30,
@@ -155,14 +190,9 @@ export function PortfolioSummary({
             lineHeight: 1.15,
           }}
         />
-        {totals.unknownValues > 0 && (
+        {partial.length > 0 && (
           <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-            {totals.total === null
-              ? t('no holding has a price')
-              : t('partial · {{count}} holdings unpriced', {
-                  count: totals.unknownValues,
-                  defaultValue_one: 'partial · {{count}} holding unpriced',
-                })}
+            {partial.join(' · ')}
           </span>
         )}
       </View>

@@ -89,6 +89,24 @@ describe('holdingRows', () => {
     expect(row.accountIds).toEqual(['taxable', 'roth']);
   });
 
+  it.each([
+    // 1,000,000 units for $12.00.
+    ['1000000', 0, 1200, { ...usd, scale: 6, units: '12' }],
+    // 3 units for $1.00: four digits that count.
+    ['3', 0, 100, { ...usd, scale: 4, units: '3333' }],
+    // From a dollar up, cents are enough.
+    ['3', 0, 1000, { ...usd, units: '333' }],
+    ['10', 0, 0, { ...usd, units: '0' }],
+  ])(
+    'keeps the digits of a small average cost: %s units',
+    (shares, scale, cost, averageCost) => {
+      const [row] = rowsOf([
+        position('COIN', 'a', { shares, scale, value: cost, gain: 0 }),
+      ]);
+      expect(row.averageCost).toEqual(averageCost);
+    },
+  );
+
   it('gives no average and marks the sum when one broker sends no cost', () => {
     const [row] = rowsOf([
       position('HTMX', 'a', { value: 1000, gain: 100 }),
@@ -155,6 +173,10 @@ describe('holdingRows', () => {
       ).map(row => [row.ticker, row.accountIds.join()]);
     expect(found({ search: 'aldr c' })).toEqual([['ALDR', 'a']]);
     expect(found({ search: 'ht' })).toEqual([['HTMX', 'a,b']]);
+    positions.push(
+      position('USD', 'a', {}, { isCash: true, name: 'US Dollar' }),
+    );
+    expect(found({ search: 'Cash' })).toEqual([[null, 'a']]);
     expect(found({ accountId: 'b' })).toEqual([['HTMX', 'b']]);
     expect(found({ kind: 'stock' })).toEqual([['ALDR', 'a']]);
   });
@@ -196,7 +218,19 @@ describe('the day change', () => {
       position('BTC', 'a', { day: weekend }, crypto),
     ];
     expect(latestPriceDay(positions)).toBe('2026-12-10');
-    expect(totalOf(rowsOf(positions)).day.value).toBe(15n);
+    // Friday's change never takes in Saturday's: it is counted apart.
+    const rows = rowsOf(positions);
+    const total = totalOf(rows);
+    expect(total.day).toEqual({ value: 10n, missing: 1 });
+    expect(total.dayBase).toBe(990n);
+    expect([total.waiting, total.later.count]).toEqual([0, 1]);
+    // Its own row still shows it.
+    expect(rows[1].later).toEqual({
+      count: 1,
+      on: '2026-12-12',
+      value: 5n,
+      base: 95n,
+    });
     expect(latestPriceDay([positions[1]])).toBe('2026-12-12');
   });
 });

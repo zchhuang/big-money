@@ -12,6 +12,7 @@ import { toneColor } from '#components/banksync/toneColor';
 import { FinancialText } from '#components/FinancialText';
 import { WealthPanel } from '#components/wealth/WealthPanel';
 import { useLocale } from '#hooks/useLocale';
+import { usePrivacyMode } from '#hooks/usePrivacyMode';
 
 import { Amount } from './Amount';
 import { percentOf } from './holdingRows';
@@ -48,11 +49,12 @@ function bySize(a: PortfolioAccountSummary, b: PortfolioAccountSummary) {
 export function AccountsPanel({ accounts, total, money }: AccountsPanelProps) {
   const { t } = useTranslation();
   const locale = useLocale();
+  const isPrivate = usePrivacyMode();
   return (
     <WealthPanel title={t('Accounts')}>
       <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
         {[...accounts].sort(bySize).map(account => {
-          const status = accountStatus(t, account, money);
+          const status = accountStatus(t, account, isPrivate ? null : money);
           const reason = notCheckedReason(t, account);
           const value = minorOf(account);
           const share = percentOf(value, total && BigInt(total.minor));

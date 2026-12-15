@@ -12,7 +12,7 @@ import { useLocale } from '#hooks/useLocale';
 
 import { Amount, toneOf } from './Amount';
 import { HoldingName } from './HoldingName';
-import { percentOf } from './holdingRows';
+import { percentOf, shownDay } from './holdingRows';
 import type {
   Figures,
   HoldingRow,
@@ -21,8 +21,9 @@ import type {
   SortKey,
 } from './holdingRows';
 import { formatPercent, formatPrice, formatQuantity } from './portfolioFigures';
+import { Private } from './Private';
 import { sortLabel } from './sortLabel';
-import type { MoneyFormat } from './usePortfolioMoney';
+import type { MoneyFormat, PortfolioCurrency } from './usePortfolioMoney';
 
 const tableClass = css({
   width: '100%',
@@ -62,6 +63,7 @@ export type HoldingsProps = {
   total: Figures;
   whole: bigint | null;
   day: string | null;
+  currency: PortfolioCurrency;
   money: MoneyFormat;
   sort: Sort;
   names: ReadonlyMap<string, string>;
@@ -89,6 +91,7 @@ export function HoldingsTable({
   total,
   whole,
   day,
+  currency,
   money,
   sort,
   names,
@@ -114,6 +117,7 @@ export function HoldingsTable({
     averageCost: ReactNode,
   ) {
     const none = <span style={dim}>—</span>;
+    const shown = shownDay(figures);
     return (
       <>
         <td>
@@ -121,7 +125,7 @@ export function HoldingsTable({
             none
           ) : (
             <Amount
-              sum={figures.day}
+              sum={shown.sum}
               money={money}
               isChange
               unknown={
@@ -132,8 +136,8 @@ export function HoldingsTable({
             />
           )}
         </td>
-        <td style={{ ...styles.tnum, color: toneOf(figures.day.value) }}>
-          {percent(figures.day.value, figures.dayBase, {
+        <td style={{ ...styles.tnum, color: toneOf(shown.sum.value) }}>
+          {percent(shown.sum.value, shown.base, {
             digits: 2,
             signed: true,
           })}
@@ -141,7 +145,11 @@ export function HoldingsTable({
         <td>
           <Amount sum={figures.value} money={money} />
         </td>
-        <td style={styles.tnum}>{percent(figures.value.value, whole)}</td>
+        <td style={styles.tnum}>
+          {percent(figures.value.value, whole) ?? (
+            <span style={dim}>{t('unknown')}</span>
+          )}
+        </td>
         <td style={styles.tnum}>{isCash ? none : averageCost}</td>
         <td>{isCash ? none : <Amount sum={figures.cost} money={money} />}</td>
         <td>
@@ -241,14 +249,14 @@ export function HoldingsTable({
                     </th>
                     <td style={styles.tnum}>
                       {row.quantity ? (
-                        formatQuantity(row.quantity)
+                        <Private>{formatQuantity(row.quantity)}</Private>
                       ) : (
                         <span style={dim}>—</span>
                       )}
                     </td>
                     <td style={styles.tnum}>
                       {row.price ? (
-                        formatPrice(row.price)
+                        formatPrice(row.price, currency.code)
                       ) : (
                         <span style={dim}>
                           {isCash
@@ -269,20 +277,23 @@ export function HoldingsTable({
                             : theme.pageTextSubdued,
                       }}
                     >
-                      {row.pricedOn &&
-                        monthUtils.format(
-                          row.pricedOn,
-                          day?.slice(0, 4) === row.pricedOn.slice(0, 4)
-                            ? 'MMM d'
-                            : 'MMM d, yyyy',
-                          locale,
-                        )}
+                      {row.pricedOn
+                        ? monthUtils.format(
+                            row.pricedOn,
+                            day?.slice(0, 4) === row.pricedOn.slice(0, 4)
+                              ? 'MMM d'
+                              : 'MMM d, yyyy',
+                            locale,
+                          )
+                        : isCash
+                          ? '—'
+                          : t('unknown')}
                     </td>
                     {figureCells(
                       row,
                       isCash,
                       row.averageCost ? (
-                        formatPrice(row.averageCost)
+                        formatPrice(row.averageCost, currency.code)
                       ) : (
                         <span style={dim}>{t('unknown')}</span>
                       ),

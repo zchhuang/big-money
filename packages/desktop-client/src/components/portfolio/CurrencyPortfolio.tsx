@@ -93,6 +93,9 @@ export function CurrencyPortfolio({
                   : t('Portfolio value')
               }
               totals={totals}
+              unread={
+                accounts.filter(({ state }) => state === 'no-holdings').length
+              }
               figures={figures}
               day={day}
               money={money}
