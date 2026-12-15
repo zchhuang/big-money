@@ -44,6 +44,8 @@ type ActivitySectionProps = {
   money: MoneyFormat;
   /** Says what no activity means here. */
   empty: string;
+  /** For one holding: names each record's account, in place of the holding. */
+  accountNames?: ReadonlyMap<string, string>;
 };
 
 /** Trades, deposits and dividends, the newest first. */
@@ -52,6 +54,7 @@ export function ActivitySection({
   activity,
   money,
   empty,
+  accountNames,
 }: ActivitySectionProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
@@ -72,7 +75,11 @@ export function ActivitySection({
         locale,
       ),
       what: activityLabel(t, record),
-      holding: isCash ? t('Cash') : (record.ticker ?? record.name ?? ''),
+      where: accountNames
+        ? (accountNames.get(record.accountId) ?? '')
+        : isCash
+          ? t('Cash')
+          : (record.ticker ?? record.name ?? ''),
       quantity: isMoved ? formatQuantity(size) : '',
       // Plaid sends 0 for a price it does not know.
       price: isMoved && price && price.units !== '0' ? formatPrice(price) : '',
@@ -115,12 +122,12 @@ export function ActivitySection({
             >
               <View style={{ gap: 2 }}>
                 <span style={styles.tnum}>
-                  {[row.what, row.quantity, row.holding]
+                  {[row.what, row.quantity, !accountNames && row.where]
                     .filter(Boolean)
                     .join(' ')}
                 </span>
                 <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-                  {row.date}
+                  {accountNames ? `${row.date} · ${row.where}` : row.date}
                 </span>
               </View>
               {row.cash}
@@ -138,7 +145,7 @@ export function ActivitySection({
                 <Trans>What</Trans>
               </th>
               <th scope="col">
-                <Trans>Holding</Trans>
+                {accountNames ? <Trans>Account</Trans> : <Trans>Holding</Trans>}
               </th>
               <th scope="col" data-number="">
                 <Trans>Quantity</Trans>
@@ -158,7 +165,7 @@ export function ActivitySection({
                   {row.date}
                 </td>
                 <td>{row.what}</td>
-                <td>{row.holding}</td>
+                <td>{row.where}</td>
                 <td data-number="" style={styles.tnum}>
                   {row.quantity}
                 </td>

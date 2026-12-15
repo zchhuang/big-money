@@ -1,0 +1,337 @@
+import { MemoryRouter, Route, Routes } from 'react-router';
+
+import { send } from '@actual-app/core/platform/client/connection';
+import type {
+  PortfolioAccountSummary,
+  PortfolioActivity,
+  PortfolioHoldingDetail,
+  PortfolioLot,
+} from '@actual-app/core/types/models';
+import { render, screen, within } from '@testing-library/react';
+import { vi } from 'vitest';
+
+import {
+  createTestAppStore,
+  createTestQueryClient,
+  TestProviders,
+} from '#mocks';
+
+import { HoldingPage } from './HoldingPage';
+import type { PortfolioPosition } from './holdingRows';
+import { lotFigures, wholeMonths } from './lotRows';
+
+// The real page in a real router. Only the budget's engine (`send`), which
+// calls the server, is stood in for. Every name and figure is invented.
+vi.mock('@actual-app/core/platform/client/connection', () => ({
+  send: vi.fn(),
+  listen: vi.fn(() => vi.fn()),
+  unlisten: vi.fn(),
+}));
+
+const currency = { code: 'USD', scale: 2 };
+const usd = (minor: string) => ({ ...currency, minor });
+
+function account(accountId: string, total: string): PortfolioAccountSummary {
+  return {
+    accountId,
+    name: `Fixture ${accountId}`,
+    currency,
+    actualAccountId: null,
+    state: 'valued',
+    source: { provider: 'fixture-broker', connectionId: 'fixture-1' },
+    observedAt: '2026-12-11T12:00:00Z',
+    asOf: '2026-12-11T12:00:00Z',
+    priceAsOf: '2026-12-10',
+    total: usd(total),
+    cash: usd('0'),
+    unrealizedGain: usd('5000'),
+    holdings: 1,
+    unknownValues: 0,
+    knownBasis: 1,
+    unknownBasis: 0,
+    stale: null,
+    reconciliation: { status: 'not-checked', reason: 'no-broker-total' },
+  };
+}
+
+function position(
+  accountId: string,
+  patch: Partial<PortfolioPosition> = {},
+): PortfolioPosition {
+  return {
+    accountId,
+    holdingId: 'holding-1',
+    securityId: `security-${accountId}`,
+    name: 'Harbor Total Market ETF',
+    ticker: 'HTMX',
+    type: 'etf',
+    subtype: null,
+    isCash: false,
+    side: 'long',
+    quantity: { units: '10', scale: 0 },
+    price: { ...currency, units: '10000' },
+    priceAsOf: '2026-12-10',
+    value: usd('100000'),
+    valueFrom: 'price',
+    costBasis: usd('80000'),
+    unrealizedGain: usd('20000'),
+    weight: null,
+    valueBreak: null,
+    dayChange: {
+      on: '2026-12-10',
+      amount: usd('500'),
+      previousValue: usd('99500'),
+    },
+    ...patch,
+  } as PortfolioPosition;
+}
+
+function lot(accountId: string, patch: Partial<PortfolioLot> = {}) {
+  return {
+    accountId,
+    side: 'long',
+    isReported: true,
+    purchasedOn: '2024-05-15',
+    quantity: { units: '10', scale: 0 },
+    cost: usd('80000'),
+    value: usd('100000'),
+    unrealizedGain: usd('20000'),
+    ...patch,
+  } satisfies PortfolioLot;
+}
+
+function record(
+  id: string,
+  patch: Partial<PortfolioActivity>,
+): PortfolioActivity {
+  return {
+    id,
+    accountId: 'taxable',
+    date: '2026-12-09',
+    type: 'buy',
+    subtype: 'buy',
+    holdingId: 'holding-1',
+    ticker: 'HTMX',
+    name: 'Harbor Total Market ETF',
+    isCash: false,
+    quantity: { units: '10', scale: 0 },
+    price: { ...currency, units: '8000' },
+    amount: usd('-80000'),
+    ...patch,
+  };
+}
+
+function detailOf(
+  patch: Partial<PortfolioHoldingDetail> = {},
+): PortfolioHoldingDetail {
+  return {
+    holdingId: 'holding-1',
+    name: 'Harbor Total Market ETF',
+    ticker: 'HTMX',
+    accounts: [account('ira', '300000'), account('taxable', '500000')],
+    totals: [
+      {
+        currency,
+        total: usd('800000'),
+        cash: usd('0'),
+        unrealizedGain: null,
+        accounts: 2,
+        unknownValues: 0,
+        knownBasis: 0,
+        unknownBasis: 0,
+        unreconciled: 0,
+        stale: 0,
+      },
+    ],
+    positions: [position('taxable'), position('ira')],
+    lots: [lot('ira'), lot('taxable')],
+    history: [
+      {
+        currency,
+        points: [
+          { date: '2026-12-09', value: usd('199000'), cost: usd('160000') },
+          { date: '2026-12-10', value: usd('200000'), cost: usd('160000') },
+        ],
+      },
+    ],
+    activity: [],
+    ...patch,
+  };
+}
+
+let answer: { data: PortfolioHoldingDetail } | { error: string };
+let asked: unknown[];
+
+beforeEach(() => {
+  asked = [];
+  vi.mocked(send).mockImplementation((async (name: string, args: unknown) => {
+    if (name !== 'portfolio-holding-get') throw new Error(`unexpected ${name}`);
+    asked.push(args);
+    return answer;
+  }) as unknown as typeof send);
+});
+
+function renderPage() {
+  render(
+    <TestProviders
+      store={createTestAppStore()}
+      queryClient={createTestQueryClient()}
+    >
+      <MemoryRouter initialEntries={['/portfolio/holdings/holding-1']}>
+        <Routes>
+          <Route path="/portfolio" element={<p>The portfolio</p>} />
+          <Route
+            path="/portfolio/holdings/:holdingId"
+            element={<HoldingPage />}
+          />
+        </Routes>
+      </MemoryRouter>
+    </TestProviders>,
+  );
+}
+
+const cell = async (name: string) =>
+  (await screen.findByRole('group', { name })).textContent;
+const rowsOf = (name: string) =>
+  within(screen.getByRole('table', { name }))
+    .getAllByRole('row')
+    .slice(1)
+    .map(row =>
+      [...row.querySelectorAll('th, td')].map(entry => entry.textContent),
+    );
+
+describe('HoldingPage', () => {
+  it('shows nothing of a holding that is not theirs', async () => {
+    answer = { error: 'financial-portfolio-holding-not-found' };
+    renderPage();
+    expect(
+      await screen.findByText('There is no holding of yours at this address.'),
+    ).toBeTruthy();
+    expect(asked).toEqual([{ id: 'holding-1' }]);
+    expect(screen.queryByRole('region')).toBeNull();
+  });
+
+  it('adds up every account that holds it, the largest account first', async () => {
+    answer = { data: detailOf() };
+    renderPage();
+    expect(await cell('Value')).toContain('2,000.00');
+    expect(await cell('Day change, Dec 10')).toContain('+10.00');
+    expect(await cell('Quantity')).toContain('20in 2 accounts');
+    expect(await cell('Share of portfolio')).toContain('25.0%');
+    expect(await cell('Average cost')).toContain('80.00');
+    expect(await cell('Unrealized gain')).toContain('+400.00+25.0%');
+    expect(rowsOf('Tax lots').map(([, name]) => name)).toEqual([
+      'Fixture taxable',
+      'Fixture ira',
+      '',
+    ]);
+    expect(rowsOf('Tax lots')[0]).toEqual([
+      'May 15, 2024 2 y 6 mo',
+      'Fixture taxable',
+      '10',
+      '80.00',
+      '800.00',
+      '1,000.00',
+      '+200.00',
+    ]);
+  });
+
+  it('says unknown, never zero, for a cost the broker does not send', async () => {
+    const noCost = { costBasis: null, unrealizedGain: null };
+    answer = {
+      data: detailOf({
+        positions: [position('taxable', { ...noCost, dayChange: null })],
+        lots: [
+          lot('taxable', {
+            isReported: false,
+            purchasedOn: null,
+            cost: null,
+            unrealizedGain: null,
+          }),
+        ],
+      }),
+    };
+    renderPage();
+    expect(await cell('Average cost')).toContain('unknown');
+    expect(await cell('Total cost')).toContain('unknown');
+    expect(await cell('Unrealized gain')).toContain('unknown');
+    expect(await cell('Day change, Dec 10')).toContain('unknown');
+    expect(rowsOf('Tax lots')).toEqual([
+      [
+        'Dates not reported',
+        'Fixture taxable',
+        '10',
+        'unknown',
+        'unknown',
+        '1,000.00',
+        'unknown',
+      ],
+    ]);
+    expect(document.body.textContent).not.toMatch(/(^|[^\d.,])0\.00/);
+  });
+
+  it('adds up the dividends paid out, and lists a day by account, the largest first', async () => {
+    const dividend = { type: 'cash', subtype: 'dividend' } as const;
+    answer = {
+      data: detailOf({
+        activity: [
+          record('b', { ...dividend, accountId: 'ira', amount: usd('750') }),
+          record('a', { ...dividend, amount: usd('1250') }),
+          record('c', { date: '2026-12-08' }),
+        ],
+      }),
+    };
+    renderPage();
+    expect(
+      (await screen.findByRole('region', { name: 'Where you hold it' }))
+        .textContent,
+    ).toContain('Dividends and interest on record: +20.00');
+    expect(
+      rowsOf('Buys, sells and dividends').map(([, what, where]) => [
+        what,
+        where,
+      ]),
+    ).toEqual([
+      ['Dividend', 'Fixture taxable'],
+      ['Dividend', 'Fixture ira'],
+      ['Buy', 'Fixture taxable'],
+    ]);
+  });
+
+  it('keeps what happened to a holding that was sold', async () => {
+    answer = {
+      data: detailOf({
+        positions: [],
+        lots: [],
+        activity: [record('a', { type: 'sell', subtype: 'sell' })],
+      }),
+    };
+    renderPage();
+    expect(
+      await screen.findByText('You no longer hold this. Its history is below.'),
+    ).toBeTruthy();
+    expect(rowsOf('Buys, sells and dividends')[0][1]).toBe('Sell');
+    expect(screen.queryByRole('region', { name: 'Tax lots' })).toBeNull();
+  });
+});
+
+describe('lot figures', () => {
+  it('has a total that leaves out, and counts, a lot with no cost', () => {
+    const figures = lotFigures(
+      [lot('a'), lot('a', { cost: null, unrealizedGain: null })],
+      currency,
+    );
+    expect(figures.cost).toEqual({ value: 80000n, missing: 1 });
+    expect(figures.value).toEqual({ value: 200000n, missing: 0 });
+    // An average over shares whose cost is not known would be wrong.
+    expect(figures.costEach).toBeNull();
+  });
+
+  it.each([
+    ['2025-12-11', '2026-12-10', 11],
+    ['2025-12-10', '2026-12-10', 12],
+    ['2026-12-01', '2026-12-10', 0],
+  ])('counts whole months from %s to %s', (from, to, months) => {
+    expect(wholeMonths(from, to)).toBe(months);
+  });
+});

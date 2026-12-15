@@ -92,6 +92,7 @@ import {
 } from './connections';
 import {
   getPortfolioAccount,
+  getPortfolioHolding,
   getPortfolioHoldings,
   getPortfolioOverview,
   loadPortfolioFixture,
@@ -122,6 +123,7 @@ export type FinancialHandlers = {
   'portfolio-overview-get': typeof getPortfolioOverview;
   'portfolio-holdings-get': typeof getPortfolioHoldings;
   'portfolio-account-get': typeof getPortfolioAccount;
+  'portfolio-holding-get': typeof getPortfolioHolding;
   'portfolio-fixture-load': typeof loadPortfolioFixture;
   'alerts-get': typeof getAlerts;
   'alerts-mark-read': typeof markAlertsRead;
@@ -1257,6 +1259,7 @@ app.method('financial-refund-pick', pickRefund);
 app.method('portfolio-overview-get', getPortfolioOverview);
 app.method('portfolio-holdings-get', getPortfolioHoldings);
 app.method('portfolio-account-get', getPortfolioAccount);
+app.method('portfolio-holding-get', getPortfolioHolding);
 app.method('portfolio-fixture-load', loadPortfolioFixture);
 app.method('alerts-get', getAlerts);
 app.method('alerts-mark-read', markAlertsRead);

@@ -823,9 +823,17 @@ again over another connection's (a relink read again).
   (`PortfolioAccountDetail`). Activity its source no longer reports is left out. Another profile's account answers 404
   `financial-account-not-found`; an account that is not an investment
   account answers 404 `financial-portfolio-account-not-investment`.
+- `/financial/portfolio/holdings/:id`: one security at every investment
+  account that holds it, or did (`PortfolioHoldingDetail`); `:id` is the
+  `holdingId` of `/financial/portfolio/holdings`. It has the positions, the tax
+  lots (the oldest first in each account), what the shares held were worth and
+  cost by day, and its activity. A position whose broker sends no lots is one
+  lot with `isReported` false and no date. A day with any part unknown has a
+  null value or cost. Another profile's holding answers 404
+  `financial-portfolio-holding-not-found`.
 
 The app reads them through the loot-core handlers `portfolio-overview-get`,
-`portfolio-holdings-get` and `portfolio-account-get` (`server/financial/portfolio.ts`).
+`portfolio-holdings-get`, `portfolio-account-get` and `portfolio-holding-get` (`server/financial/portfolio.ts`).
 
 - `/financial/dev/portfolio-fixture`, on a dev or e2e server only
   (`NODE_ENV` `development` or `test`, `allowsFixtureData`; a deployment has

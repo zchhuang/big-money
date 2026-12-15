@@ -30,10 +30,10 @@ export type ValueSplit = {
  * The points of the range, which ends on the last day read. The first is the
  * value held when it began.
  */
-export function pointsInRange(
-  points: readonly PortfolioHistoryPoint[],
+export function pointsInRange<Point extends { date: string }>(
+  points: readonly Point[],
   range: PortfolioRange,
-): PortfolioHistoryPoint[] {
+): Point[] {
   const first = points.at(0);
   const last = points.at(-1);
   if (!first || !last) return [];

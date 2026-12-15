@@ -50,4 +50,18 @@ test.describe('Mobile Portfolio', () => {
     await page.getByRole('button', { name: 'Back' }).click();
     await portfolioPage.waitFor();
   });
+
+  test('opens a holding from anywhere on its line', async () => {
+    // Its value, at the other end from its name.
+    const line = portfolioPage.holding('HTMX');
+    const box = await line.boundingBox();
+    await line.click({ position: { x: (box?.width ?? 0) - 10, y: 12 } });
+    await expect(
+      page.getByRole('region', { name: 'Where you hold it' }),
+    ).toContainText('57,602.64');
+    await expect(page).toMatchThemeScreenshots();
+
+    await page.getByRole('button', { name: 'Back' }).click();
+    await portfolioPage.waitFor();
+  });
 });

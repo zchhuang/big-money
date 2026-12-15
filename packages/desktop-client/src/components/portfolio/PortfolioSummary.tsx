@@ -1,10 +1,6 @@
-import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
-import { theme } from '@actual-app/components/theme';
-import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
 import type { PortfolioTotals } from '@actual-app/core/types/models';
 
@@ -14,6 +10,8 @@ import { Amount } from './Amount';
 import { percentOf } from './holdingRows';
 import type { Figures, Sum } from './holdingRows';
 import { formatPercent } from './portfolioFigures';
+import { SummaryFigures } from './SummaryFigures';
+import type { SummaryCell } from './SummaryFigures';
 import type { MoneyFormat } from './usePortfolioMoney';
 
 type PortfolioSummaryProps = {
@@ -49,7 +47,6 @@ export function PortfolioSummary({
   shareOfPortfolio,
 }: PortfolioSummaryProps) {
   const { t } = useTranslation();
-  const { isNarrowWidth } = useResponsive();
   const locale = useLocale();
 
   const sumOf = (amount: PortfolioTotals['total'], missing: number): Sum => ({
@@ -63,12 +60,7 @@ export function PortfolioSummary({
 
   const { waiting } = figures;
   const unknownDay = figures.day.missing - waiting;
-  const cells: Array<{
-    key: string;
-    label: string;
-    figure: ReactNode;
-    context: string;
-  }> = [
+  const cells: SummaryCell[] = [
     {
       key: 'day',
       label:
@@ -142,74 +134,22 @@ export function PortfolioSummary({
   }
 
   return (
-    <View
-      role="group"
-      aria-label={label}
-      style={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'flex-end',
-        gap: isNarrowWidth ? '12px 24px' : 32,
-      }}
-    >
-      <View
-        role="group"
-        aria-label={valueLabel}
-        style={{ flexBasis: isNarrowWidth ? '100%' : undefined }}
-      >
-        <h2
-          style={{
-            margin: 0,
-            fontSize: 12,
-            fontWeight: 400,
-            color: theme.pageTextSubdued,
-          }}
-        >
-          {valueLabel}
-        </h2>
-        <Amount
-          sum={sumOf(totals.total, totals.unknownValues)}
-          money={money}
-          style={{
-            fontSize: 30,
-            fontWeight: 600,
-            letterSpacing: '-0.03em',
-            lineHeight: 1.15,
-          }}
-        />
-        {totals.unknownValues > 0 && (
-          <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-            {totals.total === null
-              ? t('no holding has a price')
-              : t('partial · {{count}} holdings unpriced', {
-                  count: totals.unknownValues,
-                  defaultValue_one: 'partial · {{count}} holding unpriced',
-                })}
-          </span>
-        )}
-      </View>
-      {cells.map(cell => (
-        <View
-          key={cell.key}
-          role="group"
-          aria-label={cell.label}
-          style={{ gap: 1 }}
-        >
-          <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-            {cell.label}
-          </span>
-          <span style={{ fontSize: 18, fontWeight: 500 }}>{cell.figure}</span>
-          <span
-            style={{
-              ...styles.tnum,
-              fontSize: 12,
-              color: theme.pageTextSubdued,
-            }}
-          >
-            {cell.context}
-          </span>
-        </View>
-      ))}
-    </View>
+    <SummaryFigures
+      label={label}
+      valueLabel={valueLabel}
+      value={sumOf(totals.total, totals.unknownValues)}
+      valueNote={
+        totals.unknownValues === 0
+          ? null
+          : totals.total === null
+            ? t('no holding has a price')
+            : t('partial · {{count}} holdings unpriced', {
+                count: totals.unknownValues,
+                defaultValue_one: 'partial · {{count}} holding unpriced',
+              })
+      }
+      money={money}
+      cells={cells}
+    />
   );
 }

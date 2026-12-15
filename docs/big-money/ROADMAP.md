@@ -843,12 +843,15 @@ two, L three or more.
     time against the money put in; each account; then every holding in one
     table to search, filter, group and sort (`holdingRows.test.ts`,
     `valueSplit.test.ts`, `PortfolioPage.test.tsx`, e2e `portfolio.test.ts`).
-    No sector: no source sends one. The holding page and the link with What
-    it's made of come next.
+    No sector: no source sends one. The link with What it's made of comes
+    next.
   - _Account page (2026-12-15):_ `/portfolio/accounts/:id`: one account's
     figures, value over time, holdings, the check against the broker's total,
     how old each part is, and recent activity (`AccountPage.test.tsx`,
     `portfolio/holdings.test.ts`). Another person's account reads as not found.
+  - _Holding page (2026-12-15):_ `/portfolio/holdings/:id`: one security at
+    every account: figures, value against cost by day, where it is held, tax
+    lots, and its activity (`HoldingPage.test.tsx`, `portfolio/holdings.test.ts`).
 
   _Depends on:_ W2.1; W6.1
   profiles own the records; W8.1 for the daily snapshot job (manual refresh

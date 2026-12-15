@@ -25,6 +25,7 @@ export type OpenFinancialStore = (profileId: string) => FinancialService | null;
 const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-not-found': 404,
   'financial-portfolio-account-not-investment': 404,
+  'financial-portfolio-holding-not-found': 404,
   'financial-budget-not-active': 404,
   'financial-account-already-mapped': 409,
   'financial-preview-changed': 409,
@@ -480,6 +481,9 @@ export function createFinancialRouter(
   );
   route('/portfolio/accounts/:id', (req, store, fileId) =>
     store.portfolioAccount(String(req.params.id), { fileId }),
+  );
+  route('/portfolio/holdings/:id', (req, store, fileId) =>
+    store.portfolioHolding(String(req.params.id), { fileId }),
   );
   // Dev and e2e servers only (`allowsFixtureData`): loads the invented
   // demo investor into the request's profile, for `/dev/demo?portfolio`

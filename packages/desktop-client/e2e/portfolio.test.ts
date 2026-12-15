@@ -84,6 +84,39 @@ test.describe('Portfolio', () => {
     await portfolioPage.waitFor();
   });
 
+  test('opens a holding, and from there an account that has it', async () => {
+    await portfolioPage.holdings
+      .getByRole('link', { name: 'HTMX', exact: true })
+      .click();
+    const where = page.getByRole('region', { name: 'Where you hold it' });
+    await expect(where).toContainText('57,602.64');
+    // Seven purchases at two brokers, and their total.
+    await expect(
+      page.getByRole('region', { name: 'Tax lots' }).getByRole('row'),
+    ).toHaveCount(9);
+    await expect(page).toMatchThemeScreenshots();
+
+    await where.getByRole('link', { name: 'Roth IRA' }).click();
+    await expect(
+      page.getByRole('region', { name: 'Does it add up?' }),
+    ).toBeVisible();
+
+    // A holding whose broker sends no cost, and no lots.
+    await page
+      .getByRole('navigation', { name: 'Up' })
+      .getByRole('link', { name: 'Portfolio' })
+      .click();
+    await portfolioPage.holdings
+      .getByRole('link', { name: 'KSTL', exact: true })
+      .click();
+    await expect(
+      page.getByRole('group', { name: 'Unrealized gain' }),
+    ).toContainText('unknown');
+    await expect(page.getByRole('region', { name: 'Tax lots' })).toContainText(
+      'Dates not reported',
+    );
+  });
+
   test('Wealth says it leaves the brokerage out until it is in the budget', async () => {
     await new Navigation(page).goToWealthPage();
     await expect(page.getByRole('note')).toContainText(

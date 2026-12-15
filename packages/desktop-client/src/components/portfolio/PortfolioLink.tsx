@@ -16,6 +16,10 @@ export function accountPath(accountId: string) {
   return `/portfolio/accounts/${encodeURIComponent(accountId)}`;
 }
 
+export function holdingPath(holdingId: string) {
+  return `/portfolio/holdings/${encodeURIComponent(holdingId)}`;
+}
+
 /** A name that opens its own page, in the color of the text around it. */
 export function PortfolioLink({
   to,

@@ -98,8 +98,8 @@ Where the code differs from this document, this document is the target:
   a new one; do not design around the K.
 - **Stat Strip** (section 5) is built (`components/portfolio/StatStrip.tsx`)
   and used on What it's made of. **Portfolio** (section 5) is built
-  (`components/portfolio/`, route `/portfolio`); so is its account page
-  (`/portfolio/accounts/:id`); the holding page is not. "Needs attention" there is `theme.warningText`, which is Bullion
+  (`components/portfolio/`, route `/portfolio`); so are its account page
+  (`/portfolio/accounts/:id`) and the holding page (`/portfolio/holdings/:id`). "Needs attention" there is `theme.warningText`, which is Bullion
   until a warning color is chosen.
   **The Review Queue** is built
   (`components/review/`, route `/review`). **Source Health** is built for bank
@@ -465,6 +465,11 @@ with its full detail, under a short summary. `components/portfolio/`.
   `theme.numberPositive` when it does and `theme.warningText` when not, and "How
   fresh is it?" dates each part. Then recent activity. On a phone the two panels
   come after the chart.
+- **A holding:** its figures at every account together, its value over time
+  against what those shares cost (dashed), where it is held, its tax lots, then
+  its buys, sells and dividends with their account. With under ten days read, the
+  line has dots and a note says since when. On a phone a holding's whole line in
+  the list opens its page.
 - **Names that open a page** are underlined, in the color of the text around them.
 - **Not known:** "unknown", dim; "not yet" for a price that is a day behind.
   Never 0.00. A sum that leaves something out carries `*` and a note under the

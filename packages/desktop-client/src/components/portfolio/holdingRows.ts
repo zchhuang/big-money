@@ -96,7 +96,7 @@ export function kindOf({ isCash, type }: PortfolioPosition): HoldingKind {
   }
 }
 
-function addUp(values: ReadonlyArray<bigint | null>): Sum {
+export function addUp(values: ReadonlyArray<bigint | null>): Sum {
   const known = values.filter(value => value !== null);
   return {
     value: known.length === 0 ? null : known.reduce((a, b) => a + b, 0n),
@@ -181,7 +181,7 @@ function addQuantities(
 }
 
 /** Cost for each share, to four decimals past the currency's. */
-function averageOf(
+export function averageOf(
   cost: Sum,
   quantity: PortfolioQuantity,
   { code, scale }: { code: string; scale: number },
