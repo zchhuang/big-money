@@ -34,7 +34,10 @@ export type FinancialData = {
 export type ActivityWindow = {
   from: string; // Calendar dates, inclusive.
   to: string;
-  readAt: string; // When the last read ended.
+  readAt: string; // When the last daily read was made.
+  // A holdings read has brought something new since `readAt`: the next refresh
+  // reads activity whatever the hour. Kept here so a failed read stays due.
+  isBehindHoldings?: boolean;
 };
 export type RecordKind = keyof FinancialData;
 export type FinancialRecord = {
