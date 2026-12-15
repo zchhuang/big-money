@@ -1272,7 +1272,10 @@ match the implemented code and remaining limitations are explicit.
 - **Contract:** Wealth is a read model in `components/wealth/`: ledger totals by
   account and day, joined with the server's account list, connection health and
   portfolio overview. It stores nothing but the synced preference
-  `wealth-class-<account id>`, the class chosen for an account kept by hand. A
+  `wealth-class-<account id>`, the class chosen for an account kept by hand.
+  Without a choice, a name that says so (401k, 403b, IRA, Roth, HSA, brokerage)
+  makes one that did not start out owed an investment, unless the name also says
+  checking or savings. A
   connected account takes its class from the bank account's type.
 - **Unknown values:** a connected account with neither a starting balance nor a
   bank balance is unknown, left out of totals, and counted beside them. An

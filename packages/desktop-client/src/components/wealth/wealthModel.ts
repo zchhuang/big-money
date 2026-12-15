@@ -10,7 +10,7 @@ export const LIABILITY_CLASSES = ['card', 'loan'] as const;
 export const WEALTH_CLASSES = [...ASSET_CLASSES, ...LIABILITY_CLASSES] as const;
 export type WealthClass = (typeof WEALTH_CLASSES)[number];
 
-export const WEALTH_RANGES = ['1M', '3M', '1Y', 'All'] as const;
+export const WEALTH_RANGES = ['1M', '3M', '6M', '1Y', 'All'] as const;
 export type WealthRange = (typeof WEALTH_RANGES)[number];
 
 /** One account's rows on one day, added up. */
@@ -98,25 +98,42 @@ export function isWealthClass(value: unknown): value is WealthClass {
   return WEALTH_CLASSES.some(entry => entry === value);
 }
 
+// Whole words only. IRA and HSA in capitals: Ira is also a name.
+const INVESTMENT_NAMES = [
+  /\b(?:401\s?\(?k|403\s?\(?b|roth|brokerage)\b/i,
+  /\b(?:IRA|HSA)\b/,
+];
+const BANK_NAMES = /\b(?:checking|savings)\b/i;
+
 /**
  * Where an account goes. The bank says what a connected account is. For one
  * kept by hand, the person's choice, else a guess from what the budget knows:
- * whether it is on budget, and whether it started out owed. A checking
- * account that is overdrawn today started with money, so it stays cash.
+ * a name that says it is an investment and not checking or savings, whether it is on budget, and whether
+ * it started out owed, as a loan from a 401(k) does. A checking account that
+ * is overdrawn today started with money, so it stays cash.
  */
 export function classifyAccount({
   linkedTypes,
   chosen,
+  name,
   isOffBudget,
   startedOwed,
 }: {
   linkedTypes: ReadonlyArray<FinancialAccountEntity['type']>;
   chosen: unknown;
+  name: string;
   isOffBudget: boolean;
   startedOwed: boolean;
 }): WealthClass {
   if (linkedTypes.length > 0) return CLASS_OF_TYPE[linkedTypes[0]];
   if (isWealthClass(chosen)) return chosen;
+  if (
+    !startedOwed &&
+    !BANK_NAMES.test(name) &&
+    INVESTMENT_NAMES.some(words => words.test(name))
+  ) {
+    return 'investment';
+  }
   if (isOffBudget) return startedOwed ? 'loan' : 'other';
   return startedOwed ? 'card' : 'cash';
 }
@@ -177,6 +194,15 @@ export function changeSince(
       .filter(day => day.date > since)
       .map(day => day.amount - day.opening),
   );
+}
+
+/** Whether its past is today's balance, held back over days nobody knows. */
+export function holdsLatestOnly({
+  balance,
+  hasHistory,
+  knownFrom,
+}: WealthAccount): boolean {
+  return balance !== null && !hasHistory && knownFrom === null;
 }
 
 /** Figures added up, and how many accounts had none to add. */
@@ -257,7 +283,7 @@ export function rangeStart(
   today: string,
   earliest: string | null,
 ): string {
-  const months = { '1M': 1, '3M': 3, '1Y': 12, All: null }[range];
+  const months = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12, All: null }[range];
   const first = earliest ?? today;
   if (months === null) return first;
   const start = monthUtils.dayFromDate(

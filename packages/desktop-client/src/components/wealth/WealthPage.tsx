@@ -12,17 +12,23 @@ import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 import { MobilePageHeader, Page } from '#components/Page';
 
 import { countUnmapped } from './buildAccounts';
+import { CompositionContent } from './CompositionContent';
 import { useWealth } from './useWealth';
 import { WealthAlert } from './WealthAlert';
 import { WealthContent } from './WealthContent';
 import { WealthFailures } from './WealthFailures';
+import { WealthTabs } from './WealthTabs';
 
 /**
  * The home page (W9.1): net worth, its year, and every account that makes
  * it up. A figure the app does not know reads "unknown", never zero, and a
  * total that leaves an account out says so.
  */
-export function WealthPage() {
+export function WealthPage({
+  view = 'balance-sheet',
+}: {
+  view?: 'balance-sheet' | 'made-of';
+}) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const wealth = useWealth();
@@ -96,7 +102,13 @@ export function WealthPage() {
       </>
     );
   } else {
-    body = <WealthContent {...wealth} />;
+    const Content = view === 'made-of' ? CompositionContent : WealthContent;
+    body = (
+      <>
+        <WealthFailures sources={wealth.sources} retry={wealth.retry} />
+        <Content {...wealth} />
+      </>
+    );
   }
 
   return (
@@ -114,6 +126,7 @@ export function WealthPage() {
           paddingBottom: isNarrowWidth ? MOBILE_NAV_HEIGHT + 20 : 24,
         }}
       >
+        <WealthTabs />
         {body}
       </View>
     </Page>

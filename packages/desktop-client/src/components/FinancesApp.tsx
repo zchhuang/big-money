@@ -301,6 +301,18 @@ export function FinancesApp() {
                     />
 
                     <Route
+                      path="/wealth/made-of"
+                      element={
+                        <ErrorBoundary
+                          FallbackComponent={FeatureErrorFallback}
+                          resetKeys={[location.pathname]}
+                        >
+                          <WealthPage view="made-of" />
+                        </ErrorBoundary>
+                      }
+                    />
+
+                    <Route
                       path="/budget"
                       element={
                         <ErrorBoundary
@@ -607,7 +619,7 @@ export function FinancesApp() {
 
                 <Routes>
                   <Route path="/more" element={<MobileNavTabs />} />
-                  <Route path="/wealth" element={<MobileNavTabs />} />
+                  <Route path="/wealth/*" element={<MobileNavTabs />} />
                   <Route path="/budget" element={<MobileNavTabs />} />
                   <Route path="/accounts" element={<MobileNavTabs />} />
                   <Route path="/settings/*" element={<MobileNavTabs />} />

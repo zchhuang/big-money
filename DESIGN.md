@@ -194,6 +194,29 @@ buttons, cards, inputs, and panels (decided the same day).
 - Warning/pending and link/informational colors. Until they are chosen, use
   Bullion for "needs attention" and Chalk with an underline for links.
 
+### Chart series
+
+Six colors for what a chart is made of, decided by the owner on 2026-12-15 with
+the prototypes that use them, lilac included. Both modes keep the same hue for
+the same role. Tokens: `theme.chartSeries1` to `theme.chartSeries6`.
+
+| Token | Name  | Normal    | Late      | On Wealth    |
+| ----- | ----- | --------- | --------- | ------------ |
+| 1     | Sky   | `#8fb8e8` | `#8aa6c4` | Cash         |
+| 2     | Steel | `#5e86b8` | `#5e7da0` | Investments  |
+| 3     | Teal  | `#3fa7a3` | `#4f9a94` | (not used)   |
+| 4     | Rose  | `#c9829b` | `#b88497` | Loans        |
+| 5     | Lilac | `#9c8fd0` | `#9387b8` | Credit cards |
+| 6     | Slate | `#8792a2` | `#8a8478` | Other        |
+
+Each stands at 3:1 or more on Slate Panel in both modes. Some pairs are close to
+each other (Rose and Lilac most of all in Late, and several under red-green
+color blindness), so a series color never works alone: a strip of ground
+separates segments, the stacking order is fixed, and a table or list names every
+series with its figures. A series keeps its color whatever else is shown. The
+money colors and Bullion are never series colors. Actual's older Reports still
+use `chartQual1` to `chartQual9`.
+
 ### Named Rules
 
 **The Semantic Token Rule.** Components never use raw palette values or hex
@@ -332,8 +355,9 @@ repetition. Every color routes through the semantic token layer.
 ### Wealth (home)
 
 Decided by the owner on 2026-12-15 from three prototypes: the **balance sheet**
-is home. "What it's made of" (the stacked chart) is to be a tab of its own, and
-"What moved it" (the month's changes) a view opened from here; neither is home.
+is home. "What it's made of" (the stacked chart) is a tab of its own beside it, and
+"What moved it" (the month's changes) is to be a view opened from here; neither is
+home.
 
 - **Header:** net worth in Display, in Chalk, with the change this month and
   over the chosen range beside it. No card around it.
@@ -343,7 +367,9 @@ is home. "What it's made of" (the stacked chart) is to be a tab of its own, and
 - **Balance sheet:** Assets and Liabilities side by side, each class in Chalk
   600 over its accounts in Chalk Dim. On phone the classes open to their
   accounts. A connected account shows its age, or its failure in Outflow; one
-  kept by hand says so, and that label chooses its class.
+  kept by hand says so, and that label chooses its class. Until then a name such
+  as 401k, IRA or brokerage puts it under Investments, unless it also says
+  checking or savings.
 - **Unknown:** a balance the app does not know reads "unknown", never zero. A
   total that leaves an account out shows the count beside the figure, the
   headline included, and a note names it. When the server cannot be read, an
@@ -354,11 +380,20 @@ is home. "What it's made of" (the stacked chart) is to be a tab of its own, and
 - **Side column:** needs attention, recent changes, this month's budget. Only
   the first expired login is a Primary button.
 
+**What it's made of** (`/wealth/made-of`): a Stat Strip of net worth and each
+class, then one stacked bar a month: assets up from a zero line, debts down, net
+worth as a Chalk line with a dot a month, dashed while an account was still to be
+added. The table under it has every figure and is the key to the colors. It marks
+those months "partial", and puts a * on a figure that counts today's balance
+because that month's is unknown. Long
+histories show a bar a quarter or a year, and say so.
+
 ### Stat Strip
 
 A row of equal cells divided by 1px Lines, directly under the nav: label in
 Label style, value in Figure 22px, one line of context below. Net worth is the
-only value set in Bullion.
+only value set in Bullion. Over a chart, a cell's label carries its series color.
+With many cells, a phone or tablet gives each one a single row.
 
 ### Source Health
 

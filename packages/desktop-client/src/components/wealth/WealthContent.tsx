@@ -14,16 +14,15 @@ import { usePrivacyMode } from '#hooks/usePrivacyMode';
 
 import { BalanceSheet } from './BalanceSheet';
 import { BudgetPanel } from './BudgetPanel';
-import { countUnmapped } from './buildAccounts';
 import { ChangeFigure } from './ChangeFigure';
 import { NeedsAttention } from './NeedsAttention';
 import { NetWorthChart } from './NetWorthChart';
 import { RangePicker } from './RangePicker';
 import { RecentChanges } from './RecentChanges';
+import { totalNotes } from './totalNotes';
 import { UnknownCount } from './UnknownCount';
 import { useNow } from './useNow';
 import type { WealthState } from './useWealth';
-import { WealthFailures } from './WealthFailures';
 import { rangeLabel, withMinus } from './wealthLabels';
 import {
   ASSET_CLASSES,
@@ -37,20 +36,21 @@ import {
   summarizeClasses,
   summarizeTotal,
 } from './wealthModel';
-import type { WealthAccount, WealthRange } from './wealthModel';
+import { WealthNotes } from './WealthNotes';
+
+const RANGES = ['1M', '3M', '1Y', 'All'] as const;
 
 /** The page once the accounts are read. */
 export function WealthContent({
   accounts,
   today,
   sources,
-  retry,
 }: Extract<WealthState, { kind: 'ready' }>) {
   const { t } = useTranslation();
   const { isNarrowWidth, atLeastMediumWidth } = useResponsive();
   const format = useFormat();
   const locale = useLocale();
-  const [range, setRange] = useState<WealthRange>('1Y');
+  const [range, setRange] = useState<(typeof RANGES)[number]>('1Y');
   // Ages are read against one moment, so they agree with each other.
   const now = useNow();
 
@@ -62,81 +62,13 @@ export function WealthContent({
   const series = buildSeries(accounts, start, today);
   const percent = percentChange(inRange, series.points.at(0));
   const since = monthUtils.format(start, 'MMM d, yyyy', locale);
-  const unread = accounts.filter(
-    account => account.balance === null && !account.closed,
-  );
-  const partial = accounts.filter(account => account.isPartial);
-  const flat = accounts.filter(
-    account =>
-      account.balance !== null &&
-      !account.hasHistory &&
-      account.knownFrom === null,
-  );
-  const figure = styles.tnum;
   const isPrivate = usePrivacyMode();
   const netWorth =
     total.balance.value === null
       ? t('unknown')
       : withMinus(format(total.balance.value, 'financial'));
 
-  const nameList = (entries: WealthAccount[]) =>
-    entries.map(account => account.name).join(', ');
-
-  const notes: string[] = [];
-  if (unread.length > 0) {
-    notes.push(
-      t('Not counting {{names}}: balance unknown.', {
-        names: nameList(unread),
-      }),
-    );
-  }
-  // The total is the budget's accounts, so it says what else is connected.
-  const unmapped = countUnmapped(sources);
-  if (unmapped > 0) {
-    notes.push(
-      t(
-        'Not counting {{count}} connected accounts that are not in this budget.',
-        {
-          count: unmapped,
-          defaultValue_one:
-            'Not counting {{count}} connected account that is not in this budget.',
-        },
-      ),
-    );
-  }
-  for (const { name, continuedBy } of accounts) {
-    if (continuedBy === null) continue;
-    notes.push(
-      t(
-        '{{old}} and {{current}} are one bank account, linked again. It counts once, as {{current}}.',
-        { old: name, current: continuedBy },
-      ),
-    );
-  }
-  if (partial.length > 0) {
-    notes.push(
-      t('{{names}} is partial: some holdings have no price.', {
-        names: nameList(partial),
-      }),
-    );
-  }
-  if (flat.length > 0) {
-    notes.push(
-      t(
-        'Changes leave out {{names}}: past balances are unknown, so the chart holds the latest one.',
-        { names: nameList(flat) },
-      ),
-    );
-  }
-  for (const { name, knownFrom } of accounts) {
-    if (knownFrom === null) continue;
-    notes.push(
-      t(
-        '{{name}} counts from {{date}}, the last bank reading: it has no starting balance, so what it held before is unknown.',
-        { name, date: monthUtils.format(knownFrom, 'MMM d', locale) },
-      ),
-    );
-  }
+  const notes = totalNotes(t, accounts, sources, locale);
   if (series.points.some(point => point.isPartial)) {
     notes.push(t('Dashed: before every account counted.'));
   }
@@ -164,7 +96,7 @@ export function WealthContent({
         <span
           data-testid="net-worth"
           style={{
-            ...figure,
+            ...styles.tnum,
             fontSize: 30,
             fontWeight: 600,
             letterSpacing: '-0.03em',
@@ -199,7 +131,7 @@ export function WealthContent({
       ].map(({ key, change, suffix, label }) => (
         <View key={key} style={{ paddingBottom: 3 }}>
           {change.value === null ? (
-            <span style={{ ...figure, color: theme.pageTextSubdued }}>
+            <span style={{ ...styles.tnum, color: theme.pageTextSubdued }}>
               {t('unknown')}
             </span>
           ) : (
@@ -215,7 +147,7 @@ export function WealthContent({
       ))}
       {!isNarrowWidth && (
         <View style={{ marginLeft: 'auto', paddingBottom: 3 }}>
-          <RangePicker range={range} onChange={setRange} />
+          <RangePicker ranges={RANGES} range={range} onChange={setRange} />
         </View>
       )}
     </View>
@@ -232,75 +164,65 @@ export function WealthContent({
   const isWide = atLeastMediumWidth;
 
   return (
-    <>
-      <WealthFailures sources={sources} retry={retry} />
-      <View
-        style={{
-          flexDirection: isWide ? 'row' : 'column',
-          alignItems: isWide ? 'flex-start' : 'stretch',
-          gap: 20,
-        }}
-      >
-        <View style={{ flex: isWide ? 1 : undefined, minWidth: 0, gap: 14 }}>
-          {header}
-          <NetWorthChart
-            series={series}
-            label={
-              isPrivate
-                ? t('Net worth since {{date}}', { date: since })
-                : t('Net worth since {{date}}, now {{amount}}', {
-                    date: since,
-                    amount: netWorth,
-                  })
-            }
-          />
-          {isNarrowWidth && <RangePicker range={range} onChange={setRange} />}
-          {notes.length > 0 && (
+    <View
+      style={{
+        flexDirection: isWide ? 'row' : 'column',
+        alignItems: isWide ? 'flex-start' : 'stretch',
+        gap: 20,
+      }}
+    >
+      <View style={{ flex: isWide ? 1 : undefined, minWidth: 0, gap: 14 }}>
+        {header}
+        <NetWorthChart
+          series={series}
+          label={
+            isPrivate
+              ? t('Net worth since {{date}}', { date: since })
+              : t('Net worth since {{date}}, now {{amount}}', {
+                  date: since,
+                  amount: netWorth,
+                })
+          }
+        />
+        {isNarrowWidth && (
+          <RangePicker ranges={RANGES} range={range} onChange={setRange} />
+        )}
+        <WealthNotes notes={notes} />
+        {isNarrowWidth && attention}
+        <View
+          style={{
+            flexDirection: isNarrowWidth ? 'column' : 'row',
+            alignItems: 'flex-start',
+            gap: isNarrowWidth ? 16 : 24,
+          }}
+        >
+          {[
+            { title: t('Assets'), classes: ASSET_CLASSES },
+            { title: t('Liabilities'), classes: LIABILITY_CLASSES },
+          ].map(({ title, classes }) => (
             <View
-              role="note"
-              style={{ gap: 2, fontSize: 12, color: theme.pageTextSubdued }}
+              key={title}
+              style={{
+                flex: isNarrowWidth ? undefined : 1,
+                minWidth: 0,
+                width: isNarrowWidth ? '100%' : undefined,
+              }}
             >
-              {notes.map(note => (
-                <span key={note}>{note}</span>
-              ))}
+              <BalanceSheet
+                title={title}
+                classes={summarizeClasses(accounts, classes, month)}
+                sources={sources}
+                now={now}
+              />
             </View>
-          )}
-          {isNarrowWidth && attention}
-          <View
-            style={{
-              flexDirection: isNarrowWidth ? 'column' : 'row',
-              alignItems: 'flex-start',
-              gap: isNarrowWidth ? 16 : 24,
-            }}
-          >
-            {[
-              { title: t('Assets'), classes: ASSET_CLASSES },
-              { title: t('Liabilities'), classes: LIABILITY_CLASSES },
-            ].map(({ title, classes }) => (
-              <View
-                key={title}
-                style={{
-                  flex: isNarrowWidth ? undefined : 1,
-                  minWidth: 0,
-                  width: isNarrowWidth ? '100%' : undefined,
-                }}
-              >
-                <BalanceSheet
-                  title={title}
-                  classes={summarizeClasses(accounts, classes, month)}
-                  sources={sources}
-                  now={now}
-                />
-              </View>
-            ))}
-          </View>
-        </View>
-        <View style={{ width: isWide ? 320 : undefined, gap: 14 }}>
-          {!isNarrowWidth && attention}
-          <RecentChanges accounts={accounts} />
-          <BudgetPanel />
+          ))}
         </View>
       </View>
-    </>
+      <View style={{ width: isWide ? 320 : undefined, gap: 14 }}>
+        {!isNarrowWidth && attention}
+        <RecentChanges accounts={accounts} />
+        <BudgetPanel />
+      </View>
+    </View>
   );
 }

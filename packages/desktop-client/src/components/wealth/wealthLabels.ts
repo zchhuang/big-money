@@ -37,6 +37,8 @@ export function rangeLabel(
       return t('past month');
     case '3M':
       return t('past 3 months');
+    case '6M':
+      return t('past 6 months');
     case '1Y':
       return t('past year');
     default:

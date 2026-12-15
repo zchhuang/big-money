@@ -1,6 +1,7 @@
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
 import type { SyncedPrefs } from '@actual-app/core/types/prefs';
+import { onlineManager } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -26,15 +27,8 @@ const accounts = [
   { id: 'loan', name: 'Fixture Loan', offbudget: 1, closed: 0 },
   { id: 'car', name: 'Fixture Car', offbudget: 1, closed: 0 },
 ];
-const starting: Row[] = [
-  { account: 'checking', date: '2016-10-01', amount: 100_000 },
-  { account: 'loan', date: '2016-10-01', amount: -400_000 },
-  { account: 'car', date: '2016-10-01', amount: 900_000 },
-];
-const totals: Row[] = [
-  ...starting,
-  { account: 'checking', date: '2017-01-01', amount: 2_500 },
-];
+let starting: Row[];
+let totals: Row[];
 
 function bankAccount(actualAccountId: string | null, type: string) {
   return {
@@ -53,6 +47,15 @@ let recent: unknown[];
 let checks: Record<string, object>;
 
 beforeEach(() => {
+  starting = [
+    { account: 'checking', date: '2016-10-01', amount: 100_000 },
+    { account: 'loan', date: '2016-10-01', amount: -400_000 },
+    { account: 'car', date: '2016-10-01', amount: 900_000 },
+  ];
+  totals = [
+    ...starting,
+    { account: 'checking', date: '2017-01-01', amount: 2_500 },
+  ];
   sourceRows = [];
   recent = [];
   checks = {};
@@ -126,14 +129,18 @@ function Landed() {
   return <p data-testid="landed">{pathname + search}</p>;
 }
 
-function renderPage(prefs: SyncedPrefs = {}) {
+function renderPage(prefs: SyncedPrefs = {}, path = '/wealth') {
   const store = createTestAppStore();
   store.dispatch(mergeSyncedPrefs(prefs));
   render(
     <TestProviders store={store} queryClient={createTestQueryClient()}>
-      <MemoryRouter initialEntries={['/wealth']}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/wealth" element={<WealthPage />} />
+          <Route
+            path="/wealth/made-of"
+            element={<WealthPage view="made-of" />}
+          />
           <Route path="*" element={<Landed />} />
         </Routes>
       </MemoryRouter>
@@ -168,6 +175,18 @@ describe('WealthPage', () => {
     );
     expect(note).toHaveTextContent('Changes leave out Fixture Loan');
     expect(await row('Liabilities', /^Loans/)).toHaveTextContent(/unknown/);
+  });
+
+  it('reads the budget with no network, as it is all on this device', async () => {
+    onlineManager.setOnline(false);
+    try {
+      renderPage();
+      expect(await screen.findByTestId('net-worth')).toHaveTextContent(
+        '6,025.00',
+      );
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it('lists what needs the person, with the sign-in as the one primary step', async () => {
@@ -242,6 +261,70 @@ describe('WealthPage', () => {
     );
   });
 
+  it('shows what it is made of, with unknown for what was never read', async () => {
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('link', { name: "What it's made of" }),
+    );
+    const strip = await screen.findByRole('group', {
+      name: 'Net worth and what it is made of',
+    });
+    expect(
+      within(strip).getByRole('group', { name: 'Net worth' }),
+    ).toHaveTextContent('6,025.00');
+    const investments = within(strip).getByRole('group', {
+      name: 'Investments',
+    });
+    expect(investments).toHaveTextContent('unknown');
+    expect(investments).not.toHaveTextContent('0.00');
+
+    const loans = await row('Balances by month', /^Loans/);
+    expect(
+      within(loans)
+        .getAllByRole('cell')
+        .map(cell => cell.textContent),
+    ).toEqual([
+      "−4,000*, not that month's balance",
+      "−4,000*, not that month's balance",
+      "−4,000*, not that month's balance",
+      '−4,000',
+    ]);
+    const netWorth = within(strip).getByRole('group', { name: 'Net worth' });
+    expect(netWorth).toHaveTextContent('1 unknown');
+    expect(netWorth).toHaveTextContent('1 change unknown');
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Changes leave out Fixture Loan',
+    );
+    expect(screen.getByRole('note')).toHaveTextContent(
+      "* Counts today's balance of Fixture Loan",
+    );
+    expect(await row('Balances by month', /^Investments/)).toHaveTextContent(
+      'unknown',
+    );
+    expect(await row('Balances by month', /^Net worth/)).toHaveTextContent(
+      '6,025',
+    );
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Not counting Fixture Brokerage: balance unknown.',
+    );
+  });
+
+  it('marks the months before every account counted in the table', async () => {
+    const later = (entry: Row) =>
+      entry.account === 'car' ? { ...entry, date: '2016-11-10' } : entry;
+    starting = starting.map(later);
+    totals = totals.map(later);
+    renderPage({}, '/wealth/made-of');
+    const table = await screen.findByRole('table', {
+      name: 'Balances by month',
+    });
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map(header => header.textContent),
+    ).toEqual(['Octpartial', 'Nov', 'Dec', 'Jan']);
+  });
+
   // Every account below was filled by a bank, by what the budget holds.
   function bankFilled() {
     const opening = (account: string) => ({
@@ -271,6 +354,21 @@ describe('WealthPage', () => {
       );
     },
   );
+
+  it('keeps a bank account out of every month when the account list fails', async () => {
+    bankFilled();
+    replies['financial-accounts-get'] = { error: 'network-failure' };
+    renderPage({}, '/wealth/made-of');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your bank accounts could not be read',
+    );
+    // Only the car is surely known.
+    expect(await row('Balances by month', /^Net worth/)).toHaveTextContent(
+      '9,000',
+    );
+    expect(screen.getByRole('note')).toHaveTextContent(/Fixture Brokerage/);
+    expect(screen.getByRole('note')).toHaveTextContent('balance unknown');
+  });
 
   it.each([
     ['bank-connections-get', 'Your connections could not be read'],
@@ -303,6 +401,33 @@ describe('WealthPage', () => {
       'Fixture Checking holds 1,025.00 here. The bank said 4,000.00 on Dec 28. The budget counts.',
     );
   });
+
+  it.each(['/wealth', '/wealth/made-of'])(
+    'says on %s that an account counts from a bank reading',
+    async path => {
+      replies['bank-connections-get'] = {
+        data: [
+          {
+            provider: 'plaid',
+            connectionId: 'item-1',
+            institution: { id: null, name: 'Fixture Bank' },
+            health: { state: 'healthy', action: null, lastSuccessAt: null },
+          },
+        ],
+      };
+      checks = {
+        broker: {
+          asOf: '2016-12-30T12:00:00Z',
+          bankBalance: 700_000,
+          difference: -700_000,
+        },
+      };
+      renderPage({}, path);
+      expect(await screen.findByRole('note')).toHaveTextContent(
+        'Fixture Brokerage counts from Dec 30, the last bank reading',
+      );
+    },
+  );
 
   it('lists a paycheck both links brought in once', async () => {
     replies['financial-accounts-get'] = {

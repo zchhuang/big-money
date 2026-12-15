@@ -69,17 +69,43 @@ test.describe('Wealth', () => {
     }
   });
 
-  test('remembers the group chosen for an account kept by hand', async () => {
-    const vanguard = page.getByRole('button', {
-      name: 'Entered by hand. Change the group of Vanguard 401k',
-    });
-    await expect(wealthPage.row('Investments')).toHaveCount(0);
-    await vanguard.click();
-    await page.getByRole('button', { name: 'Investments' }).click();
+  test('guesses investments by name, until a group is chosen', async () => {
     await expect(wealthPage.row('Investments')).toBeVisible();
+    for (const name of ['Vanguard 401k', 'Roth IRA']) {
+      await page
+        .getByRole('button', {
+          name: `Entered by hand. Change the group of ${name}`,
+        })
+        .click();
+      await page.getByRole('button', { name: 'Cash', exact: true }).click();
+    }
+    await expect(wealthPage.row('Investments')).toHaveCount(0);
 
     await page.reload();
     await wealthPage.waitFor();
-    await expect(wealthPage.row('Investments')).toBeVisible();
+    await expect(wealthPage.row('Cash')).toBeVisible();
+    await expect(wealthPage.row('Investments')).toHaveCount(0);
+  });
+
+  test('shows what it is made of, with each month on its bar', async () => {
+    await page.getByRole('link', { name: "What it's made of" }).click();
+    await page.waitForURL('**/wealth/made-of');
+    const chart = page.getByRole('img', {
+      name: 'Net worth by type of account, month by month',
+    });
+    await expect(chart).toBeVisible();
+    await expect(
+      page
+        .getByRole('table', { name: 'Balances by month' })
+        .getByRole('row', { name: /^Net worth/ }),
+    ).toBeVisible();
+    await expect(page).toMatchThemeScreenshots();
+
+    const box = await chart.boundingBox();
+    if (!box) throw new Error('The chart has no size');
+    await page.mouse.move(box.x + box.width - 80, box.y + box.height / 2);
+    const figures = page.getByTestId('month-figures');
+    await expect(figures).toContainText('so far');
+    await expect(figures).toContainText('Net worth');
   });
 });

@@ -4,13 +4,16 @@ import { Provider } from 'react-redux';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import { queryDefaults } from './queryDefaults';
 import { configureAppStore } from './redux/store';
 import type { AppStore } from './redux/store';
 
 export function createTestQueryClient() {
   return new QueryClient({
     defaultOptions: {
+      ...queryDefaults,
       queries: {
+        ...queryDefaults.queries,
         retry: false,
       },
     },
