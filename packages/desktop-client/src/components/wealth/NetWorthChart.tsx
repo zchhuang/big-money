@@ -67,7 +67,7 @@ type NetWorthChartProps = {
 };
 
 /**
- * Net worth as one line. Dashed while an account was still to be added, so
+ * Net worth as one line; the arrow keys step through its days. Dashed while an account was still to be added, so
  * a total that leaves something out never looks like the whole.
  */
 export function NetWorthChart({ series, label }: NetWorthChartProps) {
@@ -89,7 +89,7 @@ export function NetWorthChart({ series, label }: NetWorthChartProps) {
 
   return (
     <View
-      role="img"
+      role="group"
       aria-label={label}
       style={{
         borderTop: `1px solid ${theme.tableBorder}`,
@@ -103,7 +103,7 @@ export function NetWorthChart({ series, label }: NetWorthChartProps) {
             height={height}
             data={points}
             margin={{ top: 16, right: 28, bottom: 4, left: 4 }}
-            accessibilityLayer={false}
+            accessibilityLayer
           >
             <CartesianGrid vertical={false} />
             <XAxis
@@ -141,6 +141,7 @@ export function NetWorthChart({ series, label }: NetWorthChartProps) {
                 );
                 return (
                   <View
+                    role="status"
                     style={{
                       gap: 2,
                       padding: '8px 10px',

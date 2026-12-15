@@ -40,10 +40,18 @@ export type WealthAccount = {
   name: string;
   closed: boolean;
   class: WealthClass;
-  /** A bank account fills it; otherwise it is kept by hand. */
-  isLinked: boolean;
+  /**
+   * A bank account fills it; otherwise it is kept by hand. Null when the
+   * server's list could not be read, so nobody can say.
+   */
+  isLinked: boolean | null;
   /** Null is unknown, never zero. */
   balance: number | null;
+  /**
+   * Set when the budget's rows and the bank disagree, with both figures.
+   * `balance` is then the bank's.
+   */
+  disagreement: { here: number; bank: number } | null;
   /** The balance leaves something out, such as holdings with no price. */
   isPartial: boolean;
   /**
@@ -55,6 +63,8 @@ export type WealthAccount = {
   openedOn: string | null;
   /** The account that took over, when its bank account was linked again. */
   continuedBy: string | null;
+  /** The first day the one that took over counts instead. */
+  endedOn: string | null;
   /** Accounts that may be the same bank account; all of them still count. */
   maybeSameAs: ReadonlyArray<AccountEntity['id']>;
   /** The last day a row changed it. */
@@ -77,24 +87,25 @@ export function isWealthClass(value: unknown): value is WealthClass {
 
 /**
  * Where an account goes. The bank says what a connected account is. For one
- * kept by hand, the person's choice, else a guess from the two things the
- * budget knows: whether it is on budget, and whether it is owed.
+ * kept by hand, the person's choice, else a guess from what the budget knows:
+ * whether it is on budget, and whether it started out owed. A checking
+ * account that is overdrawn today started with money, so it stays cash.
  */
 export function classifyAccount({
   linkedTypes,
   chosen,
   isOffBudget,
-  balance,
+  startedOwed,
 }: {
   linkedTypes: ReadonlyArray<FinancialAccountEntity['type']>;
   chosen: unknown;
   isOffBudget: boolean;
-  balance: number;
+  startedOwed: boolean;
 }): WealthClass {
   if (linkedTypes.length > 0) return CLASS_OF_TYPE[linkedTypes[0]];
   if (isWealthClass(chosen)) return chosen;
-  if (isOffBudget) return balance < 0 ? 'loan' : 'other';
-  return balance < 0 ? 'card' : 'cash';
+  if (isOffBudget) return startedOwed ? 'loan' : 'other';
+  return startedOwed ? 'card' : 'cash';
 }
 
 /**
@@ -137,13 +148,6 @@ export function alignTransfers(
 
 function sum(values: readonly number[]) {
   return values.reduce((total, value) => total + value, 0);
-}
-
-/** What the account held at the end of `date`, as far as the budget knows. */
-export function balanceOn(account: WealthAccount, date: string): number {
-  return sum(
-    account.days.filter(day => day.date <= date).map(day => day.amount),
-  );
 }
 
 /**
@@ -247,6 +251,19 @@ export function rangeStart(
     monthUtils.parseDate(subtractMonths(today, months)),
   );
   return start < first ? first : start;
+}
+
+/** Whether the history goes back as far as the range asks. */
+export function coversRange(
+  range: WealthRange,
+  today: string,
+  earliest: string | null,
+): boolean {
+  return (
+    range !== 'All' &&
+    earliest !== null &&
+    rangeStart(range, today, earliest) > earliest
+  );
 }
 
 function subtractMonths(day: string, months: number) {

@@ -134,6 +134,26 @@ describe('a bank account linked again', () => {
     });
   });
 
+  it('never merges two accounts the owner called different into one', () => {
+    ended.clear();
+    const one = link('old');
+    const two = link('older');
+    store().mapAccount(one, 'budget-a', 'actual-1', null);
+    store().mapAccount(two, 'budget-a', 'actual-2', null, {
+      confirmDistinct: one,
+    });
+    ended = new Set(['old', 'older']);
+    const after = link('new');
+    expect(verdicts()).toEqual({
+      [one]: { supersededBy: null, maybeSameAs: [after] },
+      [two]: { supersededBy: null, maybeSameAs: [after] },
+      [after]: {
+        supersededBy: null,
+        maybeSameAs: expect.arrayContaining([one, two]),
+      },
+    });
+  });
+
   it('is neither for an unlike account, or one the owner called different', () => {
     const before = link('old');
     link('other', { fingerprint: 'fixture|ins-1|loan|student|9999' });

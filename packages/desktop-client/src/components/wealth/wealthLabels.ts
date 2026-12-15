@@ -26,10 +26,10 @@ export function classLabel(t: TFunction, entry: WealthClass): string {
   }
 }
 
-/** What the range's change is measured over. */
+/** What a change is measured over; null when not a whole range. */
 export function rangeLabel(
   t: TFunction,
-  range: WealthRange,
+  range: WealthRange | null,
   since: string,
 ): string {
   switch (range) {
@@ -75,7 +75,7 @@ export function accountFreshness(
       return { label: `! ${t('disconnected')}`, isProblem: true };
     }
     for (const { provider, connectionId } of account.connections) {
-      const connection = sources.connections.find(
+      const connection = sources.connections?.find(
         entry =>
           entry.provider === provider && entry.connectionId === connectionId,
       );

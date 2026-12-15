@@ -44,6 +44,8 @@ function endAt(
     hasHistory: true,
     openedOn: before.length > 0 ? old.openedOn : null,
     continuedBy: next.name,
+    endedOn: end,
+    disagreement: null,
     days:
       held === 0
         ? before
@@ -67,9 +69,9 @@ function endAt(
 export function joinRelinked(
   accounts: readonly WealthAccount[],
   sourceRows: WealthLedger['sourceRows'],
-  sources: WealthSources | null,
+  sources: WealthSources,
 ): WealthAccount[] {
-  if (!sources) return [...accounts];
+  if (sources.accounts === null) return [...accounts];
   const links = linksByAccount(sources);
   const filledBy = sourcesByAccount(sourceRows, links);
   const bankAccounts = new Map(

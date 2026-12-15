@@ -1217,8 +1217,15 @@ match the implemented code and remaining limitations are explicit.
 - **Unknown values:** a connected account with neither a starting balance nor a
   bank balance is unknown, left out of totals, and counted beside them. An
   account's starting balance is not a change in net worth.
+- **A failed read is not an empty answer.** The server's three answers stand
+  alone. Without the account list, every account a bank ever filled is unknown,
+  and one kept by hand counts. An ended session is a failure too.
+- **The bank's figure wins** where the account page's balance check finds a
+  difference; money the rows do not explain counts as held from the start, so
+  it is no change.
 - **A bank account linked again counts once, when that is certain.** The server
-  decides (`supersededBy`) and sends account IDs only. The old budget account
+  decides (`supersededBy`) and sends account IDs only. Two accounts that ever
+  shared a connection, or that the owner told apart, are never certain. The old budget account
   is found by its mapping or by the import IDs its source wrote, and ends on
   the day the new one starts; the hand-over is no change. A likeness that is
   not certain (`maybeSameAs`) merges nothing: both count, and Wealth asks under
