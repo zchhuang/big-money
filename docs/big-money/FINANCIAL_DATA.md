@@ -672,9 +672,10 @@ first, so it is the difference between two figures a person could check.
 - It is also unknown until the connection's activity answers for the whole
   period: read from the earlier close's day to the price's, with no record
   refused, and asked for after this price was first read. A split nobody has
-  reported yet would otherwise read as a crash. Plaid's activity is read about
-  once a day and its holdings about every six hours, so a new price can wait
-  up to a day for its change.
+  reported yet would otherwise read as a crash. A refresh reads
+  Plaid's activity in the same job when the holdings changed, so a new close
+  normally has its change when the job ends. If that read fails, the change
+  waits for the next refresh.
 - Shares bought that day count as if held since the close before.
 - Cash has none.
 

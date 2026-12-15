@@ -63,12 +63,17 @@ export function coveredAfterRead(
 }
 
 /**
- * The read a refresh makes now, or null when the last one was within a day.
+ * The read a refresh makes now, or null when the last one was within a day
+ * and the holdings have not changed since.
  * It runs to today from a month back, or from where the covered span ends if
  * that is earlier, so the span stays one window; never past Plaid's history.
  */
 export function trailingRead(stored: ActivityWindow | null, now: Date) {
-  if (stored && now.getTime() - Date.parse(stored.readAt) < REREAD_AFTER_MS) {
+  if (
+    stored &&
+    !stored.isBehindHoldings &&
+    now.getTime() - Date.parse(stored.readAt) < REREAD_AFTER_MS
+  ) {
     return null;
   }
   const today = calendarToday(now);
