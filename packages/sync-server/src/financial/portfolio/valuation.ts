@@ -313,15 +313,3 @@ export function valueDays(
   }
   return points;
 }
-
-/**
- * The weekday before `date` (YYYY-MM-DD): the last close a price should be
- * as of. Market holidays are not known here (W8.1's calendar).
- */
-export function previousWeekday(date: string): string {
-  const day = new Date(`${date}T00:00:00Z`);
-  do {
-    day.setUTCDate(day.getUTCDate() - 1);
-  } while (day.getUTCDay() === 0 || day.getUTCDay() === 6);
-  return day.toISOString().slice(0, 10);
-}

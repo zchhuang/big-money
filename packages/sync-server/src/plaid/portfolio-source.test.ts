@@ -542,6 +542,10 @@ describe('Plaid portfolio adapter', () => {
     const summary = run();
     expect(summary.rejected).toEqual([]);
     expect(summary.portfolio?.activity).toMatchObject({ created: 2 });
+    // Dated when Plaid was asked for activity, not when this batch was made.
+    expect(
+      db.prepare('SELECT read_at FROM portfolio_activity_coverage').all(),
+    ).toEqual([{ read_at: '2026-12-11T12:00:00Z' }]);
   });
 
   it('leaves out a malformed activity row dated outside the window', () => {

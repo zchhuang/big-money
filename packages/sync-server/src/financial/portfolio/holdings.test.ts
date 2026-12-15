@@ -9,7 +9,7 @@ import { createFinancialStore } from '#financial/store';
 import { createVault } from '#plaid/vault';
 import { addPerson, createOwnerTables } from '#profiles/testing';
 
-import type { SourceActivity, SourcePosition } from './models';
+import type { SourceActivity, SourcePosition, SourceSecurity } from './models';
 import { addActivityCoverage, dropActivityCoverage } from './schema';
 import { FIXTURE_SECURITIES } from './testing';
 
@@ -36,9 +36,15 @@ type Read = {
   positions?: SourcePosition[];
   activity?: Array<Partial<SourceActivity>>;
   window?: { from: string; to: string } | null;
+  /** When the activity was read from the broker, if before the holdings. */
+  activityReadAt?: string;
+  /** Fields of the fund's security record. */
+  security?: Partial<SourceSecurity>;
+  /** The hour this batch was read, when a day has several. */
+  hour?: string;
 };
 // One read of a broker holding shares of the index fund. The batch's version
-// is its day, so a later day is a later read.
+// is its day and hour, so a later one is a later read.
 function read(
   {
     broker = 'one',
@@ -53,13 +59,16 @@ function read(
     positions,
     activity = [],
     window = { from: '2026-01-01', to: day },
+    hour = '22',
+    activityReadAt = `${day}T${hour}:00:00Z`,
+    security = {},
   }: Read,
   into = store,
 ) {
   const batch: SourceBatch = {
     source: { provider: 'fixture-broker', connectionId: broker },
-    version: Number(day.replaceAll('-', '')),
-    observedAt: `${day}T22:00:00Z`,
+    version: Number(`${day.replaceAll('-', '')}${hour}`),
+    observedAt: `${day}T${hour}:00:00Z`,
     accounts: [
       {
         externalId: 'account',
@@ -75,6 +84,7 @@ function read(
         type,
         closePrice: { code: 'USD', units: close, scale: 2 },
         closePriceAsOf: closed,
+        ...security,
       },
       { ...FIXTURE_SECURITIES[5] },
     ],
@@ -100,6 +110,7 @@ function read(
       ? {
           activity: {
             window,
+            readAt: activityReadAt,
             records: activity.map((patch, index) => ({
               externalId: `activity-${index}`,
               sourceAccountId: 'account',
@@ -204,6 +215,109 @@ describe('day change', () => {
     expect(change()).toEqual([null]);
   });
 
+  // 100 shares at $1,200 split 10:1. Compared as they are, the two prices
+  // make a fall of $1,079,000.
+  const split = {
+    type: 'transfer',
+    subtype: 'split',
+    securityExternalId: 'fx-index',
+  } as const;
+  const friday = { day: '2026-12-11', price: '120000', shares: '100' };
+  const monday = { day: '2026-12-14', price: '12100', shares: '1000' };
+
+  it('is unknown when the split is dated the day of the close before', () => {
+    read(friday);
+    read({ ...monday, activity: [{ ...split, date: '2026-12-11' }] });
+    expect(change()).toEqual([null]);
+  });
+
+  it('is unknown until activity is read after the price, then finds the split, dated late', () => {
+    read(friday);
+    read({ ...monday, activityReadAt: '2026-12-14T10:00:00Z' });
+    expect(change()).toEqual([null]);
+    read({
+      ...monday,
+      day: '2026-12-15',
+      priced: monday.day,
+      activity: [split],
+    });
+    expect(change()).toEqual([null]);
+  });
+
+  it.each<[string, Partial<Read>]>([
+    ['was never read', { window: null }],
+    [
+      'starts after the close before',
+      { window: { from: '2026-12-12', to: '2026-12-14' } },
+    ],
+    [
+      'ends before the price',
+      { window: { from: '2026-01-01', to: '2026-12-13' } },
+    ],
+    ['had a record refused', { activity: [{ amount: dollars('ten') }] }],
+  ])('is unknown when activity %s', (_case, patch) => {
+    read({ ...friday, window: null });
+    read({ ...monday, ...patch });
+    expect(change()).toEqual([null]);
+  });
+
+  it('is unknown when only another broker reports the split', () => {
+    read(friday);
+    read({ ...friday, broker: 'two', shares: '1' });
+    read(monday);
+    read({
+      ...monday,
+      broker: 'two',
+      shares: '10',
+      activity: [{ ...split, date: '2026-12-14' }],
+    });
+    expect(change()).toEqual([null, null]);
+  });
+
+  it("finds another broker's split while one has no close to match by", () => {
+    read(friday);
+    read({ ...friday, broker: 'two', shares: '1' });
+    read({ ...monday, security: { closePrice: null, closePriceAsOf: null } });
+    read({
+      ...monday,
+      broker: 'two',
+      shares: '10',
+      activity: [{ ...split, date: '2026-12-14' }],
+    });
+    expect(change()).toEqual([null, null]);
+  });
+
+  it("keeps Friday's change when the price is dated again on Saturday", () => {
+    read({ day: '2026-12-10', price: '10000' });
+    read({ day: '2026-12-11', price: '11000' });
+    const want = {
+      on: '2026-12-11',
+      since: '2026-12-10',
+      amount: dollars('10000'),
+      previousValue: dollars('100000'),
+    };
+    expect(change()).toEqual([want]);
+    read({ day: '2026-12-12', price: '11000' });
+    expect(change()).toEqual([want]);
+    // And Monday still compares with Friday.
+    read({ day: '2026-12-14', price: '11500' });
+    expect(change()[0]).toMatchObject({
+      since: '2026-12-11',
+      amount: dollars('5000'),
+    });
+  });
+
+  it('compares the day after a market holiday with the day before it', () => {
+    // Thanksgiving is 2026-11-26, a Thursday.
+    read({ day: '2026-11-25', price: '10000' });
+    read({ day: '2026-11-27', price: '10100' });
+    expect(change()[0]).toMatchObject({
+      on: '2026-11-27',
+      since: '2026-11-25',
+      amount: dollars('1000'),
+    });
+  });
+
   it('gains on a short position when the price falls', () => {
     read({ day: '2026-12-10', price: '10000' });
     read({ day: '2026-12-11', price: '9900', position: { side: 'short' } });
@@ -244,7 +358,7 @@ describe('money added', () => {
         p.date,
         p.value?.minor,
         p.added && p.added.minor,
-        p.started.minor,
+        p.started && p.started.minor,
       ]);
 
   it('tells a deposit from the market, on each day the value changed', () => {
@@ -283,6 +397,48 @@ describe('money added', () => {
     expect(added().map(([, , minor]) => minor)).toEqual(['0', '500', '0']);
   });
 
+  it('is unknown for a deposit made after activity was read, then known', () => {
+    read({ day: '2026-12-10', price: '10000' });
+    const morning = { activityReadAt: '2026-12-11T10:00:00Z' };
+    read({ day: '2026-12-11', price: '10000', shares: '110', ...morning });
+    expect(added()[1]).toEqual(['2026-12-11', '1100000', null, '0']);
+    read({
+      day: '2026-12-12',
+      price: '10000',
+      shares: '110',
+      priced: '2026-12-11',
+      activity: [{ date: '2026-12-11', amount: dollars('1000000') }],
+    });
+    expect(added()[1]).toEqual(['2026-12-11', '1100000', '1000000', '0']);
+  });
+
+  it("is unknown after a deposit on an account's first day: it may be in its first value", () => {
+    read({ day: '2026-12-10', price: '10000', hour: '10' });
+    read({
+      day: '2026-12-11',
+      price: '10000',
+      shares: '110',
+      activity: [{ date: '2026-12-10', amount: dollars('1000000') }],
+    });
+    expect(added()).toEqual([
+      ['2026-12-10', '100000', '0', '100000'],
+      ['2026-12-11', '1100000', null, '0'],
+    ]);
+  });
+
+  it('does not call a value first known later a gain', () => {
+    read({
+      day: '2026-12-10',
+      price: '10000',
+      position: { price: null, priceAsOf: null },
+    });
+    read({ day: '2026-12-11', price: '10000', shares: '500' });
+    expect(added()).toEqual([
+      ['2026-12-10', undefined, '0', null],
+      ['2026-12-11', '5000000', null, '0'],
+    ]);
+  });
+
   it('is unknown when an account empties: its source may have dropped it', () => {
     read({ day: '2026-12-10', price: '10000' });
     read({ day: '2026-12-11', price: '10000', positions: [] });
@@ -309,6 +465,30 @@ describe('money added', () => {
 });
 
 describe('activity coverage', () => {
+  it('is added to a database with rows: unknown until the next refresh', () => {
+    read({ day: '2026-12-10', price: '10000' });
+    read({ day: '2026-12-11', price: '10100' });
+    const tables = () =>
+      db
+        .prepare<[], { name: string }>(
+          "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE 'portfolio_%' OR name LIKE 'financial_%') AND name <> 'portfolio_activity_coverage' ORDER BY name",
+        )
+        .all()
+        .map(({ name }) => [name, db.prepare(`SELECT * FROM ${name}`).all()]);
+    // The database as it was before this migration.
+    dropActivityCoverage(db);
+    const before = tables();
+    addActivityCoverage(db);
+    expect(tables()).toEqual(before);
+    const history = () =>
+      store.portfolioHoldings().history[0].points.map(p => p.added?.minor);
+    expect(change()).toEqual([null]);
+    expect(history()).toEqual(['0', undefined]);
+    read({ day: '2026-12-14', price: '10200' });
+    expect(change()[0]?.amount).toEqual(dollars('1000'));
+    expect(history()).toEqual(['0', '0', '0']);
+  });
+
   it('ignores an older read, and is deleted with its profile', () => {
     read({ day: '2026-12-11', price: '10000' });
     read({ day: '2026-12-10', price: '10000' });

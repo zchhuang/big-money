@@ -87,6 +87,7 @@ function batch(patch: Partial<SourceBatch> = {}): SourceBatch {
     holdings: [{ sourceAccountId: 'brokerage', positions: [position()] }],
     activity: {
       window: { from: '2026-11-01', to: '2026-12-11' },
+      readAt: '2026-12-11T12:00:00Z',
       records: [activity()],
     },
     ...patch,
@@ -211,6 +212,7 @@ describe('portfolio ingestion', () => {
       holdings: [{ sourceAccountId: 'brokerage', positions: [] }],
       activity: {
         window: { from: '2026-11-01', to: '2026-12-11' },
+        readAt: '2026-12-11T12:00:00Z',
         records: [activity({ description: 'Corrected description' })],
       },
     });
@@ -258,6 +260,7 @@ describe('portfolio ingestion', () => {
         holdings: [{ sourceAccountId: 'brokerage', positions: [] }],
         activity: {
           window: { from: '2026-11-01', to: '2026-12-11' },
+          readAt: '2026-12-11T12:00:00Z',
           records: [activity({ description: 'Older text' })],
         },
       }),
@@ -452,6 +455,7 @@ describe('portfolio ingestion', () => {
         accounts,
         activity: {
           window: { from: '2026-11-01', to: '2026-12-11' },
+          readAt: '2026-12-11T12:00:00Z',
           records: [activity({ sourceAccountId: 'ira' })],
         },
       }),
@@ -474,6 +478,7 @@ describe('portfolio ingestion', () => {
         ],
         activity: {
           window: { from: '2026-11-01', to: '2026-12-11' },
+          readAt: '2026-12-11T12:00:00Z',
           records: [activity(), malformed],
         },
       }),
@@ -550,6 +555,7 @@ describe('portfolio ingestion', () => {
         ],
         activity: {
           window: { from: '2026-11-01', to: '2026-12-11' },
+          readAt: '2026-12-11T12:00:00Z',
           records: [activity({ quantity: { units: '250', scale: 2 } })],
         },
       }),
@@ -739,6 +745,7 @@ describe('portfolio ingestion', () => {
         holdings: [{ sourceAccountId: 'checking', positions: [position()] }],
         activity: {
           window: { from: '2026-11-01', to: '2026-12-11' },
+          readAt: '2026-12-11T12:00:00Z',
           records: [activity({ sourceAccountId: 'checking' })],
         },
       }),
@@ -780,6 +787,7 @@ describe('portfolio ingestion', () => {
         version: 2,
         activity: {
           window: { from: '2026-11-01', to: '2026-12-11' },
+          readAt: '2026-12-11T12:00:00Z',
           records: [
             activity({ fees: { ...usd, minor: '-100' } }),
             activity({
@@ -817,6 +825,7 @@ describe('portfolio ingestion', () => {
         holdings: [],
         activity: {
           window: { from: '2026-11-01', to: '2026-12-11' },
+          readAt: '2026-12-11T12:00:00Z',
           records: [
             activity({ externalId: 'act-late', date: '2026-12-12' }),
             activity({
@@ -854,6 +863,7 @@ describe('portfolio ingestion', () => {
         ],
         activity: {
           window: { from: '2026-11-01', to: '2026-12-11' },
+          readAt: '2026-12-11T12:00:00Z',
           records: [activity({ description: 'Different' })],
         },
       }),
@@ -878,6 +888,7 @@ describe('portfolio ingestion', () => {
         batch({
           activity: {
             window: { from: '2026-12-11', to: '2026-11-01' },
+            readAt: '2026-12-11T12:00:00Z',
             records: [],
           },
         }),
@@ -977,7 +988,11 @@ describe('activity missing from a re-read window', () => {
         version,
         observedAt: `2026-12-1${version}T12:00:00Z`,
         holdings: [],
-        activity: { window: { from: '2026-11-01', to: '2026-12-11' }, records },
+        activity: {
+          window: { from: '2026-11-01', to: '2026-12-11' },
+          readAt: '2026-12-11T12:00:00Z',
+          records,
+        },
         ...patch,
       }),
     );
@@ -1045,6 +1060,7 @@ describe('activity missing from a re-read window', () => {
         holdings: [],
         activity: {
           window: { from: '2026-12-05', to: '2026-12-11' },
+          readAt: '2026-12-11T12:00:00Z',
           records: [],
         },
       }),
@@ -1090,6 +1106,7 @@ describe('activity missing from a re-read window', () => {
         holdings: [],
         activity: {
           window: { from: '2026-11-01', to: '2026-12-11' },
+          readAt: '2026-12-11T12:00:00Z',
           records: [],
         },
       }),
