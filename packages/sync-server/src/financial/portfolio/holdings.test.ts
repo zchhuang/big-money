@@ -383,12 +383,12 @@ describe('money added', () => {
       day: '2026-12-11',
       price: '10100',
       shares: '12',
-      activity: [{ amount: dollars('20000') }, bought('2', '-20200')],
+      activity: [{ amount: dollars('20200') }, bought('2', '-20200')],
     });
     expect(added()).toEqual([
       ['2026-12-10', '100000', '0', '100000'],
-      // 21,200 more, of which 20,000 was put in.
-      ['2026-12-11', '121200', '20000', '0'],
+      // 21,200 more, of which 20,200 was put in.
+      ['2026-12-11', '121200', '20200', '0'],
     ]);
   });
 
@@ -408,9 +408,13 @@ describe('money added', () => {
     read({
       day: '2026-12-14',
       price: '10200',
-      activity: [{ date: '2026-12-11', amount: dollars('500') }],
+      shares: '11',
+      activity: [
+        { date: '2026-12-11', amount: dollars('10150') },
+        bought('1', '-10150', '2026-12-14'),
+      ],
     });
-    expect(added().map(([, , minor]) => minor)).toEqual(['0', '500', '0']);
+    expect(added().map(([, , minor]) => minor)).toEqual(['0', null, '10150']);
   });
 
   it('is unknown for a deposit made after activity was read, then known', () => {
@@ -456,6 +460,21 @@ describe('money added', () => {
       ['2026-12-10', undefined, '0', null],
       ['2026-12-11', '5000000', null, '0'],
     ]);
+  });
+
+  it('is unknown for a deposit that is not invested, where no cash is listed', () => {
+    read({ day: '2026-12-10', price: '10000' });
+    const deposit = { date: '2026-12-11', amount: dollars('1000000') };
+    read({ day: '2026-12-11', price: '10100', activity: [deposit] });
+    // $10,000 in and the value as it was would read as $10,000 lost.
+    expect(added()[1][2]).toBeNull();
+    read({
+      day: '2026-12-14',
+      price: '10000',
+      shares: '110',
+      activity: [deposit, bought('100', '-1000000')],
+    });
+    expect(added().map(([, , minor]) => minor)).toEqual(['0', null, '1000000']);
   });
 
   it('is unknown when an account empties: its source may have dropped it', () => {
@@ -588,15 +607,16 @@ describe('activity the broker posts late, or not at all', () => {
         ],
       },
     ],
-    ['cents of interest nobody posted', { cents: '100043' }],
-    [
-      'a buy whose shares and cash have not moved yet',
-      { activity: [trade('buy', '5', '-50500')] },
-    ],
   ])('keeps an ordinary day with %s known', (_case, patch) => {
     day(patch);
     expect(fundChange()).toBe(`${Number(patch.shares ?? 10) * 100}`);
     expect(added()).toEqual(['0', '0']);
+  });
+
+  it('does not know the money added when a cent is unexplained', () => {
+    // A lost $1.80 fee once passed for a $1.81 one that had not settled.
+    day({ cents: '100001' });
+    expect(added()).toEqual(['0', undefined]);
   });
 
   it('is unknown after a split the broker has not posted', () => {
@@ -636,7 +656,10 @@ describe('activity the broker posts late, or not at all', () => {
         cents: '1100000',
         activity: [{ ...deposit, date }],
       });
-      expect(added()).toEqual(['0', '1000000', '0']);
+      // Two days in one step, when its record is dated after its cash.
+      expect(added()).toEqual(
+        date === friday ? ['0', '1000000', '0'] : ['0', undefined, '1000000'],
+      );
     },
   );
 
@@ -644,7 +667,49 @@ describe('activity the broker posts late, or not at all', () => {
     const activity = [{ ...deposit, date: friday }];
     day({ activity });
     day({ day: monday, price: '10200', cents: '1100000', activity });
-    expect(added()).toEqual(['0', '0', '1000000']);
+    expect(added()).toEqual(['0', undefined, '1000000']);
+  });
+
+  it('waits for a buy to settle: its shares alone are not a gain', () => {
+    const buy = { ...trade('buy', '4', '-40000'), date: friday };
+    day({ shares: '14', activity: [buy] });
+    expect(added()).toEqual(['0', undefined]);
+    day({ day: monday, shares: '14', cents: '60000', activity: [buy] });
+    const { points } = store.portfolioHoldings().history[0];
+    // Thursday to Monday: $14 up, all of it the market's, and nothing between.
+    expect(points.map(p => [p.value?.minor, p.added?.minor])).toEqual([
+      ['200000', '0'],
+      ['241400', undefined],
+      ['201400', '0'],
+    ]);
+    expect(points.map(p => p.addedSince)).toEqual([null, null, thursday]);
+  });
+
+  it.each([
+    [
+      'a buy of 10 shares, a later split of 10 into 20',
+      trade('buy', '10', '-100000'),
+      { price: '5000', shares: '20' },
+    ],
+    [
+      'a deposit of $500, a later dividend of $500',
+      { amount: dollars('50000') },
+      { cents: '150000' },
+    ],
+  ])('never uses a record again: %s', (_case, record, unposted) => {
+    // Its own change was in Thursday's read already.
+    const activity = [{ ...record, date: '2026-12-08' }];
+    day({ ...unposted, activity });
+    expect(added()).toEqual(['0', undefined]);
+    if ('shares' in unposted) expect(fundChange()).toBeUndefined();
+  });
+
+  it('starts to count again after a record that never comes', () => {
+    day({ cents: '1100000' });
+    for (const on of ['14', '15', '16', '17', '18', '21']) {
+      day({ day: `2026-12-${on}`, price: `102${on}`, cents: '1100000' });
+    }
+    expect(added()).toEqual(['0', undefined, '0', '0', '0', '0', '0', '0']);
   });
 
   it('is unknown when an unposted deposit was invested the same day', () => {
@@ -679,10 +744,28 @@ describe('activity the broker posts late, or not at all', () => {
     day({ rejected: refused('2026-02-10') });
     expect([fundChange(), added()]).toEqual(['1000', ['0', '0']]);
     day({ day: monday, price: '10200', rejected: refused(friday) });
-    expect(added()).toEqual(['0', undefined, '0']);
+    expect(added()).toEqual(['0', undefined, undefined]);
     expect(fundChange()).toBeUndefined();
-    day({ day: '2026-12-15', price: '10300', rejected: refused() });
-    expect(added()).toEqual(['0', undefined, undefined, undefined]);
+    for (const on of ['15', '16', '17', '18', '21']) {
+      day({
+        day: `2026-12-${on}`,
+        price: `103${on}`,
+        rejected: refused(friday),
+      });
+    }
+    // The days before it, then from the first quiet day after it.
+    expect(added().map(minor => minor === '0')).toEqual([
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+    ]);
+    day({ day: '2026-12-22', price: '10400', rejected: refused() });
+    expect(added().slice(1).filter(Boolean)).toEqual([]);
   });
 });
 

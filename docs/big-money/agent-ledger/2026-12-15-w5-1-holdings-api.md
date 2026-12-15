@@ -29,7 +29,16 @@
   made figures unknown instead of a loss or a gain
   (`portfolio/explanation.ts`); records up to four days early or late still
   match.
-- **Limits:** a broker that moves a trade's shares and cash on different days
-  leaves money added unknown for both. Money added is unknown until a refresh after deploy records the
+- **Third review (same day):** the four-day matching was replaced, not patched.
+  It gave a wrong number for a buy whose cash settled a day later, used one
+  record for two changes, and read an uninvested deposit as a loss where no
+  cash is listed. `portfolio/checkpoints.ts` (was `explanation.ts`) now compares
+  two reads with all the records between them; points gained `addedSince`.
+  `random-histories.test.ts` plays seeded account histories. 32,000 of them gave
+  no wrong figure in a one-off run; the suite plays 2,000. Days covered: 100%
+  with complete records, 94% when some settle late, 66% when some are late or
+  lost, 9% where cash is never listed and not all invested.
+- **Limits:** a lost record and a waiting one of exactly the same size cannot be
+  told apart, so the simulator leaves those out. Money added is unknown until a refresh after deploy records the
   dates its activity covers. Subtype rules follow Plaid's list; no real or
   Sandbox broker data was read.
