@@ -15,3 +15,10 @@
   line.
 - **After #124's review:** a holding ID can change, so the route finds a
   holding by any of its securities' IDs and an old link still works.
+- **Screens review (same day):** dividends in different currencies are never
+  added together. A cost shows even where the gain cannot be worked out (no
+  price, or a short); a gain's percentage is of the cost it came from
+  (`gainBase`), and a short's cost stays out of a total with long holdings. Each
+  lot's value is its part of the position's, so the lots add up to it, also when
+  only the broker's value is known. Lots and "Where you hold it" total the
+  shares.

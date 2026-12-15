@@ -474,6 +474,9 @@ with its full detail, under a short summary. `components/portfolio/`.
 - **Not known:** "unknown", dim; "not yet" for a price that is a day behind.
   Never 0.00. A sum that leaves something out carries `*` and a note under the
   table says what. Cash has no price, cost or gain: "—".
+- **Days apart:** day change is for one day. A coin priced after it keeps its own
+  change on its row, and the total counts it as "priced later".
+- **Privacy mode** blurs money, quantities and differences here, on phones too.
 
 ### Stat Strip
 
