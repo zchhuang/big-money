@@ -462,7 +462,7 @@ export function createPlaidService(
         p => !products.includes(p),
       );
       const request: LinkTokenCreateRequest = {
-        client_name: 'Know Thy Wealth',
+        client_name: 'Big Money',
         language: 'en',
         country_codes: config.countryCodes,
         user: {

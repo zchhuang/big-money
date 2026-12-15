@@ -38,10 +38,7 @@ const tableClass = css({
   '& thead td, & tbody td': { textAlign: 'right' },
 });
 
-const figureStyle = {
-  ...styles.tnum,
-  fontFamily: 'var(--font-family-figure)',
-} as const;
+const figureStyle = styles.tnum;
 
 type BalanceSheetProps = {
   title: string;

@@ -98,7 +98,7 @@ export function watchSyncServerStartup({
         case SERVER_STARTED:
           settled = true;
           clearTimeout(timer);
-          log('info', 'Sync-Server: Know Thy Wealth Sync Server has started!');
+          log('info', 'Sync-Server: Big Money Sync Server has started!');
           settle.resolve();
           break;
         case SERVER_BACKING_UP:

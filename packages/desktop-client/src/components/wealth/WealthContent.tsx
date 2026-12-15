@@ -72,10 +72,7 @@ export function WealthContent({
       !account.hasHistory &&
       account.knownFrom === null,
   );
-  const figure = {
-    ...styles.tnum,
-    fontFamily: 'var(--font-family-figure)',
-  } as const;
+  const figure = styles.tnum;
   const isPrivate = usePrivacyMode();
   const netWorth =
     total.balance.value === null

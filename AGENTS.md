@@ -56,9 +56,9 @@ task's entry or append to the frozen `AGENT_LEDGER.md` archive.
 ## Big Money Design Direction
 
 Big Money has its own visual identity, decided on 2026-11-14: **"Night Shift"
-with the "Bullion" palette** — dark by default, IBM Plex Mono figures, IBM Plex
-Sans text, one gold signal color, plus a warmer, dimmer **Late** mode. The theme
-and navigation are implemented; DESIGN.md section 0 lists what is not.
+with the "Bullion" palette** — dark by default, Figtree for text and figures, one
+gold signal color, plus a warmer, dimmer **Late** mode. The theme and navigation
+are implemented; DESIGN.md section 0 lists what is not.
 
 Before designing, restyling, or reviewing any UI:
 

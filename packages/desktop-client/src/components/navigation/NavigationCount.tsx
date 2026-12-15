@@ -8,7 +8,7 @@ type NavigationCountProps = {
 };
 
 /**
- * The count beside a navigation link: Mono, in the needs-you color, and
+ * The count beside a navigation link: in the needs-you color, and
  * nothing at all at zero. Screen readers hear the link's name followed by
  * `label`; the bare figure is hidden from them.
  *
@@ -23,7 +23,6 @@ export function NavigationCount({ count, label }: NavigationCountProps) {
       style={{
         ...styles.tnum,
         marginLeft: 6,
-        fontFamily: 'var(--font-family-figure)',
         fontSize: 12,
         color: theme.warningText,
       }}

@@ -1,6 +1,6 @@
 # Profiles, Ownership, and Scope (W6)
 
-This contract says who owns each Know Thy Wealth record and how every query is
+This contract says who owns each Big Money record and how every query is
 limited to its owner. It is the W6.1 model the user chose on 2026-12-08, built
 on the per-user accounts of [USER_ACCOUNTS.md](USER_ACCOUNTS.md). Code:
 `packages/sync-server/src/profiles/`, the shared middleware in

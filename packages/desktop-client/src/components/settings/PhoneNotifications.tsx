@@ -165,7 +165,7 @@ function KeyPanel({
       <Text
         style={{
           ...styles.smallText,
-          fontFamily: 'var(--font-family-figure)',
+          fontFamily: 'var(--font-family-code)',
           color: theme.pageText,
           userSelect: 'all',
           wordBreak: 'break-all',
@@ -292,7 +292,6 @@ function ChannelRow({
         <Text
           style={{
             ...styles.smallText,
-            fontFamily: 'var(--font-family-figure)',
             color: state.color,
           }}
         >

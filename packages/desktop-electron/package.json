@@ -3,7 +3,7 @@
   "version": "26.11.0",
   "description": "A simple and powerful personal finance system",
   "homepage": "https://github.com/zchhuang/big-money",
-  "author": "Know Thy Wealth contributors",
+  "author": "Big Money contributors",
   "main": "build/desktop-electron/index.js",
   "scripts": {
     "clean": "rm -rf dist",
@@ -60,7 +60,7 @@
       "icon": "icons/icon.icns",
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
-      "artifactName": "KnowThyWealth-mac-${arch}.${ext}",
+      "artifactName": "BigMoney-mac-${arch}.${ext}",
       "target": [
         {
           "target": "dmg",
@@ -81,7 +81,7 @@
           ]
         }
       ],
-      "artifactName": "KnowThyWealth-linux-${arch}.${ext}",
+      "artifactName": "BigMoney-linux-${arch}.${ext}",
       "extraResources": [
         "extra-resources/linux"
       ],
@@ -113,14 +113,14 @@
         }
       ],
       "icon": "icons/icon.png",
-      "artifactName": "KnowThyWealth-windows-${arch}.${ext}"
+      "artifactName": "BigMoney-windows-${arch}.${ext}"
     },
     "appx": {
       "identityName": "KnowThyWealth.Desktop",
-      "publisherDisplayName": "Know Thy Wealth",
-      "displayName": "Know Thy Wealth"
+      "publisherDisplayName": "Big Money",
+      "displayName": "Big Money"
     },
     "npmRebuild": false
   },
-  "productName": "Know Thy Wealth"
+  "productName": "Big Money"
 }

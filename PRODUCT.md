@@ -36,7 +36,7 @@ See [ROADMAP.md](docs/big-money/ROADMAP.md) for workstreams and what is actually
 ## Brand Personality
 
 A terminal you trust: dense, direct, and calm. Big Money is dark by default and
-speaks plainly. Figures are set in monospace and carry the screen; one gold
+speaks plainly. Figures line up in columns and carry the screen; one gold
 signal color says "act here" and nothing else competes with it. The name is a
 little cheeky; the interface is not.
 
@@ -49,12 +49,12 @@ little cheeky; the interface is not.
 - Corporate banking portals: ornamental gold, enterprise chrome, legalese
   energy.
 - Hacker cosplay: green-on-black, fake scanlines, ASCII decoration. Monospace is
-  for figures and identifiers, not for mood.
+  for keys and commands, not for money or mood.
 
 ## Design Principles
 
 - **The numbers are the interface.** Financial figures are the primary content.
-  They are monospaced, right-aligned, and never decorated.
+  They are tabular, right-aligned, and never decorated.
 - **One signal.** Gold means the primary action, the current selection, or the
   thing that needs the user. If everything is gold, nothing is.
 - **Say where it came from.** Every balance and transaction can show its source

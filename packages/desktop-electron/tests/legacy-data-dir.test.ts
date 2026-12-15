@@ -9,7 +9,38 @@ import {
   COPIED_MARKER,
   copyLegacyUserData,
   FAILED_MARKER,
+  pinUserDataDir,
+  userDataDir,
 } from '../legacy-data-dir';
+
+describe('pinUserDataDir', () => {
+  // Electron names the folder after the app until it is told otherwise.
+  function fakeApp(switches: string[] = []) {
+    const paths: Record<string, string> = {
+      appData: '/data',
+      userData: path.join('/data', 'Big Money'),
+    };
+    return {
+      getPath: (name: string) => paths[name],
+      setPath: (name: string, value: string) => {
+        paths[name] = value;
+      },
+      commandLine: { hasSwitch: (name: string) => switches.includes(name) },
+    };
+  }
+
+  it('keeps the folder existing installs have, whatever the app is called', () => {
+    const app = fakeApp();
+    pinUserDataDir(app);
+    expect(app.getPath('userData')).toBe(path.join('/data', 'Know Thy Wealth'));
+  });
+
+  it('leaves a folder given on the command line alone', () => {
+    const app = fakeApp(['user-data-dir']);
+    pinUserDataDir(app);
+    expect(app.getPath('userData')).toBe(path.join('/data', 'Big Money'));
+  });
+});
 
 describe('copyLegacyUserData', () => {
   let appData: string;
@@ -17,8 +48,8 @@ describe('copyLegacyUserData', () => {
   let legacy: string;
 
   beforeEach(() => {
-    appData = fs.mkdtempSync(path.join(os.tmpdir(), 'ktw-appdata-'));
-    current = path.join(appData, 'Know Thy Wealth');
+    appData = fs.mkdtempSync(path.join(os.tmpdir(), 'big-money-appdata-'));
+    current = userDataDir(appData);
     legacy = path.join(appData, 'Actual');
   });
 

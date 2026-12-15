@@ -45,7 +45,6 @@ export function RecentChanges({ accounts }: { accounts: WealthAccount[] }) {
             <span
               style={{
                 ...styles.tnum,
-                fontFamily: 'var(--font-family-figure)',
                 fontSize: 12,
                 color: theme.pageTextSubdued,
                 width: 48,
