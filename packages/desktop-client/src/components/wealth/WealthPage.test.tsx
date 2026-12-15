@@ -357,9 +357,9 @@ describe('WealthPage', () => {
     expect(
       screen.getByRole('group', { name: 'Change in net worth' }),
     ).toHaveTextContent('0.00');
-    expect(
-      await row('Changes by account', /^Accounts added/),
-    ).toHaveTextContent('+6,000.00');
+    expect(await row('Changes by account', /^First counted/)).toHaveTextContent(
+      '+6,000.00',
+    );
   });
 
   it.each([
@@ -394,7 +394,7 @@ describe('WealthPage', () => {
     );
   });
 
-  it.each(['/wealth', '/wealth/made-of'])(
+  it.each(['/wealth', '/wealth/made-of', '/wealth/moved'])(
     'says on %s that an account counts from a bank reading',
     async path => {
       replies['bank-connections-get'] = {

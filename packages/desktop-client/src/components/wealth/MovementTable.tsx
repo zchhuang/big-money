@@ -13,6 +13,7 @@ import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
 
 import { ChangeFigure } from './ChangeFigure';
+import { hasUnknownStart } from './movement';
 import type { Movement } from './movement';
 import { UnknownCount } from './UnknownCount';
 import { classLabel, withMinus } from './wealthLabels';
@@ -118,10 +119,7 @@ export function MovementTable({ movement }: { movement: Movement }) {
                 </Link>
               </th>
               {figures(
-                balance(
-                  entry.start,
-                  startText(entry.account.balance === null ? 1 : 0),
-                ),
+                balance(entry.start, startText(hasUnknownStart(entry) ? 1 : 0)),
                 changeText(entry.change),
                 balance(entry.end, t('unknown')),
               )}
@@ -133,7 +131,7 @@ export function MovementTable({ movement }: { movement: Movement }) {
         {added.value !== 0 && (
           <tr>
             <th scope="row">
-              <Trans>Accounts added</Trans>
+              <Trans>First counted</Trans>
             </th>
             {figures(
               null,

@@ -76,10 +76,10 @@ export function MovementContent({
           ...steps,
           {
             key: 'added',
-            label: t('Added'),
+            label: t('First counted'),
             change: added.value,
             caption: short(added.value),
-            details: `${t('Accounts added')}: ${signed(added.value)}`,
+            details: `${t('First counted')}: ${signed(added.value)}`,
             isNeutral: true,
           },
         ];
@@ -95,16 +95,19 @@ export function MovementContent({
         end: balance(end),
       });
 
-  const notes = totalNotes(t, accounts, sources);
+  const notes = totalNotes(t, accounts, sources, locale);
   if (added.names.length > 0) {
     notes.push(
-      t('Added this month, and not a gain: {{names}}.', {
+      t('First counted this month, and not a gain: {{names}}.', {
         names: added.names.join(', '),
       }),
     );
   }
   const undated = accounts.filter(
-    account => account.balance !== null && !account.hasHistory,
+    account =>
+      account.balance !== null &&
+      !account.hasHistory &&
+      account.knownFrom === null,
   );
   if (undated.length > 0) {
     notes.push(

@@ -31,7 +31,7 @@ export type Movement = {
   end: number | null;
   change: Total;
   steps: MovementStep[];
-  /** Starting balances in the month: the total moved, and nobody gained. */
+  /** What first counted in the month: the total moved, and nobody gained. */
   added: { value: number; names: string[] };
   /** The class behind at least half of what went the total's way. */
   mainClass: WealthClass | null;
@@ -65,9 +65,10 @@ export function buildMovement(
       : monthUtils.lastDayOfMonth(month);
 
   const rows = accounts.map(account => {
-    const { balance, days, hasHistory } = account;
+    const { balance, days, hasHistory, knownFrom } = account;
     const first = days.at(0)?.date;
-    const isKnown = balance !== null;
+    // Before the first reading it was there, at a balance nobody knows.
+    const isKnown = balance !== null && (knownFrom === null || knownFrom <= to);
     const inMonth = days.filter(({ date }) => date > from && date <= to);
     return {
       account,
@@ -128,6 +129,19 @@ export function buildMovement(
   };
 }
 
+/** Whether it was there when the month began, at a balance nobody knows. */
+export function hasUnknownStart({
+  account,
+  start,
+}: {
+  account: WealthAccount;
+  start: number | null;
+}) {
+  return (
+    start === null && (account.balance === null || account.knownFrom !== null)
+  );
+}
+
 // An account added during the month had no start; one whose balance is not
 // known has an unknown one.
 function startOf(
@@ -139,7 +153,7 @@ function startOf(
       known.length === 0
         ? null
         : known.reduce((sum, { start }) => sum + (start ?? 0), 0),
-    unknown: rows.filter(({ account }) => account.balance === null).length,
+    unknown: rows.filter(hasUnknownStart).length,
   };
 }
 

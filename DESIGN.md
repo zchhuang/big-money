@@ -395,8 +395,8 @@ last, with arrows to the months before it.
   only the levels reached, and the panel says it does not start at zero. The ends
   are marks, not bars, so nothing suggests a share of the whole. On phone it is
   one bar a row.
-- **Not a gain:** an account added in the month has its own Chalk Dim bar and
-  table row, and stays out of the change.
+- **Not a gain:** an account first counted in the month has its own Chalk Dim
+  bar and table row, and stays out of the change.
 - **Beside and below:** the month's five largest transactions, leaving out moves
   between accounts; then every class with the accounts that changed. Start,
   changes and additions reach the end exactly.

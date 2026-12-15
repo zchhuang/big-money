@@ -22,6 +22,7 @@ function account(
     isPartial: false,
     hasHistory: true,
     openedOn: days.find(([, , opening]) => opening)?.[0] ?? null,
+    knownFrom: null,
     continuedBy: null,
     endedOn: null,
     maybeSameAs: [],
@@ -87,6 +88,20 @@ describe('buildMovement', () => {
     });
     // An account added in the month had no start, which is not unknown.
     expect(steps[1].start).toEqual({ value: null, unknown: 0 });
+  });
+
+  it('does not know an account before its first bank reading', () => {
+    const read = account('read', 'cash', [['2026-12-14', 800, 800]], {
+      hasHistory: false,
+      knownFrom: '2026-12-14',
+    });
+    const now = buildMovement([checking, read], '2026-12', TODAY);
+    expect(now.steps[0].start).toEqual({ value: 1050, unknown: 1 });
+    expect(now.change).toEqual({ value: 260, unknown: 1 });
+    expect(now.added).toEqual({ value: 800, names: ['read'] });
+    const before = buildMovement([checking, read], '2026-11', TODAY);
+    expect(before.steps[0].end).toEqual({ value: 1050, unknown: 1 });
+    expect(before.added.value).toBe(0);
   });
 
   it('ends a past month on its last day, with later rows left out', () => {
