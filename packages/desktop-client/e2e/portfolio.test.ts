@@ -117,6 +117,16 @@ test.describe('Portfolio', () => {
     );
   });
 
+  test('goes to what net worth is made of', async () => {
+    await portfolioPage.accounts
+      .getByRole('link', { name: "What it's made of" })
+      .click();
+    await page.waitForURL('**/wealth/made-of');
+    await expect(
+      page.getByRole('link', { name: "What it's made of" }),
+    ).toHaveAttribute('aria-current', 'page');
+  });
+
   test('Wealth says it leaves the brokerage out until it is in the budget', async () => {
     await new Navigation(page).goToWealthPage();
     await expect(page.getByRole('note')).toContainText(

@@ -1,4 +1,4 @@
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
@@ -97,6 +97,19 @@ export function AccountsPanel({ accounts, total, money }: AccountsPanelProps) {
           );
         })}
       </ul>
+      <span
+        style={{
+          paddingTop: 9,
+          borderTop: `1px solid ${theme.tableBorder}`,
+          fontSize: 12,
+          color: theme.pageTextSubdued,
+        }}
+      >
+        <Trans>
+          Next to your cash and debts:{' '}
+          <PortfolioLink to="/wealth/made-of">What it's made of</PortfolioLink>
+        </Trans>
+      </span>
     </WealthPanel>
   );
 }

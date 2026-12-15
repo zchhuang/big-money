@@ -388,7 +388,8 @@ worth as a Chalk line with a dot a month, dashed while an account was still to b
 added. The table under it has every figure and is the key to the colors. It marks
 those months "partial", and puts a * on a figure that counts today's balance
 because that month's is unknown. Long
-histories show a bar a quarter or a year, and say so.
+histories show a bar a quarter or a year, and say so. Investments in the table
+opens the Portfolio, whose Accounts panel links back here.
 
 **What moved it** (`/wealth/moved`): one month, from its first balance to its
 last, with arrows to the months before it.
