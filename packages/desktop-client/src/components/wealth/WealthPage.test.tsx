@@ -339,15 +339,21 @@ describe('WealthPage', () => {
     expect(screen.queryByText('! disconnected')).not.toBeInTheDocument();
   });
 
-  it("counts the bank's figure when the account disagrees, and says so", async () => {
-    checks = { checking: { bankBalance: 400_000, difference: -297_500 } };
+  it('counts the budget when the bank disagrees, and shows both', async () => {
+    checks = {
+      checking: {
+        asOf: '2016-12-28T12:00:00Z',
+        bankBalance: 400_000,
+        difference: -297_500,
+      },
+    };
     renderPage();
     expect(await row('Assets', /Fixture Checking/)).toHaveTextContent(
-      '4,000.00',
+      '1,025.00',
     );
     const panel = screen.getByRole('region', { name: 'Needs attention' });
     expect(panel).toHaveTextContent(
-      'Fixture Checking holds 1,025.00 here and 4,000.00 at the bank.',
+      'Fixture Checking holds 1,025.00 here. The bank said 4,000.00 on Dec 28. The budget counts.',
     );
   });
 

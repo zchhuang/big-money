@@ -1,9 +1,10 @@
+import * as monthUtils from '@actual-app/core/shared/months';
 import type { AccountEntity } from '@actual-app/core/types/models';
 
 import { joinRelinked } from './joinRelinked';
 import { alignTransfers, classifyAccount } from './wealthModel';
 import type { LedgerDay, WealthAccount } from './wealthModel';
-import { isConnected, linksByAccount } from './wealthSources';
+import { isConnected, isReporting, linksByAccount } from './wealthSources';
 import type { WealthLedger, WealthSources } from './wealthSources';
 
 // The starting balance is every marked row on the first day that has one.
@@ -21,38 +22,23 @@ function startingBalances(rows: WealthLedger['startingRows']) {
 const addAmounts = (days: readonly LedgerDay[]) =>
   days.reduce((total, day) => total + day.amount, 0);
 
-/**
- * What the bank says the account holds, where the account page's balance
- * check finds that the rows differ. Pending rows count on top, as they do in
- * an account that agrees.
- */
-function bankFigure(check: WealthLedger['checks'][string]): number | null {
-  return check === null || check.bankBalance === null || !check.difference
-    ? null
-    : check.bankBalance + check.pending;
-}
+// A reading older than this says what the account held, not what it holds.
+const READING_DAYS = 3;
 
 /**
- * The days with money the rows do not explain held since the first one, as a
- * starting balance is: it ends on the right figure and is nobody's gain.
+ * The bank's last reading, where there is one, and the day it was taken.
+ * Pending rows count on top, as they do in the budget's own total.
  */
-function withEarlierBalance(
-  days: readonly LedgerDay[],
-  account: string,
-  amount: number,
-  today: string,
-): LedgerDay[] {
-  const [first, ...rest] = days;
-  return first === undefined
-    ? [{ account, date: today, amount, opening: amount }]
-    : [
-        {
-          ...first,
-          amount: first.amount + amount,
-          opening: first.opening + amount,
-        },
-        ...rest,
-      ];
+function bankReading(check: WealthLedger['checks'][string], today: string) {
+  if (check === null || check.bankBalance === null || check.asOf === null) {
+    return null;
+  }
+  const day = monthUtils.dayFromDate(new Date(check.asOf));
+  return {
+    amount: check.bankBalance + check.pending,
+    day: day > today ? today : day,
+    agrees: !check.difference,
+  };
 }
 
 /** Whether the first balance that was not zero was below it. */
@@ -107,18 +93,40 @@ export function buildAccounts({
     const isLinked = linked.length > 0 ? true : isUnread ? null : false;
     const total = addAmounts(rows);
 
-    const bank = isLinked && !isClosed ? bankFigure(check) : null;
-    const hasBankFigure = (check?.bankBalance ?? null) !== null;
-    // Without a starting balance, rows say what moved, not what it holds.
+    const reading =
+      isLinked && !isClosed ? bankReading(check, ledger.today) : null;
+    const disagrees =
+      reading !== null && !reading.agrees && reading.amount !== total;
+    // The starting balance is what makes rows add up to a balance: with one,
+    // the budget's total always counts. A bank's figure can be behind, such
+    // as while a transfer is on its way.
+    const hasTotal =
+      !isLinked ||
+      isClosed ||
+      start !== null ||
+      (reading !== null && !disagrees);
+    const isCurrent =
+      reading !== null &&
+      reading.day >= monthUtils.subDays(ledger.today, READING_DAYS) &&
+      linked.every(entry => isReporting(entry, sources.connections));
+    const known =
+      !isUnread && !hasTotal && reading !== null && isCurrent ? reading : null;
     const isKnown = isUnread
       ? isClosed || (!wasFilled && start !== null)
-      : !isLinked || isClosed || start !== null || hasBankFigure;
-    const balance = isKnown ? (bank ?? total) : null;
-    const missing = balance === null ? 0 : balance - total;
-    const days =
-      missing === 0
-        ? rows
-        : withEarlierBalance(rows, account.id, missing, ledger.today);
+      : hasTotal;
+    const balance = known ? known.amount : isKnown ? total : null;
+    // What it held before the reading is unknown, so it starts there, as an
+    // account with a starting balance would: that is nobody's gain.
+    const days = known
+      ? [
+          {
+            account: account.id,
+            date: known.day,
+            amount: known.amount,
+            opening: known.amount,
+          },
+        ]
+      : rows;
 
     const wealthClass = classifyAccount({
       linkedTypes: linked.map(entry => entry.type),
@@ -137,19 +145,25 @@ export function buildAccounts({
       isLinked,
       balance,
       disagreement:
-        bank !== null && missing !== 0 && !isWaiting
-          ? { here: total, bank }
+        reading !== null && disagrees && !isWaiting
+          ? {
+              here: total,
+              bank: reading.amount,
+              readOn: reading.day,
+              counts: known ? 'bank' : isKnown ? 'here' : null,
+            }
           : null,
       isPartial: (sources.portfolio?.accounts ?? []).some(
         entry =>
           entry.actualAccountId === account.id && entry.unknownValues > 0,
       ),
       hasHistory:
-        !isLinked ||
-        ((rows.length > 0 || missing === 0) &&
-          (wealthClass !== 'loan' ||
-            rows.some(day => day.amount !== day.opening))),
-      openedOn: opening?.date ?? null,
+        known === null &&
+        (!isLinked ||
+          wealthClass !== 'loan' ||
+          rows.some(day => day.amount !== day.opening)),
+      openedOn: known?.day ?? opening?.date ?? null,
+      knownFrom: known?.day ?? null,
       continuedBy: null,
       endedOn: null,
       maybeSameAs: [],

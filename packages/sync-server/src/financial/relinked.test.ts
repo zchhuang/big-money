@@ -76,15 +76,21 @@ describe('a bank account linked again', () => {
     );
   });
 
-  it('joins every earlier link to the one that works', () => {
+  it('is only a maybe when two ended logins could each be it', () => {
     ended.add('older');
     const oldest = link('older');
     const before = link('old');
     const after = link('new');
+    const others = (...ids: string[]) => ({
+      supersededBy: null,
+      maybeSameAs: expect.toSatisfy(
+        (list: string[]) => [...list].sort().join() === ids.sort().join(),
+      ),
+    });
     expect(verdicts()).toEqual({
-      [oldest]: { supersededBy: after, maybeSameAs: [] },
-      [before]: { supersededBy: after, maybeSameAs: [] },
-      [after]: nothing,
+      [oldest]: others(before, after),
+      [before]: others(oldest, after),
+      [after]: others(oldest, before),
     });
   });
 
