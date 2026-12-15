@@ -16,7 +16,7 @@ import { useDispatch } from '#redux';
  * Dev and e2e builds only (see `devDemoRoute`): makes the demo budget, saves
  * it on the server for the signed-in account and opens it, for screenshots,
  * e2e tests and manual checks. With `?portfolio=1` it also loads the
- * invented fixture brokerage into the account's profile, on a server that
+ * invented investor into the account's profile, on a server that
  * allows fixture data and has its financial store configured.
  */
 export function DevDemo() {

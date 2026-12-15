@@ -1,12 +1,17 @@
 import type {
   PortfolioAccountSummary,
   PortfolioMoney,
+  PortfolioPrice,
+  PortfolioQuantity,
   PortfolioTotals,
 } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
 
 import type { StatusTone } from '#components/banksync/connectionStatus';
+import { withMinus } from '#components/wealth/wealthLabels';
 import type { FormatType } from '#hooks/useFormat';
+
+import type { HoldingKind } from './holdingRows';
 
 /** The budget's own amount formatting (`useFormat`). */
 export type AmountFormat = {
@@ -26,8 +31,14 @@ export function formatMoney(
   format: AmountFormat,
   {
     signed = false,
+    whole = false,
     bareCode = null,
-  }: { signed?: boolean; bareCode?: string | null } = {},
+  }: {
+    signed?: boolean;
+    /** Without the decimals, as on an axis. */
+    whole?: boolean;
+    bareCode?: string | null;
+  } = {},
 ): string {
   const { code, decimalPlaces } = format.currency;
   const minor = BigInt(money.minor);
@@ -38,16 +49,27 @@ export function formatMoney(
     minor <= BigInt(Number.MAX_SAFE_INTEGER) &&
     -minor <= BigInt(Number.MAX_SAFE_INTEGER)
   ) {
-    return format(Number(minor), signed ? 'financial-with-sign' : 'financial');
+    return withMinus(
+      format(
+        Number(minor),
+        whole
+          ? 'financial-no-decimals'
+          : // Nothing gained is not a gain.
+            signed && minor !== 0n
+            ? 'financial-with-sign'
+            : 'financial',
+      ),
+    );
   }
   const negative = minor < 0n;
   const digits = (negative ? -minor : minor)
     .toString()
     .padStart(money.scale + 1, '0');
-  const whole = digits.slice(0, digits.length - money.scale);
-  const fraction = money.scale > 0 ? `.${digits.slice(-money.scale)}` : '';
+  const integer = digits.slice(0, digits.length - money.scale);
+  const fraction =
+    money.scale > 0 && !whole ? `.${digits.slice(-money.scale)}` : '';
   const sign = negative ? '−' : signed && minor > 0n ? '+' : '';
-  return `${sign}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${fraction} ${money.code}`;
+  return `${sign}${integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${fraction} ${money.code}`;
 }
 
 /**
@@ -57,12 +79,30 @@ export function formatMoney(
 export function accountStatus(
   t: TFunction,
   account: PortfolioAccountSummary,
+  money: (value: PortfolioMoney) => string,
 ): { label: string; tone: StatusTone } {
   if (account.state === 'no-holdings') {
     return { label: t('no holdings yet'), tone: 'quiet' };
   }
   if (account.reconciliation.status === 'unreconciled') {
-    return { label: `! ${t('differs from broker')}`, tone: 'attention' };
+    const { difference } = account.reconciliation;
+    const minor = BigInt(difference.minor);
+    // The total agrees and a holding in it does not.
+    if (minor === 0n) {
+      return { label: `! ${t('differs from broker')}`, tone: 'attention' };
+    }
+    const amount = money({
+      ...difference,
+      minor: (minor < 0n ? -minor : minor).toString(),
+    });
+    return {
+      label: `! ${
+        minor < 0n
+          ? t('{{amount}} short of the broker', { amount })
+          : t('{{amount}} over the broker', { amount })
+      }`,
+      tone: 'attention',
+    };
   }
   if (account.stale) {
     return {
@@ -150,41 +190,57 @@ export function attentionLine(
   return parts.length > 0 ? `! ${parts.join(' · ')}` : null;
 }
 
-/**
- * The currency a budget with no currency set shows as bare numbers: the
- * portfolio's only one. With several, each figure carries its code.
- */
-export function bareCurrency(totals: PortfolioTotals[]): string | null {
-  return totals.length === 1 ? totals[0].currency.code : null;
+/** A decimal's digits as they are, grouped: no float, no rounding. */
+function digitsOf(
+  { units, scale }: { units: string; scale: number },
+  minimum = 0,
+): string {
+  const isNegative = units.startsWith('-');
+  const digits = units.replace('-', '').padStart(scale + 1, '0');
+  const whole = digits.slice(0, digits.length - scale);
+  const fraction = (scale > 0 ? digits.slice(-scale) : '')
+    .replace(/0+$/, '')
+    .padEnd(minimum, '0');
+  return `${isNegative ? '−' : ''}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${fraction && `.${fraction}`}`;
 }
 
-/** The context under the value cell: whether the total is whole. */
-export function valueContext(t: TFunction, totals: PortfolioTotals): string {
-  if (totals.total === null) {
-    return t('no holding has a price');
-  }
-  if (totals.unknownValues > 0) {
-    return t('partial · {{count}} holdings unpriced', {
-      count: totals.unknownValues,
-      defaultValue_one: 'partial · {{count}} holding unpriced',
-    });
-  }
-  return t('{{count}} accounts', {
-    count: totals.accounts,
-    defaultValue_one: '{{count}} account',
-  });
+export function formatQuantity(quantity: PortfolioQuantity): string {
+  return digitsOf(quantity);
 }
 
-/** The context under the gain cell: how much of it is known. */
-export function gainContext(t: TFunction, totals: PortfolioTotals): string {
-  if (totals.unrealizedGain === null) {
-    return t('no cost basis reported');
+/** Every digit the broker sent, and at least cents. */
+export function formatPrice(price: PortfolioPrice): string {
+  return digitsOf(price, 2);
+}
+
+export function formatPercent(
+  percent: number,
+  { digits = 1, signed = false }: { digits?: number; signed?: boolean } = {},
+): string {
+  const figure = Math.abs(percent).toFixed(digits);
+  // Rounded to nothing, it has no sign.
+  const isZero = Number(figure) === 0;
+  const sign = isZero ? '' : percent < 0 ? '−' : signed ? '+' : '';
+  return `${sign}${figure}%`;
+}
+
+export function kindLabel(t: TFunction, kind: HoldingKind): string {
+  switch (kind) {
+    case 'etf':
+      return t('ETFs');
+    case 'fund':
+      return t('Mutual funds');
+    case 'stock':
+      return t('Stocks');
+    case 'bond':
+      return t('Bonds');
+    case 'option':
+      return t('Options');
+    case 'crypto':
+      return t('Crypto');
+    case 'cash':
+      return t('Cash');
+    default:
+      return t('Other');
   }
-  if (totals.unknownBasis > 0) {
-    return t('partial · basis unknown for {{count}} holdings', {
-      count: totals.unknownBasis,
-      defaultValue_one: 'partial · basis unknown for {{count}} holding',
-    });
-  }
-  return t('unrealized, all holdings');
 }

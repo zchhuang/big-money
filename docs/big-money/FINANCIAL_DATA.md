@@ -828,14 +828,23 @@ The app reads them through the loot-core handlers `portfolio-overview-get`,
 
 - `/financial/dev/portfolio-fixture`, on a dev or e2e server only
   (`NODE_ENV` `development` or `test`, `allowsFixtureData`; a deployment has
-  no such route and answers 404): loads the invented fixture brokerage
-  (`portfolio/testing.ts`) into the request's profile; a second load changes
-  nothing. Its one caller is `portfolio-fixture-load`, from `/dev/demo?portfolio=1`
+  no such route and answers 404): loads an invented investor
+  (`portfolio/demo.ts`: three brokers, nine months of reads, ending on a fixed
+  day) into the request's profile; a second load changes nothing. Its one caller is `portfolio-fixture-load`, from `/dev/demo?portfolio=1`
   in a dev or e2e build. The e2e portfolio tests run it on a server of their
   own (`packages/desktop-client/README.md`).
 
-The Portfolio overview screen (`/portfolio`, W5.1 M3a) shows these figures:
-`components/portfolio/` in the app.
+The Portfolio page (`/portfolio`, `components/portfolio/` in the app) reads
+`/financial/portfolio/holdings` and adds up on the client what it filters
+(`holdingRows.ts`), in exact minor units:
+
+- Positions with one `holdingId` and side are one row. A row's average cost is
+  unknown when any part's cost is; its sums leave the part out and say so.
+- The day change is for the latest day any holding other than crypto has a price
+  for. A holding priced before that day is "not yet" and is left out.
+- The split of the change (`valueSplit.ts`) is the last value less the first,
+  less `added` and `started`: the rest is the market's. It ends on the last day
+  `added` is known for, and is unknown when a day before that is not.
 
 ### Tracking accounts
 

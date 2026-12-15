@@ -97,11 +97,10 @@ Where the code differs from this document, this document is the target:
 - **App icon.** It is still the open K of an earlier name. The owner is choosing
   a new one; do not design around the K.
 - **Stat Strip** (section 5) is built (`components/portfolio/StatStrip.tsx`)
-  and used on the Portfolio overview (`/portfolio`), whose cells are value,
-  unrealized gain and cash, all in Chalk: there is no net worth cell yet, so
-  no Bullion value. Its accounts table gives each account's status in Source
-  Health's words and tones (`StatusTone`): "needs attention" is
-  `theme.warningText`, which is Bullion until a warning color is chosen.
+  and used on What it's made of. **Portfolio** (section 5) is built
+  (`components/portfolio/`, route `/portfolio`); its account and holding pages
+  are not. "Needs attention" there is `theme.warningText`, which is Bullion
+  until a warning color is chosen.
   **The Review Queue** is built
   (`components/review/`, route `/review`). **Source Health** is built for bank
   connections on Connections (`components/banksync/BankConnections.tsx`); the
@@ -441,6 +440,28 @@ its own, under one chart of everything.
 - **Colors:** by the budget's own order, so a group keeps its color whatever it
   spends. Past six groups, the sixth color is "Everything else".
 - **This month** is drawn hollow, or dim when stacked: it is not over yet.
+
+### Portfolio
+
+The owner chose "holdings table first" on 2026-12-15: every holding in one table
+with its full detail, under a short summary. `components/portfolio/`.
+
+- **Summary:** no card. The value in the Display size, then day change (with the
+  day it is for), unrealized gain and cash. All Chalk, with signed changes in
+  the money tokens; none is Bullion, which stays net worth's. Under each, what it
+  leaves out ("3 not priced yet").
+- **Why it changed:** "From the market", "You added" (or "You took out"), then
+  the range tabs. The chart is a solid Chalk line for value over a dashed Slate
+  line for the money put in, each named under it. No area fill, no series color.
+- **Accounts panel:** value, share, status and the day it was read. Beside the
+  chart from 730px; after the holdings on a phone.
+- **Every holding:** a real table, sortable by its headings, searched and filtered
+  above, and combined, by account or by type. The names stay in place while the
+  figures scroll. On a phone, two lines a holding, and one choice of the second
+  figure (Day, Gain, Cost, Share) for all of them.
+- **Not known:** "unknown", dim; "not yet" for a price that is a day behind.
+  Never 0.00. A sum that leaves something out carries `*` and a note under the
+  table says what. Cash has no price, cost or gain: "—".
 
 ### Stat Strip
 

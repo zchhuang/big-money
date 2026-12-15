@@ -1,0 +1,16 @@
+# 2026-12-15 — Portfolio page with every holding (w5-1-portfolio-page)
+
+- **Task:** second of five PRs for the Portfolio screens (W5.1), branch
+  `claude/w5-1-portfolio-page`, on top of the holdings API (#124). The owner
+  chose layout 1, the holdings table first.
+- **Changes:** `/portfolio` rebuilt in `components/portfolio/` on
+  `portfolio-holdings-get`: summary, value against money put in, accounts, and
+  one table of every holding (a two-line list on a phone). The rules are in two
+  pure files, `holdingRows.ts` and `valueSplit.ts`. `PortfolioAccountsTable` is
+  gone. The dev fixture route loads a new invented investor
+  (`sync-server` `portfolio/demo.ts`); the server tests keep
+  `fixtureBrokerageBatch`. DESIGN.md section 5 has the page.
+- **Checks:** see the PR's Testing section.
+- **Limits:** no sector, because no source sends one. A holding whose brokers
+  send different prices shows "varies". The phone list keeps Privacy Mode's
+  existing limit: figures are not blurred at phone width.
