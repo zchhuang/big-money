@@ -34,6 +34,8 @@ export type StackedMonth = {
   total: number | null;
   /** The total leaves something out that a later month counts. */
   isPartial: boolean;
+  /** What else to know about the month's figures. */
+  note?: string;
 };
 
 type StackedMonthsChartProps = {
@@ -178,6 +180,11 @@ export function StackedMonthsChart({
                     {entry.isPartial && (
                       <span style={{ color: theme.pageTextSubdued }}>
                         {partialLabel}
+                      </span>
+                    )}
+                    {entry.note && (
+                      <span style={{ color: theme.pageTextSubdued }}>
+                        {entry.note}
                       </span>
                     )}
                   </View>

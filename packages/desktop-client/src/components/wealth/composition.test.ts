@@ -91,6 +91,32 @@ describe('buildComposition', () => {
     expect(buildComposition([broker], '3M', TODAY).months).toEqual([]);
   });
 
+  it('counts an account without rows as the zero it holds', () => {
+    const empty = account('empty', 'other', [], { isLinked: false });
+    const linked = account('linked', 'investment', []);
+    const { months } = buildComposition([checking, empty, linked], '3M', TODAY);
+    expect(months.map(({ values }) => values.other)).toEqual([0, 0, 0]);
+    // The bank says zero today; nobody knows what it said before.
+    expect(months.map(({ values }) => values.investment)).toEqual([
+      null,
+      null,
+      0,
+    ]);
+  });
+
+  it("marks a class that holds a later month's balance", () => {
+    const loan = account('loan', 'loan', [['2026-10-05', -900_00, -900_00]], {
+      hasHistory: false,
+    });
+    const { months } = buildComposition([checking, loan], '6M', TODAY);
+    expect(months.map(({ month, held }) => [month, held])).toEqual([
+      ['2026-09', []],
+      ['2026-10', ['loan']],
+      ['2026-11', ['loan']],
+      ['2026-12', []],
+    ]);
+  });
+
   it('spaces the months out when the history is long, ending today', () => {
     const old = account('old', 'cash', [['2022-01-10', 1_00]]);
     const quarters = buildComposition([old], 'All', TODAY);
