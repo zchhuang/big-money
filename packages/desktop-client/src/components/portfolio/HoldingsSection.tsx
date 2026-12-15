@@ -45,6 +45,8 @@ type HoldingsSectionProps = {
   /** The day the day change is for. */
   day: string | null;
   money: MoneyFormat;
+  /** Said first under the table. */
+  note?: string;
 };
 
 /** Every holding, to search, filter, group and sort. */
@@ -56,6 +58,7 @@ export function HoldingsSection({
   whole,
   day,
   money,
+  note,
 }: HoldingsSectionProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
@@ -107,7 +110,9 @@ export function HoldingsSection({
   );
   const groupings = [
     { value: 'combined' as const, label: t('Combined') },
-    { value: 'account' as const, label: t('By account') },
+    ...(accounts.length > 1
+      ? [{ value: 'account' as const, label: t('By account') }]
+      : []),
     { value: 'kind' as const, label: t('By type') },
   ];
   const changeKey = (key: SortKey) =>
@@ -129,6 +134,7 @@ export function HoldingsSection({
   const noGain = total.gain.missing - shorts;
   const isSameLeftOut = hasCost && hasGain && noCost === noGain;
   const notes = [
+    note ?? false,
     total.value.missing > 0 &&
       t('* Value leaves out {{count}} holdings with no price.', {
         count: total.value.missing,
@@ -209,7 +215,7 @@ export function HoldingsSection({
             'Day change is unknown for {{count}} holding until its prices and activity are read.',
         },
       ),
-  ].filter(note => typeof note === 'string');
+  ].filter(entry => typeof entry === 'string');
 
   const controlStyle = {
     flex: isNarrowWidth ? '1 1 45%' : undefined,

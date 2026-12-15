@@ -854,3 +854,60 @@ describe('activity coverage', () => {
     expect(read({ day: '2026-12-11', price: '10000' })).toEqual([]);
   });
 });
+
+describe("an account's activity", () => {
+  const buy = {
+    externalId: 'buy',
+    type: 'buy' as const,
+    subtype: 'buy',
+    securityExternalId: 'fx-index',
+    quantity: { units: '2', scale: 0 },
+    amount: { ...usd, scale: 4, minor: '-2000050' },
+  };
+  const deposit = { externalId: 'deposit', amount: dollars('20000') };
+  const account = () => {
+    const { accounts } = store.portfolioHoldings();
+    const one = accounts.find(({ name }) => name === 'one');
+    return store.portfolioAccount(one?.accountId ?? '');
+  };
+
+  it('lists its own records, the newest first, with the holding and whole cents', () => {
+    read({
+      broker: 'two',
+      day: '2026-12-10',
+      price: '10000',
+      activity: [{ amount: dollars('999') }],
+    });
+    read({
+      day: '2026-12-11',
+      price: '10000',
+      activity: [{ ...deposit, date: '2026-12-09' }, buy],
+    });
+    const { activity, holdings, activityThrough } = account();
+    expect(
+      activity.map(entry => [entry.date, entry.ticker, entry.amount]),
+    ).toEqual([
+      ['2026-12-11', FIXTURE_SECURITIES[0].ticker, dollars('-20001')],
+      ['2026-12-09', null, dollars('20000')],
+    ]);
+    expect(activity[0].holdingId).toBe(holdings[0].holdingId);
+    expect(activityThrough).toBe('2026-12-11');
+  });
+
+  it('leaves out a record the broker no longer reports', () => {
+    const both = [{ ...deposit, date: '2026-12-10' }, buy];
+    read({ day: '2026-12-11', price: '10000', activity: both });
+    expect(account().activity).toHaveLength(2);
+    read({
+      day: '2026-12-14',
+      price: '10000',
+      activity: [{ ...buy, date: '2026-12-11' }],
+    });
+    expect(account().activity.map(({ type }) => type)).toEqual(['buy']);
+  });
+
+  it('says it was never read, which is not the same as none', () => {
+    read({ day: '2026-12-11', price: '10000', window: null });
+    expect(account()).toMatchObject({ activity: [], activityThrough: null });
+  });
+});

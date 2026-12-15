@@ -882,8 +882,9 @@ again over another connection's (a relink read again).
   histories added up per currency (`PortfolioHoldings`). In that history an
   account's first value is `started`: neither added that day nor the market's.
 - `/financial/portfolio/accounts/:id`: one account's summary, holdings
-  (largest value first, unknown last) and value history with the money added
-  (`PortfolioAccountDetail`). Another profile's account answers 404
+  (largest value first, unknown last), value history with the money added, and
+  its activity, the newest first, with the last day that was read for
+  (`PortfolioAccountDetail`). Activity its source no longer reports is left out. Another profile's account answers 404
   `financial-account-not-found`; an account that is not an investment
   account answers 404 `financial-portfolio-account-not-investment`.
 

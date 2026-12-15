@@ -52,7 +52,7 @@ const tableClass = css({
     overflow: 'hidden',
     textOverflow: 'ellipsis',
   },
-  '& tr > :last-child': { textAlign: 'left' },
+  '& [data-held-in]': { textAlign: 'left' },
   '& tfoot th, & tfoot td, & tr[data-group] th, & tr[data-group] td': {
     fontWeight: 600,
   },
@@ -101,6 +101,11 @@ export function HoldingsTable({
   const { t } = useTranslation();
   const locale = useLocale();
   const dim = { color: theme.pageTextSubdued };
+  // With one account, every holding is in it.
+  const isHeldInShown = names.size > 1;
+  const columns = COLUMNS.filter(
+    column => column !== 'heldIn' || isHeldInShown,
+  );
 
   function percent(
     part: bigint | null,
@@ -202,10 +207,11 @@ export function HoldingsTable({
       <table className={tableClass} aria-label={label}>
         <thead>
           <tr>
-            {COLUMNS.map(column => (
+            {columns.map(column => (
               <th
                 key={column}
                 scope="col"
+                data-held-in={column === 'heldIn' ? '' : undefined}
                 aria-sort={
                   sort.key !== column
                     ? undefined
@@ -237,7 +243,7 @@ export function HoldingsTable({
                   <td />
                   <td />
                   {figureCells(group.total, isOnlyCash(group.rows), null)}
-                  <td />
+                  {isHeldInShown && <td />}
                 </tr>
               )}
               {group.rows.map(row => {
@@ -298,9 +304,13 @@ export function HoldingsTable({
                         <span style={dim}>{t('unknown')}</span>
                       ),
                     )}
-                    <td style={dim}>
-                      {row.accountIds.map(id => names.get(id) ?? '').join(', ')}
-                    </td>
+                    {isHeldInShown && (
+                      <td data-held-in="" style={dim}>
+                        {row.accountIds
+                          .map(id => names.get(id) ?? '')
+                          .join(', ')}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -320,7 +330,7 @@ export function HoldingsTable({
               groups.every(({ rows }) => isOnlyCash(rows)),
               null,
             )}
-            <td />
+            {isHeldInShown && <td />}
           </tr>
         </tfoot>
       </table>

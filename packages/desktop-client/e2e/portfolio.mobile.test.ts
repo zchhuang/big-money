@@ -37,4 +37,17 @@ test.describe('Mobile Portfolio', () => {
     await portfolioPage.holding('HTMX').scrollIntoViewIfNeeded();
     await expect(portfolioPage.holdings).toMatchThemeScreenshots();
   });
+
+  test('opens an account and goes back', async () => {
+    await portfolioPage.accounts
+      .getByRole('link', { name: 'Brokerage' })
+      .click();
+    await expect(
+      page.getByRole('region', { name: 'How fresh is it?' }),
+    ).toBeVisible();
+    await expect(page).toMatchThemeScreenshots();
+
+    await page.getByRole('button', { name: 'Back' }).click();
+    await portfolioPage.waitFor();
+  });
 });

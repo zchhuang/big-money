@@ -249,3 +249,22 @@ export function kindLabel(t: TFunction, kind: HoldingKind): string {
       return t('Other');
   }
 }
+
+function minorOf({ total }: PortfolioAccountSummary) {
+  return total && BigInt(total.minor);
+}
+
+/** Orders accounts the largest first, the unknown last, then by name. */
+export function bySize(
+  a: PortfolioAccountSummary,
+  b: PortfolioAccountSummary,
+): number {
+  const left = minorOf(a);
+  const right = minorOf(b);
+  if (left !== right) {
+    if (left === null) return 1;
+    if (right === null) return -1;
+    return left > right ? -1 : 1;
+  }
+  return a.name.localeCompare(b.name) || a.accountId.localeCompare(b.accountId);
+}

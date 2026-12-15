@@ -614,11 +614,12 @@ describe('PortfolioPage', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'By account' }));
       expect(await tickers()).toEqual([
-        'Fixture',
-        'HTMX',
+        // The same value, so by name: IRA, then Taxable.
         'Fixture',
         'HTMX',
         'ALDR',
+        'Fixture',
+        'HTMX',
         'Total',
       ]);
     });

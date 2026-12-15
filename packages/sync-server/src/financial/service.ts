@@ -32,6 +32,7 @@ import type {
   StoredAccountBalance,
 } from './models';
 import { validateCurrency, validateMoney } from './money';
+import { activityList } from './portfolio/activity';
 import {
   closesBySecurity,
   dayChange,
@@ -687,21 +688,28 @@ export function createFinancialService(
       };
     });
   }
+  // The profile's securities, and which of them are one holding.
+  function holdingMatches() {
+    const stored = portfolio.reads.securities();
+    const closes = closesBySecurity(portfolio.reads.closePrices());
+    return {
+      securities: new Map(stored.map(entry => [entry.id, entry])),
+      closes,
+      holdingIds: matchHoldings(stored, {
+        connections: portfolioRepository.securityConnections(),
+        currencies: new Map(
+          [...closes].flatMap(([id, kept]) => {
+            const latest = kept.at(-1);
+            return latest ? [[id, latest.price.code] as const] : [];
+          }),
+        ),
+      }),
+    };
+  }
   // The portfolio screens' figures for these accounts, each compared with the
   // closes and activity of the whole profile.
   function portfolioFigures(accounts: FinancialAccount[], now: Date) {
-    const stored = portfolio.reads.securities();
-    const securities = new Map(stored.map(entry => [entry.id, entry]));
-    const closes = closesBySecurity(portfolio.reads.closePrices());
-    const holdingIds = matchHoldings(stored, {
-      connections: portfolioRepository.securityConnections(),
-      currencies: new Map(
-        [...closes].flatMap(([id, kept]) => {
-          const latest = kept.at(-1);
-          return latest ? [[id, latest.price.code] as const] : [];
-        }),
-      ),
-    });
+    const { securities, closes, holdingIds } = holdingMatches();
     const coverage = portfolioRepository.activityCoverage();
     const activity = new Map(
       repository
@@ -1354,7 +1362,7 @@ export function createFinancialService(
         ),
       };
     },
-    /** One investment account's holdings and value history (W5.1). */
+    /** One investment account's holdings, value history and activity (W5.1). */
     portfolioAccount(
       id: string,
       { fileId, now = new Date() }: { fileId?: string; now?: Date } = {},
@@ -1366,7 +1374,26 @@ export function createFinancialService(
         throw new Error('financial-portfolio-account-not-investment');
       }
       const [{ summary, holdings, history }] = portfolioFigures([acct], now);
-      return { account: summary, holdings, history };
+      const { securities, holdingIds } = holdingMatches();
+      const coverage = portfolioRepository
+        .activityCoverage()
+        .find(
+          ({ source }) =>
+            source.provider === summary.source?.provider &&
+            source.connectionId === summary.source.connectionId,
+        );
+      return {
+        account: summary,
+        holdings,
+        history,
+        activity: activityList(
+          portfolio.reads.activity(acct.id),
+          securities,
+          holdingIds,
+          acct.currency,
+        ),
+        activityThrough: coverage?.to ?? null,
+      };
     },
     // Maps a canonical account to one Actual account in one of the profile's
     // budgets. Each budget has its own mapping, so one account can fill an
