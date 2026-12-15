@@ -11,6 +11,7 @@ export function WealthTabs() {
       tabs={[
         { to: '/wealth', label: t('Balance sheet') },
         { to: '/wealth/made-of', label: t("What it's made of") },
+        { to: '/wealth/moved', label: t('What moved it') },
       ]}
     />
   );

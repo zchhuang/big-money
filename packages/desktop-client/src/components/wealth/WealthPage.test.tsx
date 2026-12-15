@@ -129,6 +129,10 @@ function Landed() {
   return <p data-testid="landed">{pathname + search}</p>;
 }
 
+function Address() {
+  return <p data-testid="address">{useLocation().search}</p>;
+}
+
 function renderPage(prefs: SyncedPrefs = {}, path = '/wealth') {
   const store = createTestAppStore();
   store.dispatch(mergeSyncedPrefs(prefs));
@@ -141,8 +145,10 @@ function renderPage(prefs: SyncedPrefs = {}, path = '/wealth') {
             path="/wealth/made-of"
             element={<WealthPage view="made-of" />}
           />
+          <Route path="/wealth/moved" element={<WealthPage view="moved" />} />
           <Route path="*" element={<Landed />} />
         </Routes>
+        <Address />
       </MemoryRouter>
     </TestProviders>,
   );
@@ -370,6 +376,94 @@ describe('WealthPage', () => {
     expect(screen.getByRole('note')).toHaveTextContent('balance unknown');
   });
 
+  it('explains a month, and calls unknown what it cannot', async () => {
+    renderPage({}, '/wealth/moved');
+    expect(
+      await screen.findByRole('group', { name: 'Change in net worth' }),
+    ).toHaveTextContent('+25.00');
+    const table = 'Changes by account';
+    expect(await row(table, /^Cash/)).toHaveTextContent(
+      '1,000.00+25.001,025.00',
+    );
+    const loan = await row(table, /^Fixture Loan/);
+    expect(loan).toHaveTextContent('unknown');
+    expect(loan).toHaveTextContent('−4,000.00');
+    const broker = await row(table, /^Fixture Brokerage/);
+    expect(broker).toHaveTextContent('unknownunknownunknown');
+    expect(await row(table, /^Net worth/)).toHaveTextContent('2 unknown');
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Changes leave out Fixture Loan',
+    );
+  });
+
+  it('does not count an account added in the month as a gain', async () => {
+    renderPage({}, '/wealth/moved');
+    const back = await screen.findByRole('button', { name: 'Previous month' });
+    for (let step = 0; step < 3; step++) await userEvent.click(back);
+    expect(screen.getByTestId('over-time-month')).toHaveTextContent(
+      'October 2016',
+    );
+    expect(back).toBeDisabled();
+    expect(
+      screen.getByRole('group', { name: 'Change in net worth' }),
+    ).toHaveTextContent('0.00');
+    expect(await row('Changes by account', /^First counted/)).toHaveTextContent(
+      '+6,000.00',
+    );
+  });
+
+  it('opens on the month in the address, and keeps it there', async () => {
+    renderPage({}, '/wealth/moved?month=2016-11');
+    expect(await screen.findByTestId('over-time-month')).toHaveTextContent(
+      'November 2016',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Previous month' }),
+    );
+    expect(screen.getByTestId('address')).toHaveTextContent('?month=2016-10');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Back to this month' }),
+    );
+    expect(screen.getByTestId('over-time-month')).toHaveTextContent(
+      'January 2017',
+    );
+    expect(screen.getByTestId('address')).toBeEmptyDOMElement();
+  });
+
+  it.each(['2031-01', '1999-01', '2016-13', 'soon'])(
+    'shows this month when the address asks for %s',
+    async month => {
+      renderPage({}, `/wealth/moved?month=${month}`);
+      expect(await screen.findByTestId('over-time-month')).toHaveTextContent(
+        'January 2017',
+      );
+    },
+  );
+
+  it('calls a difference between two links of one account unexplained', async () => {
+    replies['financial-accounts-get'] = {
+      data: [
+        { ...bankAccount('checking', 'bank'), supersededBy: 'bank-car' },
+        bankAccount('car', 'bank'),
+      ],
+    };
+    const again = { account: 'car', date: '2016-12-10', amount: 120_000 };
+    starting = [starting[0], again];
+    totals = [starting[0], again];
+    renderPage({}, '/wealth/moved?month=2016-12');
+    const table = 'Changes by account';
+    expect(await row(table, /^Unexplained/)).toHaveTextContent('+200.00');
+    expect(await row(table, /^Fixture Car/)).toHaveTextContent(
+      '1,000.000.001,200.00',
+    );
+    expect(
+      screen.queryByRole('row', { name: /^First counted/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Unexplained: Fixture Car was linked again',
+    );
+  });
+
   it.each([
     ['bank-connections-get', 'Your connections could not be read'],
     ['portfolio-overview-get', 'Your holdings could not be read'],
@@ -402,7 +496,7 @@ describe('WealthPage', () => {
     );
   });
 
-  it.each(['/wealth', '/wealth/made-of'])(
+  it.each(['/wealth', '/wealth/made-of', '/wealth/moved'])(
     'says on %s that an account counts from a bank reading',
     async path => {
       replies['bank-connections-get'] = {
@@ -436,7 +530,14 @@ describe('WealthPage', () => {
         bankAccount('car', 'bank'),
       ],
     };
-    const pay = { date: '2016-12-30', amount: 210_000, notes: null };
+    const pay = {
+      date: '2016-12-30',
+      amount: 210_000,
+      notes: null,
+      start: false,
+      isParent: false,
+      parentId: null,
+    };
     recent = [
       { ...pay, id: 'p1', account: 'checking', payee: 'Fixture Payroll' },
       { ...pay, id: 'p2', account: 'car', payee: 'Fixture Payroll' },

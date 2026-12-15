@@ -48,7 +48,7 @@ const MONTHS: Record<WealthRange, number | null> = {
 const MAX_BARS = 24;
 
 /** What the account held at the end of a day. */
-function balanceOn({ days }: WealthAccount, date: string) {
+export function balanceOn({ days }: WealthAccount, date: string) {
   return days.reduce(
     (total, day) => (day.date <= date ? total + day.amount : total),
     0,

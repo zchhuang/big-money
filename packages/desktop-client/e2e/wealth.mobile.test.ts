@@ -32,6 +32,17 @@ test.describe('Mobile Wealth', () => {
     await expect(page.getByText('Ally Savings').first()).toBeVisible();
   });
 
+  test('explains what moved it, one bar a row', async () => {
+    await page.setViewportSize({ width: 375, height: 1500 });
+    await page.getByRole('link', { name: 'What moved it' }).click();
+    const bars = page.getByRole('list', { name: 'What moved net worth' });
+    await expect(bars.getByRole('listitem').first()).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Largest changes' }),
+    ).toContainText('Online store');
+    await expect(page).toMatchThemeScreenshots();
+  });
+
   test('keeps Accounts and Reports one tap past More', async () => {
     const tabs = navigation.navbar.getByRole('link');
     await expect(tabs).toHaveText(['Wealth', 'Budget', 'Review', 'More']);

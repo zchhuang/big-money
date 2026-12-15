@@ -49,7 +49,7 @@ export function totalNotes(
     notes.push(
       t(
         '{{old}} and {{current}} are one bank account, linked again. It counts once, as {{current}}.',
-        { old: name, current: continuedBy },
+        { old: name, current: continuedBy.name },
       ),
     );
   }

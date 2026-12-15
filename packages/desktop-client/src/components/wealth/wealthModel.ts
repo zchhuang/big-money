@@ -75,7 +75,7 @@ export type WealthAccount = {
    */
   knownFrom: string | null;
   /** The account that took over, when its bank account was linked again. */
-  continuedBy: string | null;
+  continuedBy: { id: AccountEntity['id']; name: string } | null;
   /** The first day the one that took over counts instead. */
   endedOn: string | null;
   /** Accounts that may be the same bank account; all of them still count. */

@@ -1000,8 +1000,8 @@ an integration accounts for both local records and provider access/billing.
   **Progress (2026-12-15):** the Wealth home page (`/wealth`) shows net worth,
   its history from the ledger, every account by class with its freshness, and
   the month's budget; `/wealth/made-of` shows what it is made of over time, and
-  `/budget` shows spending by group over time. Not built: what moved net worth
-  in a month, upcoming obligations and projections. The past balance
+  `/budget` shows spending by group over time. `/wealth/moved` explains a month's
+  change. Not built: upcoming obligations and projections. The past balance
   of a connected loan is unknown until daily balances are read here.
 - **W9.2 — Planning:** savings goals, debt-paydown scenarios, expected income,
   reimbursement follow-up, and an actionable review inbox.

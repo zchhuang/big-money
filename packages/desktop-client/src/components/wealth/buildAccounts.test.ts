@@ -408,7 +408,7 @@ describe('a bank account linked again', () => {
 
     const [loans] = summarizeClasses(accounts, ['loan'], '2026-10-31');
     expect(loans.accounts.map(account => account.id)).toEqual(['b']);
-    expect(accounts[0].continuedBy).toBe('b');
+    expect(accounts[0].continuedBy?.id).toBe('b');
   });
 
   it('counts both, marked to check, when the server is not certain', () => {

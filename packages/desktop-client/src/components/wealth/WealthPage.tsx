@@ -13,11 +13,18 @@ import { MobilePageHeader, Page } from '#components/Page';
 
 import { countUnmapped } from './buildAccounts';
 import { CompositionContent } from './CompositionContent';
+import { MovementContent } from './MovementContent';
 import { useWealth } from './useWealth';
 import { WealthAlert } from './WealthAlert';
 import { WealthContent } from './WealthContent';
 import { WealthFailures } from './WealthFailures';
 import { WealthTabs } from './WealthTabs';
+
+const VIEWS = {
+  'balance-sheet': WealthContent,
+  'made-of': CompositionContent,
+  moved: MovementContent,
+};
 
 /**
  * The home page (W9.1): net worth, its year, and every account that makes
@@ -27,7 +34,7 @@ import { WealthTabs } from './WealthTabs';
 export function WealthPage({
   view = 'balance-sheet',
 }: {
-  view?: 'balance-sheet' | 'made-of';
+  view?: keyof typeof VIEWS;
 }) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
@@ -102,7 +109,7 @@ export function WealthPage({
       </>
     );
   } else {
-    const Content = view === 'made-of' ? CompositionContent : WealthContent;
+    const Content = VIEWS[view];
     body = (
       <>
         <WealthFailures sources={wealth.sources} retry={wealth.retry} />

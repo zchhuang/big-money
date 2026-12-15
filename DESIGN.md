@@ -108,7 +108,7 @@ Where the code differs from this document, this document is the target:
   phone alert above the review queue is not.
 - **Wealth** (section 5) is built (`components/wealth/`, route `/wealth`) and
   is where a budget opens. Its two companion views, "What it's made of" and
-  "What moved it", are decided: the first is built, the second is not.
+  "What moved it", are built too (`/wealth/made-of`, `/wealth/moved`).
 - **Budget over time** (section 5) is built (`components/budget/overTime/`,
   route `/budget`). The table it replaced as the first view is at
   `/budget/table`, unchanged.
@@ -390,6 +390,26 @@ added. The table under it has every figure and is the key to the colors. It mark
 those months "partial", and puts a * on a figure that counts today's balance
 because that month's is unknown. Long
 histories show a bar a quarter or a year, and say so.
+
+**What moved it** (`/wealth/moved`): one month, from its first balance to its
+last, with arrows to the months before it.
+
+- **Waterfall:** a short level mark at each end, and between them one bar a
+  class, Inflow up and Outflow down, joined by dashed lines. The scale covers
+  only the levels reached, and the panel says it does not start at zero. The ends
+  are marks, not bars, so nothing suggests a share of the whole. On phone it is
+  one bar a row.
+- **Not a gain:** an account first counted in the month has its own Chalk Dim
+  bar and table row, and stays out of the change. A bank account linked again is
+  one account throughout; where its new balance does not follow from the old
+  one, the difference is "Unexplained", drawn the same way. What the old link
+  is known to have changed still counts when the new one has only a reading.
+- **Beside and below:** the month's five largest transactions, leaving out moves
+  between accounts; a split payment counts only its parts that stayed out of
+  other accounts. Then every class with the accounts that changed, start, change
+  and end, on phones too. Start, changes, additions and the unexplained reach the
+  end exactly.
+- **Month:** in the address (`?month=2026-11`); this month has none.
 
 ### Budget Over Time
 

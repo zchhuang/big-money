@@ -314,6 +314,18 @@ export function FinancesApp() {
                     />
 
                     <Route
+                      path="/wealth/moved"
+                      element={
+                        <ErrorBoundary
+                          FallbackComponent={FeatureErrorFallback}
+                          resetKeys={[location.pathname]}
+                        >
+                          <WealthPage view="moved" />
+                        </ErrorBoundary>
+                      }
+                    />
+
+                    <Route
                       path="/budget"
                       element={
                         <ErrorBoundary

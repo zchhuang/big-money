@@ -6,6 +6,8 @@ import { queryOptions } from '@tanstack/react-query';
 
 import { aqlQuery } from '#queries/aqlQuery';
 
+import { addUpParts } from './addUpParts';
+import type { ChangeRow } from './addUpParts';
 import type { TransferLeg } from './wealthModel';
 import type { WealthLedger, WealthSources } from './wealthSources';
 
@@ -49,6 +51,8 @@ export type RecentChange = {
   payee: string | null;
   notes: string | null;
   account: AccountEntity['id'];
+  /** Marked as a starting balance. */
+  start: boolean;
 };
 
 export const RECENT_DAYS = 30;
@@ -60,6 +64,32 @@ export type BudgetSummary = {
   /** Categories past their balance, worst first. */
   over: string[];
 };
+
+async function readChanges(
+  after: string,
+  upTo: string,
+): Promise<RecentChange[]> {
+  const { data }: { data: ChangeRow[] } = await aqlQuery(
+    q('transactions')
+      .filter({
+        $and: [{ date: { $gt: after } }, { date: { $lte: upTo } }],
+        transfer_id: null,
+      })
+      .options({ splits: 'all' })
+      .select([
+        'id',
+        'date',
+        'amount',
+        'notes',
+        'account',
+        { payee: 'payee.name' },
+        { start: 'starting_balance_flag' },
+        { isParent: 'is_parent' },
+        { parentId: 'parent_id' },
+      ]),
+  );
+  return addUpParts(data);
+}
 
 export const wealthQueries = {
   all: () => ['wealth'],
@@ -120,31 +150,16 @@ export const wealthQueries = {
   recent: () =>
     queryOptions<RecentChange[]>({
       queryKey: [...wealthQueries.all(), 'recent'],
-      queryFn: async () => {
+      queryFn: () => {
         const today = monthUtils.currentDay();
-        const { data }: { data: Array<RecentChange & { start: boolean }> } =
-          await aqlQuery(
-            q('transactions')
-              .filter({
-                $and: [
-                  { date: { $gt: monthUtils.subDays(today, RECENT_DAYS) } },
-                  { date: { $lte: today } },
-                ],
-                transfer_id: null,
-              })
-              .options({ splits: 'none' })
-              .select([
-                'id',
-                'date',
-                'amount',
-                'notes',
-                'account',
-                { payee: 'payee.name' },
-                { start: 'starting_balance_flag' },
-              ]),
-          );
-        return data.filter(row => !row.start && row.amount !== 0);
+        return readChanges(monthUtils.subDays(today, RECENT_DAYS), today);
       },
+    }),
+  /** Changes after the first day, up to and with the second. */
+  changes: (after: string, upTo: string) =>
+    queryOptions<RecentChange[]>({
+      queryKey: [...wealthQueries.all(), 'changes', after, upTo],
+      queryFn: () => readChanges(after, upTo),
     }),
   reviewCount: () =>
     queryOptions<number>({

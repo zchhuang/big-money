@@ -87,6 +87,83 @@ test.describe('Wealth', () => {
     await expect(wealthPage.row('Investments')).toHaveCount(0);
   });
 
+  test('explains what moved it, month by month', async () => {
+    await page.getByRole('link', { name: 'What moved it' }).click();
+    await page.waitForURL('**/wealth/moved');
+    await expect(page.getByRole('img', { name: /^From / })).toBeVisible();
+    const table = page.getByRole('table', { name: 'Changes by account' });
+    const netWorth = table.getByRole('row', { name: /^Net worth/ });
+    const endOf = () => netWorth.getByRole('cell').last().innerText();
+    const startOf = () => netWorth.getByRole('cell').first().innerText();
+    await expect(
+      page.getByRole('region', { name: 'Largest changes' }),
+    ).toContainText('Online store');
+    await expect(page).toMatchThemeScreenshots();
+
+    // One month starts where the one before it ended.
+    const start = await startOf();
+    await page.getByRole('button', { name: 'Previous month' }).click();
+    await expect(page.getByTestId('over-time-month')).toHaveText(
+      'December 2016',
+    );
+    expect(await endOf()).toBe(start);
+  });
+
+  test('counts a split mortgage payment at what it cost', async () => {
+    await page.evaluate(async () => {
+      const { $send } = window as unknown as {
+        $send: <T>(name: string, args?: unknown) => Promise<T>;
+      };
+      const accounts =
+        await $send<Array<{ id: string; name: string }>>('accounts-get');
+      const payees =
+        await $send<Array<{ id: string; transfer_acct?: string }>>(
+          'payees-get',
+        );
+      const idOf = (name: string) =>
+        accounts.find(account => account.name === name)?.id;
+      const part = {
+        account: idOf('Ally Savings'),
+        date: '2017-01-01',
+        is_child: true,
+        parent_id: 'split',
+      };
+      await $send('transactions-batch-update', {
+        added: [
+          {
+            id: 'split',
+            account: part.account,
+            date: part.date,
+            amount: -2_000_000,
+            notes: 'Split mortgage payment',
+            is_parent: true,
+          },
+          {
+            ...part,
+            id: 'split/principal',
+            amount: -1_500_000,
+            payee: payees.find(
+              ({ transfer_acct }) => transfer_acct === idOf('Mortgage'),
+            )?.id,
+          },
+          { ...part, id: 'split/interest', amount: -500_000 },
+        ],
+      });
+    });
+    await page.reload();
+    await wealthPage.waitFor();
+    for (const title of ['Recent changes', 'Largest changes']) {
+      if (title === 'Largest changes') {
+        await page.getByRole('link', { name: 'What moved it' }).click();
+      }
+      const panel = page.getByRole('region', { name: title });
+      await expect(panel).toContainText('Split mortgage payment');
+      await expect(panel).toContainText('−5,000.00');
+      await expect(panel).not.toContainText('20,000.00');
+      await expect(panel).not.toContainText('15,000.00');
+    }
+  });
+
   test('shows what it is made of, with each month on its bar', async () => {
     await page.getByRole('link', { name: "What it's made of" }).click();
     await page.waitForURL('**/wealth/made-of');
