@@ -549,6 +549,8 @@ describe('alert jobs', () => {
       beforeApply?: () => Promise<void>;
       // Evaluations report nothing, so they change no alert.
       silent?: boolean;
+      // Receives what each evaluation surfaced, for phone delivery.
+      fanOut?: (profileId: string, surfaced: string[]) => void;
     } = {},
   ) {
     applyJobsSchema(db);
@@ -602,6 +604,7 @@ describe('alert jobs', () => {
           watchedProfiles: () => ['shared', 'shared', 'other'],
           housekeeping: createAlertHousekeeping(db),
           resolveJobs: () => system,
+          fanOut: hooks.fanOut,
         }),
         sweepJob({
           openAlerts: profileId => createAlertStore(db, vault, profileId),
@@ -647,6 +650,27 @@ describe('alert jobs', () => {
         },
       },
     ]);
+  });
+
+  it('hands what it surfaced to phone delivery, and survives delivery failing', async () => {
+    const handed: [string, string[]][] = [];
+    const system = start(
+      { code: 'ITEM_LOGIN_REQUIRED', action: 'reauthorize', retryable: false },
+      {
+        fanOut: (profileId, surfaced) => {
+          handed.push([profileId, surfaced]);
+          throw new Error('delivery broke');
+        },
+      },
+    );
+    const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+    try {
+      await settle(system);
+    } finally {
+      warn.mockRestore();
+    }
+    const [alert] = store().list('ana', Date.now()).alerts;
+    expect(handed).toEqual([['shared', [alert.id]]]);
   });
 
   it('resolves it after a refresh succeeds', async () => {

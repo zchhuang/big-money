@@ -67,11 +67,16 @@ import type {
 } from '#types/models';
 
 import {
+  addAlertChannel,
   dismissAlerts,
+  getAlertChannels,
   getAlerts,
   getAlertSettings,
   markAlertsRead,
+  removeAlertChannel,
+  replaceAlertChannelKey,
   setAlertSettings,
+  testAlertChannel,
 } from './alerts';
 import { refreshBanks } from './bank-refresh';
 import type { BankRefresh } from './bank-refresh';
@@ -121,6 +126,11 @@ export type FinancialHandlers = {
   'alerts-dismiss': typeof dismissAlerts;
   'alerts-settings-get': typeof getAlertSettings;
   'alerts-settings-set': typeof setAlertSettings;
+  'alerts-channels-get': typeof getAlertChannels;
+  'alerts-channel-add': typeof addAlertChannel;
+  'alerts-channel-key': typeof replaceAlertChannelKey;
+  'alerts-channel-test': typeof testAlertChannel;
+  'alerts-channel-remove': typeof removeAlertChannel;
   'bank-connections-get': typeof getBankConnections;
   'bank-connection-link-scope': typeof getBankConnectionLinkScope;
   'bank-connection-link': typeof startBankConnectionLink;
@@ -1250,6 +1260,11 @@ app.method('alerts-mark-read', markAlertsRead);
 app.method('alerts-dismiss', dismissAlerts);
 app.method('alerts-settings-get', getAlertSettings);
 app.method('alerts-settings-set', setAlertSettings);
+app.method('alerts-channels-get', getAlertChannels);
+app.method('alerts-channel-add', addAlertChannel);
+app.method('alerts-channel-key', replaceAlertChannelKey);
+app.method('alerts-channel-test', testAlertChannel);
+app.method('alerts-channel-remove', removeAlertChannel);
 app.method('bank-connections-get', getBankConnections);
 app.method('bank-connection-link-scope', getBankConnectionLinkScope);
 app.method('bank-connection-link', startBankConnectionLink);

@@ -177,13 +177,13 @@ function Landed() {
   return <p data-testid="landed">{pathname + search}</p>;
 }
 
-function renderPage() {
+function renderPage(entry = '/inbox') {
   render(
     <TestProviders
       store={createTestAppStore()}
       queryClient={createTestQueryClient()}
     >
-      <MemoryRouter initialEntries={['/inbox']}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route
             path="/inbox"
@@ -198,6 +198,7 @@ function renderPage() {
           />
           <Route path="/connections" element={<Landed />} />
           <Route path="/more" element={<Landed />} />
+          <Route path="/settings/general" element={<Landed />} />
         </Routes>
       </MemoryRouter>
     </TestProviders>,
@@ -219,6 +220,46 @@ beforeEach(() => {
 });
 
 describe('AlertsPage', () => {
+  it('marks the alert a phone notification opened, even a dismissed one', async () => {
+    alerts = [
+      alert('a', {}),
+      alert('b', {}, { isDismissed: true, isRead: true }),
+    ];
+    renderPage('/inbox?alert=b');
+    const opened = await rowIn('Dismissed', 'Fixture b');
+    expect(opened).toHaveAttribute('aria-current', 'true');
+    expect(await rowIn('Needs you', 'Fixture a')).not.toHaveAttribute(
+      'aria-current',
+    );
+  });
+
+  it('sends a stopped phone to Settings', async () => {
+    alerts = [
+      {
+        id: 'p',
+        type: 'channel.push_stopped',
+        severity: 'warning',
+        state: 'open',
+        payload: { channelId: 'c1', userId: 'me', label: 'Fixture Phone' },
+        openedAt: ago(HOUR),
+        lastSeenAt: ago(HOUR),
+        changedAt: ago(HOUR),
+        resolvedAt: null,
+        isRead: false,
+        isDismissed: false,
+      },
+    ];
+    renderPage();
+    const row = await rowIn('Needs you', 'Fixture Phone');
+    expect(row).toHaveTextContent('! notifications stopped');
+    await userEvent.click(
+      within(row).getByRole('button', { name: 'Open Settings' }),
+    );
+    expect(await screen.findByTestId('landed')).toHaveTextContent(
+      '/settings/general',
+    );
+  });
+
   it.each([
     {
       name: 'an expired login',

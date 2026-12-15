@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
 
 import { Button } from '@actual-app/components/button';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
@@ -66,7 +67,12 @@ export function AlertsPage() {
   // Apart, so marking read in the background never holds Dismiss.
   const dismiss = useAlertAction();
   const markRead = useAlertAction();
-  const [showDismissed, setShowDismissed] = useState(false);
+  // A tap on a phone notification opens the alert by id, and nothing else.
+  const [searchParams] = useSearchParams();
+  const focusedId = searchParams.get('alert');
+  // Unset until the person chooses: dismissed alerts start hidden, unless
+  // the one a push opened is among them.
+  const [dismissedChoice, setShowDismissed] = useState<boolean | null>(null);
   // Alerts that were unread when this page showed them: still marked "new"
   // after the page marks them read, until the person leaves.
   const shownUnread = useRef(new Set<string>());
@@ -121,6 +127,8 @@ export function AlertsPage() {
     alert => alert.state === 'open' && alert.isDismissed,
   );
   const resolved = alerts.filter(alert => alert.state === 'resolved');
+  const showDismissed =
+    dismissedChoice ?? dismissed.some(alert => alert.id === focusedId);
 
   function rows(list: AlertEntity[]) {
     return list.map((alert, index) => (
@@ -131,6 +139,7 @@ export function AlertsPage() {
         isNew={shownUnread.current.has(alert.id)}
         now={now}
         isBusy={dismiss.isPending}
+        isFocused={alert.id === focusedId}
         onDismiss={() => dismiss.mutate({ action: 'dismiss', ids: [alert.id] })}
       />
     ));
@@ -219,7 +228,7 @@ export function AlertsPage() {
             <Button
               variant="bare"
               aria-expanded={showDismissed}
-              onPress={() => setShowDismissed(shown => !shown)}
+              onPress={() => setShowDismissed(!showDismissed)}
               style={{
                 alignSelf: 'flex-start',
                 color: theme.pageTextSubdued,

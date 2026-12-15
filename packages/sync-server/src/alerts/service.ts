@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   AlertDraft,
   AlertList,
+  AlertOccurrence,
   AlertPayloads,
   AlertState,
   AlertType,
@@ -320,6 +321,19 @@ export function createAlertService(
       });
     },
 
+    /** Surfaced alerts with the change that surfaced them, for delivery. */
+    occurrences(ids: string[]): AlertOccurrence[] {
+      const unique = [...new Set(ids)];
+      const changed = new Map(
+        repository.changedAt(unique).map(row => [row.id, row]),
+      );
+      // In the order they surfaced, which is the order they are pushed.
+      return unique.flatMap(id => {
+        const row = changed.get(id);
+        return row ? [row] : [];
+      });
+    },
+
     /** When this type was last evaluated, if ever. */
     lastEvaluatedAt(type: AlertType): number | null {
       return repository.evaluatedAt(type);
@@ -335,7 +349,16 @@ export function createAlertService(
       const alerts = repository
         .listFor(userId, now - RESOLVED_KEPT_MS, LIST_LIMIT)
         .map(toView)
-        .filter(alert => alert !== null);
+        .filter(alert => alert !== null)
+        // A stopped phone is its owner's to fix: no one else is told.
+        .filter(
+          alert =>
+            !(
+              alert.type === 'channel.push_stopped' &&
+              'userId' in alert.payload &&
+              alert.payload.userId !== userId
+            ),
+        );
       return {
         alerts,
         unread: alerts.filter(
