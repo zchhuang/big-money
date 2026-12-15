@@ -1339,26 +1339,47 @@ Rejected:
 
 **Status:** the calculation is implemented on
 `claude/w4-schedule-month-figures` (2026-12-15, W4.2); no screen uses it yet.
-Code: `packages/loot-core/src/shared/schedule-month.ts`.
+Code: `packages/loot-core/src/shared/schedule-month.ts` and
+`schedule-matching.ts`.
 
 - **Paid means a linked transaction.** A schedule stores only its next date, so
   the rest of the month comes from its recurrence, and what was paid from the
-  transactions linked to it. The test for "this payment is for that date" is the
-  app's own (`getScheduleOccurrenceMatchStartDate`), so the page and the app
-  wait on the same date.
-- **A date the schedule moved past without a link is `unmatched`**, in no
-  total. It was skipped, or paid and never linked; nothing stored says which.
-- **A payment counts in the month it was due**, not the month it was made. The
-  current month also takes on what was late when it began, and keeps it once
-  paid. Other months do not, so a late bill can appear in two months.
-- **Transfers are not payments**, and a linked transfer counts one side.
+  transactions linked to it.
+- **Each payment is for exactly one date, decided over the whole history.** In
+  order, a payment goes to the date it is nearest, a day early counting as two
+  days late, so a monthly payment can be about ten days early or twenty late.
+  Two share a date only when no free one is about as near. The month is cut out
+  afterwards, so a date gives the same answer from every month. All linked
+  transactions are read for this (`getLinkedTransactionsQuery`).
+- **A payment counts in the month of the date it is for**, not the month it was
+  made: January's rent paid on December 30 is January's. A late bill leaves
+  "left" when it is paid and counts in the month it was due. The current month
+  also takes on what is still owed from before it, so an unpaid date is owed
+  both there and in its own month; a payment is only ever in one.
+- **This can differ from the app's own next date** (`next_date`), which the
+  engine moves by a simpler rule: any payment from two days before it on, and
+  then on to the first date from today. So a bill paid a week early is paid
+  here while the app still waits on it, and when a payment comes in late, the
+  unpaid dates after it are overdue here until the app next runs its schedules
+  and passes over them.
+- **A date the schedule moved past without a link is `unmatched`**, counted
+  apart and in no other total. It was skipped, or paid and never linked;
+  nothing stored says which.
+- **Transfers are not payments.** A linked transfer links both sides, and the
+  one on the schedule's account counts, whoever the schedule says it pays. A
+  split counts whole, not its parts. Off-budget accounts count like others.
 - **Amounts are never invented.** An estimate marks its total `isAbout`; an
-  unknown amount is counted in `unknownCount`, not added as zero.
+  unknown amount is counted in `unknownCount`, not added as zero. A schedule
+  without an amount is income once money arrives for it.
 
 Rejected:
 
 - Recording what happened to each date when it happens: a new synced table,
   empty for every month before it.
+- Matching inside one month, with a few dates around it: later payments piled
+  onto its last date, and two months could both count a payment.
+- Giving a payment to the oldest date still owed: the answer would change once
+  the app moved the schedule on.
 
 ### L038 — The owner says what kind a schedule is; the app guesses only for loans
 
