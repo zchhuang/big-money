@@ -83,6 +83,15 @@ export type Security = Omit<SourceSecurity, 'externalId'> & {
 };
 // A security's closing price on one day (the price's own date, YYYY-MM-DD).
 export type DailyClose = { securityId: string; day: string; price: Price };
+// The dates one connection's activity reads cover (calendar dates, inclusive),
+// and how many records its latest read had refused. Outside them, no activity
+// is not known to be none.
+export type ActivityCoverage = {
+  source: { provider: string; connectionId: string };
+  from: string;
+  to: string;
+  rejected: number;
+};
 export type Position = Omit<SourcePosition, 'securityExternalId'> & {
   securityId: string;
 };

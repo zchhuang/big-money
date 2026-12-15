@@ -511,8 +511,8 @@ behaves as before, and its summary has no `portfolio`.
 - `securities`: what the source says about each security the batch mentions:
   name, ticker, FIGI, type and subtype, cash equivalence, and close price with
   its date. CUSIP and ISIN are licensed and never stored. Each source alias
-  maps to one canonical security. Matching one security across sources is
-  W5's. A later batch may refer to a security an earlier batch introduced.
+  maps to one canonical security. Securities of different sources are joined
+  only when read (One security at several brokers). A later batch may refer to a security an earlier batch introduced.
 - `holdings`: for each listed account, its **full** position set as read at
   the batch's `observedAt`.
   - A position is a security, a `side` (`long` or `short`), a quantity
@@ -642,9 +642,67 @@ and an earlier one cannot be read from Plaid's holdings later.
 - Rows are deleted with their security, so with the profile, and are in server
   backups like the rest of the account database. Disconnecting keeps them.
 - A connection linked again brings new security IDs, so its closes start a new
-  series. Joining one security across connections is W5's.
+  series. A holding's day change reads its own security's closes only, so it
+  is unknown again for the first day.
 
-No route serves them yet: the holdings API will read them for the day change.
+### Day change
+
+`portfolio/day-change.ts`. A position at its price, less the same shares at the
+close of the trading day before (`PortfolioDayChange`: both days, the amount,
+and the earlier value for a percentage). Both values are rounded to cents
+first, so it is the difference between two figures a person could check.
+
+- The later day is the price's own date. A price the broker sends without one
+  takes the date of the latest close when the two prices are equal; otherwise
+  its day is unknown.
+- The earlier price is a kept close, never a broker's midday price. It must be
+  from the previous weekday, or for crypto from the calendar day before. An
+  older close is not used: the change would cover several days.
+- `null` is unknown, never zero: the first day, a day the server was off, the
+  day after a market holiday (holidays are not known until W8.1's calendar),
+  or a split, spin-off or merger in between.
+- Shares bought that day count as if held since the close before.
+- Cash has none.
+
+### Money added
+
+`portfolio/flows.ts`. The net money put into an account between two points of
+its value history, so the rest of the change is the market's (prices,
+dividends, interest, fees and taxes).
+
+- **In or out:** deposits, withdrawals, contributions, distributions, and
+  transfers of cash or shares. A contribution that buys shares directly, as in
+  a 401(k), counts; so does a distribution that sells them. Shares moved are
+  worth quantity × price, signed by the quantity.
+- **Neither:** trades, reinvestments, dividends, interest, fees, taxes, splits,
+  mergers, exercises.
+- **Unknown (`null`, never zero),** for the whole step between two points: the
+  activity of those days was not read, the connection's latest read had a
+  record refused, a record does not say which it was (no subtype, "pending
+  credit", "adjustment", another type) or what it was worth, or the account
+  went from no positions to some or back, which is also what a source dropping
+  an account looks like.
+- Only the connection the later point came from counts: after a relink, both
+  report the same days. A record its source no longer reports is left out.
+- `portfolio_activity_coverage` (migration
+  `1798000000000-portfolio-activity-coverage`) keeps the dates each
+  connection's reads cover and how many records its latest read refused. It
+  starts empty; the next refresh fills it. Rows are deleted with the profile.
+- A deposit is dated by the source, and a day's value is read at one moment, so
+  one made after that read shows as a market loss until the next.
+
+### One security at several brokers
+
+`portfolio/matching.ts`. Each position has a `holdingId`, the same for one
+security everywhere it is held, so a screen can show one row for it. Nothing is
+merged in storage: accounts, closes and activity stay under their own security.
+
+- The same FIGI is the same security.
+- So is the same ticker, type and price currency, unless the securities that
+  share it carry two different FIGIs; then only FIGI joins them.
+- The ID is the security stored first, so linking another broker does not
+  change it.
+- One with no close has no known currency and is joined by FIGI only.
 
 ### Valuation and reconciliation
 
@@ -755,14 +813,18 @@ again over another connection's (a relink read again).
   (`PortfolioOverview`), each with this budget's mapping, and totals per
   currency. An investment account no source has sent holdings for is listed
   as `no-holdings`.
+- `/financial/portfolio/holdings`: the overview, every position of every
+  account with its day change and `holdingId`, and the accounts' value
+  histories added up per currency (`PortfolioHoldings`). In that history an
+  account's first value is `started`: neither added that day nor the market's.
 - `/financial/portfolio/accounts/:id`: one account's summary, holdings
-  (largest value first, unknown last) and value history
+  (largest value first, unknown last) and value history with the money added
   (`PortfolioAccountDetail`). Another profile's account answers 404
   `financial-account-not-found`; an account that is not an investment
   account answers 404 `financial-portfolio-account-not-investment`.
 
-The app reads them through the loot-core handlers `portfolio-overview-get`
-and `portfolio-account-get` (`server/financial/portfolio.ts`).
+The app reads them through the loot-core handlers `portfolio-overview-get`,
+`portfolio-holdings-get` and `portfolio-account-get` (`server/financial/portfolio.ts`).
 
 - `/financial/dev/portfolio-fixture`, on a dev or e2e server only
   (`NODE_ENV` `development` or `test`, `allowsFixtureData`; a deployment has

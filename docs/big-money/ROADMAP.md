@@ -833,7 +833,12 @@ two, L three or more.
     M3b.
   - _Daily closing prices (2026-12-15, server only):_ one close per security
     and day, from the first refresh after that date; earlier days cannot be
-    recovered. The holdings API will use them for the day change.
+    recovered.
+  - _Holdings API (2026-12-15, server only):_ every position with its day
+    change and an ID shared by one security at several brokers, and the value
+    over time split into money added and the market
+    (`portfolio/holdings.test.ts`). What is not known is `null`. The Portfolio
+    page with the holdings table comes next.
 
   _Depends on:_ W2.1; W6.1
   profiles own the records; W8.1 for the daily snapshot job (manual refresh

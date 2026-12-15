@@ -1,0 +1,329 @@
+import { randomBytes } from 'node:crypto';
+
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import type { SourceBatch } from '#financial/models';
+import { applyFinancialSchema } from '#financial/schema';
+import { createFinancialStore } from '#financial/store';
+import { createVault } from '#plaid/vault';
+import { addPerson, createOwnerTables } from '#profiles/testing';
+
+import type { SourceActivity, SourcePosition } from './models';
+import { addActivityCoverage, dropActivityCoverage } from './schema';
+import { FIXTURE_SECURITIES } from './testing';
+
+// The holdings read model end to end, from batches to figures
+// (docs/big-money/FINANCIAL_DATA.md, Day change and Money added).
+const vault = createVault(randomBytes(32));
+const usd = { code: 'USD', scale: 2 };
+const dollars = (minor: string) => ({ ...usd, minor });
+let db: Database.Database;
+let store: ReturnType<typeof createFinancialStore>;
+
+type Read = {
+  broker?: string;
+  day: string;
+  /** The fund's price in cents, and the day it is dated. */
+  price: string;
+  priced?: string | null;
+  closed?: string;
+  /** The close, when it is not the broker's price. */
+  close?: string;
+  shares?: string;
+  type?: string;
+  position?: Partial<SourcePosition>;
+  positions?: SourcePosition[];
+  activity?: Array<Partial<SourceActivity>>;
+  window?: { from: string; to: string } | null;
+};
+// One read of a broker holding shares of the index fund. The batch's version
+// is its day, so a later day is a later read.
+function read(
+  {
+    broker = 'one',
+    day,
+    price,
+    priced = day,
+    closed = priced ?? day,
+    close = price,
+    shares = '10',
+    type = 'etf',
+    position = {},
+    positions,
+    activity = [],
+    window = { from: '2026-01-01', to: day },
+  }: Read,
+  into = store,
+) {
+  const batch: SourceBatch = {
+    source: { provider: 'fixture-broker', connectionId: broker },
+    version: Number(day.replaceAll('-', '')),
+    observedAt: `${day}T22:00:00Z`,
+    accounts: [
+      {
+        externalId: 'account',
+        definition: { name: broker, type: 'investment', currency: usd },
+      },
+    ],
+    transactions: [],
+    coverage: { kind: 'partial', removed: [] },
+    rejected: [],
+    securities: [
+      {
+        ...FIXTURE_SECURITIES[0],
+        type,
+        closePrice: { code: 'USD', units: close, scale: 2 },
+        closePriceAsOf: closed,
+      },
+      { ...FIXTURE_SECURITIES[5] },
+    ],
+    holdings: [
+      {
+        sourceAccountId: 'account',
+        positions: positions ?? [
+          {
+            securityExternalId: 'fx-index',
+            side: 'long',
+            quantity: { units: shares, scale: 0 },
+            price: { code: 'USD', units: price, scale: 2 },
+            priceAsOf: priced,
+            value: null,
+            costBasis: null,
+            taxLots: [],
+            ...position,
+          },
+        ],
+      },
+    ],
+    ...(window
+      ? {
+          activity: {
+            window,
+            records: activity.map((patch, index) => ({
+              externalId: `activity-${index}`,
+              sourceAccountId: 'account',
+              securityExternalId: null,
+              date: day,
+              type: 'cash',
+              subtype: 'deposit',
+              quantity: { units: '0', scale: 0 },
+              price: null,
+              amount: dollars('0'),
+              fees: null,
+              description: 'Invented',
+              ...patch,
+            })),
+          },
+        }
+      : {}),
+  };
+  const { rejected } = into.ingestBatch(batch);
+  return rejected;
+}
+function change(from = store) {
+  return from.portfolioHoldings().positions.map(p => p.dayChange);
+}
+
+beforeEach(() => {
+  db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  createOwnerTables(db);
+  addPerson(db, 'user-a', 'profile-a');
+  addPerson(db, 'user-b', 'profile-b');
+  applyFinancialSchema(db);
+  store = createFinancialStore(db, vault, 'profile-a');
+});
+afterEach(() => db.close());
+
+// 2026-12-10 is a Thursday, 12-11 a Friday and 12-14 a Monday.
+describe('day change', () => {
+  it('is unknown after one read, and known from the second close', () => {
+    read({ day: '2026-12-10', price: '10000' });
+    expect(change()).toEqual([null]);
+    read({ day: '2026-12-11', price: '10150' });
+    expect(change()).toEqual([
+      {
+        on: '2026-12-11',
+        since: '2026-12-10',
+        amount: dollars('1500'),
+        previousValue: dollars('100000'),
+      },
+    ]);
+  });
+
+  it("compares with the close before, not the broker's midday price", () => {
+    read({ day: '2026-12-10', price: '9000', close: '10000' });
+    read({ day: '2026-12-11', price: '10100' });
+    expect(change()[0]?.amount).toEqual(dollars('1000'));
+  });
+
+  it('compares Monday with Friday', () => {
+    read({ day: '2026-12-11', price: '10000' });
+    read({ day: '2026-12-14', price: '9900' });
+    expect(change()[0]).toMatchObject({
+      since: '2026-12-11',
+      amount: dollars('-1000'),
+    });
+  });
+
+  it('is unknown when the trading day before was never read', () => {
+    read({ day: '2026-12-09', price: '10000' });
+    read({ day: '2026-12-11', price: '10100' });
+    expect(change()).toEqual([null]);
+  });
+
+  it('compares crypto with the calendar day before', () => {
+    const type = 'cryptocurrency';
+    read({ day: '2026-12-11', price: '10000', type });
+    read({ day: '2026-12-14', price: '10100', type });
+    expect(change()).toEqual([null]);
+    read({ day: '2026-12-15', price: '10200', type });
+    expect(change()[0]?.amount).toEqual(dollars('1000'));
+  });
+
+  it('takes the date of an undated price from the close it equals, and no other', () => {
+    read({ day: '2026-12-10', price: '10000' });
+    const undated = { priced: null, closed: '2026-12-11' };
+    read({ day: '2026-12-11', price: '10100', ...undated });
+    expect(change()[0]?.on).toBe('2026-12-11');
+    read({ day: '2026-12-12', price: '10050', close: '10100', ...undated });
+    expect(change()).toEqual([null]);
+  });
+
+  it('is unknown across a split', () => {
+    read({ day: '2026-12-10', price: '10000' });
+    read({
+      day: '2026-12-11',
+      price: '5000',
+      shares: '20',
+      activity: [
+        { type: 'transfer', subtype: 'split', securityExternalId: 'fx-index' },
+      ],
+    });
+    expect(change()).toEqual([null]);
+  });
+
+  it('gains on a short position when the price falls', () => {
+    read({ day: '2026-12-10', price: '10000' });
+    read({ day: '2026-12-11', price: '9900', position: { side: 'short' } });
+    expect(change()[0]).toMatchObject({
+      amount: dollars('1000'),
+      previousValue: dollars('-100000'),
+    });
+  });
+});
+
+describe('one security at two brokers', () => {
+  it('gives both positions one holding ID, and keeps the accounts apart', () => {
+    read({ broker: 'one', day: '2026-12-10', price: '10000', shares: '3' });
+    read({ broker: 'two', day: '2026-12-10', price: '10000', shares: '5' });
+    const { positions, accounts } = store.portfolioHoldings();
+    expect(positions.map(p => p.quantity.units)).toEqual(['5', '3']);
+    expect(new Set(positions.map(p => p.holdingId)).size).toBe(1);
+    expect(new Set(positions.map(p => p.securityId)).size).toBe(2);
+    expect(new Set(positions.map(p => p.accountId))).toEqual(
+      new Set(accounts.map(a => a.accountId)),
+    );
+  });
+
+  it("never reads another profile's positions or closes", () => {
+    const theirs = createFinancialStore(db, vault, 'profile-b');
+    read({ day: '2026-12-10', price: '10000' }, theirs);
+    read({ day: '2026-12-11', price: '10100' });
+    expect(store.portfolioHoldings().positions).toHaveLength(1);
+    expect(change()).toEqual([null]);
+  });
+});
+
+describe('money added', () => {
+  const added = () =>
+    store
+      .portfolioHoldings()
+      .history[0].points.map(p => [
+        p.date,
+        p.value?.minor,
+        p.added && p.added.minor,
+        p.started.minor,
+      ]);
+
+  it('tells a deposit from the market, on each day the value changed', () => {
+    read({ day: '2026-12-10', price: '10000' });
+    read({
+      day: '2026-12-11',
+      price: '10100',
+      shares: '12',
+      activity: [{ amount: dollars('20000') }],
+    });
+    expect(added()).toEqual([
+      ['2026-12-10', '100000', '0', '100000'],
+      // 21,200 more, of which 20,000 was put in.
+      ['2026-12-11', '121200', '20000', '0'],
+    ]);
+  });
+
+  it('is unknown, not zero, when activity was never read', () => {
+    read({ day: '2026-12-10', price: '10000', window: null });
+    read({ day: '2026-12-11', price: '10100', window: null });
+    expect(added()[1][2]).toBeNull();
+  });
+
+  it('is unknown while a record is refused, and known once it is read', () => {
+    read({ day: '2026-12-10', price: '10000' });
+    const bad = { amount: { ...usd, minor: 'ten' } };
+    expect(
+      read({ day: '2026-12-11', price: '10100', activity: [bad] }),
+    ).toHaveLength(1);
+    expect(added()[1][2]).toBeNull();
+    read({
+      day: '2026-12-14',
+      price: '10200',
+      activity: [{ date: '2026-12-11', amount: dollars('500') }],
+    });
+    expect(added().map(([, , minor]) => minor)).toEqual(['0', '500', '0']);
+  });
+
+  it('is unknown when an account empties: its source may have dropped it', () => {
+    read({ day: '2026-12-10', price: '10000' });
+    read({ day: '2026-12-11', price: '10000', positions: [] });
+    expect(added()[1]).toEqual(['2026-12-11', '0', null, '0']);
+  });
+
+  it('counts an account first read later as started, not added', () => {
+    read({ broker: 'one', day: '2026-12-10', price: '10000' });
+    read({ broker: 'two', day: '2026-12-11', price: '5000' });
+    expect(added()).toEqual([
+      ['2026-12-10', '100000', '0', '100000'],
+      ['2026-12-11', '150000', '0', '50000'],
+    ]);
+  });
+
+  it("gives an account's own history the same, its first point unknown", () => {
+    read({ day: '2026-12-10', price: '10000' });
+    read({ day: '2026-12-11', price: '10100' });
+    const [{ accountId }] = store.portfolioHoldings().accounts;
+    expect(store.portfolioAccount(accountId).history.map(p => p.added)).toEqual(
+      [null, dollars('0')],
+    );
+  });
+});
+
+describe('activity coverage', () => {
+  it('ignores an older read, and is deleted with its profile', () => {
+    read({ day: '2026-12-11', price: '10000' });
+    read({ day: '2026-12-10', price: '10000' });
+    const rows = () =>
+      db.prepare('SELECT to_date FROM portfolio_activity_coverage').all();
+    expect(rows()).toEqual([{ to_date: '2026-12-11' }]);
+    db.prepare('DELETE FROM profiles WHERE id=?').run('profile-a');
+    expect(rows()).toEqual([]);
+  });
+
+  it('can be added again after it is dropped', () => {
+    dropActivityCoverage(db);
+    dropActivityCoverage(db);
+    addActivityCoverage(db);
+    addActivityCoverage(db);
+    expect(read({ day: '2026-12-11', price: '10000' })).toEqual([]);
+  });
+});

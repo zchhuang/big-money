@@ -5,6 +5,7 @@ import { financialContext } from '#financial/repository';
 
 import type {
   Activity,
+  ActivityCoverage,
   DailyClose,
   HoldingSnapshot,
   Position,
@@ -298,6 +299,50 @@ export function createPortfolioRepository(
         );
       }
       return candidates.length;
+    },
+    // The dates the source's activity reads cover, as its latest read gives
+    // them: a source sends its whole window each time.
+    saveActivityCoverage(
+      { source, from, to, rejected }: ActivityCoverage,
+      version: number,
+    ) {
+      db.prepare(
+        `INSERT INTO portfolio_activity_coverage(profile_id,provider,connection_id,version,from_date,to_date,rejected) VALUES (?,?,?,?,?,?,?)
+         ON CONFLICT(profile_id,provider,connection_id) DO UPDATE
+           SET version=excluded.version, from_date=excluded.from_date,
+               to_date=excluded.to_date, rejected=excluded.rejected
+           WHERE excluded.version >= portfolio_activity_coverage.version`,
+      ).run(
+        profileId,
+        source.provider,
+        source.connectionId,
+        version,
+        from,
+        to,
+        rejected,
+      );
+    },
+    activityCoverage(): ActivityCoverage[] {
+      return db
+        .prepare<
+          unknown[],
+          {
+            provider: string;
+            connection_id: string;
+            from_date: string;
+            to_date: string;
+            rejected: number;
+          }
+        >(
+          'SELECT provider,connection_id,from_date,to_date,rejected FROM portfolio_activity_coverage WHERE profile_id=?',
+        )
+        .all(profileId)
+        .map(row => ({
+          source: { provider: row.provider, connectionId: row.connection_id },
+          from: row.from_date,
+          to: row.to_date,
+          rejected: row.rejected,
+        }));
     },
     // By date, then in the order first received. Version and missing come
     // from the source that read the record latest.

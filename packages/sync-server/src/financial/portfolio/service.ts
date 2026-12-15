@@ -399,6 +399,10 @@ export function createPortfolioService(
             .filter(rejection => rejection.kind === 'activity')
             .map(rejection => rejection.externalId),
         );
+        // Records already refused before the batch, and those refused here.
+        let rejected = batch.rejected.filter(
+          rejection => rejection.kind === 'activity',
+        ).length;
         for (const record of records) {
           const id = reportedId(record, 'externalId');
           seen.add(id);
@@ -406,7 +410,12 @@ export function createPortfolioService(
             ingestActivity(batch, accounts, window, record),
           );
           if (outcome) summary.activity[outcome]++;
+          else rejected++;
         }
+        repository.saveActivityCoverage(
+          { source: batch.source, ...window, rejected },
+          batch.version,
+        );
         summary.activity.missing = repository.markActivityMissing(
           batch.source,
           batch.version,

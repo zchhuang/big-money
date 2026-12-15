@@ -475,6 +475,9 @@ export function createFinancialRouter(
   route('/portfolio/overview', (_req, store, fileId) =>
     store.portfolioOverview({ fileId }),
   );
+  route('/portfolio/holdings', (_req, store, fileId) =>
+    store.portfolioHoldings({ fileId }),
+  );
   route('/portfolio/accounts/:id', (req, store, fileId) =>
     store.portfolioAccount(String(req.params.id), { fileId }),
   );

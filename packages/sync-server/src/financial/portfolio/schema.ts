@@ -158,3 +158,24 @@ export function addClosePrices(db: Database.Database) {
 export function dropClosePrices(db: Database.Database) {
   db.exec('DROP TABLE IF EXISTS portfolio_close_prices');
 }
+
+// The dates each connection's investment activity reads cover
+// (FINANCIAL_DATA.md, Money added). Without it, a day with no activity cannot
+// be told from a day never read.
+export function addActivityCoverage(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS portfolio_activity_coverage (
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      connection_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      from_date TEXT NOT NULL,
+      to_date TEXT NOT NULL,
+      rejected INTEGER NOT NULL,
+      PRIMARY KEY(profile_id, provider, connection_id)
+    );
+  `);
+}
+export function dropActivityCoverage(db: Database.Database) {
+  db.exec('DROP TABLE IF EXISTS portfolio_activity_coverage');
+}

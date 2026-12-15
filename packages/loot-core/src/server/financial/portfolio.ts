@@ -1,5 +1,9 @@
 import { post } from '#server/post';
-import type { PortfolioAccountDetail, PortfolioOverview } from '#types/models';
+import type {
+  PortfolioAccountDetail,
+  PortfolioHoldings,
+  PortfolioOverview,
+} from '#types/models';
 
 import { session, settle } from './session';
 import type { FinancialResult } from './session';
@@ -18,6 +22,11 @@ async function request<T>(path: string): Promise<FinancialResult<T>> {
 /** Every investment account of the profile, valued, with totals. */
 export async function getPortfolioOverview() {
   return request<PortfolioOverview>('/portfolio/overview');
+}
+
+/** The overview with every position, and the value of them all over time. */
+export async function getPortfolioHoldings() {
+  return request<PortfolioHoldings>('/portfolio/holdings');
 }
 
 /** One investment account's holdings and value history. */

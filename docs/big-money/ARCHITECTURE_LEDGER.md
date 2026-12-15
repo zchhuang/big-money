@@ -1231,6 +1231,30 @@ Rejected:
 - A history of every read: refreshes run several times a day, and only the
   day's last close is used.
 
+### L034 — The holdings read model
+
+**Status:** implemented on `claude/w5-1-holdings-api` (2026-12-15, W5.1),
+server only; the Portfolio page reads it next. Contract:
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#day-change) (Day change, Money added, One
+security at several brokers).
+
+- **The server sends positions, not combined rows.** A screen filters by
+  account and then combines, so the sums depend on the filter. Each position
+  carries the `holdingId` to combine by; every figure in it is exact.
+- **Securities are matched when read.** Storage keeps one per connection, so a
+  wrong match is fixed by the rule and needs no data repair.
+- **Coverage is stored.** The financial module kept activity records but not
+  which dates had been read, so it could not tell "no deposit" from "never
+  looked". One row per connection says so.
+
+Rejected:
+
+- Using the latest earlier close whatever its age: a week's move would be
+  called a day's.
+- Counting an unreadable activity record as zero: its money would be shown as
+  a market gain or loss.
+- Matching by ticker alone: one ticker can be two companies in two countries.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:
