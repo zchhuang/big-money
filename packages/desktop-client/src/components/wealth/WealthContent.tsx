@@ -63,7 +63,10 @@ export function WealthContent({
   const percent = percentChange(inRange, series.points.at(0));
   const since = monthUtils.format(start, 'MMM d, yyyy', locale);
   const flat = accounts.filter(
-    account => account.balance !== null && !account.hasHistory,
+    account =>
+      account.balance !== null &&
+      !account.hasHistory &&
+      account.knownFrom === null,
   );
   const isPrivate = usePrivacyMode();
   const netWorth =
@@ -71,7 +74,7 @@ export function WealthContent({
       ? t('unknown')
       : withMinus(format(total.balance.value, 'financial'));
 
-  const notes = totalNotes(t, accounts, sources);
+  const notes = totalNotes(t, accounts, sources, locale);
   if (flat.length > 0) {
     notes.push(
       t(
@@ -81,7 +84,7 @@ export function WealthContent({
     );
   }
   if (series.points.some(point => point.isPartial)) {
-    notes.push(t('Dashed: before every account was added.'));
+    notes.push(t('Dashed: before every account counted.'));
   }
 
   const header = (

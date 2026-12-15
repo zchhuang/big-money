@@ -6,6 +6,8 @@ import type {
   PortfolioOverview,
 } from '@actual-app/core/types/models';
 
+import { collectionThrough } from '#components/banksync/connectionStatus';
+
 import type { TransferLeg } from './wealthModel';
 
 /** What the budget holds, as `wealthQueries.ledger` reads it. */
@@ -33,6 +35,7 @@ export type WealthLedger = {
     AccountEntity['id'],
     Pick<
       BankBalanceCheck,
+      | 'asOf'
       | 'bankBalance'
       | 'difference'
       | 'pending'
@@ -81,4 +84,29 @@ export function isConnected(
       connections === null ||
       connections.some(entry => entry.connectionId === connectionId),
   );
+}
+
+/**
+ * True while a connection that works still reports the bank account. One that
+ * waits for the person, has gone stale, or left the account out of its last
+ * refresh does not, and nobody can say while the list could not be read.
+ */
+export function isReporting(
+  account: FinancialAccountListEntity,
+  connections: readonly BankConnectionEntity[] | null,
+): boolean {
+  return account.connections.some(({ provider, connectionId }) => {
+    if (collectionThrough(account, provider, connectionId)?.missing) {
+      return false;
+    }
+    // The server lists Plaid's connections only: elsewhere the reading's own
+    // date has to do.
+    if (provider !== 'plaid') return true;
+    const state = connections?.find(
+      entry => entry.connectionId === connectionId,
+    )?.health.state;
+    return (
+      state !== undefined && state !== 'stale' && state !== 'action_needed'
+    );
+  });
 }

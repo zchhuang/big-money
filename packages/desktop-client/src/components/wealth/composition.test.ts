@@ -22,6 +22,7 @@ function account(
     isPartial: false,
     hasHistory: true,
     openedOn: days.find(([, , opening]) => opening)?.[0] ?? null,
+    knownFrom: null,
     continuedBy: null,
     endedOn: null,
     maybeSameAs: [],

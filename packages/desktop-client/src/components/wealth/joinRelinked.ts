@@ -43,6 +43,7 @@ function endAt(
     isPartial: false,
     hasHistory: true,
     openedOn: before.length > 0 ? old.openedOn : null,
+    knownFrom: null,
     continuedBy: next.name,
     endedOn: end,
     disagreement: null,
@@ -116,6 +117,7 @@ export function joinRelinked(
         result.set(successor.id, {
           ...(result.get(successor.id) ?? successor),
           openedOn: null,
+          knownFrom: null,
         });
         end = startOf(old);
         successor = old;

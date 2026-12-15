@@ -48,10 +48,15 @@ export type WealthAccount = {
   /** Null is unknown, never zero. */
   balance: number | null;
   /**
-   * Set when the budget's rows and the bank disagree, with both figures.
-   * `balance` is then the bank's.
+   * Set when the budget's rows and the bank's last reading disagree, with
+   * both figures, the day of the reading, and which of them `balance` is.
    */
-  disagreement: { here: number; bank: number } | null;
+  disagreement: {
+    here: number;
+    bank: number;
+    readOn: string;
+    counts: 'here' | 'bank' | null;
+  } | null;
   /** The balance leaves something out, such as holdings with no price. */
   isPartial: boolean;
   /**
@@ -59,8 +64,16 @@ export type WealthAccount = {
    * transactions is one starting row that follows the bank's latest figure.
    */
   hasHistory: boolean;
-  /** The day its starting balance was entered; null without one. */
+  /**
+   * The day it starts to count: when its starting balance was entered, or
+   * `knownFrom`. Null when it counts from its first row.
+   */
   openedOn: string | null;
+  /**
+   * The day of the bank's reading, when that is all there is to go by: what
+   * the account held before it is unknown.
+   */
+  knownFrom: string | null;
   /** The account that took over, when its bank account was linked again. */
   continuedBy: string | null;
   /** The first day the one that took over counts instead. */

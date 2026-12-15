@@ -375,8 +375,9 @@ home.
   total that leaves an account out shows the count beside the figure, the
   headline included, and a note names it. When the server cannot be read, an
   alert says what that leaves out.
-- **Disagreement:** where the bank and the rows here differ, the bank's figure
-  counts and needs attention shows both.
+- **Disagreement:** where the bank's last reading and the rows here differ,
+  needs attention shows both, the reading's date, and which one counts. The
+  budget's total does, once the account has a starting balance.
 - **Side column:** needs attention, recent changes, this month's budget. Only
   the first expired login is a Primary button.
 

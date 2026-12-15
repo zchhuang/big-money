@@ -40,6 +40,7 @@ function account(
     isPartial: false,
     hasHistory: true,
     openedOn: rows.find(row => row.opening !== 0)?.date ?? null,
+    knownFrom: null,
     continuedBy: null,
     endedOn: null,
     disagreement: null,
