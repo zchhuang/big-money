@@ -830,9 +830,14 @@ two, L three or more.
     figures); an unknown value or gain reads "unknown", never $0
     (`PortfolioPage.test.tsx`). An e2e run loads the fixture brokerage on a
     server of its own (`portfolio.test.ts`). The Account holdings screen is
-    M3b. _Depends on:_ W2.1; W6.1
-    profiles own the records; W8.1 for the daily snapshot job (manual refresh
-    until it is registered); W1.2 before relying on real Fidelity data.
+    M3b.
+  - _Daily closing prices (2026-12-15, server only):_ one close per security
+    and day, from the first refresh after that date; earlier days cannot be
+    recovered. The holdings API will use them for the day change.
+
+  _Depends on:_ W2.1; W6.1
+  profiles own the records; W8.1 for the daily snapshot job (manual refresh
+  until it is registered); W1.2 before relying on real Fidelity data.
 
 - **W5.2 — Activity, imports and roll-forward (L):** a de-duplicated activity
   history from Plaid and broker CSV files, proven by quantity and cash

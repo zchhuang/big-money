@@ -13,6 +13,7 @@ import { identifier, isCalendarDate, stable } from '#financial/validation';
 import { ACTIVITY_TYPES } from './models';
 import type {
   Activity,
+  DailyClose,
   HoldingSnapshot,
   PortfolioSummary,
   Position,
@@ -220,13 +221,21 @@ export function createPortfolioService(
     const digest = digestOf(content);
     const alias = repository.securityAlias(source, externalId);
     const outcome = compare(alias, version, digest);
-    if (outcome === 'stale') return 'stale';
+    const id = alias?.id ?? randomUUID();
     if (outcome === 'unchanged') {
       repository.confirmSecurity(source, externalId, version);
-      return 'unchanged';
+    } else if (outcome !== 'stale') {
+      const value: Security = { id, ...content };
+      repository.writeSecurity(source, externalId, value, version, digest);
     }
-    const value: Security = { id: alias?.id ?? randomUUID(), ...content };
-    repository.writeSecurity(source, externalId, value, version, digest);
+    // Kept whatever the outcome: an unchanged security's close may not be
+    // recorded yet, and a stale read may hold a day no other read has. A
+    // close without a date belongs to no day.
+    const { closePrice: price, closePriceAsOf: day } = content;
+    if (price && day) {
+      repository.saveClosePrice({ securityId: id, day, price }, version);
+    }
+    if (outcome === 'stale' || outcome === 'unchanged') return outcome;
     return alias ? 'updated' : 'created';
   }
 
@@ -411,6 +420,9 @@ export function createPortfolioService(
     // Reads, for the financial service to expose as they are.
     reads: {
       securities: (): Security[] => repository.securities(),
+      // Each security's close on each day one was dated. A day without one is
+      // unknown, not unchanged.
+      closePrices: (): DailyClose[] => repository.closePrices(),
       // Every snapshot of the account: each source's series together,
       // oldest first.
       holdingHistory: (accountId: string): HoldingSnapshot[] => {
