@@ -59,23 +59,41 @@ export class ConfigurationPage {
     await this.signIn();
     const uploaded = waitForBudgetUpload(this.page.context());
     await this.page.getByRole('button', { name: 'Create new file' }).click();
-    const budgetPage = new BudgetPage(this.page);
-    await Promise.all([budgetPage.waitFor(), uploaded]);
+    const [budgetPage] = await Promise.all([
+      goFromHomeToBudget(this.page),
+      uploaded,
+    ]);
     return budgetPage;
   }
 
   /**
    * Opens `/dev/demo` (dev and e2e builds only), which makes the demo budget
    * for the signed-in account, saves it on the server, turns sync on, and
-   * only then shows it. No budget may be open: the app would reopen it
+   * only then shows it, on the Wealth home page; then goes to Budget's table,
+   * where most tests start. No budget may be open: the app would reopen it
    * instead.
    */
   async openDemo(path = '/dev/demo') {
     await this.page.goto(path);
-    const budgetPage = new BudgetPage(this.page);
-    await budgetPage.waitFor({ timeout: 60_000 });
-    return budgetPage;
+    return goFromHomeToBudget(this.page);
   }
+}
+
+/**
+ * A budget opens on Wealth, on both widths. Waits for it, then goes to
+ * Budget through the top bar or the phone's tabs, and on to its table, where
+ * most tests start.
+ */
+export async function goFromHomeToBudget(page: Page) {
+  await page.waitForURL('**/wealth', { timeout: 60_000 });
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name: 'Budget', exact: true })
+    .click();
+  await page.getByRole('link', { name: 'Table', exact: true }).click();
+  const budgetPage = new BudgetPage(page);
+  await budgetPage.waitFor({ timeout: 60_000 });
+  return budgetPage;
 }
 
 /**
@@ -116,10 +134,10 @@ export function localBudgetRow(page: Page, name = 'Test Budget') {
  */
 export async function openLocalBudget(page: Page, name = 'Test Budget') {
   await expect(async () => {
-    if (await page.getByTestId('budget-table').isVisible()) {
+    if (await page.getByTestId('budget-name').isVisible()) {
       return;
     }
     await localBudgetRow(page, name).click({ timeout: 5_000 });
-    await page.getByTestId('budget-table').waitFor({ timeout: 10_000 });
+    await page.getByTestId('budget-name').waitFor({ timeout: 10_000 });
   }).toPass({ timeout: 60_000 });
 }

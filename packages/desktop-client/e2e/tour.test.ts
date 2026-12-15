@@ -40,7 +40,7 @@ test.describe('Tour', () => {
     const tooltip = await startTourFromHelpMenu();
 
     await expect(tooltip).toBeVisible();
-    await expect(tooltip).toContainText('Welcome to Know Thy Wealth!');
+    await expect(tooltip).toContainText('Welcome to Big Money!');
 
     const counter = tooltip.getByText(/^\d+ of \d+$/);
     await expect(counter).toBeVisible();

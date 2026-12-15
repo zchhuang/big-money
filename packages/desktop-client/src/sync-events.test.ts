@@ -3,6 +3,7 @@ import type { ServerEvents } from '@actual-app/core/types/server-events';
 import type { QueryClient } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { scheduleSuggestionQueries } from './components/schedules/queries';
 import type { AppStore } from './redux/store';
 import { dashboardQueries, reportQueries } from './reports';
 import { listenForSyncEvent } from './sync-events';
@@ -89,6 +90,21 @@ describe('listenForSyncEvent', () => {
       queryKey: reportQueries.lists(),
     });
   });
+
+  it.each(['accounts', 'payee_mapping', 'preferences', 'rules', 'schedules'])(
+    'counts recurring suggestions again when %s sync',
+    table => {
+      const { invalidateQueries } = setup();
+
+      publishSyncEvent(appliedEvent([table]));
+
+      expect(invalidateQueries).toHaveBeenCalledWith(
+        expect.objectContaining({
+          queryKey: scheduleSuggestionQueries.pending().queryKey,
+        }),
+      );
+    },
+  );
 
   it('leaves the dashboard and report queries alone for unrelated tables', () => {
     const { invalidateQueries } = setup();

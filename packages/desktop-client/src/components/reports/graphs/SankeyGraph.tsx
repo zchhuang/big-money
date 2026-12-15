@@ -185,7 +185,7 @@ function SankeyNode({
         height / 2 + 13,
         12,
         0.5,
-        privacyMode ? t('Redacted Script') : 'var(--font-family-figure)',
+        privacyMode ? t('Redacted Script') : 'var(--font-family)',
       )}
     </Layer>
   );

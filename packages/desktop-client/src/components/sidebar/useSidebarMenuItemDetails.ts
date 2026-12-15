@@ -2,6 +2,7 @@ import type { ComponentType, SVGProps } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  SvgChartArea,
   SvgInboxCheck,
   SvgLibrary,
   SvgReports,
@@ -28,6 +29,7 @@ export function useSidebarMenuItemDetails(): Record<
   const { t } = useTranslation();
 
   return {
+    wealth: { title: t('Wealth'), Icon: SvgChartArea },
     budget: { title: t('Budget'), Icon: SvgWallet },
     review: { title: t('Review'), Icon: SvgInboxCheck },
     reports: { title: t('Reports'), Icon: SvgReports },

@@ -2,6 +2,7 @@ import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 import { AccountPage } from './account-page';
+import { BudgetOverTimePage } from './budget-over-time-page';
 import { BudgetPage } from './budget-page';
 import { ConnectionsPage } from './connections-page';
 import { PayeesPage } from './payees-page';
@@ -10,6 +11,7 @@ import { ReportsPage } from './reports-page';
 import { RulesPage } from './rules-page';
 import { SchedulesPage } from './schedules-page';
 import { SettingsPage } from './settings-page';
+import { WealthPage } from './wealth-page';
 
 type AccountEntry = {
   name: string;
@@ -132,8 +134,21 @@ export class Navigation {
     return new ReportsPage(this.page);
   }
 
+  async goToBudgetOverTimePage() {
+    await this.page
+      .getByRole('navigation', { name: 'Main navigation' })
+      .getByRole('link', { name: 'Budget', exact: true })
+      .click();
+
+    const overTimePage = new BudgetOverTimePage(this.page);
+    await overTimePage.waitFor();
+    return overTimePage;
+  }
+
+  /** The table of one or more months, the second view of Budget. */
   async goToBudgetPage() {
-    await this.page.getByRole('link', { name: 'Budget', exact: true }).click();
+    await this.goToBudgetOverTimePage();
+    await this.page.getByRole('link', { name: 'Table', exact: true }).click();
 
     const budgetPage = new BudgetPage(this.page);
     await budgetPage.waitFor({ state: 'visible' });
@@ -175,6 +190,14 @@ export class Navigation {
     const portfolioPage = new PortfolioPage(this.page);
     await portfolioPage.waitFor();
     return portfolioPage;
+  }
+
+  async goToWealthPage() {
+    await this.page.getByRole('link', { name: 'Wealth', exact: true }).click();
+
+    const wealthPage = new WealthPage(this.page);
+    await wealthPage.waitFor();
+    return wealthPage;
   }
 
   async goToSettingsPage() {

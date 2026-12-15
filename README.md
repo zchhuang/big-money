@@ -1,4 +1,4 @@
-# Know Thy Wealth
+# Big Money
 
 Your money, in view. A local-first personal finance app for bringing accounts,
 spending, recurring expenses, and investments into one place.
@@ -11,7 +11,7 @@ local, and validates a disposable Sandbox connection before enabling Plaid.
 See [PLAID.md](docs/big-money/PLAID.md) for prerequisites and the remaining connection workflow,
 and [ROADMAP.md](docs/big-money/ROADMAP.md) for workstreams and milestones.
 
-Know Thy Wealth is an independent, customized fork of Actual Budget. It is under active
+Big Money is an independent, customized fork of Actual Budget. It is under active
 construction: account connectors, optional local-model categorization, portfolio
 features, profiles, and a new interface are separate workstreams. See
 [ROADMAP.md](docs/big-money/ROADMAP.md) for scope and completion criteria.
@@ -44,8 +44,8 @@ budgets, and test/demo data separate.
 
 ## Support
 
-Use the [Know Thy Wealth repository](https://github.com/zchhuang/big-money) for this
-fork's code and support. Know Thy Wealth releases and feature status are independent
+Use the [Big Money repository](https://github.com/zchhuang/big-money) for this
+fork's code and support. Big Money releases and feature status are independent
 of Actual Budget. Historical engine documentation remains in `packages/docs/`;
 its upstream links describe inherited functionality rather than this fork's
 hosting or product guarantees.
@@ -54,5 +54,5 @@ hosting or product guarantees.
 
 Built on [Actual Budget](https://github.com/actualbudget/actual), originally by
 James Long and its contributors. The original [MIT license](LICENSE.txt) and
-package/dependency notices remain in effect. Know Thy Wealth is an independent project
+package/dependency notices remain in effect. Big Money is an independent project
 and is not an official Actual Budget release.

@@ -104,7 +104,6 @@ export const styles: CSSProperties = {
     minWidth: MOBILE_MIN_HEIGHT,
   },
   tnum: {
-    fontFamily: 'var(--font-family-figure)',
     fontVariantNumeric: 'tabular-nums',
     fontFeatureSettings: '"tnum"',
   },

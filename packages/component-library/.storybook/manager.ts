@@ -29,8 +29,8 @@ const theme = create({
 
   // Fonts
   fontBase:
-    '"IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-  fontCode: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+    '"Figtree Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+  fontCode: 'ui-monospace, SFMono-Regular, Menlo, monospace',
 
   // Text colors
   textColor: chalk,

@@ -64,7 +64,7 @@ describe('FatalError', () => {
     const error = {
       type: 'app-init-failure',
       DocumentDirFailure: true,
-      path: 'C:\\Users\\peter\\Documents\\Know Thy Wealth',
+      path: 'C:\\Users\\peter\\Documents\\Big Money',
       code: 'EPERM',
       message: 'EPERM: operation not permitted, mkdir',
     };
@@ -73,7 +73,7 @@ describe('FatalError', () => {
 
     expect(screen.getByText('Data folder unavailable')).toBeInTheDocument();
     expect(
-      screen.getByText('C:\\Users\\peter\\Documents\\Know Thy Wealth'),
+      screen.getByText('C:\\Users\\peter\\Documents\\Big Money'),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/Access to this folder was denied/),
@@ -85,7 +85,7 @@ describe('FatalError', () => {
     const error = {
       type: 'app-init-failure',
       DocumentDirFailure: true,
-      path: '/home/peter/blocked/Know Thy Wealth',
+      path: '/home/peter/blocked/Big Money',
       code: 'ENOTDIR',
       message: 'ENOTDIR: not a directory, mkdir',
     };
@@ -93,7 +93,7 @@ describe('FatalError', () => {
     render(<FatalError error={error} />, { wrapper: TestProviders });
 
     expect(
-      screen.getByText('/home/peter/blocked/Know Thy Wealth'),
+      screen.getByText('/home/peter/blocked/Big Money'),
     ).toBeInTheDocument();
     expect(screen.getByText(/ENOTDIR/)).toBeInTheDocument();
     expect(

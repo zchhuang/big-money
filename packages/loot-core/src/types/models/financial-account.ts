@@ -36,6 +36,18 @@ export type FinancialAccountListEntity = FinancialAccountEntity & {
    * server.
    */
   looksLike?: string | null;
+  /**
+   * The account that took over when this bank account was linked again, so a
+   * reader counts it once. Only when the server is certain; null otherwise.
+   * Both fields are the server's answer, for accounts of this profile, and
+   * absent from an older server.
+   */
+  supersededBy?: string | null;
+  /**
+   * Accounts that may be this bank account linked again, where that is not
+   * certain. Both still count; the owner has to say.
+   */
+  maybeSameAs?: string[];
   /** One entry for each connection it comes from. */
   collections: AccountCollection[];
 };

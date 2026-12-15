@@ -46,7 +46,7 @@ test.describe('Accounts', () => {
     );
     // Their first budget is made and opened for them.
     await auth.signUp(owner, PASSWORD);
-    await page.waitForURL('**/budget');
+    await page.waitForURL('**/wealth');
     await expect(budgetName).toHaveText('My budget');
 
     const { code: invite, link } = await auth.createInvite();
@@ -55,7 +55,7 @@ test.describe('Accounts', () => {
     // makes a second budget there.
     await expect(page.getByText('My budget')).toBeVisible();
     await page.getByRole('button', { name: 'Create new file' }).click();
-    await page.waitForURL('**/budget');
+    await page.waitForURL('**/wealth');
     await expect(budgetName).toHaveText('My Finances');
 
     await auth.logOut();
@@ -82,7 +82,7 @@ test.describe('Accounts', () => {
     // The invited account gets a budget of its own on the same device, and
     // sees none of the owner's.
     await auth.signUp(friend, PASSWORD, invite);
-    await page.waitForURL('**/budget');
+    await page.waitForURL('**/wealth');
     await expect(budgetName).toHaveText('My budget');
     // In a new tab the last budget reopens, and Switch file there shows
     // the list instead of opening it again (only a sign-in auto-opens).

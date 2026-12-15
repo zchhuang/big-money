@@ -1,3 +1,5 @@
+import type { DiscoverScheduleEntity } from './models';
+
 export type FeatureFlag =
   | 'newSidebarUI'
   | 'goalTemplatesEnabled'
@@ -48,6 +50,8 @@ export type SyncedPrefs = Partial<
     // Number of minutes between automatic bank syncs. '0' (or unset) disables
     // automatic syncing.
     | 'bank-sync-interval'
+    // Where an account kept by hand goes on the wealth page (a WealthClass).
+    | `wealth-class-${string}`
     // TODO: pull from src/components/modals/ImportTransactions.js
     | `parse-date-${string}-${'csv' | 'qif'}`
     | `import-reimport-deleted-${string}`
@@ -76,7 +80,9 @@ export type SyncedPrefs = Partial<
     | `flags.${FeatureFlag}`
     | `learn-categories`
     | `show-hidden-tags`
-    | 'dismissed-schedule-candidates',
+    | 'dismissed-schedule-candidates'
+    // Big Money: 'true' while a recurring suggestion is dismissed.
+    | `dismissed-schedule:${string}`,
     string
   >
 >;
@@ -95,6 +101,8 @@ export type MetadataPrefs = Partial<{
   lastSyncedTimestamp: string;
   resetClock: boolean;
   lastScheduleRun: string;
+  // Big Money: what this device's last scan for recurring payments found.
+  scheduleDetection: { day: string; suggestions: DiscoverScheduleEntity[] };
   userId: string; // TODO: delete this (unused)
   // The Big Money account that owns this local copy. Budgets tagged for
   // another account are left out of the list and refuse to open.

@@ -723,6 +723,31 @@ provider-to-ledger integration and cross-source transfer reconciliation remain W
 - **W4.2 — Review and tracking:** confirm/dismiss candidates, track renewal/next
   expected charge, changes in price, missing charges, and monthly/annual totals.
 
+- **W4.3 — Automatic detection:** recurring payments are found without being
+  asked for (the owner's goal, 2026-12-15). It only ever suggests; a schedule is
+  created when the person confirms it. Decision L031.
+  - **M1 — Detection runs by itself** (implemented 2026-12-15 on
+    `claude/w4-automatic-detection`). Done when: a scan follows every bank sync
+    or import that adds transactions, and otherwise runs about once a day; it
+    never runs twice at once, holds up a sync, or fails one; Schedules shows how
+    many suggestions wait, on the page and in the navigation; dismissed and
+    already scheduled ones stay away on every device; transfers stay excluded;
+    series that stopped are left out (the next payment is overdue by more than
+    half a period plus 2 days, measured against the account's latest
+    transaction, not today). By choice: dismissing hides that merchant in that account for any weekly-to-monthly
+    rhythm, whatever the amount; regular shopping can be suggested, and is
+    dismissed by hand; and
+    a price change of more than 7.5% shows as a new suggestion until M3.
+  - **M2 — Variable bills and changed names** (planned). Done when: a bill whose
+    amount moves more than the 7.5% tolerance (utilities) is suggested with its
+    amount range, and a merchant whose bank text changes stays one series, each
+    with a fixture that M1 misses and no new false match in the M1 fixtures.
+  - **M3 — What kind, and what changed** (planned). Done when: a confirmed
+    series is marked subscription, bill, income or loan payment and can be
+    corrected; a price change and a missed charge are each raised once, in the
+    Review page and as an alert (W10.4), and only when the account's data is
+    current.
+
 **Done when:** a user can correct detections and see why a recurring series was
 suggested; annual subscriptions work; duplicate sources and transfers do not
 inflate totals; stale inputs produce qualified alerts. Automated cancellation
@@ -805,9 +830,14 @@ two, L three or more.
     figures); an unknown value or gain reads "unknown", never $0
     (`PortfolioPage.test.tsx`). An e2e run loads the fixture brokerage on a
     server of its own (`portfolio.test.ts`). The Account holdings screen is
-    M3b. _Depends on:_ W2.1; W6.1
-    profiles own the records; W8.1 for the daily snapshot job (manual refresh
-    until it is registered); W1.2 before relying on real Fidelity data.
+    M3b.
+  - _Daily closing prices (2026-12-15, server only):_ one close per security
+    and day, from the first refresh after that date; earlier days cannot be
+    recovered. The holdings API will use them for the day change.
+
+  _Depends on:_ W2.1; W6.1
+  profiles own the records; W8.1 for the daily snapshot job (manual refresh
+  until it is registered); W1.2 before relying on real Fidelity data.
 
 - **W5.2 — Activity, imports and roll-forward (L):** a de-duplicated activity
   history from Plaid and broker CSV files, proven by quantity and cash
@@ -905,10 +935,10 @@ cohesive user journeys across all workstreams.
   _Progress (2026-11-14):_ visual direction, color tokens for Normal and Late
   modes, and typography are decided and recorded in [DESIGN.md](../../DESIGN.md);
   mockups are in [design/rebrand-explorations/](../../design/rebrand-explorations/README.md).
-  _Progress (2026-12-06):_ the Night Shift theme (Normal and Late), IBM Plex
-  typography, desktop top navigation, and the phone tab bar are implemented
-  (restyle `9a4417ea2`). Journeys, information architecture, the chosen
-  wordmark, and the Review Queue component remain open. Source Health is built
+  _Progress (2026-12-06):_ the Night Shift theme (Normal and Late), its
+  typography (Figtree since 2026-12-15), desktop top navigation, and the phone tab bar are implemented
+  (restyle `9a4417ea2`). Journeys, information architecture, a new app
+  icon, and the Review Queue component remain open. Source Health is built
   for bank connections on Bank Sync (W1.1 PR 2); other sources and the phone
   alert above the review queue remain.
 - **W7.2 — Complete workflows:** redesign account connection/health, transaction
@@ -967,6 +997,12 @@ an integration accounts for both local records and provider access/billing.
 - **W9.1 — Financial overview:** reuse/extend Actual reports for net worth,
   income/spending, upcoming obligations, card/loan balances and due dates, and
   cash-flow projections with visible data freshness and forecast assumptions.
+  **Progress (2026-12-15):** the Wealth home page (`/wealth`) shows net worth,
+  its history from the ledger, every account by class with its freshness, and
+  the month's budget; `/wealth/made-of` shows what it is made of over time, and
+  `/budget` shows spending by group over time. `/wealth/moved` explains a month's
+  change. Not built: upcoming obligations and projections. The past balance
+  of a connected loan is unknown until daily balances are read here.
 - **W9.2 — Planning:** savings goals, debt-paydown scenarios, expected income,
   reimbursement follow-up, and an actionable review inbox.
 

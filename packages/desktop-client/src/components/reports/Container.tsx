@@ -23,7 +23,6 @@ export function Container({ style, children }: ContainerProps) {
         position: 'relative',
         flexShrink: 0,
         '& .recharts-cartesian-axis-tick-value': {
-          fontFamily: 'var(--font-family-figure)',
           fontVariantNumeric: 'tabular-nums',
           fontSize: 12,
         },

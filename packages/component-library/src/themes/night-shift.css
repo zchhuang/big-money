@@ -2,9 +2,10 @@
 :root {
   color-scheme: dark;
   --font-family:
-    'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-family-figure:
-    'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    'Figtree Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    sans-serif;
+  /* For what is copied or typed exactly: keys, commands, formulas. */
+  --font-family-code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --night-hover: color-mix(in srgb, var(--night-text) 7%, var(--night-panel));
   --night-selection: color-mix(
     in srgb,
@@ -281,6 +282,12 @@
   --color-tooltipBorder: var(--night-line);
   --color-calendarCellBackground: var(--night-ground);
   --color-overlayBackground: rgb(0 0 0 / 65%);
+  --color-chartSeries1: var(--night-series1);
+  --color-chartSeries2: var(--night-series2);
+  --color-chartSeries3: var(--night-series3);
+  --color-chartSeries4: var(--night-series4);
+  --color-chartSeries5: var(--night-series5);
+  --color-chartSeries6: var(--night-series6);
   --color-chartQual1: var(--palette-chartQual1);
   --color-chartQual2: var(--palette-chartQual2);
   --color-chartQual3: var(--palette-chartQual3);

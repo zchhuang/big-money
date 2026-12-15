@@ -190,6 +190,8 @@ export async function exportBuffer() {
     // belongs in a file that leaves the device.
     delete meta.userId;
     delete meta.accountUserId;
+    // This device's scan results; another device makes its own.
+    delete meta.scheduleDetection;
     const metaContent = Buffer.from(JSON.stringify(meta), 'utf8');
 
     const entries = {

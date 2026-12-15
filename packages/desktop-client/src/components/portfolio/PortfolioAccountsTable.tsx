@@ -20,10 +20,7 @@ import {
   notCheckedReason,
 } from './portfolioFigures';
 
-const figure = {
-  ...styles.tnum,
-  fontFamily: 'var(--font-family-figure)',
-};
+const figure = styles.tnum;
 
 const COLUMNS = {
   value: 150,

@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 
+import { BudgetOverTimePage } from './budget-over-time-page';
 import { ConnectionsPage } from './connections-page';
 import { MobileAccountPage } from './mobile-account-page';
 import { MobileAccountsPage } from './mobile-accounts-page';
@@ -11,13 +12,15 @@ import { MobileSchedulesPage } from './mobile-schedules-page';
 import { MobileTransactionEntryPage } from './mobile-transaction-entry-page';
 import { PortfolioPage } from './portfolio-page';
 import { SettingsPage } from './settings-page';
+import { WealthPage } from './wealth-page';
 
-// Budget, Accounts and Reports are tabs in the bottom bar; every other page is
-// a link on the More page, which the bar's More tab opens.
+// Wealth, Budget and Review are tabs in the bottom bar; every other page is a
+// link on the More page, which the bar's More tab opens.
 const PAGES = {
   Budget: { route: '/budget', tab: 'Budget' },
-  Accounts: { route: '/accounts', tab: 'Accounts' },
-  Reports: { route: '/reports', tab: 'Reports' },
+  Wealth: { route: '/wealth', tab: 'Wealth' },
+  Accounts: { route: '/accounts', moreLink: 'Accounts' },
+  Reports: { route: '/reports', moreLink: 'Reports' },
   Transaction: { route: '/transactions/new', moreLink: 'Add transaction' },
   Schedules: { route: '/schedules', moreLink: 'Schedules' },
   Portfolio: { route: '/portfolio', moreLink: 'Portfolio' },
@@ -71,11 +74,25 @@ export class MobileNavigation {
     return pageInstance;
   }
 
-  async goToBudgetPage() {
+  async goToBudgetOverTimePage() {
     return await this.navigateToPage(
       'Budget',
-      () => new MobileBudgetPage(this.page),
+      () => new BudgetOverTimePage(this.page),
     );
+  }
+
+  /** The table of one month, the second view of Budget. */
+  async goToBudgetPage() {
+    const budgetPage = new MobileBudgetPage(this.page);
+    if (this.page.url().endsWith('/budget/table')) return budgetPage;
+    await this.goToBudgetOverTimePage();
+    await this.page.getByRole('link', { name: 'Table', exact: true }).click();
+    await budgetPage.waitFor();
+    return budgetPage;
+  }
+
+  async goToWealthPage() {
+    return await this.navigateToPage('Wealth', () => new WealthPage(this.page));
   }
 
   async goToAccountsPage() {

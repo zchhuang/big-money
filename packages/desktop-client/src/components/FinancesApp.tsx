@@ -29,6 +29,7 @@ import { AlertsPage } from './alerts/AlertsPage';
 import { AppNavigation } from './AppNavigation';
 import { ConnectionsRedirect } from './banksync/ConnectionsRedirect';
 import { BankSyncStatus } from './BankSyncStatus';
+import { BudgetOverTimePage } from './budget/overTime/BudgetOverTimePage';
 import { CommandBar } from './CommandBar';
 import { ContextMenu } from './ContextMenu';
 import { EnableBankingCallback } from './EnableBankingCallback';
@@ -61,6 +62,7 @@ import { Titlebar } from './Titlebar';
 import { Tour } from './tour/Tour';
 import { TourAutoOffer } from './tour/TourAutoOffer';
 import { TourProvider } from './tour/TourProvider';
+import { WealthPage } from './wealth/WealthPage';
 
 function NarrowNotSupported({
   redirectTo = '/budget',
@@ -288,7 +290,55 @@ export function FinancesApp() {
                     <Route path="/reports/*" element={<Reports />} />
 
                     <Route
+                      path="/wealth"
+                      element={
+                        <ErrorBoundary
+                          FallbackComponent={FeatureErrorFallback}
+                          resetKeys={[location.pathname]}
+                        >
+                          <WealthPage />
+                        </ErrorBoundary>
+                      }
+                    />
+
+                    <Route
+                      path="/wealth/made-of"
+                      element={
+                        <ErrorBoundary
+                          FallbackComponent={FeatureErrorFallback}
+                          resetKeys={[location.pathname]}
+                        >
+                          <WealthPage view="made-of" />
+                        </ErrorBoundary>
+                      }
+                    />
+
+                    <Route
+                      path="/wealth/moved"
+                      element={
+                        <ErrorBoundary
+                          FallbackComponent={FeatureErrorFallback}
+                          resetKeys={[location.pathname]}
+                        >
+                          <WealthPage view="moved" />
+                        </ErrorBoundary>
+                      }
+                    />
+
+                    <Route
                       path="/budget"
+                      element={
+                        <ErrorBoundary
+                          FallbackComponent={FeatureErrorFallback}
+                          resetKeys={[location.pathname]}
+                        >
+                          <BudgetOverTimePage />
+                        </ErrorBoundary>
+                      }
+                    />
+
+                    <Route
+                      path="/budget/table"
                       element={
                         <ErrorBoundary
                           FallbackComponent={FeatureErrorFallback}
@@ -587,14 +637,16 @@ export function FinancesApp() {
                         }
                       />
                     )}
-                    {/* redirect all other traffic to the budget page */}
+                    {/* redirect all other traffic to the start page */}
                     <Route path="/*" element={<StartPageRedirect />} />
                   </Routes>
                 </View>
 
                 <Routes>
                   <Route path="/more" element={<MobileNavTabs />} />
+                  <Route path="/wealth/*" element={<MobileNavTabs />} />
                   <Route path="/budget" element={<MobileNavTabs />} />
+                  <Route path="/budget/table" element={<MobileNavTabs />} />
                   <Route path="/accounts" element={<MobileNavTabs />} />
                   <Route path="/settings/*" element={<MobileNavTabs />} />
                   <Route path="/notifications" element={<MobileNavTabs />} />

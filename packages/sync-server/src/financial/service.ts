@@ -45,6 +45,7 @@ import { buildLedgerProjection, valuationKey } from './projection';
 import type { Tracking } from './projection';
 import type { RefundRepository } from './refunds/repository';
 import { createRefundService, undoOfPick } from './refunds/service';
+import { findRelinked } from './relinked';
 import type { FinancialRepository } from './repository';
 import type { TransferRepository } from './transfers/repository';
 import { createTransferService } from './transfers/service';
@@ -265,6 +266,11 @@ const SNAPSHOT_LINK_LIMIT = 20_000;
 export type FinancialServiceOptions = {
   /** For tests: the replacement snapshot's link limit. */
   snapshotLinkLimit?: number;
+  /**
+   * Whether a connection still exists, which the connector knows. Left out,
+   * every one counts as working, so no account is ever called superseded.
+   */
+  isConnected?: (connection: Source) => boolean;
 };
 
 export function createFinancialService(
@@ -272,7 +278,10 @@ export function createFinancialService(
   portfolioRepository: PortfolioRepository,
   transferRepository: TransferRepository,
   refundRepository: RefundRepository,
-  { snapshotLinkLimit = SNAPSHOT_LINK_LIMIT }: FinancialServiceOptions = {},
+  {
+    snapshotLinkLimit = SNAPSHOT_LINK_LIMIT,
+    isConnected = () => true,
+  }: FinancialServiceOptions = {},
 ) {
   // Whether a replacement's undo can keep this mapping whole.
   function keepsSnapshot(mapping: MappingSnapshot) {
@@ -1169,14 +1178,23 @@ export function createFinancialService(
       // Each account is unsealed once, for the list and its lookalikes.
       const entries = repository.accountEntries(fileId ?? null);
       const twins = fileId === undefined ? null : lookalikes(entries);
-      return entries.map(({ account }) => ({
-        ...account,
-        ...(twins ? { looksLike: twins.get(account.id) ?? null } : {}),
-        collections: collections.get(account.id) ?? [],
+      const isGone = goneFrom();
+      const relinked = findRelinked(
+        entries,
+        (id, connection) => isConnected(connection) && !isGone(id, connection),
+      );
+      return entries.map(entry => ({
+        ...entry.account,
+        ...(twins ? { looksLike: twins.get(entry.account.id) ?? null } : {}),
+        ...(relinked.get(entry.account.id) ?? {
+          supersededBy: null,
+          maybeSameAs: [],
+        }),
+        collections: collections.get(entry.account.id) ?? [],
         holdings:
-          account.type !== 'investment'
+          entry.account.type !== 'investment'
             ? null
-            : portfolioRepository.hasSnapshot(account.id)
+            : portfolioRepository.hasSnapshot(entry.account.id)
               ? 'tracked'
               : 'missing',
       }));

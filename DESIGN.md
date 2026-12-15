@@ -1,6 +1,6 @@
 ---
 name: Big Money
-description: Dark-first personal finance built on Actual's engine, with monospace figures and one gold signal
+description: Dark-first personal finance built on Actual's engine, with tabular figures and one gold signal
 # Unprefixed color values are the Normal (default) mode. `late-*` values are the
 # Late mode, which remaps the same semantic roles. Components never use these
 # hexes directly (see The Semantic Token Rule).
@@ -25,29 +25,29 @@ colors:
   late-outflow: '#E08A6A'
 typography:
   display:
-    fontFamily: 'IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, monospace'
+    fontFamily: 'Figtree Variable, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif'
     fontSize: '30px'
     fontWeight: 600
     letterSpacing: '-0.03em'
   headline:
-    fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'Figtree Variable, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif'
     fontSize: '20px'
     fontWeight: 600
   title:
-    fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'Figtree Variable, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif'
     fontSize: '15px'
     fontWeight: 600
   body:
-    fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'Figtree Variable, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif'
     fontSize: '14px'
     fontWeight: 400
   figure:
-    fontFamily: 'IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, monospace'
+    fontFamily: 'Figtree Variable, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif'
     fontSize: '14px'
     fontWeight: 500
     fontFeature: 'tnum'
   label:
-    fontFamily: 'IBM Plex Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'Figtree Variable, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif'
     fontSize: '12px'
     fontWeight: 400
 rounded:
@@ -84,7 +84,7 @@ components:
 This document is the **target** design system for Big Money, decided on
 2026-11-14 (ROADMAP W7.1). The foundation is implemented: the Night Shift theme
 in Normal and Late modes (`packages/component-library/src/themes/night-shift.css`),
-IBM Plex Sans and Mono, flat bordered surfaces, desktop top navigation, and the
+Figtree, flat bordered surfaces, desktop top navigation, and the
 phone tab bar. New installs default to Normal. Actual's own light, dark, and
 midnight palettes are gone: when preferences load, a stored `light` or `auto`
 choice becomes Normal (`dark`), and `midnight` stays Late. Custom themes still
@@ -94,8 +94,8 @@ and every later load agree.
 
 Where the code differs from this document, this document is the target:
 
-- **Wordmark.** The code ships `$knowthywealth` and an open-K icon (see
-  [BRAND.md](BRAND.md)). The cursor monogram in section 3 is not built.
+- **App icon.** It is still the open K of an earlier name. The owner is choosing
+  a new one; do not design around the K.
 - **Stat Strip** (section 5) is built (`components/portfolio/StatStrip.tsx`)
   and used on the Portfolio overview (`/portfolio`), whose cells are value,
   unrealized gain and cash, all in Chalk: there is no net worth cell yet, so
@@ -106,6 +106,12 @@ Where the code differs from this document, this document is the target:
   (`components/review/`, route `/review`). **Source Health** is built for bank
   connections on Connections (`components/banksync/BankConnections.tsx`); the
   phone alert above the review queue is not.
+- **Wealth** (section 5) is built (`components/wealth/`, route `/wealth`) and
+  is where a budget opens. Its two companion views, "What it's made of" and
+  "What moved it", are built too (`/wealth/made-of`, `/wealth/moved`).
+- **Budget over time** (section 5) is built (`components/budget/overTime/`,
+  route `/budget`). The table it replaced as the first view is at
+  `/budget/table`, unchanged.
 - `.impeccable/design.json` was generated from the earlier implementation
   write-up, not from this file. Regenerate it before relying on it.
 
@@ -126,8 +132,8 @@ Working rules:
 Big Money feels like a terminal you trust: dark, dense, and direct. It is opened
 most days, often late, to clear a review queue, check balances, and see whether
 every source is still collecting. Density is high, feedback is instant, and
-decoration is close to zero. Monospace figures carry the screen, and one gold
-signal color marks the thing to act on.
+decoration is close to zero. Aligned tabular figures carry the screen, and one
+gold signal color marks the thing to act on.
 
 The system rejects stock-Actual styling (purple accent, navy sidebar,
 light-first), fintech gloss (gradients, glass, neon glow), and hacker cosplay
@@ -137,7 +143,7 @@ default, and **Late**, a warmer and dimmer version for evenings.
 **Key Characteristics:**
 
 - Dark by default; structure from 1px lines and a ground/panel shift
-- Figures in IBM Plex Mono, labels and prose in IBM Plex Sans
+- Figtree throughout, with tabular numerals for figures
 - One accent (Bullion gold) for primary action, selection, and attention
 - Top tab navigation on desktop, bottom tabs on phone
 - Source health is first-class: every source shows freshness and failures
@@ -191,6 +197,29 @@ buttons, cards, inputs, and panels (decided the same day).
 - Warning/pending and link/informational colors. Until they are chosen, use
   Bullion for "needs attention" and Chalk with an underline for links.
 
+### Chart series
+
+Six colors for what a chart is made of, decided by the owner on 2026-12-15 with
+the prototypes that use them, lilac included. Both modes keep the same hue for
+the same role. Tokens: `theme.chartSeries1` to `theme.chartSeries6`.
+
+| Token | Name  | Normal    | Late      | On Wealth    |
+| ----- | ----- | --------- | --------- | ------------ |
+| 1     | Sky   | `#8fb8e8` | `#8aa6c4` | Cash         |
+| 2     | Steel | `#5e86b8` | `#5e7da0` | Investments  |
+| 3     | Teal  | `#3fa7a3` | `#4f9a94` | (not used)   |
+| 4     | Rose  | `#c9829b` | `#b88497` | Loans        |
+| 5     | Lilac | `#9c8fd0` | `#9387b8` | Credit cards |
+| 6     | Slate | `#8792a2` | `#8a8478` | Other        |
+
+Each stands at 3:1 or more on Slate Panel in both modes. Some pairs are close to
+each other (Rose and Lilac most of all in Late, and several under red-green
+color blindness), so a series color never works alone: a strip of ground
+separates segments, the stacking order is fixed, and a table or list names every
+series with its figures. A series keeps its color whatever else is shown. The
+money colors and Bullion are never series colors. Actual's older Reports still
+use `chartQual1` to `chartQual9`.
+
 ### Named Rules
 
 **The Semantic Token Rule.** Components never use raw palette values or hex
@@ -210,34 +239,33 @@ Any new role must be defined for both modes at once.
 
 ## 3. Typography
 
-**Figure font:** IBM Plex Mono (amounts, balances, dates in tables, identifiers,
-status codes, the wordmark)
-**Text font:** IBM Plex Sans (labels, navigation, prose, buttons)
+**Font:** Figtree, for everything: text, figures, navigation and the wordmark
+(owner's decision, 2026-12-15). It is bundled with the app, under the SIL Open
+Font License; nothing is fetched from a font service.
 
-**Character:** Two members of one family. Hierarchy comes from weight and size,
-and the typographic star is the number column. Monospace is for things you
-compare or copy, never for mood.
+**Character:** One family. Hierarchy comes from weight and size, and the
+typographic star is the number column. Figures use Figtree's tabular numerals,
+so digits still line up.
 
-**Wordmark:** the cursor monogram, chosen on 2026-11-14 for the name "Know Thy
-Wealth". It is `ktw` in IBM Plex Mono 600, lowercase, -0.04em tracking, followed
-by a solid Bullion block cursor about 0.4em wide and 0.9em tall, with a small
-gap between them. The cursor does not blink.
+**Code font:** the system's own monospace (`--font-family-code`), only for what
+is copied or typed exactly: keys, commands, formulas. Never for money.
 
-- **Top bar and phone header:** the monogram alone.
-- **Where there is room** (sign-in, about, splash): the monogram with "Know Thy
-  Wealth" beside it in IBM Plex Sans, Chalk Dim, on two lines.
-- **App icon:** `k` plus the cursor on a Carbon square.
-- The earlier `$bigmoney` wordmark is retired; do not use a `$` prefix.
+**Other scripts:** Figtree covers Latin. Cyrillic, Greek, Chinese, Japanese,
+Korean, Arabic and Hebrew fall back to the system's text font.
+
+**Wordmark:** "Big Money" in Figtree 700, -0.02em tracking, Chalk. No monogram,
+no `$` prefix, no cursor. It is the same in the top bar, on the phone and at
+sign-in.
 
 ### Hierarchy
 
-- **Display** (Mono 600, 30px, -0.03em): Net worth and other headline balances.
+- **Display** (600, 30px, -0.03em): Net worth and other headline balances.
   Rare.
-- **Headline** (Sans 600, 20px): Page titles.
-- **Title** (Sans 600, 15px): Section headings such as "Review queue".
-- **Body** (Sans 400, 14px): Default text.
-- **Figure** (Mono 500, 14px; 22px for stat tiles): Any amount.
-- **Label** (Sans 400, 12px): Table headers, meta, dense secondary text.
+- **Headline** (600, 20px): Page titles.
+- **Title** (600, 15px): Section headings such as "Review queue".
+- **Body** (400, 14px): Default text.
+- **Figure** (500, tabular, 14px; 22px for stat tiles): Any amount.
+- **Label** (400, 12px): Table headers, meta, dense secondary text.
 
 ### Standard Component Sizes (_inherited_)
 
@@ -265,8 +293,8 @@ Control values for Button/Input (paddingY / paddingX / min-height, px):
 
 ### Named Rules
 
-**The Mono Figure Rule.** Every standalone financial figure renders in the
-figure font with tabular numerals (via `FinancialText` or `styles.tnum`) so
+**The Tabular Figure Rule.** Every standalone financial figure renders with
+tabular numerals (via `FinancialText` or `styles.tnum`) so
 digits align in columns. A proportional-figure money column is a bug.
 
 **The Signed Amount Rule.** Amounts in lists show an explicit `+` or `−` sign.
@@ -318,32 +346,121 @@ repetition. Every color routes through the semantic token layer.
 
 - **Desktop:** A 52px top bar on Graphite: wordmark, then text tabs. The active
   tab is Chalk 600 with a 2px Bullion underline; inactive tabs are Chalk Dim.
-  Sync freshness sits at the right in Mono 12px
-- **Phone:** Bottom tab bar with four text tabs; the active tab carries a 2px
-  Bullion line on its top edge
+  Sync freshness sits at the right in 12px
+- **Phone:** Bottom tab bar with four text tabs: Wealth, Budget, Review and
+  More. The active tab carries a 2px Bullion line on its top edge. Accounts and
+  Reports are links on More, and each account opens from Wealth
 - **Mobile sheets (_inherited_):** Menus open as bottom sheets with a grab
   handle and hairline row dividers. Rows are full-width bare buttons,
   destructive rows in the error color. Dismiss by swipe down, tap outside or
   Escape; no close button
 
+### Wealth (home)
+
+Decided by the owner on 2026-12-15 from three prototypes: the **balance sheet**
+is home. "What it's made of" (the stacked chart) is a tab of its own beside it, and
+"What moved it" (the month's changes) is to be a view opened from here; neither is
+home.
+
+- **Header:** net worth in Display, in Chalk, with the change this month and
+  over the chosen range beside it. No card around it.
+- **Chart:** one Chalk line, no fill. Dashed and Chalk Dim while an account was
+  still to be added, with a dotted rule on the day each one was. The arrow keys
+  step through its days.
+- **Balance sheet:** Assets and Liabilities side by side, each class in Chalk
+  600 over its accounts in Chalk Dim. On phone the classes open to their
+  accounts. A connected account shows its age, or its failure in Outflow; one
+  kept by hand says so, and that label chooses its class. Until then a name such
+  as 401k, IRA or brokerage puts it under Investments, unless it also says
+  checking or savings.
+- **Unknown:** a balance the app does not know reads "unknown", never zero. A
+  total that leaves an account out shows the count beside the figure, the
+  headline included, and a note names it. When the server cannot be read, an
+  alert says what that leaves out.
+- **Disagreement:** where the bank's last reading and the rows here differ,
+  needs attention shows both, the reading's date, and which one counts. The
+  budget's total does, once the account has a starting balance.
+- **Side column:** needs attention, recent changes, this month's budget. Only
+  the first expired login is a Primary button.
+
+**What it's made of** (`/wealth/made-of`): a Stat Strip of net worth and each
+class, then one stacked bar a month: assets up from a zero line, debts down, net
+worth as a Chalk line with a dot a month, dashed while an account was still to be
+added. The table under it has every figure and is the key to the colors. It marks
+those months "partial", and puts a * on a figure that counts today's balance
+because that month's is unknown. Long
+histories show a bar a quarter or a year, and say so.
+
+**What moved it** (`/wealth/moved`): one month, from its first balance to its
+last, with arrows to the months before it.
+
+- **Waterfall:** a short level mark at each end, and between them one bar a
+  class, Inflow up and Outflow down, joined by dashed lines. The scale covers
+  only the levels reached, and the panel says it does not start at zero. The ends
+  are marks, not bars, so nothing suggests a share of the whole. On phone it is
+  one bar a row.
+- **Not a gain:** an account first counted in the month has its own Chalk Dim
+  bar and table row, and stays out of the change. A bank account linked again is
+  one account throughout; where its new balance does not follow from the old
+  one, the difference is "Unexplained", drawn the same way. What the old link
+  is known to have changed still counts when the new one has only a reading.
+- **Beside and below:** the month's five largest transactions, leaving out moves
+  between accounts; a split payment counts only its parts that stayed out of
+  other accounts. Then every class with the accounts that changed, start, change
+  and end, on phones too. Start, changes, additions and the unexplained reach the
+  end exactly.
+- **Month:** in the address (`?month=2026-11`); this month has none.
+
+### Budget Over Time
+
+`/budget` opens on seven months. The owner's pick of 2026-12-15: every group on
+its own, under one chart of everything.
+
+- **Header:** the month with arrows either side, spent over budget, To budget,
+  Fill the month, and one Primary button: cover the most overspent category. No
+  overspending, no gold button.
+- **Everything:** one bar a month, stacked by group. Each total has a row of its
+  own above the bars, so the dashed budget line never crosses a figure. A month
+  over its budget says "over" ("!" on phone) in Outflow. Pressing a month opens
+  it, here and in every group's chart; the arrow keys go from month to month.
+- **Net refunds:** a group that got back more than it spent hangs below zero, as
+  on Wealth, also inside "Everything else". A solid line then marks the month's total, so it agrees with the
+  figure above it, and the chart says so.
+- **Group panels:** one per group, each on its own scale, which it states, with that group's
+  budget as the dashed line and its categories below. On phone they are cards
+  two to a row; a group with overspending starts open.
+- **Acting on a figure:** a dotted underline means the figure can be changed.
+  Budgeted turns into a field; what is left opens move, cover and rollover; spent
+  opens its transactions. Its name for screen readers includes the amount,
+  except in privacy mode.
+- **Loading:** a month not read yet leaves the last one in place, with a line
+  under its name that says which is loading. Nothing moves, and the arrows count
+  from the month asked for.
+- **Tracking budgets:** To budget gives way to Saved, or to Projected savings
+  until the month is over, as in the table.
+- **Colors:** by the budget's own order, so a group keeps its color whatever it
+  spends. Past six groups, the sixth color is "Everything else".
+- **This month** is drawn hollow, or dim when stacked: it is not over yet.
+
 ### Stat Strip
 
 A row of equal cells divided by 1px Lines, directly under the nav: label in
-Label style, value in Mono 22px, one line of context below. Net worth is the
-only value set in Bullion.
+Label style, value in Figure 22px, one line of context below. Net worth is the
+only value set in Bullion. Over a chart, a cell's label carries its series color.
+With many cells, a phone or tablet gives each one a single row.
 
 ### Source Health
 
 Each source (bank, brokerage, Venmo, PayPal) is a row: name, the accounts it
-covers and how it is collected, and a Mono 12px status at the right. Healthy is
+covers and how it is collected, and a 12px status at the right. Healthy is
 `ok · 4m` in Inflow. A failure is `! login expired` in Outflow with the
 last-success time and a Normal "Reconnect" button on the row itself. On phone, a
 failing source becomes a bordered alert above the review queue.
 
 ### Signature Component: The Review Queue
 
-The core surface of the app. Rows on 1px Line rules: date in Mono Chalk Dim,
-payee in Chalk, category in Chalk Dim, amount right-aligned in Mono and colored
+The core surface of the app. Rows on 1px Line rules: date in Chalk Dim,
+payee in Chalk, category in Chalk Dim, amount right-aligned and colored
 by the money tokens. A row that needs a decision shows its prompt in Bullion
 (for example `? needs category`). The queue header carries the count and the
 view's single primary button.
@@ -356,7 +473,7 @@ A split opens inline under its row, not in a modal, and so does "Pays
 back…", the purchase picker on money in. Transfers and Refunds and
 repayments sit above the queue as their own lists, in the same row
 grammar: the prompt in Bullion only when the row waits for the person. On desktop the key legend
-sits under the queue, keys in Mono on 1px Line chips. On phone each row is
+sits under the queue, keys in the code font on 1px Line chips. On phone each row is
 two lines plus its decision, checkboxes have 40px targets, and the selection
 bar floats above the tab bar (a transient surface: border plus shadow).
 
@@ -384,7 +501,7 @@ bar floats above the tab bar (a transient surface: border plus shadow).
   "money in".
 - **Don't** hardcode hex values or raw `--palette-*` colors in components.
 - **Don't** rely on color alone for money in versus out.
-- **Don't** use monospace for prose, labels, or decoration.
+- **Don't** use monospace for money, prose, labels, or decoration.
 - **Don't** put shadows on persistent surfaces.
 - **Don't** use `border-left`/`border-right` thicker than 1px as a colored
   accent stripe.

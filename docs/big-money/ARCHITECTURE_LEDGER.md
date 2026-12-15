@@ -1,6 +1,6 @@
-# Know Thy Wealth Architecture Ledger
+# Big Money Architecture Ledger
 
-This ledger records how Know Thy Wealth is built, why its boundaries exist, and what
+This ledger records how Big Money is built, why its boundaries exist, and what
 remains incomplete. Initial entries were recorded on 2026-11-12. This ledger was reconciled with
 main on 2026-11-13 for W2 publication. Implementation evidence is branch-specific
 until merged.
@@ -27,7 +27,7 @@ the client ledger still needs an integration coordinator.
 
 **Status:** Implemented foundation; product extensions are in progress.
 
-Know Thy Wealth forks stable Actual v26.11.0 to retain its budgeting engine, local
+Big Money forks stable Actual v26.11.0 to retain its budgeting engine, local
 storage, and synchronization while developing its own interface and financial
 features. The starting point is commit
 `1766241e3f4b3c578e424c4fa15f1eb83c0da17d` (tag `big-money-base-v26.11.0`).
@@ -136,7 +136,12 @@ See [FINANCIAL_DATA.md](FINANCIAL_DATA.md#ledger-coordinator).
 
 **Status:** Implemented (2026-12-06, PR 7).
 
-The desktop app's `productName` is now "Know Thy Wealth", and Electron names
+**Since 2026-12-15 the folder has a fixed name.** The app is called Big Money
+again, and its data folder stays `Know Thy Wealth` (`userDataDir` in
+`legacy-data-dir.ts`), set before anything reads it, so the new name moves
+nothing.
+
+The desktop app's `productName` became "Know Thy Wealth", and Electron named
 the per-user data folder after it. That folder holds `global-store.json`
 (settings, a custom budget folder, sync-server config) and the embedded sync
 server's `server-files/` and `user-files/`. On the first launch after the
@@ -1166,6 +1171,66 @@ Rejected:
   needs one value per day.
 - Writing dated rows into the budget: they would look like spending in it.
 
+### L031 — Recurring payments are detected in the budget, on each device
+
+**Status:** implemented on `claude/w4-automatic-detection` (2026-12-15, W4.3
+M1). Code: `packages/loot-core/src/server/schedules/detection.ts`.
+
+- **In the app, not the sync server.** Only the app can read the budget, whose
+  payees, merges and schedules decide what counts as recurring. The scan runs in
+  the budget engine, three seconds after the last change.
+- **One place to notice new transactions.** Bank sync, file import and another
+  device's changes all end in the engine's `applied` sync event. A new row with
+  the bank's id or payee text asks for a scan; a row typed by hand waits for the
+  daily one, which follows any finished sync.
+- **Results belong to the device, decisions to the budget.** The last result is
+  kept in `metadata.json` (`scheduleDetection`, removed from uploads), since any
+  device can make it again. Dismissals are synced preferences, one per
+  suggestion (`dismissed-schedule:<key>`), so two devices that dismiss while
+  apart keep both; the earlier single list is still read.
+- **Checked again on every read:** merged payees, closed accounts, dismissals and
+  schedules, so a change after the scan counts at once.
+- **What a dismissal covers:** account, payee (and payees merged into it),
+  direction, and cadence, where weekly to monthly is one cadence because the
+  best match moves between them as history grows.
+- **What counts as stopped:** the next payment is overdue by more than half a
+  period plus 2 days at the account's latest transaction, leaving out rows dated
+  in the future. Not measured against today, so an account that has not synced
+  keeps its suggestions. Only the best match of each cadence and amount is
+  judged, and by the rhythm its last charges really had, or a stopped weekly
+  charge would return as a monthly one.
+- **What counts as scheduled:** a repeating schedule, completed ones too, never a
+  one-time one, with the same
+  payee, the same or no account, and an amount within 7.5%. Another amount at
+  the same merchant is still suggested.
+
+Rejected:
+
+- A job on the sync server: it holds bank records, not the budget.
+- Syncing the results: every device would rewrite the others' list.
+
+### L033 — One closing price per security and day
+
+**Status:** implemented on `claude/w5-1-daily-closes` (2026-12-15, W5.1),
+server only; no route reads it until the holdings API. Contract:
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#daily-closing-prices).
+
+- **At the same write as the security.** Each accepted security with a dated
+  close also writes `portfolio_close_prices`, keyed by the price's own date and
+  deleted with the security.
+- **Why the snapshots are not enough.** A holding snapshot keeps the broker's
+  price at each read, which can be from the middle of a day, so it cannot give
+  a day change against the previous close.
+- **Nothing is invented.** No backfill, and no row for a day without a close.
+
+Rejected:
+
+- Keying by the day of the read: a Friday close read on Monday would become
+  Monday's.
+- Recording an undated close under the read's day, for the same reason.
+- A history of every read: refreshes run several times a day, and only the
+  day's last close is used.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:
@@ -1199,3 +1264,39 @@ Retain historical rationale when replacing a decision: mark its entry superseded
 and link to the replacement entry with the next `L` number. Routine implementation
 changes belong in Git history. Review is complete when affected ledger entries
 match the implemented code and remaining limitations are explicit.
+
+### L032 — Wealth is home, computed from the ledger in the client
+
+- **Decision (2026-12-15, owner):** a budget opens on `/wealth`. A start page
+  someone chose is kept. The phone tabs are Wealth, Budget, Review and More.
+- **Contract:** Wealth is a read model in `components/wealth/`: ledger totals by
+  account and day, joined with the server's account list, connection health and
+  portfolio overview. It stores nothing but the synced preference
+  `wealth-class-<account id>`, the class chosen for an account kept by hand.
+  Without a choice, a name that says so (401k, 403b, IRA, Roth, HSA, brokerage)
+  makes one that did not start out owed an investment, unless the name also says
+  checking or savings. A
+  connected account takes its class from the bank account's type.
+- **Unknown values:** a connected account with neither a starting balance nor a
+  bank balance is unknown, left out of totals, and counted beside them. An
+  account's starting balance is not a change in net worth.
+- **A failed read is not an empty answer.** The server's three answers stand
+  alone. Without the account list, every account a bank ever filled is unknown,
+  and one kept by hand counts. An ended session is a failure too.
+- **The budget's total counts once an account has a starting balance**, whatever
+  the bank last said: a reading can be behind, as while a payment is on its way
+  or after a connection ended. Where the account page's balance check finds a
+  difference, "Needs attention" shows both. Without a starting balance, rows
+  that agree with the bank count; rows that do not give way to the bank's
+  reading if it is at most three days old and its connection works, and are
+  unknown otherwise. Such an account counts from the reading's day: its past is
+  unknown, never filled in, and its arrival is no change.
+- **A bank account linked again counts once, when that is certain.** The server
+  decides (`supersededBy`) and sends account IDs only. A third account with the
+  same last digits, working or ended, makes it uncertain. Two accounts that ever
+  shared a connection, or that the owner told apart, are never certain. The old budget account
+  is found by its mapping or by the import IDs its source wrote, and ends on
+  the day the new one starts; the hand-over is no change. A likeness that is
+  not certain (`maybeSameAs`) merges nothing: both count, and Wealth asks under
+  "Needs attention".
+- **Not in this contract:** the recorded daily balances (L030) are not read yet.

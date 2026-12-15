@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
-import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
@@ -19,12 +18,6 @@ type ServerBackupKeyStepProps = {
   onCancel: () => void;
   /** This key replaces one already saved. */
   replacing?: boolean;
-};
-
-const figure = {
-  ...styles.tnum,
-  fontFamily: 'var(--font-family-figure)',
-  fontSize: 12,
 };
 
 /**
@@ -136,7 +129,8 @@ export function ServerBackupKeyStep({
         value={key?.fileText ?? ''}
         spellCheck={false}
         style={{
-          ...figure,
+          fontFamily: 'var(--font-family-code)',
+          fontSize: 12,
           resize: 'none',
           padding: 5,
           borderRadius: 6,

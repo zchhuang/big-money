@@ -48,6 +48,7 @@ import {
   handlers as plaidHandlers,
   webhookHandlers as plaidWebhookHandlers,
 } from './plaid/router';
+import { plaidConnectionCheck } from './plaid/store';
 import { readEncryptionKey } from './plaid/user-ownership-migration';
 import { createVault } from './plaid/vault';
 import { sealWaitingSecrets } from './profiles/secrets';
@@ -130,6 +131,9 @@ app.use(
             getAccountDb().db,
             createVault(plaid.encryptionKey),
             profileId,
+            {
+              isConnected: plaidConnectionCheck(getAccountDb().db, profileId),
+            },
           )
         : null;
     },
