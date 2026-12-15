@@ -12,3 +12,6 @@
   reads "unknown", and its latest balance stands at both ends, as on home. The
   server's daily balances (#114) are not read here yet.
 - **Checks:** see the PR's Testing section.
+- **Gotcha:** when nothing changed, `yarn typecheck` restores
+  `packages/desktop-client/build` from lage's cache, which can be an older
+  build. Build the web app after it, or an e2e run on the build tests old code.
