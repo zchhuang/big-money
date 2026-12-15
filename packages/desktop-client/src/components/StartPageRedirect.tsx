@@ -8,5 +8,5 @@ export function StartPageRedirect() {
   const { isNarrowWidth } = useResponsive();
   const { startPath } = useSidebarMenu();
 
-  return <Navigate to={isNarrowWidth ? '/budget' : startPath} replace />;
+  return <Navigate to={isNarrowWidth ? '/wealth' : startPath} replace />;
 }

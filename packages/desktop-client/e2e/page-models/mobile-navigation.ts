@@ -11,13 +11,15 @@ import { MobileSchedulesPage } from './mobile-schedules-page';
 import { MobileTransactionEntryPage } from './mobile-transaction-entry-page';
 import { PortfolioPage } from './portfolio-page';
 import { SettingsPage } from './settings-page';
+import { WealthPage } from './wealth-page';
 
-// Budget, Accounts and Reports are tabs in the bottom bar; every other page is
-// a link on the More page, which the bar's More tab opens.
+// Wealth, Budget and Review are tabs in the bottom bar; every other page is a
+// link on the More page, which the bar's More tab opens.
 const PAGES = {
   Budget: { route: '/budget', tab: 'Budget' },
-  Accounts: { route: '/accounts', tab: 'Accounts' },
-  Reports: { route: '/reports', tab: 'Reports' },
+  Wealth: { route: '/wealth', tab: 'Wealth' },
+  Accounts: { route: '/accounts', moreLink: 'Accounts' },
+  Reports: { route: '/reports', moreLink: 'Reports' },
   Transaction: { route: '/transactions/new', moreLink: 'Add transaction' },
   Schedules: { route: '/schedules', moreLink: 'Schedules' },
   Portfolio: { route: '/portfolio', moreLink: 'Portfolio' },
@@ -76,6 +78,10 @@ export class MobileNavigation {
       'Budget',
       () => new MobileBudgetPage(this.page),
     );
+  }
+
+  async goToWealthPage() {
+    return await this.navigateToPage('Wealth', () => new WealthPage(this.page));
   }
 
   async goToAccountsPage() {

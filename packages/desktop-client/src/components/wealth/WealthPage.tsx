@@ -1,0 +1,95 @@
+import type { ReactNode } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
+
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
+import { AnimatedLoading } from '@actual-app/components/icons/AnimatedLoading';
+import { styles } from '@actual-app/components/styles';
+import { theme } from '@actual-app/components/theme';
+import { View } from '@actual-app/components/view';
+
+import { Link } from '#components/common/Link';
+import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
+import { MobilePageHeader, Page } from '#components/Page';
+
+import { useWealth } from './useWealth';
+import { WealthAlert } from './WealthAlert';
+import { WealthContent } from './WealthContent';
+
+/**
+ * The home page (W9.1): net worth, its year, and every account that makes
+ * it up. A figure the app does not know reads "unknown", never zero, and a
+ * total that leaves an account out says so.
+ */
+export function WealthPage() {
+  const { t } = useTranslation();
+  const { isNarrowWidth } = useResponsive();
+  const wealth = useWealth();
+
+  let body: ReactNode;
+  if (wealth.kind === 'loading') {
+    body = (
+      <View style={{ alignItems: 'center', padding: 30 }}>
+        <AnimatedLoading
+          aria-label={t('Loading your accounts')}
+          style={{
+            width: 20,
+            height: 20,
+            color: theme.pageTextDark,
+            ...styles.delayedFadeIn,
+          }}
+        />
+      </View>
+    );
+  } else if (wealth.kind === 'failed') {
+    body = (
+      <WealthAlert onRetry={wealth.retry}>
+        <Trans>Your accounts could not be loaded.</Trans>
+      </WealthAlert>
+    );
+  } else if (wealth.accounts.length === 0) {
+    body = (
+      <View
+        style={{
+          alignItems: 'flex-start',
+          gap: 12,
+          padding: 16,
+          border: `1px solid ${theme.tableBorder}`,
+          borderRadius: 6,
+          backgroundColor: theme.tableBackground,
+        }}
+      >
+        <span>
+          <Trans>
+            Nothing to add up yet. Connect your banks, cards, investments and
+            loans, and your net worth shows here.
+          </Trans>
+        </span>
+        <Link variant="button" buttonVariant="primary" to="/connections">
+          <Trans>Connect an account</Trans>
+        </Link>
+      </View>
+    );
+  } else {
+    body = <WealthContent {...wealth} />;
+  }
+
+  return (
+    <Page
+      header={
+        isNarrowWidth ? <MobilePageHeader title={t('Wealth')} /> : t('Wealth')
+      }
+    >
+      <View
+        style={{
+          marginTop: 10,
+          flexShrink: 0,
+          gap: 14,
+          maxWidth: 1400,
+          paddingBottom: isNarrowWidth ? MOBILE_NAV_HEIGHT + 20 : 24,
+        }}
+      >
+        {body}
+      </View>
+    </Page>
+  );
+}

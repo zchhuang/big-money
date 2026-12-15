@@ -36,6 +36,12 @@ export type FinancialAccountListEntity = FinancialAccountEntity & {
    * server.
    */
   looksLike?: string | null;
+  /**
+   * The other accounts that are this bank account linked through another
+   * connection, mapped or not, so a reader never counts it twice. One the
+   * owner called a different account is not here. Absent from an older server.
+   */
+  sameBankAccountAs?: string[];
   /** One entry for each connection it comes from. */
   collections: AccountCollection[];
 };

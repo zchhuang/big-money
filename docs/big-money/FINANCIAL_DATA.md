@@ -933,6 +933,11 @@ with a second Starting Balance.
   connection's latest batch left out does count: Plaid can give a bank account
   a new `account_id` inside the same Item, and the old one then drops out of
   the Item's accounts. Null otherwise; an older server omits it.
+- **`sameBankAccountAs`.** In the same list, every other account with the same
+  fingerprint through another connection, mapped or not, less those the owner
+  called different. Wealth reads it so a bank account linked again counts once
+  even when its old link was unmapped or disconnected and its rows stayed. An
+  account with no fingerprint (no mask) has none, so this cannot be told there.
 - **The guard.** `/map` and `/preview` of such an account are refused with 409
   `financial-account-looks-mapped`, and nothing is saved. A move (`moveFrom`)
   is not checked. The guard does not see an old link the user unmapped first:

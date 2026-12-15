@@ -10,6 +10,7 @@ import { ReportsPage } from './reports-page';
 import { RulesPage } from './rules-page';
 import { SchedulesPage } from './schedules-page';
 import { SettingsPage } from './settings-page';
+import { WealthPage } from './wealth-page';
 
 type AccountEntry = {
   name: string;
@@ -175,6 +176,14 @@ export class Navigation {
     const portfolioPage = new PortfolioPage(this.page);
     await portfolioPage.waitFor();
     return portfolioPage;
+  }
+
+  async goToWealthPage() {
+    await this.page.getByRole('link', { name: 'Wealth', exact: true }).click();
+
+    const wealthPage = new WealthPage(this.page);
+    await wealthPage.waitFor();
+    return wealthPage;
   }
 
   async goToSettingsPage() {

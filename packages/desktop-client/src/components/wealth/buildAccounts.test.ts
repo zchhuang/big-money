@@ -1,0 +1,280 @@
+import type {
+  AccountEntity,
+  BankConnectionEntity,
+  FinancialAccountListEntity,
+} from '@actual-app/core/types/models';
+import { describe, expect, it } from 'vitest';
+
+import { buildAccounts, countUnmapped } from './buildAccounts';
+import { buildSeries, summarizeClasses, summarizeTotal } from './wealthModel';
+import type { WealthLedger, WealthSources } from './wealthSources';
+
+// Invented accounts. `linked` ones are filled by a bank account.
+function budgetAccount(
+  id: string,
+  patch: Partial<AccountEntity> = {},
+): AccountEntity {
+  return {
+    id,
+    name: id,
+    offbudget: 0,
+    closed: 0,
+    sort_order: 0,
+    last_reconciled: null,
+    tombstone: 0,
+    account_id: null,
+    bank: null,
+    bankName: null,
+    bankId: null,
+    mask: null,
+    official_name: null,
+    balance_current: null,
+    balance_available: null,
+    balance_limit: null,
+    account_sync_source: null,
+    last_sync: null,
+    ...patch,
+  } as AccountEntity;
+}
+
+function linkedTo(
+  actualAccountId: string | null,
+  type: FinancialAccountListEntity['type'],
+): FinancialAccountListEntity {
+  return {
+    id: `bank-${actualAccountId}`,
+    name: 'Fixture',
+    type,
+    currency: { code: 'USD', scale: 2 },
+    actualFileId: null,
+    actualAccountId,
+    importStartDate: null,
+    connections: [],
+    holdings: null,
+    collections: [],
+  };
+}
+
+const ledger: WealthLedger = {
+  totals: [],
+  startingRows: [],
+  transfers: [],
+  sourceRows: [],
+  checks: {},
+  today: '2026-12-15',
+};
+const noSources: WealthSources = {
+  accounts: [],
+  connections: [],
+  portfolio: null,
+};
+
+function build(
+  account: AccountEntity,
+  {
+    sources = noSources,
+    ...rows
+  }: Partial<WealthLedger> & { sources?: WealthSources | null } = {},
+) {
+  return buildAccounts({
+    accounts: [account],
+    ledger: { ...ledger, ...rows },
+    sources,
+    choices: {},
+  })[0];
+}
+
+describe('buildAccounts', () => {
+  const sources = (type: FinancialAccountListEntity['type']) => ({
+    ...noSources,
+    accounts: [linkedTo('a', type)],
+  });
+
+  it('says unknown, not zero, for a connected account nothing was read for', () => {
+    expect(
+      build(budgetAccount('a'), { sources: sources('investment') }).balance,
+    ).toBeNull();
+    // Kept by hand, no rows is an empty account.
+    expect(build(budgetAccount('a')).balance).toBe(0);
+  });
+
+  it('says unknown when rows came but not what the account held before them', () => {
+    const rows = { totals: [{ account: 'a', date: '2026-12-01', amount: -9 }] };
+    expect(
+      build(budgetAccount('a'), { ...rows, sources: sources('bank') }).balance,
+    ).toBeNull();
+    // The bank's own figure says there was nothing before them.
+    expect(
+      build(budgetAccount('a'), {
+        ...rows,
+        sources: sources('bank'),
+        checks: { a: { bankBalance: -9 } },
+      }).balance,
+    ).toBe(-9);
+  });
+
+  it('takes only the first starting rows as the start', () => {
+    const marked = [
+      { account: 'a', date: '2026-10-01', amount: -500 },
+      { account: 'a', date: '2026-11-01', amount: 20 },
+    ];
+    const account = build(budgetAccount('a', { offbudget: 1 }), {
+      totals: marked,
+      startingRows: marked,
+    });
+    expect(account).toMatchObject({
+      balance: -480,
+      openedOn: '2026-10-01',
+      class: 'loan',
+      lastChangedOn: '2026-11-01',
+    });
+    expect(account.days.map(day => day.opening)).toEqual([-500, 0]);
+  });
+
+  it('knows the past of a connected loan only once it has rows of its own', () => {
+    const start = [{ account: 'a', date: '2026-10-01', amount: -500 }];
+    const payment = { account: 'a', date: '2026-11-01', amount: 20 };
+    const loan = (totals: WealthLedger['totals']) =>
+      build(budgetAccount('a', { offbudget: 1 }), {
+        totals,
+        startingRows: start,
+        sources: sources('loan'),
+      });
+    expect(loan(start).hasHistory).toBe(false);
+    expect(loan(start).balance).toBe(-500);
+    expect(loan([...start, payment]).hasHistory).toBe(true);
+  });
+});
+
+describe('a bank account linked again', () => {
+  // A loan of 5,000.00, disconnected on 4,800.00 and linked again into a new
+  // account. Its server accounts are `old` and `new`.
+  const live = { provider: 'plaid', connectionId: 'item-2' } as const;
+  function loan(
+    id: string,
+    actualAccountId: string | null,
+    connectionId: string,
+    same: string[],
+  ): FinancialAccountListEntity {
+    return {
+      ...linkedTo(actualAccountId, 'loan'),
+      id,
+      connections: [{ provider: 'plaid', connectionId }],
+      sameBankAccountAs: same,
+    };
+  }
+  const connection = {
+    ...live,
+    institution: { id: null, name: 'Fixture Bank' },
+    refreshEveryMs: null,
+    health: {} as BankConnectionEntity['health'],
+    history: null,
+    investments: null,
+  } satisfies BankConnectionEntity;
+  const starts = [
+    { account: 'a', date: '2026-08-01', amount: -500_000 },
+    { account: 'b', date: '2026-11-01', amount: -470_000 },
+  ];
+  const rows: WealthLedger = {
+    ...ledger,
+    totals: [
+      ...starts,
+      { account: 'a', date: '2026-09-01', amount: 20_000 },
+      // Still arriving on the old account after the new one started.
+      { account: 'a', date: '2026-11-15', amount: 5_000 },
+      { account: 'b', date: '2026-12-01', amount: 10_000 },
+    ],
+    startingRows: starts,
+    sourceRows: [
+      { account: 'a', imported_id: 'big-money:opening:old' },
+      { account: 'b', imported_id: 'big-money:opening:new' },
+    ],
+  };
+  function wealth(old: FinancialAccountListEntity, next: string[]) {
+    return buildAccounts({
+      accounts: [
+        budgetAccount('a', { offbudget: 1 }),
+        budgetAccount('b', { offbudget: 1 }),
+      ],
+      ledger: rows,
+      sources: {
+        accounts: [old, loan('new', 'b', 'item-2', next)],
+        connections: [connection],
+        portfolio: null,
+      },
+      choices: {},
+    });
+  }
+
+  it.each([
+    ['still mapped', 'a'],
+    ['unmapped, its rows left behind', null],
+  ])('counts a re-linked loan once, the old one %s', (_, mappedTo) => {
+    const accounts = wealth(loan('old', mappedTo, 'item-1', ['new']), ['old']);
+
+    const total = summarizeTotal(accounts, '2026-10-31');
+    expect(total.balance).toEqual({ value: -460_000, unknown: 0 });
+    // Handing over is not a change: only the new link's payment is.
+    expect(total.change).toEqual({ value: 10_000, unknown: 0 });
+
+    const { points, joins } = buildSeries(accounts, '2026-08-01', '2026-12-15');
+    const on = (date: string) =>
+      points.find(point => point.date === date)?.value;
+    expect(on('2026-10-31')).toBe(-480_000);
+    expect(on('2026-11-01')).toBe(-470_000);
+    expect(on('2026-11-15')).toBe(-470_000);
+    expect(on('2026-12-15')).toBe(-460_000);
+    // It was there all along, so the line is whole and nothing joined.
+    expect(points.some(point => point.isPartial)).toBe(false);
+    expect(joins).toEqual([]);
+
+    const [loans] = summarizeClasses(accounts, ['loan'], '2026-10-31');
+    expect(loans.accounts.map(account => account.id)).toEqual(['b']);
+    expect(accounts[0].continuedBy).toBe('b');
+  });
+
+  it('keeps two accounts the server does not call the same', () => {
+    const accounts = wealth(loan('old', 'a', 'item-1', []), []);
+    expect(summarizeTotal(accounts, '2026-10-31').balance.value).toBe(
+      -475_000 - 460_000,
+    );
+  });
+
+  it('does not list the new link as left out while the old one counts', () => {
+    const sources = (same: string[]) => ({
+      accounts: [
+        loan('old', 'a', 'item-1', same),
+        loan('new', null, 'item-2', same.length > 0 ? ['old'] : []),
+      ],
+      connections: [connection],
+      portfolio: null,
+    });
+    expect(countUnmapped(sources(['new']))).toBe(0);
+    expect(countUnmapped(sources([]))).toBe(1);
+  });
+});
+
+describe('countUnmapped', () => {
+  const item = { provider: 'plaid', connectionId: 'item-1' } as const;
+
+  it('counts only connected accounts with no place in this budget', () => {
+    expect(
+      countUnmapped({
+        ...noSources,
+        accounts: [
+          linkedTo('a', 'bank'),
+          { ...linkedTo(null, 'loan'), connections: [item] },
+          // Not from Plaid, so not on the list of connections.
+          {
+            ...linkedTo(null, 'investment'),
+            connections: [{ provider: 'fixture', connectionId: 'x' }],
+          },
+          // Disconnected: nothing to add.
+          linkedTo(null, 'bank'),
+        ],
+        connections: [{ ...item } as BankConnectionEntity],
+      }),
+    ).toBe(2);
+    expect(countUnmapped(null)).toBe(0);
+  });
+});

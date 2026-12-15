@@ -1137,3 +1137,22 @@ Retain historical rationale when replacing a decision: mark its entry superseded
 and link to the replacement entry with the next `L` number. Routine implementation
 changes belong in Git history. Review is complete when affected ledger entries
 match the implemented code and remaining limitations are explicit.
+
+### L031 — Wealth is home, computed from the ledger in the client
+
+- **Decision (2026-12-15, owner):** a budget opens on `/wealth`. A start page
+  someone chose is kept. The phone tabs are Wealth, Budget, Review and More.
+- **Contract:** Wealth is a read model in `components/wealth/`: ledger totals by
+  account and day, joined with the server's account list, connection health and
+  portfolio overview. It stores nothing but the synced preference
+  `wealth-class-<account id>`, the class chosen for an account kept by hand. A
+  connected account takes its class from the bank account's type.
+- **Unknown values:** a connected account with neither a starting balance nor a
+  bank balance is unknown, left out of totals, and counted beside them. An
+  account's starting balance is not a change in net worth.
+- **A bank account linked again counts once.** Which accounts are the same is
+  the server's fingerprint (`sameBankAccountAs`), never names or amounts. The
+  old budget account is found by its mapping or by the import IDs its source
+  wrote, and ends on the day the new one starts; the hand-over is no change.
+  Without a fingerprint both count, and a disconnected one is marked.
+- **Not in this contract:** the recorded daily balances (L030) are not read yet.

@@ -4,6 +4,7 @@ import { disableAnimationsInitScript, expect, test } from './fixtures';
 import { BudgetPage } from './page-models/budget-page';
 import {
   ConfigurationPage,
+  goFromHomeToBudget,
   localBudgetRow,
   openLocalBudget,
 } from './page-models/configuration-page';
@@ -73,9 +74,7 @@ test.describe('Multiple tabs on one budget', () => {
 
     follower = await context.newPage();
     await follower.goto('/');
-    await expect(follower.getByTestId('budget-table')).toBeVisible({
-      timeout: 60_000,
-    });
+    await goFromHomeToBudget(follower);
   });
 
   test.afterEach(async () => {
@@ -150,7 +149,7 @@ test.describe('Refreshing a tab', () => {
     ).toBeHidden({
       timeout: 30_000,
     });
-    await expect(other.getByTestId('budget-table')).toBeVisible({
+    await expect(other.getByTestId('budget-name')).toBeVisible({
       timeout: 60_000,
     });
     await context.close();
@@ -181,7 +180,7 @@ test.describe('Refreshing a tab', () => {
     ).toBeHidden({
       timeout: 30_000,
     });
-    await expect(closer.getByTestId('budget-table')).toBeVisible({
+    await expect(closer.getByTestId('budget-name')).toBeVisible({
       timeout: 60_000,
     });
     await context.close();

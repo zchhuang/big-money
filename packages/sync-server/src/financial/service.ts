@@ -1144,14 +1144,16 @@ export function createFinancialService(
       // Each account is unsealed once, for the list and its lookalikes.
       const entries = repository.accountEntries(fileId ?? null);
       const twins = fileId === undefined ? null : lookalikes(entries);
-      return entries.map(({ account }) => ({
-        ...account,
-        ...(twins ? { looksLike: twins.get(account.id) ?? null } : {}),
-        collections: collections.get(account.id) ?? [],
+      const isGone = goneFrom();
+      return entries.map(entry => ({
+        ...entry.account,
+        ...(twins ? { looksLike: twins.get(entry.account.id) ?? null } : {}),
+        sameBankAccountAs: twinsAmong(entry, entries, isGone),
+        collections: collections.get(entry.account.id) ?? [],
         holdings:
-          account.type !== 'investment'
+          entry.account.type !== 'investment'
             ? null
-            : portfolioRepository.hasSnapshot(account.id)
+            : portfolioRepository.hasSnapshot(entry.account.id)
               ? 'tracked'
               : 'missing',
       }));

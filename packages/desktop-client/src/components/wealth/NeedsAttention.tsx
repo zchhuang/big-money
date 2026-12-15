@@ -1,0 +1,166 @@
+import type { ReactNode } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
+
+import { styles } from '@actual-app/components/styles';
+import { theme } from '@actual-app/components/theme';
+import { View } from '@actual-app/components/view';
+import * as monthUtils from '@actual-app/core/shared/months';
+import { useQuery } from '@tanstack/react-query';
+
+import {
+  connectionStatus,
+  lastSuccess,
+  needsSignIn,
+} from '#components/banksync/connectionStatus';
+import { Link } from '#components/common/Link';
+import { useLocale } from '#hooks/useLocale';
+
+import { countUnmapped } from './buildAccounts';
+import { wealthQueries } from './queries';
+import { needsAction } from './wealthLabels';
+import type { WealthAccount } from './wealthModel';
+import { WealthPanel } from './WealthPanel';
+import type { WealthSources } from './wealthSources';
+
+/** A value kept by hand this long without a change is worth another look. */
+const OLD_VALUE_DAYS = 60;
+
+type NeedsAttentionProps = {
+  accounts: WealthAccount[];
+  sources: WealthSources | null;
+  today: string;
+  now: number;
+};
+
+export function NeedsAttention({
+  accounts,
+  sources,
+  today,
+  now,
+}: NeedsAttentionProps) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const { data: toReview = 0 } = useQuery(wealthQueries.reviewCount());
+  const rows: Array<{ key: string; text: ReactNode; action: ReactNode }> = [];
+
+  // One primary button on the page: the first bank to sign in to again.
+  let hasPrimary = false;
+  for (const connection of sources?.connections ?? []) {
+    if (!needsAction(connection)) continue;
+    const { health, connectionId, institution } = connection;
+    const canSignIn = needsSignIn(health.action);
+    const isPrimary: boolean = canSignIn && !hasPrimary;
+    hasPrimary ||= isPrimary;
+    rows.push({
+      key: `connection-${connectionId}`,
+      text: (
+        <View>
+          <span>{institution.name ?? t('Bank connection')}</span>
+          <span
+            style={{
+              ...styles.tnum,
+              fontFamily: 'var(--font-family-figure)',
+              fontSize: 12,
+              color: theme.errorText,
+            }}
+          >
+            {connectionStatus(t, health, now).label}
+            {health.lastSuccessAt &&
+              ` · ${lastSuccess(t, health.lastSuccessAt, now)}`}
+          </span>
+        </View>
+      ),
+      action: (
+        <Link
+          variant="button"
+          buttonVariant={isPrimary ? 'primary' : 'normal'}
+          to={`/connections?connection=${encodeURIComponent(connectionId)}`}
+        >
+          {canSignIn ? t('Reconnect') : t('Open')}
+        </Link>
+      ),
+    });
+  }
+
+  if (toReview > 0) {
+    rows.push({
+      key: 'review',
+      text: t('{{count}} transactions to review', {
+        count: toReview,
+        defaultValue_one: '{{count}} transaction to review',
+      }),
+      action: (
+        <Link variant="internal" to="/review">
+          <Trans>Review</Trans>
+        </Link>
+      ),
+    });
+  }
+
+  const unmapped = countUnmapped(sources);
+  if (unmapped > 0) {
+    rows.push({
+      key: 'unmapped',
+      text: t('{{count}} connected accounts are not in this budget', {
+        count: unmapped,
+        defaultValue_one: '{{count}} connected account is not in this budget',
+      }),
+      action: (
+        <Link variant="internal" to="/connections">
+          <Trans>Connections</Trans>
+        </Link>
+      ),
+    });
+  }
+
+  const oldest = monthUtils.subDays(today, OLD_VALUE_DAYS);
+  for (const account of accounts) {
+    if (
+      account.isLinked ||
+      account.continuedBy !== null ||
+      account.closed ||
+      account.class !== 'other' ||
+      account.lastChangedOn === null ||
+      account.lastChangedOn > oldest
+    ) {
+      continue;
+    }
+    rows.push({
+      key: `value-${account.id}`,
+      text: t('{{name}} last updated {{date}}', {
+        name: account.name,
+        date: monthUtils.format(account.lastChangedOn, 'MMM d', locale),
+      }),
+      action: (
+        <Link variant="internal" to={`/accounts/${account.id}`}>
+          <Trans>Update</Trans>
+        </Link>
+      ),
+    });
+  }
+
+  if (rows.length === 0) return null;
+  return (
+    <WealthPanel title={t('Needs attention')}>
+      {rows.map(({ key, text, action }, index) => (
+        <View
+          key={key}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            minHeight: 28,
+            ...(index > 0 && {
+              borderTop: `1px solid ${theme.tableBorder}`,
+              paddingTop: 8,
+            }),
+          }}
+        >
+          {text}
+          <span style={{ flexShrink: 0 }}>{action}</span>
+        </View>
+      ))}
+    </WealthPanel>
+  );
+}

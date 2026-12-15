@@ -10,6 +10,7 @@ import {
 describe('parseSidebarMenuItems', () => {
   it('returns the defaults when nothing is saved', () => {
     expect(parseSidebarMenuItems(undefined)).toEqual([
+      { id: 'wealth', hidden: false },
       { id: 'budget', hidden: false },
       { id: 'review', hidden: false },
       { id: 'reports', hidden: false },
@@ -29,6 +30,7 @@ describe('parseSidebarMenuItems', () => {
 
   it('keeps the saved order and visibility', () => {
     const saved = [
+      { id: 'wealth', hidden: false },
       { id: 'payees', hidden: false },
       { id: 'budget', hidden: false },
       { id: 'reports', hidden: false },
@@ -69,7 +71,7 @@ describe('parseSidebarMenuItems', () => {
     expect(items.filter(item => item.id === 'reports')).toEqual([
       { id: 'reports', hidden: false },
     ]);
-    expect(items).toHaveLength(8);
+    expect(items).toHaveLength(9);
   });
 
   it('inserts missing pages at their default position', () => {
@@ -81,6 +83,7 @@ describe('parseSidebarMenuItems', () => {
     );
 
     expect(items.map(item => item.id)).toEqual([
+      'wealth',
       'review',
       'reports',
       'schedules',
@@ -94,7 +97,7 @@ describe('parseSidebarMenuItems', () => {
     expect(items.find(item => item.id === 'payees')?.hidden).toBe(true);
   });
 
-  it('always keeps budget and reports in the sidebar', () => {
+  it('always keeps wealth, budget, review and reports in the sidebar', () => {
     const items = parseSidebarMenuItems(
       JSON.stringify(
         getDefaultSidebarMenuItems().map(item => ({ ...item, hidden: true })),
@@ -102,6 +105,7 @@ describe('parseSidebarMenuItems', () => {
     );
 
     expect(items.filter(item => !item.hidden)).toEqual([
+      { id: 'wealth', hidden: false },
       { id: 'budget', hidden: false },
       { id: 'review', hidden: false },
       { id: 'reports', hidden: false },
@@ -123,23 +127,15 @@ describe('parseSidebarStartPage', () => {
     expect(parseSidebarStartPage('schedules', items)).toBe('schedules');
   });
 
-  it('falls back to the first page, never Review', () => {
-    // Review was not saved, so it is inserted at its default place: first.
-    // The start page stays what it was before Review existed.
-    expect(items[0].id).toBe('review');
-    expect(parseSidebarStartPage(undefined, items)).toBe('reports');
-    expect(parseSidebarStartPage('unknown', items)).toBe('reports');
-    expect(parseSidebarStartPage('review', items)).toBe('review');
+  it('opens Wealth for anyone who never chose, wherever it is in the menu', () => {
+    const moved = moveSidebarMenuItem(items, 'wealth', 'schedules', 'after');
+    expect(moved[0].id).not.toBe('wealth');
+    expect(parseSidebarStartPage(undefined, moved)).toBe('wealth');
+    expect(parseSidebarStartPage('unknown', moved)).toBe('wealth');
   });
 
   it('opens Connections for a start page saved as Bank Sync', () => {
     expect(parseSidebarStartPage('bank-sync', items)).toBe('connections');
-  });
-
-  it('keeps Budget as the start page for the default menu', () => {
-    expect(parseSidebarStartPage(undefined, getDefaultSidebarMenuItems())).toBe(
-      'budget',
-    );
   });
 });
 
