@@ -2,7 +2,7 @@ import { MemoryRouter } from 'react-router';
 
 import type { DiscoverScheduleEntity } from '@actual-app/core/types/models';
 import { onlineManager } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import {
@@ -99,6 +99,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  localStorage.clear();
   onlineManager.setOnline(true);
 });
 
@@ -170,4 +171,64 @@ it('links the past payments on a second try, without a second schedule', async (
   expect(linked).toEqual([
     { updated: [{ id: 'past-payment', schedule: 'new-schedule' }] },
   ]);
+});
+
+it('says a day whole, and moves by keyboard into the next month', async () => {
+  renderPage();
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Calendar' }),
+  );
+  const grid = await screen.findByRole('grid', {
+    name: 'Payments in January 2017',
+  });
+  expect(
+    await within(grid).findByRole('button', {
+      name: 'Friday, January 6. Fixture Water, unknown, in 5 days',
+    }),
+  ).toBeInTheDocument();
+
+  const today = within(grid).getByRole('button', {
+    name: 'Today, Sunday, January 1. nothing expected',
+  });
+  // One day is in the tab order; the arrows do the rest.
+  expect(
+    within(grid)
+      .getAllByRole('button')
+      .filter(day => day.tabIndex === 0),
+  ).toEqual([today]);
+  today.focus();
+  await userEvent.keyboard('{ArrowRight>4}');
+  expect(document.activeElement).toHaveAccessibleName(
+    'Thursday, January 5. Fixture Rent, −500.00, in 4 days',
+  );
+  expect(
+    within(screen.getByRole('region', { name: /^Thu Jan 5/ })).getByRole(
+      'button',
+      { name: 'Fixture Rent' },
+    ),
+  ).toBeInTheDocument();
+
+  await userEvent.keyboard('{PageDown}');
+  expect(
+    await screen.findByRole('grid', { name: 'Payments in February 2017' }),
+  ).toBeInTheDocument();
+  expect(document.activeElement).toHaveAccessibleName(
+    /^Sunday, February 5\. Fixture Rent/,
+  );
+});
+
+it('keeps the filters when the view changes, and the view for next time', async () => {
+  renderPage();
+  await userEvent.type(
+    await screen.findByPlaceholderText('Search name, account or amount'),
+    'rent',
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Calendar' }));
+  const rent = await screen.findByRole('button', { name: /^Thursday.*Rent/ });
+  expect(rent).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Friday.*Water/ })).toBeNull();
+
+  cleanup();
+  renderPage();
+  expect(await screen.findByRole('grid')).toBeInTheDocument();
 });

@@ -25,10 +25,19 @@ const rowClass = css({
   cursor: 'pointer',
 });
 
-type ExpectedListRowProps = { row: ExpectedRow; text: ScheduleText };
+type ExpectedListRowProps = {
+  row: ExpectedRow;
+  text: ScheduleText;
+  /** Wraps what is too long, where the row is the place to read it whole. */
+  isWhole?: boolean;
+};
 
 /** One expected payment, where there is no room for columns. */
-export function ExpectedListRow({ row, text }: ExpectedListRowProps) {
+export function ExpectedListRow({
+  row,
+  text,
+  isWhole = false,
+}: ExpectedListRowProps) {
   const rowRef = useRef<HTMLLIElement>(null);
   const actions = useScheduleActions(row.schedule);
   const name = text.name(row);
@@ -50,11 +59,14 @@ export function ExpectedListRow({ row, text }: ExpectedListRowProps) {
         <ScheduleNameButton
           name={name}
           onEdit={actions.edit}
-          style={{ fontSize: 15 }}
+          style={{
+            fontSize: 15,
+            ...(isWhole && { whiteSpace: 'normal', overflowWrap: 'anywhere' }),
+          }}
         />
         <div
           style={{
-            ...styles.ellipsisText,
+            ...(!isWhole && styles.ellipsisText),
             fontSize: 12,
             color: theme.pageTextSubdued,
           }}

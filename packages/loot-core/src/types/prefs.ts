@@ -123,6 +123,7 @@ export type LocalPrefs = Partial<{
   'flags.updateNotificationShownForVersion': string;
   'tour.introSeen': boolean;
   'schedules.showCompleted': boolean;
+  'schedules.view': 'list' | 'calendar';
   reportsViewLegend: boolean;
   reportsViewSummary: boolean;
   reportsViewLabel: boolean;

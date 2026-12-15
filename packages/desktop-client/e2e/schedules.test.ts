@@ -246,6 +246,38 @@ test.describe('Schedules', () => {
     await expect(page).toMatchThemeScreenshots();
   });
 
+  test('shows the same schedules on a calendar, and remembers it', async () => {
+    await page.getByRole('button', { name: 'Calendar', exact: true }).click();
+    const day = page.getByRole('grid').getByRole('button', {
+      name: /^Today, Sunday, January 1\. Phone bills, about −120\.00, due today/,
+    });
+    await expect(day).toBeVisible();
+    await expect(page).toMatchThemeScreenshots();
+
+    // Posting from the day's list shows on the day.
+    const today = page.getByRole('region', { name: /^Today/ });
+    await schedulesPage.performAction(
+      today.getByTestId('row').filter({ hasText: 'Phone bills' }),
+      'Post transaction',
+    );
+    await expect(
+      page.getByRole('grid').getByRole('button', {
+        name: 'Today, Sunday, January 1. Phone bills, −120.00, paid',
+      }),
+    ).toBeVisible();
+
+    await page.getByRole('button', { name: 'Next month' }).click();
+    await expect(
+      page.getByRole('grid', { name: 'Payments in February 2017' }),
+    ).toBeVisible();
+
+    await navigation.goToReportsPage();
+    await navigation.goToSchedulesPage();
+    await expect(page.getByRole('grid')).toBeVisible();
+    await page.getByRole('button', { name: 'List', exact: true }).click();
+    await expect(page.getByRole('grid')).toHaveCount(0);
+  });
+
   test('creates a "full" list of schedules', async () => {
     // Schedules search shouldn't shrink with many schedules
     for (let i = 0; i < 10; i++) {

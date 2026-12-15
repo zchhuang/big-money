@@ -143,6 +143,8 @@ export function useScheduleText(today: string) {
       Math.abs(daysUntil(date)) > FAR_DAYS
         ? ''
         : monthUtils.format(date, 'EEE', locale),
+    shortDay: (date: string) => monthUtils.format(date, 'EEE MMM d', locale),
+    longDay: (date: string) => monthUtils.format(date, 'EEEE, MMMM d', locale),
     monthName: (month: string) => monthUtils.format(month, 'MMMM', locale),
     when,
     state,

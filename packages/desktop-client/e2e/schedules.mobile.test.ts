@@ -136,4 +136,17 @@ test.describe('Mobile Schedules', () => {
 
     await expect(page).toMatchThemeScreenshots();
   });
+
+  test('shows a day on the calendar by tapping it', async () => {
+    await page.getByRole('button', { name: 'Calendar', exact: true }).click();
+    await page
+      .getByRole('button', { name: /^Monday, January 2\. Utilities/ })
+      .click();
+    await expect(
+      page
+        .getByRole('region', { name: /^Mon Jan 2/ })
+        .getByRole('button', { name: 'Utilities', exact: true }),
+    ).toBeVisible();
+    await expect(page).toMatchThemeScreenshots();
+  });
 });

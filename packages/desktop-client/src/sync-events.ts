@@ -13,7 +13,10 @@ import {
   closeAndDownloadBudget,
   uploadBudget,
 } from './budgetfiles/budgetfilesSlice';
-import { scheduleSuggestionQueries } from './components/schedules/queries';
+import {
+  linkedTransactionQueries,
+  scheduleSuggestionQueries,
+} from './components/schedules/queries';
 import { pushModal } from './modals/modalsSlice';
 import { addNotification } from './notifications/notificationsSlice';
 import type { Notification } from './notifications/notificationsSlice';
@@ -158,6 +161,12 @@ export function listenForSyncEvent(store: AppStore, queryClient: QueryClient) {
       if (tables.includes('custom_reports')) {
         void queryClient.invalidateQueries({
           queryKey: reportQueries.lists(),
+        });
+      }
+
+      if (tables.includes('transactions')) {
+        void queryClient.invalidateQueries({
+          queryKey: linkedTransactionQueries.all(),
         });
       }
 

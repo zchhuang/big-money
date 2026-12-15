@@ -68,12 +68,16 @@ export type ExpectedPayments = {
   completed: CompletedRow[];
 };
 
-type ExpectedPaymentsInput = {
+/** The schedules and what their rows are named with. */
+export type ScheduleSource = {
   schedules: readonly ScheduleEntity[];
-  transactions: readonly ScheduleTransaction[];
   accounts: ScheduleAccounts;
   accountNames: ReadonlyMap<string, string>;
   payeeNames: ReadonlyMap<string, string>;
+};
+
+type ExpectedPaymentsInput = ScheduleSource & {
+  transactions: readonly ScheduleTransaction[];
   today: string;
 };
 
@@ -112,50 +116,16 @@ export function buildExpectedPayments({
 
   const rows = schedules.flatMap((schedule): ExpectedRow[] => {
     const about = describe(schedule, { accounts, accountNames, payeeNames });
-    const toRow = (
-      group: RowGroup,
-      occurrences: ScheduleOccurrence[],
-    ): ExpectedRow => {
-      const [first] = occurrences;
-      const total = sumOccurrences(occurrences);
-      return {
-        ...about,
-        key: `${schedule.id}/${group}/${first.date}`,
-        group,
-        date: first.date,
-        occurrences,
-        flow: first.flow,
-        amount: total.unknownCount > 0 ? null : total.amount,
-        isAbout: total.isAbout,
-        range: occurrences.length === 1 ? first.range : null,
-        isNext:
-          first.date === schedule.next_date &&
-          (first.state === 'overdue' ||
-            first.state === 'due' ||
-            first.state === 'upcoming'),
-      };
-    };
+    const row = (group: RowGroup, rowOccurrences: ScheduleOccurrence[]) =>
+      toRow(about, group, rowOccurrences);
 
     const occurrences = bySchedule.get(schedule.id) ?? [];
     const overdue = occurrences.filter(({ state }) => state === 'overdue');
     const shown = [
-      ...(overdue.length > 0 ? [toRow('now', overdue)] : []),
-      ...occurrences.flatMap(occurrence => {
-        switch (occurrence.state) {
-          case 'overdue':
-            return [];
-          case 'due':
-            return [toRow('now', [occurrence])];
-          case 'upcoming':
-            return [
-              toRow(occurrence.date <= soonEnd ? 'soon' : 'later', [
-                occurrence,
-              ]),
-            ];
-          default:
-            return [toRow(occurrence.state, [occurrence])];
-        }
-      }),
+      ...(overdue.length > 0 ? [row('now', overdue)] : []),
+      ...occurrences
+        .filter(({ state }) => state !== 'overdue')
+        .map(occurrence => row(getGroup(occurrence, soonEnd), [occurrence])),
     ];
 
     const isWaiting = shown.some(
@@ -173,7 +143,7 @@ export function buildExpectedPayments({
       after: lastDay,
     });
     if (next) {
-      return [...shown, toRow('after', [next])];
+      return [...shown, row('after', [next])];
     }
     // A single payment, made: nothing is left to list.
     if (shown.some(({ group }) => group === 'paid')) {
@@ -206,6 +176,87 @@ export function buildExpectedPayments({
   };
 }
 
+/** Every date of one month, each in a row of its own. */
+export function buildCalendarMonth({
+  schedules,
+  transactions,
+  accounts,
+  accountNames,
+  payeeNames,
+  month,
+  today,
+}: ExpectedPaymentsInput & { month: string }): {
+  figures: ScheduleMonth;
+  rows: ExpectedRow[];
+} {
+  const soonEnd = monthUtils.addDays(today, SOON_DAYS);
+  const figures = getScheduleMonth({
+    schedules,
+    transactions,
+    accounts,
+    month,
+    today,
+  });
+  const abouts = new Map(
+    schedules.map(schedule => [
+      schedule.id,
+      describe(schedule, { accounts, accountNames, payeeNames }),
+    ]),
+  );
+  return {
+    figures,
+    rows: figures.occurrences.flatMap(occurrence => {
+      const about = abouts.get(occurrence.scheduleId);
+      return about
+        ? [toRow(about, getGroup(occurrence, soonEnd), [occurrence])]
+        : [];
+    }),
+  };
+}
+
+function getGroup(
+  { date, state }: ScheduleOccurrence,
+  soonEnd: string,
+): RowGroup {
+  switch (state) {
+    case 'overdue':
+    case 'due':
+      return 'now';
+    case 'upcoming':
+      return date <= soonEnd ? 'soon' : 'later';
+    default:
+      return state;
+  }
+}
+
+function toRow(
+  about: CompletedRow,
+  group: RowGroup,
+  occurrences: ScheduleOccurrence[],
+): ExpectedRow {
+  const [first] = occurrences;
+  const total = sumOccurrences(occurrences);
+  return {
+    ...about,
+    // Two payments on one day are told apart by what was paid.
+    key: [about.schedule.id, group, first.date, first.transactions[0]?.id].join(
+      '/',
+    ),
+    group,
+    date: first.date,
+    occurrences,
+    flow: first.flow,
+    amount: total.unknownCount > 0 ? null : total.amount,
+    isAbout: total.isAbout,
+    range: occurrences.length === 1 ? first.range : null,
+    isNext:
+      first.date === about.schedule.next_date &&
+      (first.state === 'overdue' ||
+        first.state === 'due' ||
+        first.state === 'upcoming'),
+  };
+}
+
 /** Dates in order; a schedule without one comes last. */
 function byDate(a: ExpectedRow, b: ExpectedRow) {
   return (a.date ?? '9999').localeCompare(b.date ?? '9999');
@@ -213,11 +264,7 @@ function byDate(a: ExpectedRow, b: ExpectedRow) {
 
 function describe(
   schedule: ScheduleEntity,
-  {
-    accounts,
-    accountNames,
-    payeeNames,
-  }: Pick<ExpectedPaymentsInput, 'accounts' | 'accountNames' | 'payeeNames'>,
+  { accounts, accountNames, payeeNames }: Omit<ScheduleSource, 'schedules'>,
 ): CompletedRow {
   const payeeName = payeeNames.get(schedule._payee) ?? null;
   const name = schedule.name || payeeName;

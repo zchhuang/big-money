@@ -12,6 +12,7 @@ import * as monthUtils from '@actual-app/core/shared/months';
 
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 import { WealthAlert } from '#components/wealth/WealthAlert';
+import { useLocalPref } from '#hooks/useLocalPref';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 
@@ -21,8 +22,10 @@ import { matchesFilters, NO_FILTERS, ROW_GROUPS } from './expectedRows';
 import type { CompletedRow, ExpectedRow, RowGroup } from './expectedRows';
 import { FoundForYou } from './FoundForYou';
 import { MonthSummary } from './MonthSummary';
+import { ScheduleCalendar } from './ScheduleCalendar';
 import { ScheduleFilterBar } from './ScheduleFilterBar';
 import { ScheduleNotice } from './ScheduleNotice';
+import { ScheduleViewSwitch } from './ScheduleViewSwitch';
 import { useExpectedPayments } from './useExpectedPayments';
 import { useScheduleText } from './useScheduleText';
 
@@ -35,6 +38,8 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
   const payments = useExpectedPayments(today);
   const text = useScheduleText(today);
   const [filters, setFilters] = useState(NO_FILTERS);
+  const [view = 'list', setView] = useLocalPref('schedules.view');
+  const viewSwitch = <ScheduleViewSwitch view={view} onChange={setView} />;
 
   const onAdd = () =>
     dispatch(pushModal({ modal: { name: 'schedule-edit', options: {} } }));
@@ -43,11 +48,15 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
       style={{
         display: 'flex',
         flexWrap: 'wrap',
+        alignItems: 'center',
         justifyContent: isNarrowWidth ? 'center' : 'flex-end',
         gap: 6,
         flexShrink: 0,
       }}
     >
+      {!isNarrowWidth && (
+        <div style={{ marginRight: 'auto' }}>{viewSwitch}</div>
+      )}
       <Button
         variant="bare"
         style={{
@@ -171,33 +180,43 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
             </Button>
           </ScheduleNotice>
         )}
-        {ROW_GROUPS.map(group => {
-          const groupRows = rows.filter(row => row.group === group);
-          return (
-            groupRows.length > 0 && (
-              <ExpectedGroup
-                // A search opens what it found; folding starts over after.
-                key={`${group}/${isLookingFor}`}
-                title={titles[group]}
-                rows={groupRows}
-                text={text}
-                hasTotal={group !== 'after' && group !== 'unmatched'}
-                isFolded={
-                  (group === 'paid' || group === 'unmatched') && !isLookingFor
-                }
-                note={
-                  group === 'unmatched' && (
-                    <Trans>
-                      The app moved past these dates and no payment is linked to
-                      them. They were skipped, or paid without being linked, so
-                      they are in no total.
-                    </Trans>
-                  )
-                }
-              />
-            )
-          );
-        })}
+        {view === 'calendar' && (
+          <ScheduleCalendar
+            source={payments.source}
+            today={today}
+            rows={rows}
+            isMatch={isMatch}
+            text={text}
+          />
+        )}
+        {view === 'list' &&
+          ROW_GROUPS.map(group => {
+            const groupRows = rows.filter(row => row.group === group);
+            return (
+              groupRows.length > 0 && (
+                <ExpectedGroup
+                  // A search opens what it found; folding starts over after.
+                  key={`${group}/${isLookingFor}`}
+                  title={titles[group]}
+                  rows={groupRows}
+                  text={text}
+                  hasTotal={group !== 'after' && group !== 'unmatched'}
+                  isFolded={
+                    (group === 'paid' || group === 'unmatched') && !isLookingFor
+                  }
+                  note={
+                    group === 'unmatched' && (
+                      <Trans>
+                        The app moved past these dates and no payment is linked
+                        to them. They were skipped, or paid without being
+                        linked, so they are in no total.
+                      </Trans>
+                    )
+                  }
+                />
+              )
+            );
+          })}
         <CompletedSchedules rows={completed} text={text} />
       </>
     );
@@ -210,11 +229,11 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
         gap: isNarrowWidth ? 14 : 18,
         width: '100%',
         maxWidth: 1180,
-        paddingTop: isNarrowWidth ? 14 : 0,
+
         paddingBottom: isNarrowWidth ? MOBILE_NAV_HEIGHT + 20 : 32,
       }}
     >
-      {!isNarrowWidth && tools}
+      {isNarrowWidth ? viewSwitch : tools}
       {body}
       {isNarrowWidth && tools}
     </View>

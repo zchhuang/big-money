@@ -3,6 +3,7 @@ import type { ScheduleEntity } from '@actual-app/core/types/models';
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildCalendarMonth,
   buildExpectedPayments,
   getGroupTotals,
   matchesFilters,
@@ -35,24 +36,23 @@ function schedule(
   } as ScheduleEntity;
 }
 
+const NAMES = {
+  accounts: {
+    transferAccounts: new Map([['to-savings', 'savings']]),
+    loanAccounts: new Set<string>(),
+  },
+  accountNames: new Map([['checking', 'Fixture Checking']]),
+  payeeNames: new Map([
+    ['power-co', 'Fixture Power'],
+    ['to-savings', 'Fixture Savings'],
+  ]),
+};
+
 function build(
   schedules: ScheduleEntity[],
   { today = '2026-12-15', transactions = [] as ScheduleTransaction[] } = {},
 ) {
-  return buildExpectedPayments({
-    schedules,
-    transactions,
-    accounts: {
-      transferAccounts: new Map([['to-savings', 'savings']]),
-      loanAccounts: new Set(),
-    },
-    accountNames: new Map([['checking', 'Fixture Checking']]),
-    payeeNames: new Map([
-      ['power-co', 'Fixture Power'],
-      ['to-savings', 'Fixture Savings'],
-    ]),
-    today,
-  });
+  return buildExpectedPayments({ ...NAMES, schedules, transactions, today });
 }
 
 const groupsOf = (payments: ReturnType<typeof build>) =>
@@ -168,6 +168,48 @@ it('adds payments and income apart, and leaves transfers out', () => {
   expect(getGroupTotals(rows)).toMatchObject({
     payments: { amount: -1000, count: 1, isAbout: true },
     income: { amount: 5000, count: 1, isAbout: false },
+  });
+});
+
+describe('a month on the calendar', () => {
+  const monthOf = (month: string, transactions: ScheduleTransaction[] = []) =>
+    buildCalendarMonth({
+      ...NAMES,
+      schedules: [schedule('a', '2026-11-12')],
+      transactions,
+      month,
+      today: '2026-12-15',
+    });
+
+  it('has each overdue date on its own day, and only the first can be posted', () => {
+    expect(
+      monthOf('2026-11').rows.map(({ date, isNext }) => [date, isNext]),
+    ).toEqual([['2026-11-12', true]]);
+    expect(
+      monthOf('2026-12').rows.map(({ date, isNext, group }) => [
+        date,
+        isNext,
+        group,
+      ]),
+    ).toEqual([
+      ['2026-11-12', true, 'now'],
+      ['2026-12-12', false, 'now'],
+    ]);
+    expect(
+      monthOf('2027-02').rows.map(({ date, group }) => [date, group]),
+    ).toEqual([['2027-02-12', 'later']]);
+  });
+
+  it('keeps two payments made on one day apart', () => {
+    const { rows } = monthOf('2026-10', [
+      { ...payment('2026-10-25', -400), id: 'first' },
+      { ...payment('2026-10-25', -600), id: 'second' },
+    ]);
+    const keys = rows.map(({ key }) => key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(rows.reduce((sum, { amount }) => sum + (amount ?? 0), 0)).toBe(
+      -1000,
+    );
   });
 });
 
