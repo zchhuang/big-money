@@ -4,16 +4,26 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { aqlQuery } from '#server/aql';
 import * as db from '#server/db';
-import { fromDateRepr } from '#server/models';
-import { conditionsToAQL } from '#server/transactions/transaction-rules';
+import { fromDateRepr, toDateRepr } from '#server/models';
 import { RSchedule } from '#server/util/rschedule';
-import { dayFromDate, parseDate } from '#shared/months';
+import { currentDay, dayFromDate, parseDate } from '#shared/months';
 import { q } from '#shared/query';
+import { getApproxNumberThreshold } from '#shared/rules';
+import { cadenceOf } from '#shared/schedule-discovery';
 import { recurConfigToRSchedule } from '#shared/schedules';
 import { groupBy } from '#shared/util';
 import type { DiscoverScheduleEntity } from '#types/models';
 
-import { findLongPeriodSchedules, matchScheduleOccurrences } from './discovery';
+import {
+  daysAround,
+  findLongPeriodSchedules,
+  matchScheduleOccurrences,
+} from './discovery';
+import type {
+  DiscoveryCandidate,
+  DiscoveryTransaction,
+  LongCadences,
+} from './discovery';
 
 function takeDates(config) {
   const schedule = new RSchedule({ rrules: recurConfigToRSchedule(config) });
@@ -23,26 +33,17 @@ function takeDates(config) {
     .map(d => d.date);
 }
 
-async function getTransactions(date, account) {
-  const { data } = await aqlQuery(
-    q('transactions')
-      .filter({
-        account,
-        schedule: null,
-        // Don't match transfers
-        'payee.transfer_acct': null,
-        $and: [
-          { date: { $gte: d.subDays(date, 2) } },
-          { date: { $lte: d.addDays(date, 2) } },
-        ],
-      })
-      .select('*')
-      .options({ splits: 'none' }),
-  );
-  return data;
+/** An account's scannable transactions by day, in the order the query gave. */
+type History = Map<string, DiscoveryTransaction[]>;
+
+function getTransactions(date, history: History) {
+  // Newest first, as the ledger query orders them: the first match wins.
+  return daysAround(dayFromDate(date))
+    .reverse()
+    .flatMap(day => history.get(day) ?? []);
 }
 
-async function schedulesForPattern(baseStart, numDays, baseConfig, accountId) {
+function schedulesForPattern(baseStart, numDays, baseConfig, history: History) {
   let schedules = [];
 
   for (let i = 0; i < numDays; i++) {
@@ -67,7 +68,7 @@ async function schedulesForPattern(baseStart, numDays, baseConfig, accountId) {
     for (const date of dates) {
       data.push({
         date: dayFromDate(date),
-        transactions: await getTransactions(date, accountId),
+        transactions: getTransactions(date, history),
       });
     }
 
@@ -76,27 +77,27 @@ async function schedulesForPattern(baseStart, numDays, baseConfig, accountId) {
   return schedules;
 }
 
-async function weekly(startDate, accountId) {
+function weekly(startDate, history: History) {
   return schedulesForPattern(
     d.subWeeks(parseDate(startDate), 4),
     7 * 2,
     { frequency: 'weekly' },
-    accountId,
+    history,
   );
 }
 
-async function every2weeks(startDate, accountId) {
+function every2weeks(startDate, history: History) {
   return schedulesForPattern(
     // 6 weeks would cover 3 instances, but we also scan an addition
     // week back
     d.subWeeks(parseDate(startDate), 7),
     7 * 2,
     { frequency: 'weekly', interval: 2 },
-    accountId,
+    history,
   );
 }
 
-async function monthly(startDate, accountId) {
+function monthly(startDate, history: History) {
   return schedulesForPattern(
     d.subMonths(parseDate(startDate), 4),
     31 * 2,
@@ -111,36 +112,36 @@ async function monthly(startDate, accountId) {
       }
       return { start, frequency: 'monthly' };
     },
-    accountId,
+    history,
   );
 }
 
-async function monthlyLastDay(startDate, accountId) {
+function monthlyLastDay(startDate, history: History) {
   // We do two separate calls because this pattern doesn't fit into
   // how `schedulesForPattern` works
-  const s1 = await schedulesForPattern(
+  const s1 = schedulesForPattern(
     d.subMonths(parseDate(startDate), 3),
     1,
     { frequency: 'monthly', patterns: [{ type: 'day', value: -1 }] },
-    accountId,
+    history,
   );
 
-  const s2 = await schedulesForPattern(
+  const s2 = schedulesForPattern(
     d.subMonths(parseDate(startDate), 4),
     1,
     { frequency: 'monthly', patterns: [{ type: 'day', value: -1 }] },
-    accountId,
+    history,
   );
 
   return s1.concat(s2);
 }
 
-async function monthly1stor3rd(startDate, accountId) {
+function monthly1stor3rd(startDate, history: History) {
   return schedulesForPattern(
     d.subWeeks(parseDate(startDate), 8),
     14,
     start => {
-      const day = d.format(new Date(), 'iiii');
+      const day = d.format(start, 'iiii');
       const dayValue = day.slice(0, 2).toUpperCase();
 
       return {
@@ -152,16 +153,16 @@ async function monthly1stor3rd(startDate, accountId) {
         ],
       };
     },
-    accountId,
+    history,
   );
 }
 
-async function monthly2ndor4th(startDate, accountId) {
+function monthly2ndor4th(startDate, history: History) {
   return schedulesForPattern(
-    d.subMonths(parseDate(startDate), 8),
+    d.subWeeks(parseDate(startDate), 8),
     14,
     start => {
-      const day = d.format(new Date(), 'iiii');
+      const day = d.format(start, 'iiii');
       const dayValue = day.slice(0, 2).toUpperCase();
 
       return {
@@ -173,14 +174,158 @@ async function monthly2ndor4th(startDate, accountId) {
         ],
       };
     },
-    accountId,
+    history,
   );
+}
+
+type Ledger = {
+  /** The latest transaction that is not in the future. */
+  latestDate: string;
+  history: Map<string, DiscoveryTransaction[]>;
+};
+
+function isOverdue(latestDate: string, due: Date, period: number) {
+  const late = d.differenceInCalendarDays(parseDate(latestDate), due);
+  return late > period / 2 + 2;
+}
+
+/** The usual days between the last few charges, or null with too few. */
+function recentRhythm(charges: string[]) {
+  const recent = [...new Set(charges)].sort().slice(-5);
+  if (recent.length < 3) return null;
+  const gaps = recent
+    .slice(1)
+    .map((date, i) =>
+      d.differenceInCalendarDays(parseDate(date), parseDate(recent[i])),
+    )
+    .sort((a, b) => a - b);
+  return {
+    days: gaps[Math.floor(gaps.length / 2)],
+    lastDate: recent[recent.length - 1],
+  };
+}
+
+/**
+ * Whether a series ended: its next payment is overdue by more than half a
+ * period plus the two days a date may move. Measured against the account's
+ * latest transaction, not today, so an account that has not synced for a while
+ * keeps its suggestions.
+ */
+function hasStopped(
+  candidate: DiscoveryCandidate,
+  { latestDate, history }: Ledger,
+): boolean {
+  const schedule = new RSchedule({
+    rrules: recurConfigToRSchedule(candidate.date),
+  });
+  // Some patterns are sampled weeks back, so later charges may have kept the
+  // series going. One on any other day is a separate purchase.
+  const paidDays = new Set(
+    schedule
+      .occurrences({
+        start: parseDate(candidate.evidence.lastDate),
+        end: d.addDays(parseDate(latestDate), 2),
+      })
+      .toArray()
+      .flatMap(occurrence => daysAround(dayFromDate(occurrence.date))),
+  );
+  const threshold = getApproxNumberThreshold(candidate.amount);
+  const charges = (history.get(candidate.payee) ?? [])
+    .filter(t => Math.abs(t.amount - candidate.amount) <= threshold)
+    .map(t => t.date);
+  const lastCharge = charges.reduce(
+    (last, date) => (paidDays.has(date) && date > last ? date : last),
+    candidate.evidence.lastDate,
+  );
+  // A charge may come two days early: that date is paid, not expected next.
+  const [expected, following] = schedule
+    .occurrences({
+      start: d.startOfDay(d.addDays(parseDate(lastCharge), 3)),
+      take: 2,
+    })
+    .toArray()
+    .map(occurrence => occurrence.date);
+  const period = d.differenceInCalendarDays(following, expected);
+
+  if (isOverdue(latestDate, expected, period)) return true;
+
+  // Weekly charges also fit every two weeks and once a month. Hold them to
+  // the rhythm they really had too, or they would look on time for weeks.
+  const rhythm = recentRhythm(charges);
+  return (
+    rhythm !== null &&
+    rhythm.days < period * 0.6 &&
+    isOverdue(
+      latestDate,
+      d.addDays(parseDate(rhythm.lastDate), rhythm.days),
+      rhythm.days,
+    )
+  );
+}
+
+/** Whether two matches describe one series: alike in cadence and amount. */
+function isSameSeries(a: DiscoveryCandidate, b: DiscoveryCandidate) {
+  const threshold = getApproxNumberThreshold(b.amount);
+  return (
+    cadenceOf(a.date.frequency, a.date.interval) ===
+      cadenceOf(b.date.frequency, b.date.interval) &&
+    a.amount >= b.evidence.minAmount - threshold &&
+    a.amount <= b.evidence.maxAmount + threshold
+  );
+}
+
+/**
+ * The best match that has not stopped, given the best first. Only the best
+ * match of each series is judged: a stopped one also matches a day later, or
+ * at a slower rhythm, which would look less overdue. Another amount or a
+ * yearly charge at the same merchant is a series of its own.
+ */
+function bestLiveMatch<T extends DiscoveryCandidate>(
+  candidates: T[],
+  ledgers: Map<string, Ledger>,
+): T | undefined {
+  const judged: T[] = [];
+  for (const candidate of candidates) {
+    if (judged.some(best => isSameSeries(candidate, best))) continue;
+    if (!hasStopped(candidate, ledgers.get(candidate.account))) {
+      return candidate;
+    }
+    judged.push(candidate);
+  }
+  return undefined;
 }
 
 async function findStartDate(schedule) {
   const conditions = schedule._conditions;
   const dateCond = conditions.find(c => c.field === 'date');
+  const amountCond = conditions.find(c => c.field === 'amount');
   let currentConfig = dateCond.value;
+
+  // Read the merchant's history once and step back through it in memory: a
+  // query per step costs one for every month of a long-running bill.
+  const { data } = await aqlQuery(
+    q('transactions')
+      .filter({ account: schedule.account, payee: schedule.payee })
+      .select(['date', 'amount']),
+  );
+  const threshold =
+    amountCond.op === 'isapprox'
+      ? getApproxNumberThreshold(amountCond.value)
+      : 0;
+  const matchingDates = new Set(
+    data
+      .filter(t => Math.abs(t.amount - amountCond.value) <= threshold)
+      .map(t => t.date),
+  );
+
+  function hasTransactionAt(config) {
+    const [first] = new RSchedule({ rrules: recurConfigToRSchedule(config) })
+      .occurrences({ take: 1 })
+      .toArray();
+    const day = dayFromDate(first.date);
+    const days = dateCond.op === 'isapprox' ? daysAround(day) : [day];
+    return days.some(date => matchingDates.has(date));
+  }
 
   while (true) {
     const prevConfig = currentConfig;
@@ -216,41 +361,20 @@ async function findStartDate(schedule) {
         throw new Error('findStartDate: invalid frequency');
     }
 
-    const newConditions = conditions.map(c =>
-      c.field === 'date' ? { ...c, value: currentConfig } : c,
-    );
-
-    const { filters, errors } = conditionsToAQL(newConditions, {
-      recurDateBounds: 1,
-    });
-    if (errors.length > 0) {
-      // Somehow we generated an invalid config. Abort the whole
-      // process and don't change the date at all
-      currentConfig = null;
-      break;
-    }
-
-    const { data } = await aqlQuery(
-      q('transactions').filter({ $and: filters }).select('*'),
-    );
-
-    if (data.length === 0) {
+    if (!hasTransactionAt(currentConfig)) {
       // No data, revert back to the last valid value and stop
       currentConfig = prevConfig;
       break;
     }
   }
 
-  if (currentConfig) {
-    return {
-      ...schedule,
-      date: currentConfig,
-      _conditions: conditions.map(c =>
-        c.field === 'date' ? { ...c, value: currentConfig } : c,
-      ),
-    };
-  }
-  return schedule;
+  return {
+    ...schedule,
+    date: currentConfig,
+    _conditions: conditions.map(c =>
+      c.field === 'date' ? { ...c, value: currentConfig } : c,
+    ),
+  };
 }
 
 export async function findSchedules(): Promise<DiscoverScheduleEntity[]> {
@@ -270,7 +394,13 @@ export async function findSchedules(): Promise<DiscoverScheduleEntity[]> {
 
   let allSchedules = [];
 
+  const longCadences: LongCadences = new Map();
+  const ledgers = new Map<string, Ledger>();
+
   for (const account of accounts) {
+    // This runs unattended: let waiting requests through between accounts.
+    await new Promise(resolve => setTimeout(resolve, 0));
+
     // Find latest transaction-ish to start with
     const latestTrans = await db.first<Pick<db.DbViewTransaction, 'date'>>(
       'SELECT date FROM v_transactions WHERE account = ? AND parent_id IS NULL ORDER BY date DESC LIMIT 1',
@@ -290,14 +420,24 @@ export async function findSchedules(): Promise<DiscoverScheduleEntity[]> {
           .select('*')
           .options({ splits: 'none' }),
       );
+      const historyByDate: History = groupBy(history, 'date');
+      // A row entered ahead of time must not make everything look overdue.
+      const latestPast = await db.first<Pick<db.DbViewTransaction, 'date'>>(
+        'SELECT date FROM v_transactions WHERE account = ? AND parent_id IS NULL AND date <= ? ORDER BY date DESC LIMIT 1',
+        [account.id, toDateRepr(currentDay())],
+      );
+      ledgers.set(account.id, {
+        latestDate: latestPast ? fromDateRepr(latestPast.date) : currentDay(),
+        history: groupBy(history, 'payee'),
+      });
       allSchedules = allSchedules.concat(
-        findLongPeriodSchedules(history),
-        await weekly(latestDate, account.id),
-        await every2weeks(latestDate, account.id),
-        await monthly(latestDate, account.id),
-        await monthlyLastDay(latestDate, account.id),
-        await monthly1stor3rd(latestDate, account.id),
-        await monthly2ndor4th(latestDate, account.id),
+        findLongPeriodSchedules(history, longCadences),
+        weekly(latestDate, historyByDate),
+        every2weeks(latestDate, historyByDate),
+        monthly(latestDate, historyByDate),
+        monthlyLastDay(latestDate, historyByDate),
+        monthly1stor3rd(latestDate, historyByDate),
+        monthly2ndor4th(latestDate, historyByDate),
       );
     }
   }
@@ -306,14 +446,15 @@ export async function findSchedules(): Promise<DiscoverScheduleEntity[]> {
     ...s,
     group: JSON.stringify([s.account, s.payee, Math.sign(s.amount)]),
   }));
-  const schedules = [...groupBy(grouped, 'group').entries()].map(
+  const schedules = [...groupBy(grouped, 'group').entries()].flatMap(
     ([, schedules]) => {
       schedules.sort(
         (s1, s2) =>
           s2.evidence.lastDate.localeCompare(s1.evidence.lastDate) ||
           s2.rank - s1.rank,
       );
-      const winner = schedules[0];
+      const winner = bestLiveMatch(schedules, ledgers);
+      if (!winner) return [];
 
       // Convert to schedule and return it
       return {
