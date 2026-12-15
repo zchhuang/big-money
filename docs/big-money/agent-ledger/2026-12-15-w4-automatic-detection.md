@@ -13,10 +13,10 @@
   36–44 s before, 1.3 s after. Results were identical to the old code (with the
   weekday fix in both) on five invented budgets.
 - **Bug fixed:** the 1st/3rd and 2nd/4th weekday patterns used today's weekday.
-- **Found, not changed:** the 2nd/4th pattern starts eight months back
-  (`subMonths`) where the 1st/3rd starts eight weeks back, so it only finds
-  series at least that old and reports old evidence. Results were to stay the
-  same apart from the weekday bug.
+- **Also fixed, as asked before review:** the 2nd/4th pattern started
+  eight months back where 1st/3rd starts eight weeks back, so it missed newer
+  series; and series that stopped are no longer suggested. The comparison above
+  was made before these two changes.
 - **E2e runs:** the background triggers are off when `isPlaywright`, or the
   count would appear partway through unrelated screenshots. Those tests call
   `schedule/discover`, which updates the count.

@@ -10,7 +10,7 @@ const DISMISSED_PREFIX = 'dismissed-schedule:';
  * for one merchant moves between weekly, every two weeks, a day of the month
  * and the 1st and 3rd weekday; a dismissed suggestion must not return for it.
  */
-function cadenceOf(frequency: unknown, interval: unknown) {
+export function cadenceOf(frequency: unknown, interval: unknown) {
   if (frequency === 'yearly') return 'yearly';
   if (frequency === 'monthly' && typeof interval === 'number' && interval > 1) {
     return `monthly/${interval}`;

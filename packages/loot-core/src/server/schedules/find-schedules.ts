@@ -9,6 +9,7 @@ import { RSchedule } from '#server/util/rschedule';
 import { dayFromDate, parseDate } from '#shared/months';
 import { q } from '#shared/query';
 import { getApproxNumberThreshold } from '#shared/rules';
+import { cadenceOf } from '#shared/schedule-discovery';
 import { recurConfigToRSchedule } from '#shared/schedules';
 import { groupBy } from '#shared/util';
 import type { DiscoverScheduleEntity } from '#types/models';
@@ -18,7 +19,11 @@ import {
   findLongPeriodSchedules,
   matchScheduleOccurrences,
 } from './discovery';
-import type { DiscoveryTransaction, LongCadences } from './discovery';
+import type {
+  DiscoveryCandidate,
+  DiscoveryTransaction,
+  LongCadences,
+} from './discovery';
 
 function takeDates(config) {
   const schedule = new RSchedule({ rrules: recurConfigToRSchedule(config) });
@@ -154,7 +159,7 @@ function monthly1stor3rd(startDate, history: History) {
 
 function monthly2ndor4th(startDate, history: History) {
   return schedulesForPattern(
-    d.subMonths(parseDate(startDate), 8),
+    d.subWeeks(parseDate(startDate), 8),
     14,
     start => {
       const day = d.format(start, 'iiii');
@@ -171,6 +176,59 @@ function monthly2ndor4th(startDate, history: History) {
     },
     history,
   );
+}
+
+type Ledger = {
+  latestDate: string;
+  history: Map<string, DiscoveryTransaction[]>;
+};
+
+/**
+ * Whether a series ended: its next payment is overdue by more than half a
+ * period plus the two days a date may move. Measured against the account's
+ * latest transaction, not today, so an account that has not synced for a while
+ * keeps its suggestions.
+ */
+function hasStopped(
+  candidate: DiscoveryCandidate,
+  { latestDate, history }: Ledger,
+): boolean {
+  const schedule = new RSchedule({
+    rrules: recurConfigToRSchedule(candidate.date),
+  });
+  // Some patterns are sampled weeks back, so later charges may have kept the
+  // series going. One on any other day is a separate purchase.
+  const paidDays = new Set(
+    schedule
+      .occurrences({
+        start: parseDate(candidate.evidence.lastDate),
+        end: d.addDays(parseDate(latestDate), 2),
+      })
+      .toArray()
+      .flatMap(occurrence => daysAround(dayFromDate(occurrence.date))),
+  );
+  const threshold = getApproxNumberThreshold(candidate.amount);
+  const lastCharge = (history.get(candidate.payee) ?? [])
+    .filter(
+      t =>
+        paidDays.has(t.date) &&
+        Math.abs(t.amount - candidate.amount) <= threshold,
+    )
+    .reduce(
+      (last, t) => (t.date > last ? t.date : last),
+      candidate.evidence.lastDate,
+    );
+  // A charge may come two days early: that date is paid, not expected next.
+  const [expected, following] = schedule
+    .occurrences({
+      start: d.startOfDay(d.addDays(parseDate(lastCharge), 3)),
+      take: 2,
+    })
+    .toArray()
+    .map(occurrence => occurrence.date);
+  const period = d.differenceInCalendarDays(following, expected);
+  const overdue = d.differenceInCalendarDays(parseDate(latestDate), expected);
+  return overdue > period / 2 + 2;
 }
 
 async function findStartDate(schedule) {
@@ -273,6 +331,7 @@ export async function findSchedules(): Promise<DiscoverScheduleEntity[]> {
   let allSchedules = [];
 
   const longCadences: LongCadences = new Map();
+  const ledgers = new Map<string, Ledger>();
 
   for (const account of accounts) {
     // This runs unattended: let waiting requests through between accounts.
@@ -298,6 +357,10 @@ export async function findSchedules(): Promise<DiscoverScheduleEntity[]> {
           .options({ splits: 'none' }),
       );
       const historyByDate: History = groupBy(history, 'date');
+      ledgers.set(account.id, {
+        latestDate,
+        history: groupBy(history, 'payee'),
+      });
       allSchedules = allSchedules.concat(
         findLongPeriodSchedules(history, longCadences),
         weekly(latestDate, historyByDate),
@@ -314,14 +377,27 @@ export async function findSchedules(): Promise<DiscoverScheduleEntity[]> {
     ...s,
     group: JSON.stringify([s.account, s.payee, Math.sign(s.amount)]),
   }));
-  const schedules = [...groupBy(grouped, 'group').entries()].map(
+  const schedules = [...groupBy(grouped, 'group').entries()].flatMap(
     ([, schedules]) => {
       schedules.sort(
         (s1, s2) =>
           s2.evidence.lastDate.localeCompare(s1.evidence.lastDate) ||
           s2.rank - s1.rank,
       );
-      const winner = schedules[0];
+      // Judge only the best match of each cadence. The same stopped series also
+      // matches a day later, or a slower rhythm, which would look less overdue;
+      // a yearly charge at the same merchant is a series of its own.
+      const bestPerCadence = new Map(
+        [...schedules]
+          .reverse()
+          .map(s => [cadenceOf(s.date.frequency, s.date.interval), s]),
+      );
+      const winner = schedules.find(
+        s =>
+          bestPerCadence.get(cadenceOf(s.date.frequency, s.date.interval)) ===
+            s && !hasStopped(s, ledgers.get(s.account)),
+      );
+      if (!winner) return [];
 
       // Convert to schedule and return it
       return {

@@ -1186,6 +1186,11 @@ M1). Code: `packages/loot-core/src/server/schedules/detection.ts`.
 - **What a dismissal covers:** account, payee (and payees merged into it),
   direction, and cadence, where weekly to monthly is one cadence because the
   best match moves between them as history grows.
+- **What counts as stopped:** the next payment is overdue by more than half a
+  period plus 2 days at the account's latest transaction. Not measured against
+  today, so an account that has not synced keeps its suggestions. Only the best
+  match of each cadence is judged, or a stopped weekly charge would return as a
+  monthly one.
 - **What counts as scheduled:** any schedule, completed ones too, with the same
   payee, the same or no account, and an amount within 7.5%. Another amount at
   the same merchant is still suggested.

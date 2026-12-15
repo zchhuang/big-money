@@ -731,7 +731,13 @@ provider-to-ledger integration and cross-source transfer reconciliation remain W
     or import that adds transactions, and otherwise runs about once a day; it
     never runs twice at once, holds up a sync, or fails one; Schedules shows how
     many suggestions wait, on the page and in the navigation; dismissed and
-    already scheduled ones stay away on every device; transfers stay excluded.
+    already scheduled ones stay away on every device; transfers stay excluded;
+    series that stopped are left out (the next payment is overdue by more than
+    half a period plus 2 days, measured against the account's latest
+    transaction, not today). By choice: dismissing hides that merchant in that account for any weekly-to-monthly
+    rhythm, whatever the amount; regular shopping can be suggested, and is
+    dismissed by hand; and
+    a price change of more than 7.5% shows as a new suggestion until M3.
   - **M2 — Variable bills and changed names** (planned). Done when: a bill whose
     amount moves more than the 7.5% tolerance (utilities) is suggested with its
     amount range, and a merchant whose bank text changes stays one series, each
