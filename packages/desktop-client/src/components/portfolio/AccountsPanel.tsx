@@ -15,7 +15,7 @@ import { useLocale } from '#hooks/useLocale';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
 
 import { Amount } from './Amount';
-import { percentOf } from './holdingRows';
+import { addUp, percentOf } from './holdingRows';
 import {
   accountStatus,
   formatPercent,
@@ -36,6 +36,8 @@ export function AccountsPanel({ accounts, total, money }: AccountsPanelProps) {
   const { t } = useTranslation();
   const locale = useLocale();
   const isPrivate = usePrivacyMode();
+  // Wealth adds up the budget's accounts, so its investments leave these out.
+  const outside = accounts.filter(entry => entry.actualAccountId === null);
   return (
     <WealthPanel title={t('Accounts')}>
       <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
@@ -99,19 +101,37 @@ export function AccountsPanel({ accounts, total, money }: AccountsPanelProps) {
           );
         })}
       </ul>
-      <span
+      <View
         style={{
+          display: 'block',
           paddingTop: 9,
           borderTop: `1px solid ${theme.tableBorder}`,
           fontSize: 12,
           color: theme.pageTextSubdued,
         }}
       >
+        {outside.length > 0 && (
+          <div style={{ marginBottom: 6 }}>
+            {t('Net worth leaves out {{count}} of these accounts', {
+              count: outside.length,
+              defaultValue_one: 'Net worth leaves out {{count}} account here',
+            })}
+            {', '}
+            <Amount
+              sum={addUp(
+                outside.map(entry => entry.total && BigInt(entry.total.minor)),
+              )}
+              money={money}
+            />
+            {': '}
+            <Trans>not in this budget.</Trans>
+          </div>
+        )}
         <Trans>
           Next to your cash and debts:{' '}
           <PortfolioLink to="/wealth/made-of">What it's made of</PortfolioLink>
         </Trans>
-      </span>
+      </View>
     </WealthPanel>
   );
 }

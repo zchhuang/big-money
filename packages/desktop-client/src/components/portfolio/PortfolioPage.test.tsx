@@ -355,6 +355,34 @@ describe('PortfolioPage', () => {
     }
   });
 
+  it('says what net worth leaves out, where accounts are not in the budget', async () => {
+    const inBudget = account('Mapped', { actualAccountId: 'budget-account' });
+    const outside = account('Outside', { total: usd('1250') });
+    const unread = account('Unread', { total: null, unknownValues: 1 });
+    replies = [
+      { data: { accounts: [inBudget, outside, unread], totals: [totals()] } },
+    ];
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'Accounts' });
+    expect(panel.textContent).toContain(
+      'Net worth leaves out 2 of these accounts, 12.50*: not in this budget.',
+    );
+  });
+
+  it('says nothing of net worth when every account is in the budget', async () => {
+    replies = [
+      {
+        data: {
+          accounts: [account('Mapped', { actualAccountId: 'budget-account' })],
+          totals: [totals()],
+        },
+      },
+    ];
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'Accounts' });
+    expect(panel.textContent).not.toContain('Net worth');
+  });
+
   it('marks a partial gain as partial', async () => {
     replies = [
       {
