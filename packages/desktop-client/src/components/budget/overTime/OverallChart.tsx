@@ -54,6 +54,12 @@ export function OverallChart({
       : []),
   ];
 
+  // As the bars draw it: spending in one group and money back in another.
+  const hasRefund = budget.months.some(({ byGroup }) => {
+    const values = series.map(({ key }) => byGroup[key] ?? 0);
+    return values.some(value => value > 0) && values.some(value => value < 0);
+  });
+
   // Seven totals share a phone's width, so a long one is shortened there.
   function short(value: number) {
     const full = withMinus(format(value, 'financial-no-decimals'));
@@ -94,6 +100,14 @@ export function OverallChart({
           <Trans>
             Spending by group. The dashed line is each month&apos;s budget.
           </Trans>
+          {hasRefund && (
+            <>
+              {' '}
+              <Trans>
+                Net refunds hang below zero; the solid line is the total.
+              </Trans>
+            </>
+          )}
         </span>
       </View>
       <MonthColumns

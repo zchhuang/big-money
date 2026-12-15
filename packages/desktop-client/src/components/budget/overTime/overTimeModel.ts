@@ -18,6 +18,7 @@ export type OverTimeCategory = Spending & {
   left: number;
   /** What is overspent stays here next month, so it needs no cover. */
   rollsOver: boolean;
+  isOverspent: boolean;
 };
 
 export type OverTimeGroup = {
@@ -43,11 +44,13 @@ export type BudgetOverTime = {
   groups: OverTimeGroup[];
   /** The groups with a color of their own, in the budget's order. */
   named: OverTimeGroup[];
-  /** Some spending belongs to no named group. */
+  /** Some spending or budget belongs to no named group. */
   hasRest: boolean;
   income: number;
-  /** Envelope: left to assign. Tracking: saved so far. */
+  /** Envelope: left to assign. Tracking: what the month saves. */
   available: number;
+  /** Tracking: the month is not over, so `available` is what it is to save. */
+  isProjected: boolean;
   /** Envelope only, the most overspent first. */
   overspent: OverTimeCategory[];
 };
@@ -126,14 +129,19 @@ export function buildOverTime({
         : (cells['total-budgeted'] ?? 0),
   }));
 
-  const category = ({ id, name }: CategoryEntity): OverTimeCategory => ({
-    id,
-    name,
-    spent: 0 - (now[`sum-amount-${id}`] ?? 0),
-    budgeted: now[`budget-${id}`] ?? 0,
-    left: now[`leftover-${id}`] ?? 0,
-    rollsOver: Boolean(now[`carryover-${id}`]),
-  });
+  const category = ({ id, name }: CategoryEntity): OverTimeCategory => {
+    const left = now[`leftover-${id}`] ?? 0;
+    const rollsOver = Boolean(now[`carryover-${id}`]);
+    return {
+      id,
+      name,
+      spent: 0 - (now[`sum-amount-${id}`] ?? 0),
+      budgeted: now[`budget-${id}`] ?? 0,
+      left,
+      rollsOver,
+      isOverspent: left < 0 && !rollsOver,
+    };
+  };
 
   const expenses = groups.filter(group => !group.is_income);
   const visible = expenses
@@ -169,11 +177,15 @@ export function buildOverTime({
     );
 
   const explained = (count: number) =>
-    totals.every(
-      ({ spent }, index) =>
-        spent ===
-        sum(visible.slice(0, count).map(group => group.months[index].spent)),
+    totals.every((total, index) =>
+      (['spent', 'budgeted'] as const).every(
+        key =>
+          total[key] ===
+          sum(visible.slice(0, count).map(group => group.months[index][key])),
+      ),
     );
+  // As the table does: until a month is over, what its budget is to save.
+  const isProjected = budgetType === 'tracking' && selected >= current;
   const namedCount =
     visible.length <= SERIES_COUNT && explained(SERIES_COUNT)
       ? visible.length
@@ -203,13 +215,20 @@ export function buildOverTime({
     hasRest: visible.length > namedCount || !explained(namedCount),
     income: now['total-income'] ?? 0,
     available:
-      (budgetType === 'envelope' ? now['to-budget'] : now['real-saved']) ?? 0,
+      now[
+        budgetType === 'envelope'
+          ? 'to-budget'
+          : isProjected
+            ? 'total-saved'
+            : 'real-saved'
+      ] ?? 0,
+    isProjected,
     overspent:
       budgetType === 'tracking'
         ? []
         : expenses
             .flatMap(group => (group.categories ?? []).map(category))
-            .filter(({ left, rollsOver }) => left < 0 && !rollsOver)
+            .filter(({ isOverspent }) => isOverspent)
             .sort((a, b) => a.left - b.left),
   };
 }

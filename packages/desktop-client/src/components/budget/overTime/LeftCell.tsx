@@ -13,6 +13,7 @@ import { BalanceMenu } from '#components/budget/tracking/BalanceMenu';
 
 import { Amount } from './Amount';
 import type { BudgetType, OverTimeCategory } from './overTimeModel';
+import { useFigureLabel } from './useFigureLabel';
 
 type LeftCellProps = {
   budgetType: BudgetType;
@@ -30,6 +31,8 @@ export function LeftCell({
 }: LeftCellProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
+  const labelOf = useFigureLabel();
+  const label = labelOf(t('Left in {{name}}', { name }), left);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const close = () => setIsOpen(false);
@@ -38,23 +41,25 @@ export function LeftCell({
       <Button
         ref={triggerRef}
         variant="bare"
-        aria-label={t('Left in {{name}}', { name })}
+        aria-label={rollsOver ? t('{{label}}, rolls over', { label }) : label}
         onPress={() => setIsOpen(true)}
         style={{
           minHeight: isNarrowWidth ? styles.mobileMinHeight : undefined,
           display: 'inline-flex',
           justifyContent: 'flex-end',
-          padding: '2px 0 2px 6px',
+          padding: isNarrowWidth ? '2px 0' : '2px 0 2px 6px',
           borderRadius: 2,
           fontSize: 'inherit',
           color: left < 0 ? theme.budgetNumberNegative : undefined,
         }}
       >
         {left < 0 && <span aria-hidden>!&nbsp;</span>}
-        <Amount value={left} />
+        <span style={{ borderBottom: `1px dotted ${theme.pageTextSubdued}` }}>
+          <Amount value={left} />
+        </span>
         {rollsOver && (
           <SvgArrowThinRight
-            aria-label={t('rolls over')}
+            aria-hidden
             style={{ width: 8, height: 8, marginLeft: 3 }}
           />
         )}

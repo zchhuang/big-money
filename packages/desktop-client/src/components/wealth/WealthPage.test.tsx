@@ -1,6 +1,7 @@
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
 import type { SyncedPrefs } from '@actual-app/core/types/prefs';
+import { onlineManager } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -180,6 +181,18 @@ describe('WealthPage', () => {
     );
     expect(note).toHaveTextContent('Changes leave out Fixture Loan');
     expect(await row('Liabilities', /^Loans/)).toHaveTextContent(/unknown/);
+  });
+
+  it('reads the budget with no network, as it is all on this device', async () => {
+    onlineManager.setOnline(false);
+    try {
+      renderPage();
+      expect(await screen.findByTestId('net-worth')).toHaveTextContent(
+        '6,025.00',
+      );
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it('lists what needs the person, with the sign-in as the one primary step', async () => {

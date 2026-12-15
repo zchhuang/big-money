@@ -24,6 +24,13 @@ test.describe('Mobile Budget over time', () => {
   test('opens the group that needs attention, and others on a press', async () => {
     await expect(budgetPage.left('Clothing')).toBeVisible();
     await expect(budgetPage.left('Cell')).toHaveCount(0);
+    // Seven months fit the card, at half the width.
+    const card = await budgetPage.group('Bills').boundingBox();
+    const last = await budgetPage
+      .group('Bills')
+      .getByRole('button', { name: /^January 2017/ })
+      .boundingBox();
+    expect(last!.x + last!.width).toBeLessThan(card!.x + card!.width);
     await expect(page).toMatchThemeScreenshots();
     await budgetPage.group('Bills').getByRole('button').first().click();
     await expect(budgetPage.left('Cell')).toBeVisible();

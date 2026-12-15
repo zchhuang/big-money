@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 import { listen, send } from '@actual-app/core/platform/client/connection';
 import * as monthUtils from '@actual-app/core/shared/months';
@@ -42,6 +42,8 @@ export type OverTimeState =
       budgetType: BudgetType;
       /** The month shown: the wanted one, within the budget. */
       month: string;
+      /** The wanted one while it is read: until then the last one stays. */
+      loadingMonth: string | null;
       bounds: { start: string; end: string };
       budget: BudgetOverTime;
     };
@@ -72,8 +74,15 @@ export function useBudgetOverTime(wanted: string): OverTimeState {
       Promise.all(window.map(entry => readMonth(budgetType, entry))),
     enabled: window.length > 0,
     // The last months stay until the next are read.
-    placeholderData: previous => previous,
+    placeholderData: (previous, query) =>
+      query?.queryKey[SHEETS.length] === budgetType ? previous : undefined,
   });
+  const has = (entry: string) =>
+    sheets.data?.some(sheet => sheet.month === entry) ?? false;
+  const isRead = has(month);
+  const [lastRead, setLastRead] = useState(month);
+  if (isRead && lastRead !== month) setLastRead(month);
+  const shown = isRead ? month : lastRead;
 
   useEffect(
     () =>
@@ -93,11 +102,10 @@ export function useBudgetOverTime(wanted: string): OverTimeState {
       },
     };
   }
-  const hasSelected = sheets.data?.some(entry => entry.month === month);
   if (
     !bounds.data ||
     !sheets.data ||
-    !hasSelected ||
+    !has(shown) ||
     !categories.data ||
     categories.isPlaceholderData
   ) {
@@ -106,13 +114,14 @@ export function useBudgetOverTime(wanted: string): OverTimeState {
   return {
     kind: 'ready',
     budgetType,
-    month,
+    month: shown,
+    loadingMonth: isRead ? null : month,
     bounds: bounds.data,
     budget: buildOverTime({
       budgetType,
       groups: categories.data.grouped,
       sheets: sheets.data,
-      selected: month,
+      selected: shown,
       current,
     }),
   };

@@ -76,6 +76,7 @@ export function OverTimeHeader({
         <AvailableFigure
           budgetType={budgetType}
           value={budget.available}
+          isProjected={budget.isProjected}
           month={month}
           onBudgetAction={onBudgetAction}
         />

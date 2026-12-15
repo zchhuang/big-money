@@ -1,3 +1,4 @@
+import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 export class BudgetOverTimePage {
@@ -12,7 +13,7 @@ export class BudgetOverTimePage {
     this.page = page;
     this.root = page.getByTestId('budget-over-time');
     this.month = page.getByTestId('over-time-month');
-    this.months = page.getByRole('group', {
+    this.months = page.getByRole('toolbar', {
       name: 'All spending, month by month',
     });
     this.toBudget = page.getByRole('button', { name: 'To budget' });
@@ -42,6 +43,15 @@ export class BudgetOverTimePage {
     });
     await field.fill(amount);
     await field.press('Enter');
+  }
+
+  /** Types the amount in the move menu that just opened. */
+  async fillMove(amount: string) {
+    const field = this.page.locator('[data-popover] input').first();
+    // The menu focuses its amount a moment after it opens, which would take
+    // the focus back from whatever is typed in before.
+    await expect(field).toBeFocused();
+    await field.fill(amount);
   }
 
   /** Fills the move or cover menu that is open. */

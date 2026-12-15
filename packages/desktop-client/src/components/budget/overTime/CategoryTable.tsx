@@ -10,6 +10,7 @@ import { Amount } from './Amount';
 import { AssignCell } from './AssignCell';
 import { LeftCell } from './LeftCell';
 import type { BudgetType, OverTimeGroup } from './overTimeModel';
+import { useFigureLabel } from './useFigureLabel';
 
 const tableClass = css({
   width: '100%',
@@ -47,6 +48,7 @@ export function CategoryTable({
 }: CategoryTableProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
+  const labelOf = useFigureLabel();
   return (
     <table className={tableClass} aria-label={name}>
       <colgroup>
@@ -80,9 +82,10 @@ export function CategoryTable({
             <td>
               <Button
                 variant="bare"
-                aria-label={t('Transactions in {{name}}', {
-                  name: category.name,
-                })}
+                aria-label={labelOf(
+                  t('Transactions in {{name}}', { name: category.name }),
+                  category.spent,
+                )}
                 onPress={() => onShowActivity(category.id)}
                 style={{
                   minHeight: isNarrowWidth ? styles.mobileMinHeight : undefined,
