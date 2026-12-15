@@ -1057,14 +1057,17 @@ a certificate the phone trusts. W10.4 follows W4.2.
 **Progress (2026-12-15):** planned in `plans/w11-model-layer.md`, approved by
 the owner. Milestone 1 is implemented: the server module, Gemini and local
 adapters, the settings and a connection test ([INFERENCE.md](INFERENCE.md),
-L035). A call to the real Gemini API is unverified.
+L035). Milestone 2 is implemented: category suggestions in Review, with the
+owner's consent for Gemini's free tier (L036). A call to the real Gemini API,
+and how often any model is right, are unverified.
 
 **Owns:** how any feature asks a model: tasks, providers, what each may see,
 limits and the usage record. W3 and W4 own what is done with the answers.
 
 - **W11.1 — The layer and a connection test:** implemented.
-- **W11.2 — Category suggestions in Review:** next, with an accuracy report on
-  invented transactions.
+- **W11.2 — Category suggestions in Review:** implemented. The accuracy report
+  on invented transactions is written; the owner still has to run it and choose
+  the default model from it.
 - **W11.3 — Recurring payments and merchant names**, feeding W4.
 - **W11.4 — The CLI on the same tasks.**
 

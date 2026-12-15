@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { listen, send } from '@actual-app/core/platform/client/connection';
 import type {
+  ReviewAiPass,
   ReviewErrorCode,
   ReviewQueue,
   ReviewSplitLine,
@@ -32,6 +33,9 @@ export function useReviewQueue() {
   // stay in the journal, but undoing them days later would surprise anyone.
   const [madeBatches, setMadeBatches] = useState<string[]>([]);
   const generation = useRef(0);
+  const [isAskingAi, setIsAskingAi] = useState(false);
+  const [aiStopped, setAiStopped] = useState<ReviewAiPass['stopped']>(null);
+  const ai = useRef({ isRunning: false, isWanted: false, isGone: false });
 
   async function reload() {
     const current = ++generation.current;
@@ -46,12 +50,47 @@ export function useReviewQueue() {
     }
   }
 
+  /**
+   * Asks the AI about what is in the queue, a round at a time, showing each
+   * round's suggestions as they come. The queue is already on screen and
+   * usable; a round that fails leaves it as it is.
+   */
+  async function askAi() {
+    ai.current.isWanted = true;
+    if (ai.current.isRunning) return;
+    ai.current.isRunning = true;
+    // Only worth saying once it takes a moment: with AI off it does not.
+    const slow = setTimeout(() => setIsAskingAi(true), 400);
+    try {
+      while (ai.current.isWanted && !ai.current.isGone) {
+        ai.current.isWanted = false;
+        const pass = await send('categorization-ask-ai');
+        if (ai.current.isGone) return;
+        setAiStopped(pass.stopped);
+        if (pass.changed > 0) await reload();
+        if (pass.hasMore) ai.current.isWanted = true;
+      }
+    } catch {
+      // Suggestions are extra; the queue says so itself if it cannot be read.
+    } finally {
+      clearTimeout(slow);
+      ai.current.isRunning = false;
+      if (!ai.current.isGone) setIsAskingAi(false);
+    }
+  }
+
   useEffect(() => {
-    void reload();
+    const asking = ai.current;
+    asking.isGone = false;
+    void reload().then(askAi);
     // Other devices and other screens change transactions too.
-    return listen('sync-event', event => {
-      if (event.type === 'applied') void reload();
+    const unlisten = listen('sync-event', event => {
+      if (event.type === 'applied') void reload().then(askAi);
     });
+    return () => {
+      asking.isGone = true;
+      unlisten();
+    };
   }, []);
 
   async function run(
@@ -90,6 +129,9 @@ export function useReviewQueue() {
     isBusy,
     problem,
     outcome,
+    isAskingAi,
+    /** Why the AI could not answer, or null when it could. */
+    aiStopped,
     reload,
     categorize(items: { id: string; category?: string }[]) {
       return run(async () => {

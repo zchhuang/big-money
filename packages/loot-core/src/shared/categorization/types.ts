@@ -18,9 +18,11 @@ export type ReviewCategory = { id: string; name: string; income: boolean };
 
 export type Suggestion = {
   category: string;
-  confidence: number;
+  /** Left out by `ai`: a model's own number says little. */
+  confidence?: number;
   explanation: string;
-  source: 'correction' | 'local-model';
+  /** `local-model` is the CLI's; `ai` came through the server (W11). */
+  source: 'correction' | 'local-model' | 'ai';
   model?: string;
   promptVersion?: string;
 };
@@ -39,6 +41,23 @@ export type ReviewEntry = {
   suggestion?: Suggestion;
   attempts: number;
   retryAt?: number;
+  /**
+   * Categories an AI suggested and the person turned down. Unlike the rest of
+   * the entry they outlive a change to the transaction, such as a pending
+   * charge posting, so the same suggestion does not come back.
+   */
+  dismissed?: string[];
+};
+
+/** What an AI said about one version of a transaction. */
+export type AiAnswer = {
+  transactionId: string;
+  fingerprint: string;
+  /** `invalid`: no usable answer, so it is asked again, later and less. */
+  answer:
+    | { kind: 'category'; category: string; model: string; version: string }
+    | { kind: 'abstained' }
+    | { kind: 'invalid' };
 };
 
 export type DecisionStatus =

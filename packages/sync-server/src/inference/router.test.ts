@@ -6,7 +6,10 @@ import request from 'supertest';
 import { onTestFinished } from 'vitest';
 
 import { getAccountDb } from '#account-db';
+import type { Observation } from '#financial/models';
+import { createFinancialStore } from '#financial/store';
 import { readEncryptionKey } from '#plaid/user-ownership-migration';
+import { createVault } from '#plaid/vault';
 import { profileOf, withConnectorSecretsKey } from '#profiles/secrets-testing';
 
 import { geminiReply, startFakeProvider } from './fake-provider';
@@ -24,7 +27,18 @@ const KEY = 'fixture-gemini-key-0001';
 
 let provider: FakeProvider;
 
+/** A profile's own financial records, as app.ts opens them. */
+function records(profileId: string) {
+  return createFinancialStore(
+    getAccountDb().db,
+    createVault(readEncryptionKey()!),
+    profileId,
+  );
+}
+
 function clear() {
+  getAccountDb().mutate('DELETE FROM inference_pauses');
+  getAccountDb().mutate('DELETE FROM inference_answers');
   getAccountDb().mutate('DELETE FROM inference_usage');
   getAccountDb().mutate('DELETE FROM inference_settings');
 }
@@ -45,9 +59,13 @@ const app = express()
     createInferenceRouter(caller => {
       const vaultKey = readEncryptionKey();
       return vaultKey
-        ? createInference(getAccountDb().db, vaultKey, caller, {
-            geminiUrl: provider.url,
-          })
+        ? createInference(
+            getAccountDb().db,
+            vaultKey,
+            caller,
+            records(caller.profileId),
+            { geminiUrl: provider.url },
+          )
         : null;
     }),
   );
@@ -198,5 +216,175 @@ describe('/inference', () => {
       expect(response.status).toBe(503);
       expect(response.body.reason).toBe('inference-no-key');
     }
+  });
+});
+
+describe('/inference/categorize', () => {
+  const source = { provider: 'fixture', connectionId: 'fixture-categorize' };
+  const categories = ['Groceries', 'Eating out'];
+
+  function categorize(token: string, body: object) {
+    return request(app)
+      .post('/categorize')
+      .set('x-actual-token', token)
+      .send(body);
+  }
+
+  /** Invented bank records in a person's profile; their IDs by name. */
+  function ingest(
+    userId: string,
+    rows: Record<string, Partial<Observation>>,
+  ): Record<string, string> {
+    const store = records(profileOf(userId));
+    const account = store.registerAccount(source, `${userId}-checking`, {
+      name: 'Private Account Name',
+      type: 'bank',
+      currency: { code: 'USD', scale: 2 },
+    });
+    const results = store.ingest(
+      source,
+      Object.entries(rows).map(([name, row]) => ({
+        externalId: `${userId}-${name}`,
+        accountId: account.id,
+        sourceAccountId: `${userId}-checking`,
+        version: 1,
+        observedAt: '2026-12-10T00:00:00.000Z',
+        date: '2026-12-09',
+        amount: { code: 'USD', scale: 2, minor: '-98765' },
+        description: 'PRIVATE BANK TEXT',
+        status: 'posted',
+        verification: 'verified',
+        transferHint: false,
+        raw: { name: 'PRIVATE BANK TEXT', note: 'private note' },
+        ...row,
+      })),
+    );
+    onTestFinished(() => {
+      getAccountDb().mutate('DELETE FROM financial_transactions');
+      getAccountDb().mutate('DELETE FROM financial_accounts');
+    });
+    return Object.fromEntries(
+      Object.keys(rows).map((name, i) => [name, results[i].id]),
+    );
+  }
+  const merchant = (name: string) => ({
+    counterparty: { name, kind: 'merchant' as const },
+  });
+
+  it('sends only business names, the direction of money and category names', async () => {
+    const ids = ingest('genericAdmin', {
+      market: merchant('Fixture Market #4417 12/09'),
+      refund: {
+        ...merchant('Fixture Cafe'),
+        amount: { code: 'USD', scale: 2, minor: '1234' },
+      },
+      person: { counterparty: { name: 'Ana Private', kind: 'person' } },
+      unknown: {},
+      transfer: { ...merchant('Fixture Bank'), transferHint: true },
+      zelle: {
+        ...merchant('Ben Private'),
+        raw: { name: 'ZELLE TO BEN PRIVATE' },
+      },
+    });
+    const asked = Object.values(ids);
+    await change(OWNER, { enabled: true, geminiKey: KEY });
+    const body = { transactions: asked, categories };
+
+    // On the free tier, nothing until the owner agrees.
+    const before = await categorize(OWNER, body);
+    expect(before.body.data).toEqual({
+      answers: {},
+      stopped: { reason: 'not-allowed', problem: 'consent-needed' },
+      provenance: null,
+    });
+    expect(provider.received).toEqual([]);
+
+    await change(OWNER, { freeMerchantConsent: true });
+    provider.answerJson(
+      200,
+      geminiReply(
+        '{"answers":[{"item":1,"category":"Groceries"},{"item":2,"category":null}]}',
+      ),
+    );
+    const response = await categorize(OWNER, body);
+    expect(response.body).toEqual({
+      status: 'ok',
+      data: {
+        answers: {
+          [ids.market]: { kind: 'answer', value: 'Groceries' },
+          [ids.refund]: { kind: 'abstained' },
+          [ids.person]: { kind: 'skipped' },
+          [ids.unknown]: { kind: 'skipped' },
+          [ids.transfer]: { kind: 'skipped' },
+          [ids.zelle]: { kind: 'skipped' },
+        },
+        stopped: null,
+        provenance: {
+          provider: 'gemini',
+          model: 'gemini-3.1-flash-lite',
+          task: 'categorize',
+          version: 1,
+        },
+      },
+    });
+
+    // The whole of what left, word for word.
+    expect(provider.received).toHaveLength(1);
+    const sent = provider.received[0].body as { input: string };
+    expect(JSON.parse(sent.input)).toEqual({
+      categories,
+      items: [
+        { item: 1, business: 'Fixture Market', money: 'out' },
+        { item: 2, business: 'Fixture Cafe', money: 'in' },
+      ],
+    });
+    const all = JSON.stringify(sent);
+    for (const secret of ['rivate', 'PRIVATE', '987', '1234', ...asked]) {
+      expect(all).not.toContain(secret);
+    }
+  });
+
+  it("does not look up another profile's transactions", async () => {
+    const { market } = ingest('genericAdmin', {
+      market: merchant('Fixture Market'),
+    });
+    await change(OTHER, { enabled: true, geminiKey: KEY, geminiTier: 'paid' });
+    const response = await categorize(OTHER, {
+      transactions: [market],
+      categories,
+    });
+    expect(response.body.data.answers).toEqual({
+      [market]: { kind: 'skipped' },
+    });
+    expect(provider.received).toEqual([]);
+  });
+
+  it('sends nothing with AI off', async () => {
+    const { market } = ingest('genericAdmin', {
+      market: merchant('Fixture Market'),
+    });
+    await change(OWNER, { geminiKey: KEY, geminiTier: 'paid' });
+    const response = await categorize(OWNER, {
+      transactions: [market],
+      categories,
+    });
+    expect(response.body.data).toMatchObject({
+      answers: {},
+      stopped: { reason: 'off' },
+    });
+    expect(provider.received).toEqual([]);
+  });
+
+  it.each([
+    {},
+    { transactions: 'all', categories },
+    { transactions: ['a'], categories: [] },
+    { transactions: ['a', 'a'], categories },
+    { transactions: ['a'], categories: ['Same', 'Same'] },
+    { transactions: Array.from({ length: 101 }, (_, i) => `${i}`), categories },
+  ])('refuses a request it does not know (%#)', async body => {
+    const response = await categorize(OWNER, body);
+    expect(response.status).toBe(400);
+    expect(response.body.reason).toBe('invalid-categorize-request');
   });
 });

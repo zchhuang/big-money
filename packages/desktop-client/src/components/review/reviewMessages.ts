@@ -74,3 +74,61 @@ export function describeReviewOutcome(
       return '';
   }
 }
+
+/**
+ * Why AI suggestions are not arriving, and whether Settings can mend it. Null
+ * when there is nothing to tell: AI is off, or the server is out of reach,
+ * which the app shows elsewhere.
+ */
+export function describeAiProblem(
+  t: TFunction,
+  stopped: { reason: string; problem: string | null },
+): { text: string; isFixedInSettings: boolean } | null {
+  switch (stopped.problem) {
+    case 'consent-needed':
+      return {
+        text: t('AI suggestions are waiting for your permission.'),
+        isFixedInSettings: true,
+      };
+    case 'daily-cap':
+      return {
+        text: t(
+          "Today's limit of AI calls is used up. Suggestions continue tomorrow.",
+        ),
+        isFixedInSettings: true,
+      };
+    case 'provider-quota':
+      return {
+        text: t(
+          "Google's daily limit for AI calls is used up. Suggestions continue after midnight Pacific time.",
+        ),
+        isFixedInSettings: false,
+      };
+    case 'key-missing':
+    case 'key-refused':
+    case 'billing':
+    case 'model-missing':
+    case 'model-unknown':
+    case 'address-missing':
+    case 'address-not-local':
+    case 'address-owner-only':
+    case 'request-refused':
+    case 'redirected':
+      return {
+        text: t(
+          'AI suggestions are not working. The connection test says what is wrong.',
+        ),
+        isFixedInSettings: true,
+      };
+    default:
+      return stopped.reason === 'rate-limited' ||
+        stopped.reason === 'unavailable'
+        ? {
+            text: t(
+              'The AI is not answering at the moment. Suggestions will be asked for again later.',
+            ),
+            isFixedInSettings: false,
+          }
+        : null;
+  }
+}

@@ -33,8 +33,8 @@ current suggestion.
 
 - **Suggestions** are the CLI's correction suggestions: two consistent
   approved corrections for the same payee, account and direction of money
-  suggest that category for the next one. The app has no local model; it
-  never asks one.
+  suggest that category for the next one. With AI on, a model is asked about
+  what is left (below).
 - **Explicit choices win.** A category picked by hand applies to every
   selected row, even one with a different suggestion, and is never credited
   to a suggestion, even when it agrees; only Accept credits one. On this
@@ -58,6 +58,33 @@ current suggestion.
   through to the app's undo.
 - **Interrupted changes** are finished or marked as conflicts (as `recover`
   does in the CLI) each time the queue loads.
+
+### Suggestions From AI
+
+Off by default, in Settings > General > AI suggestions. What is sent, to whom
+and after which question: [INFERENCE.md](INFERENCE.md) (W11.2, L036).
+
+- **When:** Review opens, or a sync changes transactions while it is open. The
+  queue shows first and works meanwhile; suggestions appear as they come.
+- **Order:** the owner's rules, then past corrections, then the model. A row a
+  rule would categorize now is not sent, and Review shows it without a
+  suggestion, as before. A correction replaces a model's suggestion, and a
+  category already set is never touched.
+- **Which rows:** only those the server holds a bank record for, from a
+  business. The rest say `? needs category`, as before.
+- **Shown as** "suggested by AI", with the same Accept and Dismiss. Nothing is
+  applied without Accept. The answer must be one of the categories sent, or it
+  is thrown away; merchant text can at worst cause a wrong suggestion.
+- **Dismissed** stays dismissed, also when the bank changes the transaction:
+  the same category is not suggested for it again.
+- **Stopped** (over a limit, unreachable, waiting for permission): one quiet
+  line above the queue says why. Everything else works. With AI off there is no
+  line, and suggestions it made are withdrawn.
+- **Kept** in the same feedback file as every suggestion, with the model and
+  prompt version. So a dismissal holds on this device only: another device may
+  show the suggestion, from the server's cache.
+- A budget with over 300 visible categories is not sent, and two categories
+  with the same name are never suggested.
 
 Feedback is kept per signed-in person (`local` with no account, as in the Node
 API without a server) for each budget,

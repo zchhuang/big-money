@@ -5,9 +5,10 @@ One place in the sync server that asks AI models for help:
 checked answer or "no answer". Plan: `plans/w11-model-layer.md`. Decision:
 [ARCHITECTURE_LEDGER L035](ARCHITECTURE_LEDGER.md).
 
-**Built (milestone 1):** the layer, Gemini and OpenAI-compatible adapters,
-Settings > General > AI suggestions, and a connection test. **Not built:** any
-task that uses the owner's data. Categories come in milestone 2.
+**Built:** the layer, Gemini and OpenAI-compatible adapters, Settings >
+General > AI suggestions and a connection test (milestone 1), and category
+suggestions in Review (milestone 2, L036). **Not built:** recurring payments
+and merchant names (3), and the CLI on these tasks (4).
 
 ## What a caller gets
 
@@ -17,17 +18,22 @@ resolves to one of:
 - `{ status: 'ok', value, provenance: { provider, model, task, version } }`
 - `{ status: 'none', reason, problem }`
 
-| `reason`         | When                                                           |
-| ---------------- | -------------------------------------------------------------- |
-| `off`            | AI is off for the profile (the default)                        |
-| `not-allowed`    | The provider may not see this task's data class                |
-| `rate-limited`   | The profile's daily cap, or the provider's 429                 |
-| `unavailable`    | No key or address, a refused key, 5xx, a timeout, a redirect   |
-| `invalid-output` | Not JSON, another shape, cut short, over 256 KB, not an answer |
+| `reason`         | When                                                            |
+| ---------------- | --------------------------------------------------------------- |
+| `off`            | AI is off for the profile (the default)                         |
+| `not-allowed`    | The provider may not see this data class, or was not allowed to |
+| `rate-limited`   | The profile's daily cap, the provider's 429, or a pause after   |
+| `unavailable`    | No key or address, a refused key, 5xx, a timeout, a redirect    |
+| `invalid-output` | Not JSON, another shape, cut short, over 256 KB, not an answer  |
 
 `problem` narrows the reason for Settings (`key-refused`, `provider-quota`, ...).
 It is always one of our own codes (`models.ts`), never the provider's text.
 Every caller handles `none`: nothing in the app may depend on a model.
+
+A task over many items is asked through `runItems`, which adds batches, the
+answer cache and the pause. It returns one answer per item (`answer`,
+`abstained` or `invalid`), nothing for items it did not get to, and `stopped`
+with the reason when it ended early.
 
 ## What may leave the server
 
@@ -39,15 +45,39 @@ around the check. Adapters are not exported.
 | Class       | Contains                                     | Gemini free | Gemini paid | Local |
 | ----------- | -------------------------------------------- | ----------- | ----------- | ----- |
 | `none`      | Nothing from the owner                       | yes         | yes         | yes   |
-| `merchant`  | Business names, money in or out, categories  | not yet     | yes         | yes   |
+| `merchant`  | Business names, money in or out, categories  | if allowed  | yes         | yes   |
 | `financial` | Amounts, dates, balances, anything on people | never       | not yet     | yes   |
 
-"Not yet" is the plan's "owner decides". No task carries such data, so nothing
-asks, and it is refused. The first task that does brings the question with it.
+**"If allowed"** is the owner's answer to a question in Settings, beside the
+words that Google may use what is sent to improve its products and that people
+may read it. Until then the reason is `not-allowed`, problem `consent-needed`.
+The answer (`free_merchant_consent`) is for one key on one tier: a new or
+removed key, another provider or another tier takes it back, and one request
+cannot both change those and agree. "Not yet" has no task and no question, so
+it is refused.
 
 A Gemini key counts as free until the owner says its project is paid. Saving
 another key makes it free again, since it can be another project. The app
 cannot check the answer.
+
+### What category suggestions send
+
+Only this reaches the provider, besides the fixed prompt: the business name,
+`in` or `out`, and the names of the budget's visible categories.
+
+- The app sends our own server transaction IDs and category names
+  (`POST /inference/categorize`). The server looks the transactions up in its
+  own bank records, and the name comes from there. A payee the owner typed, a
+  CSV import or a manual row has no bank record and is never sent.
+- `merchants.ts` decides which may be asked about. The source must call the
+  other side a merchant **and** say it is no transfer; unknown is left out. So
+  are transfers between the owner's accounts, removed and zero rows, and
+  anything whose source text names a payment app (Venmo, Zelle, PayPal, Cash
+  App and similar) or a transfer. A shop paid through PayPal is left out too,
+  because it cannot be told from a person.
+- Email addresses, dates, amounts, long numbers and order codes are cut out of
+  the name. A source that calls a person a merchant, with no other sign of it,
+  is not caught.
 
 ## Settings and secrets
 
@@ -80,6 +110,21 @@ model, item count, tokens and outcome; never the prompt or the answer.
 
 Timeouts: 30 seconds for Gemini, 60 for a local model, which may have to load.
 
+- **One call at a time** per profile and provider (`queue.ts`), so two devices
+  syncing at once share the cap, the pause and each other's cached answers. The
+  queue is in memory: it holds for one server process, which is how it runs.
+  The cap is in the database.
+- **Batches** of 20 items. The same business and direction is asked once.
+- **Cache** (`inference_answers`): answers and abstentions for 180 days, per
+  profile, model, task version and set of categories. The key is a keyed digest
+  and the answer is sealed, so the table names no business. An invalid answer
+  is not kept.
+- **Pause** (`inference_pauses`): after a busy or unreachable provider, 30
+  seconds, doubling to an hour; after its daily quota, until midnight Pacific.
+  No call is made meanwhile, from any device. A call that works ends it, the
+  connection test included, and so does changing the provider, key, tier, model
+  or address.
+
 ## Gemini
 
 Read on Google's pages on 2026-12-15 (they moved to `aistudio.google.com/docs`):
@@ -109,6 +154,23 @@ Check these again when changing the adapter.
 3. Say in Settings what it sends, and add the route with the feature calling it.
 4. If its class is one the owner decides on, add the question to Settings and
    its answer to `policy.ts`.
+
+## Comparing models
+
+`evaluation/transactions.ts` has 127 invented transactions with the category
+each belongs in, many written the way banks write them, and some with no right
+answer. The script asks each model named and reports right, wrong, abstained
+and refused. Nothing of the owner's is read. It takes about seven calls a model
+and does not count toward the app's cap.
+
+```bash
+GEMINI_API_KEY=... yarn workspace @actual-app/sync-server ai:evaluate gemini-3.1-flash-lite
+yarn workspace @actual-app/sync-server ai:evaluate --local http://localhost:11434 MODEL
+```
+
+**No real model has been measured yet**, so the default was not chosen from
+results. The set is small and one person's idea of where things belong: use it
+to compare models, not to predict how often the app will be right.
 
 ## Checks
 

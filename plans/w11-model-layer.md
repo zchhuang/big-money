@@ -205,7 +205,8 @@ setting, since it makes the server call a URL.
 
 - [x] Milestone 1 (2026-12-15), except a call to the real Gemini API, which the
       owner makes with their own key
-- [ ] Milestone 2
+- [x] Milestone 2 (2026-12-15), except the accuracy of any real model, which the
+      owner measures with `ai:evaluate`; the default model is not chosen from it yet
 - [ ] Milestone 3
 - [ ] Milestone 4
 
@@ -236,3 +237,14 @@ Found while building milestone 1 (2026-12-15):
   reason, and a route that runs other tasks.
 - **Free tier in Europe:** Google's terms allow only paid services for apps
   offered to people in the EEA, Switzerland or the UK.
+
+Found while building milestone 2 (2026-12-15):
+
+- **The server looks the name up.** The app sends transaction IDs, so manual and
+  imported rows, which have no bank record, get no suggestion.
+- **The migration turns AI off once.** Milestone 1's switch was for a test.
+- **Rules run at import**, so what reaches Review rarely matches one. A row that
+  would match a rule made since is not sent.
+- **A shop paid through PayPal is skipped**, since it looks like a person.
+- **Dismissals stay on the device**, like the rest of Review's feedback (L014).
+- **How many suggestions are accepted** is not shown anywhere.

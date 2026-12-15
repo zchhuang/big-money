@@ -1,0 +1,26 @@
+# 2026-12-15 — AI category suggestions in Review (w11-category-suggestions)
+
+- **Task:** W11 milestone 2 of `plans/w11-model-layer.md`, on
+  `claude/w11-category-suggestions`.
+- **Changes:** sync-server `inference/`: the `categorize` task, the rules for
+  what may be sent (`merchants.ts`), one call at a time, batches, a sealed
+  answer cache, the pause after a failure, consent for the free tier,
+  `POST /inference/categorize`, and the `ai:evaluate` script with 127 invented
+  transactions. Migration `1798200000000-inference-suggestions`. The shared
+  review engine has a source `ai` and remembers dismissed categories. loot-core
+  handler `categorization-ask-ai`. Review shows the suggestions and one line
+  when AI has stopped; Settings says what is sent and asks.
+- **Decisions:** L036. The migration turns AI off once for every profile.
+  Turning AI off withdraws its suggestions. A row one of the owner's rules
+  would categorize now is not sent.
+- **Checks:** in the PR. Unit, route and storage tests against a fake provider,
+  with the main safeguards removed in turn to see their tests fail. Used in a
+  dev build whose calls to Google went to a fake: consent, suggest, accept,
+  dismiss, a sync while Google's quota was used up, the pause, AI off and on.
+- **Not verified:** a real Gemini call, a real local model, real Plaid
+  descriptions, and how often any model is right. The default model is still the
+  plan's, not chosen from results.
+- **Limits:** a dismissal holds on one device. Rows without a bank record, and
+  shops paid through PayPal and similar, get no suggestion.
+- **Next:** the owner runs `ai:evaluate` and picks the default model; then
+  milestone 3.

@@ -16,13 +16,14 @@ function isSuggestion(value: unknown): boolean {
   return (
     record(value) &&
     typeof value.category === 'string' &&
-    typeof value.confidence === 'number' &&
-    Number.isFinite(value.confidence) &&
-    value.confidence >= 0 &&
-    value.confidence <= 1 &&
+    ((value.confidence === undefined && value.source === 'ai') ||
+      (typeof value.confidence === 'number' &&
+        Number.isFinite(value.confidence) &&
+        value.confidence >= 0 &&
+        value.confidence <= 1)) &&
     typeof value.explanation === 'string' &&
     value.explanation.length <= 240 &&
-    ['correction', 'local-model'].includes(String(value.source)) &&
+    ['correction', 'local-model', 'ai'].includes(String(value.source)) &&
     optionalString(value.model) &&
     optionalString(value.promptVersion)
   );
@@ -60,6 +61,11 @@ export function validateReviewState(
       (entry.retryAt !== undefined &&
         (typeof entry.retryAt !== 'number' ||
           !Number.isFinite(entry.retryAt))) ||
+      (entry.dismissed !== undefined &&
+        !(
+          Array.isArray(entry.dismissed) &&
+          entry.dismissed.every(id => typeof id === 'string')
+        )) ||
       (entry.suggestion !== undefined && !isSuggestion(entry.suggestion))
     ) {
       throw new Error('Invalid categorization review entry');

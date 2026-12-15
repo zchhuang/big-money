@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { sha256Hex } from './sha256';
 import type {
+  AiAnswer,
   Decision,
   LocalModel,
   QueueItem,
@@ -52,6 +53,9 @@ function eligibleCategories(
 function directionOf(transaction: ReviewTransaction) {
   return transaction.amount >= 0 ? 'income' : 'expense';
 }
+
+/** After this many unusable answers a model is not asked again unprompted. */
+const MAX_ATTEMPTS = 5;
 
 export type ApproveOptions = {
   /** Groups decisions made together so they can be undone together. */
@@ -136,10 +140,15 @@ export function createCategorizationReview<T extends ReviewTransaction>(
     transaction: ReviewTransaction,
     categories: ReviewCategory[],
     transactions: ReviewTransaction[],
+    /** Accepting takes what was shown, so it must not change meanwhile. */
+    { isAccepting = false } = {},
   ) {
     if (!saved.suggestion || saved.state === 'rejected') return;
+    // The person's own corrections come before what an AI said, including
+    // corrections made after it.
     const correction =
-      saved.suggestion.source === 'correction'
+      saved.suggestion.source === 'correction' ||
+      (saved.suggestion.source === 'ai' && !isAccepting)
         ? learned(transaction, categories, transactions)
         : undefined;
     if (
@@ -151,6 +160,21 @@ export function createCategorizationReview<T extends ReviewTransaction>(
       delete saved.suggestion;
     } else if (correction) {
       saved.suggestion = correction;
+    }
+  }
+  function retryLater(saved: ReviewEntry) {
+    saved.state = 'retry';
+    saved.attempts++;
+    saved.retryAt =
+      now() +
+      Math.min(3_600_000, 30_000 * 2 ** Math.min(saved.attempts - 1, 7));
+  }
+  function dismissAi(saved: ReviewEntry, suggestion?: Suggestion) {
+    if (
+      suggestion?.source === 'ai' &&
+      !saved.dismissed?.includes(suggestion.category)
+    ) {
+      saved.dismissed = [...(saved.dismissed ?? []), suggestion.category];
     }
   }
   async function current(id: string) {
@@ -185,6 +209,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
     decision.status = 'undone';
     const saved = entry(tx);
     saved.state = 'rejected';
+    dismissAi(saved, decision.suggestion);
     delete saved.suggestion;
     await save();
     return decision;
@@ -256,7 +281,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
           !retry &&
           (saved.state === 'abstained' ||
             (saved.state === 'retry' &&
-              (saved.attempts >= 5 || (saved.retryAt ?? 0) > now())))
+              (saved.attempts >= MAX_ATTEMPTS || (saved.retryAt ?? 0) > now())))
         ) {
           continue;
         }
@@ -266,6 +291,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
           if (
             proposal &&
             (!allowed.some(c => c.id === proposal.category) ||
+              proposal.confidence === undefined ||
               !Number.isFinite(proposal.confidence) ||
               proposal.confidence < 0 ||
               proposal.confidence > 1 ||
@@ -283,11 +309,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         } catch {
           // Model failures are represented as retryable queue entries, never
           // serialized errors that could echo transaction text or prompts.
-          saved.state = 'retry';
-          saved.attempts++;
-          saved.retryAt =
-            now() +
-            Math.min(3_600_000, 30_000 * 2 ** Math.min(saved.attempts - 1, 7));
+          retryLater(saved);
         }
         if (model && !correction) {
           await save();
@@ -303,6 +325,94 @@ export function createCategorizationReview<T extends ReviewTransaction>(
       }
       if (isDirty) await save();
       return results;
+    },
+    /**
+     * What an AI may be asked about: uncategorized transactions with nothing
+     * to suggest from the person's own corrections, that were not dismissed,
+     * not answered before, and not failing too often or too recently.
+     */
+    async openForAi(
+      isCandidate: (transaction: T) => boolean = () => true,
+    ): Promise<QueueItem<T>[]> {
+      const transactions = await ledger.transactions();
+      const categories = await ledger.categories();
+      return transactions
+        .filter(t => t.eligible && !t.category && isCandidate(t))
+        .flatMap(transaction => {
+          const saved = entry(transaction);
+          validateSuggestion(saved, transaction, categories, transactions);
+          const isOpen =
+            (saved.state === 'pending' || saved.state === 'retry') &&
+            saved.attempts < MAX_ATTEMPTS &&
+            (saved.retryAt ?? 0) <= now() &&
+            !learned(transaction, categories, transactions);
+          return isOpen ? [{ ...transaction, ...saved }] : [];
+        });
+    },
+    /**
+     * Keeps an AI's answers as suggestions, and returns how many it made. The
+     * ledger is never touched, and an answer about a transaction that was
+     * categorized, changed or decided since it was asked about is dropped.
+     */
+    async recordAi(answers: AiAnswer[]): Promise<number> {
+      const transactions = await ledger.transactions();
+      const categories = await ledger.categories();
+      const byId = new Map(transactions.map(t => [t.id, t]));
+      let made = 0;
+      for (const { transactionId, fingerprint: asked, answer } of answers) {
+        const tx = byId.get(transactionId);
+        if (!tx?.eligible || tx.category || fingerprint(tx) !== asked) continue;
+        const saved = entry(tx);
+        if (
+          !['pending', 'retry'].includes(saved.state) ||
+          learned(tx, categories, transactions)
+        ) {
+          continue;
+        }
+        if (
+          answer.kind === 'invalid' ||
+          (answer.kind === 'category' &&
+            !categories.some(c => c.id === answer.category))
+        ) {
+          retryLater(saved);
+        } else if (
+          answer.kind === 'abstained' ||
+          saved.dismissed?.includes(answer.category)
+        ) {
+          saved.state = 'abstained';
+        } else {
+          saved.state = 'suggested';
+          saved.suggestion = {
+            category: answer.category,
+            explanation: `Suggested by ${answer.model}.`,
+            source: 'ai',
+            model: answer.model,
+            promptVersion: answer.version,
+          };
+          delete saved.retryAt;
+          made++;
+        }
+      }
+      await save();
+      return made;
+    },
+    /**
+     * Takes back the AI suggestions for these transactions, or all of them,
+     * without dismissing them. Returns how many there were.
+     */
+    async withdrawAi(ids?: ReadonlySet<string>): Promise<number> {
+      const withdrawn = state.entries.filter(
+        e =>
+          e.state === 'suggested' &&
+          e.suggestion?.source === 'ai' &&
+          (!ids || ids.has(e.transactionId)),
+      );
+      for (const saved of withdrawn) {
+        saved.state = 'pending';
+        delete saved.suggestion;
+      }
+      if (withdrawn.length > 0) await save();
+      return withdrawn.length;
     },
     async approve(id: string, categoryId?: string, options?: ApproveOptions) {
       if (
@@ -324,7 +434,9 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         );
       }
       const categories = await ledger.categories();
-      validateSuggestion(saved, tx, categories, await ledger.transactions());
+      validateSuggestion(saved, tx, categories, await ledger.transactions(), {
+        isAccepting: true,
+      });
       await save();
       const category = categoryId ?? saved.suggestion?.category;
       if (
@@ -378,6 +490,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         throw new Error('No suggestion to reject');
       }
       saved.state = 'rejected';
+      dismissAi(saved, saved.suggestion);
       await save();
       return { transactionId: id, state: saved.state };
     },
@@ -465,6 +578,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         if (decision.status === 'undone') {
           const saved = entry(tx);
           saved.state = 'rejected';
+          dismissAi(saved, decision.suggestion);
           delete saved.suggestion;
         }
         await save();

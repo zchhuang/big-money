@@ -1,11 +1,7 @@
 // What each provider may be sent (plans/w11-model-layer.md decision 5). Pure.
-import type { DataClass, GeminiTier, ProviderId } from './models';
+import type { DataClass, Failure, InferenceSettings } from './models';
 
-/**
- * `ask`: only after the owner agreed to it. Nothing asks yet, because no task
- * carries such data, so `ask` is refused until the first one that does brings
- * its question with it (milestone 2).
- */
+/** `ask`: only once the owner has agreed to it. */
 type Rule = 'yes' | 'ask' | 'never';
 
 const RULES: Record<
@@ -17,16 +13,29 @@ const RULES: Record<
   local: { none: 'yes', merchant: 'yes', financial: 'yes' },
 };
 
-export function mayReceive(
-  provider: ProviderId,
-  tier: GeminiTier,
+/**
+ * Why the chosen provider may not be sent `dataClass`, or null when it may.
+ * Only business names on the free tier have a question to agree to. Nothing
+ * asks about `financial` yet, so there `ask` is refused.
+ */
+export function refusalFor(
+  settings: Pick<
+    InferenceSettings,
+    'provider' | 'geminiTier' | 'freeMerchantConsent'
+  >,
   dataClass: DataClass,
-): boolean {
-  const rules =
-    provider === 'local'
-      ? RULES.local
-      : tier === 'paid'
-        ? RULES['gemini-paid']
-        : RULES['gemini-free'];
-  return rules[dataClass] === 'yes';
+): Failure | null {
+  const to =
+    settings.provider === 'local'
+      ? 'local'
+      : settings.geminiTier === 'paid'
+        ? 'gemini-paid'
+        : 'gemini-free';
+  if (RULES[to][dataClass] === 'yes') return null;
+  if (to === 'gemini-free' && dataClass === 'merchant') {
+    return settings.freeMerchantConsent
+      ? null
+      : { reason: 'not-allowed', problem: 'consent-needed' };
+  }
+  return { reason: 'not-allowed', problem: null };
 }

@@ -3,7 +3,7 @@ import type {
   AiSettings,
   AiSettingsChange,
 } from '@actual-app/core/types/models';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { TestProviders } from '#mocks';
@@ -33,6 +33,7 @@ beforeEach(() => {
     localAddress: null,
     localModel: null,
     dailyCap: 100,
+    freeMerchantConsent: false,
     hasGeminiKey: false,
     canUseLocal: true,
     usage: { today: 0, month: 0 },
@@ -90,7 +91,7 @@ describe('AiSuggestions', () => {
     const user = open();
     expect(
       await screen.findByText(
-        /people may read it, so nothing about your money/,
+        /people may read it, so business names go there only if you allow it/,
       ),
     ).toBeVisible();
     await user.click(screen.getByLabelText('Google project'));
@@ -101,6 +102,36 @@ describe('AiSuggestions', () => {
       ),
     ).toBeVisible();
     expect(sent).toEqual([['inference-settings-set', { geminiTier: 'paid' }]]);
+  });
+
+  it("asks before business names go to Google's free tier, and lets it be taken back", async () => {
+    server = { ...server, enabled: true, hasGeminiKey: true };
+    const user = open();
+    expect(
+      await screen.findByText(
+        /Nothing is sent until you allow it.* improve its products, and people may read it/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/name of the business.*Never amounts, dates, balances/),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Allow' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Stop sending' }),
+    );
+    expect(await screen.findByRole('button', { name: 'Allow' })).toBeVisible();
+    expect(sent).toEqual([
+      ['inference-settings-set', { freeMerchantConsent: true }],
+      ['inference-settings-set', { freeMerchantConsent: false }],
+    ]);
+
+    // A paid project has nothing to ask.
+    await user.click(screen.getByLabelText('Google project'));
+    await user.click(await screen.findByRole('button', { name: 'Paid' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull(),
+    );
   });
 
   it('tells a working test from a refused key and a limit, and drops the result once something changes', async () => {

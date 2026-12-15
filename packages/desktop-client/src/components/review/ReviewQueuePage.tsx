@@ -24,6 +24,7 @@ import { HeldReviewSection } from './HeldReviewSection';
 import { PaysBackPicker } from './PaysBackPicker';
 import { isBankRow } from './refundReviewModel';
 import { RefundReviewSection } from './RefundReviewSection';
+import { ReviewAiNotice } from './ReviewAiNotice';
 import { ReviewKeyLegend } from './ReviewKeyLegend';
 import { describeReviewOutcome, describeReviewProblem } from './reviewMessages';
 import {
@@ -269,6 +270,7 @@ export function ReviewQueuePage() {
                 ? t('1 needs a category')
                 : t('{{count}} need a category', { count: items.length })
             : t('Loading…')}
+          {review.isAskingAi && ` · ${t('asking AI…')}`}
         </Text>
       </View>
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
@@ -409,6 +411,7 @@ export function ReviewQueuePage() {
         >
           {statusText}
         </Text>
+        {items.length > 0 && <ReviewAiNotice stopped={review.aiStopped} />}
 
         {review.queue && items.length === 0 ? (
           <View
