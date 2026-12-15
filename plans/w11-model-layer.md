@@ -1,6 +1,6 @@
 ---
 slug: w11-model-layer
-status: draft
+status: approved
 created: 2026-12-15
 ---
 
@@ -22,6 +22,7 @@ see. Everything keeps working with no model at all.
 - From the owner: "a universal model running layer so we can use it for
   categorization and other use cases throughout the app". An engineering
   design track: design first.
+- From the owner: "Gemini can be either", free or paid.
 - Standing (ROADMAP W3): rules and review work with the model stopped;
   malformed output is rejected; suggestions never override the owner's choice;
   cloud inference needs an explicit choice; models get no credentials and
@@ -104,11 +105,14 @@ see. Everything keeps working with no model at all.
    owner says which it is, and it counts as free until they do.
 
 6. **Free or paid Gemini?**
-   **Open: the owner's choice.** Recommendation: the paid tier with a small
-   budget alert in Google Cloud. It costs cents at this volume, and a list of
-   where someone shops is personal information, which Google's terms say not
-   to send to the free tier. The same adapter serves both, so this can change
-   later without code.
+   Decision: both work, and the owner can switch in Settings without a code
+   change. The key counts as free until the owner says its project is paid. On
+   the free tier, a `merchant` task stays off until the owner turns it on after
+   reading, in one plain sentence, that Google may use what is sent to improve
+   its products and that people may read it. `financial` is never sent there.
+   Recommendation shown beside the choice: paid, which costs cents at this
+   volume, because a list of where someone shops is personal information.
+   Trade-off: a wrong "paid" answer is not caught; the app cannot check it.
 
 7. **Limits and failures?**
    Decision: one queue per provider in the server, with batching, a daily call
