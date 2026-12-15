@@ -60,7 +60,7 @@ test.describe('Budget over time', () => {
     await page
       .getByRole('button', { name: 'Transfer to another category' })
       .click();
-    await page.locator('[data-popover] input').first().fill('100');
+    await budgetPage.fillMove('100');
     await budgetPage.pickCategory('General');
     await expect(budgetPage.budgeted('Restaurants')).toHaveText('200.00');
     await expect(budgetPage.budgeted('General')).toHaveText('600.00');
@@ -80,7 +80,7 @@ test.describe('Budget over time', () => {
     await expect(budgetPage.toBudget).toHaveText('100.00');
     await budgetPage.toBudget.click();
     await page.getByRole('button', { name: 'Move to a category' }).click();
-    await page.locator('[data-popover] input').first().fill('100');
+    await budgetPage.fillMove('100');
     await budgetPage.pickCategory('Gift');
     await expect(budgetPage.budgeted('Gift')).toHaveText('175.00');
     await expect(budgetPage.toBudget).toHaveText('0.00');
@@ -112,7 +112,7 @@ test.describe('Budget over time', () => {
     const settingsPage = await navigation.goToSettingsPage();
     await settingsPage.useBudgetType('Tracking');
     budgetPage = await navigation.goToBudgetOverTimePage();
-    await expect(budgetPage.root.getByText('Saved')).toBeVisible();
+    await expect(budgetPage.root.getByText('Projected savings')).toBeVisible();
     await expect(budgetPage.toBudget).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Cover / })).toHaveCount(0);
 

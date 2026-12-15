@@ -130,6 +130,7 @@ describe('buildOverTime', () => {
       budgeted: 50_00,
       left: -30_00,
       rollsOver: false,
+      isOverspent: true,
     });
     expect([received, available]).toEqual([4_210_00, 215_00]);
   });
@@ -228,6 +229,22 @@ describe('buildOverTime', () => {
     ]);
   });
 
+  it('keeps a row for a hidden group that has a budget and no spending', () => {
+    const away = group('away', [{ id: 'trip' }], { hidden: true });
+    const result = buildOverTime({
+      ...base,
+      groups: [food, away],
+      sheets: [
+        sheet('2026-12', [food, away], {
+          groceries: [10_00, 20_00],
+          trip: [0, 5_00],
+        }),
+      ],
+    });
+    expect(result.months[0].budgeted).toBe(25_00);
+    expect(result.hasRest).toBe(true);
+  });
+
   it('reads a tracking budget, where nothing is covered', () => {
     const month = sheet('2026-12', [food], { groceries: [20_00, 10_00] });
     const result = buildOverTime({
@@ -237,12 +254,19 @@ describe('buildOverTime', () => {
       sheets: [
         {
           ...month,
-          cells: { ...month.cells, 'total-budgeted': 10_00, 'real-saved': 5 },
+          cells: {
+            ...month.cells,
+            'total-budgeted': 10_00,
+            'real-saved': 5,
+            'total-saved': 9,
+          },
         },
       ],
     });
     expect(result.months[0].budgeted).toBe(10_00);
-    expect(result.available).toBe(5);
+    // The month is not over: as in the table, what it is to save.
+    expect([result.available, result.isProjected]).toEqual([9, true]);
     expect(result.overspent).toEqual([]);
+    expect(result.groups[0].categories[0].isOverspent).toBe(true);
   });
 });

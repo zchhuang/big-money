@@ -1,4 +1,4 @@
-import { Trans } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
@@ -6,6 +6,7 @@ import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
 
 import { Link } from '#components/common/Link';
+import { useLocale } from '#hooks/useLocale';
 import { useNavigate } from '#hooks/useNavigate';
 import { SheetNameProvider } from '#hooks/useSheetName';
 
@@ -24,6 +25,7 @@ type OverTimeContentProps = Extract<OverTimeState, { kind: 'ready' }> & {
 export function OverTimeContent({
   budgetType,
   month,
+  loadingMonth,
   bounds,
   budget,
   onSelectMonth,
@@ -31,7 +33,8 @@ export function OverTimeContent({
 }: OverTimeContentProps) {
   const { isNarrowWidth, atLeastMediumWidth } = useResponsive();
   const navigate = useNavigate();
-  const overspent = new Set(budget.overspent.map(({ id }) => id));
+  const locale = useLocale();
+  const { t } = useTranslation();
 
   function onShowActivity(categoryId: string) {
     if (isNarrowWidth) {
@@ -67,6 +70,19 @@ export function OverTimeContent({
         onBudgetAction={onBudgetAction}
       />
       <View
+        role="status"
+        style={{
+          position: loadingMonth === null ? 'absolute' : undefined,
+          fontSize: 12,
+          color: theme.pageTextSubdued,
+        }}
+      >
+        {loadingMonth !== null &&
+          t('Loading {{month}}…', {
+            month: monthUtils.format(loadingMonth, 'MMMM yyyy', locale),
+          })}
+      </View>
+      <View
         style={{
           display: 'grid',
           gridTemplateColumns: atLeastMediumWidth
@@ -100,9 +116,10 @@ export function OverTimeContent({
             group={group}
             month={month}
             current={monthUtils.currentMonth()}
-            needsAttention={group.categories.some(({ id }) =>
-              overspent.has(id),
+            needsAttention={group.categories.some(
+              ({ isOverspent }) => isOverspent,
             )}
+            onSelectMonth={onSelectMonth}
             onBudgetAction={onBudgetAction}
             onShowActivity={onShowActivity}
           />

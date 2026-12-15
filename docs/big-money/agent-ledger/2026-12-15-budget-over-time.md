@@ -17,4 +17,13 @@
   per-category averages and templates, and income budgets (tracking).
 - **E2E:** `createTestFile()` ends on the table, where the older tests start;
   `goToBudgetOverTimePage()` opens the new view.
+- **Review fixes:**
+  - Offline, react-query held back reads that need no network.
+    `queryDefaults.ts` (in #117) sets `networkMode: 'always'` for every query
+    and change, and the tests' client uses it too.
+  - `layOutColumns.ts` is the bars' geometry, with refunds below zero.
+  - `isOverspent` is per category and opens a group in both budget types;
+    `overspent` stays envelope only, for the Cover button.
+  - E2E: `InitialFocus` takes the focus one tick after a menu opens, so
+    `fillMove()` waits for it; typing sooner lost the category.
 - **Checks:** see the PR's Testing section.

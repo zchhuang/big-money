@@ -10,25 +10,30 @@ import { ToBudgetMovementMenu } from '#components/budget/envelope/ToBudgetMoveme
 
 import { Amount } from './Amount';
 import type { BudgetType } from './overTimeModel';
+import { useFigureLabel } from './useFigureLabel';
 
 type AvailableFigureProps = {
   budgetType: BudgetType;
   value: number;
+  /** Tracking: the month is not over. */
+  isProjected: boolean;
   month: string;
   onBudgetAction: (month: string, action: string, arg?: unknown) => void;
 };
 
 /**
  * Envelope: the money with no category yet; press it to assign, hold or
- * cover. Tracking: what the month has saved.
+ * cover. Tracking: what the month saved, or is to save.
  */
 export function AvailableFigure({
   budgetType,
   value,
+  isProjected,
   month,
   onBudgetAction,
 }: AvailableFigureProps) {
   const { t } = useTranslation();
+  const labelOf = useFigureLabel();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const close = () => setIsOpen(false);
@@ -39,7 +44,11 @@ export function AvailableFigure({
     return (
       <View>
         <span style={labelStyle}>
-          <Trans>Saved</Trans>
+          {isProjected ? (
+            <Trans>Projected savings</Trans>
+          ) : (
+            <Trans>Saved</Trans>
+          )}
         </span>
         <span style={{ fontSize: 22, fontWeight: 500, color }}>
           <Amount value={value} />
@@ -55,7 +64,7 @@ export function AvailableFigure({
       <Button
         ref={triggerRef}
         variant="bare"
-        aria-label={t('To budget')}
+        aria-label={labelOf(t('To budget'), value)}
         onPress={() => setIsOpen(true)}
         style={{ padding: 0, borderRadius: 2, fontSize: 22, fontWeight: 500 }}
       >

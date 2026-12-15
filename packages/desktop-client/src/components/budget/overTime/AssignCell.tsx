@@ -10,6 +10,7 @@ import { theme } from '@actual-app/components/theme';
 import { useFormat } from '#hooks/useFormat';
 
 import { Amount } from './Amount';
+import { useFigureLabel } from './useFigureLabel';
 
 type AssignCellProps = {
   name: string;
@@ -22,15 +23,23 @@ export function AssignCell({ name, value, onAssign }: AssignCellProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const format = useFormat();
+  const labelOf = useFigureLabel();
   const [isEditing, setIsEditing] = useState(false);
+  // A key that ends the editing leaves the focus on the figure; a press
+  // elsewhere takes it there.
+  const [isFocusKept, setIsFocusKept] = useState(false);
   const label = t('Budgeted for {{name}}', { name });
 
   if (!isEditing) {
     return (
       <Button
         variant="bare"
-        aria-label={label}
-        onPress={() => setIsEditing(true)}
+        autoFocus={isFocusKept}
+        aria-label={labelOf(label, value)}
+        onPress={() => {
+          setIsFocusKept(false);
+          setIsEditing(true);
+        }}
         style={{
           minHeight: isNarrowWidth ? styles.mobileMinHeight : undefined,
           display: 'inline-flex',
@@ -53,10 +62,14 @@ export function AssignCell({ name, value, onAssign }: AssignCellProps) {
       inputMode="decimal"
       defaultValue={format.forEdit(value)}
       onFocus={event => event.currentTarget.select()}
-      onEnter={(_, event) => event.currentTarget.blur()}
+      onEnter={(_, event) => {
+        setIsFocusKept(true);
+        event.currentTarget.blur();
+      }}
       onEscape={(_, event) => {
         // Leaving the field saves it, so put the old figure back first.
         event.currentTarget.value = format.forEdit(value);
+        setIsFocusKept(true);
         event.currentTarget.blur();
       }}
       onUpdate={text => {
