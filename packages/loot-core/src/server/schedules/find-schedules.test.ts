@@ -1,8 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
 
 import * as db from '#server/db';
 import { loadMappings } from '#server/db/mappings';
 import { loadRules } from '#server/transactions/transaction-rules';
+import * as months from '#shared/months';
+import { subDays } from '#shared/months';
 
 import { findSchedules } from './find-schedules';
 
@@ -114,4 +117,140 @@ describe('schedule discovery against the budget ledger', () => {
       );
     },
   );
+  // Two weekdays each, so at least one is not the day this test runs on.
+  it.each([
+    ['1st and 3rd Tuesday', 'TU', [1, 3], '2025-06-03'],
+    ['1st and 3rd Friday', 'FR', [1, 3], '2025-01-03'],
+    ['2nd and 4th Tuesday', 'TU', [2, 4], '2026-11-10'],
+    ['2nd and 4th Friday', 'FR', [2, 4], '2025-01-10'],
+  ] as const)(
+    'finds a payment made every %s, whatever day it is today',
+    async (_name, type, weeks, latest) => {
+      const account = await db.insertAccount({
+        name: 'Bank',
+        offbudget: 0,
+        closed: 0,
+      });
+      const payee = await db.insertPayee({ name: 'Twice a month' });
+      await loadMappings();
+      // Three months of it. The nth weekday of a month falls in its nth seven
+      // days.
+      for (let weeksAgo = 0; weeksAgo < 13; weeksAgo++) {
+        const date = subDays(latest, weeksAgo * 7);
+        const nth = Math.ceil(Number(date.slice(8)) / 7);
+        if (nth === weeks[0] || nth === weeks[1]) {
+          await db.insertTransaction({ account, payee, date, amount: -4200 });
+        }
+      }
+      const [suggestion] = await findSchedules();
+      expect(suggestion.date).toMatchObject({
+        frequency: 'monthly',
+        patterns: weeks.map(value => ({ type, value })),
+      });
+    },
+  );
+
+  describe('series that stopped', () => {
+    let today: MockInstance<typeof months.currentDay>;
+    beforeEach(() => {
+      today = vi.spyOn(months, 'currentDay').mockReturnValue('2026-12-15');
+    });
+    afterEach(() => today.mockRestore());
+
+    async function suggestAfter(dates: string[], latest: string) {
+      const account = await db.insertAccount({
+        name: 'Card',
+        offbudget: 0,
+        closed: 0,
+      });
+      const payee = await db.insertPayee({ name: 'Service' });
+      const shop = await db.insertPayee({ name: 'Shop' });
+      await loadMappings();
+      for (const date of dates) {
+        await db.insertTransaction({ account, payee, date, amount: -1500 });
+      }
+      await db.insertTransaction({
+        account,
+        payee: shop,
+        date: latest,
+        amount: -700,
+      });
+      return findSchedules();
+    }
+    const monthly = ['2024-01-05', '2024-02-05', '2024-03-05', '2024-04-05'];
+    const weekly = Array.from({ length: 12 }, (_, i) =>
+      subDays('2024-04-05', i * 7),
+    );
+    const yearly = ['2023-03-01', '2024-03-01'];
+
+    // Expected on April 12; a period of 7 days allows 5 days late. Weekly
+    // charges also fit a monthly rhythm, which must not bring them back.
+    // Expected on May 5; a period of 31 days allows 17 days late.
+    it.each([
+      ['weekly', weekly, '2024-04-17', 1],
+      ['weekly', weekly, '2024-04-18', 0],
+      ['weekly', weekly, '2024-04-25', 0],
+      ['weekly', weekly, '2024-05-10', 0],
+      ['monthly', monthly, '2024-05-22', 1],
+      ['monthly', monthly, '2024-05-23', 0],
+      // Expected on March 1; a period of 365 days allows 184 days late.
+      ['yearly', yearly, '2025-09-01', 1],
+      ['yearly', yearly, '2025-09-02', 0],
+    ])(
+      'judges a %s charge by half its period: %j, latest %s, suggested %i',
+      async (_name, dates, latest, count) => {
+        expect(await suggestAfter(dates, latest)).toHaveLength(count);
+      },
+    );
+
+    it('ignores a row entered ahead of time', async () => {
+      today.mockReturnValue('2024-04-20');
+      const quarterly = ['2023-10-05', '2024-01-05', '2024-04-05'];
+      expect(await suggestAfter(quarterly, '2024-10-20')).toHaveLength(1);
+    });
+
+    it('does not hide another amount at the same merchant', async () => {
+      const account = await db.insertAccount({
+        name: 'Card',
+        offbudget: 0,
+        closed: 0,
+      });
+      const payee = await db.insertPayee({ name: 'Service' });
+      await loadMappings();
+      for (const date of weekly) {
+        await db.insertTransaction({ account, payee, date, amount: -3000 });
+      }
+      // The monthly charge is due on the 1st; the weekly one ended April 5.
+      for (const date of ['2024-02-01', '2024-03-01', '2024-04-01']) {
+        await db.insertTransaction({ account, payee, date, amount: -1499 });
+      }
+      const shop = await db.insertPayee({ name: 'Shop' });
+      await loadMappings();
+      await db.insertTransaction({
+        account,
+        payee: shop,
+        date: '2024-04-25',
+        amount: -700,
+      });
+      expect((await findSchedules()).map(({ amount }) => amount)).toEqual([
+        -1499,
+      ]);
+    });
+
+    it('is not brought back by later purchases on other days', async () => {
+      const dates = [
+        '2022-03-01',
+        '2023-03-01',
+        '2024-08-20',
+        '2024-08-29',
+        '2024-09-25',
+      ];
+      expect(await suggestAfter(dates, '2024-10-01')).toEqual([]);
+    });
+
+    it('keeps them when the account itself has no newer transactions', async () => {
+      // Every date here is years before today.
+      expect(await suggestAfter(monthly, '2024-04-06')).toHaveLength(1);
+    });
+  });
 });

@@ -13,6 +13,7 @@ import {
   closeAndDownloadBudget,
   uploadBudget,
 } from './budgetfiles/budgetfilesSlice';
+import { scheduleSuggestionQueries } from './components/schedules/queries';
 import { pushModal } from './modals/modalsSlice';
 import { addNotification } from './notifications/notificationsSlice';
 import type { Notification } from './notifications/notificationsSlice';
@@ -66,6 +67,10 @@ export function listenForSyncEvent(store: AppStore, queryClient: QueryClient) {
         }),
       );
     }
+  });
+
+  const unlistenSuggestions = listen('schedule-suggestions-updated', () => {
+    void queryClient.invalidateQueries(scheduleSuggestionQueries.pending());
   });
 
   let attemptedSyncRepair = false;
@@ -154,6 +159,18 @@ export function listenForSyncEvent(store: AppStore, queryClient: QueryClient) {
         void queryClient.invalidateQueries({
           queryKey: reportQueries.lists(),
         });
+      }
+
+      if (
+        // A dismissal is a preference, and a schedule's amounts are its rule
+        tables.includes('preferences') ||
+        // Closing an account drops its suggestions
+        tables.includes('accounts') ||
+        tables.includes('schedules') ||
+        tables.includes('rules') ||
+        tables.includes('payee_mapping')
+      ) {
+        void queryClient.invalidateQueries(scheduleSuggestionQueries.pending());
       }
     } else if (event.type === 'error') {
       let notif: Notification | null = null;
@@ -456,5 +473,6 @@ export function listenForSyncEvent(store: AppStore, queryClient: QueryClient) {
   return () => {
     unlistenUnauthorized();
     unlistenSuccess();
+    unlistenSuggestions();
   };
 }

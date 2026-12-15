@@ -12,8 +12,10 @@ import { send } from '@actual-app/core/platform/client/connection';
 import { format as formatDate } from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
 import {
-  discoveryKey,
-  readDismissedCandidates,
+  dismissalPrefs,
+  isDismissed,
+  readDismissedKeys,
+  restoreDismissedPrefs,
 } from '@actual-app/core/shared/schedule-discovery';
 import type { DiscoverScheduleEntity } from '@actual-app/core/types/models';
 // @ts-strict-ignore
@@ -30,8 +32,9 @@ import {
   useSelectedDispatch,
   useSelectedItems,
 } from '#hooks/useSelected';
-import { useSyncedPref } from '#hooks/useSyncedPref';
+import { mergeSyncedPrefs, saveSyncedPrefs } from '#prefs/prefsSlice';
 import { aqlQuery } from '#queries/aqlQuery';
+import { useDispatch, useSelector } from '#redux';
 import { getRecurringDescription } from '#util/schedule';
 
 import { ScheduleAmountCell } from './SchedulesTable';
@@ -204,6 +207,7 @@ function DiscoverSchedulesTable({
 
 export function DiscoverSchedules() {
   const { t } = useTranslation();
+  const dispatch = useDispatch();
 
   const {
     data,
@@ -212,7 +216,11 @@ export function DiscoverSchedules() {
     refetch,
   } = useQuery({
     queryKey: ['schedules', 'discovery'],
-    queryFn: () => send('schedule/discover'),
+    queryFn: async () => {
+      // Another device may have dismissed some since this budget opened.
+      dispatch(mergeSyncedPrefs(await send('preferences/get')));
+      return send('schedule/discover');
+    },
     // Preserve candidate IDs and partial-creation retries throughout this review.
     staleTime: Infinity,
     refetchOnWindowFocus: false,
@@ -220,12 +228,10 @@ export function DiscoverSchedules() {
     gcTime: 0,
     retry: false,
   });
-  const [dismissedPref, setDismissedPref] = useSyncedPref(
-    'dismissed-schedule-candidates',
-  );
-  const dismissed = readDismissedCandidates(dismissedPref);
+  const syncedPrefs = useSelector(state => state.prefs.synced);
+  const dismissed = readDismissedKeys(syncedPrefs);
   const schedules = (data || []).filter(
-    schedule => !dismissed.includes(discoveryKey(schedule)),
+    schedule => !isDismissed(schedule, dismissed),
   );
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState(false);
@@ -281,10 +287,8 @@ export function DiscoverSchedules() {
   }
 
   function onDismiss() {
-    const keys = schedules
-      .filter(s => selectedInst.items.has(s.id))
-      .map(discoveryKey);
-    setDismissedPref(JSON.stringify([...new Set([...dismissed, ...keys])]));
+    const selected = schedules.filter(s => selectedInst.items.has(s.id));
+    void dispatch(saveSyncedPrefs({ prefs: dismissalPrefs(selected) }));
     selectedInst.dispatch({ type: 'select-none' });
   }
 
@@ -354,10 +358,16 @@ export function DiscoverSchedules() {
               gap: 10,
             }}
           >
-            {dismissed.length > 0 && (
+            {dismissed.size > 0 && (
               <Button
                 isDisabled={creating}
-                onPress={() => setDismissedPref('[]')}
+                onPress={() => {
+                  void dispatch(
+                    saveSyncedPrefs({
+                      prefs: restoreDismissedPrefs(syncedPrefs),
+                    }),
+                  );
+                }}
               >
                 <Trans>Restore dismissed</Trans>
               </Button>

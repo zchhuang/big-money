@@ -15,6 +15,7 @@ import { useSchedules } from '#hooks/useSchedules';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 
+import { ReviewSuggestionsButton } from './ReviewSuggestionsButton';
 import { SchedulesTable } from './SchedulesTable';
 import type { ScheduleItemAction } from './SchedulesTable';
 
@@ -95,6 +96,7 @@ export function Schedules() {
             padding: '0 0 15px',
           }}
         >
+          <ReviewSuggestionsButton />
           <View
             style={{
               flex: 1,
