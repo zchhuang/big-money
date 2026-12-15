@@ -1063,6 +1063,28 @@ on never floods the inbox with history.
 implemented). W10.2 needs the server reachable from the phone over HTTPS with
 a certificate the phone trusts. W10.4 follows W4.2.
 
+### W11. One Layer for AI Models
+
+**Progress (2026-12-15):** planned in `plans/w11-model-layer.md`, approved by
+the owner. Milestone 1 is implemented: the server module, Gemini and local
+adapters, the settings and a connection test ([INFERENCE.md](INFERENCE.md),
+L035). A call to the real Gemini API is unverified.
+
+**Owns:** how any feature asks a model: tasks, providers, what each may see,
+limits and the usage record. W3 and W4 own what is done with the answers.
+
+- **W11.1 — The layer and a connection test:** implemented.
+- **W11.2 — Category suggestions in Review:** next, with an accuracy report on
+  invented transactions.
+- **W11.3 — Recurring payments and merchant names**, feeding W4.
+- **W11.4 — The CLI on the same tasks.**
+
+**Done when:** everything works with AI off, which is the default; no data
+reaches a provider its class does not allow; and no suggestion is applied
+without the owner accepting it.
+
+**Dependencies:** W6.1 profiles (implemented). W11.2 follows W3.1.
+
 ## Delivery Gates and Sequencing
 
 | Gate                           | Required outcome                                                                                                            | Workstreams                                   |

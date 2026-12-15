@@ -867,6 +867,8 @@ describe('restore refuses a running server', () => {
     (await accountDb()).close();
   });
 
+  // Three restores in one test take about 5 seconds on a CI runner, which is
+  // the default limit.
   it('while the server holds the data folder, and holds it while restoring', async () => {
     const server = tryAcquireServerLock(dataDir);
     expect(server).not.toBeNull();
@@ -909,7 +911,7 @@ describe('restore refuses a running server', () => {
     const after = tryAcquireServerLock(dataDir);
     expect(after).not.toBeNull();
     after?.release();
-  });
+  }, 30_000);
 });
 
 describe('restore refuses hostile archives', () => {

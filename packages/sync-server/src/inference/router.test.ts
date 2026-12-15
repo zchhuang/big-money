@@ -1,0 +1,202 @@
+import { format } from 'node:util';
+
+import createDebug from 'debug';
+import express from 'express';
+import request from 'supertest';
+import { onTestFinished } from 'vitest';
+
+import { getAccountDb } from '#account-db';
+import { readEncryptionKey } from '#plaid/user-ownership-migration';
+import { profileOf, withConnectorSecretsKey } from '#profiles/secrets-testing';
+
+import { geminiReply, startFakeProvider } from './fake-provider';
+import type { FakeProvider } from './fake-provider';
+
+import { createInference, createInferenceRouter } from './index';
+
+// The routes on the server's own account database. The server owner is
+// genericAdmin (valid-token); genericUser is another person with a profile of
+// their own. Invented keys only, and a fake provider on this machine.
+withConnectorSecretsKey();
+const OWNER = 'valid-token';
+const OTHER = 'valid-token-user';
+const KEY = 'fixture-gemini-key-0001';
+
+let provider: FakeProvider;
+
+function clear() {
+  getAccountDb().mutate('DELETE FROM inference_usage');
+  getAccountDb().mutate('DELETE FROM inference_settings');
+}
+
+beforeEach(async () => {
+  clear();
+  provider = await startFakeProvider();
+  provider.answerJson(200, geminiReply('{"answer":"ready"}'));
+});
+afterEach(async () => {
+  await provider.stop();
+  clear();
+});
+
+const app = express()
+  .use(express.json())
+  .use(
+    createInferenceRouter(caller => {
+      const vaultKey = readEncryptionKey();
+      return vaultKey
+        ? createInference(getAccountDb().db, vaultKey, caller, {
+            geminiUrl: provider.url,
+          })
+        : null;
+    }),
+  );
+
+function read(token: string) {
+  return request(app).get('/settings').set('x-actual-token', token);
+}
+function change(token: string, body: object) {
+  return request(app)
+    .patch('/settings')
+    .set('x-actual-token', token)
+    .send(body);
+}
+function test(token: string) {
+  return request(app).post('/test').set('x-actual-token', token);
+}
+
+describe('/inference', () => {
+  it('sets a profile up and tests it, without ever answering or logging the key', async () => {
+    const previous = createDebug.disable();
+    createDebug.enable('*');
+    const logs = [
+      vi.spyOn(createDebug, 'log').mockImplementation(() => undefined),
+      ...(['log', 'warn', 'error', 'info'] as const).map(level =>
+        vi.spyOn(console, level).mockImplementation(() => undefined),
+      ),
+    ];
+    try {
+      const saved = await change(OWNER, { enabled: true, geminiKey: KEY });
+      expect(saved.status).toBe(200);
+      expect(saved.body.data).toMatchObject({
+        enabled: true,
+        hasGeminiKey: true,
+        geminiTier: 'free',
+      });
+      const tested = await test(OWNER);
+      expect(tested.body).toEqual({
+        status: 'ok',
+        data: {
+          status: 'ok',
+          value: 'ready',
+          provenance: {
+            provider: 'gemini',
+            model: 'gemini-3.1-flash-lite',
+            task: 'connection-test',
+            version: 1,
+          },
+        },
+      });
+      expect(provider.received[0].headers['x-goog-api-key']).toBe(KEY);
+
+      provider.answerJson(401, {
+        error: { code: 'authentication', message: `bad key ${KEY}` },
+      });
+      const refused = await test(OWNER);
+      expect(refused.body.data).toEqual({
+        status: 'none',
+        reason: 'unavailable',
+        problem: 'key-refused',
+      });
+      const badKey = await change(OWNER, { geminiKey: `${KEY} with spaces` });
+      expect(badKey.status).toBe(400);
+
+      const settings = await read(OWNER);
+      expect(settings.body.data.usage).toEqual({ today: 2, month: 2 });
+      for (const response of [saved, tested, refused, badKey, settings]) {
+        expect(response.text).not.toContain(KEY);
+      }
+      const logged = logs
+        .flatMap(log => log.mock.calls)
+        .map(args => format(...args))
+        .join('\n');
+      expect(logged).not.toContain(KEY);
+    } finally {
+      for (const log of logs) log.mockRestore();
+      createDebug.enable(previous);
+    }
+  });
+
+  it("keeps each person's settings to their own profile", async () => {
+    await change(OWNER, { enabled: true, geminiKey: KEY, dailyCap: 7 });
+    await change(OTHER, { dailyCap: 9 });
+
+    // Their own, which is off and has no key: nothing leaves.
+    expect((await read(OTHER)).body.data).toMatchObject({
+      enabled: false,
+      hasGeminiKey: false,
+      dailyCap: 9,
+    });
+    expect((await test(OTHER)).body.data).toMatchObject({ reason: 'off' });
+    expect(provider.received).toEqual([]);
+
+    // Naming the owner's profile does not open it.
+    const named = { 'X-Actual-Profile-Id': profileOf('genericAdmin') };
+    const denied = [
+      await read(OTHER).set(named),
+      await change(OTHER, { geminiKey: null, enabled: false }).set(named),
+      await test(OTHER).set(named),
+    ];
+    for (const response of denied) {
+      expect(response.status).toBe(403);
+      expect(response.body.reason).toBe('profile-access-denied');
+    }
+    expect(provider.received).toEqual([]);
+    expect((await read(OWNER)).body.data).toMatchObject({
+      enabled: true,
+      hasGeminiKey: true,
+      dailyCap: 7,
+    });
+
+    const signedOut = await request(app).get('/settings');
+    expect(signedOut.status).toBe(401);
+  });
+
+  it('lets only the server owner name a local server', async () => {
+    // The shared test fixtures make both people owners.
+    const setOwner = (owner: 0 | 1) =>
+      getAccountDb().mutate('UPDATE users SET owner = ? WHERE id = ?', [
+        owner,
+        'genericUser',
+      ]);
+    setOwner(0);
+    onTestFinished(() => void setOwner(1));
+    const local = { localAddress: provider.url, localModel: 'fixture' };
+    for (const body of [local, { provider: 'local' }]) {
+      const refused = await change(OTHER, body);
+      expect(refused.status).toBe(403);
+      expect(refused.body.reason).toBe('local-address-owner-only');
+    }
+    expect((await read(OTHER)).body.data).toMatchObject({
+      canUseLocal: false,
+      provider: 'gemini',
+      localAddress: null,
+    });
+    expect((await change(OWNER, local)).body.data).toMatchObject({
+      canUseLocal: true,
+      localAddress: provider.url,
+    });
+  });
+
+  it('cannot be set up without the key that would seal its own', async () => {
+    vi.stubEnv('PLAID_ENCRYPTION_KEY', '');
+    for (const response of [
+      await read(OWNER),
+      await change(OWNER, { geminiKey: KEY }),
+      await test(OWNER),
+    ]) {
+      expect(response.status).toBe(503);
+      expect(response.body.reason).toBe('inference-no-key');
+    }
+  });
+});
