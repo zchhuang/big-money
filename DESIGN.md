@@ -129,8 +129,8 @@ Working rules:
 Big Money feels like a terminal you trust: dark, dense, and direct. It is opened
 most days, often late, to clear a review queue, check balances, and see whether
 every source is still collecting. Density is high, feedback is instant, and
-decoration is close to zero. Monospace figures carry the screen, and one gold
-signal color marks the thing to act on.
+decoration is close to zero. Aligned tabular figures carry the screen, and one
+gold signal color marks the thing to act on.
 
 The system rejects stock-Actual styling (purple accent, navy sidebar,
 light-first), fintech gloss (gradients, glass, neon glow), and hacker cosplay
