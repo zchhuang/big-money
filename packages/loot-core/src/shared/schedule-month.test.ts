@@ -2,11 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { RecurConfig } from '#types/models';
 
-import {
-  getNextExpected,
-  getScheduleMonth,
-  getScheduleMonthStart,
-} from './schedule-month';
+import * as monthUtils from './months';
+import { getNextExpected, getScheduleMonth } from './schedule-month';
 import type { MonthSchedule, ScheduleTransaction } from './schedule-month';
 
 const TODAY = '2026-12-15';
@@ -22,9 +19,8 @@ const ACCOUNTS = {
 function bill(
   date: RecurConfig | string,
   next_date: string | null,
-  other: Partial<MonthSchedule> & { dateOp?: 'is' | 'isapprox' } = {},
+  other: Partial<MonthSchedule> = {},
 ): MonthSchedule {
-  const { dateOp = 'isapprox', ...fields } = other;
   return {
     id: 'bill',
     completed: false,
@@ -35,8 +31,7 @@ function bill(
     _amount: -1000,
     _amountOp: 'is',
     _date: date,
-    _conditions: [{ field: 'date', op: dateOp, value: date }],
-    ...fields,
+    ...other,
   } as MonthSchedule;
 }
 
@@ -196,12 +191,9 @@ describe('what became of each date', () => {
     expect(month.paid.amount).toBe(-1100);
   });
 
-  it('wants the exact day when the schedule posts by itself', () => {
+  it('takes each day for itself when the schedule is daily', () => {
     const daily: RecurConfig = { frequency: 'daily', start: '2026-12-14' };
-    const month = monthOf(
-      [bill(daily, '2026-12-15', { posts_transaction: true })],
-      [paid('2026-12-14')],
-    );
+    const month = monthOf([bill(daily, '2026-12-15')], [paid('2026-12-14')]);
     expect(states(month).slice(0, 2)).toEqual([
       '2026-12-14 paid',
       '2026-12-15 due',
@@ -262,13 +254,85 @@ describe('late payments from earlier months', () => {
     ]);
   });
 
-  it('move from left to paid when they are paid', () => {
-    const month = monthOf(
-      [bill(monthly('2026-01-28'), '2026-11-28')],
-      [paid('2026-12-03')],
+  it('leave the current month when they are paid, for the month they were due', () => {
+    const schedules = [bill(monthly('2026-01-28'), '2026-11-28')];
+    const payments = [paid('2026-12-03')];
+    expect(states(monthOf(schedules, payments))).toEqual([
+      '2026-12-28 upcoming',
+    ]);
+    expect(monthOf(schedules, payments, { month: '2026-11' }).paid.amount).toBe(
+      -1000,
     );
-    expect(states(month)).toEqual(['2026-11-28 paid', '2026-12-28 upcoming']);
+  });
+
+  it('stay owed when one payment comes for two of them', () => {
+    const month = monthOf([late], [paid('2026-12-03')]);
+    expect(states(month)).toEqual([
+      '2026-10-28 overdue',
+      '2026-12-28 upcoming',
+    ]);
+    expect(month.overdue).toMatchObject({ amount: -1000, count: 1 });
+  });
+});
+
+describe('which date a payment is for', () => {
+  const tenth = monthly('2026-01-10');
+  const everyMonth = (day: string, months: number[]) =>
+    months.map(month => paid(`2026-${String(month).padStart(2, '0')}-${day}`));
+
+  it('does not change with later payments', () => {
+    const month = monthOf(
+      [bill(tenth, '2027-01-10')],
+      everyMonth('10', [6, 7, 8, 9, 10, 11, 12]),
+      { month: '2026-08' },
+    );
+    expect(states(month)).toEqual(['2026-08-10 paid']);
+    expect(month.paid).toMatchObject({ amount: -1000, count: 1 });
+  });
+
+  it('is the next month when its rent is paid in the last days of this one', () => {
+    const rent = [bill(monthly('2026-01-01'), '2027-01-01')];
+    const payments = [...everyMonth('01', [11, 12]), paid('2026-12-30')];
+    const options = { today: '2026-12-30' };
+    expect(monthOf(rent, payments, options).paid.amount).toBe(-1000);
+    expect(
+      monthOf(rent, payments, { ...options, month: '2027-01' }),
+    ).toMatchObject({ paid: { amount: -1000 }, left: { count: 0 } });
+  });
+
+  it('is the coming one when it is paid early', () => {
+    const month = monthOf(
+      [bill(monthly('2026-01-20'), '2026-12-20')],
+      [paid('2026-11-20'), paid('2026-12-15')],
+    );
+    expect(states(month)).toEqual(['2026-12-20 paid']);
     expect(month.paid.amount).toBe(-1000);
+    expect(month.left.count).toBe(0);
+  });
+
+  it('is the free one when the nearer is already paid', () => {
+    // Fifteen days after one date, and fifteen before the other.
+    const month = monthOf(
+      [bill(monthly('2026-01-20'), '2026-12-20')],
+      [paid('2026-11-20'), paid('2026-12-05')],
+    );
+    expect(states(month)).toEqual(['2026-12-20 paid']);
+  });
+
+  it('is the only one of a single payment, however early', () => {
+    const month = monthOf(
+      [bill('2026-12-20', '2026-12-20')],
+      [paid('2026-11-02')],
+    );
+    expect(states(month)).toEqual(['2026-12-20 paid']);
+    expect(month.left.count).toBe(0);
+    expect(
+      states(
+        monthOf([bill('2026-12-20', '2026-12-20')], [paid('2026-11-02')], {
+          month: '2026-11',
+        }),
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -286,8 +350,17 @@ describe('the totals', () => {
     const month = monthOf(
       [transfer, salary, bill(monthly('2026-01-20'), '2026-12-20')],
       [
-        paid('2026-12-14', -5000, { schedule: 'saving' }),
-        paid('2026-12-14', 5000, { schedule: 'saving', account: 'savings' }),
+        paid('2026-12-14', -5000, {
+          id: 'out',
+          schedule: 'saving',
+          transfer_id: 'in',
+        }),
+        paid('2026-12-14', 5000, {
+          id: 'in',
+          schedule: 'saving',
+          account: 'savings',
+          transfer_id: 'out',
+        }),
       ],
     );
     expect(month.occurrences[0]).toMatchObject({
@@ -304,7 +377,14 @@ describe('the totals', () => {
   it('count paying off a loan as a payment, once', () => {
     const month = monthOf(
       [bill(monthly('2026-01-05'), '2027-01-05', { _payee: 'to-loan' })],
-      [paid('2026-12-05'), paid('2026-12-05', 1000, { account: 'car-loan' })],
+      [
+        paid('2026-12-05', -1000, { id: 'out', transfer_id: 'in' }),
+        paid('2026-12-05', 1000, {
+          id: 'in',
+          account: 'car-loan',
+          transfer_id: 'out',
+        }),
+      ],
     );
     expect(month.paid).toMatchObject({ amount: -1000, count: 1 });
   });
@@ -317,9 +397,88 @@ describe('the totals', () => {
           _account: null,
         }),
       ],
-      [paid('2026-12-14', 1000, { account: 'b' }), paid('2026-12-14')],
+      [
+        paid('2026-12-14', 1000, {
+          id: 'in',
+          account: 'b',
+          transfer_id: 'out',
+        }),
+        paid('2026-12-14', -1000, { id: 'out', transfer_id: 'in' }),
+      ],
     );
     expect(month.occurrences.map(({ amount }) => amount)).toEqual([-1000]);
+  });
+
+  it('count one side of a transfer, whoever the schedule says it pays', () => {
+    const sides = [
+      paid('2026-12-10', -1000, { id: 'out', transfer_id: 'in' }),
+      paid('2026-12-10', 1000, {
+        id: 'in',
+        account: 'loan',
+        transfer_id: 'out',
+      }),
+    ];
+    for (const _account of ['checking', null]) {
+      const month = monthOf(
+        [bill(monthly('2026-01-10'), '2027-01-10', { _account })],
+        sides,
+      );
+      expect(month.paid).toMatchObject({ amount: -1000, count: 1 });
+      expect(month.occurrences[0].transactions.map(({ id }) => id)).toEqual([
+        'out',
+      ]);
+    }
+  });
+
+  it('count a split whole, not its parts or the transfers they made', () => {
+    const month = monthOf(
+      [bill(monthly('2026-01-10'), '2027-01-10')],
+      [
+        paid('2026-12-10', -1000, { id: 'whole' }),
+        paid('2026-12-10', -300, {
+          id: 'part',
+          parent_id: 'whole',
+          transfer_id: 'arrived',
+        }),
+        paid('2026-12-10', 300, {
+          id: 'arrived',
+          account: 'savings',
+          transfer_id: 'part',
+        }),
+      ],
+    );
+    expect(month.paid).toMatchObject({ amount: -1000, count: 1 });
+  });
+
+  it('take money arriving for income when the schedule has no amount', () => {
+    const month = monthOf(
+      [bill(monthly('2026-01-10'), '2027-01-10', { _amount: null })],
+      [paid('2026-12-10', 3000)],
+    );
+    expect(month.paid.count).toBe(0);
+    expect(month.received).toMatchObject({ amount: 3000, count: 1 });
+  });
+
+  it('keep a bill a bill when money comes back for it', () => {
+    const month = monthOf(
+      [
+        bill(monthly('2026-01-10'), '2027-01-10', {
+          _amount: null,
+          kind: 'bill',
+        }),
+      ],
+      [paid('2026-12-10', 3000)],
+    );
+    expect(month.received.count).toBe(0);
+    expect(month.paid).toMatchObject({ amount: 3000, count: 1 });
+  });
+
+  it('say how many dates have no payment linked', () => {
+    const month = monthOf([
+      bill({ frequency: 'weekly', start: '2026-12-01' }, '2026-12-15'),
+    ]);
+    expect(month.unmatched).toMatchObject({ amount: -2000, count: 2 });
+    expect(month.left).toMatchObject({ amount: -3000, count: 3 });
   });
 
   it('say when they rest on an estimate, until the real amount is known', () => {
@@ -357,18 +516,130 @@ describe('the totals', () => {
   });
 });
 
-it('asks for payments back to two due dates before the month, or the oldest one owed', () => {
-  const yearly: RecurConfig = { frequency: 'yearly', start: '2020-10-01' };
-  expect(getScheduleMonthStart([], '2026-12')).toBe('2026-12-01');
-  expect(getScheduleMonthStart([bill(yearly, '2027-10-01')], '2026-12')).toBe(
-    '2024-11-29',
+/** The same numbers every run, so a failure can be run again. */
+function randomFrom(seed: number) {
+  let state = seed;
+  return (below: number) => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return Math.floor((state / 2147483648) * below);
+  };
+}
+
+type Event = 'on time' | 'early' | 'late' | 'twice' | 'skipped' | 'missed';
+
+/**
+ * A year and more of one schedule, written down as it happens: each payment
+ * is made for a date the test knows, so nothing here asks the code which.
+ */
+function makeHistory(seed: number) {
+  const random = randomFrom(seed);
+  const isWeekly = random(3) === 0;
+  const interval = isWeekly ? 1 + random(2) : 1;
+  const day = String(1 + random(28)).padStart(2, '0');
+  const first = isWeekly
+    ? monthUtils.addDays('2025-10-01', random(14))
+    : `2025-10-${day}`;
+  const dates = Array.from({ length: isWeekly ? 70 : 17 }, (_, index) =>
+    isWeekly
+      ? monthUtils.addDays(first, index * 7 * interval)
+      : `${monthUtils.addMonths('2025-10', index)}-${day}`,
   );
-  expect(
-    getScheduleMonthStart(
-      [bill(monthly('2026-01-05'), '2026-03-05')],
-      '2026-12',
-    ),
-  ).toBe('2026-03-05');
+  const mostEarly = isWeekly ? interval : 5;
+  const mostLate = isWeekly ? 2 * interval : 10;
+  const settledCount = dates.filter(date => date < TODAY).length;
+  // The last dates may all be missed: those are what is owed.
+  const owed = random(4) === 0 ? 1 + random(2) : 0;
+
+  const transactions: ScheduleTransaction[] = [];
+  const truth = new Map<string, { event: Event; ids: string[] }>();
+  dates.slice(0, settledCount).forEach((date, index) => {
+    const events: Event[] = [
+      'on time',
+      'on time',
+      'early',
+      'late',
+      'twice',
+      'skipped',
+      'missed',
+    ];
+    const event =
+      index >= settledCount - owed ? 'missed' : events[random(events.length)];
+    const days =
+      event === 'early'
+        ? [-1 - random(mostEarly)]
+        : event === 'late'
+          ? [1 + random(mostLate)]
+          : event === 'twice'
+            ? [0, 1 + random(mostEarly)]
+            : event === 'on time'
+              ? [0]
+              : [];
+    const ids = days.map((offset, part) => {
+      const id = `${date}#${part}`;
+      transactions.push(
+        paid(monthUtils.addDays(date, offset), -(100 + random(900)), { id }),
+      );
+      return id;
+    });
+    truth.set(date, { event, ids });
+  });
+
+  const schedule = bill(
+    isWeekly ? { frequency: 'weekly', interval, start: first } : monthly(first),
+    dates[settledCount - owed],
+  );
+  return {
+    schedule,
+    transactions,
+    truth,
+    firstOwed: dates[settledCount - owed],
+  };
+}
+
+describe('histories made at random', () => {
+  const months = Array.from({ length: 18 }, (_, index) =>
+    monthUtils.addMonths('2025-09', index),
+  );
+
+  it.each(Array.from({ length: 300 }, (_, seed) => seed + 1))(
+    'are read back as they happened (%i)',
+    seed => {
+      const { schedule, transactions, truth, firstOwed } = makeHistory(seed);
+      const amounts = new Map(
+        transactions.map(({ id, amount }) => [id, amount]),
+      );
+      const seen: string[] = [];
+
+      for (const month of months) {
+        const result = monthOf([schedule], transactions, { month });
+        for (const occurrence of result.occurrences) {
+          const expected = truth.get(occurrence.date);
+          const ids = occurrence.transactions.map(({ id }) => id).sort();
+          expect([occurrence.date, ids]).toEqual([
+            occurrence.date,
+            expected?.ids ?? [],
+          ]);
+          seen.push(...ids);
+          if (expected && ids.length === 0) {
+            expect(occurrence.state).toBe(
+              occurrence.date < firstOwed ? 'unmatched' : 'overdue',
+            );
+          }
+        }
+        const paidHere = [...truth]
+          .filter(([date]) => date.startsWith(month))
+          .flatMap(([, { ids }]) => ids)
+          .reduce((sum, id) => sum + (amounts.get(id) ?? 0), 0);
+        expect(result.paid.amount).toBe(paidHere);
+        const known = result.occurrences.filter(
+          ({ state }) => state !== 'paid' && state !== 'unmatched',
+        );
+        expect(result.left.count).toBe(known.length);
+      }
+      // Every payment, in one month and no other.
+      expect(seen.sort()).toEqual([...amounts.keys()].sort());
+    },
+  );
 });
 
 describe('the next date after a month', () => {

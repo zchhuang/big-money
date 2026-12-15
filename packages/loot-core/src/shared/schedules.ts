@@ -192,6 +192,26 @@ export function getHasTransactionsQuery(schedules) {
   return query.filter({ $or: filters });
 }
 
+/**
+ * Every transaction linked to a schedule, for working out what each was for
+ * (`schedule-month.ts`). Parts of splits are told from the whole by
+ * `parent_id`; deleted transactions are left out, as everywhere.
+ */
+export function getLinkedTransactionsQuery() {
+  return q('transactions')
+    .filter({ schedule: { $ne: null } })
+    .options({ splits: 'all' })
+    .select([
+      'id',
+      'schedule',
+      'account',
+      'date',
+      'amount',
+      'parent_id',
+      'transfer_id',
+    ]);
+}
+
 type ScheduleRuleOptions = IRuleOptions & {
   byDayOfMonth?: number[];
   byDayOfWeek?: [string, number][];

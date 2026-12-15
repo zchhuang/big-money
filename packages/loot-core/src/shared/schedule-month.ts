@@ -4,10 +4,8 @@ import type { RecurConfig, ScheduleEntity } from '#types/models';
 import * as monthUtils from './months';
 import { getScheduleKind } from './schedule-kind';
 import type { ScheduleAccounts } from './schedule-kind';
-import {
-  getScheduledAmount,
-  getScheduleOccurrenceMatchStartDate,
-} from './schedules';
+import { getMatchingRange, matchPayments } from './schedule-matching';
+import { getScheduledAmount } from './schedules';
 
 /** Money leaving, money arriving, or money moved between the owner's accounts. */
 export type ScheduleFlow = 'payment' | 'income' | 'transfer';
@@ -24,13 +22,17 @@ export type OccurrenceState =
   | 'upcoming'
   | 'unmatched';
 
-/** A transaction linked to a schedule. Parents of splits only, not the parts. */
+/** A transaction linked to a schedule, as `getLinkedTransactionsQuery` reads it. */
 export type ScheduleTransaction = {
   id: string;
   schedule: ScheduleEntity['id'];
   account: string;
   date: string;
   amount: number;
+  /** For a part of a split, the whole. */
+  parent_id?: string | null;
+  /** For a transfer, its other side. */
+  transfer_id?: string | null;
 };
 
 export type ScheduleOccurrence = {
@@ -70,16 +72,13 @@ export type ScheduleMonth = {
   overdue: MonthTotal;
   received: MonthTotal;
   toCome: MonthTotal;
+  /** Payment dates with nothing linked to them; in no other total. */
+  unmatched: MonthTotal;
 };
 
 export type MonthSchedule = Pick<
   ScheduleEntity,
-  | 'id'
-  | 'completed'
-  | 'kind'
-  | 'posts_transaction'
-  | '_amountOp'
-  | '_conditions'
+  'id' | 'completed' | 'kind' | '_amountOp'
 > & {
   next_date: string | null;
   _account: string | null;
@@ -90,7 +89,10 @@ export type MonthSchedule = Pick<
 
 type ScheduleMonthOptions = {
   schedules: readonly MonthSchedule[];
-  /** Linked transactions from `getScheduleMonthStart` on. */
+  /**
+   * Every transaction linked to the schedules, whatever the month: which date
+   * a payment is for depends on the ones around it.
+   */
   transactions: readonly ScheduleTransaction[];
   accounts: ScheduleAccounts;
   /** `YYYY-MM` */
@@ -98,47 +100,23 @@ type ScheduleMonthOptions = {
   today: string;
 };
 
-const AFTER_EVERY_DATE = '9999-12-31';
-
 const DAYS_IN_PERIOD = { daily: 1, weekly: 7, monthly: 31, yearly: 366 };
 
-/**
- * The first day whose linked transactions can matter to the month. A payment
- * belongs to the latest due date it could be for, so each schedule needs its
- * last due dates before the month too, however far apart they are.
- */
-export function getScheduleMonthStart(
-  schedules: readonly MonthSchedule[],
-  month: string,
-): string {
-  return schedules.reduce((earliest, schedule) => {
-    const start = getStart(schedule, month);
-    return start < earliest ? start : earliest;
-  }, monthUtils.firstDayOfMonth(month));
-}
-
+/** How far apart a schedule's dates are, about. A single one has a year around it. */
 function getPeriodDays({ _date }: MonthSchedule) {
-  return _date != null && typeof _date === 'object'
-    ? DAYS_IN_PERIOD[_date.frequency] * (_date.interval ?? 1)
-    : DAYS_IN_PERIOD.monthly;
-}
-
-function getStart(schedule: MonthSchedule, month: string) {
-  const { next_date } = schedule;
-  const first = monthUtils.firstDayOfMonth(month);
-  const start = monthUtils.subDays(
-    first,
-    Math.max(62, getPeriodDays(schedule) * 2),
-  );
-  return next_date != null && next_date < start ? next_date : start;
+  if (_date == null || typeof _date === 'string') {
+    return DAYS_IN_PERIOD.yearly;
+  }
+  const days = DAYS_IN_PERIOD[_date.frequency] * (_date.interval ?? 1);
+  return days / Math.max(1, _date.patterns?.length ?? 1);
 }
 
 /**
  * Every scheduled payment of a month, what became of it, and the totals.
  *
- * What counts as paid follows the app's own rule for moving a schedule on
- * (`getScheduleOccurrenceMatchStartDate`), so a date still waiting here is the
- * one the app is waiting on.
+ * Each payment is for exactly one date (`matchPayments`), worked out over the
+ * schedule's whole history, and counts in that date's month whatever day it was
+ * made. The month is only cut out at the end, so every month agrees.
  */
 export function getScheduleMonth({
   schedules,
@@ -156,17 +134,9 @@ export function getScheduleMonth({
     bySchedule.set(transaction.schedule, [...others, transaction]);
   }
 
-  // The current month takes on what was still owed when it began, and keeps it
-  // once paid, so paying a late bill moves it from left to paid.
-  const isInMonth = ({ date, state, transactions }: ScheduleOccurrence) => {
-    if (date >= first || !isCurrentMonth) {
-      return date >= first && date <= last;
-    }
-    return (
-      state === 'overdue' ||
-      (state === 'paid' && transactions.some(paid => paid.date >= first))
-    );
-  };
+  // The current month takes on what is still owed from before it.
+  const isInMonth = ({ date, state }: ScheduleOccurrence) =>
+    date >= first ? date <= last : isCurrentMonth && state === 'overdue';
 
   const occurrences = schedules
     .flatMap(schedule =>
@@ -174,8 +144,7 @@ export function getScheduleMonth({
         schedule,
         transactions: bySchedule.get(schedule.id) ?? [],
         flow: getFlow(schedule, accounts),
-        isBetweenAccounts: staysInOwnAccounts(schedule, accounts),
-        start: getStart(schedule, month),
+        start: first,
         end: last,
         today,
       }),
@@ -199,6 +168,7 @@ export function getScheduleMonth({
     overdue: total('payment', 'overdue'),
     received: total('income', 'paid'),
     toCome: total('income', 'overdue', 'due', 'upcoming'),
+    unmatched: total('payment', 'unmatched'),
   };
 }
 
@@ -213,37 +183,25 @@ export function getNextExpected({
   after,
 }: {
   schedule: MonthSchedule;
-  /** The schedule's own linked transactions. */
+  /** The schedule's own linked transactions, all of them. */
   transactions: readonly ScheduleTransaction[];
   accounts: ScheduleAccounts;
   after: string;
 }): ScheduleOccurrence | null {
-  if (schedule.completed || schedule.next_date == null) {
+  if (schedule.next_date == null) {
     return null;
   }
-  const dates = getDates(
-    schedule,
-    monthUtils.addDays(after, 1),
-    monthUtils.addDays(after, Math.max(62, getPeriodDays(schedule) * 2)),
+  return (
+    getOccurrences({
+      schedule,
+      transactions,
+      flow: getFlow(schedule, accounts),
+      start: monthUtils.addDays(after, 1),
+      end: monthUtils.addDays(after, Math.max(62, getPeriodDays(schedule) * 2)),
+      // Nothing after `after` is late yet.
+      today: after,
+    }).find(({ date, state }) => date > after && state === 'upcoming') ?? null
   );
-  const waitingFrom = getFirstUnpaidDate(
-    schedule,
-    dates,
-    getOwnSide(schedule, transactions, staysInOwnAccounts(schedule, accounts)),
-  );
-  const date =
-    waitingFrom > after ? waitingFrom : dates.find(next => next > after);
-  if (date == null || date === AFTER_EVERY_DATE) {
-    return null;
-  }
-  return {
-    scheduleId: schedule.id,
-    date,
-    state: 'upcoming',
-    flow: getFlow(schedule, accounts),
-    transactions: [],
-    ...getExpectedAmount(schedule),
-  };
 }
 
 export function sumOccurrences(
@@ -269,18 +227,11 @@ function getFlow(
   return kind === 'income' || kind === 'transfer' ? kind : 'payment';
 }
 
-function staysInOwnAccounts(
-  { _payee }: MonthSchedule,
-  { transferAccounts }: ScheduleAccounts,
-) {
-  return _payee != null && transferAccounts.has(_payee);
-}
-
+/** A schedule's dates from `start` to `end`, and what is owed from before. */
 function getOccurrences({
   schedule,
   transactions,
   flow,
-  isBetweenAccounts,
   start,
   end,
   today,
@@ -288,20 +239,59 @@ function getOccurrences({
   schedule: MonthSchedule;
   transactions: readonly ScheduleTransaction[];
   flow: ScheduleFlow;
-  isBetweenAccounts: boolean;
   start: string;
   end: string;
   today: string;
 }): ScheduleOccurrence[] {
-  const dates = getDates(schedule, start, end);
-  const own = getOwnSide(schedule, transactions, isBetweenAccounts);
-  const waitingFrom = getFirstUnpaidDate(schedule, dates, own);
-  const settled = dates.filter(date => date < waitingFrom);
-  const { byDate, others } = assign(schedule, settled, own);
+  const { next_date } = schedule;
+  const payments = getPayments(schedule, transactions);
+  const periodDays = getPeriodDays(schedule);
+  const range = getMatchingRange(payments, periodDays);
+  const ends = [start, end, next_date, range?.start, range?.end]
+    .filter(date => date != null)
+    .sort();
+  const dates = getDates(schedule, ends[0], ends[ends.length - 1]);
+  const { byDate, others } = matchPayments({
+    payments,
+    dates,
+    periodDays,
+    waitingDate: next_date,
+  });
+
+  // Nothing says which way a schedule without an amount goes until money moves.
+  const latest = payments.reduce<ScheduleTransaction | null>(
+    (last, payment) =>
+      last == null || payment.date > last.date ? payment : last,
+    null,
+  );
+  const getFlowOf = (amount: number | undefined) =>
+    schedule._amount == null &&
+    schedule.kind == null &&
+    flow === 'payment' &&
+    (amount ?? 0) > 0
+      ? 'income'
+      : flow;
+
+  const getPaid = (
+    date: string,
+    paidBy: ScheduleTransaction[],
+  ): ScheduleOccurrence => {
+    const amount = paidBy.reduce((sum, payment) => sum + payment.amount, 0);
+    return {
+      scheduleId: schedule.id,
+      date,
+      state: 'paid',
+      flow: getFlowOf(amount),
+      amount,
+      isAbout: false,
+      range: null,
+      transactions: paidBy,
+    };
+  };
 
   const expected = {
     scheduleId: schedule.id,
-    flow,
+    flow: getFlowOf(latest?.amount),
     transactions: [],
     ...getExpectedAmount(schedule),
   };
@@ -310,40 +300,20 @@ function getOccurrences({
     ...dates.flatMap((date): ScheduleOccurrence[] => {
       const paidBy = byDate.get(date);
       if (paidBy) {
-        return [getPaid(schedule, flow, date, paidBy)];
+        return [getPaid(date, paidBy)];
       }
       if (schedule.completed) {
         return [];
       }
-      if (date < waitingFrom) {
+      if (next_date == null || date < next_date) {
         return [{ ...expected, date, state: 'unmatched' }];
       }
       const state =
         date < today ? 'overdue' : date === today ? 'due' : 'upcoming';
       return [{ ...expected, date, state }];
     }),
-    ...others.map(transaction =>
-      getPaid(schedule, flow, transaction.date, [transaction]),
-    ),
+    ...others.map(payment => getPaid(payment.date, [payment])),
   ];
-}
-
-function getPaid(
-  schedule: MonthSchedule,
-  flow: ScheduleFlow,
-  date: string,
-  transactions: ScheduleTransaction[],
-): ScheduleOccurrence {
-  return {
-    scheduleId: schedule.id,
-    date,
-    state: 'paid',
-    flow,
-    amount: transactions.reduce((sum, { amount }) => sum + amount, 0),
-    isAbout: false,
-    range: null,
-    transactions,
-  };
 }
 
 /** What a schedule expects each time, before anything is paid. */
@@ -367,113 +337,78 @@ export function getExpectedAmount({
   };
 }
 
+/** Dates by range, as every month shown asks for the same history again. */
+const expandedDates = new WeakMap<RecurConfig, Map<string, string[]>>();
+
+function expandDates(date: RecurConfig | string, start: string, end: string) {
+  if (typeof date === 'string') {
+    return getScheduleDates(date, { start, end });
+  }
+  const ranges = expandedDates.get(date) ?? new Map<string, string[]>();
+  expandedDates.set(date, ranges);
+  const range = `${start}/${end}`;
+  const dates =
+    ranges.get(range) ??
+    getScheduleDates(
+      date.skipWeekend
+        ? { ...date, weekendSolveMode: date.weekendSolveMode ?? 'after' }
+        : date,
+      { start, end },
+    );
+  ranges.set(range, dates);
+  return dates;
+}
+
 function getDates(
   { _date, next_date }: MonthSchedule,
   start: string,
   end: string,
 ): string[] {
-  const dates =
-    _date == null
-      ? []
-      : getScheduleDates(
-          typeof _date === 'object' && _date.skipWeekend
-            ? { ..._date, weekendSolveMode: _date.weekendSolveMode ?? 'after' }
-            : _date,
-          { start, end },
-        );
-  const isMissing =
-    next_date != null &&
-    next_date >= start &&
-    next_date <= end &&
-    !dates.includes(next_date);
-  return isMissing ? [...dates, next_date].sort() : dates;
-}
-
-/** A linked transfer links both of its sides; only one of them is the payment. */
-function getOwnSide(
-  { _account, _amount }: MonthSchedule,
-  transactions: readonly ScheduleTransaction[],
-  isBetweenAccounts: boolean,
-) {
-  if (!isBetweenAccounts) {
-    return transactions;
-  }
-  if (_account != null) {
-    return transactions.filter(({ account }) => account === _account);
-  }
-  const isIncoming = _amount != null && getScheduledAmount(_amount) > 0;
-  return transactions.filter(({ amount }) => amount > 0 === isIncoming);
+  const dates = _date == null ? [] : expandDates(_date, start, end);
+  return next_date != null && !dates.includes(next_date)
+    ? [...dates, next_date].sort()
+    : dates;
 }
 
 /**
- * The first date the app is still waiting on. `next_date` moves when the app
- * next runs its schedules, so a payment that has just arrived is not in it yet.
+ * The linked transactions that are payments, each once. A split is counted
+ * whole, so its parts are not payments of their own. A transfer links both of
+ * its sides, and only the one the schedule is about is the payment.
  */
-function getFirstUnpaidDate(
+function getPayments(
   schedule: MonthSchedule,
-  dates: string[],
   transactions: readonly ScheduleTransaction[],
-): string {
-  const { next_date } = schedule;
-  if (schedule.completed || next_date == null) {
-    return AFTER_EVERY_DATE;
-  }
+): ScheduleTransaction[] {
+  const byId = new Map(
+    transactions.map(transaction => [transaction.id, transaction]),
+  );
+  const isPart = ({ parent_id }: ScheduleTransaction) =>
+    parent_id != null && byId.has(parent_id);
 
-  let waitingFrom = next_date;
-  const isPaid = (date: string) => {
-    const matchStart = getScheduleOccurrenceMatchStartDate(schedule, date);
-    return transactions.some(transaction => transaction.date >= matchStart);
-  };
-  while (waitingFrom !== AFTER_EVERY_DATE && isPaid(waitingFrom)) {
-    const current = waitingFrom;
-    waitingFrom = dates.find(date => date > current) ?? AFTER_EVERY_DATE;
-  }
-  return waitingFrom;
+  return transactions.filter(transaction => {
+    if (isPart(transaction)) {
+      return false;
+    }
+    const other =
+      transaction.transfer_id != null && byId.get(transaction.transfer_id);
+    return (
+      !other || (!isPart(other) && isOwnSide(schedule, transaction, other))
+    );
+  });
 }
 
-/** Gives each payment the latest due date it could be for. */
-function assign(
-  schedule: MonthSchedule,
-  dates: string[],
-  transactions: readonly ScheduleTransaction[],
+/** The side on the schedule's account, or else the one going its way. */
+function isOwnSide(
+  { _account, _amount }: MonthSchedule,
+  side: ScheduleTransaction,
+  other: ScheduleTransaction,
 ) {
-  const byDate = new Map<string, ScheduleTransaction[]>();
-  const others: ScheduleTransaction[] = [];
-
-  for (const transaction of transactions) {
-    const date = dates
-      .filter(
-        due =>
-          getScheduleOccurrenceMatchStartDate(schedule, due) <=
-          transaction.date,
-      )
-      .at(-1);
-    if (date == null) {
-      others.push(transaction);
-    } else {
-      byDate.set(date, [...(byDate.get(date) ?? []), transaction]);
-    }
+  if ((side.account === _account) !== (other.account === _account)) {
+    return side.account === _account;
   }
-
-  // Paid further ahead than the app looks: the due date before it then has two
-  // payments and this one has none.
-  dates.forEach((date, index) => {
-    const before = byDate.get(dates[index - 1]);
-    if (byDate.has(date) || before == null || before.length < 2) {
-      return;
-    }
-    const latest = before.reduce((a, b) => (b.date > a.date ? b : a));
-    const isCloser =
-      monthUtils.differenceInCalendarDays(date, latest.date) <
-      monthUtils.differenceInCalendarDays(latest.date, dates[index - 1]);
-    if (isCloser) {
-      byDate.set(
-        dates[index - 1],
-        before.filter(transaction => transaction !== latest),
-      );
-      byDate.set(date, [latest]);
-    }
-  });
-
-  return { byDate, others };
+  if (side.amount === other.amount) {
+    return side.id < other.id;
+  }
+  const isIncoming = _amount != null && getScheduledAmount(_amount) > 0;
+  return side.amount > other.amount === isIncoming;
 }

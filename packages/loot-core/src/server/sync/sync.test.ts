@@ -1,10 +1,14 @@
 // @ts-strict-ignore
 import { getClock, Timestamp } from '@actual-app/crdt';
 
+import { aqlQuery } from '#server/aql';
 import * as db from '#server/db';
+import { loadMappings } from '#server/db/mappings';
 import * as prefs from '#server/prefs';
+import { createSchedule, updateSchedule } from '#server/schedules/app';
 import * as sheet from '#server/sheet';
 import * as mockSyncServer from '#server/tests/mockSyncServer';
+import { loadRules } from '#server/transactions/transaction-rules';
 import { q } from '#shared/query';
 
 import * as encoder from './encoder';
@@ -452,5 +456,43 @@ describe('Sync account balance cells', () => {
     expect(recomputed).toContain('__global!onbudget-accounts-balance');
     expect(recomputed).toContain('__global!account-group-balance-g1-on');
     expect(recomputed).not.toContain('__global!balance-acct1');
+  });
+});
+
+describe('Sync schedules', () => {
+  const readKind = async () =>
+    (await aqlQuery(q('schedules').filter({ id: 'gym' }).select('kind')))
+      .data[0]?.kind;
+
+  async function onDevice(func: () => Promise<void>) {
+    await asSecondClient(async () => {
+      await loadMappings();
+      await loadRules();
+      await fullSync();
+      await func();
+      await fullSync();
+    });
+  }
+
+  it('carries a kind from one device to another, and its changes back', async () => {
+    void prefs.loadPrefs();
+
+    await onDevice(async () => {
+      await createSchedule({
+        schedule: { id: 'gym', kind: 'subscription' },
+        conditions: [{ op: 'is', field: 'date', value: '2026-12-20' }],
+      });
+    });
+    await onDevice(async () => {
+      expect(await readKind()).toBe('subscription');
+      await updateSchedule({ schedule: { id: 'gym', kind: 'bill' } });
+    });
+    await onDevice(async () => {
+      expect(await readKind()).toBe('bill');
+      await updateSchedule({ schedule: { id: 'gym', kind: null } });
+    });
+    await onDevice(async () => {
+      expect(await readKind()).toBeNull();
+    });
   });
 });
