@@ -52,7 +52,8 @@
     "#connectors/*": "./src/connectors/*.ts",
     "#profiles/*": "./src/profiles/*.ts",
     "#alerts/*": "./src/alerts/*.ts",
-    "#backups/*": "./src/backups/*.ts"
+    "#backups/*": "./src/backups/*.ts",
+    "#inference/*": "./src/inference/*.ts"
   },
   "publishConfig": {
     "imports": {
@@ -90,7 +91,8 @@
       "#connectors/*": "./build/src/connectors/*.js",
       "#profiles/*": "./build/src/profiles/*.js",
       "#alerts/*": "./build/src/alerts/*.js",
-      "#backups/*": "./build/src/backups/*.js"
+      "#backups/*": "./build/src/backups/*.js",
+      "#inference/*": "./build/src/inference/*.js"
     }
   },
   "scripts": {

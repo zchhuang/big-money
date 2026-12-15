@@ -21,6 +21,7 @@ is to convert them.
 | `src/profiles/`   | Financial profiles and membership: who owns bank data, which budgets a profile holds                                                                                                                                                                                       | [PROFILES.md](../../docs/big-money/PROFILES.md)                         |
 | `src/alerts/`     | Alerts (W10): sources evaluated as jobs, a profile's alerts and each member's read state, the `/alerts` inbox routes; reads other modules only through their own functions                                                                                                 | [ALERTS.md](../../docs/big-money/ALERTS.md)                             |
 | `src/backups/`    | Whole-server backups: online SQLite snapshot, age-encrypted archive to public keys, local folder target, verified restore, scheduled job with 7/4/12 retention, data-folder lock, optional S3 off-site mirror, on by default with an owner-only `/backups` settings router | [BACKUP.md](../../docs/big-money/BACKUP.md)                             |
+| `src/inference/`  | The model layer (W11): named AI tasks, the data-class policy, Gemini and OpenAI-compatible adapters, a profile's AI settings, the daily cap and usage                                                                                                                      | [INFERENCE.md](../../docs/big-money/INFERENCE.md)                       |
 | `migrations/`     | Schema for these modules, in Actual's server account database                                                                                                                                                                                                              | [Architecture ledger](../../docs/big-money/ARCHITECTURE_LEDGER.md)      |
 
 Both modules follow the
@@ -71,6 +72,9 @@ HTTP and storage.
   not a `setInterval` or a queue of your own. Handlers are idempotent, scope
   stores to `ctx.owner`, honor `ctx.signal`, and throw `PermanentJobError` or
   `RetryableJobError` with a code; other errors are stored without their text.
+- **Models are asked only through `inference/`.** Call a named task; never call
+  a provider or import an adapter. Every task declares its data class, and every
+  caller handles `none`.
 - **Plaid is opt-in.** The server must start and behave as stock Actual when
   `PLAID_ENABLED` is unset, except that Actual's other bank-sync connectors
   store their secrets only with `PLAID_ENCRYPTION_KEY` set (PROFILES.md).

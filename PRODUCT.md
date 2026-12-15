@@ -21,7 +21,8 @@ exists to give one person a complete, trustworthy picture of their money in one
 place: banks, credit cards, Fidelity, Venmo, and PayPal collected automatically,
 reconciled without double counting, categorized with optional local AI, and
 extended with portfolio and subscription tracking. Everything stays on the
-user's own machine. Success looks like trusting the numbers, clearing the review
+user's own machine, unless they turn on a cloud AI model, which is off by
+default. Success looks like trusting the numbers, clearing the review
 queue in a few minutes, and seeing at a glance when a source needs attention.
 
 Big Money is positioned like Copilot Money: the person connects their

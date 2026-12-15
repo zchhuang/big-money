@@ -37,6 +37,7 @@ import { createBackupsRouter } from './backups/router';
 import { backupJobDepsFromEnv, currentBackupSetup } from './backups/runtime';
 import { allowsFixtureData, createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
+import { createInference, createInferenceRouter } from './inference/index';
 import {
   getServerJobs,
   serverJobsHealth,
@@ -187,6 +188,19 @@ app.use(
     },
     profileId => enqueueEvaluation(getServerJobs(), profileId),
   ),
+);
+
+// AI models (W11), off until a person turns them on for their profile. Their
+// key is sealed with the server's vault key, so without it there is nothing
+// to set up; no bank is needed.
+app.use(
+  '/inference',
+  createInferenceRouter(caller => {
+    const vaultKey = alertsVaultKey();
+    return vaultKey
+      ? createInference(getAccountDb().db, vaultKey, caller)
+      : null;
+  }),
 );
 
 if (config.get('corsProxy.enabled')) {

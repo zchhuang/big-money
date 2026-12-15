@@ -28,6 +28,7 @@ import { useMetadataPref } from '#hooks/useMetadataPref';
 import { loadPrefs, saveSyncedPrefs } from '#prefs/prefsSlice';
 import { useDispatch, useSelector } from '#redux';
 
+import { AiSuggestions } from './AiSuggestions';
 import { AuthSettings } from './AuthSettings';
 import { Backups } from './Backups';
 import { BudgetTypeSettings } from './BudgetTypeSettings';
@@ -290,6 +291,7 @@ export function GeneralSettings() {
         <BudgetTypeSettings />
       </SettingsGroup>
       {serverURL && <PhoneNotifications />}
+      {serverURL && <AiSuggestions />}
       {serverURL && (
         <SettingsGroup title={t('Security')}>
           <AuthSettings />
