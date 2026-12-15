@@ -2,9 +2,11 @@
 // Gemini key and one usage row per call.
 import type Database from 'better-sqlite3';
 
+import type { createVault } from '#plaid/vault';
 import type { ProfileSecrets } from '#profiles/secrets';
 
 import type {
+  Failure,
   GeminiTier,
   InferenceSettings,
   Provenance,
@@ -21,7 +23,15 @@ type SettingsRow = {
   local_address: string | null;
   local_model: string | null;
   daily_cap: number;
+  free_merchant_consent: number;
 };
+
+/** When a provider that failed may be asked again, and what went wrong. */
+export type Pause = Failure & { until: number; failures: number };
+type Asked = Pick<Provenance, 'provider' | 'model'>;
+
+/** Answers older than this are asked for again. */
+const ANSWER_LIFE_MS = 180 * 24 * 3_600_000;
 
 export function createInferenceRepository(
   db: Database.Database,
@@ -29,7 +39,10 @@ export function createInferenceRepository(
   profileId: string,
   /** Who is asking: the session's user, or a job's person. */
   callerId: string,
+  vault: ReturnType<typeof createVault>,
 ) {
+  const answerContext = JSON.stringify(['inference-answer-v1', profileId]);
+
   function countOn(day: string) {
     return (
       db
@@ -41,6 +54,8 @@ export function createInferenceRepository(
   }
 
   return {
+    profileId,
+
     /** Runs `fn` in one write transaction, taking the lock before reading. */
     transaction<T>(fn: () => T): T {
       return db.transaction(fn).immediate();
@@ -50,7 +65,7 @@ export function createInferenceRepository(
       const row = db
         .prepare<[string], SettingsRow>(
           `SELECT enabled, provider, gemini_tier, gemini_model, local_address,
-                  local_model, daily_cap
+                  local_model, daily_cap, free_merchant_consent
            FROM inference_settings WHERE profile_id = ?`,
         )
         .get(profileId);
@@ -63,6 +78,7 @@ export function createInferenceRepository(
             localAddress: row.local_address,
             localModel: row.local_model,
             dailyCap: row.daily_cap,
+            freeMerchantConsent: row.free_merchant_consent === 1,
           }
         : null;
     },
@@ -71,8 +87,9 @@ export function createInferenceRepository(
       db.prepare(
         `INSERT OR REPLACE INTO inference_settings
            (profile_id, enabled, provider, gemini_tier, gemini_model,
-            local_address, local_model, daily_cap, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            local_address, local_model, daily_cap,
+            free_merchant_consent, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         profileId,
         settings.enabled ? 1 : 0,
@@ -82,6 +99,7 @@ export function createInferenceRepository(
         settings.localAddress,
         settings.localModel,
         settings.dailyCap,
+        settings.freeMerchantConsent ? 1 : 0,
         now,
       );
     },
@@ -158,6 +176,84 @@ export function createInferenceRepository(
         id,
         profileId,
       );
+    },
+
+    pause({ provider, model }: Asked): Pause | null {
+      return (
+        db
+          .prepare<[string, string, string], Pause>(
+            `SELECT until, failures, reason, problem FROM inference_pauses
+             WHERE profile_id = ? AND provider = ? AND model = ?`,
+          )
+          .get(profileId, provider, model) ?? null
+      );
+    },
+
+    savePause({ provider, model }: Asked, pause: Pause) {
+      db.prepare(
+        `INSERT OR REPLACE INTO inference_pauses
+           (profile_id, provider, model, until, failures, reason, problem)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        profileId,
+        provider,
+        model,
+        pause.until,
+        pause.failures,
+        pause.reason,
+        pause.problem,
+      );
+    },
+
+    /** Forgets one pause, or every one of the profile's. */
+    clearPauses(asked?: Asked) {
+      if (asked) {
+        db.prepare(
+          'DELETE FROM inference_pauses WHERE profile_id = ? AND provider = ? AND model = ?',
+        ).run(profileId, asked.provider, asked.model);
+      } else {
+        db.prepare('DELETE FROM inference_pauses WHERE profile_id = ?').run(
+          profileId,
+        );
+      }
+    },
+
+    /** The answer remembered for `question`, as `{ answer }`, or null. */
+    answer(question: string, now: number): { answer: unknown } | null {
+      const digest = vault.digest(question, answerContext);
+      const row = db
+        .prepare<[string, string, number], { answer: string }>(
+          `SELECT answer FROM inference_answers
+           WHERE profile_id = ? AND digest = ? AND at > ?`,
+        )
+        .get(profileId, digest, now - ANSWER_LIFE_MS);
+      return row
+        ? { answer: vault.open(row.answer, `${answerContext}:${digest}`) }
+        : null;
+    },
+
+    saveAnswers(
+      answers: Array<{ question: string; answer: unknown }>,
+      now: number,
+    ) {
+      db.transaction(() => {
+        const save = db.prepare(
+          `INSERT OR REPLACE INTO inference_answers
+             (profile_id, digest, answer, at) VALUES (?, ?, ?, ?)`,
+        );
+        for (const { question, answer } of answers) {
+          const digest = vault.digest(question, answerContext);
+          save.run(
+            profileId,
+            digest,
+            vault.seal(answer, `${answerContext}:${digest}`),
+            now,
+          );
+        }
+        db.prepare(
+          'DELETE FROM inference_answers WHERE profile_id = ? AND at <= ?',
+        ).run(profileId, now - ANSWER_LIFE_MS);
+      })();
     },
 
     /** Calls on `day` (YYYY-MM-DD) and in its month. */

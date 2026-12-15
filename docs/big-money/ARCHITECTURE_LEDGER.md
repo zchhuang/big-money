@@ -1302,6 +1302,39 @@ Rejected:
 - An environment switch for Gemini's address, to test against: it could send
   the key elsewhere. Tests pass a fake address in code.
 
+### L036 — The server decides what a model is told about a transaction
+
+**Status:** implemented on `claude/w11-category-suggestions` (2026-12-15, W11
+M2). Migration `1798200000000-inference-suggestions`. Contract:
+[INFERENCE.md](INFERENCE.md), [CATEGORIZATION.md](CATEGORIZATION.md).
+
+- **The app sends IDs, not text.** The server finds each transaction in the
+  profile's own bank records and decides there whether it may be asked about
+  and under what name. What a person typed cannot be sent, and the rule holds
+  for any client. The cost: rows with no bank record get no suggestion.
+- **Unknown is left out.** A source must say "merchant" and "not a transfer",
+  and for a cloud provider it must have recognized the business (an
+  `entityId`): a bare merchant name can be a person's. Only a model on the
+  owner's network is asked without that. A round is tied to the provider its
+  rows were chosen for.
+- **Consent is for one key on one tier**, and is taken back when either or the
+  provider changes.
+- **AI is turned off once, by the migration.** Who turned it on in milestone 1
+  agreed to a connection test that sent nothing of theirs.
+- **No second store.** A suggestion is an entry in Review's feedback (L014),
+  source `ai`. The server keeps only a sealed cache of answers, with no
+  transaction in it.
+- **Cap, cache and pause are the profile's, on the server**, so every device
+  shares them.
+
+Rejected:
+
+- Sending payee names from the app: simpler, and it would cover manual rows,
+  but the server could not tell a person from a business.
+- A background job after each bank sync: it would ask about rows the owner's
+  rules or corrections already answer, which only the app knows.
+- Guessing at a person-to-person payment by what a name looks like.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

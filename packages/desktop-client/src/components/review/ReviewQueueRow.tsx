@@ -114,6 +114,10 @@ export function ReviewQueueRow({
       >
         {suggestion.source === 'correction' ? (
           <Trans>from your corrections</Trans>
+        ) : suggestion.source === 'rule' ? (
+          <Trans>matches your rule</Trans>
+        ) : suggestion.source === 'ai' ? (
+          <Trans>suggested by AI</Trans>
         ) : (
           <Trans>suggested</Trans>
         )}

@@ -92,7 +92,12 @@ export function createAppReviewLedger(
         name: string;
         is_income: number;
       }>(
-        'SELECT id, name, is_income FROM categories WHERE tombstone = 0 AND hidden = 0',
+        // A category in a hidden group is hidden too.
+        `SELECT c.id, c.name, c.is_income
+           FROM categories c
+           JOIN category_groups g ON g.id = c.cat_group
+          WHERE c.tombstone = 0 AND c.hidden = 0
+            AND g.tombstone = 0 AND g.hidden = 0`,
       );
       return rows.map(row => ({
         id: row.id,

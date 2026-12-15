@@ -24,6 +24,7 @@ import { HeldReviewSection } from './HeldReviewSection';
 import { PaysBackPicker } from './PaysBackPicker';
 import { isBankRow } from './refundReviewModel';
 import { RefundReviewSection } from './RefundReviewSection';
+import { ReviewAiNotice } from './ReviewAiNotice';
 import { ReviewKeyLegend } from './ReviewKeyLegend';
 import { describeReviewOutcome, describeReviewProblem } from './reviewMessages';
 import {
@@ -156,18 +157,23 @@ export function ReviewQueuePage() {
     );
   }
 
+  // Says which suggestion was on screen: another may have replaced it since.
+  function shownSuggestions(targets: ReviewQueueItem[]) {
+    return targets.flatMap(item =>
+      hasSuggestion(item) && item.suggestion
+        ? [{ id: item.id, shown: item.suggestion.category }]
+        : [],
+    );
+  }
+
   function accept(targets: ReviewQueueItem[]) {
-    const withSuggestion = targets.filter(hasSuggestion);
-    if (withSuggestion.length > 0) {
-      void review.categorize(withSuggestion.map(item => ({ id: item.id })));
-    }
+    const shown = shownSuggestions(targets);
+    if (shown.length > 0) void review.categorize(shown);
   }
 
   function dismiss(targets: ReviewQueueItem[]) {
-    const withSuggestion = targets.filter(hasSuggestion);
-    if (withSuggestion.length > 0) {
-      void review.dismiss(withSuggestion.map(item => item.id));
-    }
+    const shown = shownSuggestions(targets);
+    if (shown.length > 0) void review.dismiss(shown);
   }
 
   function toggle(id: string) {
@@ -269,6 +275,7 @@ export function ReviewQueuePage() {
                 ? t('1 needs a category')
                 : t('{{count}} need a category', { count: items.length })
             : t('Loading…')}
+          {review.isAskingAi && ` · ${t('asking AI…')}`}
         </Text>
       </View>
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
@@ -409,6 +416,7 @@ export function ReviewQueuePage() {
         >
           {statusText}
         </Text>
+        {items.length > 0 && <ReviewAiNotice stopped={review.aiStopped} />}
 
         {review.queue && items.length === 0 ? (
           <View

@@ -51,12 +51,27 @@ const DEFAULTS: InferenceSettings = {
   localAddress: null,
   localModel: null,
   dailyCap: DEFAULT_DAILY_CAP,
+  freeMerchantConsent: false,
 };
 
 export function readInferenceSettings(
   repository: Pick<InferenceRepository, 'settings'>,
 ): InferenceSettings {
   return repository.settings() ?? DEFAULTS;
+}
+
+/** Changing any of these can change who reads what is sent. */
+const ASKS_AGAIN = ['provider', 'geminiTier', 'geminiKey'] as const;
+/** A change to any of these can mend what a provider refused. */
+const RETRIES_AT_ONCE = [
+  ...ASKS_AGAIN,
+  'geminiModel',
+  'localAddress',
+  'localModel',
+] as const;
+
+function isChanged(raw: unknown, field: string) {
+  return isRecord(raw) && raw[field] !== undefined;
 }
 
 const FIELDS = new Set([...Object.keys(DEFAULTS), 'geminiKey']);
@@ -114,6 +129,18 @@ export function createInferenceSettingsService(
       }
       settings.dailyCap = raw.dailyCap;
     }
+    if (raw.freeMerchantConsent !== undefined) {
+      // Agreed to on its own, about what is saved: never beside a change to
+      // who would read it.
+      if (
+        typeof raw.freeMerchantConsent !== 'boolean' ||
+        (raw.freeMerchantConsent &&
+          ASKS_AGAIN.some(field => raw[field] !== undefined))
+      ) {
+        fail('invalid-inference-settings');
+      }
+      settings.freeMerchantConsent = raw.freeMerchantConsent;
+    }
     if (raw.localAddress !== undefined) {
       const address = readLocalAddress(raw.localAddress);
       if ('refused' in address) fail(address.refused);
@@ -148,11 +175,23 @@ export function createInferenceSettingsService(
     change(raw: unknown): InferenceSettingsView {
       const { settings, geminiKey } = readChange(raw);
       return repository.transaction(() => {
-        const next = { ...readInferenceSettings(repository), ...settings };
+        const previous = readInferenceSettings(repository);
+        const next = { ...previous, ...settings };
         if (geminiKey !== undefined) {
           repository.saveGeminiKey(geminiKey);
           // Another key can be another project: free until told otherwise.
           next.geminiTier = settings.geminiTier ?? 'free';
+        }
+        if (
+          geminiKey !== undefined ||
+          next.provider !== previous.provider ||
+          next.geminiTier !== previous.geminiTier
+        ) {
+          next.freeMerchantConsent = false;
+        }
+        // What failed was the setup before this one.
+        if (RETRIES_AT_ONCE.some(field => isChanged(raw, field))) {
+          repository.clearPauses();
         }
         repository.saveSettings(next, now());
         return view();

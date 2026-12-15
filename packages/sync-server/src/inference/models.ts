@@ -30,6 +30,8 @@ export type NoneReason =
  * provider's text.
  */
 export type Problem =
+  /** The free tier may be sent this only once the owner has agreed. */
+  | 'consent-needed'
   | 'key-missing'
   | 'key-refused'
   | 'billing'
@@ -81,6 +83,26 @@ export type TaskDefinition<Input, Output> = {
   check: (output: unknown, input: Input) => Output | null;
 };
 
+/**
+ * A task that asks about many things at once, a batch per call, and whose
+ * answer about each is remembered.
+ */
+export type ItemTask<Item, Context, Answer> = TaskDefinition<
+  { items: Item[]; context: Context },
+  Array<ItemAnswer<Answer>>
+> & {
+  batchSize: number;
+  /** Everything the answer about `item` depends on, besides the model. */
+  cacheKey: (item: Item, context: Context) => string;
+};
+
+/** The answer about one thing. `abstained`: the model was not sure. */
+export type ItemAnswer<Answer> =
+  | { kind: 'answer'; value: Answer }
+  | { kind: 'abstained' }
+  /** Missing, or not one the task accepts. Not remembered. */
+  | { kind: 'invalid' };
+
 /** What an adapter translates into its provider's request. */
 export type ModelRequest = {
   model: string;
@@ -108,6 +130,11 @@ export type InferenceSettings = {
   localAddress: string | null;
   localModel: string | null;
   dailyCap: number;
+  /**
+   * The owner agreed that business names go to Google's free tier. It is
+   * about one key, so another key, tier or provider takes it back.
+   */
+  freeMerchantConsent: boolean;
 };
 
 /** What the app is told: never the key, only whether there is one. */
