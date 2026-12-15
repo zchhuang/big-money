@@ -1,7 +1,8 @@
 // Runs a named task: the one way to a model. Everything that decides whether
-// a request may leave (off, the task's data class, the daily cap) is here,
-// before any adapter, and reads the stored settings itself, so a caller has
-// nothing to pass that could loosen it.
+// a request may leave (off, the task's data class and the owner's consent, a
+// pause after a failure, the daily cap) is here, before any adapter, and reads
+// the stored settings itself for every call, so a caller has nothing to pass
+// that could loosen it.
 import type { Dispatcher } from 'undici';
 
 import { createPrivateNetworkDispatcher } from '#util/ssrf';
@@ -10,14 +11,18 @@ import { readLocalAddress } from './local-address';
 import type {
   Failure,
   InferenceSettings,
+  ItemAnswer,
+  ItemTask,
   ModelReply,
   ModelRequest,
+  Provenance,
+  ProviderId,
   ProviderRequest,
   TaskDefinition,
   TaskResult,
 } from './models';
-import { pacificDay } from './pacific-day';
-import { mayReceive } from './policy';
+import { nextPacificMidnight, pacificDay } from './pacific-day';
+import { refusalFor } from './policy';
 import {
   GEMINI_URL,
   geminiFailure,
@@ -29,16 +34,22 @@ import {
   openAiCompatibleRequest,
   readOpenAiCompatibleReply,
 } from './providers/openai-compatible';
+import { inLane } from './queue';
 import type { InferenceRepository } from './repository';
 import { readInferenceSettings } from './settings-service';
+import { categorize } from './tasks/categorize';
 import { connectionTest } from './tasks/connection-test';
 import { postJson } from './transport';
 import type { TransportResult } from './transport';
 
-const TASKS = { 'connection-test': connectionTest };
+const TASKS = { 'connection-test': connectionTest, categorize };
 
 /** A model on the owner's machine may have to load first. */
 const TIMEOUT_MS = { gemini: 30_000, local: 60_000 };
+
+/** After a failure: half a minute, doubling to an hour. */
+const FIRST_PAUSE_MS = 30_000;
+const LONGEST_PAUSE_MS = 3_600_000;
 
 /** A provider that is set up, with everything needed to ask it. */
 type Route = {
@@ -50,6 +61,9 @@ type Route = {
   failure: (status: number, body: unknown) => Failure;
 };
 
+/** Where a task would go now, and what its answers will be credited to. */
+type Ready = { to: Route; provenance: Provenance; dailyCap: number };
+
 let privateNetwork: Dispatcher | undefined;
 
 // oxlint-disable-next-line typescript/no-explicit-any -- each task has its own input and output
@@ -58,6 +72,28 @@ type InputOf<T> =
   T extends TaskDefinition<infer Input, infer _> ? Input : never;
 type OutputOf<T> =
   T extends TaskDefinition<infer _, infer Output> ? Output : never;
+// oxlint-disable-next-line typescript/no-explicit-any -- as above
+type AnyItemTask = ItemTask<any, any, any>;
+type ItemTaskId<Tasks> = {
+  [Id in keyof Tasks]: Tasks[Id] extends AnyItemTask ? Id : never;
+}[keyof Tasks] &
+  string;
+type ItemOf<T> =
+  T extends ItemTask<infer Item, infer _, infer __> ? Item : never;
+type ContextOf<T> =
+  T extends ItemTask<infer _, infer Context, infer __> ? Context : never;
+type AnswerOf<T> =
+  T extends ItemTask<infer _, infer __, infer Answer> ? Answer : never;
+
+/**
+ * Answers in the order of the items. `null` was not asked about, because of
+ * what `stopped` says.
+ */
+export type ItemsResult<Answer> = {
+  answers: Array<ItemAnswer<Answer> | null>;
+  stopped: Failure | null;
+  provenance: Provenance | null;
+};
 
 export function createInferenceService<
   Tasks extends Record<string, AnyTask> = typeof TASKS,
@@ -107,66 +143,212 @@ export function createInferenceService<
     };
   }
 
+  /** Whether a task may go out now, whatever it would carry. */
+  function ready(task: AnyTask): Ready | Failure {
+    const settings = readInferenceSettings(repository);
+    if (!settings.enabled) return { reason: 'off', problem: null };
+    const refusal = refusalFor(settings, task.dataClass);
+    if (refusal) return refusal;
+    const to = route(settings);
+    if ('reason' in to) return to;
+    return {
+      to,
+      provenance: {
+        provider: settings.provider,
+        model: to.model,
+        task: task.id,
+        version: task.version,
+      },
+      dailyCap: settings.dailyCap,
+    };
+  }
+
+  /** The provider failed: leave it alone for a while, longer each time. */
+  function pauseAfter(failure: Failure, asked: Provenance) {
+    const at = options.now();
+    const failures = (repository.pause(asked)?.failures ?? 0) + 1;
+    repository.savePause(asked, {
+      ...failure,
+      failures,
+      until:
+        failure.problem === 'provider-quota'
+          ? nextPacificMidnight(at)
+          : at +
+            Math.min(
+              LONGEST_PAUSE_MS,
+              FIRST_PAUSE_MS * 2 ** Math.min(failures - 1, 10),
+            ),
+    });
+  }
+
+  /** One request, counted before it leaves. */
+  async function ask(
+    task: AnyTask,
+    input: unknown,
+    { to, provenance, dailyCap }: Ready,
+  ): Promise<{ value: ReturnType<AnyTask['check']> } | Failure> {
+    const at = options.now();
+    const call = repository.reserveCall(
+      { ...provenance, items: task.countItems(input) },
+      dailyCap,
+      at,
+      pacificDay(at),
+    );
+    if (call === null) return { reason: 'rate-limited', problem: 'daily-cap' };
+
+    const reply = readResult(
+      to,
+      await postJson(
+        to.request({
+          model: to.model,
+          ...task.prompt(input),
+          schema: task.schema,
+          maxOutputTokens: task.maxOutputTokens,
+        }),
+        { timeoutMs: to.timeoutMs, dispatcher: to.dispatcher },
+      ),
+    );
+    const value =
+      reply.kind === 'text' ? checkedAnswer(task, reply.text, input) : null;
+    const failure: Failure | null =
+      reply.kind === 'failed'
+        ? reply.failure
+        : value === null
+          ? { reason: 'invalid-output', problem: 'malformed' }
+          : null;
+    repository.finishCall(call, {
+      status: failure ? failure.reason : 'ok',
+      inputTokens: reply.kind === 'text' ? reply.inputTokens : 0,
+      outputTokens: reply.kind === 'text' ? reply.outputTokens : 0,
+    });
+    if (!failure) {
+      repository.clearPauses(provenance);
+      return { value };
+    }
+    // An answer we cannot use says nothing about the next question.
+    if (failure.reason !== 'invalid-output') pauseAfter(failure, provenance);
+    return failure;
+  }
+
   return {
+    /**
+     * One call, now: for something a person is waiting on, so it goes out
+     * even while the provider is paused, and ends the pause if it works.
+     */
     async runTask<Id extends keyof Tasks & string>(
       id: Id,
       input: InputOf<Tasks[Id]>,
     ): Promise<TaskResult<OutputOf<Tasks[Id]>>> {
       const task = tasks[id];
-      const settings = readInferenceSettings(repository);
-      const none = (failure: Failure) =>
-        ({ status: 'none', ...failure }) as const;
+      const to = ready(task);
+      if ('reason' in to) return { status: 'none', ...to };
+      const result = await ask(task, input, to);
+      return 'reason' in result
+        ? { status: 'none', ...result }
+        : { status: 'ok', value: result.value, provenance: to.provenance };
+    },
 
-      if (!settings.enabled) return none({ reason: 'off', problem: null });
-      if (!mayReceive(settings.provider, settings.geminiTier, task.dataClass)) {
-        return none({ reason: 'not-allowed', problem: null });
+    /** Why a task would not go out now, or null. Asks no one. */
+    refusal(id: keyof Tasks & string): Failure | null {
+      const to = ready(tasks[id]);
+      return 'reason' in to ? to : null;
+    },
+
+    /** Who would be asked now, for choosing what to ask. */
+    provider(): ProviderId {
+      return readInferenceSettings(repository).provider;
+    },
+
+    /**
+     * Asks about many things, in as few calls as it takes: each distinct
+     * question once, none that was answered before, a batch at a time behind
+     * whatever this profile is already asking. A failure stops the rest;
+     * answers had by then are kept. `onlyFor` is the provider the items were
+     * chosen for: what may go to one may be too much for another.
+     */
+    async runItems<Id extends ItemTaskId<Tasks>>(
+      id: Id,
+      items: Array<ItemOf<Tasks[Id]>>,
+      context: ContextOf<Tasks[Id]>,
+      { onlyFor }: { onlyFor?: ProviderId } = {},
+    ): Promise<ItemsResult<AnswerOf<Tasks[Id]>>> {
+      type Known = ItemAnswer<AnswerOf<Tasks[Id]>>;
+      const task = tasks[id] as AnyItemTask;
+      const keys = items.map(item => task.cacheKey(item, context));
+      const questions = new Map(keys.map((key, i) => [key, items[i]]));
+      const known = new Map<string, Known>();
+      let stopped: Failure | null = null;
+      let provenance: Provenance | null = null;
+      const lane = `${repository.profileId}:${readInferenceSettings(repository).provider}`;
+
+      while (!stopped && known.size < questions.size) {
+        // Everything is read again for each batch: the owner may have turned
+        // AI off, or another device may have had the answer, since the last.
+        stopped = await inLane(lane, async () => {
+          const to = ready(task);
+          if ('reason' in to) return to;
+          if (onlyFor && to.provenance.provider !== onlyFor) {
+            return { reason: 'not-allowed', problem: null };
+          }
+          if (
+            provenance &&
+            (provenance.model !== to.provenance.model ||
+              provenance.provider !== to.provenance.provider)
+          ) {
+            // Answers are credited to one model: start over with the new one.
+            known.clear();
+          }
+          provenance = to.provenance;
+          const asked = (key: string) =>
+            JSON.stringify([
+              task.id,
+              task.version,
+              to.provenance.provider,
+              to.provenance.model,
+              key,
+            ]);
+          const unknown: string[] = [];
+          for (const key of questions.keys()) {
+            if (known.has(key)) continue;
+            const saved = repository.answer(asked(key), options.now());
+            if (saved) known.set(key, saved.answer as Known);
+            else unknown.push(key);
+          }
+          const batch = unknown.slice(0, task.batchSize);
+          if (batch.length === 0) return null;
+
+          const pause = repository.pause(to.provenance);
+          if (pause && pause.until > options.now()) {
+            return { reason: pause.reason, problem: pause.problem };
+          }
+          const result = await ask(
+            task,
+            { items: batch.map(key => questions.get(key)), context },
+            to,
+          );
+          if ('reason' in result) {
+            if (result.reason !== 'invalid-output') return result;
+            for (const key of batch) known.set(key, { kind: 'invalid' });
+            return null;
+          }
+          const answers: Known[] = result.value;
+          batch.forEach((key, i) => known.set(key, answers[i]));
+          repository.saveAnswers(
+            batch.flatMap((key, i) =>
+              answers[i].kind === 'invalid'
+                ? []
+                : [{ question: asked(key), answer: answers[i] }],
+            ),
+            options.now(),
+          );
+          return null;
+        });
       }
-      const to = route(settings);
-      if ('reason' in to) return none(to);
-
-      const provenance = {
-        provider: settings.provider,
-        model: to.model,
-        task: task.id,
-        version: task.version,
+      return {
+        answers: keys.map(key => known.get(key) ?? null),
+        stopped,
+        provenance,
       };
-      const at = options.now();
-      const call = repository.reserveCall(
-        { ...provenance, items: task.countItems(input) },
-        settings.dailyCap,
-        at,
-        pacificDay(at),
-      );
-      if (call === null) {
-        return none({ reason: 'rate-limited', problem: 'daily-cap' });
-      }
-
-      const reply = readResult(
-        to,
-        await postJson(
-          to.request({
-            model: to.model,
-            ...task.prompt(input),
-            schema: task.schema,
-            maxOutputTokens: task.maxOutputTokens,
-          }),
-          { timeoutMs: to.timeoutMs, dispatcher: to.dispatcher },
-        ),
-      );
-      const value =
-        reply.kind === 'text' ? checkedAnswer(task, reply.text, input) : null;
-      const failure: Failure | null =
-        reply.kind === 'failed'
-          ? reply.failure
-          : value === null
-            ? { reason: 'invalid-output', problem: 'malformed' }
-            : null;
-      repository.finishCall(call, {
-        status: failure ? failure.reason : 'ok',
-        inputTokens: reply.kind === 'text' ? reply.inputTokens : 0,
-        outputTokens: reply.kind === 'text' ? reply.outputTokens : 0,
-      });
-      return failure ? none(failure) : { status: 'ok', value, provenance };
     },
   };
 }

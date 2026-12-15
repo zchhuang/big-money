@@ -16,6 +16,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { Link } from '#components/common/Link';
 
+import { AiCategoriesRow } from './AiCategoriesRow';
 import { aiRefusalText, aiTestFailureText } from './aiReasons';
 import { AiTextSetting } from './AiTextSetting';
 import { SettingsGroup } from './SettingsGroup';
@@ -37,9 +38,10 @@ async function loadSettings(): Promise<Loaded> {
 type TestOutcome = { worked: boolean; text: string };
 
 /**
- * Which AI model may make suggestions (W11 M1), off until turned on: the
- * provider, its key or address, free or paid, a daily limit, and a test that
- * sends nothing of the owner's. The key goes to the server and never back.
+ * Which AI model may make suggestions (W11), off until turned on: the
+ * provider, its key or address, free or paid, what is sent and whether Google's
+ * free tier may have it, a daily limit, and a test that sends nothing of the
+ * owner's. The key goes to the server and never back.
  */
 export function AiSuggestions() {
   const { t } = useTranslation();
@@ -138,7 +140,7 @@ export function AiSuggestions() {
     <SettingsGroup
       title={title}
       description={t(
-        'A model can only suggest: nothing changes until you accept it. So far only the connection test uses it. Category suggestions come next.',
+        'A model can suggest categories for new transactions in Review. It can only suggest: nothing changes until you accept it.',
       )}
     >
       <SettingsRow
@@ -266,7 +268,7 @@ export function AiSuggestions() {
                 description={
                   settings.geminiTier === 'free'
                     ? t(
-                        "Google may use what is sent to a free project to improve its products, and people may read it, so nothing about your money goes there. Paid is recommended: at one person's volume it should cost cents a month.",
+                        "Google may use what is sent to a free project to improve its products, and people may read it, so business names go there only if you allow it below. Paid is recommended: at one person's volume it should cost cents a month.",
                       )
                     : t(
                         'Google does not use what is sent to a paid project to improve its products. It still keeps it for a limited time, 55 days by its documentation, to detect abuse. Big Money cannot check that a project is paid: choose Paid only if it has billing turned on.',
@@ -335,6 +337,15 @@ export function AiSuggestions() {
               </SettingsRow>
             </>
           )}
+          <AiCategoriesRow
+            settings={settings}
+            isSaving={isSaving}
+            onAllow={freeMerchantConsent =>
+              void change('freeMerchantConsent', { freeMerchantConsent })
+            }
+          >
+            {refused('freeMerchantConsent')}
+          </AiCategoriesRow>
           <SettingsRow
             title={t('Daily limit')}
             htmlFor="settings-ai-cap"

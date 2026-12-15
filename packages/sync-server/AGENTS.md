@@ -74,7 +74,8 @@ HTTP and storage.
   `RetryableJobError` with a code; other errors are stored without their text.
 - **Models are asked only through `inference/`.** Call a named task; never call
   a provider or import an adapter. Every task declares its data class, and every
-  caller handles `none`.
+  caller handles `none`. What a task says about a bank transaction is read from
+  the server's record, never from the request.
 - **Plaid is opt-in.** The server must start and behave as stock Actual when
   `PLAID_ENABLED` is unset, except that Actual's other bank-sync connectors
   store their secrets only with `PLAID_ENCRYPTION_KEY` set (PROFILES.md).

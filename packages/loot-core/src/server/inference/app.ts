@@ -1,4 +1,4 @@
-// AI settings and the connection test (W11): calls to the sync server's
+// AI settings, the connection test and category answers (W11): calls to the sync server's
 // /inference routes. They belong to the signed-in person's financial profile,
 // not to a budget, so only the session token is sent. The model itself is
 // only ever called by the server.
@@ -7,7 +7,12 @@ import { createApp } from '#server/app';
 import { PostError } from '#server/errors';
 import { getJSON, patch, post } from '#server/post';
 import { getServer } from '#server/server-config';
-import type { AiSettings, AiSettingsChange, AiTestResult } from '#types/models';
+import type {
+  AiCategories,
+  AiSettings,
+  AiSettingsChange,
+  AiTestResult,
+} from '#types/models';
 
 type Result<T> = { data: T } | { error: string };
 
@@ -29,7 +34,7 @@ async function call<T>(
   }
 }
 
-async function getAiSettings() {
+export async function getAiSettings() {
   return call<AiSettings>((url, headers) =>
     getJSON(`${url}/settings`, headers),
   );
@@ -45,6 +50,19 @@ async function setAiSettings(change: AiSettingsChange) {
 /** Asks the chosen model one fixed question, with nothing of the owner's. */
 async function testAi() {
   return call<AiTestResult>((url, headers) => post(`${url}/test`, {}, headers));
+}
+
+/**
+ * Asks which of `categories` (names) each bank transaction belongs in. The
+ * server looks the transactions up itself and decides what a model is told.
+ */
+export async function askAiCategories(request: {
+  transactions: string[];
+  categories: string[];
+}) {
+  return call<AiCategories>((url, headers) =>
+    post(`${url}/categorize`, request, headers),
+  );
 }
 
 export type InferenceHandlers = {

@@ -2,9 +2,21 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as db from '#server/db';
+import { loadMappings } from '#server/db/mappings';
+import {
+  deleteRule,
+  getRules,
+  insertRule,
+  loadRules,
+} from '#server/transactions/transaction-rules';
+import type {
+  AiCategories,
+  AiSettings,
+  RuleConditionEntity,
+} from '#types/models';
 
 import { createReviewService } from './service';
 import { reviewScope, reviewStatePath } from './storage';
@@ -137,10 +149,14 @@ describe('review service', () => {
       { id: 't2', category: 'food' },
     ]);
     await service().queue();
-    expect(await service().reject(['t3'])).toEqual({ failed: [] });
+    expect(await service().reject([{ id: 't3', shown: 'food' }])).toEqual({
+      failed: [],
+    });
     const rejected = await service().queue();
     expect(rejected.items[0]).toMatchObject({ id: 't3', state: 'rejected' });
-    expect(await service().approve([{ id: 't3' }])).toMatchObject({
+    expect(
+      await service().approve([{ id: 't3', shown: 'food' }]),
+    ).toMatchObject({
       applied: [],
       failed: [{ id: 't3', error: 'no-suggestion' }],
     });
@@ -226,5 +242,568 @@ describe('review service', () => {
     expect((await service().queue()).items.map(item => item.id).sort()).toEqual(
       ['t1', 't2', 't3'],
     );
+  });
+});
+
+describe('asking the AI', () => {
+  type Answer = AiCategories['answers'][string];
+  type Asked = { transactions: string[]; categories: string[] };
+  const isCalled = (value: string): Answer => ({ kind: 'answer', value });
+
+  let asked: Asked[];
+  let settings: { data: AiSettings } | { error: string };
+  /** The server's answer about a bank transaction. */
+  let answerAbout: (bankId: string) => Answer | undefined;
+  let stopped: AiCategories['stopped'];
+  /** Runs while the question is on its way. */
+  let meanwhile: () => Promise<unknown>;
+
+  beforeEach(async () => {
+    asked = [];
+    settings = {
+      data: {
+        enabled: true,
+        provider: 'gemini',
+        geminiTier: 'paid',
+        geminiModel: 'fixture-model',
+        localAddress: null,
+        localModel: null,
+        dailyCap: 100,
+        freeMerchantConsent: false,
+        hasGeminiKey: true,
+        canUseLocal: false,
+        usage: { today: 0, month: 0 },
+      },
+    };
+    answerAbout = () => isCalled('Groceries');
+    stopped = null;
+    meanwhile = async () => undefined;
+    await loadMappings();
+    await loadRules();
+    for (const id of ['t1', 't2', 't3']) await fromBank(id);
+  });
+
+  async function fromBank(id: string) {
+    await db.updateTransaction({ id, imported_id: `big-money:bank-${id}` });
+  }
+
+  function aiService(person = () => scope) {
+    return createReviewService({
+      location: async () => ({ budgetDir, scope: person() }),
+      ai: {
+        settings: async () => settings,
+        async categories(request) {
+          asked.push(request);
+          await meanwhile();
+          const answers: AiCategories['answers'] = {};
+          for (const id of request.transactions) {
+            const answer = answerAbout(id);
+            if (answer) answers[id] = answer;
+          }
+          return {
+            data: {
+              answers,
+              stopped,
+              provenance: {
+                model: 'fixture-model',
+                task: 'categorize',
+                version: 1,
+              },
+            },
+          };
+        },
+      },
+    });
+  }
+
+  async function itemsById(review = aiService()) {
+    const { items } = await review.queue();
+    return new Map(items.map(item => [item.id, item]));
+  }
+
+  it('suggests, with where it came from, and changes no transaction', async () => {
+    // Not from a bank, so there is no record to ask by.
+    await db.updateTransaction({ id: 't3', imported_id: 'file-row-3' });
+    const review = aiService();
+    expect(await review.askAi()).toEqual({
+      changed: 2,
+      hasMore: false,
+      stopped: null,
+    });
+    expect(asked).toEqual([
+      {
+        transactions: expect.arrayContaining(['bank-t1', 'bank-t2']),
+        categories: expect.arrayContaining(['Groceries', 'Travel']),
+      },
+    ]);
+    expect(asked[0].transactions).toHaveLength(2);
+
+    const items = await itemsById(review);
+    expect(items.get('t1')).toMatchObject({
+      state: 'suggested',
+      suggestion: {
+        category: 'food',
+        source: 'ai',
+        model: 'fixture-model',
+        promptVersion: 'categorize-v1',
+      },
+    });
+    expect(items.get('t3')?.suggestion).toBeUndefined();
+    for (const id of ['t1', 't2', 't3']) {
+      expect(await categoryOf(id)).toBeNull();
+    }
+
+    // Accepting is what applies it, credited to the AI.
+    expect(
+      (await review.approve([{ id: 't1', shown: 'food' }])).applied,
+    ).toEqual(['t1']);
+    expect(await categoryOf('t1')).toBe('food');
+    expect(await categoryOf('t2')).toBeNull();
+    const saved = JSON.parse(
+      readFileSync(reviewStatePath(budgetDir, scope), 'utf8'),
+    );
+    expect(saved.decisions[0].suggestion.source).toBe('ai');
+  });
+
+  it("asks about nothing the owner's corrections or rules decide", async () => {
+    const review = aiService();
+    await review.approve([
+      { id: 't1', category: 'travel' },
+      { id: 't2', category: 'travel' },
+    ]);
+    // t3 has the same payee, so the corrections speak for it.
+    await db.insertPayee({ id: 'ruled', name: 'Ruled shop' });
+    await db.insertTransaction({
+      id: 'by-rule',
+      account: 'checking',
+      payee: 'ruled',
+      amount: -500,
+      date: '2026-11-14',
+      imported_id: 'big-money:bank-by-rule',
+    });
+    await insertRule({
+      stage: null,
+      conditionsOp: 'and',
+      conditions: [{ op: 'is', field: 'payee', value: 'ruled' }],
+      actions: [{ op: 'set', field: 'category', value: 'travel' }],
+    });
+    expect(await review.askAi()).toMatchObject({ changed: 1, stopped: null });
+    expect(asked).toEqual([]);
+    const items = await itemsById(review);
+    expect(items.get('t3')?.suggestion).toMatchObject({
+      category: 'travel',
+      source: 'correction',
+    });
+    expect(items.get('by-rule')?.suggestion).toMatchObject({
+      category: 'travel',
+      source: 'rule',
+    });
+    // Offered, not applied, until it is accepted.
+    expect(await categoryOf('by-rule')).toBeNull();
+    await review.approve([{ id: 'by-rule', shown: 'travel' }]);
+    expect(await categoryOf('by-rule')).toBe('travel');
+  });
+
+  it('gives way to corrections and rules made after it answered', async () => {
+    await db.insertPayee({ id: 'ruled', name: 'Ruled shop' });
+    await db.updateTransaction({ id: 't3', payee: 'ruled' });
+    await db.insertTransaction({
+      id: 't4',
+      account: 'checking',
+      payee: 'market',
+      amount: -700,
+      date: '2026-11-15',
+      imported_id: 'big-money:bank-t4',
+    });
+    const review = aiService();
+    expect((await review.askAi()).changed).toBe(4);
+
+    // Two explicit choices for the payee now outweigh the AI's word on t4.
+    await review.approve([
+      { id: 't1', category: 'travel' },
+      { id: 't2', category: 'travel' },
+    ]);
+    expect((await itemsById(review)).get('t4')?.suggestion).toMatchObject({
+      category: 'travel',
+      source: 'correction',
+    });
+
+    const rule = await insertRule({
+      stage: null,
+      conditionsOp: 'and',
+      conditions: [{ op: 'is', field: 'payee', value: 'ruled' }],
+      actions: [{ op: 'set', field: 'category', value: 'travel' }],
+    });
+    expect((await review.askAi()).changed).toBe(1);
+    expect((await itemsById(review)).get('t3')?.suggestion).toMatchObject({
+      category: 'travel',
+      source: 'rule',
+    });
+    expect((await review.askAi()).changed).toBe(0);
+    expect(asked).toHaveLength(1);
+
+    // Without the rule its suggestion goes, and the AI may be asked.
+    if (typeof rule !== 'string') throw new Error('rule not made');
+    await deleteRule(rule);
+    await review.askAi();
+    expect(asked[1].transactions).toEqual(['bank-t3']);
+    expect((await itemsById(review)).get('t3')?.suggestion?.source).toBe('ai');
+  });
+
+  it('accepts exactly what was shown, even as corrections add up', async () => {
+    const review = aiService();
+    await review.askAi();
+    // The first two teach "travel"; the third was shown as Groceries.
+    await review.approve([
+      { id: 't1', category: 'travel' },
+      { id: 't2', category: 'travel' },
+      { id: 't3', shown: 'food' },
+    ]);
+    expect(await categoryOf('t3')).toBe('food');
+  });
+
+  it('does not bring a dismissed suggestion back, even once the charge posts', async () => {
+    const review = aiService();
+    await review.askAi();
+    await review.reject([{ id: 't1', shown: 'food' }]);
+    await review.askAi();
+    expect((await itemsById(review)).get('t1')?.state).toBe('rejected');
+    expect(asked).toHaveLength(1);
+
+    // Posting moves the date and the amount: another version of the row.
+    await db.updateTransaction({ id: 't1', date: '2026-11-20', amount: -1300 });
+    await review.askAi();
+    const posted = (await itemsById(review)).get('t1');
+    expect(posted?.suggestion).toBeUndefined();
+    expect(await categoryOf('t1')).toBeNull();
+
+    // A suggestion accepted and then undone was turned down too.
+    const { batch } = await review.approve([{ id: 't2', shown: 'food' }]);
+    await review.undo(batch);
+    await db.updateTransaction({ id: 't2', date: '2026-11-21' });
+    await review.askAi();
+    expect((await itemsById(review)).get('t2')?.suggestion).toBeUndefined();
+  });
+
+  it('never replaces a category chosen while it was thinking', async () => {
+    const review = aiService();
+    meanwhile = async () => {
+      // The queue does not wait for the answer.
+      await review.approve([{ id: 't1', category: 'travel' }]);
+      await db.updateTransaction({ id: 't2', amount: -9900 });
+    };
+    expect((await review.askAi()).changed).toBe(1);
+    expect(await categoryOf('t1')).toBe('travel');
+    const items = await itemsById(review);
+    expect(items.has('t1')).toBe(false);
+    // The answer was about another version of t2.
+    expect(items.get('t2')?.suggestion).toBeUndefined();
+    expect(items.get('t3')?.suggestion?.source).toBe('ai');
+  });
+
+  it('drops answers when another person or budget is open by then', async () => {
+    let person = scope;
+    const review = aiService(() => person);
+    meanwhile = async () => {
+      person = reviewScope('budget-one', 'person-b');
+    };
+    expect((await review.askAi()).changed).toBe(0);
+    expect((await itemsById(review)).get('t1')?.suggestion).toBeUndefined();
+    person = scope;
+    expect((await itemsById(review)).get('t1')?.suggestion).toBeUndefined();
+  });
+
+  it("refuses a category that is not one of the owner's", async () => {
+    // Two share a name, so a name alone cannot tell which.
+    await db.insertCategory({
+      id: 'travel-2',
+      name: 'Travel ',
+      cat_group: 'g',
+    });
+    answerAbout = id => isCalled(id === 'bank-t1' ? 'Offshore' : 'Travel');
+    const review = aiService();
+    expect((await review.askAi()).changed).toBe(0);
+    expect(asked[0].categories).not.toContain('Travel');
+    for (const item of (await itemsById(review)).values()) {
+      expect(item.suggestion).toBeUndefined();
+    }
+  });
+
+  it('asks once about what it cannot know, and again about what went wrong', async () => {
+    const kinds = { 'bank-t1': 'skipped', 'bank-t2': 'abstained' } as const;
+    answerAbout = id =>
+      id in kinds
+        ? { kind: kinds[id as keyof typeof kinds] }
+        : { kind: 'invalid' };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const review = aiService();
+      await review.askAi();
+      await review.askAi();
+      expect(asked).toHaveLength(1);
+      vi.setSystemTime(Date.now() + 31_000);
+      await review.askAi();
+      expect(asked[1].transactions).toEqual(['bank-t3']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    [
+      'another model',
+      async () => {
+        if ('data' in settings) settings.data.geminiModel = 'fixture-two';
+      },
+    ],
+    [
+      'another category',
+      async () => {
+        await db.insertCategory({ id: 'pets', name: 'Pets', cat_group: 'g' });
+      },
+    ],
+  ])('asks again about what got no answer, after %s', async (_name, change) => {
+    const unsure = 'bank-t1';
+    answerAbout = id => ({ kind: id === unsure ? 'abstained' : 'invalid' });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const review = aiService();
+      for (let i = 0; i < 7; i++) {
+        await review.askAi();
+        vi.setSystemTime(Date.now() + 3_700_000);
+      }
+      // Five times for the unusable answers, once for the unsure one.
+      expect(asked).toHaveLength(5);
+      await change();
+      answerAbout = () => isCalled('Groceries');
+      expect((await review.askAi()).changed).toBe(3);
+      expect(asked[5].transactions).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks again about skipped rows when the provider changes', async () => {
+    answerAbout = () => ({ kind: 'skipped' });
+    const review = aiService();
+    await review.askAi();
+    await review.askAi();
+    expect(asked).toHaveLength(1);
+    // A model at home may be asked about more than Google may.
+    if ('data' in settings) settings.data.provider = 'local';
+    await review.askAi();
+    expect(asked).toHaveLength(2);
+  });
+
+  it.each([
+    ['accepted', undefined],
+    ['passed over for another', 'travel'],
+  ])(
+    'does not bring back a suggestion that was %s, once the category is cleared by hand',
+    async (_name, category) => {
+      const review = aiService();
+      await review.askAi();
+      await review.approve([
+        category ? { id: 't1', category } : { id: 't1', shown: 'food' },
+      ]);
+      await db.updateTransaction({ id: 't1', category: null });
+      expect((await itemsById(review)).get('t1')?.suggestion).toBeUndefined();
+      await review.askAi();
+      expect((await itemsById(review)).get('t1')?.suggestion).toBeUndefined();
+    },
+  );
+
+  it('neither sends nor suggests a category in a hidden group', async () => {
+    await db.insertCategoryGroup({ id: 'h', name: 'Private', hidden: 1 });
+    await db.insertCategory({ id: 'secret', name: 'Secret', cat_group: 'h' });
+    answerAbout = () => isCalled('Secret');
+    const review = aiService();
+    expect((await review.askAi()).changed).toBe(0);
+    expect(asked[0].categories).not.toContain('Secret');
+    await review.approve([{ id: 't1', category: 'secret' }]);
+    expect(await categoryOf('t1')).toBeNull();
+  });
+
+  it('says so instead of asking with more categories than the server takes', async () => {
+    for (let i = 0; i < 300; i++) {
+      await db.insertCategory({
+        id: `c${i}`,
+        name: `Category ${i}`,
+        cat_group: 'g',
+      });
+    }
+    expect((await aiService().askAi()).stopped).toEqual({
+      reason: 'not-allowed',
+      problem: 'too-many-categories',
+    });
+    expect(asked).toEqual([]);
+  });
+
+  /** A rule for a payee of its own, which `id` gets. */
+  async function ruleFor(id: string, conditions?: object[]) {
+    await db.insertPayee({ id: 'ruled', name: 'Ruled shop' });
+    await db.updateTransaction({ id, payee: 'ruled' });
+    return insertRule({
+      stage: null,
+      conditionsOp: 'and',
+      conditions: (conditions ?? [
+        { op: 'is', field: 'payee', value: 'ruled' },
+      ]) as RuleConditionEntity[],
+      actions: [{ op: 'set', field: 'category', value: 'travel' }],
+    });
+  }
+
+  it('applies only the suggestion that was on screen', async () => {
+    const review = aiService();
+    await review.askAi();
+    // Groceries, from the AI, is on screen when a rule takes its place.
+    await ruleFor('t1');
+    await review.askAi();
+    expect(
+      await review.approve([
+        { id: 't1', shown: 'food' },
+        { id: 't2', shown: 'food' },
+      ]),
+    ).toMatchObject({
+      applied: ['t2'],
+      failed: [{ id: 't1', error: 'suggestion-changed' }],
+    });
+    expect(await categoryOf('t1')).toBeNull();
+    // Nor is a suggestion dismissed that was never seen.
+    expect(await review.reject([{ id: 't1', shown: 'food' }])).toEqual({
+      failed: [{ id: 't1', error: 'suggestion-changed' }],
+    });
+    expect((await itemsById(review)).get('t1')?.suggestion?.source).toBe(
+      'rule',
+    );
+
+    // The other way round: the rule's is on screen, then the AI's again.
+    for (const rule of getRules()) await deleteRule(rule.id);
+    await review.askAi();
+    expect((await itemsById(review)).get('t1')?.suggestion?.source).toBe('ai');
+    expect(
+      (await review.approve([{ id: 't1', shown: 'travel' }])).failed,
+    ).toEqual([{ id: 't1', error: 'suggestion-changed' }]);
+    expect(await categoryOf('t1')).toBeNull();
+  });
+
+  it.each([
+    [
+      'passed over, once the category is cleared by hand',
+      async (review: ReturnType<typeof aiService>) => {
+        await review.approve([{ id: 't1', category: 'food' }]);
+        await db.updateTransaction({ id: 't1', category: null });
+      },
+    ],
+    [
+      'dismissed, once the bank changes the row',
+      async (review: ReturnType<typeof aiService>) => {
+        await review.reject([{ id: 't1', shown: 'travel' }]);
+        await db.updateTransaction({ id: 't1', date: '2026-11-20' });
+      },
+    ],
+  ])(
+    'does not bring back a rule suggestion that was %s',
+    async (_name, turnDown) => {
+      const review = aiService();
+      await ruleFor('t1');
+      await review.askAi();
+      expect((await itemsById(review)).get('t1')?.suggestion?.source).toBe(
+        'rule',
+      );
+      await turnDown(review);
+      await review.askAi();
+      expect((await itemsById(review)).get('t1')?.suggestion).toBeUndefined();
+      // Still the rule's to decide, so the AI is not asked instead.
+      for (const { transactions } of asked) {
+        expect(transactions).not.toContain('bank-t1');
+      }
+    },
+  );
+
+  it('follows a rule that reads the notes when they are edited', async () => {
+    const review = aiService();
+    await ruleFor('t1', [{ op: 'contains', field: 'notes', value: 'trip' }]);
+    await db.updateTransaction({ id: 't1', notes: 'work trip' });
+    await review.askAi();
+    expect((await itemsById(review)).get('t1')?.suggestion?.source).toBe(
+      'rule',
+    );
+    await db.updateTransaction({ id: 't1', notes: 'lunch' });
+    await review.askAi();
+    expect((await itemsById(review)).get('t1')?.suggestion?.source).toBe('ai');
+    await db.updateTransaction({ id: 't1', notes: 'trip again' });
+    await review.askAi();
+    expect((await itemsById(review)).get('t1')?.suggestion?.source).toBe(
+      'rule',
+    );
+  });
+
+  it('keeps what it got before a limit, and leaves the rest waiting', async () => {
+    stopped = { reason: 'rate-limited', problem: 'daily-cap' };
+    answerAbout = id => (id === 'bank-t1' ? isCalled('Groceries') : undefined);
+    const review = aiService();
+    expect(await review.askAi()).toEqual({
+      changed: 1,
+      hasMore: false,
+      stopped,
+    });
+    const items = await itemsById(review);
+    expect(items.get('t1')?.state).toBe('suggested');
+    expect(items.get('t2')?.state).toBe('pending');
+    stopped = null;
+    answerAbout = () => isCalled('Travel');
+    expect((await review.askAi()).changed).toBe(2);
+    expect(asked[1].transactions).toHaveLength(2);
+  });
+
+  it('goes through a long queue a hundred at a time', async () => {
+    for (let i = 0; i < 120; i++) {
+      await db.insertTransaction({
+        id: `many-${i}`,
+        account: 'checking',
+        payee: 'market',
+        amount: -100 - i,
+        date: '2026-11-01',
+        imported_id: `big-money:many-${i}`,
+      });
+    }
+    const review = aiService();
+    expect(await review.askAi()).toMatchObject({ changed: 100, hasMore: true });
+    expect(await review.askAi()).toMatchObject({ changed: 23, hasMore: false });
+  });
+
+  it('asks nothing when AI is off, and takes its suggestions along', async () => {
+    const review = aiService();
+    await review.askAi();
+    if ('data' in settings) settings.data.enabled = false;
+    expect(await review.askAi()).toEqual({
+      changed: 3,
+      hasMore: false,
+      stopped: { reason: 'off', problem: null },
+    });
+    expect(asked).toHaveLength(1);
+    for (const item of (await itemsById(review)).values()) {
+      expect(item).toMatchObject({ state: 'pending' });
+      expect(item.suggestion).toBeUndefined();
+    }
+    // Off was not a dismissal.
+    if ('data' in settings) settings.data.enabled = true;
+    expect((await review.askAi()).changed).toBe(3);
+  });
+
+  it('leaves the queue as it was when the server cannot be reached', async () => {
+    const review = aiService();
+    const before = await review.queue();
+    settings = { error: 'network-failure' };
+    expect(await review.askAi()).toEqual({
+      changed: 0,
+      hasMore: false,
+      stopped: { reason: 'no-server', problem: 'network-failure' },
+    });
+    expect(await review.queue()).toEqual(before);
+    expect(
+      (await review.approve([{ id: 't1', category: 'food' }])).applied,
+    ).toEqual(['t1']);
   });
 });

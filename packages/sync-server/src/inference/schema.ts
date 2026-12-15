@@ -40,6 +40,52 @@ export function addInferenceTables(db: Database.Database) {
   `);
 }
 
+// Category suggestions (W11 M2). `inference_pauses` is when a provider that
+// failed may be asked again, so that every device and a restart wait alike.
+// `inference_answers` remembers an answer under a keyed digest of what was
+// asked; the answer itself is sealed. AI goes off for everyone: whoever turned
+// it on before agreed to a connection test, not to sending business names.
+export function addInferenceSuggestions(db: Database.Database) {
+  const columns = db
+    .prepare<[], { name: string }>('PRAGMA table_info(inference_settings)')
+    .all();
+  if (!columns.some(column => column.name === 'free_merchant_consent')) {
+    db.exec(`
+      ALTER TABLE inference_settings
+        ADD COLUMN free_merchant_consent INTEGER NOT NULL DEFAULT 0
+        CHECK(free_merchant_consent IN (0, 1));
+      UPDATE inference_settings SET enabled = 0;
+    `);
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inference_pauses (
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      model TEXT NOT NULL,
+      until INTEGER NOT NULL,
+      failures INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      problem TEXT,
+      PRIMARY KEY (profile_id, provider, model)
+    );
+    CREATE TABLE IF NOT EXISTS inference_answers (
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      digest TEXT NOT NULL,
+      answer TEXT NOT NULL,
+      at INTEGER NOT NULL,
+      PRIMARY KEY (profile_id, digest)
+    );
+  `);
+}
+
+export function dropInferenceSuggestions(db: Database.Database) {
+  db.exec(`
+    DROP TABLE IF EXISTS inference_answers;
+    DROP TABLE IF EXISTS inference_pauses;
+    ALTER TABLE inference_settings DROP COLUMN free_merchant_consent;
+  `);
+}
+
 export function dropInferenceTables(db: Database.Database) {
   db.exec(`
     DROP TABLE IF EXISTS inference_usage;
