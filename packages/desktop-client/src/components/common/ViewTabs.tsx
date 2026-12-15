@@ -33,7 +33,10 @@ export function ViewTabs({ label, tabs }: ViewTabsProps) {
       style={{
         display: 'flex',
         flexShrink: 0,
-        gap: 22,
+        // Three labels fit on a phone; longer ones scroll sideways.
+        gap: isNarrowWidth ? 16 : 22,
+        overflowX: 'auto',
+        whiteSpace: 'nowrap',
         fontSize: isNarrowWidth ? 15 : 14,
         borderBottom: `1px solid ${theme.tableBorder}`,
       }}

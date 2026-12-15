@@ -108,7 +108,7 @@ Where the code differs from this document, this document is the target:
   phone alert above the review queue is not.
 - **Wealth** (section 5) is built (`components/wealth/`, route `/wealth`) and
   is where a budget opens. Its two companion views, "What it's made of" and
-  "What moved it", are decided: the first is built, the second is not.
+  "What moved it", are built too (`/wealth/made-of`, `/wealth/moved`).
 - **Budget over time** (section 5) is built (`components/budget/overTime/`,
   route `/budget`). The table it replaced as the first view is at
   `/budget/table`, unchanged.
@@ -385,6 +385,20 @@ class, then one stacked bar a month: assets up from a zero line, debts down, net
 worth as a Chalk line with a dot a month, dashed while an account was still to be
 added. The table under it has every figure and is the key to the colors. Long
 histories show a bar a quarter or a year, and say so.
+
+**What moved it** (`/wealth/moved`): one month, from its first balance to its
+last, with arrows to the months before it.
+
+- **Waterfall:** a short level mark at each end, and between them one bar a
+  class, Inflow up and Outflow down, joined by dashed lines. The scale covers
+  only the levels reached, and the panel says it does not start at zero. The ends
+  are marks, not bars, so nothing suggests a share of the whole. On phone it is
+  one bar a row.
+- **Not a gain:** an account added in the month has its own Chalk Dim bar and
+  table row, and stays out of the change.
+- **Beside and below:** the month's five largest transactions, leaving out moves
+  between accounts; then every class with the accounts that changed. Start,
+  changes and additions reach the end exactly.
 
 ### Budget Over Time
 

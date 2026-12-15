@@ -61,6 +61,31 @@ export type BudgetSummary = {
   over: string[];
 };
 
+async function readChanges(
+  after: string,
+  upTo: string,
+): Promise<RecentChange[]> {
+  const { data }: { data: Array<RecentChange & { start: boolean }> } =
+    await aqlQuery(
+      q('transactions')
+        .filter({
+          $and: [{ date: { $gt: after } }, { date: { $lte: upTo } }],
+          transfer_id: null,
+        })
+        .options({ splits: 'none' })
+        .select([
+          'id',
+          'date',
+          'amount',
+          'notes',
+          'account',
+          { payee: 'payee.name' },
+          { start: 'starting_balance_flag' },
+        ]),
+    );
+  return data.filter(row => !row.start && row.amount !== 0);
+}
+
 export const wealthQueries = {
   all: () => ['wealth'],
   ledger: (accountIds: ReadonlyArray<AccountEntity['id']>) =>
@@ -120,31 +145,16 @@ export const wealthQueries = {
   recent: () =>
     queryOptions<RecentChange[]>({
       queryKey: [...wealthQueries.all(), 'recent'],
-      queryFn: async () => {
+      queryFn: () => {
         const today = monthUtils.currentDay();
-        const { data }: { data: Array<RecentChange & { start: boolean }> } =
-          await aqlQuery(
-            q('transactions')
-              .filter({
-                $and: [
-                  { date: { $gt: monthUtils.subDays(today, RECENT_DAYS) } },
-                  { date: { $lte: today } },
-                ],
-                transfer_id: null,
-              })
-              .options({ splits: 'none' })
-              .select([
-                'id',
-                'date',
-                'amount',
-                'notes',
-                'account',
-                { payee: 'payee.name' },
-                { start: 'starting_balance_flag' },
-              ]),
-          );
-        return data.filter(row => !row.start && row.amount !== 0);
+        return readChanges(monthUtils.subDays(today, RECENT_DAYS), today);
       },
+    }),
+  /** Changes after the first day, up to and with the second. */
+  changes: (after: string, upTo: string) =>
+    queryOptions<RecentChange[]>({
+      queryKey: [...wealthQueries.all(), 'changes', after, upTo],
+      queryFn: () => readChanges(after, upTo),
     }),
   reviewCount: () =>
     queryOptions<number>({

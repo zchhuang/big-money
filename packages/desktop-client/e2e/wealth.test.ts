@@ -74,6 +74,28 @@ test.describe('Wealth', () => {
     await expect(wealthPage.row('Investments')).toBeVisible();
   });
 
+  test('explains what moved it, month by month', async () => {
+    await page.getByRole('link', { name: 'What moved it' }).click();
+    await page.waitForURL('**/wealth/moved');
+    await expect(page.getByRole('img', { name: /^From / })).toBeVisible();
+    const table = page.getByRole('table', { name: 'Changes by account' });
+    const netWorth = table.getByRole('row', { name: /^Net worth/ });
+    const endOf = () => netWorth.getByRole('cell').last().innerText();
+    const startOf = () => netWorth.getByRole('cell').first().innerText();
+    await expect(
+      page.getByRole('region', { name: 'Largest changes' }),
+    ).toContainText('Online store');
+    await expect(page).toMatchThemeScreenshots();
+
+    // One month starts where the one before it ended.
+    const start = await startOf();
+    await page.getByRole('button', { name: 'Previous month' }).click();
+    await expect(page.getByTestId('over-time-month')).toHaveText(
+      'December 2016',
+    );
+    expect(await endOf()).toBe(start);
+  });
+
   test('shows what it is made of, with each month on its bar', async () => {
     await page.getByRole('link', { name: "What it's made of" }).click();
     await page.waitForURL('**/wealth/made-of');

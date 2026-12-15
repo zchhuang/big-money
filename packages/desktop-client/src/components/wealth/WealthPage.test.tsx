@@ -138,6 +138,7 @@ function renderPage(prefs: SyncedPrefs = {}, path = '/wealth') {
             path="/wealth/made-of"
             element={<WealthPage view="made-of" />}
           />
+          <Route path="/wealth/moved" element={<WealthPage view="moved" />} />
           <Route path="*" element={<Landed />} />
         </Routes>
       </MemoryRouter>
@@ -323,6 +324,42 @@ describe('WealthPage', () => {
     );
     expect(screen.getByRole('note')).toHaveTextContent(/Fixture Brokerage/);
     expect(screen.getByRole('note')).toHaveTextContent('balance unknown');
+  });
+
+  it('explains a month, and calls unknown what it cannot', async () => {
+    renderPage({}, '/wealth/moved');
+    expect(
+      await screen.findByRole('group', { name: 'Change in net worth' }),
+    ).toHaveTextContent('+25.00');
+    const table = 'Changes by account';
+    expect(await row(table, /^Cash/)).toHaveTextContent(
+      '1,000.00+25.001,025.00',
+    );
+    const loan = await row(table, /^Fixture Loan/);
+    expect(loan).toHaveTextContent('unknown');
+    expect(loan).toHaveTextContent('−4,000.00');
+    const broker = await row(table, /^Fixture Brokerage/);
+    expect(broker).toHaveTextContent('unknownunknownunknown');
+    expect(await row(table, /^Net worth/)).toHaveTextContent('2 unknown');
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Changes leave out Fixture Loan',
+    );
+  });
+
+  it('does not count an account added in the month as a gain', async () => {
+    renderPage({}, '/wealth/moved');
+    const back = await screen.findByRole('button', { name: 'Previous month' });
+    for (let step = 0; step < 3; step++) await userEvent.click(back);
+    expect(screen.getByTestId('over-time-month')).toHaveTextContent(
+      'October 2016',
+    );
+    expect(back).toBeDisabled();
+    expect(
+      screen.getByRole('group', { name: 'Change in net worth' }),
+    ).toHaveTextContent('0.00');
+    expect(
+      await row('Changes by account', /^Accounts added/),
+    ).toHaveTextContent('+6,000.00');
   });
 
   it.each([
