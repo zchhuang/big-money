@@ -114,6 +114,7 @@
     "backup:keygen": "yarn build && node build/scripts/backup-keygen.js",
     "backup:now": "yarn build && node build/scripts/backup-now.js",
     "backup:restore": "yarn build && node build/scripts/backup-restore.js",
+    "ai:evaluate": "yarn build && node build/scripts/evaluate-categorize.js",
     "backup:list": "yarn build && node build/scripts/backup-list.js"
   },
   "dependencies": {

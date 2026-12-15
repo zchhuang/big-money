@@ -12,6 +12,11 @@ export type AiSettings = {
   localModel: string | null;
   /** The most calls a day, which starts at midnight Pacific. */
   dailyCap: number;
+  /**
+   * The owner agreed that business names go to Google's free tier. Another
+   * key, tier or provider takes it back.
+   */
+  freeMerchantConsent: boolean;
   hasGeminiKey: boolean;
   /** Only the server owner may use a model server on their own network. */
   canUseLocal: boolean;
@@ -28,6 +33,8 @@ export type AiSettingsChange = {
   localAddress?: string;
   localModel?: string;
   dailyCap?: number;
+  /** Only on its own, never beside a key, tier or provider. */
+  freeMerchantConsent?: boolean;
   /** null removes the saved key. */
   geminiKey?: string | null;
 };
@@ -35,3 +42,22 @@ export type AiSettingsChange = {
 export type AiTestResult =
   | { status: 'ok'; provenance: { model: string } }
   | { status: 'none'; reason: string; problem: string | null };
+
+/** Why the model layer did not answer, in its own codes. */
+export type AiFailure = { reason: string; problem: string | null };
+
+/** The server's answer about which category each transaction belongs in. */
+export type AiCategories = {
+  /**
+   * By bank transaction ID; `value` is a category's name. `skipped`: not a
+   * business the server may ask about. A missing one was not reached, for the
+   * reason in `stopped`.
+   */
+  answers: Record<
+    string,
+    | { kind: 'answer'; value: string }
+    | { kind: 'abstained' | 'invalid' | 'skipped' }
+  >;
+  stopped: AiFailure | null;
+  provenance: { model: string; task: string; version: number } | null;
+};

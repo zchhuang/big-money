@@ -34,6 +34,15 @@ export function describeReviewProblem(
             '{{count}} transactions have no suggestion to accept any more. Choose a category for them.',
             { count },
           );
+    case 'suggestion-changed':
+      return count === 1
+        ? t(
+            'A suggestion changed before you answered it, so that transaction was left as it was. The new suggestion is shown now.',
+          )
+        : t(
+            '{{count}} suggestions changed before you answered them, so those transactions were left as they were. The new suggestions are shown now.',
+            { count },
+          );
     case 'pending':
       return t(
         'An earlier change to this transaction was interrupted. Reload the queue to finish it, then try again.',
@@ -72,5 +81,70 @@ export function describeReviewOutcome(
         : t('Undid {{count}} changes.', { count: outcome.count });
     default:
       return '';
+  }
+}
+
+/**
+ * Why AI suggestions are not arriving, and whether Settings can mend it. Null
+ * when there is nothing to tell: AI is off, or the server is out of reach,
+ * which the app shows elsewhere.
+ */
+export function describeAiProblem(
+  t: TFunction,
+  stopped: { reason: string; problem: string | null },
+): { text: string; isFixedInSettings: boolean } | null {
+  switch (stopped.problem) {
+    case 'consent-needed':
+      return {
+        text: t('AI suggestions are waiting for your permission.'),
+        isFixedInSettings: true,
+      };
+    case 'daily-cap':
+      return {
+        text: t(
+          "Today's limit of AI calls is used up. Suggestions continue tomorrow.",
+        ),
+        isFixedInSettings: true,
+      };
+    case 'provider-quota':
+      return {
+        text: t(
+          "Google's daily limit for AI calls is used up. Suggestions continue after midnight Pacific time.",
+        ),
+        isFixedInSettings: false,
+      };
+    case 'too-many-categories':
+      return {
+        text: t(
+          'AI can suggest from up to 300 categories, and this budget has more. Hide the ones you do not use.',
+        ),
+        isFixedInSettings: false,
+      };
+    case 'key-missing':
+    case 'key-refused':
+    case 'billing':
+    case 'model-missing':
+    case 'model-unknown':
+    case 'address-missing':
+    case 'address-not-local':
+    case 'address-owner-only':
+    case 'request-refused':
+    case 'redirected':
+      return {
+        text: t(
+          'AI suggestions are not working. The connection test says what is wrong.',
+        ),
+        isFixedInSettings: true,
+      };
+    default:
+      return stopped.reason === 'rate-limited' ||
+        stopped.reason === 'unavailable'
+        ? {
+            text: t(
+              'The AI is not answering at the moment. Suggestions will be asked for again later.',
+            ),
+            isFixedInSettings: false,
+          }
+        : null;
   }
 }

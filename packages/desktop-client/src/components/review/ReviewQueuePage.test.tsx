@@ -77,6 +77,12 @@ function serve(
         return { data: { asOf: new Date().toISOString(), rows: [] } };
       case 'categorization-queue':
         return queue;
+      case 'categorization-ask-ai':
+        return {
+          changed: 0,
+          hasMore: false,
+          stopped: { reason: 'off', problem: null },
+        };
       case 'categorization-approve':
         return {
           batch: 'b-new',
@@ -155,16 +161,68 @@ describe('ReviewQueuePage', () => {
     await waitFor(() =>
       expect(calls).toContainEqual({
         name: 'categorization-approve',
-        args: { items: [{ id: 't-market' }] },
+        // With what is on screen, so that nothing else can be applied.
+        args: { items: [{ id: 't-market', shown: 'food' }] },
       }),
     );
     await userEvent.keyboard('d');
     await waitFor(() =>
       expect(calls).toContainEqual({
         name: 'categorization-reject',
-        args: { ids: ['t-market'] },
+        args: { items: [{ id: 't-market', shown: 'food' }] },
       }),
     );
+  });
+
+  it('accepts every suggestion as shown, and says when one had changed', async () => {
+    const flight = {
+      ...airline,
+      state: 'suggested' as const,
+      suggestion: {
+        category: 'travel',
+        explanation: 'Suggested by fixture-model.',
+        source: 'ai' as const,
+      },
+    };
+    const queue: ReviewQueue = { items: [market, flight], undo: null };
+    const calls = serve(queue, {
+      'categorization-approve': async () => {
+        // Meanwhile a rule took the AI's place.
+        queue.items = [
+          {
+            ...flight,
+            suggestion: {
+              category: 'food',
+              confidence: 1,
+              explanation: 'One of your rules sets this category.',
+              source: 'rule',
+            },
+          },
+        ];
+        return {
+          batch: 'b',
+          applied: ['t-market'],
+          failed: [{ id: 't-air', error: 'suggestion-changed' }],
+        };
+      },
+    });
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Accept 2 suggestions' }),
+    );
+    expect(calls).toContainEqual({
+      name: 'categorization-approve',
+      args: {
+        items: [
+          { id: 't-market', shown: 'food' },
+          { id: 't-air', shown: 'travel' },
+        ],
+      },
+    });
+    expect(
+      await screen.findByText(/suggestion changed before .* left as it was/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('matches your rule')).toBeInTheDocument();
   });
 
   it('ignores action keys while the last change is still running', async () => {
@@ -202,7 +260,13 @@ describe('ReviewQueuePage', () => {
     await userEvent.keyboard('a');
     await userEvent.keyboard('d');
     expect(
-      calls.filter(c => c.name.startsWith('categorization-')).map(c => c.name),
+      calls
+        .map(c => c.name)
+        .filter(
+          name =>
+            name.startsWith('categorization-') &&
+            name !== 'categorization-ask-ai',
+        ),
     ).toEqual(['categorization-queue']);
   });
 
@@ -313,6 +377,123 @@ describe('ReviewQueuePage', () => {
         },
       }),
     );
+  });
+
+  it('shows the queue at once, then what the AI suggests, and says it is from AI', async () => {
+    const queue: ReviewQueue = { items: [airline, refund], undo: null };
+    let answer: ((pass: object) => void) | undefined;
+    const calls = serve(queue, {
+      'categorization-ask-ai': () =>
+        new Promise(resolve => {
+          answer = resolve;
+        }),
+    });
+    renderPage();
+    // Usable while the AI is still thinking.
+    expect(await screen.findByText('2 need a category')).toBeInTheDocument();
+    expect(await screen.findByText(/asking AI/)).toBeInTheDocument();
+    expect(screen.getAllByText('? needs category')).toHaveLength(2);
+
+    queue.items = [
+      {
+        ...airline,
+        state: 'suggested',
+        suggestion: {
+          category: 'travel',
+          explanation: 'Suggested by fixture-model.',
+          source: 'ai',
+          model: 'fixture-model',
+        },
+      },
+      refund,
+    ];
+    act(() => answer?.({ changed: 1, hasMore: false, stopped: null }));
+    expect(await screen.findByText('suggested by AI')).toBeInTheDocument();
+    expect(screen.getByText('Travel')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/asking AI/)).toBeNull());
+    // Shown, not applied.
+    expect(calls.some(c => c.name === 'categorization-approve')).toBe(false);
+  });
+
+  it.each([
+    ['not-allowed', 'consent-needed', /waiting for your permission/],
+    ['rate-limited', 'daily-cap', /limit of AI calls is used up/],
+    ['rate-limited', 'provider-quota', /after midnight Pacific/],
+    ['unavailable', 'key-refused', /AI suggestions are not working/],
+    ['unavailable', 'timeout', /not answering at the moment/],
+    ['not-allowed', 'too-many-categories', /up to 300 categories/],
+  ])(
+    'notes %s (%s) without touching the queue',
+    async (reason, problem, text) => {
+      serve(
+        { items: [market], undo: null },
+        {
+          'categorization-ask-ai': async () => ({
+            changed: 0,
+            hasMore: false,
+            stopped: { reason, problem },
+          }),
+        },
+      );
+      renderPage();
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.getByText('1 needs a category')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Accept 1 suggestion' }),
+      ).toBeEnabled();
+    },
+  );
+
+  it.each([
+    [
+      'AI is off',
+      async () => ({
+        changed: 0,
+        hasMore: false,
+        stopped: { reason: 'off', problem: null },
+      }),
+    ],
+    [
+      'the server is out of reach',
+      async () => ({
+        changed: 0,
+        hasMore: false,
+        stopped: { reason: 'no-server', problem: 'network-failure' },
+      }),
+    ],
+    ['asking fails', () => Promise.reject(new Error('fixture'))],
+  ])('looks as it did without AI when %s', async (_name, pass) => {
+    const calls = serve(
+      { items: [market, airline], undo: null },
+      { 'categorization-ask-ai': pass },
+    );
+    renderPage();
+    expect(await screen.findByText('2 need a category')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(calls.some(c => c.name === 'categorization-ask-ai')).toBe(true),
+    );
+    expect(screen.queryByText(/\bAI\b/)).toBeNull();
+    expect(screen.getByText('from your corrections')).toBeInTheDocument();
+  });
+
+  it("says when a suggestion is from the owner's rule", async () => {
+    serve({
+      items: [
+        {
+          ...airline,
+          state: 'suggested',
+          suggestion: {
+            category: 'travel',
+            confidence: 1,
+            explanation: 'One of your rules sets this category.',
+            source: 'rule',
+          },
+        },
+      ],
+      undo: null,
+    });
+    renderPage();
+    expect(await screen.findByText('matches your rule')).toBeInTheDocument();
   });
 
   it('says so when there is nothing to review', async () => {

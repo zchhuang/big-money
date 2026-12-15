@@ -3,8 +3,12 @@
 // that runs named tasks.
 import type Database from 'better-sqlite3';
 
+import type { createFinancialStore } from '#financial/store';
+import { createVault } from '#plaid/vault';
 import { createProfileSecrets } from '#profiles/secrets';
 
+import { readBankTransactions } from './bank-transactions';
+import { createCategorizeService } from './categorize-service';
 import { createInferenceRepository } from './repository';
 import { createInferenceService } from './service';
 import { createInferenceSettingsService } from './settings-service';
@@ -17,6 +21,8 @@ export function createInference(
   db: Database.Database,
   vaultKey: Buffer,
   { profileId, userId }: { profileId: string; userId: string },
+  /** The same profile's financial records, or null on a server without any. */
+  financial: ReturnType<typeof createFinancialStore> | null,
   options: { now?: () => number; geminiUrl?: string; timeoutMs?: number } = {},
 ) {
   const { now = Date.now, geminiUrl, timeoutMs } = options;
@@ -25,10 +31,19 @@ export function createInference(
     createProfileSecrets(db, vaultKey),
     profileId,
     userId,
+    createVault(vaultKey),
   );
+  const tasks = createInferenceService(repository, {
+    now,
+    geminiUrl,
+    timeoutMs,
+  });
   return {
     settings: createInferenceSettingsService(repository, now),
-    tasks: createInferenceService(repository, { now, geminiUrl, timeoutMs }),
+    tasks,
+    ...createCategorizeService(tasks, ids =>
+      financial ? readBankTransactions(financial, ids) : [],
+    ),
   };
 }
 export type Inference = ReturnType<typeof createInference>;

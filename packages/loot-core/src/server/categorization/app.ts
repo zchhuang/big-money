@@ -1,18 +1,22 @@
 import * as fs from '#platform/server/fs';
 import { createApp } from '#server/app';
 import { getCurrentAccountUserId } from '#server/budgetfiles/ownership';
+import { askAiCategories, getAiSettings } from '#server/inference/app';
 import { mutator } from '#server/mutators';
 import * as prefs from '#server/prefs';
 
 import { createReviewService } from './service';
-import type { ReviewApproval, ReviewSplitLine } from './service';
+import type { ReviewApproval, ReviewShown, ReviewSplitLine } from './service';
 import { reviewScope } from './storage';
 
 export type {
+  ReviewAiPass,
+  ReviewApproval,
   ReviewBatchResult,
   ReviewErrorCode,
   ReviewQueue,
   ReviewQueueItem,
+  ReviewShown,
   ReviewSplitLine,
 } from './service';
 
@@ -25,6 +29,7 @@ const service = createReviewService({
       scope: reviewScope(budgetId, await getCurrentAccountUserId()),
     };
   },
+  ai: { settings: getAiSettings, categories: askAiCategories },
 });
 
 function getQueue() {
@@ -33,8 +38,8 @@ function getQueue() {
 function approve({ items }: { items: ReviewApproval[] }) {
   return service.approve(items);
 }
-function reject({ ids }: { ids: string[] }) {
-  return service.reject(ids);
+function reject({ items }: { items: ReviewShown[] }) {
+  return service.reject(items);
 }
 function undo({ batch }: { batch: string }) {
   return service.undo(batch);
@@ -43,12 +48,17 @@ function split({ id, lines }: { id: string; lines: ReviewSplitLine[] }) {
   return service.split(id, lines);
 }
 
+function askAi() {
+  return service.askAi();
+}
+
 export type CategorizationHandlers = {
   'categorization-queue': typeof getQueue;
   'categorization-approve': typeof approve;
   'categorization-reject': typeof reject;
   'categorization-undo': typeof undo;
   'categorization-split': typeof split;
+  'categorization-ask-ai': typeof askAi;
 };
 
 // Not `undoable`: these changes have their own journaled undo, which checks
@@ -59,3 +69,6 @@ app.method('categorization-approve', mutator(approve));
 app.method('categorization-reject', mutator(reject));
 app.method('categorization-undo', mutator(undo));
 app.method('categorization-split', mutator(split));
+// Not a mutator: it changes no transaction, and a mutator would hold up every
+// change in the app while a model thinks.
+app.method('categorization-ask-ai', askAi);
