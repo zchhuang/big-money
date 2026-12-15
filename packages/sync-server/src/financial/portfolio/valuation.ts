@@ -99,7 +99,10 @@ function weightOf(value: bigint, total: bigint) {
 }
 
 /** A holding's own figures, before it is compared with anything else. */
-export type ValuedHolding = Omit<PortfolioHolding, 'holdingId' | 'dayChange'>;
+export type ValuedHolding = Omit<
+  PortfolioHolding,
+  'holdingId' | 'pricedOn' | 'dayChange'
+>;
 
 export type SnapshotValuation = {
   holdings: ValuedHolding[];

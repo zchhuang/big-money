@@ -51,6 +51,45 @@ export function splitsByHolding(
   return splits;
 }
 
+// Crypto trades every day.
+function isAlwaysOpen(security: Security | undefined) {
+  return security?.type === 'cryptocurrency';
+}
+
+/**
+ * The date of the position's price: its own, or when a broker sends none,
+ * the latest close's when the two prices are equal.
+ */
+function priceDate(
+  { price, priceAsOf }: Position,
+  latest: DailyClose | undefined,
+): string | null {
+  if (!price) return null;
+  if (priceAsOf) return priceAsOf;
+  return latest &&
+    latest.price.code === price.code &&
+    latest.price.units === price.units &&
+    latest.price.scale === price.scale
+    ? latest.day
+    : null;
+}
+
+/**
+ * The trading day the position's price is from. A price dated again on a
+ * weekend or a holiday is still the last trading day's.
+ */
+export function pricedOn(
+  position: Position,
+  security: Security | undefined,
+  closes: DayChangeInputs['closes'],
+): string | null {
+  const date = priceDate(position, closes.get(position.securityId)?.at(-1));
+  if (!date || !position.price) return null;
+  return isAlwaysOpen(security)
+    ? date
+    : tradingDayOf(date, position.price.code);
+}
+
 /**
  * The position at its price less the same shares at the close before. Null
  * is unknown, never zero: no dated price, no close kept for the trading day
@@ -70,24 +109,12 @@ export function dayChange(
   const { price } = position;
   if (!price) return null;
   const kept = closes.get(position.securityId) ?? [];
-  const latest = kept.at(-1);
-  // A broker may send a price without its date. The same price as the latest
-  // close is that close.
-  const dated =
-    position.priceAsOf ??
-    (latest &&
-    latest.price.code === price.code &&
-    latest.price.units === price.units &&
-    latest.price.scale === price.scale
-      ? latest.day
-      : null);
-  if (!dated) return null;
-  // Crypto trades every day.
-  const isAlwaysOpen = security?.type === 'cryptocurrency';
+  const dated = priceDate(position, kept.at(-1));
+  const on = pricedOn(position, security, closes);
+  if (!dated || !on) return null;
   const tradedOn = (day: string) =>
-    isAlwaysOpen ? day : tradingDayOf(day, price.code);
-  const on = tradedOn(dated);
-  const since = isAlwaysOpen
+    isAlwaysOpen(security) ? day : tradingDayOf(day, price.code);
+  const since = isAlwaysOpen(security)
     ? dayBefore(on)
     : previousTradingDay(on, price.code);
   const before = kept.filter(({ day }) => tradedOn(day) === since).at(-1);
