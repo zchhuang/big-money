@@ -829,6 +829,7 @@ describe('PortfolioPage', () => {
       value: usd(value),
       unknownValues: 0,
       added: added === null ? null : usd(added),
+      addedSince: added === null ? null : '2026-12-01',
       started: usd('0'),
     });
     const data = (added: string | null) => ({

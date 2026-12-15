@@ -2,8 +2,9 @@ import type { PortfolioDayChange } from '@actual-app/core/types/models';
 
 import type { Currency } from '#financial/models';
 
-import { explainsShares } from './explanation';
-import { coversPeriod } from './flows';
+import { addsUp, heldIn, isSameCount, listsCash } from './checkpoints';
+import type { Books } from './checkpoints';
+import { coversPeriod, datedBetween, recordsOf } from './flows';
 import type {
   Activity,
   ActivityCoverage,
@@ -93,17 +94,17 @@ export function pricedOn(
 }
 
 /**
- * The read to count shares from: the last before any with the price of
+ * The reads to count shares in, from the last before any with the price of
  * `since` or later, as a broker can show a split's new count a read before its
  * new price. The oldest there is when every read has one.
  */
-function heldAtClose(
+function readsSinceClose(
   reads: readonly HoldingSnapshot[],
   { securityId, side }: Position,
   security: Security | undefined,
   closes: DayChangeInputs['closes'],
   since: string,
-): HoldingSnapshot {
+): HoldingSnapshot[] {
   const index = reads.findIndex(({ positions }) =>
     positions.some(entry => {
       if (entry.securityId !== securityId || entry.side !== side) return false;
@@ -111,7 +112,35 @@ function heldAtClose(
       return on !== null && on >= since;
     }),
   );
-  return reads[Math.max(index - 1, 0)];
+  return reads.slice(Math.max(index - 1, 0));
+}
+
+/**
+ * Whether the share count is the same in all these reads, or everything in
+ * the account adds up from the first to the last (`addsUp`). Otherwise the
+ * count may have changed by a split the broker has not posted.
+ */
+function isCountKnown(
+  reads: readonly HoldingSnapshot[],
+  { securityId }: Position,
+  activity: readonly Activity[],
+  books: Books,
+): boolean {
+  const id = books.holdingIds.get(securityId) ?? securityId;
+  const held = reads.map(read => heldIn(read, books));
+  const first = held[0];
+  const last = held[held.length - 1];
+  const count = (entry: typeof first) => entry.shares.get(id) ?? 0n;
+  if (held.every(entry => isSameCount(count(first), count(entry)))) return true;
+  const dayOf = (read: HoldingSnapshot) =>
+    new Date(read.observedAt).toISOString().slice(0, 10);
+  const now = reads[reads.length - 1];
+  return addsUp(
+    first,
+    last,
+    datedBetween(recordsOf(activity, now.source), dayOf(reads[0]), dayOf(now)),
+    books,
+  );
 }
 
 /**
@@ -121,12 +150,12 @@ function heldAtClose(
  * which the two prices are not for the same share, or activity that cannot
  * say there was none. `coverage` is the position's connection's, and
  * `reads` its account's snapshots from there, oldest first and ending with the
- * one that holds the position. A share count they show changing with no record
- * to say why may be a split the broker has not posted, so it is unknown too.
+ * one that holds the position. A share count that changed must add up too
+ * (`isCountKnown`).
  */
 export function dayChange(
   position: Position,
-  security: Security | undefined,
+  securities: ReadonlyMap<string, Security>,
   currency: Currency,
   { closes, holdingIds, splits }: DayChangeInputs,
   coverage: ActivityCoverage | undefined,
@@ -134,6 +163,7 @@ export function dayChange(
   activity: readonly Activity[],
 ): PortfolioDayChange | null {
   const { price } = position;
+  const security = securities.get(position.securityId);
   const held = reads.at(-1);
   if (!price || !held) return null;
   const kept = closes.get(position.securityId) ?? [];
@@ -150,18 +180,17 @@ export function dayChange(
   if (!coversPeriod(coverage, { from: since, to: dated }, held.observedAt)) {
     return null;
   }
-  const first = heldAtClose(reads, position, security, closes, since);
   if (
-    !explainsShares(
-      first,
-      held,
-      { id: position.securityId, type: security?.type ?? 'other' },
-      activity.filter(
-        ({ missing, source }) =>
-          !missing &&
-          source.provider === held.source.provider &&
-          source.connectionId === held.source.connectionId,
-      ),
+    !isCountKnown(
+      readsSinceClose(reads, position, security, closes, since),
+      position,
+      activity,
+      {
+        securities,
+        holdingIds,
+        currency,
+        hasCash: listsCash(reads, securities),
+      },
     )
   ) {
     return null;

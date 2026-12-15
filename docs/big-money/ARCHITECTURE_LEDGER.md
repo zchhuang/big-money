@@ -1251,9 +1251,9 @@ security at several brokers).
   activity read has seen. It also keeps the date of each record refused, so one
   bad record hides its own days only.
 - **Records must account for the change.** Having read the activity is not
-  enough: a broker can show shares or cash before it posts why. When its
-  records do not add up to what changed, day change or money added is unknown
-  until they do.
+  enough: a broker can show shares or cash before it posts why. Money added is
+  worked out only between two days whose records, each used once, give exactly
+  the change in shares and cash; the days between are one combined period.
 - **A holding ID is for one read.** It follows what the sources say now, so it
   can change; nothing stores it.
 
@@ -1263,6 +1263,8 @@ Rejected:
   called a day's.
 - Counting an unreadable activity record as zero: its money would be shown as
   a market gain or loss.
+- Matching records to changes within a few days of each other: it took three
+  rounds of cases, and one record could still explain two changes.
 - Matching by ticker alone: one ticker can be two companies in two countries,
   or two bonds of one issuer.
 

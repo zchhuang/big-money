@@ -454,6 +454,8 @@ with its full detail, under a short summary. `components/portfolio/`.
 - **Why it changed:** "From the market", "You added" (or "You took out"), then
   the range tabs. The chart is a solid Chalk line for value over a dashed dim
   line for the money put in, each named under it. No area fill, no series color.
+  Both cover only the days that can be compared, and the dates beside the figures
+  say which: "since Dec 4", or "Dec 4 to Dec 9" while the last days are unsettled.
 - **Accounts panel:** value, share, status and the day it was read. Beside the
   chart from 730px; after the holdings on a phone. It ends with the accounts net
   worth leaves out, because they are not in the budget, and what they are worth.

@@ -1,9 +1,7 @@
 import type { Currency } from '#financial/models';
 
-import { addedByRecords, isInternalTransfer } from './explanation';
-import type { HoldingsChange } from './explanation';
+import { isInternalTransfer } from './checkpoints';
 import type { Activity, ActivityCoverage, Security } from './models';
-import { dayAfter } from './trading-days';
 import { roundHalfAwayFromZero } from './valuation';
 
 // Money a person put into or took out of an investment account (W5.1), told
@@ -136,61 +134,53 @@ export function coversPeriod(
 }
 
 /**
- * The net money put in after `after`, up to and with `upTo`, by the records
- * of the connection `coverage` belongs to. Null when that connection's
- * activity does not cover those days up to `heldAt`, when the later holdings
- * were read, or one record cannot be told apart. A record its source no
- * longer reports is left out.
- *
- * The records must also account for `change`, what the two reads show moved:
- * a deposit the broker has not posted would otherwise read as a gain. When
- * those of the days between do not, ones dated a few days off may (see
- * `addedByRecords`), and the money counts in the step its cash moved. Null when
- * no set of them does, or two sets disagree.
- *
- * `isFirstStep`: `after` is the account's first day. Money moved on that day
- * came before or after its first value was read, and no earlier step counts
- * it, so it makes the step unknown.
+ * One connection's records of an account, oldest first. A record its source
+ * no longer reports is left out.
  */
-export function moneyAdded(
+export function recordsOf(
   activity: readonly Activity[],
-  coverage: ActivityCoverage | undefined,
+  { provider, connectionId }: ActivityCoverage['source'],
+): Activity[] {
+  return activity
+    .filter(
+      ({ missing, source }) =>
+        !missing &&
+        source.provider === provider &&
+        source.connectionId === connectionId,
+    )
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+/** The records dated after `after`, up to and with `upTo`; oldest first. */
+export function datedBetween(
+  records: readonly Activity[],
+  after: string,
+  upTo: string,
+): Activity[] {
+  const firstAfter = (date: string) => {
+    let low = 0;
+    let high = records.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (records[middle].date > date) high = middle;
+      else low = middle + 1;
+    }
+    return low;
+  };
+  return records.slice(firstAfter(after), firstAfter(upTo));
+}
+
+/** The net money these records put in; null when one does not say. */
+export function moneyAdded(
+  records: readonly Activity[],
   securities: ReadonlyMap<string, Security>,
   currency: Currency,
-  {
-    after,
-    upTo,
-    heldAt,
-    isFirstStep,
-    change,
-  }: {
-    after: string;
-    upTo: string;
-    heldAt: string;
-    isFirstStep: boolean;
-    change: HoldingsChange;
-  },
 ): bigint | null {
-  const from = isFirstStep ? after : dayAfter(after);
-  if (!coversPeriod(coverage, { from, to: upTo }, heldAt)) return null;
-  const { provider, connectionId } = coverage.source;
-  const records = activity.filter(
-    ({ missing, source }) =>
-      !missing &&
-      source.provider === provider &&
-      source.connectionId === connectionId,
-  );
+  let added = 0n;
   for (const record of records) {
-    if (record.date < from || record.date > upTo) continue;
     const moved = moneyMoved(record, securities, currency);
-    if (moved === null || (record.date === after && moved !== 0n)) return null;
+    if (moved === null) return null;
+    added += moved;
   }
-  return addedByRecords(
-    records,
-    { after, upTo },
-    change,
-    securities,
-    currency,
-    record => moneyMoved(record, securities, currency),
-  );
+  return added;
 }
