@@ -48,7 +48,16 @@ test.describe('Wealth', () => {
 
   test('steps through the chart with the arrow keys', async () => {
     const chart = page.getByRole('group', { name: /^Net worth since/ });
-    await chart.getByRole('application').focus();
+    // By keyboard alone: the chart is the next stop after its ranges, and
+    // shows that it is.
+    await expect(chart.getByRole('application')).toBeVisible();
+    await wealthPage.ranges.getByRole('button').last().focus();
+    await page.keyboard.press('Tab');
+    await expect(chart.getByRole('application')).toBeFocused();
+    await expect(chart.getByRole('application')).toHaveCSS(
+      'outline-style',
+      'solid',
+    );
     // Past the axis's own labels, one day or week at a time.
     const seen = new Set<string>();
     for (let step = 1; step <= 10; step++) {

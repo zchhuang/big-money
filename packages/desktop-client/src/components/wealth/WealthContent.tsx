@@ -67,7 +67,10 @@ export function WealthContent({
   );
   const partial = accounts.filter(account => account.isPartial);
   const flat = accounts.filter(
-    account => account.balance !== null && !account.hasHistory,
+    account =>
+      account.balance !== null &&
+      !account.hasHistory &&
+      account.knownFrom === null,
   );
   const figure = {
     ...styles.tnum,
@@ -128,8 +131,17 @@ export function WealthContent({
       ),
     );
   }
+  for (const { name, knownFrom } of accounts) {
+    if (knownFrom === null) continue;
+    notes.push(
+      t(
+        '{{name}} counts from {{date}}, the last bank reading: it has no starting balance, so what it held before is unknown.',
+        { name, date: monthUtils.format(knownFrom, 'MMM d', locale) },
+      ),
+    );
+  }
   if (series.points.some(point => point.isPartial)) {
-    notes.push(t('Dashed: before every account was added.'));
+    notes.push(t('Dashed: before every account counted.'));
   }
 
   const header = (

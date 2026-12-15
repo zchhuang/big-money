@@ -16,10 +16,10 @@ export type Relinked = {
  *
  * Certain takes all of: one fingerprint (institution, kind and last digits),
  * one name and currency, an old account nothing reports any more, a new one
- * something does, and no other account it could be. Anything less is only a
- * maybe, so nobody's money is left out on a likeness. Two accounts that ever
- * shared a connection were two accounts there, so they are never certain; nor
- * is one of several old accounts that the owner told apart. Two accounts the
+ * something does, and no third account with that fingerprint. Anything less is
+ * only a maybe, so nobody's money is left out on a likeness. Two accounts that
+ * ever shared a connection were two accounts there, so they are never certain.
+ * Two accounts the
  * owner called different, or that one connection reports side by side, are
  * neither.
  */
@@ -93,18 +93,14 @@ export function findRelinked(
     ) {
       return null;
     }
-    // The bank may have several accounts with these last digits. One that was
-    // reported beside either of the two, or that the owner told apart from
-    // either, is another account: the new one is one of them, and nothing
-    // says which.
+    // The bank may have several accounts with these last digits. Any other
+    // one, working or ended, could be the account that goes on here, and
+    // nothing says which.
     const hasRival = entries.some(
       other =>
         other !== old &&
         other !== next &&
-        other.definition.fingerprint === old.definition.fingerprint &&
-        [old, next].some(
-          entry => isDistinct(other, entry) || shareConnection(other, entry),
-        ),
+        other.definition.fingerprint === old.definition.fingerprint,
     );
     return hasRival ? null : next;
   }
@@ -118,13 +114,7 @@ export function findRelinked(
         {
           supersededBy: next?.account.id ?? null,
           maybeSameAs: (like.get(entry) ?? [])
-            .filter(other => {
-              if (next === other || successors.get(other) === entry) {
-                return false;
-              }
-              // Two old links of one account that both ended in the same one.
-              return next === null || successors.get(other) !== next;
-            })
+            .filter(other => next !== other && successors.get(other) !== entry)
             .map(other => other.account.id),
         },
       ];

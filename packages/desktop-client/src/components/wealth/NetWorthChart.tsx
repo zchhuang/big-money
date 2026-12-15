@@ -5,6 +5,7 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
+import { css } from '@emotion/css';
 import {
   CartesianGrid,
   Line,
@@ -25,6 +26,14 @@ import { usePrivacyMode } from '#hooks/usePrivacyMode';
 
 import { withMinus } from './wealthLabels';
 import type { WealthPoint, WealthSeries } from './wealthModel';
+
+// Recharts hides the ring of the chart, which takes the arrow keys.
+const focusRing = css({
+  '& svg[role="application"]:focus-visible': {
+    outline: `2px solid ${theme.brand} !important`,
+    outlineOffset: -2,
+  },
+});
 
 type ChartPoint = {
   date: string;
@@ -67,8 +76,9 @@ type NetWorthChartProps = {
 };
 
 /**
- * Net worth as one line; the arrow keys step through its days. Dashed while an account was still to be added, so
- * a total that leaves something out never looks like the whole.
+ * Net worth as one line; the arrow keys step through its days. Dashed while
+ * an account was still to be counted, so a total that leaves something out
+ * never looks like the whole.
  */
 export function NetWorthChart({ series, label }: NetWorthChartProps) {
   const { t } = useTranslation();
@@ -89,6 +99,7 @@ export function NetWorthChart({ series, label }: NetWorthChartProps) {
 
   return (
     <View
+      className={focusRing}
       role="group"
       aria-label={label}
       style={{
@@ -96,7 +107,11 @@ export function NetWorthChart({ series, label }: NetWorthChartProps) {
         borderBottom: `1px solid ${theme.tableBorder}`,
       }}
     >
-      <Container style={{ height: isNarrowWidth ? 180 : 230 }}>
+      <Container
+        style={{
+          height: isNarrowWidth ? 180 : 230,
+        }}
+      >
         {(width, height) => (
           <LineChart
             width={width}
@@ -165,12 +180,12 @@ export function NetWorthChart({ series, label }: NetWorthChartProps) {
                     </FinancialText>
                     {point.whole === null && (
                       <span style={{ color: theme.pageTextSubdued }}>
-                        {t('before every account was added')}
+                        {t('before every account counted')}
                       </span>
                     )}
                     {joined && (
                       <span style={{ color: theme.pageTextSubdued }}>
-                        {t('added: {{names}}', {
+                        {t('counted from here: {{names}}', {
                           names: joined.names.join(', '),
                         })}
                       </span>

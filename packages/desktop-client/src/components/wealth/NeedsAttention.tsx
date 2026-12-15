@@ -107,13 +107,19 @@ export function NeedsAttention({
       text: (
         <PrivacyFilter>
           {t(
-            "{{name}} holds {{here}} here and {{bank}} at the bank. The bank's figure counts.",
+            '{{name}} holds {{here}} here. The bank said {{bank}} on {{date}}.',
             {
               name,
               here: withMinus(format(disagreement.here, 'financial')),
               bank: withMinus(format(disagreement.bank, 'financial')),
+              date: monthUtils.format(disagreement.readOn, 'MMM d', locale),
             },
-          )}
+          )}{' '}
+          {disagreement.counts === 'here'
+            ? t('The budget counts.')
+            : disagreement.counts === 'bank'
+              ? t("The bank's figure counts.")
+              : t('Neither counts: the reading is old.')}
         </PrivacyFilter>
       ),
       action: (
