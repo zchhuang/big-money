@@ -69,7 +69,12 @@ describe('alert settings', () => {
         },
         'balance.low': { enabled: false, accounts: [] },
       },
-      person: { timezone: null, summaryTime: '08:00' },
+      person: {
+        timezone: null,
+        summaryTime: '08:00',
+        quietHours: { start: '22:00', end: '07:00' },
+        lockScreen: 'detailed',
+      },
     });
   });
 
@@ -105,7 +110,12 @@ describe('alert settings', () => {
           ],
         },
       },
-      person: { timezone: 'America/Chicago', summaryTime: '08:00' },
+      person: {
+        timezone: 'America/Chicago',
+        summaryTime: '08:00',
+        quietHours: { start: '22:00', end: '07:00' },
+        lockScreen: 'detailed',
+      },
     });
     const raw = JSON.stringify(
       db.prepare('SELECT * FROM alert_profile_settings').all(),
@@ -207,6 +217,21 @@ describe('alert settings', () => {
       'a summary time that is not HH:MM',
       { person: { summaryTime: '8am' } },
       'invalid-alert-summary-time',
+    ],
+    [
+      'quiet hours that are not HH:MM',
+      { person: { quietHours: { start: '10pm', end: '07:00' } } },
+      'invalid-alert-quiet-hours',
+    ],
+    [
+      'quiet hours that start when they end',
+      { person: { quietHours: { start: '07:00', end: '07:00' } } },
+      'invalid-alert-quiet-hours',
+    ],
+    [
+      'a lock-screen choice that does not exist',
+      { person: { lockScreen: 'everything' } },
+      'invalid-alert-lock-screen',
     ],
     [
       // A valid part does not save when another part is refused.
@@ -337,7 +362,12 @@ describe('alert settings', () => {
         },
         'balance.low': { enabled: false, accounts: [] },
       },
-      person: { timezone: null, summaryTime: '08:00' },
+      person: {
+        timezone: null,
+        summaryTime: '08:00',
+        quietHours: { start: '22:00', end: '07:00' },
+        lockScreen: 'detailed',
+      },
     });
     // Profile B cannot watch profile A's account either.
     expect(() =>
@@ -355,6 +385,37 @@ describe('alert settings', () => {
         T0,
       ),
     ).toThrow('invalid-alert-account');
+  });
+
+  it('keeps quiet hours from 22:00 to 07:00 by default, and saves a change or none', () => {
+    expect(settings().read('user-a').person.quietHours).toEqual({
+      start: '22:00',
+      end: '07:00',
+    });
+    settings().change(
+      'user-a',
+      {
+        person: {
+          quietHours: { start: '23:30', end: '06:15' },
+          lockScreen: 'generic',
+        },
+      },
+      T0,
+    );
+    expect(settings().read('user-a').person).toMatchObject({
+      quietHours: { start: '23:30', end: '06:15' },
+      lockScreen: 'generic',
+    });
+    settings().change('user-a', { person: { quietHours: null } }, T0);
+    expect(settings().read('user-a').person).toMatchObject({
+      quietHours: null,
+      lockScreen: 'generic',
+    });
+    // Another person keeps the defaults.
+    expect(settings().read('user-b').person).toMatchObject({
+      quietHours: { start: '22:00', end: '07:00' },
+      lockScreen: 'detailed',
+    });
   });
 
   it('watches a wallet account (a Venmo balance) as well as a bank account', () => {

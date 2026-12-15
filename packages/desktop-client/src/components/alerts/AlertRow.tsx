@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -27,6 +28,8 @@ type AlertRowProps = {
   now: number;
   isBusy: boolean;
   onDismiss: () => void;
+  /** The alert a push opened (`/inbox?alert=id`): shown and marked. */
+  isFocused?: boolean;
 };
 
 /**
@@ -40,7 +43,12 @@ export function AlertRow({
   now,
   isBusy,
   onDismiss,
+  isFocused = false,
 }: AlertRowProps) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isFocused) row.current?.scrollIntoView?.({ block: 'center' });
+  }, [isFocused]);
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { isNarrowWidth } = useResponsive();
@@ -52,11 +60,15 @@ export function AlertRow({
   const canDismiss = isOpen && !alert.isDismissed;
   // Connections fixes a connection; a large charge has nothing to fix there.
   const canOpenBankSync = isOpen && alert.type === 'connection.attention';
+  // A phone that stopped is set up again in Settings.
+  const canOpenSettings = isOpen && alert.type === 'channel.push_stopped';
 
   return (
     <View
+      ref={row}
       role="listitem"
       aria-label={text.title}
+      aria-current={isFocused ? 'true' : undefined}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -64,6 +76,7 @@ export function AlertRow({
         gap: 10,
         padding: '12px 16px',
         borderTop: isFirst ? undefined : `1px solid ${theme.tableBorder}`,
+        boxShadow: isFocused ? `inset 3px 0 0 ${theme.warningText}` : undefined,
       }}
     >
       <View style={{ flex: '1 1 220px', gap: 2, minWidth: 0 }}>
@@ -103,7 +116,7 @@ export function AlertRow({
         </Text>
       </View>
 
-      {(canOpenBankSync || canDismiss) && (
+      {(canOpenBankSync || canOpenSettings || canDismiss) && (
         <View
           style={{
             flexDirection: 'row',
@@ -124,6 +137,15 @@ export function AlertRow({
               }
             >
               <Trans>Open Connections</Trans>
+            </Button>
+          )}
+          {canOpenSettings && (
+            <Button
+              size={size}
+              variant="normal"
+              onPress={() => navigate('/settings/general')}
+            >
+              <Trans>Open Settings</Trans>
             </Button>
           )}
           {canDismiss && (

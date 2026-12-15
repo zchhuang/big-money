@@ -3,6 +3,7 @@
 // reaches someone belongs to that person.
 import type { Money } from '#financial/models';
 
+import { DEFAULT_QUIET_HOURS, isQuietTime } from './delivery/quiet-hours';
 import type {
   AlertSettings,
   AlertSettingsChange,
@@ -45,6 +46,8 @@ export const SETTINGS_REFUSALS = [
   'invalid-alert-account',
   'invalid-alert-timezone',
   'invalid-alert-summary-time',
+  'invalid-alert-quiet-hours',
+  'invalid-alert-lock-screen',
 ] as const;
 
 /** Whether `error` is a refused change, rather than a failure. */
@@ -119,6 +122,21 @@ function storedAccounts(
   });
 }
 
+/** How alerts reach a person: their stored settings, or the defaults. */
+export function readPersonSettings(
+  repository: Pick<AlertSettingsRepository, 'person'>,
+  userId: string,
+): PersonAlertSettings {
+  return (
+    repository.person(userId) ?? {
+      timezone: null,
+      summaryTime: DEFAULT_SUMMARY_TIME,
+      quietHours: DEFAULT_QUIET_HOURS,
+      lockScreen: 'detailed',
+    }
+  );
+}
+
 /** What a profile is told: its stored settings, or the defaults. */
 export function readProfileSettings(
   repository: Pick<AlertSettingsRepository, 'typeSetting'>,
@@ -153,12 +171,7 @@ export function createAlertSettingsService(
   }
 
   function person(userId: string): PersonAlertSettings {
-    return (
-      repository.person(userId) ?? {
-        timezone: null,
-        summaryTime: DEFAULT_SUMMARY_TIME,
-      }
-    );
+    return readPersonSettings(repository, userId);
   }
 
   function readChange(
@@ -212,7 +225,29 @@ export function createAlertSettingsService(
     if (raw.person !== undefined) {
       if (!isRecord(raw.person)) fail('invalid-alert-settings');
       const next: Partial<PersonAlertSettings> = {};
-      const { timezone, summaryTime } = raw.person;
+      const { timezone, summaryTime, quietHours, lockScreen } = raw.person;
+      if (quietHours !== undefined) {
+        if (quietHours === null) {
+          next.quietHours = null;
+        } else if (
+          !isRecord(quietHours) ||
+          typeof quietHours.start !== 'string' ||
+          typeof quietHours.end !== 'string' ||
+          !isQuietTime(quietHours.start) ||
+          !isQuietTime(quietHours.end) ||
+          quietHours.start === quietHours.end
+        ) {
+          fail('invalid-alert-quiet-hours');
+        } else {
+          next.quietHours = { start: quietHours.start, end: quietHours.end };
+        }
+      }
+      if (lockScreen !== undefined) {
+        if (lockScreen !== 'detailed' && lockScreen !== 'generic') {
+          fail('invalid-alert-lock-screen');
+        }
+        next.lockScreen = lockScreen;
+      }
       if (timezone !== undefined) {
         if (typeof timezone !== 'string' || !isTimezone(timezone)) {
           fail('invalid-alert-timezone');

@@ -9,9 +9,12 @@ import rateLimit from 'express-rate-limit';
 
 import { bootstrap, getAccountDb } from './account-db';
 import {
+  createAlertDelivery,
   createAlertSettings,
   createAlertsRouter,
   createAlertStore,
+  createDeliveryRouter,
+  enqueueDelivery,
   enqueueEvaluation,
 } from './alerts/index';
 import { alertsVaultKey } from './alerts/vault-key';
@@ -132,6 +135,25 @@ app.use(
     },
     { fixtureData: allowsFixtureData() },
   ),
+);
+
+// A person's phones (W10 M3), on exactly when the inbox is.
+app.use(
+  '/alerts',
+  createDeliveryRouter(profileId => {
+    const vaultKey = alertsVaultKey();
+    if (!vaultKey) return null;
+    return createAlertDelivery(
+      getAccountDb().db,
+      createVault(vaultKey),
+      profileId,
+      {
+        enqueue: (channelId, runAt) =>
+          enqueueDelivery(getServerJobs(), profileId, channelId, runAt),
+        onChannelGone: () => enqueueEvaluation(getServerJobs(), profileId),
+      },
+    );
+  }),
 );
 
 // Alerts are sealed with the server's vault key, so the inbox is on exactly
