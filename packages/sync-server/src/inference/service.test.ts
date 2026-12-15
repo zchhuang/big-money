@@ -1,0 +1,498 @@
+import { randomBytes } from 'node:crypto';
+
+import Database from 'better-sqlite3';
+
+import {
+  createProfileSecrets,
+  createProfileSecretsSchema,
+} from '#profiles/secrets';
+import { addPerson, createOwnerTables } from '#profiles/testing';
+
+import { chatReply, geminiReply, startFakeProvider } from './fake-provider';
+import type { FakeProvider } from './fake-provider';
+import type { DataClass, TaskDefinition } from './models';
+import { createInferenceRepository } from './repository';
+import { addInferenceTables, dropInferenceTables } from './schema';
+import { createInferenceService } from './service';
+import { createInferenceSettingsService } from './settings-service';
+import { connectionTest } from './tasks/connection-test';
+import { MAX_REPLY_BYTES } from './transport';
+
+// The model layer on real storage, against a fake provider on this machine.
+// Invented data and keys only; nothing here can reach Google.
+const vaultKey = randomBytes(32);
+const KEY = 'fixture-gemini-key-0001';
+// 23:30 on 14 December in Los Angeles, already the 15th in UTC.
+const T0 = Date.parse('2026-12-15T07:30:00Z');
+const HOUR = 3_600_000;
+
+let db: Database.Database;
+let provider: FakeProvider;
+let now: number;
+
+beforeEach(async () => {
+  now = T0;
+  db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  createOwnerTables(db);
+  db.exec('ALTER TABLE users ADD COLUMN owner INTEGER NOT NULL DEFAULT 0');
+  addPerson(db, 'owner', 'profile-owner');
+  addPerson(db, 'other', 'profile-other');
+  db.exec("UPDATE users SET owner = 1 WHERE id = 'owner'");
+  createProfileSecretsSchema(db);
+  addInferenceTables(db);
+  provider = await startFakeProvider();
+  provider.answerJson(200, geminiReply('{"answer":"ready"}'));
+});
+afterEach(async () => {
+  await provider.stop();
+  db.close();
+});
+
+/** A task carrying `dataClass`, as later milestones will add. */
+function taskCarrying(dataClass: DataClass): TaskDefinition<null, 'ready'> {
+  return { ...connectionTest, id: `fixture-${dataClass}`, dataClass };
+}
+const tasks = {
+  none: taskCarrying('none'),
+  merchant: taskCarrying('merchant'),
+  financial: taskCarrying('financial'),
+};
+
+function inference(
+  profileId = 'profile-owner',
+  timeoutMs = 5000,
+  callerId = profileId.replace('profile-', ''),
+) {
+  const repository = createInferenceRepository(
+    db,
+    createProfileSecrets(db, vaultKey),
+    profileId,
+    callerId,
+  );
+  return {
+    settings: createInferenceSettingsService(repository, () => now),
+    ...createInferenceService(repository, {
+      now: () => now,
+      geminiUrl: provider.url,
+      tasks,
+      timeoutMs,
+    }),
+  };
+}
+
+function onGemini(change: object = {}) {
+  const layer = inference();
+  layer.settings.change({ enabled: true, geminiKey: KEY, ...change });
+  return layer;
+}
+
+function onLocal(change: object = {}) {
+  const layer = inference();
+  layer.settings.change({
+    enabled: true,
+    provider: 'local',
+    localAddress: provider.url,
+    localModel: 'fixture-model:1b',
+    ...change,
+  });
+  return layer;
+}
+
+function usageRows() {
+  return db
+    .prepare(
+      `SELECT profile_id, day, task, provider, model, items, input_tokens,
+              output_tokens, status
+       FROM inference_usage ORDER BY id`,
+    )
+    .all();
+}
+
+describe('asking Gemini', () => {
+  it('returns the checked answer, with the key in a header and nothing kept at Google', async () => {
+    const result = await onGemini().runTask('none', null);
+
+    expect(result).toEqual({
+      status: 'ok',
+      value: 'ready',
+      provenance: {
+        provider: 'gemini',
+        model: 'gemini-3.1-flash-lite',
+        task: 'fixture-none',
+        version: 1,
+      },
+    });
+    expect(provider.received).toHaveLength(1);
+    const [request] = provider.received;
+    expect(request.url).toBe('/v1/interactions');
+    expect(request.headers['x-goog-api-key']).toBe(KEY);
+    expect(JSON.stringify(request.body)).not.toContain(KEY);
+    expect(request.body).toMatchObject({
+      model: 'gemini-3.1-flash-lite',
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: connectionTest.schema,
+      },
+    });
+    expect(usageRows()).toEqual([
+      {
+        profile_id: 'profile-owner',
+        // Pacific, where Google's own day starts over.
+        day: '2026-12-14',
+        task: 'fixture-none',
+        provider: 'gemini',
+        model: 'gemini-3.1-flash-lite',
+        items: 1,
+        input_tokens: 40,
+        output_tokens: 9,
+        status: 'ok',
+      },
+    ]);
+  });
+
+  it('asks no one without a key', async () => {
+    const layer = onGemini({ geminiKey: null });
+    expect(await layer.runTask('none', null)).toEqual({
+      status: 'none',
+      reason: 'unavailable',
+      problem: 'key-missing',
+    });
+    expect(provider.received).toEqual([]);
+  });
+});
+
+describe('with AI off', () => {
+  it('sends nothing, whatever else is set up', async () => {
+    const gemini = onGemini({ geminiTier: 'paid', enabled: false });
+    const off = { status: 'none', reason: 'off', problem: null };
+    expect(await gemini.runTask('none', null)).toEqual(off);
+    const local = onLocal({ enabled: false });
+    expect(await local.runTask('financial', null)).toEqual(off);
+    // Off is also where a profile starts.
+    expect(await inference('profile-other').runTask('none', null)).toEqual(off);
+    expect(provider.received).toEqual([]);
+    expect(usageRows()).toEqual([]);
+  });
+});
+
+describe('what each provider may be sent', () => {
+  const gemini = (geminiTier: string) => () => onGemini({ geminiTier });
+  it.each([
+    ['Gemini, free', gemini('free'), { none: 1, merchant: 0, financial: 0 }],
+    ['Gemini, paid', gemini('paid'), { none: 1, merchant: 1, financial: 0 }],
+    ['a local server', onLocal, { none: 1, merchant: 1, financial: 1 }],
+  ] as const)('%s', async (_name, setUp, allowed) => {
+    const layer = setUp();
+    for (const dataClass of ['none', 'merchant', 'financial'] as const) {
+      provider.received.length = 0;
+      const result = await layer.runTask(dataClass, null);
+      expect([dataClass, provider.received.length]).toEqual([
+        dataClass,
+        allowed[dataClass],
+      ]);
+      if (!allowed[dataClass]) {
+        expect(result).toEqual({
+          status: 'none',
+          reason: 'not-allowed',
+          problem: null,
+        });
+      }
+    }
+  });
+
+  it('counts a new key as free, so merchants stop until the owner says paid again', async () => {
+    const layer = onGemini({ geminiTier: 'paid' });
+    expect(
+      layer.settings.change({ geminiKey: 'fixture-gemini-key-0002' }),
+    ).toMatchObject({ geminiTier: 'free' });
+    expect(await layer.runTask('merchant', null)).toMatchObject({
+      reason: 'not-allowed',
+    });
+    expect(provider.received).toEqual([]);
+  });
+});
+
+// Each reply quotes something private, which must not come back.
+const LEAK = 'private-provider-text';
+const googleError = (code: string) => ({ error: { code, message: LEAK } });
+
+describe('when Gemini does not give an answer', () => {
+  it.each([
+    [400, 'invalid_request', 'unavailable', 'request-refused'],
+    [400, 'failed_precondition', 'unavailable', 'billing'],
+    [401, 'authentication', 'unavailable', 'key-refused'],
+    [402, 'payment_required', 'unavailable', 'billing'],
+    [403, 'permission_denied', 'unavailable', 'key-refused'],
+    [404, 'model_not_found', 'unavailable', 'model-unknown'],
+    [429, 'rate_limit_exceeded', 'rate-limited', 'provider-busy'],
+    [429, 'quota_exceeded', 'rate-limited', 'provider-quota'],
+    [500, 'api_error', 'unavailable', 'provider-error'],
+    [503, 'service_unavailable', 'unavailable', 'provider-error'],
+  ])('%i %s is %s (%s)', async (status, code, reason, problem) => {
+    provider.answerJson(status, googleError(code));
+    const layer = onGemini();
+    // Equality, so that nothing else (Google's message) comes along.
+    expect(await layer.runTask('none', null)).toEqual({
+      status: 'none',
+      reason,
+      problem,
+    });
+    expect(JSON.stringify(usageRows())).not.toContain(LEAK);
+    expect(usageRows()).toMatchObject([{ status: reason }]);
+  });
+
+  it.each([
+    ['not JSON', `<html>${LEAK}`, 'malformed'],
+    ['JSON of another shape', { text: LEAK }, 'malformed'],
+    ['an answer that is not JSON', geminiReply(LEAK), 'malformed'],
+    [
+      'an answer the task does not accept',
+      geminiReply(`{"answer":"${LEAK}"}`),
+      'malformed',
+    ],
+    [
+      'an answer cut short',
+      geminiReply('{"answer":"ready"}', 'incomplete'),
+      'cut-short',
+    ],
+    [
+      'more than the limit',
+      LEAK.repeat(MAX_REPLY_BYTES / LEAK.length + 1),
+      'too-large',
+    ],
+  ])('%s is invalid output', async (_name, body, problem) => {
+    provider.answerJson(200, body);
+    expect(await onGemini().runTask('none', null)).toEqual({
+      status: 'none',
+      reason: 'invalid-output',
+      problem,
+    });
+  });
+
+  it('gives up on a provider that never finishes its reply', async () => {
+    provider.answerWith(res => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.write('{"status":');
+    });
+    onGemini();
+    expect(await inference('profile-owner', 100).runTask('none', null)).toEqual(
+      { status: 'none', reason: 'unavailable', problem: 'timeout' },
+    );
+  });
+
+  it('says so when no one answers', async () => {
+    const layer = onGemini();
+    await provider.stop();
+    expect(await layer.runTask('none', null)).toEqual({
+      status: 'none',
+      reason: 'unavailable',
+      problem: 'unreachable',
+    });
+  });
+
+  it('does not follow a redirect, which would carry the key elsewhere', async () => {
+    const elsewhere = await startFakeProvider();
+    try {
+      elsewhere.answerJson(200, geminiReply('{"answer":"ready"}'));
+      provider.answerJson(307, '', { location: elsewhere.url });
+      expect(await onGemini().runTask('none', null)).toEqual({
+        status: 'none',
+        reason: 'unavailable',
+        problem: 'redirected',
+      });
+      expect(elsewhere.received).toEqual([]);
+    } finally {
+      await elsewhere.stop();
+    }
+  });
+});
+
+describe('the daily cap', () => {
+  it('holds for calls made at once', async () => {
+    const layer = onGemini({ dailyCap: 3 });
+    const results = await Promise.all(
+      Array.from({ length: 12 }, () => layer.runTask('none', null)),
+    );
+    expect(provider.received).toHaveLength(3);
+    expect(results.filter(result => result.status === 'ok')).toHaveLength(3);
+    expect(results).toContainEqual({
+      status: 'none',
+      reason: 'rate-limited',
+      problem: 'daily-cap',
+    });
+  });
+
+  it("counts failed calls, is each profile's own, and starts over at midnight Pacific", async () => {
+    const layer = onGemini({ dailyCap: 1 });
+    provider.answerJson(500, googleError('api_error'));
+    await layer.runTask('none', null);
+    expect(await layer.runTask('none', null)).toMatchObject({
+      problem: 'daily-cap',
+    });
+    expect(provider.received).toHaveLength(1);
+
+    const other = inference('profile-other');
+    other.settings.change({ enabled: true, geminiKey: KEY, dailyCap: 1 });
+    await other.runTask('none', null);
+    expect(provider.received).toHaveLength(2);
+    expect(layer.settings.read().usage).toEqual({ today: 1, month: 1 });
+
+    now = T0 + HOUR;
+    await layer.runTask('none', null);
+    expect(provider.received).toHaveLength(3);
+    expect(layer.settings.read().usage).toEqual({ today: 1, month: 2 });
+  });
+});
+
+describe('a local server', () => {
+  it('is asked through the OpenAI-compatible API, without the Gemini key', async () => {
+    provider.answerJson(200, chatReply('{"answer":"ready"}'));
+    onGemini();
+    const result = await onLocal().runTask('financial', null);
+    expect(result).toMatchObject({
+      status: 'ok',
+      value: 'ready',
+      provenance: { provider: 'local', model: 'fixture-model:1b' },
+    });
+    const [request] = provider.received;
+    expect(request.url).toBe('/v1/chat/completions');
+    expect(JSON.stringify(request)).not.toContain(KEY);
+    expect(request.body).toMatchObject({ model: 'fixture-model:1b' });
+    expect(usageRows()).toMatchObject([{ input_tokens: 30, output_tokens: 5 }]);
+  });
+
+  it.each([
+    [429, {}, 'rate-limited', 'provider-busy'],
+    [404, {}, 'unavailable', 'model-unknown'],
+    [500, {}, 'unavailable', 'provider-error'],
+    [307, {}, 'unavailable', 'redirected'],
+    [200, {}, 'invalid-output', 'malformed'],
+    [200, chatReply('{"answer":', 'length'), 'invalid-output', 'cut-short'],
+  ])('answering %i %j is %s (%s)', async (status, body, reason, problem) => {
+    provider.answerJson(status, body, { location: 'http://127.0.0.1:9/' });
+    expect(await onLocal().runTask('none', null)).toEqual({
+      status: 'none',
+      reason,
+      problem,
+    });
+  });
+
+  it('is reached by name when the name is on this machine', async () => {
+    provider.answerJson(200, chatReply('{"answer":"ready"}'));
+    const layer = onLocal({
+      localAddress: `http://localhost:${provider.port}`,
+    });
+    expect(await layer.runTask('none', null)).toMatchObject({ status: 'ok' });
+  });
+
+  it('is not asked once its profile no longer belongs to the server owner', async () => {
+    const layer = onLocal();
+    db.exec("UPDATE users SET owner = 0 WHERE id = 'owner'");
+    expect(await layer.runTask('none', null)).toEqual({
+      status: 'none',
+      reason: 'unavailable',
+      problem: 'address-owner-only',
+    });
+    expect(provider.received).toEqual([]);
+  });
+
+  it("is not for another member of the owner's profile", async () => {
+    onLocal();
+    const member = inference('profile-owner', 5000, 'other');
+    expect(member.settings.read().canUseLocal).toBe(false);
+    expect(() =>
+      member.settings.change({ localAddress: 'http://127.0.0.1:1' }),
+    ).toThrow(new Error('local-address-owner-only'));
+    expect(await member.runTask('none', null)).toMatchObject({
+      problem: 'address-owner-only',
+    });
+    expect(provider.received).toEqual([]);
+    expect(inference().settings.read().localAddress).toBe(provider.url);
+  });
+});
+
+describe('the settings', () => {
+  it('start off, on Gemini, free, with no key', () => {
+    expect(inference().settings.read()).toMatchObject({
+      enabled: false,
+      provider: 'gemini',
+      geminiTier: 'free',
+      hasGeminiKey: false,
+      canUseLocal: true,
+      usage: { today: 0, month: 0 },
+    });
+  });
+
+  it('keep the key sealed, and never show it', () => {
+    const layer = onGemini();
+    expect(layer.settings.read()).toMatchObject({ hasGeminiKey: true });
+    expect(JSON.stringify(layer.settings.read())).not.toContain(KEY);
+    expect(db.serialize().includes(Buffer.from(KEY))).toBe(false);
+    expect(layer.settings.change({ geminiKey: null })).toMatchObject({
+      hasGeminiKey: false,
+    });
+  });
+
+  it('go with the tables, the key included, and start over when they return', () => {
+    onGemini();
+    dropInferenceTables(db);
+    addInferenceTables(db);
+    expect(inference().settings.read()).toMatchObject({
+      enabled: false,
+      hasGeminiKey: false,
+    });
+  });
+
+  it.each([
+    [{ enabled: 'yes' }, 'invalid-inference-settings'],
+    [{ provider: 'other' }, 'invalid-inference-settings'],
+    [{ geminiTier: 'trial' }, 'invalid-inference-settings'],
+    [{ geminiUrl: 'http://127.0.0.1' }, 'invalid-inference-settings'],
+    [{ geminiKey: 'has a space\r\nand-more' }, 'invalid-gemini-key'],
+    [{ geminiModel: '../other' }, 'invalid-model'],
+    [{ dailyCap: 0 }, 'invalid-daily-cap'],
+    [{ dailyCap: 1.5 }, 'invalid-daily-cap'],
+    [{ localAddress: 'file:///etc/hosts' }, 'invalid-local-address'],
+    [{ localAddress: 'http://user:pass@127.0.0.1' }, 'invalid-local-address'],
+    [{ localAddress: 'http://127.0.0.1/other' }, 'invalid-local-address'],
+    [{ localAddress: 'https://8.8.8.8' }, 'local-address-not-private'],
+    [{ localAddress: 'http://169.254.169.254' }, 'local-address-not-private'],
+    [{ localAddress: 'http://100.100.100.200' }, 'local-address-not-private'],
+    [{ localAddress: 'http://[fd00:ec2::254]' }, 'local-address-not-private'],
+    [{ localModel: 'gpt-oss:120b-cloud' }, 'cloud-model'],
+    [{ localModel: 'glm-4.6:Cloud' }, 'cloud-model'],
+    [
+      { localAddress: 'http://[2001:4860:4860::8888]' },
+      'local-address-not-private',
+    ],
+  ])('refuse %j, and keep what was saved', (change, reason) => {
+    const layer = onGemini();
+    const before = layer.settings.read();
+    expect(() => layer.settings.change({ enabled: false, ...change })).toThrow(
+      new Error(reason),
+    );
+    expect(layer.settings.read()).toEqual(before);
+  });
+
+  it('take a local model that only has cloud in its name', () => {
+    const { settings } = inference();
+    for (const localModel of ['cloud-notes:7b', 'me/cloud', 'qwen3:8b']) {
+      expect(settings.change({ localModel }).localModel).toBe(localModel);
+    }
+  });
+
+  it('take a local address with or without /v1, on this machine or a private network', () => {
+    const { settings } = inference();
+    for (const [typed, saved] of [
+      ['http://localhost:11434/v1/', 'http://localhost:11434'],
+      ['http://192.168.1.20:1234', 'http://192.168.1.20:1234'],
+      ['http://100.100.1.2:11434/v1', 'http://100.100.1.2:11434'],
+      ['http://[::1]:11434', 'http://[::1]:11434'],
+    ]) {
+      expect(settings.change({ localAddress: typed }).localAddress).toBe(saved);
+    }
+  });
+});

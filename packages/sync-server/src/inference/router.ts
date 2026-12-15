@@ -1,0 +1,88 @@
+// The model layer's routes: the profile's settings and the connection test.
+// A task's own route comes with the feature that calls it. Errors carry our
+// reasons only, since a caught error could quote a request.
+import express from 'express';
+import type { Response } from 'express';
+
+import {
+  requireProfileMiddleware,
+  validateSessionMiddleware,
+} from '#util/middlewares';
+
+import { isSettingsRefusal } from './settings-service';
+
+import type { Inference } from './index';
+
+/** The profile's model layer, or null without the server's vault key. */
+export type OpenInference = (caller: {
+  profileId: string;
+  userId: string;
+}) => Inference | null;
+
+export function createInferenceRouter(openInference: OpenInference) {
+  const router = express.Router();
+  router.use(validateSessionMiddleware);
+  router.use(requireProfileMiddleware);
+  router.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+
+  function inferenceFor(res: Response): Inference | null {
+    const inference = openInference({
+      profileId: res.locals.profileId,
+      userId: res.locals.user_id,
+    });
+    if (!inference) {
+      // The key could not be sealed, so nothing can be set up.
+      res.status(503).send({ status: 'error', reason: 'inference-no-key' });
+    }
+    return inference;
+  }
+
+  router.get('/settings', (_req, res) => {
+    const inference = inferenceFor(res);
+    if (!inference) return;
+    try {
+      res.send({ status: 'ok', data: inference.settings.read() });
+    } catch {
+      res
+        .status(500)
+        .send({ status: 'error', reason: 'inference-settings-unreadable' });
+    }
+  });
+
+  router.patch('/settings', (req, res) => {
+    const inference = inferenceFor(res);
+    if (!inference) return;
+    try {
+      res.send({ status: 'ok', data: inference.settings.change(req.body) });
+    } catch (error) {
+      if (isSettingsRefusal(error)) {
+        res
+          .status(error.message === 'local-address-owner-only' ? 403 : 400)
+          .send({ status: 'error', reason: error.message });
+        return;
+      }
+      res
+        .status(500)
+        .send({ status: 'error', reason: 'inference-settings-unsaved' });
+    }
+  });
+
+  // A failed test is an answer, not an error: the route worked.
+  router.post('/test', async (_req, res) => {
+    const inference = inferenceFor(res);
+    if (!inference) return;
+    try {
+      const result = await inference.tasks.runTask('connection-test', null);
+      res.send({ status: 'ok', data: result });
+    } catch {
+      res
+        .status(500)
+        .send({ status: 'error', reason: 'inference-test-failed' });
+    }
+  });
+
+  return router;
+}

@@ -15,6 +15,7 @@ export type * from './forecast';
 export type * from './gocardless';
 export type * from './import-transaction';
 export type * from './held';
+export type * from './inference';
 export type * from './ledger-plan';
 export type * from './nearby-payee';
 export type * from './note';

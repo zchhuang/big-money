@@ -1,4 +1,7 @@
+import { onTestFinished } from 'vitest';
+
 import { fetch } from '#platform/server/fetch';
+import { logger } from '#platform/server/log';
 
 import { PostError } from './errors';
 import { del, patch, post, postBinary } from './post';
@@ -133,5 +136,36 @@ describe('patch', () => {
     expect(error).toBeInstanceOf(PostError);
     expect((error as PostError).reason).toBe('network-failure');
     expect((error as PostError).cause).toBe(underlying);
+  });
+});
+
+describe('a 200 reply that is not ok', () => {
+  it.each([
+    ['post', post],
+    ['patch', patch],
+    ['del', del],
+  ])('%s logs the reason and never the body', async (_name, call) => {
+    const secret = 'fixture-api-key-0001';
+    const log = vi.spyOn(logger, 'log').mockImplementation(() => undefined);
+    onTestFinished(() => log.mockRestore());
+    mockedFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          status: 'error',
+          reason: 'fixture-reason',
+          echoed: secret,
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const error = await captureError(
+      call('https://test.env/inference/settings', { geminiKey: secret }),
+    );
+
+    expect((error as PostError).reason).toBe('fixture-reason');
+    const logged = JSON.stringify(log.mock.calls);
+    expect(logged).toContain('fixture-reason');
+    expect(logged).not.toContain(secret);
   });
 });
