@@ -7,7 +7,10 @@ function point(
   date: string,
   value: number | null,
   added: number | null = 0,
-  { started = 0, unknownValues = 0 } = {},
+  {
+    started = 0,
+    unknownValues = 0,
+  }: { started?: number | null; unknownValues?: number } = {},
 ): PortfolioHistoryPoint {
   const usd = (minor: number) => ({
     code: 'USD',
@@ -19,7 +22,7 @@ function point(
     value: value === null ? null : usd(value),
     unknownValues,
     added: added === null ? null : usd(added),
-    started: usd(started),
+    started: started === null ? null : usd(started),
   };
 }
 
@@ -69,6 +72,21 @@ describe('splitChange', () => {
     ];
     expect(splitChange(points)?.parts).toBeNull();
   });
+});
+
+it('is unknown past an account whose first value is unknown', () => {
+  // The second account turns out to hold 5,000: nobody gained it.
+  const points = [
+    point('2026-12-01', 1000, null),
+    point('2026-12-02', 1000, 0, { started: null, unknownValues: 1 }),
+    point('2026-12-03', 6000, 0),
+  ];
+  expect(splitChange(points)?.parts).toBeNull();
+  expect(valuePoints(points).map(({ putIn }) => putIn)).toEqual([
+    1000n,
+    null,
+    null,
+  ]);
 });
 
 it('starts a range from the value held when it began', () => {

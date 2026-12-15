@@ -149,6 +149,7 @@ function position(
     quantity: { units: '10', scale: 0 },
     price: { ...usdEach, units: '10000' },
     priceAsOf: '2026-12-10',
+    pricedOn: '2026-12-10',
     value: usd('100000'),
     valueFrom: 'price',
     costBasis: usd('80000'),
@@ -525,6 +526,7 @@ describe('PortfolioPage', () => {
     const unpricedHolding = {
       price: null,
       priceAsOf: null,
+      pricedOn: null,
       value: null,
       unrealizedGain: null,
       costBasis: null,
@@ -574,7 +576,7 @@ describe('PortfolioPage', () => {
     it('reads what is not known as unknown, and says what totals leave out', async () => {
       reply([
         position('HTMX', 'Taxable'),
-        position('MT50', 'Taxable', { dayChange: late, priceAsOf: late.on }),
+        position('MT50', 'Taxable', { dayChange: late, pricedOn: late.on }),
         position('NONE', 'Taxable', unpricedHolding),
       ]);
       renderPage();

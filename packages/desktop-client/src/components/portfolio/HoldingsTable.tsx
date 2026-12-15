@@ -253,7 +253,7 @@ export function HoldingsTable({
                         <span style={dim}>
                           {isCash
                             ? '—'
-                            : row.priceAsOf && row.accountIds.length > 1
+                            : row.pricedOn && row.accountIds.length > 1
                               ? t('varies')
                               : t('unknown')}
                         </span>
@@ -269,10 +269,10 @@ export function HoldingsTable({
                             : theme.pageTextSubdued,
                       }}
                     >
-                      {row.priceAsOf &&
+                      {row.pricedOn &&
                         monthUtils.format(
-                          row.priceAsOf,
-                          day?.slice(0, 4) === row.priceAsOf.slice(0, 4)
+                          row.pricedOn,
+                          day?.slice(0, 4) === row.pricedOn.slice(0, 4)
                             ? 'MMM d'
                             : 'MMM d, yyyy',
                           locale,

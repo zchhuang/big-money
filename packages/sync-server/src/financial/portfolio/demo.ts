@@ -475,6 +475,7 @@ function accountBatches(
         ? {
             activity: {
               window: { from: '2024-12-10', to: LAST },
+              readAt: observedAt,
               records: activity,
             },
           }
