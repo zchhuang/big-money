@@ -74,21 +74,12 @@ export function WealthContent({
       ? t('unknown')
       : withMinus(format(total.balance.value, 'financial'));
 
-  const notes = totalNotes(t, accounts, sources);
+  const notes = totalNotes(t, accounts, sources, locale);
   if (flat.length > 0) {
     notes.push(
       t(
         'Changes leave out {{names}}: past balances are unknown, so the chart holds the latest one.',
         { names: flat.map(account => account.name).join(', ') },
-      ),
-    );
-  }
-  for (const { name, knownFrom } of accounts) {
-    if (knownFrom === null) continue;
-    notes.push(
-      t(
-        '{{name}} counts from {{date}}, the last bank reading: it has no starting balance, so what it held before is unknown.',
-        { name, date: monthUtils.format(knownFrom, 'MMM d', locale) },
       ),
     );
   }

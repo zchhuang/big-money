@@ -19,7 +19,7 @@ export type CompositionMonth = {
   /** Null when no account of the class was there, or none could be read. */
   values: Record<WealthClass, number | null>;
   total: number | null;
-  /** An account was still to be added. */
+  /** An account was still to be counted. */
   isPartial: boolean;
 };
 

@@ -357,6 +357,33 @@ describe('WealthPage', () => {
     );
   });
 
+  it.each(['/wealth', '/wealth/made-of'])(
+    'says on %s that an account counts from a bank reading',
+    async path => {
+      replies['bank-connections-get'] = {
+        data: [
+          {
+            provider: 'plaid',
+            connectionId: 'item-1',
+            institution: { id: null, name: 'Fixture Bank' },
+            health: { state: 'healthy', action: null, lastSuccessAt: null },
+          },
+        ],
+      };
+      checks = {
+        broker: {
+          asOf: '2016-12-30T12:00:00Z',
+          bankBalance: 700_000,
+          difference: -700_000,
+        },
+      };
+      renderPage({}, path);
+      expect(await screen.findByRole('note')).toHaveTextContent(
+        'Fixture Brokerage counts from Dec 30, the last bank reading',
+      );
+    },
+  );
+
   it('lists a paycheck both links brought in once', async () => {
     replies['financial-accounts-get'] = {
       data: [
