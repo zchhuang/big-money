@@ -62,8 +62,8 @@ export type HoldingRow = Figures & {
   quantity: PortfolioQuantity | null;
   /** Null for cash, with no price, or when its brokers' prices differ. */
   price: PortfolioPrice | null;
-  /** The oldest of its prices' days. */
-  priceAsOf: string | null;
+  /** The oldest of its prices' trading days. */
+  pricedOn: string | null;
   /** Null when part of it is unknown. */
   averageCost: PortfolioPrice | null;
   accountIds: string[];
@@ -118,8 +118,8 @@ export function latestPriceDay(
 ): string | null {
   const daysOf = (list: readonly PortfolioPosition[]) =>
     list.flatMap(position => {
-      const day = position.priceAsOf ?? position.dayChange?.on ?? null;
-      return day === null || position.isCash ? [] : [day];
+      const { pricedOn, isCash } = position;
+      return pricedOn === null || isCash ? [] : [pricedOn];
     });
   const usual = daysOf(positions.filter(entry => kindOf(entry) !== 'crypto'));
   const days = usual.length > 0 ? usual : daysOf(positions);
@@ -161,9 +161,9 @@ function figuresOf(
     waiting: invested.filter(
       entry =>
         !isCurrent(entry) &&
-        entry.priceAsOf !== null &&
+        entry.pricedOn !== null &&
         day !== null &&
-        entry.priceAsOf < day,
+        entry.pricedOn < day,
     ).length,
   };
 }
@@ -217,7 +217,7 @@ function joinPositions(
       price.scale === first.price.scale &&
       price.code === first.price.code,
   );
-  const priced = positions.flatMap(({ priceAsOf }) => priceAsOf ?? []);
+  const priced = positions.flatMap(({ pricedOn }) => pricedOn ?? []);
   return {
     ...figures,
     key,
@@ -230,7 +230,7 @@ function joinPositions(
     isShort: first.side === 'short',
     quantity,
     price: !isCash && samePrice ? first.price : null,
-    priceAsOf:
+    pricedOn:
       isCash || priced.length === 0
         ? null
         : priced.reduce((a, b) => (a < b ? a : b)),

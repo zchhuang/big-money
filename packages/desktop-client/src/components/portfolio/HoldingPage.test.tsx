@@ -71,6 +71,7 @@ function position(
     quantity: { units: '10', scale: 0 },
     price: { ...currency, units: '10000' },
     priceAsOf: '2026-12-10',
+    pricedOn: '2026-12-10',
     value: usd('100000'),
     valueFrom: 'price',
     costBasis: usd('80000'),

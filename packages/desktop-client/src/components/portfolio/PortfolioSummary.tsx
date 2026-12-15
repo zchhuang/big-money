@@ -72,7 +72,7 @@ export function PortfolioSummary({
       figure: <Amount sum={figures.day} money={money} isChange />,
       context:
         figures.day.value === null
-          ? t('needs two days of prices in a row')
+          ? t('waiting for prices and activity')
           : join(
               signed(percentOf(figures.day.value, figures.dayBase), 2),
               waiting > 0 && t('{{count}} not priced yet', { count: waiting }),

@@ -10,7 +10,14 @@
   in FINANCIAL_DATA.md (Day change, Money added, One security at several
   brokers).
 - **Checks:** see the PR's Testing section.
-- **Limits:** the day after a market holiday has no day change until W8.1's
-  calendar. Money added is unknown until a refresh after deploy records the
+- **Review fixes (same day):** a split read as a crash when dated on the
+  earlier close's day, dated late, not reported yet, or reported by another
+  broker; a deposit made after the last activity read, or on an account's first
+  day, read as a gain; two bonds with one ticker shared a holding ID. All are
+  unknown or apart now. `portfolio_activity_coverage` gained `read_at` (the
+  migration had not shipped). Added `portfolio/trading-days.ts` (NYSE
+  holidays); a price dated again on a weekend keeps Friday's change.
+- **Limits:** a new price waits for the next activity read, up to a day, before
+  its day change shows. Money added is unknown until a refresh after deploy records the
   dates its activity covers. Subtype rules follow Plaid's list; no real or
   Sandbox broker data was read.

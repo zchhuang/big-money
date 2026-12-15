@@ -10,7 +10,8 @@ import type { FinancialAccount } from '#financial/models';
 import type { HoldingSnapshot, Security } from './models';
 import { reconcileValue } from './reconciliation';
 import type { BrokerTotal } from './reconciliation';
-import { previousWeekday, valueSnapshot } from './valuation';
+import { previousTradingDay } from './trading-days';
+import { valueSnapshot } from './valuation';
 import type { SnapshotValuation } from './valuation';
 
 // The portfolio read models (W5.1), built from what the store holds. Pure:
@@ -27,6 +28,7 @@ function staleness(
   snapshot: HoldingSnapshot,
   priceAsOf: string | null,
   collections: readonly AccountCollection[],
+  currencyCode: string,
   now: Date,
 ): PortfolioStale | null {
   const collection = collections.find(
@@ -38,7 +40,10 @@ function staleness(
   if (collection?.missing) {
     return { reason: 'not-in-last-refresh', lastSeenAt };
   }
-  const lastClose = previousWeekday(now.toISOString().slice(0, 10));
+  const lastClose = previousTradingDay(
+    now.toISOString().slice(0, 10),
+    currencyCode,
+  );
   const pricedOn = priceAsOf ?? snapshot.confirmedAt.slice(0, 10);
   return pricedOn < lastClose ? { reason: 'price-old', lastSeenAt } : null;
 }
@@ -98,7 +103,13 @@ export function summarizeAccount(
       unknownValues: valued.unknownValues,
       knownBasis: valued.knownBasis,
       unknownBasis: valued.unknownBasis,
-      stale: staleness(snapshot, valued.priceAsOf, collections, now),
+      stale: staleness(
+        snapshot,
+        valued.priceAsOf,
+        collections,
+        account.currency.code,
+        now,
+      ),
       reconciliation: reconcileValue(
         {
           total: valued.total,

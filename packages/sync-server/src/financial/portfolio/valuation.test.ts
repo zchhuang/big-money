@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { reconcileValue } from './reconciliation';
-import {
-  holdingValue,
-  previousWeekday,
-  roundHalfAwayFromZero,
-} from './valuation';
+import { holdingValue, roundHalfAwayFromZero } from './valuation';
 
 const usd = { code: 'USD', scale: 2 };
 
@@ -162,13 +158,5 @@ describe('reconcileValue', () => {
       reason: 'broker-total-stale',
       brokerAsOf,
     });
-  });
-});
-
-describe('previousWeekday', () => {
-  it('is the weekday before, skipping the weekend', () => {
-    expect(previousWeekday('2026-12-15')).toBe('2026-12-14'); // Tuesday
-    expect(previousWeekday('2026-12-14')).toBe('2026-12-11'); // Monday
-    expect(previousWeekday('2026-12-13')).toBe('2026-12-11'); // Sunday
   });
 });

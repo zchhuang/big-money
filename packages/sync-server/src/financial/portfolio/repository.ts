@@ -142,6 +142,23 @@ export function createPortfolioRepository(
         .all(profileId)
         .map(row => open<Security>(row.payload, 'security', row.id));
     },
+    // The connection each security came from, by security.
+    securityConnections(): Map<string, string> {
+      return new Map(
+        db
+          .prepare<
+            unknown[],
+            { security_id: string; provider: string; connection_id: string }
+          >(
+            'SELECT security_id,provider,connection_id FROM portfolio_security_sources WHERE profile_id=?',
+          )
+          .all(profileId)
+          .map(row => [
+            row.security_id,
+            JSON.stringify([row.provider, row.connection_id]),
+          ]),
+      );
+    },
     // The latest snapshot one source gave for one account.
     latestSnapshot(accountId: string, source: Source) {
       const row = db
@@ -303,14 +320,15 @@ export function createPortfolioRepository(
     // The dates the source's activity reads cover, as its latest read gives
     // them: a source sends its whole window each time.
     saveActivityCoverage(
-      { source, from, to, rejected }: ActivityCoverage,
+      { source, from, to, readAt, rejected }: ActivityCoverage,
       version: number,
     ) {
       db.prepare(
-        `INSERT INTO portfolio_activity_coverage(profile_id,provider,connection_id,version,from_date,to_date,rejected) VALUES (?,?,?,?,?,?,?)
+        `INSERT INTO portfolio_activity_coverage(profile_id,provider,connection_id,version,from_date,to_date,read_at,rejected) VALUES (?,?,?,?,?,?,?,?)
          ON CONFLICT(profile_id,provider,connection_id) DO UPDATE
            SET version=excluded.version, from_date=excluded.from_date,
-               to_date=excluded.to_date, rejected=excluded.rejected
+               to_date=excluded.to_date, read_at=excluded.read_at,
+               rejected=excluded.rejected
            WHERE excluded.version >= portfolio_activity_coverage.version`,
       ).run(
         profileId,
@@ -319,6 +337,7 @@ export function createPortfolioRepository(
         version,
         from,
         to,
+        readAt,
         rejected,
       );
     },
@@ -331,16 +350,18 @@ export function createPortfolioRepository(
             connection_id: string;
             from_date: string;
             to_date: string;
+            read_at: string;
             rejected: number;
           }
         >(
-          'SELECT provider,connection_id,from_date,to_date,rejected FROM portfolio_activity_coverage WHERE profile_id=?',
+          'SELECT provider,connection_id,from_date,to_date,read_at,rejected FROM portfolio_activity_coverage WHERE profile_id=?',
         )
         .all(profileId)
         .map(row => ({
           source: { provider: row.provider, connectionId: row.connection_id },
           from: row.from_date,
           to: row.to_date,
+          readAt: row.read_at,
           rejected: row.rejected,
         }));
     },
