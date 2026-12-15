@@ -2224,7 +2224,9 @@ describe('financial API replacing a mapping', () => {
         replaces: after.id,
       }).expect(200);
       expect(plan()).toEqual(planBefore);
-    });
+      // 3,000 real rows are sealed, linked and planned: a slow CI runner
+      // needs more than the default 5 s.
+    }, 30_000);
 
     it('keeps only the start date for the undo of an account above the link limit, and says so in the preview', () => {
       const { before, after, newRent } = seedInBudget();
