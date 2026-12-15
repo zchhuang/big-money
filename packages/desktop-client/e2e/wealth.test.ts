@@ -69,18 +69,22 @@ test.describe('Wealth', () => {
     }
   });
 
-  test('remembers the group chosen for an account kept by hand', async () => {
-    const vanguard = page.getByRole('button', {
-      name: 'Entered by hand. Change the group of Vanguard 401k',
-    });
-    await expect(wealthPage.row('Investments')).toHaveCount(0);
-    await vanguard.click();
-    await page.getByRole('button', { name: 'Investments' }).click();
+  test('guesses investments by name, until a group is chosen', async () => {
     await expect(wealthPage.row('Investments')).toBeVisible();
+    for (const name of ['Vanguard 401k', 'Roth IRA']) {
+      await page
+        .getByRole('button', {
+          name: `Entered by hand. Change the group of ${name}`,
+        })
+        .click();
+      await page.getByRole('button', { name: 'Cash', exact: true }).click();
+    }
+    await expect(wealthPage.row('Investments')).toHaveCount(0);
 
     await page.reload();
     await wealthPage.waitFor();
-    await expect(wealthPage.row('Investments')).toBeVisible();
+    await expect(wealthPage.row('Cash')).toBeVisible();
+    await expect(wealthPage.row('Investments')).toHaveCount(0);
   });
 
   test('explains what moved it, month by month', async () => {

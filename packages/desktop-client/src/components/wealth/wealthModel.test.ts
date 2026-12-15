@@ -77,19 +77,25 @@ const loan = account('loan', [['2026-10-01', -4_000_00, -4_000_00]], {
 });
 
 describe('classifyAccount', () => {
-  const byHand = { linkedTypes: [], chosen: undefined };
+  const byHand = { linkedTypes: [], chosen: undefined, name: 'Fixture' };
   it('believes the bank over a choice made before the account was connected', () => {
     expect(
       classifyAccount({
         linkedTypes: ['credit_card'],
         chosen: 'cash',
+        name: 'Fixture 401k',
         isOffBudget: false,
         startedOwed: false,
       }),
     ).toBe('card');
   });
   it('takes the choice for an account kept by hand, and ignores an unknown one', () => {
-    const base = { linkedTypes: [], isOffBudget: true, startedOwed: false };
+    const base = {
+      linkedTypes: [],
+      name: 'Fixture',
+      isOffBudget: true,
+      startedOwed: false,
+    };
     expect(classifyAccount({ ...base, chosen: 'investment' })).toBe(
       'investment',
     );
@@ -102,6 +108,33 @@ describe('classifyAccount', () => {
     expect(guess(false, true)).toBe('card');
     expect(guess(true, false)).toBe('other');
     expect(guess(true, true)).toBe('loan');
+  });
+  it.each([
+    ['Fixture 401k', 'investment'],
+    ['Old 401(k)', 'investment'],
+    ['School 403(b)', 'investment'],
+    ['Rollover IRA', 'investment'],
+    ['roth', 'investment'],
+    ['Family HSA', 'investment'],
+    ['Joint Brokerage', 'investment'],
+    // A person, and words that only hold the letters.
+    ["Ira's car", 'other'],
+    ['Mirage', 'other'],
+    ['Growth fund house', 'other'],
+  ])('reads the name %s as %s', (name, expected) => {
+    const account = { ...byHand, name, isOffBudget: true, startedOwed: false };
+    expect(classifyAccount(account)).toBe(expected);
+    expect(classifyAccount({ ...account, chosen: 'cash' })).toBe('cash');
+  });
+  it('keeps a loan from a 401(k) a loan', () => {
+    expect(
+      classifyAccount({
+        ...byHand,
+        name: '401k loan',
+        isOffBudget: true,
+        startedOwed: true,
+      }),
+    ).toBe('loan');
   });
 });
 

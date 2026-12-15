@@ -11,6 +11,9 @@ export type NavigationLink = { path: string; label: string };
 /** The alerts inbox (W10); the server's own routes are `/alerts`. */
 export const ALERTS_PATH = '/inbox';
 
+/** Schedules, when it is in the menu; also its phone page. */
+export const SCHEDULES_PATH = '/schedules';
+
 /** The portfolio overview (W5.1). */
 export const PORTFOLIO_PATH = '/portfolio';
 

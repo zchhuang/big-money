@@ -370,7 +370,8 @@ home.
 - **Balance sheet:** Assets and Liabilities side by side, each class in Chalk
   600 over its accounts in Chalk Dim. On phone the classes open to their
   accounts. A connected account shows its age, or its failure in Outflow; one
-  kept by hand says so, and that label chooses its class.
+  kept by hand says so, and that label chooses its class. Until then a name such
+  as 401k, IRA or brokerage puts it under Investments.
 - **Unknown:** a balance the app does not know reads "unknown", never zero. A
   total that leaves an account out shows the count beside the figure, the
   headline included, and a note names it. When the server cannot be read, an

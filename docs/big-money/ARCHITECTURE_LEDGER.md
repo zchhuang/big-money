@@ -1171,6 +1171,44 @@ Rejected:
   needs one value per day.
 - Writing dated rows into the budget: they would look like spending in it.
 
+### L031 — Recurring payments are detected in the budget, on each device
+
+**Status:** implemented on `claude/w4-automatic-detection` (2026-12-15, W4.3
+M1). Code: `packages/loot-core/src/server/schedules/detection.ts`.
+
+- **In the app, not the sync server.** Only the app can read the budget, whose
+  payees, merges and schedules decide what counts as recurring. The scan runs in
+  the budget engine, three seconds after the last change.
+- **One place to notice new transactions.** Bank sync, file import and another
+  device's changes all end in the engine's `applied` sync event. A new row with
+  the bank's id or payee text asks for a scan; a row typed by hand waits for the
+  daily one, which follows any finished sync.
+- **Results belong to the device, decisions to the budget.** The last result is
+  kept in `metadata.json` (`scheduleDetection`, removed from uploads), since any
+  device can make it again. Dismissals are synced preferences, one per
+  suggestion (`dismissed-schedule:<key>`), so two devices that dismiss while
+  apart keep both; the earlier single list is still read.
+- **Checked again on every read:** merged payees, closed accounts, dismissals and
+  schedules, so a change after the scan counts at once.
+- **What a dismissal covers:** account, payee (and payees merged into it),
+  direction, and cadence, where weekly to monthly is one cadence because the
+  best match moves between them as history grows.
+- **What counts as stopped:** the next payment is overdue by more than half a
+  period plus 2 days at the account's latest transaction, leaving out rows dated
+  in the future. Not measured against today, so an account that has not synced
+  keeps its suggestions. Only the best match of each cadence and amount is
+  judged, and by the rhythm its last charges really had, or a stopped weekly
+  charge would return as a monthly one.
+- **What counts as scheduled:** a repeating schedule, completed ones too, never a
+  one-time one, with the same
+  payee, the same or no account, and an amount within 7.5%. Another amount at
+  the same merchant is still suggested.
+
+Rejected:
+
+- A job on the sync server: it holds bank records, not the budget.
+- Syncing the results: every device would rewrite the others' list.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:
@@ -1205,14 +1243,16 @@ and link to the replacement entry with the next `L` number. Routine implementati
 changes belong in Git history. Review is complete when affected ledger entries
 match the implemented code and remaining limitations are explicit.
 
-### L031 — Wealth is home, computed from the ledger in the client
+### L032 — Wealth is home, computed from the ledger in the client
 
 - **Decision (2026-12-15, owner):** a budget opens on `/wealth`. A start page
   someone chose is kept. The phone tabs are Wealth, Budget, Review and More.
 - **Contract:** Wealth is a read model in `components/wealth/`: ledger totals by
   account and day, joined with the server's account list, connection health and
   portfolio overview. It stores nothing but the synced preference
-  `wealth-class-<account id>`, the class chosen for an account kept by hand. A
+  `wealth-class-<account id>`, the class chosen for an account kept by hand.
+  Without a choice, a name that says so (401k, 403b, IRA, Roth, HSA, brokerage)
+  makes one that did not start out owed an investment. A
   connected account takes its class from the bank account's type.
 - **Unknown values:** a connected account with neither a starting balance nor a
   bank balance is unknown, left out of totals, and counted beside them. An
