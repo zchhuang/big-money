@@ -32,7 +32,11 @@ import type {
   StoredAccountBalance,
 } from './models';
 import { validateCurrency, validateMoney } from './money';
-import { dayChange, dayChangeInputs } from './portfolio/day-change';
+import {
+  closesBySecurity,
+  dayChange,
+  splitsByHolding,
+} from './portfolio/day-change';
 import { accountHistory, portfolioHistory } from './portfolio/history';
 import { matchHoldings } from './portfolio/matching';
 import type { HoldingSnapshot, Security } from './portfolio/models';
@@ -686,7 +690,16 @@ export function createFinancialService(
   function portfolioFigures(accounts: FinancialAccount[], now: Date) {
     const stored = portfolio.reads.securities();
     const securities = new Map(stored.map(entry => [entry.id, entry]));
-    const holdingIds = matchHoldings(stored);
+    const closes = closesBySecurity(portfolio.reads.closePrices());
+    const holdingIds = matchHoldings(stored, {
+      connections: portfolioRepository.securityConnections(),
+      currencies: new Map(
+        [...closes].flatMap(([id, kept]) => {
+          const latest = kept.at(-1);
+          return latest ? [[id, latest.price.code] as const] : [];
+        }),
+      ),
+    });
     const coverage = portfolioRepository.activityCoverage();
     const activity = new Map(
       repository
@@ -694,10 +707,8 @@ export function createFinancialService(
         .filter(acct => acct.type === 'investment')
         .map(acct => [acct.id, portfolio.reads.activity(acct.id)]),
     );
-    const inputs = dayChangeInputs(
-      portfolio.reads.closePrices(),
-      [...activity.values()].flat(),
-    );
+    const splits = splitsByHolding([...activity.values()].flat(), holdingIds);
+    const inputs = { closes, holdingIds, splits };
     return portfolioInputs(accounts).map(input => {
       const { account: acct, snapshot } = input;
       const { summary, valued } = summarizeAccount(input, securities, now);
@@ -717,12 +728,18 @@ export function createFinancialService(
             ...holding,
             holdingId: holdingIds.get(holding.securityId) ?? holding.securityId,
             dayChange:
-              position && !holding.isCash
+              snapshot && position && !holding.isCash
                 ? dayChange(
                     position,
                     securities.get(holding.securityId),
                     acct.currency,
                     inputs,
+                    coverage.find(
+                      ({ source }) =>
+                        source.provider === snapshot.source.provider &&
+                        source.connectionId === snapshot.source.connectionId,
+                    ),
+                    snapshot.observedAt,
                   )
                 : null,
           };

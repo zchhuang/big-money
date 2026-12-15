@@ -2,56 +2,70 @@ import type { PortfolioDayChange } from '@actual-app/core/types/models';
 
 import type { Currency } from '#financial/models';
 
-import type { Activity, DailyClose, Position, Security } from './models';
-import { holdingValue, previousWeekday } from './valuation';
+import { coversPeriod } from './flows';
+import type {
+  Activity,
+  ActivityCoverage,
+  DailyClose,
+  Position,
+  Security,
+} from './models';
+import { dayBefore, previousTradingDay, tradingDayOf } from './trading-days';
+import { holdingValue } from './valuation';
 
 // What a position gained or lost on its price's day (W5.1). Pure.
 
 export type DayChangeInputs = {
   /** Each security's closes, oldest first. */
   closes: ReadonlyMap<string, readonly DailyClose[]>;
-  /** The days each security's share count was changed by its issuer. */
+  holdingIds: ReadonlyMap<string, string>;
+  /** The days each holding's share count was changed by its issuer. */
   splits: ReadonlyMap<string, readonly string[]>;
 };
 
 const SPLITS = new Set(['split', 'stock distribution', 'spin off', 'merger']);
 
-export function dayChangeInputs(
+export function closesBySecurity(
   closes: readonly DailyClose[],
-  activity: readonly Activity[],
-): DayChangeInputs {
-  const byPrice = new Map<string, DailyClose[]>();
+): DayChangeInputs['closes'] {
+  const bySecurity = new Map<string, DailyClose[]>();
   for (const close of closes) {
-    byPrice.set(close.securityId, [
-      ...(byPrice.get(close.securityId) ?? []),
-      close,
-    ]);
+    const kept = bySecurity.get(close.securityId);
+    if (kept) kept.push(close);
+    else bySecurity.set(close.securityId, [close]);
   }
-  const splits = new Map<string, string[]>();
-  for (const { securityId, subtype, date } of activity) {
-    if (securityId && subtype && SPLITS.has(subtype)) {
-      splits.set(securityId, [...(splits.get(securityId) ?? []), date]);
-    }
-  }
-  return { closes: byPrice, splits };
+  return bySecurity;
 }
 
-function dayBefore(date: string) {
-  return new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10);
+/** The splits any broker reported, by holding: one may report it first. */
+export function splitsByHolding(
+  activity: readonly Activity[],
+  holdingIds: ReadonlyMap<string, string>,
+): DayChangeInputs['splits'] {
+  const splits = new Map<string, string[]>();
+  for (const { securityId, subtype, date } of activity) {
+    if (!securityId || !subtype || !SPLITS.has(subtype)) continue;
+    const id = holdingIds.get(securityId) ?? securityId;
+    splits.set(id, [...(splits.get(id) ?? []), date]);
+  }
+  return splits;
 }
 
 /**
  * The position at its price less the same shares at the close before. Null
  * is unknown, never zero: no dated price, no close kept for the trading day
- * before (the first day, a day the server was off, or the day after a market
- * holiday, which is not known here), or a split in between, after which the
- * two prices are not for the same share.
+ * before (the first day, or a day the server was off), a split since, after
+ * which the two prices are not for the same share, or activity that cannot
+ * say there was none: `coverage` is the position's connection's, and
+ * `heldAt` when the position was first read as it is.
  */
 export function dayChange(
   position: Position,
   security: Security | undefined,
   currency: Currency,
-  { closes, splits }: DayChangeInputs,
+  { closes, holdingIds, splits }: DayChangeInputs,
+  coverage: ActivityCoverage | undefined,
+  heldAt: string,
 ): PortfolioDayChange | null {
   const { price } = position;
   if (!price) return null;
@@ -59,7 +73,7 @@ export function dayChange(
   const latest = kept.at(-1);
   // A broker may send a price without its date. The same price as the latest
   // close is that close.
-  const on =
+  const dated =
     position.priceAsOf ??
     (latest &&
     latest.price.code === price.code &&
@@ -67,15 +81,23 @@ export function dayChange(
     latest.price.scale === price.scale
       ? latest.day
       : null);
-  if (!on) return null;
-  const before = kept.filter(({ day }) => day < on).at(-1);
-  // Crypto trades every day; everything else on weekdays.
-  const expected =
-    security?.type === 'cryptocurrency' ? dayBefore(on) : previousWeekday(on);
-  if (!before || before.day < expected) return null;
+  if (!dated) return null;
+  // Crypto trades every day.
+  const isAlwaysOpen = security?.type === 'cryptocurrency';
+  const tradedOn = (day: string) =>
+    isAlwaysOpen ? day : tradingDayOf(day, price.code);
+  const on = tradedOn(dated);
+  const since = isAlwaysOpen
+    ? dayBefore(on)
+    : previousTradingDay(on, price.code);
+  const before = kept.filter(({ day }) => tradedOn(day) === since).at(-1);
+  if (!before) return null;
+  if (!coversPeriod(coverage, { from: since, to: dated }, heldAt)) return null;
+  // One dated the day of the earlier close can be in the later price only,
+  // and a broker may date one after the price that already shows it.
   const isSplit = splits
-    .get(position.securityId)
-    ?.some(date => date > before.day && date <= on);
+    .get(holdingIds.get(position.securityId) ?? position.securityId)
+    ?.some(date => date >= since);
   if (isSplit) return null;
   const now = holdingValue(position.quantity, price, position.side, currency);
   const then = holdingValue(
@@ -87,7 +109,7 @@ export function dayChange(
   if (!now || !then) return null;
   return {
     on,
-    since: before.day,
+    since,
     amount: {
       ...now,
       minor: (BigInt(now.minor) - BigInt(then.minor)).toString(),

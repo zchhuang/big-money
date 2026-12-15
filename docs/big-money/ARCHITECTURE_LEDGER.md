@@ -1245,7 +1245,11 @@ security at several brokers).
   wrong match is fixed by the rule and needs no data repair.
 - **Coverage is stored.** The financial module kept activity records but not
   which dates had been read, so it could not tell "no deposit" from "never
-  looked". One row per connection says so.
+  looked". One row per connection says so, with the time the source was asked:
+  holdings are read more often, and can show a deposit or a split that no
+  activity read has seen.
+- **A holding ID is for one read.** It follows what the sources say now, so it
+  can change; nothing stores it.
 
 Rejected:
 
@@ -1253,7 +1257,8 @@ Rejected:
   called a day's.
 - Counting an unreadable activity record as zero: its money would be shown as
   a market gain or loss.
-- Matching by ticker alone: one ticker can be two companies in two countries.
+- Matching by ticker alone: one ticker can be two companies in two countries,
+  or two bonds of one issuer.
 
 ## Boundaries still to decide
 
