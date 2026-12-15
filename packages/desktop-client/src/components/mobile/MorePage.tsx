@@ -6,9 +6,13 @@ import { View } from '@actual-app/components/view';
 import { css } from '@emotion/css';
 
 import { UnreadCount } from '#components/alerts/UnreadCount';
-import { ALERTS_PATH } from '#components/navigation/navigationModel';
+import {
+  ALERTS_PATH,
+  SCHEDULES_PATH,
+} from '#components/navigation/navigationModel';
 import { useNavigationModel } from '#components/navigation/useNavigationModel';
 import { Page } from '#components/Page';
+import { SuggestionCount } from '#components/schedules/SuggestionCount';
 import { EditableBudgetName } from '#components/sidebar/BudgetName';
 import { Wordmark } from '#components/Wordmark';
 
@@ -42,6 +46,7 @@ export function MorePage() {
             >
               {label}
               {path === ALERTS_PATH && <UnreadCount />}
+              {path === SCHEDULES_PATH && <SuggestionCount />}
             </NavLink>
           ))}
         </nav>

@@ -14,6 +14,7 @@ import type { ScheduleEntity } from '@actual-app/core/types/models';
 
 import { Search } from '#components/common/Search';
 import { MobilePageHeader, Page } from '#components/Page';
+import { ReviewSuggestionsButton } from '#components/schedules/ReviewSuggestionsButton';
 import { useAccounts } from '#hooks/useAccounts';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useFormat } from '#hooks/useFormat';
@@ -132,8 +133,8 @@ export function MobileSchedulesPage() {
     >
       <View
         style={{
-          flexDirection: 'row',
-          alignItems: 'center',
+          alignItems: 'stretch',
+          gap: 10,
           backgroundColor: theme.mobilePageBackground,
           padding: 10,
           width: '100%',
@@ -152,6 +153,9 @@ export function MobileSchedulesPage() {
             backgroundColor: theme.tableBackground,
             borderColor: theme.formInputBorder,
           }}
+        />
+        <ReviewSuggestionsButton
+          style={{ minHeight: styles.mobileMinHeight }}
         />
       </View>
       <SchedulesList

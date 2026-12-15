@@ -723,6 +723,31 @@ provider-to-ledger integration and cross-source transfer reconciliation remain W
 - **W4.2 — Review and tracking:** confirm/dismiss candidates, track renewal/next
   expected charge, changes in price, missing charges, and monthly/annual totals.
 
+- **W4.3 — Automatic detection:** recurring payments are found without being
+  asked for (the owner's goal, 2026-12-15). It only ever suggests; a schedule is
+  created when the person confirms it. Decision L031.
+  - **M1 — Detection runs by itself** (implemented 2026-12-15 on
+    `claude/w4-automatic-detection`). Done when: a scan follows every bank sync
+    or import that adds transactions, and otherwise runs about once a day; it
+    never runs twice at once, holds up a sync, or fails one; Schedules shows how
+    many suggestions wait, on the page and in the navigation; dismissed and
+    already scheduled ones stay away on every device; transfers stay excluded;
+    series that stopped are left out (the next payment is overdue by more than
+    half a period plus 2 days, measured against the account's latest
+    transaction, not today). By choice: dismissing hides that merchant in that account for any weekly-to-monthly
+    rhythm, whatever the amount; regular shopping can be suggested, and is
+    dismissed by hand; and
+    a price change of more than 7.5% shows as a new suggestion until M3.
+  - **M2 — Variable bills and changed names** (planned). Done when: a bill whose
+    amount moves more than the 7.5% tolerance (utilities) is suggested with its
+    amount range, and a merchant whose bank text changes stays one series, each
+    with a fixture that M1 misses and no new false match in the M1 fixtures.
+  - **M3 — What kind, and what changed** (planned). Done when: a confirmed
+    series is marked subscription, bill, income or loan payment and can be
+    corrected; a price change and a missed charge are each raised once, in the
+    Review page and as an alert (W10.4), and only when the account's data is
+    current.
+
 **Done when:** a user can correct detections and see why a recurring series was
 suggested; annual subscriptions work; duplicate sources and transfers do not
 inflate totals; stale inputs produce qualified alerts. Automated cancellation
