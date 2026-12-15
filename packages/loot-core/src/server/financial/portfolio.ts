@@ -37,7 +37,7 @@ export async function getPortfolioAccount({ id }: { id: string }) {
 }
 
 /**
- * Loads the invented fixture brokerage into the profile, for screenshots
+ * Loads an invented investor into the profile, for screenshots
  * and tests of the portfolio screens. Its one caller is `/dev/demo`, which
  * only dev and e2e builds have; only a dev or e2e server has the route
  * (`allowsFixtureData`), and any other answers not found. (The worker cannot

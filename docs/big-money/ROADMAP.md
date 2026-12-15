@@ -837,8 +837,14 @@ two, L three or more.
   - _Holdings API (2026-12-15, server only):_ every position with its day
     change and an ID shared by one security at several brokers, and the value
     over time split into money added and the market
-    (`portfolio/holdings.test.ts`). What is not known is `null`. The Portfolio
-    page with the holdings table comes next.
+    (`portfolio/holdings.test.ts`). What is not known is `null`.
+  - _Portfolio page with every holding (2026-12-15):_ `/portfolio` is now the
+    owner's chosen layout: value, day change, gain and cash; the value over
+    time against the money put in; each account; then every holding in one
+    table to search, filter, group and sort (`holdingRows.test.ts`,
+    `valueSplit.test.ts`, `PortfolioPage.test.tsx`, e2e `portfolio.test.ts`).
+    No sector: no source sends one. The account page, the holding page and
+    the link with What it's made of come next.
 
   _Depends on:_ W2.1; W6.1
   profiles own the records; W8.1 for the daily snapshot job (manual refresh

@@ -482,7 +482,7 @@ export function createFinancialRouter(
     store.portfolioAccount(String(req.params.id), { fileId }),
   );
   // Dev and e2e servers only (`allowsFixtureData`): loads the invented
-  // fixture brokerage into the request's profile, for `/dev/demo?portfolio`
+  // demo investor into the request's profile, for `/dev/demo?portfolio`
   // in the app. Repeatable: a second load changes nothing. A deployment has
   // no such route.
   // The fixture is imported here, behind the gate, so a deployment never
@@ -492,8 +492,8 @@ export function createFinancialRouter(
       const store = open(openStore, res.locals.profileId, res);
       if (!store) return;
       try {
-        const { fixtureBrokerageBatch } = await import('./portfolio/testing');
-        store.ingestBatch(fixtureBrokerageBatch());
+        const { demoPortfolioBatches } = await import('./portfolio/demo');
+        for (const batch of demoPortfolioBatches()) store.ingestBatch(batch);
         res.send({ status: 'ok', data: null });
       } catch (error) {
         failure(error, res);

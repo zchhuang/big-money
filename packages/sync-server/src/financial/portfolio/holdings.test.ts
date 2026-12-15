@@ -550,6 +550,8 @@ describe('activity the broker posts late, or not at all', () => {
     });
   }
   beforeEach(() => day({ day: thursday, price: '10000' }));
+  const isSuspected = () =>
+    store.portfolioHoldings().positions.find(p => !p.isCash)?.isSplitSuspected;
   const fundChange = () =>
     store.portfolioHoldings().positions.find(p => !p.isCash)?.dayChange?.amount
       .minor;
@@ -627,6 +629,46 @@ describe('activity the broker posts late, or not at all', () => {
     expect(fundChange()).toBeUndefined();
     day({ day: '2026-12-15', price: '5200', shares: '20' });
     expect(fundChange()).toBe('2000');
+  });
+
+  it.each([
+    ['2 for 1', '5100', undefined],
+    ['3 for 2', '6600', undefined],
+    ['20 for 1', '505', undefined],
+    ['1 for 10', '98000', undefined],
+    ['no common split', '8000', '-20000'],
+  ])(
+    'knows no day change when the price alone moves by %s',
+    (_case, price, change) => {
+      day({ price });
+      expect(fundChange()).toBe(change);
+      expect(isSuspected()).toBe(change === undefined);
+      expect(added()).toEqual(['0', change && '0']);
+    },
+  );
+
+  it('counts a split whose price came a day before its shares once', () => {
+    day({ price: '5000' });
+    const split = {
+      ...trade('buy', '10', '0'),
+      type: 'transfer',
+      subtype: 'split',
+      date: friday,
+    } satisfies Partial<SourceActivity>;
+    day({ day: monday, price: '5100', shares: '20', activity: [split] });
+    // $20 up since Thursday: never $500 down, then $520 up.
+    expect(added()).toEqual(['0', undefined, '0']);
+    expect(store.portfolioHoldings().history[0].points[2].addedSince).toBe(
+      thursday,
+    );
+    expect(isSuspected()).toBe(false);
+  });
+
+  it('knows a real fall of a half again from the next day', () => {
+    day({ price: '5000' });
+    expect([fundChange(), ...added()]).toEqual([undefined, '0', undefined]);
+    day({ day: monday, price: '5100' });
+    expect([fundChange(), ...added()]).toEqual(['1000', '0', undefined, '0']);
   });
 
   it('finds a split whose shares came before its price', () => {

@@ -1,5 +1,5 @@
 import { send } from '@actual-app/core/platform/client/connection';
-import type { PortfolioOverview } from '@actual-app/core/types/models';
+import type { PortfolioHoldings } from '@actual-app/core/types/models';
 import { queryOptions } from '@tanstack/react-query';
 
 // As the alerts inbox: a budget the server does not serve (signed out, no
@@ -15,7 +15,7 @@ const NOT_SERVED = new Set([
 
 export type PortfolioState =
   | { kind: 'unavailable' }
-  | { kind: 'ready'; overview: PortfolioOverview };
+  | { kind: 'ready'; portfolio: PortfolioHoldings };
 
 /** A failure the page shows with its reason. */
 export class PortfolioError extends Error {
@@ -26,16 +26,16 @@ export class PortfolioError extends Error {
 
 export const portfolioQueries = {
   all: () => ['portfolio'],
-  overview: () =>
+  holdings: () =>
     queryOptions<PortfolioState>({
-      queryKey: [...portfolioQueries.all(), 'overview'],
+      queryKey: [...portfolioQueries.all(), 'holdings'],
       queryFn: async () => {
-        const result = await send('portfolio-overview-get');
+        const result = await send('portfolio-holdings-get');
         if ('error' in result) {
           if (NOT_SERVED.has(result.error)) return { kind: 'unavailable' };
           throw new PortfolioError(result.error);
         }
-        return { kind: 'ready', overview: result.data };
+        return { kind: 'ready', portfolio: result.data };
       },
       // Holdings change only when a connection is read: the figures are
       // asked for again when the person comes back to the app.
