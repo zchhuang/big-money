@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { fetch } from 'undici';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { assertUrlAllowed, createSsrfDispatcher } from './ssrf';
+import { assertUrlAllowed, createSsrfDispatcher, isPrivateIp } from './ssrf';
 
 vi.mock('dns', () => ({
   default: {
@@ -322,5 +322,21 @@ describe('private network allowlist', () => {
         server.close(error => (error ? reject(error) : resolve())),
       );
     }
+  });
+});
+
+describe('isPrivateIp', () => {
+  it.each([
+    ['127.0.0.1', true],
+    ['100.100.100.201', true],
+    ['fd00:ec2::253', true],
+    ['8.8.8.8', false],
+    ['169.254.169.254', false],
+    ['100.100.100.200', false],
+    ['::ffff:100.100.100.200', false],
+    ['fd00:ec2::254', false],
+    ['fd00:0ec2:0:0:0:0:0:254', false],
+  ])('%s is %s', (address, expected) => {
+    expect(isPrivateIp(address)).toBe(expected);
   });
 });

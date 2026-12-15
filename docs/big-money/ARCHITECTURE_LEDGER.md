@@ -15,6 +15,7 @@ until merged.
 | Job framework in the sync server    | Persisted scheduled and on-demand background jobs with leases, retries, owner scoping, and health       | [Background jobs](JOBS.md)                                             |
 | Profiles in the sync server         | Financial profiles and membership: the owner of bank connections, financial records and budget links    | [Profiles and ownership](PROFILES.md)                                  |
 | Alerts in the sync server           | Alert sources evaluated as jobs, the profile's alerts and each member's read state, the inbox routes    | [Alerts](ALERTS.md)                                                    |
+| Model layer in the sync server      | Named AI tasks, what each provider may be sent, a profile's AI settings and key, limits and usage       | [The model layer](INFERENCE.md)                                        |
 | Future product work                 | Additional connectors, categorization, subscriptions, portfolios, profiles, and redesign                | [Workstreams and acceptance criteria](ROADMAP.md)                      |
 
 The server's provider and canonical financial stores are separate from Actual's
@@ -1259,6 +1260,40 @@ Rejected:
   a market gain or loss.
 - Matching by ticker alone: one ticker can be two companies in two countries,
   or two bonds of one issuer.
+
+### L035 — Models are asked only by the server, through named tasks
+
+**Status:** implemented on `claude/w11-model-layer-plan` (2026-12-15, W11 M1,
+plan `plans/w11-model-layer.md`, approved by the owner). Migration
+`1798100000000-inference`. Contract: [INFERENCE.md](INFERENCE.md).
+
+- **A task, not a prompt.** Features call `runTask(id, input)`. The server owns
+  the prompt, schema, check and data class, so the route is no open proxy and a
+  new use gets its privacy reviewed in code.
+- **The trust boundary is the server.** It sees the fields a task sends even
+  when the budget is end-to-end encrypted. In return the key never stays in a
+  browser and one limit covers every device.
+- **The data class is checked before any adapter**, from stored settings only.
+  What the plan leaves to the owner is refused until a task needs it and asks.
+- **Outbound requests:** Google's API at a fixed address, or one private address
+  that only the server owner can set. "Local" may see everything, so a public
+  address is refused when saved and again when connecting, and so are cloud
+  metadata addresses. No redirects. Ollama's `cloud` tags are refused, but a
+  private server can still forward, so Settings promises only the address.
+- **Being the server owner is checked on the caller and the profile**, so it
+  still holds if profiles get several members (W6.2).
+- **Settings and the sealed key belong to a profile**, like connector secrets.
+- **Models change nothing.** They return checked suggestions.
+
+Rejected:
+
+- Google's `generateContent`, which the plan had in mind: Google now calls it
+  legacy. The Interactions API is used with storage turned off.
+- Provider SDKs: two small translations over `fetch` are easier to check.
+- Falling back from a local model to a cloud one: it would widen who sees the
+  data without asking.
+- An environment switch for Gemini's address, to test against: it could send
+  the key elsewhere. Tests pass a fake address in code.
 
 ## Boundaries still to decide
 

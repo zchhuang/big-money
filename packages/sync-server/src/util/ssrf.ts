@@ -18,6 +18,12 @@ const PRIVATE_IP_RANGES = [
   'carrierGradeNat',
 ];
 
+// Cloud providers' metadata services that sit inside those classes: they hand
+// out the machine's credentials. (169.254.169.254 is link-local.)
+const METADATA_IPS = ['100.100.100.200', 'fd00:ec2::254'].map(address =>
+  ipaddr.parse(address).toNormalizedString(),
+);
+
 type SsrfOptions = {
   // Allow requests to private/loopback/unique-local/CGNAT addresses. Defaults to
   // false (strict). Use allowedNetworks for administrator-approved exceptions.
@@ -63,6 +69,21 @@ export function isBlockedIp(
           );
         }))
     )
+  );
+}
+
+/**
+ * Whether a literal IP is on this machine or a private network (a tailnet
+ * included). The opposite question to isBlockedIp: link-local, reserved,
+ * public and cloud metadata addresses are all refused, and so is anything that
+ * is not an IP.
+ */
+export function isPrivateIp(address: string): boolean {
+  if (!ipaddr.isValid(address)) return false;
+  const parsed = ipaddr.process(address);
+  return (
+    PRIVATE_IP_RANGES.includes(parsed.range()) &&
+    !METADATA_IPS.includes(parsed.toNormalizedString())
   );
 }
 
@@ -136,6 +157,18 @@ export function parseAllowedNetwork(network: string) {
 // Validate the addresses used by the socket, avoiding a second unchecked DNS
 // resolution after assertUrlAllowed. Literal IPs are checked by assertUrlAllowed.
 export function createSsrfDispatcher(options: SsrfOptions) {
+  return createCheckedDispatcher(address => !isBlockedIp(address, options));
+}
+
+/**
+ * Connects only where every address a hostname resolves to is private. A
+ * literal IP is not looked up: check it with isPrivateIp first.
+ */
+export function createPrivateNetworkDispatcher() {
+  return createCheckedDispatcher(isPrivateIp);
+}
+
+function createCheckedDispatcher(isAllowed: (address: string) => boolean) {
   return new Agent({
     connect: {
       lookup(hostname, lookupOptions, callback) {
@@ -147,9 +180,9 @@ export function createSsrfDispatcher(options: SsrfOptions) {
               callback(error, []);
             } else if (
               !addresses.length ||
-              addresses.some(({ address }) => isBlockedIp(address, options))
+              !addresses.every(({ address }) => isAllowed(address))
             ) {
-              callback(new Error('Blocked request to private/local IP'), []);
+              callback(new BlockedAddressError(), []);
             } else if (lookupOptions.all) {
               callback(null, addresses);
             } else {
@@ -160,4 +193,11 @@ export function createSsrfDispatcher(options: SsrfOptions) {
       },
     },
   });
+}
+
+/** A hostname resolved to an address the dispatcher does not connect to. */
+export class BlockedAddressError extends Error {
+  constructor() {
+    super('Blocked request to a disallowed IP');
+  }
 }
