@@ -455,7 +455,8 @@ with its full detail, under a short summary. `components/portfolio/`.
   the range tabs. The chart is a solid Chalk line for value over a dashed dim
   line for the money put in, each named under it. No area fill, no series color.
 - **Accounts panel:** value, share, status and the day it was read. Beside the
-  chart from 730px; after the holdings on a phone.
+  chart from 730px; after the holdings on a phone. It ends with the accounts net
+  worth leaves out, because they are not in the budget, and what they are worth.
 - **Every holding:** a real table, sortable by its headings, searched and filtered
   above, and combined, by account or by type. The names stay in place while the
   figures scroll. On a phone, two lines a holding, and one choice of the second
@@ -475,6 +476,9 @@ with its full detail, under a short summary. `components/portfolio/`.
 - **Not known:** "unknown", dim; "not yet" for a price that is a day behind.
   Never 0.00. A sum that leaves something out carries `*` and a note under the
   table says what. Cash has no price, cost or gain: "—".
+- **Days apart:** day change is for one day. A coin priced after it keeps its own
+  change on its row, and the total counts it as "priced later".
+- **Privacy mode** blurs money, quantities and differences here, on phones too.
 
 ### Stat Strip
 

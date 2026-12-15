@@ -7,6 +7,7 @@
   to `/wealth/made-of`.
 - **Checks:** see the PR's Testing section.
 - **Limits:** the two can differ. Wealth counts accounts that are in the budget;
-  the Portfolio counts every connected investment account. The prototype's
+  the Portfolio counts every connected investment account. The Accounts panel
+  says how many accounts net worth leaves out, and what they are worth. The prototype's
   breakdown of the portfolio alone (by type, holding and account, month by
   month) is not built.

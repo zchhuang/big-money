@@ -875,7 +875,9 @@ again over another connection's (a relink read again).
   it, so a link still works after that ID changes. It has the positions, the tax
   lots (the oldest first in each account), what the shares held were worth and
   cost by day, and its activity. A position whose broker sends no lots is one
-  lot with `isReported` false and no date. A day with any part unknown has a
+  lot with `isReported` false and no date. A lot's value is its part, by
+  shares, of the position's value (from its price, or the broker's value with no
+  price), rounded so that lots for every share add up to it. A day with any part unknown has a
   null value or cost. Another profile's holding answers 404
   `financial-portfolio-holding-not-found`.
 

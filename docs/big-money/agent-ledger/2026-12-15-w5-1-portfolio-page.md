@@ -12,9 +12,14 @@
   `fixtureBrokerageBatch`. DESIGN.md section 5 has the page.
 - **Checks:** see the PR's Testing section.
 - **Limits:** no sector, because no source sends one. A holding whose brokers
-  send different prices shows "varies". The phone list keeps Privacy Mode's
-  existing limit: figures are not blurred at phone width.
+  send different prices shows "varies".
 - **After #124's review:** the page goes by each price's trading day
   (`pricedOn`), so a price dated again on Saturday does not push out Friday's
   changes. An account whose first value is unknown leaves the split unknown.
   `Tooltip` clears its timers when it is removed; they failed CI at random.
+- **Screens review (same day):** an average cost under one currency unit keeps
+  four significant digits. A day change adds up one day only; crypto priced on a
+  weekend is counted apart ("2 priced later"). The value is marked partial when
+  an account was never read. Cash-only figures are "—". Prices in another
+  currency name it. `PrivacyFilter` has `isOnPhones`, used by these pages
+  through `portfolio/Private.tsx`; other phone pages are unchanged.
