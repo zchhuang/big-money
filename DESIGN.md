@@ -449,7 +449,8 @@ with its full detail, under a short summary. `components/portfolio/`.
 - **Summary:** no card. The value in the Display size, then day change (with the
   day it is for), unrealized gain and cash. All Chalk, with signed changes in
   the money tokens; none is Bullion, which stays net worth's. Under each, what it
-  leaves out ("3 not priced yet").
+  leaves out ("3 not priced yet"). A price that moved by about the size of a
+  split marks the value "uncertain" and says why.
 - **Why it changed:** "From the market", "You added" (or "You took out"), then
   the range tabs. The chart is a solid Chalk line for value over a dashed dim
   line for the money put in, each named under it. No area fill, no series color.

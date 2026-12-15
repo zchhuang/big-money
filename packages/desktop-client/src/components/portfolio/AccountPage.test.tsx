@@ -263,6 +263,24 @@ describe('AccountPage', () => {
     for (const text of shows) expect(panel.textContent).toContain(text);
   });
 
+  it('does not know the holdings of an account that was never read', async () => {
+    serve(
+      {},
+      {
+        state: 'no-holdings',
+        total: null,
+        cash: null,
+        reconciliation: { status: 'not-checked', reason: 'no-holdings' },
+      },
+    );
+    renderPage();
+    const panel = await screen.findByRole('region', {
+      name: 'Does it add up?',
+    });
+    expect(panel.textContent).toContain('Holdings and cashunknown');
+    expect(panel.textContent).not.toContain('—');
+  });
+
   it('lists what happened, with no price or cash where there was none', async () => {
     serve({
       activity: [

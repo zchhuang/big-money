@@ -51,6 +51,12 @@ export type Figures = {
   dayBase: bigint;
   /** Parts whose price is from before the latest day: not priced yet. */
   waiting: number;
+  /** Parts whose price moved by the size of a split: no day change. */
+  splitSuspects: number;
+  /** Parts held short: their gain is never known. */
+  shorts: number;
+  /** Those of them that `cost` leaves out. */
+  costShorts: number;
   later: Later;
 };
 
@@ -200,10 +206,14 @@ function figuresOf(
     waiting: invested.filter(
       entry =>
         !isCurrent(entry) &&
+        !entry.isSplitSuspected &&
         entry.pricedOn !== null &&
         day !== null &&
         entry.pricedOn < day,
     ).length,
+    splitSuspects: invested.filter(entry => entry.isSplitSuspected).length,
+    shorts: invested.filter(({ side }) => side === 'short').length,
+    costShorts: 0,
     later: invested.reduce(
       (sum, { dayChange }) =>
         dayChange === null || day === null || dayChange.on <= day
@@ -350,11 +360,12 @@ export function holdingRows(
  * out and counted as missing.
  */
 export function totalOf(rows: readonly HoldingRow[]): Figures {
+  const shorts = rows.reduce((sum, row) => sum + row.shorts, 0);
   const isMixed = new Set(rows.map(({ isShort }) => isShort)).size > 1;
   const total = (key: 'value' | 'cost' | 'gain' | 'day'): Sum => {
     const parts = rows.map(row =>
       key === 'cost' && row.isShort && isMixed
-        ? { value: null, missing: row.accountIds.length }
+        ? { value: null, missing: row.shorts }
         : row[key],
     );
     return {
@@ -372,6 +383,9 @@ export function totalOf(rows: readonly HoldingRow[]): Figures {
     day: total('day'),
     dayBase: rows.reduce((sum, { dayBase }) => sum + dayBase, 0n),
     waiting: rows.reduce((sum, { waiting }) => sum + waiting, 0),
+    splitSuspects: rows.reduce((sum, row) => sum + row.splitSuspects, 0),
+    shorts,
+    costShorts: isMixed ? shorts : 0,
     later: rows.reduce((sum, { later }) => addLater(sum, later), NONE_LATER),
   };
 }

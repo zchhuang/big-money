@@ -24,6 +24,11 @@
   money added (`portfolio/split-size.ts`). The random test found the mirror case,
   the new share count before the new price, which gave a wrong market figure; the
   same rule covers it. 32,000 random histories with both cases: no wrong figure.
+- **Recheck (same day):** the notes under the table count what each total really
+  leaves out, so a holding with a cost and no price is missing from Gain only,
+  and short holdings are named as short. Cost is the broker's own figure, moved
+  here from #127. A split-sized price says so (`isSplitSuspected`) and marks the
+  value. An account never read is "unknown", not "—".
 - **Screens review (same day):** an average cost under one currency unit keeps
   four significant digits. A day change adds up one day only; crypto priced on a
   weekend is counted apart ("2 priced later"). The value is marked partial when

@@ -72,6 +72,12 @@ export type PortfolioHolding = {
    * was. Null too for cash, which has none.
    */
   dayChange: PortfolioDayChange | null;
+  /**
+   * The price moved by about the size of a split since the close before, and
+   * no broker reports one. The share count may be still to come, so the value
+   * can be wrong until the next trading day. The day change is then null.
+   */
+  isSplitSuspected: boolean;
   /** Percent of the account's total, to 2 decimals; null when unknown. */
   weight: number | null;
   /**

@@ -123,7 +123,16 @@ export function HoldingsSection({
       isDescending: sort.key === key ? !sort.isDescending : key !== 'name',
     });
 
-  const unknownDay = total.day.missing - total.waiting - total.later.count;
+  const { splitSuspects, shorts, costShorts } = total;
+  const unknownDay =
+    total.day.missing - total.waiting - total.later.count - splitSuspects;
+  // A holding with no cost has no gain either. One with a cost and no price
+  // has no gain only, so the two totals can leave out different holdings.
+  const hasCost = total.cost.value !== null;
+  const hasGain = total.gain.value !== null;
+  const noCost = total.cost.missing - costShorts;
+  const noGain = total.gain.missing - shorts;
+  const isSameLeftOut = hasCost && hasGain && noCost === noGain;
   const notes = [
     note ?? false,
     total.value.missing > 0 &&
@@ -131,12 +140,41 @@ export function HoldingsSection({
         count: total.value.missing,
         defaultValue_one: '* Value leaves out {{count}} holding with no price.',
       }),
-    total.gain.value !== null &&
-      total.gain.missing > 0 &&
+    isSameLeftOut &&
+      noCost > 0 &&
       t('* Cost and gain leave out {{count}} holdings with unknown cost.', {
-        count: total.gain.missing,
+        count: noCost,
         defaultValue_one:
           '* Cost and gain leave out {{count}} holding with unknown cost.',
+      }),
+    !isSameLeftOut &&
+      hasCost &&
+      noCost > 0 &&
+      t('* Cost leaves out {{count}} holdings with unknown cost.', {
+        count: noCost,
+        defaultValue_one:
+          '* Cost leaves out {{count}} holding with unknown cost.',
+      }),
+    !isSameLeftOut &&
+      hasGain &&
+      noGain > 0 &&
+      t('* Gain leaves out {{count}} holdings with no price or unknown cost.', {
+        count: noGain,
+        defaultValue_one:
+          '* Gain leaves out {{count}} holding with no price or unknown cost.',
+      }),
+    hasGain &&
+      costShorts > 0 &&
+      t('* Cost and gain leave out {{count}} short holdings.', {
+        count: costShorts,
+        defaultValue_one: '* Cost and gain leave out {{count}} short holding.',
+      }),
+    !hasGain &&
+      hasCost &&
+      costShorts > 0 &&
+      t('* Cost leaves out {{count}} short holdings.', {
+        count: costShorts,
+        defaultValue_one: '* Cost leaves out {{count}} short holding.',
       }),
     total.day.value !== null &&
       day !== null &&
@@ -159,6 +197,15 @@ export function HoldingsSection({
         defaultValue_one:
           '* Day change leaves out {{count}} holding priced after {{date}}.',
       }),
+    splitSuspects > 0 &&
+      t(
+        'Day change is unknown for {{count}} holdings, and their values may be wrong: their prices moved by about the size of a split.',
+        {
+          count: splitSuspects,
+          defaultValue_one:
+            'Day change is unknown for {{count}} holding, and its value may be wrong: its price moved by about the size of a split.',
+        },
+      ),
     unknownDay > 0 &&
       t(
         'Day change is unknown for {{count}} holdings until their prices and activity are read.',

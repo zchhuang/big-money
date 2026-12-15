@@ -42,19 +42,25 @@ type ValueChartProps = {
   money: MoneyFormat;
   /** What the dashed line is, in the tooltip. */
   putInLabel: string;
+  /**
+   * Draws the dashed line across days it is not known for. Money put in is
+   * counted over them; a cost nobody sent is a gap.
+   */
+  isPutInJoined?: boolean;
   /** The chart in a sentence, for assistive technology. */
   label: string;
 };
 
 /**
  * What the holdings were worth, over what was put in. A day whose value is
- * not known leaves a gap. The dashed line joins the days the money put in is
- * known for, and is not drawn before the first or after the last of them.
+ * not known leaves a gap, in the dashed line too unless `isPutInJoined`. It is
+ * not drawn before the first day it is known for, or after the last.
  */
 export function ValueChart({
   points,
   money,
   putInLabel,
+  isPutInJoined = false,
   label,
 }: ValueChartProps) {
   const { t } = useTranslation();
@@ -186,7 +192,7 @@ export function ValueChart({
               strokeWidth={1.5}
               strokeDasharray="4 4"
               dot={false}
-              connectNulls
+              connectNulls={isPutInJoined}
               activeDot={{ r: 3 }}
               {...animationProps}
             />
