@@ -3,7 +3,14 @@ import type Database from 'better-sqlite3';
 import type { Source, Vault } from '#financial/models';
 import { financialContext } from '#financial/repository';
 
-import type { Activity, HoldingSnapshot, Position, Security } from './models';
+import type {
+  Activity,
+  DailyClose,
+  HoldingSnapshot,
+  Position,
+  Price,
+  Security,
+} from './models';
 
 type SnapshotRow = {
   id: string;
@@ -88,6 +95,43 @@ export function createPortfolioRepository(
         source.connectionId,
         externalId,
       );
+    },
+    // The security's close for `day`. A later read of the same day replaces
+    // it; an older one never does.
+    saveClosePrice({ securityId, day, price }: DailyClose, version: number) {
+      db.prepare(
+        `INSERT INTO portfolio_close_prices(profile_id,security_id,day,version,payload) VALUES (?,?,?,?,?)
+         ON CONFLICT(profile_id,security_id,day) DO UPDATE
+           SET version=excluded.version, payload=excluded.payload
+           WHERE excluded.version > portfolio_close_prices.version`,
+      ).run(
+        profileId,
+        securityId,
+        day,
+        version,
+        seal(price, 'close-price', securityId, day),
+      );
+    },
+    // By security, then day.
+    closePrices(): DailyClose[] {
+      return db
+        .prepare<
+          unknown[],
+          { security_id: string; day: string; payload: string }
+        >(
+          'SELECT security_id,day,payload FROM portfolio_close_prices WHERE profile_id=? ORDER BY security_id,day',
+        )
+        .all(profileId)
+        .map(row => ({
+          securityId: row.security_id,
+          day: row.day,
+          price: open<Price>(
+            row.payload,
+            'close-price',
+            row.security_id,
+            row.day,
+          ),
+        }));
     },
     securities(): Security[] {
       return db
