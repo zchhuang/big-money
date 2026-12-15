@@ -195,10 +195,10 @@ app.use(
 // to set up; no bank is needed.
 app.use(
   '/inference',
-  createInferenceRouter(profileId => {
+  createInferenceRouter(caller => {
     const vaultKey = alertsVaultKey();
     return vaultKey
-      ? createInference(getAccountDb().db, vaultKey, profileId)
+      ? createInference(getAccountDb().db, vaultKey, caller)
       : null;
   }),
 );

@@ -20,3 +20,7 @@
 - **Not verified:** a call to the real Gemini API, and a real local server.
 - **Next:** milestone 2, category suggestions in Review. Start at "Adding a
   task" in INFERENCE.md.
+- **After the review:** Ollama `cloud` tags and two cloud metadata addresses
+  are refused, the server-owner check covers the caller, loot-core's `post`,
+  `patch` and `del` no longer log request bodies, and Settings says what a
+  local server and a paid Google project do not promise.

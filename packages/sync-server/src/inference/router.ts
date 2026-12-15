@@ -14,7 +14,10 @@ import { isSettingsRefusal } from './settings-service';
 import type { Inference } from './index';
 
 /** The profile's model layer, or null without the server's vault key. */
-export type OpenInference = (profileId: string) => Inference | null;
+export type OpenInference = (caller: {
+  profileId: string;
+  userId: string;
+}) => Inference | null;
 
 export function createInferenceRouter(openInference: OpenInference) {
   const router = express.Router();
@@ -26,7 +29,10 @@ export function createInferenceRouter(openInference: OpenInference) {
   });
 
   function inferenceFor(res: Response): Inference | null {
-    const inference = openInference(res.locals.profileId);
+    const inference = openInference({
+      profileId: res.locals.profileId,
+      userId: res.locals.user_id,
+    });
     if (!inference) {
       // The key could not be sealed, so nothing can be set up.
       res.status(503).send({ status: 'error', reason: 'inference-no-key' });

@@ -59,11 +59,16 @@ const tasks = {
   financial: taskCarrying('financial'),
 };
 
-function inference(profileId = 'profile-owner', timeoutMs = 5000) {
+function inference(
+  profileId = 'profile-owner',
+  timeoutMs = 5000,
+  callerId = profileId.replace('profile-', ''),
+) {
   const repository = createInferenceRepository(
     db,
     createProfileSecrets(db, vaultKey),
     profileId,
+    callerId,
   );
   return {
     settings: createInferenceSettingsService(repository, () => now),
@@ -393,6 +398,20 @@ describe('a local server', () => {
     });
     expect(provider.received).toEqual([]);
   });
+
+  it("is not for another member of the owner's profile", async () => {
+    onLocal();
+    const member = inference('profile-owner', 5000, 'other');
+    expect(member.settings.read().canUseLocal).toBe(false);
+    expect(() =>
+      member.settings.change({ localAddress: 'http://127.0.0.1:1' }),
+    ).toThrow(new Error('local-address-owner-only'));
+    expect(await member.runTask('none', null)).toMatchObject({
+      problem: 'address-owner-only',
+    });
+    expect(provider.received).toEqual([]);
+    expect(inference().settings.read().localAddress).toBe(provider.url);
+  });
 });
 
 describe('the settings', () => {
@@ -441,6 +460,10 @@ describe('the settings', () => {
     [{ localAddress: 'http://127.0.0.1/other' }, 'invalid-local-address'],
     [{ localAddress: 'https://8.8.8.8' }, 'local-address-not-private'],
     [{ localAddress: 'http://169.254.169.254' }, 'local-address-not-private'],
+    [{ localAddress: 'http://100.100.100.200' }, 'local-address-not-private'],
+    [{ localAddress: 'http://[fd00:ec2::254]' }, 'local-address-not-private'],
+    [{ localModel: 'gpt-oss:120b-cloud' }, 'cloud-model'],
+    [{ localModel: 'glm-4.6:Cloud' }, 'cloud-model'],
     [
       { localAddress: 'http://[2001:4860:4860::8888]' },
       'local-address-not-private',
@@ -452,6 +475,13 @@ describe('the settings', () => {
       new Error(reason),
     );
     expect(layer.settings.read()).toEqual(before);
+  });
+
+  it('take a local model that only has cloud in its name', () => {
+    const { settings } = inference();
+    for (const localModel of ['cloud-notes:7b', 'me/cloud', 'qwen3:8b']) {
+      expect(settings.change({ localModel }).localModel).toBe(localModel);
+    }
   });
 
   it('take a local address with or without /v1, on this machine or a private network', () => {

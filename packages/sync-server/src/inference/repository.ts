@@ -27,6 +27,8 @@ export function createInferenceRepository(
   db: Database.Database,
   secrets: ProfileSecrets,
   profileId: string,
+  /** Who is asking: the session's user, or a job's person. */
+  callerId: string,
 ) {
   function countOn(day: string) {
     return (
@@ -170,16 +172,19 @@ export function createInferenceRepository(
       return { today: countOn(day), month };
     },
 
-    /** Whether this is the personal profile of the server's owner. */
+    /**
+     * Whether the caller is the server's owner, in their personal profile.
+     * Both matter: a profile may one day have members besides its owner.
+     */
     isServerOwners(): boolean {
       return (
         db
           .prepare(
             `SELECT 1 FROM profiles
              JOIN users ON users.id = profiles.personal_user_id
-             WHERE profiles.id = ? AND users.owner = 1 AND users.enabled = 1`,
+             WHERE profiles.id = ? AND users.id = ? AND users.owner = 1 AND users.enabled = 1`,
           )
-          .get(profileId) !== undefined
+          .get(profileId, callerId) !== undefined
       );
     },
   };

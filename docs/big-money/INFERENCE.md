@@ -61,7 +61,13 @@ cannot check the answer.
   it and reports what came back. It must be on the machine or a private network
   (a tailnet included), because "local" may see everything. A public IP is
   refused when saved; a name is checked when connecting, against every address
-  it resolves to.
+  it resolves to. So are the metadata addresses inside the private ranges,
+  `100.100.100.200` and `fd00:ec2::254`. The check is on the person asking as
+  well as the profile.
+- **A local server can still pass a task on**, and the app cannot tell. Models
+  Ollama runs in its own cloud (a `cloud` tag, such as `gpt-oss:120b-cloud`)
+  are refused, but a copy under another name, or another server's own
+  forwarding, is not seen. Settings promises only where the app sends a task.
 - Redirects are never followed, for any provider.
 
 ## Limits and records

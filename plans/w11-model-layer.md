@@ -224,6 +224,8 @@ Found while building milestone 1 (2026-12-15):
 - **"Local" needed a rule.** The table lets a local server see everything, but
   an OpenAI-compatible address could be a cloud service. Only addresses on the
   machine or a private network are accepted, checked again when connecting.
+  Ollama can also forward a model to its own cloud: `cloud` tags are refused,
+  and Settings says only which address a task goes to.
 - **A new key goes back to free**, since it can belong to another project.
 - **"Owner decides" cells are refused for now.** No task carries such data, so
   asking would be asking about nothing. The question comes with milestone 2.

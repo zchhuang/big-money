@@ -18,6 +18,12 @@ const PRIVATE_IP_RANGES = [
   'carrierGradeNat',
 ];
 
+// Cloud providers' metadata services that sit inside those classes: they hand
+// out the machine's credentials. (169.254.169.254 is link-local.)
+const METADATA_IPS = ['100.100.100.200', 'fd00:ec2::254'].map(address =>
+  ipaddr.parse(address).toNormalizedString(),
+);
+
 type SsrfOptions = {
   // Allow requests to private/loopback/unique-local/CGNAT addresses. Defaults to
   // false (strict). Use allowedNetworks for administrator-approved exceptions.
@@ -68,13 +74,16 @@ export function isBlockedIp(
 
 /**
  * Whether a literal IP is on this machine or a private network (a tailnet
- * included). The opposite question to isBlockedIp: link-local, reserved and
- * public addresses are all refused, and so is anything that is not an IP.
+ * included). The opposite question to isBlockedIp: link-local, reserved,
+ * public and cloud metadata addresses are all refused, and so is anything that
+ * is not an IP.
  */
 export function isPrivateIp(address: string): boolean {
+  if (!ipaddr.isValid(address)) return false;
+  const parsed = ipaddr.process(address);
   return (
-    ipaddr.isValid(address) &&
-    PRIVATE_IP_RANGES.includes(ipaddr.process(address).range())
+    PRIVATE_IP_RANGES.includes(parsed.range()) &&
+    !METADATA_IPS.includes(parsed.toNormalizedString())
   );
 }
 

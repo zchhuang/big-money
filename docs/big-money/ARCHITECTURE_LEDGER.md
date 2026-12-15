@@ -1248,7 +1248,11 @@ plan `plans/w11-model-layer.md`, approved by the owner). Migration
   What the plan leaves to the owner is refused until a task needs it and asks.
 - **Outbound requests:** Google's API at a fixed address, or one private address
   that only the server owner can set. "Local" may see everything, so a public
-  address is refused when saved and again when connecting. No redirects.
+  address is refused when saved and again when connecting, and so are cloud
+  metadata addresses. No redirects. Ollama's `cloud` tags are refused, but a
+  private server can still forward, so Settings promises only the address.
+- **Being the server owner is checked on the caller and the profile**, so it
+  still holds if profiles get several members (W6.2).
 - **Settings and the sealed key belong to a profile**, like connector secrets.
 - **Models change nothing.** They return checked suggestions.
 

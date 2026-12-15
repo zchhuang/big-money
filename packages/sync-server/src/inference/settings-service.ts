@@ -1,5 +1,5 @@
-import { readLocalAddress } from './local-address';
 // The model layer's settings: validation, and who may set what.
+import { readLocalAddress } from './local-address';
 import { GEMINI_TIERS, PROVIDERS } from './models';
 import type { InferenceSettings, InferenceSettingsView } from './models';
 import { pacificDay } from './pacific-day';
@@ -12,6 +12,8 @@ export const MAX_DAILY_CAP = 10_000;
 
 const GEMINI_MODEL = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 const LOCAL_MODEL = /^[A-Za-z0-9][\w./:@-]{0,199}$/;
+/** Ollama's tags for models it runs in its own cloud, not on this server. */
+const CLOUD_TAG = /:[^/]*\bcloud\b/i;
 /** Printable ASCII with no spaces: safe as a header value. */
 const KEY = /^[\x21-\x7e]{10,500}$/;
 
@@ -20,6 +22,7 @@ export const SETTINGS_REFUSALS = [
   'invalid-inference-settings',
   'invalid-gemini-key',
   'invalid-model',
+  'cloud-model',
   'invalid-daily-cap',
   'invalid-local-address',
   'local-address-not-private',
@@ -98,6 +101,7 @@ export function createInferenceSettingsService(
     }
     if (raw.localModel !== undefined) {
       settings.localModel = readModel(raw.localModel, LOCAL_MODEL);
+      if (CLOUD_TAG.test(settings.localModel)) fail('cloud-model');
     }
     if (raw.dailyCap !== undefined) {
       if (

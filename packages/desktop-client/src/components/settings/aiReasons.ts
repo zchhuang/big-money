@@ -8,6 +8,10 @@ export function aiRefusalText(t: TFunction, reason: string): string {
       return t('That does not look like an API key. Copy the whole key again.');
     case 'invalid-model':
       return t('That is not a model name. Copy it exactly, with no spaces.');
+    case 'cloud-model':
+      return t(
+        "Ollama runs that model in its own cloud, not on your server. Choose one without 'cloud' after the colon.",
+      );
     case 'invalid-daily-cap':
       return t('Choose a whole number from 1 to 10,000.');
     case 'invalid-local-address':

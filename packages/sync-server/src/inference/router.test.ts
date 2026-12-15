@@ -42,10 +42,10 @@ afterEach(async () => {
 const app = express()
   .use(express.json())
   .use(
-    createInferenceRouter(profileId => {
+    createInferenceRouter(caller => {
       const vaultKey = readEncryptionKey();
       return vaultKey
-        ? createInference(getAccountDb().db, vaultKey, profileId, {
+        ? createInference(getAccountDb().db, vaultKey, caller, {
             geminiUrl: provider.url,
           })
         : null;

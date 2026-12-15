@@ -96,7 +96,9 @@ describe('AiSuggestions', () => {
     await user.click(screen.getByLabelText('Google project'));
     await user.click(await screen.findByRole('button', { name: 'Paid' }));
     expect(
-      await screen.findByText(/Big Money cannot check this/),
+      await screen.findByText(
+        /still keeps it for a limited time, 55 days .* cannot check that a project is paid/,
+      ),
     ).toBeVisible();
     expect(sent).toEqual([['inference-settings-set', { geminiTier: 'paid' }]]);
   });
@@ -152,6 +154,22 @@ describe('AiSuggestions', () => {
       'That address is on the public internet.',
     );
     expect(address).toHaveValue('https://8.8.8.8');
+  });
+
+  it('promises only where a local task goes, and says why a cloud model is refused', async () => {
+    server = { ...server, enabled: true, provider: 'local' };
+    refuseWith = 'cloud-model';
+    const user = open();
+    expect(
+      await screen.findByText(/What that server does with it depends on/),
+    ).toBeVisible();
+    await user.type(
+      screen.getByLabelText('Model'),
+      'gpt-oss:120b-cloud{Enter}',
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Ollama runs that model in its own cloud',
+    );
   });
 
   it('offers a local server only to the server owner', async () => {

@@ -11,12 +11,12 @@ import { createInferenceSettingsService } from './settings-service';
 
 /**
  * One profile's model layer. Build it only for a profile the caller is a
- * member of (requireProfileMiddleware) or the owner of the job acting on it.
+ * member of (requireProfileMiddleware) or the owner of the job acting on it. `userId` is that person.
  */
 export function createInference(
   db: Database.Database,
   vaultKey: Buffer,
-  profileId: string,
+  { profileId, userId }: { profileId: string; userId: string },
   options: { now?: () => number; geminiUrl?: string; timeoutMs?: number } = {},
 ) {
   const { now = Date.now, geminiUrl, timeoutMs } = options;
@@ -24,6 +24,7 @@ export function createInference(
     db,
     createProfileSecrets(db, vaultKey),
     profileId,
+    userId,
   );
   return {
     settings: createInferenceSettingsService(repository, now),
