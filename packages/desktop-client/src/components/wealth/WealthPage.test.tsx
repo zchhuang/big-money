@@ -26,15 +26,8 @@ const accounts = [
   { id: 'loan', name: 'Fixture Loan', offbudget: 1, closed: 0 },
   { id: 'car', name: 'Fixture Car', offbudget: 1, closed: 0 },
 ];
-const starting: Row[] = [
-  { account: 'checking', date: '2016-10-01', amount: 100_000 },
-  { account: 'loan', date: '2016-10-01', amount: -400_000 },
-  { account: 'car', date: '2016-10-01', amount: 900_000 },
-];
-const totals: Row[] = [
-  ...starting,
-  { account: 'checking', date: '2017-01-01', amount: 2_500 },
-];
+let starting: Row[];
+let totals: Row[];
 
 function bankAccount(actualAccountId: string | null, type: string) {
   return {
@@ -53,6 +46,15 @@ let recent: unknown[];
 let checks: Record<string, object>;
 
 beforeEach(() => {
+  starting = [
+    { account: 'checking', date: '2016-10-01', amount: 100_000 },
+    { account: 'loan', date: '2016-10-01', amount: -400_000 },
+    { account: 'car', date: '2016-10-01', amount: 900_000 },
+  ];
+  totals = [
+    ...starting,
+    { account: 'checking', date: '2017-01-01', amount: 2_500 },
+  ];
   sourceRows = [];
   recent = [];
   checks = {};
@@ -269,7 +271,21 @@ describe('WealthPage', () => {
       within(loans)
         .getAllByRole('cell')
         .map(cell => cell.textContent),
-    ).toEqual(['−4,000', '−4,000', '−4,000', '−4,000']);
+    ).toEqual([
+      "−4,000*, not that month's balance",
+      "−4,000*, not that month's balance",
+      "−4,000*, not that month's balance",
+      '−4,000',
+    ]);
+    const netWorth = within(strip).getByRole('group', { name: 'Net worth' });
+    expect(netWorth).toHaveTextContent('1 unknown');
+    expect(netWorth).toHaveTextContent('1 change unknown');
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Changes leave out Fixture Loan',
+    );
+    expect(screen.getByRole('note')).toHaveTextContent(
+      "* Counts today's balance of Fixture Loan",
+    );
     expect(await row('Balances by month', /^Investments/)).toHaveTextContent(
       'unknown',
     );
@@ -279,6 +295,22 @@ describe('WealthPage', () => {
     expect(screen.getByRole('note')).toHaveTextContent(
       'Not counting Fixture Brokerage: balance unknown.',
     );
+  });
+
+  it('marks the months before every account counted in the table', async () => {
+    const later = (entry: Row) =>
+      entry.account === 'car' ? { ...entry, date: '2016-11-10' } : entry;
+    starting = starting.map(later);
+    totals = totals.map(later);
+    renderPage({}, '/wealth/made-of');
+    const table = await screen.findByRole('table', {
+      name: 'Balances by month',
+    });
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map(header => header.textContent),
+    ).toEqual(['Octpartial', 'Nov', 'Dec', 'Jan']);
   });
 
   // Every account below was filled by a bank, by what the budget holds.

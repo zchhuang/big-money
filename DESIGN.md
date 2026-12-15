@@ -371,7 +371,8 @@ home.
   600 over its accounts in Chalk Dim. On phone the classes open to their
   accounts. A connected account shows its age, or its failure in Outflow; one
   kept by hand says so, and that label chooses its class. Until then a name such
-  as 401k, IRA or brokerage puts it under Investments.
+  as 401k, IRA or brokerage puts it under Investments, unless it also says
+  checking or savings.
 - **Unknown:** a balance the app does not know reads "unknown", never zero. A
   total that leaves an account out shows the count beside the figure, the
   headline included, and a note names it. When the server cannot be read, an
@@ -385,7 +386,9 @@ home.
 **What it's made of** (`/wealth/made-of`): a Stat Strip of net worth and each
 class, then one stacked bar a month: assets up from a zero line, debts down, net
 worth as a Chalk line with a dot a month, dashed while an account was still to be
-added. The table under it has every figure and is the key to the colors. Long
+added. The table under it has every figure and is the key to the colors. It marks
+those months "partial", and puts a * on a figure that counts today's balance
+because that month's is unknown. Long
 histories show a bar a quarter or a year, and say so.
 
 **What moved it** (`/wealth/moved`): one month, from its first balance to its

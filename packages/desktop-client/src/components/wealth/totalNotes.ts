@@ -4,6 +4,7 @@ import type { TFunction } from 'i18next';
 import type { useLocale } from '#hooks/useLocale';
 
 import { countUnmapped } from './buildAccounts';
+import { holdsLatestOnly } from './wealthModel';
 import type { WealthAccount } from './wealthModel';
 import type { WealthSources } from './wealthSources';
 
@@ -65,6 +66,15 @@ export function totalNotes(
       t(
         '{{name}} counts from {{date}}, the last bank reading: it has no starting balance, so what it held before is unknown.',
         { name, date: monthUtils.format(knownFrom, 'MMM d', locale) },
+      ),
+    );
+  }
+  const held = accounts.filter(holdsLatestOnly);
+  if (held.length > 0) {
+    notes.push(
+      t(
+        'Changes leave out {{names}}: past balances are unknown, so the chart holds the latest one.',
+        { names: nameList(held) },
       ),
     );
   }

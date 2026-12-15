@@ -21,6 +21,7 @@ import { totalNotes } from './totalNotes';
 import type { WealthState } from './useWealth';
 import { classLabel, withMinus } from './wealthLabels';
 import {
+  holdsLatestOnly,
   monthStart,
   summarizeClasses,
   summarizeTotal,
@@ -68,6 +69,12 @@ export function CompositionContent({
             date: monthUtils.format(month.date, 'MMM d, yyyy', locale),
           })
         : monthUtils.format(month.date, 'MMMM yyyy', locale),
+    note:
+      month.held.length > 0
+        ? t("{{names}}: today's balance, not that month's", {
+            names: month.held.map(entry => classLabel(t, entry)).join(', '),
+          })
+        : undefined,
   }));
 
   function balance({ value }: Total) {
@@ -92,13 +99,33 @@ export function CompositionContent({
         {entry.balance.value !== null && entry.balance.unknown > 0 && (
           <> · {t('{{count}} unknown', { count: entry.balance.unknown })}</>
         )}
+        {entry.change.value !== null &&
+          entry.change.unknown > entry.balance.unknown && (
+            <>
+              {' · '}
+              {t('{{count}} changes unknown', {
+                count: entry.change.unknown - entry.balance.unknown,
+                defaultValue_one: '{{count}} change unknown',
+              })}
+            </>
+          )}
       </>
     ),
   });
 
   const notes = totalNotes(t, accounts, sources, locale);
   if (months.some(month => month.isPartial)) {
-    notes.push(t('Dashed: before every account counted.'));
+    notes.push(t('Dashed, and marked partial: before every account counted.'));
+  }
+  if (months.some(month => month.held.length > 0)) {
+    notes.push(
+      t("* Counts today's balance of {{names}}, not that month's.", {
+        names: accounts
+          .filter(holdsLatestOnly)
+          .map(account => account.name)
+          .join(', '),
+      }),
+    );
   }
 
   return (

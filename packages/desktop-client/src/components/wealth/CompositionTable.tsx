@@ -60,6 +60,7 @@ export function CompositionTable({ months, classes }: CompositionTableProps) {
   function figures(
     key: string,
     valueOf: (month: CompositionMonth) => number | null,
+    isHeld: (month: CompositionMonth) => boolean,
   ) {
     return months.map(month => {
       const value = valueOf(month);
@@ -77,6 +78,14 @@ export function CompositionTable({ months, classes }: CompositionTableProps) {
             <PrivacyFilter>
               {withMinus(format(value, 'financial-no-decimals'))}
             </PrivacyFilter>
+          )}
+          {value !== null && isHeld(month) && (
+            <>
+              <span aria-hidden="true">*</span>
+              <span style={styles.visuallyHidden}>
+                <Trans>, not that month's balance</Trans>
+              </span>
+            </>
           )}
         </td>
       );
@@ -97,8 +106,21 @@ export function CompositionTable({ months, classes }: CompositionTableProps) {
           <tr>
             <td />
             {months.map(month => (
-              <th key={month.month} scope="col" aria-label={month.title}>
+              <th
+                key={month.month}
+                scope="col"
+                aria-label={
+                  month.isPartial
+                    ? t('{{month}}, partial', { month: month.title })
+                    : month.title
+                }
+              >
                 {month.tick}
+                {month.isPartial && (
+                  <div style={{ fontSize: 11 }}>
+                    <Trans>partial</Trans>
+                  </div>
+                )}
               </th>
             ))}
           </tr>
@@ -112,7 +134,11 @@ export function CompositionTable({ months, classes }: CompositionTableProps) {
                   {classLabel(t, entry)}
                 </span>
               </th>
-              {figures(entry, month => month.values[entry])}
+              {figures(
+                entry,
+                month => month.values[entry],
+                month => month.held.includes(entry),
+              )}
             </tr>
           ))}
         </tbody>
@@ -121,7 +147,11 @@ export function CompositionTable({ months, classes }: CompositionTableProps) {
             <th scope="row">
               <Trans>Net worth</Trans>
             </th>
-            {figures('total', month => month.total)}
+            {figures(
+              'total',
+              month => month.total,
+              month => month.held.length > 0,
+            )}
           </tr>
         </tfoot>
       </table>
