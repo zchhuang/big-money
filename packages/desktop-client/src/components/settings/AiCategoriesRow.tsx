@@ -51,6 +51,21 @@ export function AiCategoriesRow({
         )
       }
     >
+      <Text
+        style={{
+          ...styles.smallText,
+          lineHeight: 1.5,
+          color: theme.settingsCardTextSubdued,
+        }}
+      >
+        {settings.provider === 'gemini'
+          ? t(
+              'Only businesses your bank connection recognizes are sent. Any other name gets no suggestion, and neither do transactions you add by hand or import from a file. A suggestion you dismiss stays away on this device only.',
+            )
+          : t(
+              'Transactions you add by hand or import from a file get no suggestion. A suggestion you dismiss stays away on this device only.',
+            )}
+      </Text>
       {isFree && (
         <Text
           style={{

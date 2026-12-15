@@ -268,7 +268,11 @@ describe('/inference/categorize', () => {
     );
   }
   const merchant = (name: string) => ({
-    counterparty: { name, kind: 'merchant' as const },
+    counterparty: {
+      name,
+      kind: 'merchant' as const,
+      entityId: `entity-${name}`,
+    },
   });
 
   it('sends only business names, the direction of money and category names', async () => {
@@ -344,6 +348,65 @@ describe('/inference/categorize', () => {
     }
   });
 
+  it.each(['free', 'paid'] as const)(
+    "sends Google's %s tier only businesses the source recognized",
+    async geminiTier => {
+      const ids = ingest('genericAdmin', {
+        known: merchant('Fixture Market'),
+        ...Object.fromEntries(
+          [
+            'Jane Private',
+            'ACH FROM JANE PRIVATE',
+            'Check 1042 Jane Private',
+            'BILL PAY JANE PRIVATE',
+            'Zel*Jane',
+          ].map(name => [
+            name,
+            { counterparty: { name, kind: 'merchant' as const } },
+          ]),
+        ),
+      });
+      await change(OWNER, { enabled: true, geminiKey: KEY });
+      await change(
+        OWNER,
+        geminiTier === 'paid' ? { geminiTier } : { freeMerchantConsent: true },
+      );
+      provider.answerJson(
+        200,
+        geminiReply('{"answers":[{"item":1,"category":"Groceries"}]}'),
+      );
+      const { body } = await categorize(OWNER, {
+        transactions: Object.values(ids),
+        categories,
+      });
+      expect(body.data.answers[ids['Jane Private']]).toEqual({
+        kind: 'skipped',
+      });
+      const sent = JSON.stringify(provider.received.map(r => r.body));
+      expect(sent).toContain('Fixture Market');
+      expect(sent).not.toMatch(/jane/i);
+    },
+  );
+
+  it('answers once for a bank transaction named twice', async () => {
+    const { market } = ingest('genericAdmin', {
+      market: merchant('Fixture Market'),
+    });
+    await change(OWNER, { enabled: true, geminiKey: KEY, geminiTier: 'paid' });
+    provider.answerJson(
+      200,
+      geminiReply('{"answers":[{"item":1,"category":"Groceries"}]}'),
+    );
+    const response = await categorize(OWNER, {
+      transactions: [market, market],
+      categories,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.data.answers).toEqual({
+      [market]: { kind: 'answer', value: 'Groceries' },
+    });
+  });
+
   it("does not look up another profile's transactions", async () => {
     const { market } = ingest('genericAdmin', {
       market: merchant('Fixture Market'),
@@ -379,7 +442,6 @@ describe('/inference/categorize', () => {
     {},
     { transactions: 'all', categories },
     { transactions: ['a'], categories: [] },
-    { transactions: ['a', 'a'], categories },
     { transactions: ['a'], categories: ['Same', 'Same'] },
     { transactions: Array.from({ length: 101 }, (_, i) => `${i}`), categories },
   ])('refuses a request it does not know (%#)', async body => {

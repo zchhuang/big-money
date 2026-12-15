@@ -1276,7 +1276,11 @@ M2). Migration `1798200000000-inference-suggestions`. Contract:
   profile's own bank records and decides there whether it may be asked about
   and under what name. What a person typed cannot be sent, and the rule holds
   for any client. The cost: rows with no bank record get no suggestion.
-- **Unknown is left out.** A source must say "merchant" and "not a transfer".
+- **Unknown is left out.** A source must say "merchant" and "not a transfer",
+  and for a cloud provider it must have recognized the business (an
+  `entityId`): a bare merchant name can be a person's. Only a model on the
+  owner's network is asked without that. A round is tied to the provider its
+  rows were chosen for.
 - **Consent is for one key on one tier**, and is taken back when either or the
   provider changes.
 - **AI is turned off once, by the migration.** Who turned it on in milestone 1

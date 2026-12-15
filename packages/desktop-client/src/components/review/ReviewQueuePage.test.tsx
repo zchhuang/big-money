@@ -369,6 +369,7 @@ describe('ReviewQueuePage', () => {
     ['rate-limited', 'provider-quota', /after midnight Pacific/],
     ['unavailable', 'key-refused', /AI suggestions are not working/],
     ['unavailable', 'timeout', /not answering at the moment/],
+    ['not-allowed', 'too-many-categories', /up to 300 categories/],
   ])(
     'notes %s (%s) without touching the queue',
     async (reason, problem, text) => {
@@ -421,6 +422,26 @@ describe('ReviewQueuePage', () => {
     );
     expect(screen.queryByText(/\bAI\b/)).toBeNull();
     expect(screen.getByText('from your corrections')).toBeInTheDocument();
+  });
+
+  it("says when a suggestion is from the owner's rule", async () => {
+    serve({
+      items: [
+        {
+          ...airline,
+          state: 'suggested',
+          suggestion: {
+            category: 'travel',
+            confidence: 1,
+            explanation: 'One of your rules sets this category.',
+            source: 'rule',
+          },
+        },
+      ],
+      undo: null,
+    });
+    renderPage();
+    expect(await screen.findByText('matches your rule')).toBeInTheDocument();
   });
 
   it('says so when there is nothing to review', async () => {

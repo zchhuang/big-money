@@ -3,7 +3,12 @@ import { v4 as uuidv4 } from 'uuid';
 import { aqlQuery } from '#server/aql';
 import { batchUpdateTransactions } from '#server/transactions';
 import { createCategorizationReview } from '#shared/categorization/review';
-import type { AiAnswer, QueueItem } from '#shared/categorization/types';
+import { sha256Hex } from '#shared/categorization/sha256';
+import type {
+  AiAnswer,
+  QueueItem,
+  RuleVerdict,
+} from '#shared/categorization/types';
 import { q } from '#shared/query';
 import { ungroupTransactions, updateTransaction } from '#shared/transactions';
 import type {
@@ -59,6 +64,7 @@ export type ReviewAiPass = {
 
 /** As many as the server takes at once. */
 const AI_ROWS = 100;
+const AI_CATEGORIES = 300;
 /** A derived row (an opening, a fee) has a second colon and no record. */
 const BANK_ROW = /^big-money:([^:]+)$/;
 
@@ -100,7 +106,8 @@ type ReviewServiceDeps = {
  */
 export function createReviewService({ location, ai }: ReviewServiceDeps) {
   const ownerRules = createOwnerRules();
-  // Versions of rows the server will not ask about (a person, a transfer),
+  // Versions of rows the server will not ask this provider about (a person,
+  // a transfer, a name Google may not be sent),
   // so that they do not stand in the way of the rest. Until the next start.
   const skippedByServer = new Set<string>();
   let tail: Promise<unknown> = Promise.resolve();
@@ -181,39 +188,69 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
   }
 
   /** What to ask about next, after the owner's rules had their say. */
-  async function nextForAi() {
+  async function nextForAi(settings: AiSettings) {
     const { engine, ledger, scope } = await open();
     const categories = await ledger.categories();
+    const askedWith = sha256Hex(
+      JSON.stringify([
+        settings.provider,
+        settings.provider === 'local'
+          ? settings.localModel
+          : settings.geminiModel,
+        categories.map(({ id, name }) => `${id} ${name}`).sort(),
+      ]),
+    );
     ownerRules.refresh();
 
-    // A rule made after an AI suggested something wins over it.
-    const overruled = new Set<string>();
+    // A rule wins over anything suggested before it was made, and takes its
+    // suggestion along when it goes.
+    const verdicts: RuleVerdict[] = [];
+    const withoutRule = new Set<string>();
     for (const item of await engine.queue()) {
-      if (
-        item.suggestion?.source === 'ai' &&
-        item.state === 'suggested' &&
-        (await ownerRules.decide(item))
-      ) {
-        overruled.add(item.id);
+      if (item.state !== 'suggested') continue;
+      const rule = await ownerRules.decide(item);
+      if (rule) {
+        verdicts.push({
+          transactionId: item.id,
+          fingerprint: item.fingerprint,
+          category: rule.category,
+        });
+      } else {
+        withoutRule.add(item.id);
       }
     }
-    const withdrawn = await engine.withdrawAi(overruled);
+    let changed = await engine.withdraw(['rule'], withoutRule);
 
     const rows: { id: string; fingerprint: string; bankId: string }[] = [];
     let hasMore = false;
     const candidates = await engine.openForAi(
+      askedWith,
       row => bankTransactionId(row.importedId) !== null,
     );
     for (const item of candidates) {
       const bankId = bankTransactionId(item.importedId);
-      if (bankId === null || skippedByServer.has(item.fingerprint)) continue;
-      if (await ownerRules.decide(item)) continue;
+      if (
+        bankId === null ||
+        skippedByServer.has(`${settings.provider} ${item.fingerprint}`)
+      ) {
+        continue;
+      }
+      const rule = await ownerRules.decide(item);
+      if (rule) {
+        verdicts.push({
+          transactionId: item.id,
+          fingerprint: item.fingerprint,
+          category: rule.category,
+        });
+        continue;
+      }
       if (rows.length === AI_ROWS) {
         hasMore = true;
         break;
       }
       rows.push({ id: item.id, fingerprint: item.fingerprint, bankId });
     }
+    changed += await engine.offerRules(verdicts);
 
     // The model answers with a name, so a name two categories share cannot
     // be told apart and is not offered.
@@ -227,7 +264,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
     const names = new Map(
       [...byName].filter((e): e is [string, string] => e[1] !== null),
     );
-    return { scope, withdrawn, rows, hasMore, names };
+    return { scope, changed, rows, hasMore, names, askedWith };
   }
 
   return {
@@ -251,23 +288,36 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         return none({ reason: 'no-server', problem: settings.error });
       }
       if (!settings.data.enabled) {
-        // Off takes its suggestions along. Turned on again, the server still
-        // knows the answers.
+        // Off takes along what a round like this one suggested. Turned on
+        // again, the server still knows the answers.
         const changed = await serialize(async () =>
-          (await open()).engine.withdrawAi(),
+          (await open()).engine.withdraw(['ai', 'rule']),
         );
         return none(off, changed);
       }
 
-      const { scope, withdrawn, rows, hasMore, names } =
-        await serialize(nextForAi);
-      if (rows.length === 0 || names.size === 0) return none(null, withdrawn);
+      const { provider } = settings.data;
+      const {
+        scope,
+        changed: before,
+        rows,
+        hasMore,
+        names,
+        askedWith,
+      } = await serialize(() => nextForAi(settings.data));
+      if (rows.length === 0 || names.size === 0) return none(null, before);
+      if (names.size > AI_CATEGORIES) {
+        return none(
+          { reason: 'not-allowed', problem: 'too-many-categories' },
+          before,
+        );
+      }
       const result = await ai.categories({
         transactions: rows.map(row => row.bankId),
         categories: [...names.keys()],
       });
       if ('error' in result) {
-        return none({ reason: 'no-server', problem: result.error }, withdrawn);
+        return none({ reason: 'no-server', problem: result.error }, before);
       }
       const { answers, stopped, provenance } = result.data;
 
@@ -280,7 +330,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           const answer = answers[bankId];
           if (!answer) continue;
           if (answer.kind === 'skipped') {
-            skippedByServer.add(fingerprint);
+            skippedByServer.add(`${provider} ${fingerprint}`);
             continue;
           }
           const category =
@@ -301,10 +351,10 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
                   : { kind: 'invalid' },
           });
         }
-        return engine.recordAi(toRecord);
+        return engine.recordAi(toRecord, askedWith);
       });
       return {
-        changed: withdrawn + made,
+        changed: before + made,
         hasMore: hasMore && stopped === null,
         stopped,
       };

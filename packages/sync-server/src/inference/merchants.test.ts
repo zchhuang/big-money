@@ -5,7 +5,7 @@ const shop: BankTransaction = {
   id: 'canonical-1',
   minor: '-1250',
   isRemoved: false,
-  counterparty: { name: 'Fixture Market', kind: 'merchant' },
+  counterparty: merchant('Fixture Market'),
   transferHint: false,
   isMatchedTransfer: false,
   sourceTexts: ['FIXTURE MARKET 0042 SPRINGFIELD'],
@@ -32,6 +32,11 @@ describe('which transactions may be asked about', () => {
     ['one the bank took back', { isRemoved: true }],
     ['no money', { minor: '0' }],
     ['no word left in the name', { counterparty: merchant('#4471 12/05') }],
+    // A name with no entity can be whatever the bank wrote, a person included.
+    [
+      'a name the source did not recognize',
+      { counterparty: { name: 'Jane Doe', kind: 'merchant' } },
+    ],
   ])('leaves out %s', (_name, change) => {
     expect(businessOf({ ...shop, ...change })).toBeNull();
   });
@@ -53,20 +58,46 @@ describe('which transactions may be asked about', () => {
     'Interac e-Transfer',
     'Online transfer 88',
     'XFER to savings',
+    'Check 1042 Jane Doe',
+    'CHK#1042',
+    'ACH FROM JANE DOE',
+    'ACH CREDIT FROM JANE DOE',
+    'BILL PAY JANE DOE',
+    'BILLPAY JANE DOE',
+    'BILL PYMT JANE DOE',
+    'Zel*Jane',
   ])('leaves out %s, as the name or anywhere in the bank record', text => {
     expect(businessOf({ ...shop, counterparty: merchant(text) })).toBeNull();
     // Recognized as a business, but the raw text says how it was paid.
     expect(businessOf({ ...shop, sourceTexts: ['x', text] })).toBeNull();
   });
 
-  it.each(['Gazelle Bikes', 'Firewire Surf', 'Otherwise Brewing'])(
-    'still asks about %s',
-    name => {
-      expect(
-        businessOf({ ...shop, counterparty: merchant(name) })?.business,
-      ).toBe(name);
-    },
-  );
+  it('asks a local model about unrecognized businesses too, by the same wording', () => {
+    const local = (name: string) =>
+      businessOf(
+        { ...shop, counterparty: { name, kind: 'merchant' } },
+        { recognizedOnly: false },
+      );
+    expect(local('Fixture Corner Shop')?.business).toBe('Fixture Corner Shop');
+    expect(local('BILL PAY JANE DOE')).toBeNull();
+    expect(local('Zel*Jane')).toBeNull();
+  });
+
+  it('still asks when the bank says it was paid by check card', () => {
+    const sourceTexts = ['CHECK CARD PURCHASE FIXTURE MARKET', 'CHECKCARD 12'];
+    expect(businessOf({ ...shop, sourceTexts })).not.toBeNull();
+  });
+
+  it.each([
+    'Gazelle Bikes',
+    'Firewire Surf',
+    'Otherwise Brewing',
+    'Checkers Diner',
+  ])('still asks about %s', name => {
+    expect(
+      businessOf({ ...shop, counterparty: merchant(name) })?.business,
+    ).toBe(name);
+  });
 
   it('finds every text in a raw record', () => {
     expect(
@@ -76,7 +107,7 @@ describe('which transactions may be asked about', () => {
 });
 
 function merchant(name: string) {
-  return { name, kind: 'merchant' as const };
+  return { name, kind: 'merchant' as const, entityId: `entity-${name}` };
 }
 
 describe('the name that is sent', () => {
@@ -89,6 +120,15 @@ describe('the name that is sent', () => {
     ['FIXTURE GYM XXXX4471', 'FIXTURE GYM'],
     ['FIXTURE STORE ana@example.com', 'FIXTURE STORE'],
     ['Fixture‮\nShop', 'Fixture Shop'],
+    ['FIXTURE CAFE 05DEC', 'FIXTURE CAFE'],
+    ['FIXTURE CAFE 05 DEC 2026', 'FIXTURE CAFE'],
+    ['FIXTURE CAFE Dec 5', 'FIXTURE CAFE'],
+    ['FIXTURE CAFE 14 USD', 'FIXTURE CAFE'],
+    ['FIXTURE CAFE EUR 14.5', 'FIXTURE CAFE'],
+    ['FIXTURE CAFE CARD 123', 'FIXTURE CAFE'],
+    ['FIXTURE CAFE ACCT #12', 'FIXTURE CAFE'],
+    ['Fixture Market 12', 'Fixture Market 12'],
+    ['Decor 8', 'Decor 8'],
     ['Forever 21', 'Forever 21'],
     ['7-Eleven', '7-Eleven'],
     ['STUDIO54', 'STUDIO54'],

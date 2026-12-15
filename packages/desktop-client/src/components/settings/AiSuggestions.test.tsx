@@ -115,6 +115,11 @@ describe('AiSuggestions', () => {
     expect(
       screen.getByText(/name of the business.*Never amounts, dates, balances/),
     ).toBeVisible();
+    expect(
+      screen.getByText(
+        /Only businesses your bank connection recognizes.*by hand or import.*on this device only/,
+      ),
+    ).toBeVisible();
 
     await user.click(screen.getByRole('button', { name: 'Allow' }));
     await user.click(

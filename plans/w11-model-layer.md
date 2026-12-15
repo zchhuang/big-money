@@ -245,6 +245,8 @@ Found while building milestone 2 (2026-12-15):
 - **The migration turns AI off once.** Milestone 1's switch was for a test.
 - **Rules run at import**, so what reaches Review rarely matches one. A row that
   would match a rule made since is not sent.
+- **A merchant name can be a person's.** Plaid fills it with the bank's text
+  when it recognizes no business, so Google is sent only recognized ones.
 - **A shop paid through PayPal is skipped**, since it looks like a person.
 - **Dismissals stay on the device**, like the rest of Review's feedback (L014).
 - **How many suggestions are accepted** is not shown anywhere.

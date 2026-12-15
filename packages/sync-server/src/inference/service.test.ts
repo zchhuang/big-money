@@ -444,6 +444,23 @@ describe('asking about many things', () => {
     from = categories,
   ) => layer.runItems('categorize', items, { categories: from });
 
+  it('stops when the provider is no longer the one the items were chosen for', async () => {
+    paid();
+    const result = await inference().runItems(
+      'categorize',
+      [{ business: 'Jane Doe', money: 'out' }],
+      { categories },
+      // Chosen while a local model was set, which may be told more.
+      { onlyFor: 'local' },
+    );
+    expect(result).toEqual({
+      answers: [null],
+      stopped: { reason: 'not-allowed', problem: null },
+      provenance: null,
+    });
+    expect(provider.received).toEqual([]);
+  });
+
   it('sends each business once, in batches, and remembers the answers', async () => {
     answerEach(name => (name.endsWith('3') ? null : 'Food'));
     paid();

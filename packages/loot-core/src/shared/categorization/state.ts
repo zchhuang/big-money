@@ -23,7 +23,9 @@ function isSuggestion(value: unknown): boolean {
         value.confidence <= 1)) &&
     typeof value.explanation === 'string' &&
     value.explanation.length <= 240 &&
-    ['correction', 'local-model', 'ai'].includes(String(value.source)) &&
+    ['correction', 'local-model', 'ai', 'rule'].includes(
+      String(value.source),
+    ) &&
     optionalString(value.model) &&
     optionalString(value.promptVersion)
   );
@@ -66,6 +68,7 @@ export function validateReviewState(
           Array.isArray(entry.dismissed) &&
           entry.dismissed.every(id => typeof id === 'string')
         )) ||
+      !optionalString(entry.askedWith) ||
       (entry.suggestion !== undefined && !isSuggestion(entry.suggestion))
     ) {
       throw new Error('Invalid categorization review entry');

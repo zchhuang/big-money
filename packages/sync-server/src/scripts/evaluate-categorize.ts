@@ -6,10 +6,13 @@ import { evaluate } from '#inference/evaluation/evaluate';
 import { report } from '#inference/evaluation/score';
 import { isSettingsRefusal } from '#inference/settings-service';
 
+import { readSecret } from './read-secret';
+
 const USAGE = `Usage:
-  GEMINI_API_KEY=... yarn workspace @actual-app/sync-server ai:evaluate gemini-3.1-flash-lite
+  yarn workspace @actual-app/sync-server ai:evaluate gemini-3.1-flash-lite
   yarn workspace @actual-app/sync-server ai:evaluate --local http://localhost:11434 MODEL
 
+Asks for a Gemini key without showing it; do not put the key in the command.
 Name several models to compare them. Each takes about seven calls. Only
 invented transactions are sent.`;
 
@@ -17,7 +20,10 @@ const { values, positionals: models } = parseArgs({
   allowPositionals: true,
   options: { local: { type: 'string' } },
 });
-const key = process.env.GEMINI_API_KEY;
+const key =
+  models.length === 0 || values.local
+    ? null
+    : await readSecret('Gemini API key (not shown): ');
 if (models.length === 0 || (!values.local && !key)) {
   console.error(USAGE);
   process.exitCode = 1;

@@ -69,15 +69,21 @@ Only this reaches the provider, besides the fixed prompt: the business name,
   (`POST /inference/categorize`). The server looks the transactions up in its
   own bank records, and the name comes from there. A payee the owner typed, a
   CSV import or a manual row has no bank record and is never sent.
-- `merchants.ts` decides which may be asked about. The source must call the
+- **Google, on both tiers, is sent only businesses the source recognized**: the
+  stored counterparty must have an `entityId` (Plaid's `merchant_entity_id`).
+  Plaid can fill `merchant_name` with whatever the bank wrote, such as a
+  person's name, and then there is no entity. A model on the owner's network
+  may be asked without one. If the provider changes while a round is running,
+  the round stops, so names chosen for a local model never go to Google.
+- `merchants.ts` decides the rest, for every provider. The source must call the
   other side a merchant **and** say it is no transfer; unknown is left out. So
   are transfers between the owner's accounts, removed and zero rows, and
   anything whose source text names a payment app (Venmo, Zelle, PayPal, Cash
-  App and similar) or a transfer. A shop paid through PayPal is left out too,
-  because it cannot be told from a person.
-- Email addresses, dates, amounts, long numbers and order codes are cut out of
-  the name. A source that calls a person a merchant, with no other sign of it,
-  is not caught.
+  App and similar), a transfer, a check, an ACH payment from someone, or bill
+  pay. A shop paid through PayPal is left out too, because it cannot be told
+  from a person.
+- Email addresses, dates, amounts, card and other long numbers, and order codes
+  are cut out of the name.
 
 ## Settings and secrets
 
@@ -163,8 +169,11 @@ answer. The script asks each model named and reports right, wrong, abstained
 and refused. Nothing of the owner's is read. It takes about seven calls a model
 and does not count toward the app's cap.
 
+It asks for a Gemini key and does not show it. Do not put the key in the
+command, where the shell's history keeps it.
+
 ```bash
-GEMINI_API_KEY=... yarn workspace @actual-app/sync-server ai:evaluate gemini-3.1-flash-lite
+yarn workspace @actual-app/sync-server ai:evaluate gemini-3.1-flash-lite
 yarn workspace @actual-app/sync-server ai:evaluate --local http://localhost:11434 MODEL
 ```
 

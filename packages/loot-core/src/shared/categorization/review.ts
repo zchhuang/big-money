@@ -11,6 +11,7 @@ import type {
   ReviewLedger,
   ReviewPersistence,
   ReviewTransaction,
+  RuleVerdict,
   Suggestion,
 } from './types';
 
@@ -99,6 +100,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
       saved.attempts = 0;
       delete saved.suggestion;
       delete saved.retryAt;
+      delete saved.askedWith;
     }
     return saved;
   }
@@ -176,6 +178,16 @@ export function createCategorizationReview<T extends ReviewTransaction>(
     ) {
       saved.dismissed = [...(saved.dismissed ?? []), suggestion.category];
     }
+  }
+  /**
+   * The person chose a category, so the suggestion has had its turn. It must
+   * not come back if they clear the category later.
+   */
+  function settle(saved: ReviewEntry) {
+    if (!saved.suggestion) return;
+    dismissAi(saved, saved.suggestion);
+    saved.state = 'pending';
+    delete saved.suggestion;
   }
   async function current(id: string) {
     const tx = (await ledger.transactions()).find(tx => tx.id === id);
@@ -330,17 +342,30 @@ export function createCategorizationReview<T extends ReviewTransaction>(
      * What an AI may be asked about: uncategorized transactions with nothing
      * to suggest from the person's own corrections, that were not dismissed,
      * not answered before, and not failing too often or too recently.
+     * `askedWith` names the model and categories: what got no answer is open
+     * again once they change.
      */
     async openForAi(
+      askedWith: string,
       isCandidate: (transaction: T) => boolean = () => true,
     ): Promise<QueueItem<T>[]> {
       const transactions = await ledger.transactions();
       const categories = await ledger.categories();
-      return transactions
+      let isReopened = false;
+      const open = transactions
         .filter(t => t.eligible && !t.category && isCandidate(t))
         .flatMap(transaction => {
           const saved = entry(transaction);
           validateSuggestion(saved, transaction, categories, transactions);
+          if (
+            (saved.state === 'abstained' || saved.state === 'retry') &&
+            saved.askedWith !== askedWith
+          ) {
+            saved.state = 'pending';
+            saved.attempts = 0;
+            delete saved.retryAt;
+            isReopened = true;
+          }
           const isOpen =
             (saved.state === 'pending' || saved.state === 'retry') &&
             saved.attempts < MAX_ATTEMPTS &&
@@ -348,13 +373,16 @@ export function createCategorizationReview<T extends ReviewTransaction>(
             !learned(transaction, categories, transactions);
           return isOpen ? [{ ...transaction, ...saved }] : [];
         });
+      // The answer is recorded against what is saved.
+      if (isReopened) await save();
+      return open;
     },
     /**
      * Keeps an AI's answers as suggestions, and returns how many it made. The
      * ledger is never touched, and an answer about a transaction that was
      * categorized, changed or decided since it was asked about is dropped.
      */
-    async recordAi(answers: AiAnswer[]): Promise<number> {
+    async recordAi(answers: AiAnswer[], askedWith: string): Promise<number> {
       const transactions = await ledger.transactions();
       const categories = await ledger.categories();
       const byId = new Map(transactions.map(t => [t.id, t]));
@@ -369,6 +397,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         ) {
           continue;
         }
+        saved.askedWith = askedWith;
         if (
           answer.kind === 'invalid' ||
           (answer.kind === 'category' &&
@@ -397,14 +426,54 @@ export function createCategorizationReview<T extends ReviewTransaction>(
       return made;
     },
     /**
-     * Takes back the AI suggestions for these transactions, or all of them,
-     * without dismissing them. Returns how many there were.
+     * Offers what the person's rules say, before anything else suggested, and
+     * returns how many rows that changed. A dismissed row stays dismissed, and
+     * a rule that sets no category leaves the row without a suggestion.
      */
-    async withdrawAi(ids?: ReadonlySet<string>): Promise<number> {
+    async offerRules(verdicts: RuleVerdict[]): Promise<number> {
+      const byId = new Map((await ledger.transactions()).map(t => [t.id, t]));
+      const categories = await ledger.categories();
+      let changed = 0;
+      for (const { transactionId, fingerprint: seen, category } of verdicts) {
+        const tx = byId.get(transactionId);
+        if (!tx?.eligible || tx.category || fingerprint(tx) !== seen) continue;
+        const saved = entry(tx);
+        const before = saved.suggestion;
+        if (saved.state === 'rejected') continue;
+        if (category && categories.some(c => c.id === category)) {
+          if (before?.source === 'rule' && before.category === category) {
+            continue;
+          }
+          saved.state = 'suggested';
+          saved.suggestion = {
+            category,
+            confidence: 1,
+            explanation: 'One of your rules sets this category.',
+            source: 'rule',
+          };
+          changed++;
+        } else if (before) {
+          saved.state = 'pending';
+          delete saved.suggestion;
+          changed++;
+        }
+      }
+      if (changed > 0) await save();
+      return changed;
+    },
+    /**
+     * Takes back the suggestions from these sources, of these transactions or
+     * all, without dismissing them. Returns how many there were.
+     */
+    async withdraw(
+      sources: ReadonlyArray<Suggestion['source']>,
+      ids?: ReadonlySet<string>,
+    ): Promise<number> {
       const withdrawn = state.entries.filter(
         e =>
           e.state === 'suggested' &&
-          e.suggestion?.source === 'ai' &&
+          e.suggestion &&
+          sources.includes(e.suggestion.source) &&
           (!ids || ids.has(e.transactionId)),
       );
       for (const saved of withdrawn) {
@@ -481,6 +550,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         );
       }
       decision.status = 'applied';
+      settle(saved);
       await save();
       return decision;
     },
@@ -575,8 +645,10 @@ export function createCategorizationReview<T extends ReviewTransaction>(
           throw new Error('Recovery did not take effect');
         }
         decision.status = decision.status === 'applying' ? 'applied' : 'undone';
-        if (decision.status === 'undone') {
-          const saved = entry(tx);
+        const saved = entry(tx);
+        if (decision.status === 'applied') {
+          settle(saved);
+        } else {
           saved.state = 'rejected';
           dismissAi(saved, decision.suggestion);
           delete saved.suggestion;

@@ -21,8 +21,11 @@ export type Suggestion = {
   /** Left out by `ai`: a model's own number says little. */
   confidence?: number;
   explanation: string;
-  /** `local-model` is the CLI's; `ai` came through the server (W11). */
-  source: 'correction' | 'local-model' | 'ai';
+  /**
+   * `local-model` is the CLI's; `ai` came through the server (W11). `rule`:
+   * one of the person's rules, made since the transaction arrived.
+   */
+  source: 'correction' | 'local-model' | 'ai' | 'rule';
   model?: string;
   promptVersion?: string;
 };
@@ -47,6 +50,19 @@ export type ReviewEntry = {
    * charge posting, so the same suggestion does not come back.
    */
   dismissed?: string[];
+  /**
+   * The model and categories an AI was asked with when it gave no usable
+   * answer (`abstained`, `retry`). With others it may be asked again.
+   */
+  askedWith?: string;
+};
+
+/** What the person's rules say of one version of a transaction. */
+export type RuleVerdict = {
+  transactionId: string;
+  fingerprint: string;
+  /** Null when the rule does something else, such as a split. */
+  category: string | null;
 };
 
 /** What an AI said about one version of a transaction. */

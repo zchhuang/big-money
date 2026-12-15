@@ -33,16 +33,21 @@ export function createCategorizeService(
       const refused = tasks.refusal('categorize');
       if (refused) return { answers: {}, stopped: refused, provenance: null };
 
+      // A name no one vouches for may reach the owner's own model only. If the
+      // provider changes before a batch leaves, `onlyFor` stops it.
+      const provider = tasks.provider();
+      const recognizedOnly = provider !== 'local';
       const found = new Map(transactions(ids).map(t => [t.id, t]));
       const asked = ids.flatMap(id => {
         const transaction = found.get(id);
-        const item = transaction && businessOf(transaction);
+        const item = transaction && businessOf(transaction, { recognizedOnly });
         return item ? [{ id, item }] : [];
       });
       const result = await tasks.runItems(
         'categorize',
         asked.map(({ item }) => item),
         { categories },
+        { onlyFor: provider },
       );
       const answers = new Map<string, CategorizeResult['answers'][string]>(
         ids.map(id => [id, { kind: 'skipped' }]),
@@ -71,19 +76,22 @@ function readRequest(
     MAX_CATEGORIES,
     MAX_CATEGORY_LENGTH,
   );
-  return ids && categories && categories.length > 0
+  // Two budget rows can come from one bank transaction. Two categories of one
+  // name cannot be told apart, which the app sees to.
+  return ids &&
+    categories &&
+    categories.length > 0 &&
+    new Set(categories).size === categories.length
     ? { ids, categories }
     : null;
 }
 
-/** A list of distinct, non-blank texts, or null. */
+/** A list of non-blank texts, or null. */
 function readTexts(raw: unknown, most: number, longest: number) {
   if (!Array.isArray(raw) || raw.length > most) return null;
   const texts = (raw as unknown[]).filter(
     (text): text is string =>
       typeof text === 'string' && text.trim() !== '' && text.length <= longest,
   );
-  return texts.length === raw.length && new Set(texts).size === texts.length
-    ? texts
-    : null;
+  return texts.length === raw.length ? texts : null;
 }

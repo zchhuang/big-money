@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as db from '#server/db';
 import { loadMappings } from '#server/db/mappings';
-import { insertRule, loadRules } from '#server/transactions/transaction-rules';
+import {
+  deleteRule,
+  insertRule,
+  loadRules,
+} from '#server/transactions/transaction-rules';
 import type { AiCategories, AiSettings } from '#types/models';
 
 import { createReviewService } from './service';
@@ -372,12 +376,21 @@ describe('asking the AI', () => {
       conditions: [{ op: 'is', field: 'payee', value: 'ruled' }],
       actions: [{ op: 'set', field: 'category', value: 'travel' }],
     });
-    expect(await review.askAi()).toMatchObject({ changed: 0, stopped: null });
+    expect(await review.askAi()).toMatchObject({ changed: 1, stopped: null });
     expect(asked).toEqual([]);
-    expect((await itemsById(review)).get('t3')?.suggestion).toMatchObject({
+    const items = await itemsById(review);
+    expect(items.get('t3')?.suggestion).toMatchObject({
       category: 'travel',
       source: 'correction',
     });
+    expect(items.get('by-rule')?.suggestion).toMatchObject({
+      category: 'travel',
+      source: 'rule',
+    });
+    // Offered, not applied, until it is accepted.
+    expect(await categoryOf('by-rule')).toBeNull();
+    await review.approve([{ id: 'by-rule' }]);
+    expect(await categoryOf('by-rule')).toBe('travel');
   });
 
   it('gives way to corrections and rules made after it answered', async () => {
@@ -404,15 +417,26 @@ describe('asking the AI', () => {
       source: 'correction',
     });
 
-    await insertRule({
+    const rule = await insertRule({
       stage: null,
       conditionsOp: 'and',
       conditions: [{ op: 'is', field: 'payee', value: 'ruled' }],
       actions: [{ op: 'set', field: 'category', value: 'travel' }],
     });
     expect((await review.askAi()).changed).toBe(1);
-    expect((await itemsById(review)).get('t3')?.suggestion).toBeUndefined();
+    expect((await itemsById(review)).get('t3')?.suggestion).toMatchObject({
+      category: 'travel',
+      source: 'rule',
+    });
+    expect((await review.askAi()).changed).toBe(0);
     expect(asked).toHaveLength(1);
+
+    // Without the rule its suggestion goes, and the AI may be asked.
+    if (typeof rule !== 'string') throw new Error('rule not made');
+    await deleteRule(rule);
+    await review.askAi();
+    expect(asked[1].transactions).toEqual(['bank-t3']);
+    expect((await itemsById(review)).get('t3')?.suggestion?.source).toBe('ai');
   });
 
   it('accepts exactly what was shown, even as corrections add up', async () => {
@@ -512,6 +536,94 @@ describe('asking the AI', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    [
+      'another model',
+      async () => {
+        if ('data' in settings) settings.data.geminiModel = 'fixture-two';
+      },
+    ],
+    [
+      'another category',
+      async () => {
+        await db.insertCategory({ id: 'pets', name: 'Pets', cat_group: 'g' });
+      },
+    ],
+  ])('asks again about what got no answer, after %s', async (_name, change) => {
+    const unsure = 'bank-t1';
+    answerAbout = id => ({ kind: id === unsure ? 'abstained' : 'invalid' });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const review = aiService();
+      for (let i = 0; i < 7; i++) {
+        await review.askAi();
+        vi.setSystemTime(Date.now() + 3_700_000);
+      }
+      // Five times for the unusable answers, once for the unsure one.
+      expect(asked).toHaveLength(5);
+      await change();
+      answerAbout = () => isCalled('Groceries');
+      expect((await review.askAi()).changed).toBe(3);
+      expect(asked[5].transactions).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks again about skipped rows when the provider changes', async () => {
+    answerAbout = () => ({ kind: 'skipped' });
+    const review = aiService();
+    await review.askAi();
+    await review.askAi();
+    expect(asked).toHaveLength(1);
+    // A model at home may be asked about more than Google may.
+    if ('data' in settings) settings.data.provider = 'local';
+    await review.askAi();
+    expect(asked).toHaveLength(2);
+  });
+
+  it.each([
+    ['accepted', undefined],
+    ['passed over for another', 'travel'],
+  ])(
+    'does not bring back a suggestion that was %s, once the category is cleared by hand',
+    async (_name, category) => {
+      const review = aiService();
+      await review.askAi();
+      await review.approve([{ id: 't1', ...(category ? { category } : {}) }]);
+      await db.updateTransaction({ id: 't1', category: null });
+      expect((await itemsById(review)).get('t1')?.suggestion).toBeUndefined();
+      await review.askAi();
+      expect((await itemsById(review)).get('t1')?.suggestion).toBeUndefined();
+    },
+  );
+
+  it('neither sends nor suggests a category in a hidden group', async () => {
+    await db.insertCategoryGroup({ id: 'h', name: 'Private', hidden: 1 });
+    await db.insertCategory({ id: 'secret', name: 'Secret', cat_group: 'h' });
+    answerAbout = () => isCalled('Secret');
+    const review = aiService();
+    expect((await review.askAi()).changed).toBe(0);
+    expect(asked[0].categories).not.toContain('Secret');
+    await review.approve([{ id: 't1', category: 'secret' }]);
+    expect(await categoryOf('t1')).toBeNull();
+  });
+
+  it('says so instead of asking with more categories than the server takes', async () => {
+    for (let i = 0; i < 300; i++) {
+      await db.insertCategory({
+        id: `c${i}`,
+        name: `Category ${i}`,
+        cat_group: 'g',
+      });
+    }
+    expect((await aiService().askAi()).stopped).toEqual({
+      reason: 'not-allowed',
+      problem: 'too-many-categories',
+    });
+    expect(asked).toEqual([]);
   });
 
   it('keeps what it got before a limit, and leaves the rest waiting', async () => {

@@ -104,6 +104,13 @@ export function describeAiProblem(
         ),
         isFixedInSettings: false,
       };
+    case 'too-many-categories':
+      return {
+        text: t(
+          'AI can suggest from up to 300 categories, and this budget has more. Hide the ones you do not use.',
+        ),
+        isFixedInSettings: false,
+      };
     case 'key-missing':
     case 'key-refused':
     case 'billing':

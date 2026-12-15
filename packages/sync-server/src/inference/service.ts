@@ -16,6 +16,7 @@ import type {
   ModelReply,
   ModelRequest,
   Provenance,
+  ProviderId,
   ProviderRequest,
   TaskDefinition,
   TaskResult,
@@ -253,16 +254,23 @@ export function createInferenceService<
       return 'reason' in to ? to : null;
     },
 
+    /** Who would be asked now, for choosing what to ask. */
+    provider(): ProviderId {
+      return readInferenceSettings(repository).provider;
+    },
+
     /**
      * Asks about many things, in as few calls as it takes: each distinct
      * question once, none that was answered before, a batch at a time behind
      * whatever this profile is already asking. A failure stops the rest;
-     * answers had by then are kept.
+     * answers had by then are kept. `onlyFor` is the provider the items were
+     * chosen for: what may go to one may be too much for another.
      */
     async runItems<Id extends ItemTaskId<Tasks>>(
       id: Id,
       items: Array<ItemOf<Tasks[Id]>>,
       context: ContextOf<Tasks[Id]>,
+      { onlyFor }: { onlyFor?: ProviderId } = {},
     ): Promise<ItemsResult<AnswerOf<Tasks[Id]>>> {
       type Known = ItemAnswer<AnswerOf<Tasks[Id]>>;
       const task = tasks[id] as AnyItemTask;
@@ -279,6 +287,9 @@ export function createInferenceService<
         stopped = await inLane(lane, async () => {
           const to = ready(task);
           if ('reason' in to) return to;
+          if (onlyFor && to.provenance.provider !== onlyFor) {
+            return { reason: 'not-allowed', problem: null };
+          }
           if (
             provenance &&
             (provenance.model !== to.provenance.model ||
