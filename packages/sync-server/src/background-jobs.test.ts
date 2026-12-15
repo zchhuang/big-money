@@ -38,7 +38,11 @@ import { applyPlaidSchema } from '#plaid/schema';
 import { createPlaidStore } from '#plaid/store';
 import { createVault } from '#plaid/vault';
 
-import { createAlertStore, enqueueEvaluation } from './alerts/index';
+import {
+  createAlertDelivery,
+  createAlertStore,
+  enqueueEvaluation,
+} from './alerts/index';
 import {
   backupSetupChanged,
   scheduleConnectionRefreshes,
@@ -457,10 +461,37 @@ describe('background job registration at startup', () => {
           }),
         { timeout: 10_000, interval: 50 },
       );
+
+      // A phone that stopped is told without Plaid too.
+      const { channel } = createAlertDelivery(db, vault, ownerProfile, {
+        enqueue: () => undefined,
+        onChannelGone: () => undefined,
+      }).create('genericAdmin', {
+        target: 'DEVICEJOBS1',
+        label: 'Fixture Phone',
+        appUrl: 'https://bm.test',
+      });
+      db.prepare("UPDATE alert_channels SET state = 'gone' WHERE id = ?").run(
+        channel.id,
+      );
+      enqueueEvaluation(jobs, ownerProfile);
+      await vi.waitFor(
+        () =>
+          expect(inbox()).toContainEqual({
+            type: 'channel.push_stopped',
+            severity: 'warning',
+            payload: {
+              channelId: channel.id,
+              userId: 'genericAdmin',
+              label: 'Fixture Phone',
+            },
+          }),
+        { timeout: 10_000, interval: 50 },
+      );
     } finally {
       await stopServerJobs(1_000);
       vi.unstubAllEnvs();
-      db.exec('DELETE FROM backup_settings');
+      db.exec('DELETE FROM backup_settings; DELETE FROM alert_channels');
       db.prepare('UPDATE users SET owner = 1 WHERE owner = 2').run();
       rmSync(root, { recursive: true, force: true });
     }

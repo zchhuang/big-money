@@ -250,6 +250,26 @@ export function describeAlert(
   }
   const resolvedAt = alert.state === 'resolved' ? alert.resolvedAt : null;
 
+  if (alert.type === 'channel.push_stopped') {
+    const title = alert.payload.label;
+    if (resolvedAt) {
+      return {
+        title,
+        status: { label: t('resolved'), tone: 'ok' },
+        hint: t('Phone notifications are working again.'),
+        when: resolvedWhen(t, resolvedAt, now),
+      };
+    }
+    return {
+      title,
+      status: { label: `! ${t('notifications stopped')}`, tone: 'attention' },
+      hint: t(
+        'Bark no longer knows this phone. Add it again in Settings with its new push URL.',
+      ),
+      when: since(t, alert, now),
+    };
+  }
+
   if (alert.type === 'backup.attention') {
     const title = t('Server backups');
     if (resolvedAt) {

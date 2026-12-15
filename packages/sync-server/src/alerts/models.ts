@@ -135,6 +135,16 @@ export type AlertPayloads = {
   'backup.key-changed': BackupKeyChangedPayload;
   'transaction.large': TransactionLargePayload;
   'balance.low': BalanceLowPayload;
+  'channel.push_stopped': ChannelStoppedPayload;
+};
+
+/** A phone stopped receiving pushes (Bark said it is not registered). */
+export type ChannelStoppedPayload = {
+  channelId: string;
+  /** Whose phone it is: only they see the alert and get its push. */
+  userId: string;
+  /** The name the person gave it ("iPhone"). */
+  label: string;
 };
 
 export type AlertType = keyof AlertPayloads;
@@ -145,6 +155,7 @@ export const ALERT_TYPES: readonly AlertType[] = [
   'backup.key-changed',
   'transaction.large',
   'balance.low',
+  'channel.push_stopped',
 ];
 
 /**
@@ -173,6 +184,13 @@ export type PersonAlertSettings = {
   timezone: string | null;
   /** HH:MM, in `timezone`. */
   summaryTime: string;
+  /**
+   * When pushes wait (W10 M3), in `timezone`; null is none. Defaults to
+   * 22:00 to 07:00.
+   */
+  quietHours: { start: string; end: string } | null;
+  /** What a push shows: amounts and merchants (default), or generic text. */
+  lockScreen: 'detailed' | 'generic';
 };
 
 export type AlertSettings = {
@@ -282,6 +300,15 @@ export type AlertList = {
   alerts: AlertView[];
   /** Open, not dismissed, and not read by this person. */
   unread: number;
+};
+
+/** A surfaced alert's change, as delivery queues it. */
+export type AlertOccurrence = {
+  id: string;
+  changedAt: number;
+  type: AlertType;
+  /** Plain for `channel.push_stopped` (`channel:<id>`); a digest for others. */
+  dedupeKey: string;
 };
 
 /** What applying a report changed; delivery (W10.2) notifies these. */

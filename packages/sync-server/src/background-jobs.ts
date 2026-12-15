@@ -46,12 +46,17 @@ import { createVault } from '#plaid/vault';
 import {
   backupAttention,
   backupKeyChanged,
+  channelAttention,
   connectionKey,
+  createAlertDelivery,
   createAlertHousekeeping,
   createAlertSettings,
   createAlertStore,
+  deliverJob,
+  enqueueDelivery,
   enqueueEvaluation,
   evaluateJob,
+  readAlertChannels,
   readProfileReports,
   scheduleSweep,
   sweepJob,
@@ -204,6 +209,12 @@ type AlertJobsOptions = {
 function registerAlertJobs({ db, vaultKey, plaid, backups }: AlertJobsOptions) {
   const vault = createVault(vaultKey);
   const profiles = createProfileService(db);
+  const openDelivery = (profileId: string) =>
+    createAlertDelivery(db, vault, profileId, {
+      enqueue: (channelId, runAt) =>
+        enqueueDelivery(getServerJobs(), profileId, channelId, runAt),
+      onChannelGone: () => enqueueEvaluation(getServerJobs(), profileId),
+    });
   const offsiteOn = Boolean(backups?.offsite && backups.target);
   const backupState = (): BackupState =>
     backups?.setup ? backups.setup().state : backups ? 'on' : 'off';
@@ -213,12 +224,19 @@ function registerAlertJobs({ db, vaultKey, plaid, backups }: AlertJobsOptions) {
       : 0;
   const deps = {
     openAlerts: (profileId: string) => createAlertStore(db, vault, profileId),
+    fanOut: (profileId: string, surfaced: string[]) =>
+      openDelivery(profileId).fanOut(
+        createAlertStore(db, vault, profileId).occurrences(surfaced),
+      ),
     readReports: (
       profileId: string,
       _signal: AbortSignal,
       evaluatedAt: number,
     ) => {
-      const reports: (SourceReport | EventReport)[] = [];
+      // Phones need no Plaid either: one that stopped is always told.
+      const reports: (SourceReport | EventReport)[] = [
+        channelAttention(readAlertChannels(db, vault, profileId)),
+      ];
       if (plaid) {
         // The same connection list and health Bank Sync shows.
         const items = plaid.service.list(profileId);
@@ -280,6 +298,7 @@ function registerAlertJobs({ db, vaultKey, plaid, backups }: AlertJobsOptions) {
   };
   registerJob(evaluateJob(deps));
   registerJob(sweepJob(deps));
+  registerJob(deliverJob({ openDelivery }));
 }
 
 /**

@@ -1,8 +1,11 @@
 // The inbox's calls to the sync server's /alerts routes (W10). Alerts belong
 // to the signed-in person's financial profile, not to this budget; the
 // session still names the budget, as for bank connections.
-import { getJSON, patch, post } from '#server/post';
+import { del, getJSON, patch, post } from '#server/post';
 import type {
+  AlertChannel,
+  AlertChannelSecret,
+  AlertChannelTest,
   AlertInbox,
   AlertSettings,
   AlertSettingsChange,
@@ -51,5 +54,51 @@ export async function getAlertSettings() {
 export async function setAlertSettings(change: AlertSettingsChange) {
   return alerts<AlertSettings>((url, headers) =>
     patch(`${url}/settings`, change, headers),
+  );
+}
+
+/** This person's phones in the profile; never their keys. */
+export async function getAlertChannels() {
+  return alerts<AlertChannel[]>((url, headers) =>
+    getJSON(`${url}/channels`, headers),
+  );
+}
+
+/**
+ * Adds a Bark phone from its push URL or device key. The answer holds the
+ * AES key, once; nothing is sent until a test push gets through.
+ */
+export async function addAlertChannel({
+  target,
+  label,
+  appUrl,
+}: {
+  target: string;
+  label: string;
+  appUrl: string;
+}) {
+  return alerts<{ channel: AlertChannel; secret: AlertChannelSecret }>(
+    (url, headers) =>
+      post(`${url}/channels`, { target, label, appUrl }, headers),
+  );
+}
+
+/** A new AES key; the old one stops working until a test push succeeds. */
+export async function replaceAlertChannelKey({ id }: { id: string }) {
+  return alerts<AlertChannelSecret>((url, headers) =>
+    post(`${url}/channels/${encodeURIComponent(id)}/key`, {}, headers),
+  );
+}
+
+/** Sends one test push now; one that arrives turns the phone on. */
+export async function testAlertChannel({ id }: { id: string }) {
+  return alerts<AlertChannelTest>((url, headers) =>
+    post(`${url}/channels/${encodeURIComponent(id)}/test`, {}, headers),
+  );
+}
+
+export async function removeAlertChannel({ id }: { id: string }) {
+  return alerts<{ removed: boolean }>((url, headers) =>
+    del(`${url}/channels/${encodeURIComponent(id)}`, {}, headers),
   );
 }
