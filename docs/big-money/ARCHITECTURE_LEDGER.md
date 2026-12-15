@@ -1335,6 +1335,31 @@ Rejected:
   rules or corrections already answer, which only the app knows.
 - Guessing at a person-to-person payment by what a name looks like.
 
+### L037 — A month of scheduled payments is worked out from links, in the client
+
+**Status:** the calculation is implemented on
+`claude/w4-schedule-month-figures` (2026-12-15, W4.2); no screen uses it yet.
+Code: `packages/loot-core/src/shared/schedule-month.ts`.
+
+- **Paid means a linked transaction.** A schedule stores only its next date, so
+  the rest of the month comes from its recurrence, and what was paid from the
+  transactions linked to it. The test for "this payment is for that date" is the
+  app's own (`getScheduleOccurrenceMatchStartDate`), so the page and the app
+  wait on the same date.
+- **A date the schedule moved past without a link is `unmatched`**, in no
+  total. It was skipped, or paid and never linked; nothing stored says which.
+- **A payment counts in the month it was due**, not the month it was made. The
+  current month also takes on what was late when it began, and keeps it once
+  paid. Other months do not, so a late bill can appear in two months.
+- **Transfers are not payments**, and a linked transfer counts one side.
+- **Amounts are never invented.** An estimate marks its total `isAbout`; an
+  unknown amount is counted in `unknownCount`, not added as zero.
+
+Rejected:
+
+- Recording what happened to each date when it happens: a new synced table,
+  empty for every month before it.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:
