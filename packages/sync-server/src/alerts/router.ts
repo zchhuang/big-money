@@ -13,7 +13,7 @@ import type { AlertService } from './service';
 import { isSettingsRefusal } from './settings-service';
 import type { AlertSettingsService } from './settings-service';
 
-/** The profile's alerts, or null when alerts are off (Plaid unset). */
+/** The profile's alerts, or null when alerts are off (no vault key). */
 export type OpenAlerts = (profileId: string) => AlertService | null;
 /** The profile's alert settings, or null when alerts are off. */
 export type OpenSettings = (profileId: string) => AlertSettingsService | null;
@@ -62,7 +62,7 @@ export function createAlertsRouter(
     }
   }
 
-  // Off is not an error: a server without Plaid has nothing to alert on.
+  // Off is not an error: a server without its vault key raises no alerts.
   router.get('/', (_req, res) => {
     const alerts = open(res);
     if (alerts === undefined) return;
