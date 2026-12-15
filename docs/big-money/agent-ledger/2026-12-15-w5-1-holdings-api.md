@@ -17,7 +17,11 @@
   unknown or apart now. `portfolio_activity_coverage` gained `read_at` (the
   migration had not shipped). Added `portfolio/trading-days.ts` (NYSE
   holidays); a price dated again on a weekend keeps Friday's change.
-- **Limits:** a new price waits for the next activity read, up to a day, before
-  its day change shows. Money added is unknown until a refresh after deploy records the
+- **Activity after changed holdings:** a refresh reads activity in the same job
+  when the holdings changed, not only once a day (`plaid/holdings-change.ts`),
+  so a new close has its day change when the job ends. A failed read stays due
+  (`isBehindHoldings` on the stored window). No added cost: Plaid bills
+  Investments Transactions by the month for each Item.
+- **Limits:** money added is unknown until a refresh after deploy records the
   dates its activity covers. Subtype rules follow Plaid's list; no real or
   Sandbox broker data was read.
