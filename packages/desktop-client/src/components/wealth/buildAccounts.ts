@@ -131,6 +131,7 @@ export function buildAccounts({
     const wealthClass = classifyAccount({
       linkedTypes: linked.map(entry => entry.type),
       chosen: choices[account.id],
+      name: account.name,
       isOffBudget: account.offbudget === 1,
       startedOwed: startedOwed(rows),
     });
