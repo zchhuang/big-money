@@ -451,7 +451,7 @@ with its full detail, under a short summary. `components/portfolio/`.
   the money tokens; none is Bullion, which stays net worth's. Under each, what it
   leaves out ("3 not priced yet").
 - **Why it changed:** "From the market", "You added" (or "You took out"), then
-  the range tabs. The chart is a solid Chalk line for value over a dashed Slate
+  the range tabs. The chart is a solid Chalk line for value over a dashed dim
   line for the money put in, each named under it. No area fill, no series color.
 - **Accounts panel:** value, share, status and the day it was read. Beside the
   chart from 730px; after the holdings on a phone.
