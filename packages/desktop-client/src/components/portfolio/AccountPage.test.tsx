@@ -87,6 +87,7 @@ function activity(
 
 let detail: { data: PortfolioAccountDetail } | { error: string };
 let asked: unknown[];
+let portfolio: PortfolioHoldings;
 
 function serve(
   patch: Partial<PortfolioAccountDetail> = {},
@@ -106,7 +107,7 @@ function serve(
 
 beforeEach(() => {
   asked = [];
-  const portfolio: PortfolioHoldings = {
+  portfolio = {
     accounts: [account('taxable'), account('ira')],
     totals: [
       {
@@ -199,6 +200,28 @@ describe('AccountPage', () => {
   });
 
   it.each([
+    ['this account', { unknownValues: 1 }, {}, {}],
+    ['another one', {}, { unknownValues: 1 }, {}],
+    ['an account not read yet', {}, {}, { state: 'no-holdings' as const }],
+  ])(
+    'says its share leaves out what %s has no value for',
+    async (_case, mine, totals, other) => {
+      serve({}, mine);
+      portfolio = {
+        ...portfolio,
+        accounts: [account('taxable', mine), account('ira', other)],
+        totals: [{ ...portfolio.totals[0], ...totals }],
+      };
+      renderPage();
+      const share = await screen.findByRole('group', {
+        name: 'Share of portfolio',
+      });
+      expect(share.textContent).toContain('25.0%*');
+      expect(share.textContent).toContain('of what has a value');
+    },
+  );
+
+  it.each([
     {
       name: 'adds up',
       reconciliation: {},
@@ -260,7 +283,23 @@ describe('AccountPage', () => {
           price: { ...currency, units: '0' },
           amount: usd('0'),
         }),
-        ...Array.from({ length: 8 }, (_, index) => activity(`d-${index}`)),
+        activity('arrived', {
+          type: 'transfer',
+          subtype: 'transfer',
+          ticker: 'ALDR',
+          quantity: { units: '7', scale: 0 },
+          amount: usd('0'),
+        }),
+        // Brokers sign a sale either way; the word says which it is.
+        activity('sell', {
+          type: 'sell',
+          subtype: 'sell',
+          ticker: 'FERN',
+          quantity: { units: '-2', scale: 0 },
+          price: { code: 'CAD', scale: 2, units: '7000' },
+          amount: usd('10482'),
+        }),
+        ...Array.from({ length: 6 }, (_, index) => activity(`d-${index}`)),
       ],
     });
     renderPage();
@@ -271,7 +310,9 @@ describe('AccountPage', () => {
         .getAllByRole('cell')
         .map(cell => cell.textContent);
     expect(line(1)).toEqual(['Dec 9', 'Buy', 'FERN', '10', '52.41', '−524.10']);
-    expect(line(2)).toEqual(['Dec 9', 'Transfer', 'ALDR', '5', '', '—']);
+    expect(line(2)).toEqual(['Dec 9', 'Transfer', 'ALDR', '−5', '', '—']);
+    expect(line(3).slice(1, 4)).toEqual(['Transfer', 'ALDR', '+7']);
+    expect(line(4).slice(1, 5)).toEqual(['Sell', 'FERN', '2', '70.00 CAD']);
     expect(within(table).getAllByRole('row')).toHaveLength(1 + 8);
     await userEvent.click(screen.getByRole('button', { name: 'Show all 10' }));
     expect(within(table).getAllByRole('row')).toHaveLength(1 + 10);

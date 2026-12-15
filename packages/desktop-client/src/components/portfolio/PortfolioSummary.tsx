@@ -22,6 +22,8 @@ type PortfolioSummaryProps = {
     PortfolioTotals,
     'total' | 'cash' | 'unrealizedGain' | 'unknownValues' | 'unknownBasis'
   >;
+  /** Accounts with no holdings read yet: the value leaves them out. */
+  unread: number;
   /** The same positions added up, with their day change and cost. */
   figures: Figures;
   /** The day the day change is for. */
@@ -31,6 +33,8 @@ type PortfolioSummaryProps = {
    * For one account: its part of the portfolio, null when that is not known.
    */
   shareOfPortfolio?: number | null;
+  /** That share leaves out something with no value, here or elsewhere. */
+  isSharePartial?: boolean;
 };
 
 /**
@@ -41,10 +45,12 @@ export function PortfolioSummary({
   label,
   valueLabel,
   totals,
+  unread,
   figures,
   day,
   money,
   shareOfPortfolio,
+  isSharePartial = false,
 }: PortfolioSummaryProps) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -58,8 +64,11 @@ export function PortfolioSummary({
   const join = (...parts: Array<string | null | false>) =>
     parts.filter(Boolean).join(', ');
 
-  const { waiting } = figures;
-  const unknownDay = figures.day.missing - waiting;
+  const { waiting, later } = figures;
+  const unknownDay = figures.day.missing - waiting - later.count;
+  // Only cash: a day change and a gain do not apply, so none is missing.
+  const hasNoDay = figures.day.value === null && figures.day.missing === 0;
+  const hasNoGain = totals.unrealizedGain === null && totals.unknownBasis === 0;
   const cells: SummaryCell[] = [
     {
       key: 'day',
@@ -70,12 +79,15 @@ export function PortfolioSummary({
               date: monthUtils.format(day, 'MMM d', locale),
             }),
       figure: <Amount sum={figures.day} money={money} isChange />,
-      context:
-        figures.day.value === null
+      context: hasNoDay
+        ? ''
+        : figures.day.value === null
           ? t('waiting for prices and activity')
           : join(
               signed(percentOf(figures.day.value, figures.dayBase), 2),
               waiting > 0 && t('{{count}} not priced yet', { count: waiting }),
+              later.count > 0 &&
+                t('{{count}} priced later', { count: later.count }),
               unknownDay > 0 && t('{{count}} unknown', { count: unknownDay }),
             ),
     },
@@ -89,22 +101,32 @@ export function PortfolioSummary({
           isChange
         />
       ),
-      context:
-        totals.unrealizedGain === null
-          ? t('no cost basis reported')
+      context: hasNoGain
+        ? ''
+        : totals.unrealizedGain === null
+          ? figures.cost.value === null
+            ? t('no cost basis reported')
+            : t('needs prices and costs')
           : join(
-              signed(percentOf(figures.gain.value, figures.cost.value)),
+              signed(percentOf(figures.gain.value, figures.gainBase)),
               totals.unknownBasis > 0 &&
-                t('{{count}} costs unknown', {
-                  count: totals.unknownBasis,
-                  defaultValue_one: '{{count}} cost unknown',
-                }),
+                (figures.cost.missing >= figures.gain.missing
+                  ? t('{{count}} costs unknown', {
+                      count: totals.unknownBasis,
+                      defaultValue_one: '{{count}} cost unknown',
+                    })
+                  : t('{{count}} unknown', { count: totals.unknownBasis })),
             ),
     },
     {
       key: 'cash',
       label: t('Cash'),
-      figure: <Amount sum={sumOf(totals.cash, 0)} money={money} />,
+      figure: (
+        <Amount
+          sum={sumOf(totals.cash, totals.cash === null ? 1 : 0)}
+          money={money}
+        />
+      ),
       context: (() => {
         const share = percentOf(
           totals.cash && BigInt(totals.cash.minor),
@@ -127,27 +149,47 @@ export function PortfolioSummary({
       key: 'share',
       label: t('Share of portfolio'),
       figure: (
-        <span style={styles.tnum}>{formatPercent(shareOfPortfolio)}</span>
+        <span style={styles.tnum}>
+          {formatPercent(shareOfPortfolio)}
+          {isSharePartial && (
+            <span role="img" aria-label={t('partial')}>
+              *
+            </span>
+          )}
+        </span>
       ),
-      context: t('of every account'),
+      context: isSharePartial
+        ? t('of what has a value')
+        : t('of every account'),
     });
   }
+
+  const partial = [
+    totals.unknownValues > 0 &&
+      (totals.total === null
+        ? t('no holding has a price')
+        : t('partial · {{count}} holdings unpriced', {
+            count: totals.unknownValues,
+            defaultValue_one: 'partial · {{count}} holding unpriced',
+          })),
+    unread > 0 &&
+      (totals.total === null || totals.unknownValues > 0
+        ? t('{{count}} accounts not read yet', {
+            count: unread,
+            defaultValue_one: '{{count}} account not read yet',
+          })
+        : t('partial · {{count}} accounts not read yet', {
+            count: unread,
+            defaultValue_one: 'partial · {{count}} account not read yet',
+          })),
+  ].filter(part => typeof part === 'string');
 
   return (
     <SummaryFigures
       label={label}
       valueLabel={valueLabel}
-      value={sumOf(totals.total, totals.unknownValues)}
-      valueNote={
-        totals.unknownValues === 0
-          ? null
-          : totals.total === null
-            ? t('no holding has a price')
-            : t('partial · {{count}} holdings unpriced', {
-                count: totals.unknownValues,
-                defaultValue_one: 'partial · {{count}} holding unpriced',
-              })
-      }
+      value={sumOf(totals.total, totals.unknownValues + unread)}
+      valueNote={partial.length > 0 ? partial.join(' · ') : null}
       money={money}
       cells={cells}
     />

@@ -221,6 +221,11 @@ describe('HoldingPage', () => {
     expect(await cell('Share of portfolio')).toContain('25.0%');
     expect(await cell('Average cost')).toContain('80.00');
     expect(await cell('Unrealized gain')).toContain('+400.00+25.0%');
+    expect(rowsOf('Tax lots').at(-1)?.slice(0, 3)).toEqual(['Total', '', '20']);
+    expect(rowsOf('Where you hold it').at(-1)?.slice(0, 2)).toEqual([
+      'Total',
+      '20',
+    ]);
     expect(rowsOf('Tax lots').map(([, name]) => name)).toEqual([
       'Fixture taxable',
       'Fixture ira',
@@ -297,6 +302,65 @@ describe('HoldingPage', () => {
       ['Dividend', 'Fixture ira'],
       ['Buy', 'Fixture taxable'],
     ]);
+  });
+
+  it('keeps dividends in different currencies apart', async () => {
+    const dividend = { type: 'cash', subtype: 'dividend' } as const;
+    answer = {
+      data: detailOf({
+        activity: [
+          record('a', { ...dividend, amount: usd('1000') }),
+          record('b', {
+            ...dividend,
+            amount: { code: 'CAD', scale: 2, minor: '1000' },
+          }),
+        ],
+      }),
+    };
+    renderPage();
+    const { textContent } = await screen.findByRole('region', {
+      name: 'Where you hold it',
+    });
+    expect(textContent).toContain('+10.00, +10.00 CAD');
+    expect(textContent).not.toContain('20.00.');
+  });
+
+  it('shows the cost of a holding with no price', async () => {
+    answer = {
+      data: detailOf({
+        positions: [
+          position('taxable', {
+            price: null,
+            value: null,
+            costBasis: usd('50000'),
+            unrealizedGain: null,
+            dayChange: null,
+          }),
+        ],
+        lots: [
+          lot('taxable', {
+            cost: usd('50000'),
+            value: null,
+            unrealizedGain: null,
+          }),
+        ],
+      }),
+    };
+    renderPage();
+    expect(await cell('Total cost')).toContain('500.00');
+    expect(await cell('Average cost')).toContain('50.00');
+    expect(await cell('Unrealized gain')).toContain('unknownneeds a price');
+  });
+
+  it('says its share leaves out what has no value', async () => {
+    const detail = detailOf();
+    answer = {
+      data: { ...detail, totals: [{ ...detail.totals[0], unknownValues: 1 }] },
+    };
+    renderPage();
+    expect(await cell('Share of portfolio')).toContain(
+      '25.0%*of what has a value',
+    );
   });
 
   it('keeps what happened to a holding that was sold', async () => {

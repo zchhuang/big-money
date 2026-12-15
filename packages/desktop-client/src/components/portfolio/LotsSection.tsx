@@ -13,6 +13,7 @@ import { Amount } from './Amount';
 import { figureTableClass } from './figureTable';
 import { lotFigures, wholeMonths } from './lotRows';
 import { formatPrice, formatQuantity } from './portfolioFigures';
+import { Private } from './Private';
 import type { MoneyFormat, PortfolioCurrency } from './usePortfolioMoney';
 
 type LotsSectionProps = {
@@ -65,8 +66,9 @@ export function LotsSection({
           </span>
         ),
       account: names.get(lot.accountId) ?? '',
-      quantity: formatQuantity(lot.quantity),
-      costEach: figures.costEach && formatPrice(figures.costEach),
+      quantity: <Private>{formatQuantity(lot.quantity)}</Private>,
+      costEach:
+        figures.costEach && formatPrice(figures.costEach, currency.code),
       figures,
     };
   });
@@ -109,6 +111,33 @@ export function LotsSection({
               </View>
             </li>
           ))}
+          {total && (
+            <li
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '10px 0',
+                borderTop: `1px solid ${theme.tableBorder}`,
+                fontWeight: 600,
+              }}
+            >
+              <View style={{ gap: 2 }}>
+                <Trans>Total</Trans>
+                {total.quantity && (
+                  <span style={{ ...styles.tnum, ...dim, fontSize: 12 }}>
+                    <Private>{formatQuantity(total.quantity)}</Private>
+                  </span>
+                )}
+              </View>
+              <View style={{ alignItems: 'flex-end', flexShrink: 0, gap: 2 }}>
+                <Amount sum={total.value} money={money} />
+                <span style={{ fontSize: 12 }}>
+                  <Amount sum={total.gain} money={money} isChange />
+                </span>
+              </View>
+            </li>
+          )}
         </ul>
       ) : (
         <div style={{ overflowX: 'auto' }}>
@@ -168,9 +197,14 @@ export function LotsSection({
                     <Trans>Total</Trans>
                   </th>
                   <td />
-                  <td />
                   <td style={styles.tnum}>
-                    {total.costEach && formatPrice(total.costEach)}
+                    {total.quantity && (
+                      <Private>{formatQuantity(total.quantity)}</Private>
+                    )}
+                  </td>
+                  <td style={styles.tnum}>
+                    {total.costEach &&
+                      formatPrice(total.costEach, currency.code)}
                   </td>
                   <td>
                     <Amount sum={total.cost} money={money} />

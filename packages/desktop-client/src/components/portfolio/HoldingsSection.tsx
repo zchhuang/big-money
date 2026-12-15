@@ -75,7 +75,12 @@ export function HoldingsSection({
   const rows = sortRows(
     holdingRows(
       positions,
-      { search, accountId: accountId || null, kind: kind || null },
+      {
+        search,
+        accountId: accountId || null,
+        kind: kind || null,
+        cashLabel: t('Cash'),
+      },
       grouping,
       day,
       currency,
@@ -118,7 +123,7 @@ export function HoldingsSection({
       isDescending: sort.key === key ? !sort.isDescending : key !== 'name',
     });
 
-  const unknownDay = total.day.missing - total.waiting;
+  const unknownDay = total.day.missing - total.waiting - total.later.count;
   const notes = [
     note ?? false,
     total.value.missing > 0 &&
@@ -145,6 +150,15 @@ export function HoldingsSection({
             '* Day change leaves out {{count}} holding with no {{date}} price yet.',
         },
       ),
+    total.day.value !== null &&
+      day !== null &&
+      total.later.count > 0 &&
+      t('* Day change leaves out {{count}} holdings priced after {{date}}.', {
+        count: total.later.count,
+        date: monthUtils.format(day, 'MMM d', locale),
+        defaultValue_one:
+          '* Day change leaves out {{count}} holding priced after {{date}}.',
+      }),
     unknownDay > 0 &&
       t(
         'Day change is unknown for {{count}} holdings until their prices and activity are read.',
@@ -163,7 +177,7 @@ export function HoldingsSection({
   const buttonStyle = isNarrowWidth
     ? { width: '100%', minHeight: 44 }
     : undefined;
-  const props = { groups, total, whole, day, money, sort, names };
+  const props = { groups, total, whole, day, currency, money, sort, names };
 
   return (
     <View role="region" aria-label={title} style={{ gap: 10 }}>

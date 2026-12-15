@@ -22,6 +22,14 @@
   so a new close has its day change when the job ends. A failed read stays due
   (`isBehindHoldings` on the stored window). No added cost: Plaid bills
   Investments Transactions by the month for each Item.
-- **Limits:** money added is unknown until a refresh after deploy records the
+- **Second review (same day):** one refused record hid every figure of its
+  connection; now only its own days (`refused_on` replaced the count, in the
+  unshipped migration). Plaid amounts with extra decimals are rounded to the
+  cent, not refused. A split or deposit the broker shows but has not posted
+  made figures unknown instead of a loss or a gain
+  (`portfolio/explanation.ts`); records up to four days early or late still
+  match.
+- **Limits:** a broker that moves a trade's shares and cash on different days
+  leaves money added unknown for both. Money added is unknown until a refresh after deploy records the
   dates its activity covers. Subtype rules follow Plaid's list; no real or
   Sandbox broker data was read.

@@ -6,7 +6,12 @@ import type {
 import type { Currency, Money } from '#financial/models';
 
 import type { HoldingSnapshot, Position, Security } from './models';
-import { holdingValue, valueDays, valueSnapshot } from './valuation';
+import {
+  divideHalfAwayFromZero,
+  positionValue,
+  valueDays,
+  valueSnapshot,
+} from './valuation';
 
 // One security at every account that holds it (W5.1): its tax lots, and what
 // the shares held were worth and cost on each day. Pure.
@@ -18,15 +23,17 @@ function minorIn(currency: Currency, value: Money | null): bigint | null {
 }
 
 /**
- * A position's lots, the oldest first, each at the position's price. A source that sends none
- * gives one line for the whole position, with no purchase date.
+ * A position's lots, the oldest first. Each is worth its part of the
+ * position's value, rounded so that lots for all its shares add up to it. A
+ * source that sends none gives one line for the whole position, with no
+ * purchase date.
  */
 export function positionLots(
   position: Position,
   accountId: string,
   currency: Currency,
 ): PortfolioLot[] {
-  const { side, price, taxLots } = position;
+  const { side, taxLots } = position;
   const isReported = taxLots.length > 0;
   const lots = isReported
     ? taxLots
@@ -49,8 +56,30 @@ export function positionLots(
   const ordered = [...lots].sort((a, b) =>
     (a.purchasedOn ?? '9999').localeCompare(b.purchasedOn ?? '9999'),
   );
+  const whole = positionValue(position, currency).value;
+  const scale = Math.max(
+    ...[position, ...ordered].map(({ quantity }) => quantity.scale),
+  );
+  const sharesOf = ({ units, scale: own }: Position['quantity']) =>
+    BigInt(units) * 10n ** BigInt(scale - own);
+  const held = sharesOf(position.quantity);
+  // What the first `shares` of them are worth. A lot is the step between two
+  // of these, so the cents one lot's rounding gains, the next gives back.
+  const worthOf = (shares: bigint) =>
+    whole === null || held === 0n
+      ? whole
+      : divideHalfAwayFromZero(whole * shares, held);
+  let counted = 0n;
   return ordered.map(({ quantity, costBasis, purchasedOn }) => {
-    const value = price && holdingValue(quantity, price, side, currency);
+    const before = worthOf(counted);
+    counted += sharesOf(quantity);
+    const after = worthOf(counted);
+    const value =
+      before === null || after === null
+        ? null
+        : held === 0n
+          ? after
+          : after - before;
     const cost = minorIn(currency, costBasis);
     return {
       accountId,
@@ -59,11 +88,11 @@ export function positionLots(
       purchasedOn,
       quantity,
       cost: money(cost),
-      value,
+      value: money(value),
       // As a position's: a short's basis sign is not settled (W5.3).
       unrealizedGain: money(
-        value && cost !== null && side === 'long'
-          ? BigInt(value.minor) - cost
+        value !== null && cost !== null && side === 'long'
+          ? value - cost
           : null,
       ),
     };

@@ -30,6 +30,7 @@ import {
   decimalToPrice,
   decimalToQuantity,
 } from '#financial/portfolio/numbers';
+import { roundHalfAwayFromZero } from '#financial/portfolio/valuation';
 
 // Currency precision is explicit: the provider's currency symbol/code alone is
 // insufficient to infer safe units (including unofficial currencies).
@@ -220,6 +221,41 @@ export function exactMoney(
     exact.units === '0' ? '0' : exact.units + '0'.repeat(scale - exact.scale);
   return { code, scale, minor };
 }
+// An activity record's amount or fees. One with more digits than money carries
+// (12.3456789, or float noise) is rounded to the currency's minor unit, half
+// away from zero: refusing it would lose the whole record for a fraction of a
+// cent. Past fifteen digits before the point a double has lost whole units,
+// so that one is still refused.
+export function activityMoney(
+  value: number,
+  code: string,
+  currencies: Readonly<Record<string, number>>,
+): Money {
+  try {
+    return exactMoney(value, code, currencies);
+  } catch (error) {
+    const scale = currencies[code];
+    if (
+      scale === undefined ||
+      !(error instanceof Error) ||
+      error.message !== 'financial-precision-loss'
+    ) {
+      throw error;
+    }
+    // Under a millionth, the digits may be too many to read.
+    const exact =
+      Math.abs(value) < 1e-6
+        ? { units: '0', scale: 0 }
+        : decimalToQuantity(printed(value));
+    const minor = roundHalfAwayFromZero(
+      BigInt(exact.units),
+      exact.scale,
+      scale,
+    ).toString();
+    if (minor.replace('-', '').length > MAX_SIGNIFICANT_DIGITS) throw error;
+    return { code, scale, minor };
+  }
+}
 // A value Plaid computed (a holding's value or cost basis) can carry a float
 // artifact past any real amount's digits. It is optional in the portfolio,
 // so it is left out rather than costing the account its snapshot.
@@ -388,7 +424,7 @@ export function plaidActivity(
 ): SourceActivity {
   const code = currencyOf(activity);
   if (code === null) throw new Error('unsupported-currency');
-  const amount = exactMoney(activity.amount, code, currencies);
+  const amount = activityMoney(activity.amount, code, currencies);
   return {
     externalId: activity.investment_transaction_id,
     sourceAccountId: activity.account_id,
@@ -403,7 +439,7 @@ export function plaidActivity(
     fees:
       activity.fees === null
         ? null
-        : exactMoney(activity.fees, code, currencies),
+        : activityMoney(activity.fees, code, currencies),
     description: activity.name,
   };
 }

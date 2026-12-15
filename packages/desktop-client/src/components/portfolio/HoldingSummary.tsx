@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { styles } from '@actual-app/components/styles';
@@ -10,6 +11,7 @@ import { Amount } from './Amount';
 import { percentOf, totalOf } from './holdingRows';
 import type { HoldingRow } from './holdingRows';
 import { formatPercent, formatPrice, formatQuantity } from './portfolioFigures';
+import { Private } from './Private';
 import { SummaryFigures } from './SummaryFigures';
 import type { SummaryCell } from './SummaryFigures';
 import type { MoneyFormat } from './usePortfolioMoney';
@@ -21,6 +23,9 @@ type HoldingSummaryProps = {
   day: string | null;
   /** Null when the portfolio's value is not known. */
   share: number | null;
+  /** The portfolio's value leaves out something with no value. */
+  isSharePartial: boolean;
+  currencyCode: string;
   money: MoneyFormat;
 };
 
@@ -30,6 +35,8 @@ export function HoldingSummary({
   rows,
   day,
   share,
+  isSharePartial,
+  currencyCode,
   money,
 }: HoldingSummaryProps) {
   const { t } = useTranslation();
@@ -43,7 +50,7 @@ export function HoldingSummary({
     parts.filter(Boolean).join(', ');
   const signed = (percent: number | null, digits?: number) =>
     percent === null ? null : formatPercent(percent, { signed: true, digits });
-  const plain = (figure: string | null, missing = t('unknown')) => (
+  const plain = (figure: ReactNode, missing = t('unknown')) => (
     <span
       style={{
         ...styles.tnum,
@@ -53,6 +60,16 @@ export function HoldingSummary({
       {figure ?? missing}
     </span>
   );
+
+  const quantities = rows
+    .flatMap(({ quantity, isShort }) =>
+      quantity === null
+        ? []
+        : isShort
+          ? t('{{quantity}} short', { quantity: formatQuantity(quantity) })
+          : formatQuantity(quantity),
+    )
+    .join(', ');
 
   const cells: SummaryCell[] = [
     {
@@ -75,7 +92,7 @@ export function HoldingSummary({
       key: 'price',
       label: t('Price'),
       figure: plain(
-        only?.price ? formatPrice(only.price) : null,
+        only?.price ? formatPrice(only.price, currencyCode) : null,
         only && !only.price && only.pricedOn && accounts > 1
           ? t('varies')
           : undefined,
@@ -87,20 +104,7 @@ export function HoldingSummary({
     {
       key: 'quantity',
       label: t('Quantity'),
-      figure: plain(
-        rows
-          .map(
-            ({ quantity, isShort }) =>
-              quantity &&
-              (isShort
-                ? t('{{quantity}} short', {
-                    quantity: formatQuantity(quantity),
-                  })
-                : formatQuantity(quantity)),
-          )
-          .filter(Boolean)
-          .join(', ') || null,
-      ),
+      figure: plain(quantities ? <Private>{quantities}</Private> : null),
       context: t('in {{count}} accounts', {
         count: accounts,
         defaultValue_one: 'in {{count}} account',
@@ -109,13 +113,28 @@ export function HoldingSummary({
     {
       key: 'share',
       label: t('Share of portfolio'),
-      figure: plain(share === null ? null : formatPercent(share)),
-      context: t('of every account'),
+      figure: plain(
+        share === null ? null : (
+          <>
+            {formatPercent(share)}
+            {isSharePartial && (
+              <span role="img" aria-label={t('partial')}>
+                *
+              </span>
+            )}
+          </>
+        ),
+      ),
+      context: isSharePartial
+        ? t('of what has a value')
+        : t('of every account'),
     },
     {
       key: 'average',
       label: t('Average cost'),
-      figure: plain(only?.averageCost ? formatPrice(only.averageCost) : null),
+      figure: plain(
+        only?.averageCost ? formatPrice(only.averageCost, currencyCode) : null,
+      ),
       context:
         figures.cost.value === null
           ? t('no cost basis reported')
@@ -137,8 +156,12 @@ export function HoldingSummary({
       label: t('Unrealized gain'),
       figure: <Amount sum={figures.gain} money={money} isChange />,
       context:
-        signed(percentOf(figures.gain.value, figures.cost.value)) ??
-        t('needs the cost'),
+        signed(percentOf(figures.gain.value, figures.gainBase)) ??
+        (figures.cost.value === null
+          ? t('needs the cost')
+          : figures.value.value === null
+            ? t('needs a price')
+            : t('not worked out for a short')),
     },
   ];
   return (

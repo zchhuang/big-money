@@ -4,9 +4,9 @@ import type { CSSProperties } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 
 import { FinancialText } from '#components/FinancialText';
-import { PrivacyFilter } from '#components/PrivacyFilter';
 
 import type { Sum } from './holdingRows';
+import { Private } from './Private';
 import type { MoneyFormat } from './usePortfolioMoney';
 
 export function toneOf(value: bigint | null): string {
@@ -25,7 +25,10 @@ type AmountProps = {
   style?: CSSProperties;
 };
 
-/** A sum as it is known: whole, marked `*` when it leaves a part out. */
+/**
+ * A sum as it is known: whole, marked `*` when it leaves a part out. With
+ * nothing in it and nothing missing (the gain of cash) it is a dash.
+ */
 export function Amount({
   sum,
   money,
@@ -44,12 +47,14 @@ export function Amount({
       }}
     >
       {value === null ? (
-        (unknown ?? t('unknown'))
+        missing === 0 ? (
+          '—'
+        ) : (
+          (unknown ?? t('unknown'))
+        )
       ) : (
         <>
-          <PrivacyFilter style={{ display: 'inline-flex' }}>
-            {money(value, { signed: isChange })}
-          </PrivacyFilter>
+          <Private>{money(value, { signed: isChange })}</Private>
           {missing > 0 && (
             <span role="img" aria-label={t('partial')}>
               *

@@ -2,7 +2,10 @@ import { useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { View } from '@actual-app/components/view';
-import type { PortfolioHoldingDetail } from '@actual-app/core/types/models';
+import type {
+  PortfolioHoldingDetail,
+  PortfolioMoney,
+} from '@actual-app/core/types/models';
 
 import { isEarned } from './activityLabel';
 import { ActivitySection } from './ActivitySection';
@@ -16,7 +19,7 @@ import {
 } from './holdingRows';
 import { HoldingSummary } from './HoldingSummary';
 import { LotsSection } from './LotsSection';
-import { bySize } from './portfolioFigures';
+import { bySize, isTotalPartial } from './portfolioFigures';
 import { PortfolioNote } from './PortfolioNote';
 import { usePortfolioMoney } from './usePortfolioMoney';
 import type { PortfolioCurrency } from './usePortfolioMoney';
@@ -64,7 +67,17 @@ export function CurrencyHolding({
   const activity = detail.activity
     .filter(isHere)
     .sort((a, b) => b.date.localeCompare(a.date) || byAccountSize(a, b));
-  const earned = activity.filter(isEarned);
+  // A dividend can be paid in a currency the account is not in: never added
+  // to another's.
+  const earned = new Map<string, PortfolioMoney>();
+  for (const { amount } of activity.filter(isEarned)) {
+    const key = `${amount.code}:${amount.scale}`;
+    const before = BigInt(earned.get(key)?.minor ?? '0');
+    earned.set(key, {
+      ...amount,
+      minor: (before + BigInt(amount.minor)).toString(),
+    });
+  }
 
   return (
     <View style={{ gap: 24 }}>
@@ -85,6 +98,8 @@ export function CurrencyHolding({
             totalOf(rows).value.value,
             whole ? BigInt(whole.minor) : null,
           )}
+          isSharePartial={isTotalPartial(detail, currency)}
+          currencyCode={currency.code}
           money={money}
         />
       )}
@@ -105,14 +120,7 @@ export function CurrencyHolding({
           <View style={{ width: atLeastMediumWidth ? 380 : undefined }}>
             <WhereHeld
               rows={byAccount}
-              earned={
-                earned.length === 0
-                  ? null
-                  : earned.reduce(
-                      (sum, { amount }) => sum + BigInt(amount.minor),
-                      0n,
-                    )
-              }
+              earned={[...earned.values()]}
               money={money}
               names={names}
             />
@@ -152,6 +160,7 @@ export function CurrencyHolding({
           <ActivitySection
             title={t('Buys, sells and dividends')}
             activity={activity}
+            currencyCode={currency.code}
             money={money}
             accountNames={names}
             empty={t('None in the activity the broker sends.')}
