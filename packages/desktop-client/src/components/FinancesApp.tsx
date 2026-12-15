@@ -29,6 +29,7 @@ import { AlertsPage } from './alerts/AlertsPage';
 import { AppNavigation } from './AppNavigation';
 import { ConnectionsRedirect } from './banksync/ConnectionsRedirect';
 import { BankSyncStatus } from './BankSyncStatus';
+import { BudgetOverTimePage } from './budget/overTime/BudgetOverTimePage';
 import { CommandBar } from './CommandBar';
 import { ContextMenu } from './ContextMenu';
 import { EnableBankingCallback } from './EnableBankingCallback';
@@ -314,6 +315,18 @@ export function FinancesApp() {
 
                     <Route
                       path="/budget"
+                      element={
+                        <ErrorBoundary
+                          FallbackComponent={FeatureErrorFallback}
+                          resetKeys={[location.pathname]}
+                        >
+                          <BudgetOverTimePage />
+                        </ErrorBoundary>
+                      }
+                    />
+
+                    <Route
+                      path="/budget/table"
                       element={
                         <ErrorBoundary
                           FallbackComponent={FeatureErrorFallback}
@@ -621,6 +634,7 @@ export function FinancesApp() {
                   <Route path="/more" element={<MobileNavTabs />} />
                   <Route path="/wealth/*" element={<MobileNavTabs />} />
                   <Route path="/budget" element={<MobileNavTabs />} />
+                  <Route path="/budget/table" element={<MobileNavTabs />} />
                   <Route path="/accounts" element={<MobileNavTabs />} />
                   <Route path="/settings/*" element={<MobileNavTabs />} />
                   <Route path="/notifications" element={<MobileNavTabs />} />

@@ -69,8 +69,8 @@ export class ConfigurationPage {
   /**
    * Opens `/dev/demo` (dev and e2e builds only), which makes the demo budget
    * for the signed-in account, saves it on the server, turns sync on, and
-   * only then shows it, on the Wealth home page; then goes to Budget, where
-   * most tests start. No budget may be open: the app would reopen it
+   * only then shows it, on the Wealth home page; then goes to Budget's table,
+   * where most tests start. No budget may be open: the app would reopen it
    * instead.
    */
   async openDemo(path = '/dev/demo') {
@@ -81,7 +81,8 @@ export class ConfigurationPage {
 
 /**
  * A budget opens on Wealth, on both widths. Waits for it, then goes to
- * Budget through the top bar or the phone's tabs.
+ * Budget through the top bar or the phone's tabs, and on to its table, where
+ * most tests start.
  */
 export async function goFromHomeToBudget(page: Page) {
   await page.waitForURL('**/wealth', { timeout: 60_000 });
@@ -89,6 +90,7 @@ export async function goFromHomeToBudget(page: Page) {
     .getByRole('navigation', { name: 'Main navigation' })
     .getByRole('link', { name: 'Budget', exact: true })
     .click();
+  await page.getByRole('link', { name: 'Table', exact: true }).click();
   const budgetPage = new BudgetPage(page);
   await budgetPage.waitFor({ timeout: 60_000 });
   return budgetPage;

@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 
+import { BudgetOverTimePage } from './budget-over-time-page';
 import { ConnectionsPage } from './connections-page';
 import { MobileAccountPage } from './mobile-account-page';
 import { MobileAccountsPage } from './mobile-accounts-page';
@@ -73,11 +74,21 @@ export class MobileNavigation {
     return pageInstance;
   }
 
-  async goToBudgetPage() {
+  async goToBudgetOverTimePage() {
     return await this.navigateToPage(
       'Budget',
-      () => new MobileBudgetPage(this.page),
+      () => new BudgetOverTimePage(this.page),
     );
+  }
+
+  /** The table of one month, the second view of Budget. */
+  async goToBudgetPage() {
+    const budgetPage = new MobileBudgetPage(this.page);
+    if (this.page.url().endsWith('/budget/table')) return budgetPage;
+    await this.goToBudgetOverTimePage();
+    await this.page.getByRole('link', { name: 'Table', exact: true }).click();
+    await budgetPage.waitFor();
+    return budgetPage;
   }
 
   async goToWealthPage() {

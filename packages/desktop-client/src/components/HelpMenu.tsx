@@ -20,6 +20,7 @@ import { useTour } from './tour/TourProvider';
 const getPageDocs = (page: string) => {
   switch (page) {
     case '/budget':
+    case '/budget/table':
       return 'https://actualbudget.org/docs/getting-started/envelope-budgeting';
     case '/reports':
       return 'https://actualbudget.org/docs/reports/';
@@ -154,7 +155,7 @@ export const HelpMenu = () => {
             },
             { name: 'keyboard-shortcuts', text: t('Keyboard shortcuts') },
             { name: 'start-tour', text: t('Take a tour') },
-            ...(showGoalTemplates && page === '/budget'
+            ...(showGoalTemplates && page.startsWith('/budget')
               ? [{ name: 'goal-templates', text: t('Goal templates') }]
               : []),
           ]}
