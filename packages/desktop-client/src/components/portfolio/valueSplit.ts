@@ -10,7 +10,7 @@ export type PortfolioRange = (typeof PORTFOLIO_RANGES)[number];
 export type ValuePoint = {
   date: string;
   value: bigint | null;
-  /** The first value plus the money put in since; null once unknown. */
+  /** The value at the first checkpoint plus the money put in since. */
   putIn: bigint | null;
 };
 
@@ -40,68 +40,102 @@ export function pointsInRange(
   const start = rangeStart(range, last.date, first.date);
   const after = points.findIndex(({ date }) => date > start);
   if (after === -1) return [last];
+  const held = points[Math.max(after - 1, 0)];
   return [
-    { ...points[Math.max(after - 1, 0)], date: start },
-    ...points.slice(after),
+    { ...held, date: start },
+    ...points
+      .slice(after)
+      .map(point =>
+        point.addedSince === held.date
+          ? { ...point, addedSince: start }
+          : point,
+      ),
   ];
 }
 
-/** The line of each point, and of the money put in. */
-export function valuePoints(
-  points: readonly PortfolioHistoryPoint[],
-): ValuePoint[] {
-  let putIn: bigint | null = null;
-  return points.map(({ date, value, added, started }, index) => {
-    const now = value === null ? null : BigInt(value.minor);
-    if (index === 0) {
-      putIn = now;
-    } else if (putIn !== null) {
-      putIn =
-        added === null || started === null
-          ? null
-          : putIn + BigInt(added.minor) + BigInt(started.minor);
+type Checkpoint = {
+  index: number;
+  /** Since the checkpoint before; zero on the first. */
+  added: bigint;
+  started: bigint;
+};
+
+/**
+ * The days that can be compared, oldest first, up to the last day whose
+ * activity is known: each counts its money from the one before (`addedSince`).
+ * They start after the last day that could not be followed back: a lost
+ * record, an account whose first value is unknown, or the range's own start.
+ */
+function checkpoints(points: readonly PortfolioHistoryPoint[]): Checkpoint[] {
+  const indexOf = new Map(points.map(({ date }, index) => [date, index]));
+  const linkOf = (index: number) => {
+    const { added, addedSince } = points[index];
+    const since = addedSince === null ? undefined : indexOf.get(addedSince);
+    if (added === null || since === undefined || since >= index) return null;
+    let started = 0n;
+    for (const step of points.slice(since + 1, index + 1)) {
+      if (step.started === null) return null;
+      started += BigInt(step.started.minor);
     }
-    return { date, value: now, putIn };
-  });
+    return { since, added: BigInt(added.minor), started };
+  };
+  let index = points.length - 1;
+  while (index > 0 && !linkOf(index)) index--;
+  const found: Checkpoint[] = [];
+  for (let link = linkOf(index); link; link = linkOf(index)) {
+    found.push({ index, added: link.added, started: link.started });
+    index = link.since;
+  }
+  if (found.length > 0) found.push({ index, added: 0n, started: 0n });
+  return found.reverse();
 }
 
 /**
- * How much of the change was put in, and how much is the market's. Activity
- * can be read later than the holdings, so the split ends on the last day it
- * is known for. A gap before that, an account whose first value is unknown, or a holding that had a value at only one
- * end, leaves it unknown.
+ * The line of each point, and of the money put in. Days between checkpoints
+ * have no money put in of their own.
+ */
+export function valuePoints(
+  points: readonly PortfolioHistoryPoint[],
+): ValuePoint[] {
+  const line: ValuePoint[] = points.map(({ date, value }) => ({
+    date,
+    value: value === null ? null : BigInt(value.minor),
+    putIn: null,
+  }));
+  const found = checkpoints(points);
+  let putIn = line[found.at(0)?.index ?? 0]?.value ?? null;
+  if (putIn === null) return line;
+  for (const { index, added, started } of found) {
+    putIn += added + started;
+    line[index].putIn = putIn;
+  }
+  return line;
+}
+
+/**
+ * How much of the change was put in, and how much is the market's, between
+ * the first and the last checkpoint. With none, or with a holding that had a
+ * value at only one of them, it is unknown.
  */
 export function splitChange(
   points: readonly PortfolioHistoryPoint[],
 ): ValueSplit | null {
-  const first = points.at(0);
-  if (!first || points.length < 2) return null;
-  const steps = points.slice(1);
-  let known = steps.length - 1;
-  const isKnown = ({ added, started }: PortfolioHistoryPoint) =>
-    added !== null && started !== null;
-  while (known >= 0 && !isKnown(steps[known])) known--;
+  if (points.length < 2) return null;
+  const found = checkpoints(points);
+  const first = points[found.at(0)?.index ?? 0];
   // Nothing known at all still says over which days.
-  const last = known === -1 ? steps[steps.length - 1] : steps[known];
-  const covered = steps.slice(0, known + 1);
+  const last = points[found.at(-1)?.index ?? points.length - 1];
   const result = { from: first.date, to: last.date };
   if (
-    known === -1 ||
+    found.length === 0 ||
     first.value === null ||
     last.value === null ||
     first.unknownValues !== last.unknownValues
   ) {
     return { ...result, parts: null };
   }
-  let added = 0n;
-  let started = 0n;
-  for (const step of covered) {
-    if (step.added === null || step.started === null) {
-      return { ...result, parts: null };
-    }
-    added += BigInt(step.added.minor);
-    started += BigInt(step.started.minor);
-  }
+  const added = found.reduce((sum, step) => sum + step.added, 0n);
+  const started = found.reduce((sum, step) => sum + step.started, 0n);
   const change = BigInt(last.value.minor) - BigInt(first.value.minor);
   return {
     ...result,

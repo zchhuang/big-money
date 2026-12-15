@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 
 import { pointsInRange, splitChange, valuePoints } from './valueSplit';
 
+function dayBefore(date: string) {
+  return new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10);
+}
+/** `added` counts from the day before, or from `since`. */
 function point(
   date: string,
   value: number | null,
@@ -10,7 +14,12 @@ function point(
   {
     started = 0,
     unknownValues = 0,
-  }: { started?: number | null; unknownValues?: number } = {},
+    since = dayBefore(date),
+  }: {
+    started?: number | null;
+    unknownValues?: number;
+    since?: string;
+  } = {},
 ): PortfolioHistoryPoint {
   const usd = (minor: number) => ({
     code: 'USD',
@@ -22,6 +31,7 @@ function point(
     value: value === null ? null : usd(value),
     unknownValues,
     added: added === null ? null : usd(added),
+    addedSince: added === null ? null : since,
     started: started === null ? null : usd(started),
   };
 }
@@ -56,45 +66,76 @@ describe('splitChange', () => {
   });
 
   it.each([
-    ['a gap in the activity', [100, null], [0, 0]],
     ['no activity at all', [null, null], [0, 0]],
     ['a holding with a value at one end only', [100, 100], [1, 0]],
   ])('is unknown after %s', (_, [second, third], [before, after]) => {
     const points = [
-      point('2026-12-01', 1000, null, { unknownValues: before ?? 0 }),
-      point('2026-12-02', 1100, second === null ? null : second),
-      point('2026-12-03', 1200, third === null ? null : third, {
-        unknownValues: after ?? 0,
-      }),
-      ...(third === null && second !== null
-        ? [point('2026-12-04', 1300, 0)]
-        : []),
+      point('2026-12-01', 1000, null, { unknownValues: before }),
+      point('2026-12-02', 1100, second, { unknownValues: before }),
+      point('2026-12-03', 1200, third, { unknownValues: after }),
     ];
     expect(splitChange(points)?.parts).toBeNull();
   });
+
+  it('counts a trade that settled late as one period', () => {
+    const points = [
+      point('2026-12-01', 1000, null),
+      // Shares bought for 400 are here, and their cash has not gone yet.
+      point('2026-12-02', 1410, null),
+      point('2026-12-03', 1520, 500, { since: '2026-12-01' }),
+    ];
+    expect(splitChange(points)).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-03',
+      parts: { market: 20n, added: 500n, started: 0n },
+    });
+    expect(valuePoints(points).map(({ putIn }) => putIn)).toEqual([
+      1000n,
+      null,
+      1500n,
+    ]);
+  });
+
+  it('starts after a change nobody explained, and says from which day', () => {
+    const points = [
+      point('2026-12-01', 1000, null),
+      point('2026-12-02', 1100, 100),
+      point('2026-12-03', 9000, null),
+      point('2026-12-04', 9100, 60),
+    ];
+    expect(splitChange(points)).toEqual({
+      from: '2026-12-03',
+      to: '2026-12-04',
+      parts: { market: 40n, added: 60n, started: 0n },
+    });
+    expect(valuePoints(points).map(({ putIn }) => putIn)).toEqual([
+      null,
+      null,
+      9000n,
+      9060n,
+    ]);
+  });
 });
 
-it('is unknown past an account whose first value is unknown', () => {
+it('starts after an account whose first value is unknown', () => {
   // The second account turns out to hold 5,000: nobody gained it.
   const points = [
     point('2026-12-01', 1000, null),
     point('2026-12-02', 1000, 0, { started: null, unknownValues: 1 }),
     point('2026-12-03', 6000, 0),
   ];
-  expect(splitChange(points)?.parts).toBeNull();
-  expect(valuePoints(points).map(({ putIn }) => putIn)).toEqual([
-    1000n,
-    null,
-    null,
-  ]);
+  expect(splitChange(points)).toMatchObject({
+    from: '2026-12-02',
+    parts: null,
+  });
 });
 
 it('starts a range from the value held when it began', () => {
   const points = [
     point('2026-10-01', 900, null),
-    point('2026-11-03', 1000, 50),
-    point('2026-12-01', 1100, 60),
-    point('2026-12-10', 1200, 70),
+    point('2026-11-03', 1000, 50, { since: '2026-10-01' }),
+    point('2026-12-01', 1100, 60, { since: '2026-11-03' }),
+    point('2026-12-10', 1200, 70, { since: '2026-12-01' }),
   ];
   const month = pointsInRange(points, '1M');
   expect(month.map(({ date, value }) => [date, value?.minor])).toEqual([
@@ -107,13 +148,27 @@ it('starts a range from the value held when it began', () => {
   expect(pointsInRange(points, 'All')).toHaveLength(4);
 });
 
+it('does not count a period that began before the range', () => {
+  const points = [
+    point('2026-10-01', 900, null),
+    point('2026-11-03', 5000, null),
+    point('2026-12-01', 1100, 60, { since: '2026-10-01' }),
+    point('2026-12-10', 1200, 70, { since: '2026-12-01' }),
+  ];
+  expect(splitChange(pointsInRange(points, '1M'))).toEqual({
+    from: '2026-12-01',
+    to: '2026-12-10',
+    parts: { market: 30n, added: 70n, started: 0n },
+  });
+});
+
 it('stops the money put in where it stops being known', () => {
   expect(
     valuePoints([
       point('2026-12-01', 1000, null),
       point('2026-12-02', 1650, 500),
       point('2026-12-03', 1700, null),
-      point('2026-12-04', null, 10),
+      point('2026-12-04', null, null),
     ]).map(({ value, putIn }) => [value, putIn]),
   ).toEqual([
     [1000n, 1000n],

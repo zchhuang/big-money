@@ -15,7 +15,8 @@
   send different prices shows "varies".
 - **After #124's review:** the page goes by each price's trading day
   (`pricedOn`), so a price dated again on Saturday does not push out Friday's
-  changes. An account whose first value is unknown leaves the split unknown.
+  changes. The split runs between the first and last checkpoint that can be compared
+  (`addedSince`), and the dates beside it say which days those are.
   `Tooltip` clears its timers when it is removed; they failed CI at random.
 - **Screens review (same day):** an average cost under one currency unit keeps
   four significant digits. A day change adds up one day only; crypto priced on a

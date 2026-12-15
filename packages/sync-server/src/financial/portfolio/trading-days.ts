@@ -16,6 +16,9 @@ export function dayBefore(date: string) {
 export function dayAfter(date: string) {
   return toDate(Date.parse(date) + DAY_MS);
 }
+export function addDays(date: string, days: number) {
+  return toDate(Date.parse(date) + days * DAY_MS);
+}
 function weekday(time: number) {
   return new Date(time).getUTCDay();
 }

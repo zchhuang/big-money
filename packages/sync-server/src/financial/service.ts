@@ -753,7 +753,7 @@ export function createFinancialService(
               snapshot && position && !holding.isCash
                 ? dayChange(
                     position,
-                    securities.get(holding.securityId),
+                    securities,
                     acct.currency,
                     inputs,
                     coverage.find(
@@ -772,6 +772,7 @@ export function createFinancialService(
           activity.get(acct.id) ?? [],
           coverage,
           securities,
+          holdingIds,
           acct.currency,
         ),
       };
