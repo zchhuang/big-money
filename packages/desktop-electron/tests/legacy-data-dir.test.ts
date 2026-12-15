@@ -9,7 +9,26 @@ import {
   COPIED_MARKER,
   copyLegacyUserData,
   FAILED_MARKER,
+  userDataDir,
 } from '../legacy-data-dir';
+import packageJson from '../package.json';
+
+describe('userDataDir', () => {
+  it('stays where existing installs keep their data, whatever the app is called', () => {
+    expect(packageJson.productName).toBe('Big Money');
+    expect(userDataDir('/data')).toBe(path.join('/data', 'Know Thy Wealth'));
+  });
+
+  it('is set before the app reads its data folder', () => {
+    const main = fs.readFileSync(
+      path.join(import.meta.dirname, '..', 'index.ts'),
+      'utf8',
+    );
+    const setAt = main.indexOf("app.setPath('userData', userDataDir(");
+    expect(setAt).toBeGreaterThan(0);
+    expect(main.indexOf("app.getPath('userData')")).toBeGreaterThan(setAt);
+  });
+});
 
 describe('copyLegacyUserData', () => {
   let appData: string;
@@ -17,8 +36,8 @@ describe('copyLegacyUserData', () => {
   let legacy: string;
 
   beforeEach(() => {
-    appData = fs.mkdtempSync(path.join(os.tmpdir(), 'ktw-appdata-'));
-    current = path.join(appData, 'Know Thy Wealth');
+    appData = fs.mkdtempSync(path.join(os.tmpdir(), 'big-money-appdata-'));
+    current = userDataDir(appData);
     legacy = path.join(appData, 'Actual');
   });
 

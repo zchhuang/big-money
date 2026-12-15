@@ -59,7 +59,7 @@ export function InviteSomeone() {
           <Text
             aria-label={t('Invite code')}
             style={{
-              fontFamily: 'var(--font-family-figure)',
+              fontFamily: 'var(--font-family-code)',
               fontSize: 15,
               color: theme.pageTextPositive,
               userSelect: 'all',

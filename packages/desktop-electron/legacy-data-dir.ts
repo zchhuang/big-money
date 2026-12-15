@@ -4,6 +4,17 @@ import path from 'path';
 /** The product name Electron used for the data folder before the rebrand. */
 export const LEGACY_PRODUCT_NAME = 'Actual';
 
+/**
+ * The data folder's name, whatever the app is called. Electron would name it
+ * after `productName`; the app was "Know Thy Wealth" when this folder was
+ * made, and its settings, custom budget folder and server data are in it.
+ */
+const DATA_FOLDER_NAME = 'Know Thy Wealth';
+
+export function userDataDir(appDataDir: string): string {
+  return path.join(appDataDir, DATA_FOLDER_NAME);
+}
+
 /** Written into the new folder once the copy has finished. */
 export const COPIED_MARKER = '.copied-from-actual';
 
@@ -219,8 +230,8 @@ function hasOwnData(dir: string): boolean {
 }
 
 /**
- * Electron names the per-user data folder after `productName`, so renaming the
- * app from "Actual" to "Know Thy Wealth" moves it. That folder holds
+ * The app's first rename, from "Actual" to "Know Thy Wealth", moved the
+ * per-user data folder (see `userDataDir`). That folder holds
  * global-store.json (settings, custom budget folder, server config) and the
  * embedded sync server's files.
  *

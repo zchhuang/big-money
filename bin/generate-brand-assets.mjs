@@ -74,7 +74,7 @@ await nativeAssets(
 );
 if (process.platform === 'darwin') {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'big-money-icons-'));
-  const iconset = path.join(temp, 'KnowThyWealth.iconset');
+  const iconset = path.join(temp, 'BigMoney.iconset');
   await mkdir(iconset);
   for (const size of [16, 32, 128, 256, 512]) {
     await png(path.join(iconset, `icon_${size}x${size}.png`), size);
@@ -88,4 +88,4 @@ if (process.platform === 'darwin') {
     path.join(root, 'packages/desktop-electron/icons/icon.icns'),
   ]);
 }
-console.log('Generated Know Thy Wealth web, desktop, and mobile brand assets.');
+console.log('Generated Big Money web, desktop, and mobile brand assets.');

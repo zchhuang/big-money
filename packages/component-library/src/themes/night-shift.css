@@ -2,9 +2,10 @@
 :root {
   color-scheme: dark;
   --font-family:
-    'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-family-figure:
-    'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    'Figtree Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    sans-serif;
+  /* For what is copied or typed exactly: keys, commands, formulas. */
+  --font-family-code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --night-hover: color-mix(in srgb, var(--night-text) 7%, var(--night-panel));
   --night-selection: color-mix(
     in srgb,

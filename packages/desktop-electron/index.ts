@@ -34,7 +34,7 @@ import type {
 } from 'electron';
 
 import { openExternalUrl, revealLocalFile } from './external-links';
-import { copyLegacyUserData } from './legacy-data-dir';
+import { copyLegacyUserData, userDataDir } from './legacy-data-dir';
 import type { LegacyCopyResult } from './legacy-data-dir';
 import { getMenu } from './menu';
 import { retry as promiseRetry } from './retry';
@@ -72,6 +72,11 @@ if (isPlaywrightTest) {
     );
   }
 } else {
+  // Before anything reads it: the folder must not follow the app's name.
+  if (!app.commandLine.hasSwitch('user-data-dir')) {
+    app.setPath('userData', userDataDir(app.getPath('appData')));
+  }
+
   if (!isDev || !process.env.ACTUAL_DOCUMENT_DIR) {
     process.env.ACTUAL_DOCUMENT_DIR = app.getPath('documents');
   }
@@ -538,7 +543,7 @@ async function createWindow() {
     y: windowState.y,
     width: windowState.width,
     height: windowState.height,
-    title: 'Know Thy Wealth',
+    title: 'Big Money',
     webPreferences: {
       nodeIntegration: false,
       nodeIntegrationInWorker: false,
@@ -644,7 +649,7 @@ app.on('ready', async () => {
   if (legacyCopyResult.status === 'failed') {
     dialog.showErrorBox(
       'Could not copy your Actual settings',
-      `Know Thy Wealth could not copy the settings and server data from your previous Actual folder (${path.join(app.getPath('appData'), 'Actual')}). That folder has not been changed, and the copy will be tried again the next time you open the app.\n\n${String(legacyCopyResult.error)}`,
+      `Big Money could not copy the settings and server data from your previous Actual folder (${path.join(app.getPath('appData'), 'Actual')}). That folder has not been changed, and the copy will be tried again the next time you open the app.\n\n${String(legacyCopyResult.error)}`,
     );
   }
 
@@ -797,7 +802,7 @@ ipcMain.handle('set-document-dir', async (_event, directory: string) => {
     probeDirectory = await mkdtemp(probePrefix);
   } catch (error) {
     throw new Error(
-      `Know Thy Wealth is not allowed to create files in ${directory}: ${String(error)}`,
+      `Big Money is not allowed to create files in ${directory}: ${String(error)}`,
     );
   }
   await rm(probeDirectory, { recursive: true, force: true }).catch(

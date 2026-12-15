@@ -1,6 +1,6 @@
-# Know Thy Wealth Architecture Ledger
+# Big Money Architecture Ledger
 
-This ledger records how Know Thy Wealth is built, why its boundaries exist, and what
+This ledger records how Big Money is built, why its boundaries exist, and what
 remains incomplete. Initial entries were recorded on 2026-11-12. This ledger was reconciled with
 main on 2026-11-13 for W2 publication. Implementation evidence is branch-specific
 until merged.
@@ -27,7 +27,7 @@ the client ledger still needs an integration coordinator.
 
 **Status:** Implemented foundation; product extensions are in progress.
 
-Know Thy Wealth forks stable Actual v26.11.0 to retain its budgeting engine, local
+Big Money forks stable Actual v26.11.0 to retain its budgeting engine, local
 storage, and synchronization while developing its own interface and financial
 features. The starting point is commit
 `1766241e3f4b3c578e424c4fa15f1eb83c0da17d` (tag `big-money-base-v26.11.0`).
@@ -136,7 +136,12 @@ See [FINANCIAL_DATA.md](FINANCIAL_DATA.md#ledger-coordinator).
 
 **Status:** Implemented (2026-12-06, PR 7).
 
-The desktop app's `productName` is now "Know Thy Wealth", and Electron names
+**Since 2026-12-15 the folder has a fixed name.** The app is called Big Money
+again, and its data folder stays `Know Thy Wealth` (`userDataDir` in
+`legacy-data-dir.ts`), set before anything reads it, so the new name moves
+nothing.
+
+The desktop app's `productName` became "Know Thy Wealth", and Electron named
 the per-user data folder after it. That folder holds `global-store.json`
 (settings, a custom budget folder, sync-server config) and the embedded sync
 server's `server-files/` and `user-files/`. On the first launch after the

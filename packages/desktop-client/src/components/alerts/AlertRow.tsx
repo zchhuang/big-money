@@ -16,7 +16,6 @@ import { describeAlert } from './alertMessages';
 
 const figure = {
   ...styles.tnum,
-  fontFamily: 'var(--font-family-figure)',
   fontSize: 12,
 };
 

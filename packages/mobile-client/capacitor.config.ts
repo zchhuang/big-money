@@ -9,7 +9,7 @@ const actualAppWebBuildPath = path.join(
 
 const baseConfig: CapacitorConfig = {
   appId: 'org.actualbudget',
-  appName: 'Know Thy Wealth',
+  appName: 'Big Money',
   webDir: actualAppWebBuildPath,
 };
 
