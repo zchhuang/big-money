@@ -7,8 +7,7 @@
   device (`schedules.view`). `ScheduleCalendar.tsx` shows any month within two
   years, the chosen day in full, and what is due next; the totals, "Found for
   you" and filters are shared with the list. `buildCalendarMonth` in
-  `expectedRows.ts` makes a row of every date. Linked transactions are now a
-  react-query query per start date, refreshed from `sync-events.ts`.
+  `expectedRows.ts` makes a row of every date.
 - **Checks:** see the PR's Testing section.
 - **Limits:** an overdue date is on its own day, so each has its own row there,
   where the list joins them. Only the earliest can be posted or skipped.

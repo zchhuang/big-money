@@ -1,18 +1,17 @@
 import { useMemo } from 'react';
 
-import * as monthUtils from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
-import { getScheduleMonthStart } from '@actual-app/core/shared/schedule-month';
-import { skipToken, useQuery } from '@tanstack/react-query';
+import type { ScheduleTransaction } from '@actual-app/core/shared/schedule-month';
+import { getLinkedTransactionsQuery } from '@actual-app/core/shared/schedules';
 
 import { useAccounts } from '#hooks/useAccounts';
 import { usePayees } from '#hooks/usePayees';
+import { useQuery } from '#hooks/useQuery';
 import { useScheduleAccounts } from '#hooks/useScheduleAccounts';
 import { useSchedules } from '#hooks/useSchedules';
 
 import { buildExpectedPayments } from './expectedRows';
 import type { ExpectedPayments, ScheduleSource } from './expectedRows';
-import { linkedTransactionQueries } from './queries';
 
 export type ExpectedPaymentsResult =
   | { kind: 'loading' }
@@ -25,21 +24,13 @@ export function useExpectedPayments(today: string): ExpectedPaymentsResult {
   const { schedules, isLoading, error } = useSchedules({
     query: schedulesQuery,
   });
-  const start = getScheduleMonthStart(
-    schedules,
-    monthUtils.monthFromDate(today),
-  );
-  const { data: transactions, isError } = useQuery({
-    ...linkedTransactionQueries.since(start),
-    ...(isLoading && { queryFn: skipToken }),
-    // A changed schedule can need older payments; the page stays meanwhile.
-    placeholderData: previous => previous,
-  });
+  const { data: transactions, error: transactionsError } =
+    useQuery<ScheduleTransaction>(getLinkedTransactionsQuery, []);
   const accounts = useScheduleAccounts();
   const { data: accountList } = useAccounts();
   const { data: payeeList } = usePayees();
 
-  if (error || isError) {
+  if (error || transactionsError) {
     return { kind: 'failed' };
   }
   if (
@@ -53,6 +44,7 @@ export function useExpectedPayments(today: string): ExpectedPaymentsResult {
   }
   const source = {
     schedules,
+    transactions,
     accounts,
     accountNames: new Map(accountList.map(({ id, name }) => [id, name])),
     payeeNames: new Map(payeeList.map(({ id, name }) => [id, name])),
@@ -60,6 +52,6 @@ export function useExpectedPayments(today: string): ExpectedPaymentsResult {
   return {
     kind: 'ready',
     source,
-    ...buildExpectedPayments({ ...source, transactions, today }),
+    ...buildExpectedPayments({ ...source, today }),
   };
 }

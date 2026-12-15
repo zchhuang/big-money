@@ -201,12 +201,13 @@ describe('a month on the calendar', () => {
   });
 
   it('keeps two payments made on one day apart', () => {
-    const { rows } = monthOf('2026-10', [
-      { ...payment('2026-10-25', -400), id: 'first' },
-      { ...payment('2026-10-25', -600), id: 'second' },
+    const { rows } = monthOf('2026-09', [
+      { ...payment('2026-09-20', -400), id: 'first' },
+      { ...payment('2026-09-20', -600), id: 'second' },
     ]);
     const keys = rows.map(({ key }) => key);
-    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(2);
     expect(rows.reduce((sum, { amount }) => sum + (amount ?? 0), 0)).toBe(
       -1000,
     );

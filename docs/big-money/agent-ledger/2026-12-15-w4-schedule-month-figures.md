@@ -6,6 +6,9 @@
 - **Changes:** `getScheduleMonth` lists every date a schedule falls on in a
   month, says whether each is paid, overdue, due, upcoming or unmatched, and
   totals payments and income. Pure functions, no screen yet. Decision L037.
+- **Changed in review:** payments were first matched inside one month, which
+  counted some twice. `schedule-matching.ts` now matches a schedule's whole
+  history once, and 300 random histories with known answers check it.
 - **Found while reading:** when a late payment arrives, the app moves the
   schedule to its next date from today, so an unpaid date in between is passed
   over in silence. Here it shows as `unmatched`. The engine is unchanged.

@@ -1,23 +1,19 @@
 import { useState } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
 import * as monthUtils from '@actual-app/core/shared/months';
-import { getScheduleMonthStart } from '@actual-app/core/shared/schedule-month';
-import { useQuery } from '@tanstack/react-query';
 
 import { MonthStepper } from '#components/common/MonthStepper';
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
-import { WealthAlert } from '#components/wealth/WealthAlert';
 
 import { moveToMonth } from './calendarDays';
 import { CalendarGrid } from './CalendarGrid';
 import { ExpectedGroup } from './ExpectedGroup';
 import { buildCalendarMonth } from './expectedRows';
 import type { ExpectedRow, ScheduleSource } from './expectedRows';
-import { linkedTransactionQueries } from './queries';
 import type { ScheduleText } from './useScheduleText';
 
 /** How far the calendar turns, either way. */
@@ -50,42 +46,30 @@ export function ScheduleCalendar({
     end: monthUtils.addMonths(current, MONTHS_AROUND),
   };
 
-  const {
-    data: transactions,
-    isError,
-    refetch,
-  } = useQuery(
-    linkedTransactionQueries.since(
-      getScheduleMonthStart(source.schedules, month),
-    ),
-  );
-  // Without the payments every past date would look unpaid, so it waits.
-  const shown =
-    transactions &&
-    buildCalendarMonth({ ...source, transactions, month, today });
-  const monthRows = shown?.rows.filter(isMatch) ?? [];
+  const { figures, rows: allRows } = buildCalendarMonth({
+    ...source,
+    month,
+    today,
+  });
+  const monthRows = allRows.filter(isMatch);
   const dayRows = monthRows.filter(row => row.date === day);
   const next = rows.filter(({ group }) => group === 'now' || group === 'soon');
   const later = rows.filter(({ group }) => group === 'after');
 
-  const unmatchedCount =
-    shown?.rows.filter(({ group }) => group === 'unmatched').length ?? 0;
-  const totals = shown && [
-    shown.figures.paid.count > 0 &&
-      t('{{amount}} paid', {
-        amount: text.total(shown.figures.paid, { isSigned: false }),
-      }),
-    shown.figures.left.count > 0 &&
-      t('{{amount}} to pay', {
-        amount: text.total(shown.figures.left, { isSigned: false }),
-      }),
-    unmatchedCount > 0 &&
+  const { paid, left, unmatched } = figures;
+  const monthText = [
+    paid.count > 0 &&
+      t('{{amount}} paid', { amount: text.total(paid, { isSigned: false }) }),
+    left.count > 0 &&
+      t('{{amount}} to pay', { amount: text.total(left, { isSigned: false }) }),
+    unmatched.count > 0 &&
       t('{{count}} dates with no payment linked, not counted', {
-        count: unmatchedCount,
+        count: unmatched.count,
         defaultValue_one: '{{count}} date with no payment linked, not counted',
       }),
-  ];
-  const monthText = totals?.filter(Boolean).join(' · ');
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   function select(nextDay: string) {
     const nextMonth = monthUtils.getMonth(nextDay);
@@ -125,7 +109,6 @@ export function ScheduleCalendar({
         >
           <MonthStepper
             month={month}
-            loadingMonth={shown || isError ? null : month}
             bounds={bounds}
             today={today}
             onSelect={nextMonth =>
@@ -145,11 +128,6 @@ export function ScheduleCalendar({
             {monthText && <PrivacyFilter>{monthText}</PrivacyFilter>}
           </FinancialText>
         </div>
-        {isError && (
-          <WealthAlert onRetry={() => void refetch()}>
-            <Trans>This month's payments could not be loaded.</Trans>
-          </WealthAlert>
-        )}
         <CalendarGrid
           month={month}
           day={day}
@@ -176,7 +154,7 @@ export function ScheduleCalendar({
           rows={dayRows}
           text={text}
           hasTotal={false}
-          note={shown && dayRows.length === 0 && t('Nothing expected')}
+          note={dayRows.length === 0 && t('Nothing expected')}
           isCompact
           isWhole
         />

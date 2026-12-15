@@ -71,13 +71,14 @@ export type ExpectedPayments = {
 /** The schedules and what their rows are named with. */
 export type ScheduleSource = {
   schedules: readonly ScheduleEntity[];
+  /** Every transaction linked to one. */
+  transactions: readonly ScheduleTransaction[];
   accounts: ScheduleAccounts;
   accountNames: ReadonlyMap<string, string>;
   payeeNames: ReadonlyMap<string, string>;
 };
 
 type ExpectedPaymentsInput = ScheduleSource & {
-  transactions: readonly ScheduleTransaction[];
   today: string;
 };
 
@@ -264,7 +265,11 @@ function byDate(a: ExpectedRow, b: ExpectedRow) {
 
 function describe(
   schedule: ScheduleEntity,
-  { accounts, accountNames, payeeNames }: Omit<ScheduleSource, 'schedules'>,
+  {
+    accounts,
+    accountNames,
+    payeeNames,
+  }: Omit<ScheduleSource, 'schedules' | 'transactions'>,
 ): CompletedRow {
   const payeeName = payeeNames.get(schedule._payee) ?? null;
   const name = schedule.name || payeeName;
