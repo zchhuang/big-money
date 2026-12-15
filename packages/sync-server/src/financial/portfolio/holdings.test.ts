@@ -299,6 +299,10 @@ describe('day change', () => {
     expect(change()).toEqual([want]);
     read({ day: '2026-12-12', price: '11000' });
     expect(change()).toEqual([want]);
+    expect(store.portfolioHoldings().positions[0]).toMatchObject({
+      priceAsOf: '2026-12-12',
+      pricedOn: '2026-12-11',
+    });
     // And Monday still compares with Friday.
     read({ day: '2026-12-14', price: '11500' });
     expect(change()[0]).toMatchObject({

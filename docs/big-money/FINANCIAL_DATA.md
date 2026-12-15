@@ -658,6 +658,7 @@ first, so it is the difference between two figures a person could check.
   its day is unknown.
 - A price dated on a weekend or a market holiday is the last close dated again,
   so it counts as that trading day's: Saturday still shows Friday's change.
+  Each holding has that day as `pricedOn`, whether or not its change is known.
 - The earlier price is a kept close, never a broker's midday price. It must be
   from the previous trading day, or for crypto from the calendar day before. An
   older close is not used: the change would cover several days.

@@ -35,6 +35,7 @@ import { validateCurrency, validateMoney } from './money';
 import {
   closesBySecurity,
   dayChange,
+  pricedOn,
   splitsByHolding,
 } from './portfolio/day-change';
 import { accountHistory, portfolioHistory } from './portfolio/history';
@@ -727,6 +728,10 @@ export function createFinancialService(
           return {
             ...holding,
             holdingId: holdingIds.get(holding.securityId) ?? holding.securityId,
+            pricedOn:
+              position && !holding.isCash
+                ? pricedOn(position, securities.get(holding.securityId), closes)
+                : null,
             dayChange:
               snapshot && position && !holding.isCash
                 ? dayChange(

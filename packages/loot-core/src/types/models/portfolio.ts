@@ -61,6 +61,12 @@ export type PortfolioHolding = {
    */
   unrealizedGain: PortfolioMoney | null;
   /**
+   * The trading day its price is from: a price dated on a weekend or a market
+   * holiday is the last close, dated again. `priceAsOf` is the date as sent.
+   * Null when unknown, and for cash.
+   */
+  pricedOn: string | null;
+  /**
    * Null is unknown, never zero: no dated price, no close kept for the
    * trading day before, a split since, or activity not read after the price
    * was. Null too for cash, which has none.
