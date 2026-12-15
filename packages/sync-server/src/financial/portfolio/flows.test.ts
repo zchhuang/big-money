@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { moneyAdded, moneyMoved } from './flows';
+import {
+  coversPeriod,
+  datedBetween,
+  moneyAdded,
+  moneyMoved,
+  recordsOf,
+} from './flows';
 import type { Activity, ActivityCoverage, Security } from './models';
 
 // docs/big-money/FINANCIAL_DATA.md, Money added.
@@ -126,7 +132,7 @@ describe('moneyMoved', () => {
   });
 });
 
-describe('moneyAdded', () => {
+describe('the records of a period', () => {
   const covered: ActivityCoverage = {
     source,
     from: '2026-12-01',
@@ -134,74 +140,69 @@ describe('moneyAdded', () => {
     refusedOn: ['2026-12-09', '2026-12-12'],
     readAt: '2026-12-14T22:00:00Z',
   };
-  const step = {
-    after: '2026-12-09',
-    upTo: '2026-12-11',
-    heldAt: '2026-12-11T22:00:00Z',
-    isFirstStep: false,
-    change: { cash: null, securities: new Set<string>() },
-  };
-  const between = (
-    activity: Activity[],
-    coverage: ActivityCoverage | undefined = covered,
-    range = step,
-  ) => moneyAdded(activity, coverage, securities, usd, range);
 
-  it('adds what moved after the first day and up to the last', () => {
+  it('are those after the first day and up to the last, each once', () => {
+    const records = ['12', '09', '11', '10', '11'].map((day, index) =>
+      record({ date: `2026-12-${day}`, ...money(String(10 ** index)) }),
+    );
+    const between = datedBetween(
+      recordsOf(records, source),
+      '2026-12-09',
+      '2026-12-11',
+    );
+    expect(moneyAdded(between, securities, usd)).toBe(11_100n);
+    expect(moneyAdded([], securities, usd)).toBe(0n);
+  });
+
+  it('leave out another connection and what its source no longer reports', () => {
+    const kept = record({});
     expect(
-      between([
-        record({ date: '2026-12-09', ...money('1') }),
-        record({ date: '2026-12-10', ...money('20') }),
-        record({ date: '2026-12-11', ...money('300') }),
-        record({ date: '2026-12-12', ...money('4000') }),
-      ]),
-    ).toBe(320n);
+      recordsOf(
+        [
+          kept,
+          record({ source: { provider: 'fixture', connectionId: 'two' } }),
+          record({
+            missing: { version: 2, observedAt: '2026-12-12T00:00:00Z' },
+          }),
+        ],
+        source,
+      ),
+    ).toEqual([kept]);
   });
 
-  it('is a known zero when those days were read and nothing moved', () => {
-    expect(between([])).toBe(0n);
+  it('do not say what was added when one cannot be told apart', () => {
+    expect(
+      moneyAdded([record({}), record({ type: 'other' })], securities, usd),
+    ).toBeNull();
   });
 
-  it.each([
-    ['activity never read', undefined],
-    ['activity read from a later day', { ...covered, from: '2026-12-11' }],
-    ['activity not read up to the last day', { ...covered, to: '2026-12-10' }],
+  it.each<[string, ActivityCoverage | undefined, boolean]>([
+    ['read for all of it', covered, true],
+    ['never read', undefined, false],
+    ['read from a later day', { ...covered, from: '2026-12-11' }, false],
+    ['not read up to the last day', { ...covered, to: '2026-12-10' }, false],
     [
-      'a record of those days refused',
+      'read with one of those days refused',
       { ...covered, refusedOn: ['2026-12-11'] },
+      false,
     ],
-    ['a record of an unknown day refused', { ...covered, refusedOn: [null] }],
     [
-      'activity read before the holdings were',
-      { ...covered, readAt: '2026-12-11T21:59:59Z' },
+      'read with one of an unknown day refused',
+      { ...covered, refusedOn: [null] },
+      false,
     ],
-  ])('is unknown with %s', (_case, coverage) => {
-    expect(moneyAdded([], coverage, securities, usd, step)).toBeNull();
-  });
-
-  it("is unknown from an account's first day when money moved or activity was not read on it", () => {
-    const first = { ...step, isFirstStep: true };
-    const deposit = record({ date: '2026-12-09' });
-    const trade = record({ date: '2026-12-09', type: 'buy', subtype: 'buy' });
-    expect(between([deposit], covered, first)).toBeNull();
-    const read = { ...covered, refusedOn: [] };
-    expect(between([trade], read, first)).toBe(0n);
-    // `covered` had one refused on that first day.
-    expect(between([trade], covered, first)).toBeNull();
-    expect(between([], { ...covered, from: '2026-12-10' }, first)).toBeNull();
-  });
-
-  it('is unknown when one record cannot be told apart', () => {
-    expect(between([record({}), record({ type: 'other' })])).toBeNull();
-  });
-
-  it("leaves out another connection's records and those no longer reported", () => {
+    [
+      'read before the holdings were',
+      { ...covered, readAt: '2026-12-11T21:59:59Z' },
+      false,
+    ],
+  ])('count only when activity was %s', (_case, coverage, expected) => {
     expect(
-      between([
-        record({}),
-        record({ source: { provider: 'fixture', connectionId: 'two' } }),
-        record({ missing: { version: 2, observedAt: '2026-12-12T00:00:00Z' } }),
-      ]),
-    ).toBe(100_000n);
+      coversPeriod(
+        coverage,
+        { from: '2026-12-10', to: '2026-12-11' },
+        '2026-12-11T22:00:00Z',
+      ),
+    ).toBe(expected);
   });
 });

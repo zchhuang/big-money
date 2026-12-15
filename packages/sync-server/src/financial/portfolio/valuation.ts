@@ -282,8 +282,9 @@ export function valueDays(
   date: string;
   snapshot: HoldingSnapshot;
   total: Money | null;
-  cash: Money | null;
   unknownValues: number;
+  /** The holdings with no value, in a fixed order. */
+  unvalued: string[];
 }> {
   const valued = new Map<HoldingSnapshot, ReturnType<typeof valueSnapshot>>();
   const value = (snapshot: HoldingSnapshot) => {
@@ -312,8 +313,17 @@ export function valueDays(
   for (const [date, snapshot] of byDate) {
     if (snapshot === previous) continue;
     previous = snapshot;
-    const { total, cash, unknownValues } = value(snapshot);
-    points.push({ date, snapshot, total, cash, unknownValues });
+    const { total, unknownValues, holdings } = value(snapshot);
+    points.push({
+      date,
+      snapshot,
+      total,
+      unknownValues,
+      unvalued: holdings
+        .filter(holding => holding.value === null)
+        .map(({ securityId }) => securityId)
+        .sort(),
+    });
   }
   return points;
 }
