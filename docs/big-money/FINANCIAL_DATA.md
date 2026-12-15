@@ -1272,13 +1272,21 @@ only the latest balance, and a loan or card has no other record of its past.
   A retry writes the same value again.
 - A source that stops reporting a balance, or sends one that is rejected,
   changes nothing already recorded.
-- Investment accounts have no rows here: their past is in the holding
-  snapshots (see [Portfolio](#portfolio)).
+- Plaid's balances can be cached. Without its `last_updated_datetime`, the
+  as-of time is when the server fetched the balance, so the day says when it
+  was read, not when the bank last changed it.
+- Investment accounts have no rows here, even when a source reports a balance
+  for one: their past is in the holding snapshots (see
+  [Portfolio](#portfolio)). One whose holdings were never read has no history
+  anywhere.
 - It starts empty, and the next refresh records each account's first day. Days
   before that, and days with no refresh, have no row. They are unknown or
   carried forward by the reader, never zero.
-- Rows are deleted with their account. An account linked again is a new
-  financial account with its own history; nothing joins the two here.
+- Rows are deleted with their account, but disconnecting deletes only the
+  `plaid_*` rows, so a disconnected account keeps its history. An account
+  linked again is a new financial account, and both can have a balance for the
+  same day. Nothing joins them here: a reader must end or join replaced and
+  disconnected accounts, or it counts the money twice.
 
 `balanceHistory()` returns one balance per account and day, sorted; when
 several connections report the same day, the one updated last wins. No route

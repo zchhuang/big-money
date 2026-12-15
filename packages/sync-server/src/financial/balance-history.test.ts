@@ -7,6 +7,7 @@ import { createVault } from '#plaid/vault';
 import { addPerson, createOwnerTables } from '#profiles/testing';
 
 import type { AccountBalance, Source } from './models';
+import { fixtureBrokerageBatch } from './portfolio/testing';
 import {
   addBalanceHistory,
   applyFinancialSchema,
@@ -142,10 +143,17 @@ describe('balance history', () => {
 
   it('is deleted with its account', () => {
     report(1, owed('-500000', '2026-12-01T08:00:00Z'));
+    expect(days()).toHaveLength(1);
     db.prepare('DELETE FROM financial_accounts').run();
     expect(db.prepare('SELECT * FROM financial_balance_history').all()).toEqual(
       [],
     );
+  });
+
+  it('leaves investment accounts to their holdings, keeping the latest balance', () => {
+    store.ingestBatch(fixtureBrokerageBatch());
+    expect(store.balances()).toHaveLength(2);
+    expect(days()).toEqual([]);
   });
 
   it('migrates up, down and up again, twice each', () => {

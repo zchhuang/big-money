@@ -1118,7 +1118,7 @@ phone alerts branch, which also numbered its entry L028.
 - **Why the ledger is not enough.** A loan with no transactions has one opening
   row that follows the latest balance, so its past changes with every refresh.
 - **Investments stay in the portfolio.** Their holding snapshots already keep
-  the past; a second record could disagree with it.
+  the past; a second record would count it twice, so the service skips them.
 - **Nothing is invented.** No backfill, and no row for a day no source dated.
   Readers show that as unknown or carry the last balance forward.
 

@@ -628,6 +628,9 @@ export function createFinancialService(
     }
     validateTimestamp(balance.asOf);
     repository.saveBalance(source, acct.id, version, balance);
+    // An investment account's past is its holding snapshots: a second record
+    // of the same days would count it twice.
+    if (acct.type === 'investment') return;
     repository.saveDailyBalance(
       source,
       acct.id,
