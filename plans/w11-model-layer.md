@@ -203,9 +203,34 @@ setting, since it makes the server call a URL.
 
 ## Progress
 
-- [ ] Milestone 1
+- [x] Milestone 1 (2026-12-15), except a call to the real Gemini API, which the
+      owner makes with their own key
 - [ ] Milestone 2
 - [ ] Milestone 3
 - [ ] Milestone 4
 
 ## Surprises
+
+Found while building milestone 1 (2026-12-15):
+
+- **Gemini's API changed.** Google recommends its Interactions API and calls
+  `generateContent` legacy, so the adapter uses `/v1/interactions`.
+- **That API stores calls by default**, a day on the free tier and 55 days on
+  paid. Every request sends `store: false`. Google's 55-day log for detecting
+  abuse is separate, and nothing says this turns it off.
+- **`gemini-3.1-flash-lite` may shut down from 7 May 2027.** The replacement
+  Google names is `gemini-3.5-flash-lite`. Choose the default again in
+  milestone 2, with the evaluation.
+- **"Local" needed a rule.** The table lets a local server see everything, but
+  an OpenAI-compatible address could be a cloud service. Only addresses on the
+  machine or a private network are accepted, checked again when connecting.
+- **A new key goes back to free**, since it can belong to another project.
+- **"Owner decides" cells are refused for now.** No task carries such data, so
+  asking would be asking about nothing. The question comes with milestone 2.
+- **`none` also carries a `problem`**, one of our own codes, so that Settings
+  can tell a refused key from a timeout (decision 3 had only the reason).
+- **Left for milestone 2, when something uses it:** the queue, batching, the
+  answer cache, backoff and the pause after a daily limit, the `abstained`
+  reason, and a route that runs other tasks.
+- **Free tier in Europe:** Google's terms allow only paid services for apps
+  offered to people in the EEA, Switzerland or the UK.

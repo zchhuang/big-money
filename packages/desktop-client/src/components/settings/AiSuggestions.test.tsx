@@ -1,0 +1,170 @@
+import { send } from '@actual-app/core/platform/client/connection';
+import type {
+  AiSettings,
+  AiSettingsChange,
+} from '@actual-app/core/types/models';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+import { TestProviders } from '#mocks';
+
+import { AiSuggestions } from './AiSuggestions';
+
+vi.mock('@actual-app/core/platform/client/connection', () => ({
+  send: vi.fn(),
+  listen: vi.fn(() => vi.fn()),
+  unlisten: vi.fn(),
+}));
+
+const KEY = 'fixture-gemini-key-0001';
+
+// The server: its settings, what each call sent, and what a test gives.
+let server: AiSettings;
+let sent: Array<[string, unknown]>;
+let refuseWith: string | null;
+let testResult: unknown;
+
+beforeEach(() => {
+  server = {
+    enabled: false,
+    provider: 'gemini',
+    geminiTier: 'free',
+    geminiModel: 'gemini-3.1-flash-lite',
+    localAddress: null,
+    localModel: null,
+    dailyCap: 100,
+    hasGeminiKey: false,
+    canUseLocal: true,
+    usage: { today: 0, month: 0 },
+  };
+  sent = [];
+  refuseWith = null;
+  vi.mocked(send).mockImplementation((async (name: string, args?: unknown) => {
+    if (name === 'inference-settings-get') return { data: server };
+    sent.push([name, args]);
+    if (name === 'inference-settings-set') {
+      if (refuseWith) return { error: refuseWith };
+      const { geminiKey, ...rest } = args as AiSettingsChange;
+      server = { ...server, ...rest };
+      if (geminiKey !== undefined) server.hasGeminiKey = geminiKey !== null;
+      return { data: server };
+    }
+    if (name === 'inference-test') return { data: testResult };
+    throw new Error(`unexpected ${name}`);
+  }) as typeof send);
+});
+
+function open() {
+  render(<AiSuggestions />, { wrapper: TestProviders });
+  return userEvent.setup();
+}
+
+describe('AiSuggestions', () => {
+  it('starts off, asks for a key once on, and forgets the key once saved', async () => {
+    const user = open();
+    expect(
+      await screen.findByText(
+        'While this is off, nothing is sent to any model.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByLabelText('Gemini API key')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Turn on' }));
+    const test = await screen.findByRole('button', { name: 'Test' });
+    expect(test).toBeDisabled();
+    const field = screen.getByLabelText('Gemini API key');
+    expect(field).toHaveAttribute('type', 'password');
+    await user.type(field, `${KEY}{Enter}`);
+
+    expect(await screen.findByText(/A key is saved/)).toBeVisible();
+    expect(sent).toEqual([
+      ['inference-settings-set', { enabled: true }],
+      ['inference-settings-set', { geminiKey: KEY }],
+    ]);
+    expect(field).toHaveValue('');
+    expect(test).toBeEnabled();
+  });
+
+  it('says what free means, and what the owner vouches for with paid', async () => {
+    server = { ...server, enabled: true, hasGeminiKey: true };
+    const user = open();
+    expect(
+      await screen.findByText(
+        /people may read it, so nothing about your money/,
+      ),
+    ).toBeVisible();
+    await user.click(screen.getByLabelText('Google project'));
+    await user.click(await screen.findByRole('button', { name: 'Paid' }));
+    expect(
+      await screen.findByText(/Big Money cannot check this/),
+    ).toBeVisible();
+    expect(sent).toEqual([['inference-settings-set', { geminiTier: 'paid' }]]);
+  });
+
+  it('tells a working test from a refused key and a limit, and drops the result once something changes', async () => {
+    server = { ...server, enabled: true, hasGeminiKey: true };
+    testResult = {
+      status: 'ok',
+      provenance: { model: 'gemini-3.1-flash-lite' },
+    };
+    const user = open();
+    const test = await screen.findByRole('button', { name: 'Test' });
+    await user.click(test);
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'It works. gemini-3.1-flash-lite answered.',
+    );
+
+    testResult = {
+      status: 'none',
+      reason: 'unavailable',
+      problem: 'key-refused',
+    };
+    await user.click(test);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Google refused the API key.',
+    );
+
+    testResult = {
+      status: 'none',
+      reason: 'rate-limited',
+      problem: 'provider-quota',
+    };
+    await user.click(test);
+    expect(
+      await screen.findByText(/It resets at midnight Pacific time/),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Turn off' }));
+    expect(
+      await screen.findByText(/nothing is sent to any model/),
+    ).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(test).toBeDisabled();
+  });
+
+  it('keeps what was typed when the server refuses it, and says why', async () => {
+    server = { ...server, enabled: true, provider: 'local' };
+    refuseWith = 'local-address-not-private';
+    const user = open();
+    const address = await screen.findByLabelText('Server address');
+    await user.type(address, 'https://8.8.8.8{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That address is on the public internet.',
+    );
+    expect(address).toHaveValue('https://8.8.8.8');
+  });
+
+  it('offers a local server only to the server owner', async () => {
+    server = { ...server, enabled: true, canUseLocal: false };
+    open();
+    expect(await screen.findByLabelText('Gemini API key')).toBeVisible();
+    expect(screen.queryByText('Model runs at')).toBeNull();
+  });
+
+  it('says what the server is missing when it cannot keep a key', async () => {
+    vi.mocked(send).mockResolvedValue({ error: 'inference-no-key' } as never);
+    open();
+    expect(await screen.findByText(/PLAID_ENCRYPTION_KEY/)).toBeVisible();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});

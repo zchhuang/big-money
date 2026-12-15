@@ -67,6 +67,18 @@ export function isBlockedIp(
 }
 
 /**
+ * Whether a literal IP is on this machine or a private network (a tailnet
+ * included). The opposite question to isBlockedIp: link-local, reserved and
+ * public addresses are all refused, and so is anything that is not an IP.
+ */
+export function isPrivateIp(address: string): boolean {
+  return (
+    ipaddr.isValid(address) &&
+    PRIVATE_IP_RANGES.includes(ipaddr.process(address).range())
+  );
+}
+
+/**
  * Validate that a URL is safe to make a server-side request to, guarding
  * against SSRF. Only http(s) URLs are permitted, and the hostname is resolved
  * via DNS so that hostnames pointing at private/local/link-local addresses are
@@ -136,6 +148,18 @@ export function parseAllowedNetwork(network: string) {
 // Validate the addresses used by the socket, avoiding a second unchecked DNS
 // resolution after assertUrlAllowed. Literal IPs are checked by assertUrlAllowed.
 export function createSsrfDispatcher(options: SsrfOptions) {
+  return createCheckedDispatcher(address => !isBlockedIp(address, options));
+}
+
+/**
+ * Connects only where every address a hostname resolves to is private. A
+ * literal IP is not looked up: check it with isPrivateIp first.
+ */
+export function createPrivateNetworkDispatcher() {
+  return createCheckedDispatcher(isPrivateIp);
+}
+
+function createCheckedDispatcher(isAllowed: (address: string) => boolean) {
   return new Agent({
     connect: {
       lookup(hostname, lookupOptions, callback) {
@@ -147,9 +171,9 @@ export function createSsrfDispatcher(options: SsrfOptions) {
               callback(error, []);
             } else if (
               !addresses.length ||
-              addresses.some(({ address }) => isBlockedIp(address, options))
+              !addresses.every(({ address }) => isAllowed(address))
             ) {
-              callback(new Error('Blocked request to private/local IP'), []);
+              callback(new BlockedAddressError(), []);
             } else if (lookupOptions.all) {
               callback(null, addresses);
             } else {
@@ -160,4 +184,11 @@ export function createSsrfDispatcher(options: SsrfOptions) {
       },
     },
   });
+}
+
+/** A hostname resolved to an address the dispatcher does not connect to. */
+export class BlockedAddressError extends Error {
+  constructor() {
+    super('Blocked request to a disallowed IP');
+  }
 }
