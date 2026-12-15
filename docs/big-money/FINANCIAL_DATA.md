@@ -689,6 +689,8 @@ first, so it is the difference between two figures a person could check.
   $50 would read as $500 lost. The cost: a real move of that size, such as a
   fall of 50%, is unknown that day too, and options make such moves more often.
   The next day's change is known again. Crypto does not split and is left out.
+  `isSplitSuspected` on the holding says so, unless a broker has reported the
+  split, and the screens mark the portfolio's value as uncertain that day.
 - Shares bought that day count as if held since the close before.
 - Cash has none.
 

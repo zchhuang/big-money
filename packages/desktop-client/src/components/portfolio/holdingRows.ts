@@ -44,11 +44,19 @@ export type Figures = {
   value: Sum;
   cost: Sum;
   gain: Sum;
+  /** What the parts whose gain is known cost: what it is a percentage of. */
+  gainBase: bigint;
   day: Sum;
   /** The value at the close before, of the parts whose day change is known. */
   dayBase: bigint;
   /** Parts whose price is from before the latest day: not priced yet. */
   waiting: number;
+  /** Parts whose price moved by the size of a split: no day change. */
+  splitSuspects: number;
+  /** Parts held short: their gain is never known. */
+  shorts: number;
+  /** Those of them that `cost` leaves out. */
+  costShorts: number;
   later: Later;
 };
 
@@ -160,6 +168,7 @@ export function latestPriceDay(
 function figuresOf(
   positions: readonly PortfolioPosition[],
   day: string | null,
+  currency: { code: string; scale: number },
 ): Figures {
   // Cash has no cost, gain or day change: it is not a missing one.
   const invested = positions.filter(({ isCash }) => !isCash);
@@ -168,13 +177,18 @@ function figuresOf(
   return {
     value: addUp(positions.map(({ value }) => minorOf(value))),
     cost: addUp(
-      invested.map(({ value, unrealizedGain }) =>
-        // The server compares the cost with the value only where both are
-        // known and in one currency.
-        value && unrealizedGain
-          ? BigInt(value.minor) - BigInt(unrealizedGain.minor)
+      invested.map(({ costBasis }) =>
+        costBasis?.code === currency.code && costBasis.scale === currency.scale
+          ? minorOf(costBasis)
           : null,
       ),
+    ),
+    gainBase: invested.reduce(
+      (sum, { value, unrealizedGain }) =>
+        value && unrealizedGain
+          ? sum + BigInt(value.minor) - BigInt(unrealizedGain.minor)
+          : sum,
+      0n,
     ),
     gain: addUp(invested.map(({ unrealizedGain }) => minorOf(unrealizedGain))),
     day: addUp(
@@ -192,10 +206,14 @@ function figuresOf(
     waiting: invested.filter(
       entry =>
         !isCurrent(entry) &&
+        !entry.isSplitSuspected &&
         entry.pricedOn !== null &&
         day !== null &&
         entry.pricedOn < day,
     ).length,
+    splitSuspects: invested.filter(entry => entry.isSplitSuspected).length,
+    shorts: invested.filter(({ side }) => side === 'short').length,
+    costShorts: 0,
     later: invested.reduce(
       (sum, { dayChange }) =>
         dayChange === null || day === null || dayChange.on <= day
@@ -223,12 +241,13 @@ function addQuantities(
   return { units: units.toString(), scale };
 }
 
+const MAX_EXTRA_DECIMALS = 16;
+
 /**
  * Cost for each share: to the cent from one whole unit of the currency up,
  * and below that to the four digits that count, so a coin worth a thousandth
  * of a cent never costs "0.00".
  */
-const MAX_EXTRA_DECIMALS = 16;
 function averageOf(
   cost: Sum,
   quantity: PortfolioQuantity,
@@ -266,7 +285,7 @@ function joinPositions(
 ): HoldingRow {
   const [first] = positions;
   const kind = kindOf(first);
-  const figures = figuresOf(positions, day);
+  const figures = figuresOf(positions, day, currency);
   const isCash = kind === 'cash';
   const quantity = isCash
     ? null
@@ -334,10 +353,20 @@ export function holdingRows(
     .map(([key, members]) => joinPositions(key, members, day, currency));
 }
 
-/** Rows added up, for the table's last line and each group's first. */
+/**
+ * Rows added up, for the table's last line and each group's first. What a
+ * short brought in is not money put in: beside long ones, its cost is left
+ * out and counted as missing.
+ */
 export function totalOf(rows: readonly HoldingRow[]): Figures {
+  const shorts = rows.reduce((sum, row) => sum + row.shorts, 0);
+  const isMixed = new Set(rows.map(({ isShort }) => isShort)).size > 1;
   const total = (key: 'value' | 'cost' | 'gain' | 'day'): Sum => {
-    const parts = rows.map(row => row[key]);
+    const parts = rows.map(row =>
+      key === 'cost' && row.isShort && isMixed
+        ? { value: null, missing: row.shorts }
+        : row[key],
+    );
     return {
       value: addUp(
         parts.flatMap(({ value }) => (value === null ? [] : [value])),
@@ -349,9 +378,13 @@ export function totalOf(rows: readonly HoldingRow[]): Figures {
     value: total('value'),
     cost: total('cost'),
     gain: total('gain'),
+    gainBase: rows.reduce((sum, { gainBase }) => sum + gainBase, 0n),
     day: total('day'),
     dayBase: rows.reduce((sum, { dayBase }) => sum + dayBase, 0n),
     waiting: rows.reduce((sum, { waiting }) => sum + waiting, 0),
+    splitSuspects: rows.reduce((sum, row) => sum + row.splitSuspects, 0),
+    shorts,
+    costShorts: isMixed ? shorts : 0,
     later: rows.reduce((sum, { later }) => addLater(sum, later), NONE_LATER),
   };
 }
@@ -418,7 +451,7 @@ function sortValue(row: HoldingRow, key: SortKey): number | string | null {
     case 'averageCost':
       return decimal(row.averageCost);
     case 'gainPercent':
-      return percentOf(row.gain.value, row.cost.value);
+      return percentOf(row.gain.value, row.gainBase);
     default: {
       const { value } = row[key];
       return value === null ? null : Number(value);

@@ -48,7 +48,7 @@ function position(
     pricedOn: pricedOn === undefined ? (day?.on ?? null) : pricedOn,
     value: value === null ? null : money(value),
     valueFrom: 'price',
-    costBasis: null,
+    costBasis: value === null || gain === null ? null : money(value - gain),
     unrealizedGain: gain === null ? null : money(gain),
     dayChange: day && {
       on: day.on,
@@ -58,6 +58,7 @@ function position(
     },
     weight: null,
     valueBreak: null,
+    isSplitSuspected: false,
     ...patch,
   };
 }
@@ -68,6 +69,38 @@ function rowsOf(positions: PortfolioPosition[]) {
 }
 
 describe('holdingRows', () => {
+  it('shows a cost the broker sends where the gain is not known', () => {
+    const rows = rowsOf([
+      position(
+        'NOPRICE',
+        'a',
+        { value: null, gain: null },
+        { costBasis: money(50000) },
+      ),
+      position(
+        'SHORT',
+        'a',
+        { value: -900, gain: null },
+        { side: 'short', costBasis: money(700) },
+      ),
+      position('LONG', 'a'),
+    ]);
+    expect(rows.map(({ cost }) => cost)).toEqual([
+      { value: 50000n, missing: 0 },
+      { value: 700n, missing: 0 },
+      { value: 900n, missing: 0 },
+    ]);
+    const total = totalOf(rows);
+    // What a short brought in is not money put in.
+    expect(total.cost).toEqual({ value: 50900n, missing: 1 });
+    expect([total.shorts, total.costShorts]).toEqual([1, 1]);
+    // The gain is a part of only the cost it was worked out from.
+    expect([total.gain, total.gainBase]).toEqual([
+      { value: 100n, missing: 2 },
+      900n,
+    ]);
+  });
+
   it('joins one security held at two brokers, to the share and the cent', () => {
     const [row, ...others] = rowsOf([
       position('HTMX', 'taxable', {
