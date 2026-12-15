@@ -2,6 +2,8 @@ import { getScheduleDates } from '#server/schedules/occurrences';
 import type { RecurConfig, ScheduleEntity } from '#types/models';
 
 import * as monthUtils from './months';
+import { getScheduleKind } from './schedule-kind';
+import type { ScheduleAccounts } from './schedule-kind';
 import {
   getScheduledAmount,
   getScheduleOccurrenceMatchStartDate,
@@ -72,7 +74,12 @@ export type ScheduleMonth = {
 
 export type MonthSchedule = Pick<
   ScheduleEntity,
-  'id' | 'completed' | 'posts_transaction' | '_amountOp' | '_conditions'
+  | 'id'
+  | 'completed'
+  | 'kind'
+  | 'posts_transaction'
+  | '_amountOp'
+  | '_conditions'
 > & {
   next_date: string | null;
   _account: string | null;
@@ -85,8 +92,7 @@ type ScheduleMonthOptions = {
   schedules: readonly MonthSchedule[];
   /** Linked transactions from `getScheduleMonthStart` on. */
   transactions: readonly ScheduleTransaction[];
-  /** Payees that stand for one of the owner's own accounts. */
-  transferPayees: ReadonlySet<string>;
+  accounts: ScheduleAccounts;
   /** `YYYY-MM` */
   month: string;
   today: string;
@@ -131,7 +137,7 @@ function getStart({ _date, next_date }: MonthSchedule, month: string) {
 export function getScheduleMonth({
   schedules,
   transactions,
-  transferPayees,
+  accounts,
   month,
   today,
 }: ScheduleMonthOptions): ScheduleMonth {
@@ -161,7 +167,10 @@ export function getScheduleMonth({
       getOccurrences({
         schedule,
         transactions: bySchedule.get(schedule.id) ?? [],
-        flow: getFlow(schedule, transferPayees),
+        flow: getFlow(schedule, accounts),
+        isBetweenAccounts:
+          schedule._payee != null &&
+          accounts.transferAccounts.has(schedule._payee),
         start: getStart(schedule, month),
         end: last,
         today,
@@ -200,23 +209,23 @@ export function sumOccurrences(
   };
 }
 
-/** A schedule without an amount is taken for a payment: its direction is unknown. */
+/**
+ * Paying off a loan is a payment, though the money moves between accounts.
+ * So is a schedule without an amount: its direction is unknown.
+ */
 function getFlow(
-  { _payee, _amount }: MonthSchedule,
-  transferPayees: ReadonlySet<string>,
+  schedule: MonthSchedule,
+  accounts: ScheduleAccounts,
 ): ScheduleFlow {
-  if (_payee != null && transferPayees.has(_payee)) {
-    return 'transfer';
-  }
-  return _amount != null && getScheduledAmount(_amount) > 0
-    ? 'income'
-    : 'payment';
+  const kind = getScheduleKind(schedule, accounts)?.kind;
+  return kind === 'income' || kind === 'transfer' ? kind : 'payment';
 }
 
 function getOccurrences({
   schedule,
   transactions,
   flow,
+  isBetweenAccounts,
   start,
   end,
   today,
@@ -224,12 +233,13 @@ function getOccurrences({
   schedule: MonthSchedule;
   transactions: ScheduleTransaction[];
   flow: ScheduleFlow;
+  isBetweenAccounts: boolean;
   start: string;
   end: string;
   today: string;
 }): ScheduleOccurrence[] {
   const dates = getDates(schedule, start, end);
-  const own = getOwnSide(schedule, transactions, flow);
+  const own = getOwnSide(schedule, transactions, isBetweenAccounts);
   const waitingFrom = getFirstUnpaidDate(schedule, dates, own);
   const settled = dates.filter(date => date < waitingFrom);
   const { byDate, others } = assign(schedule, settled, own);
@@ -324,9 +334,9 @@ function getDates(
 function getOwnSide(
   { _account, _amount }: MonthSchedule,
   transactions: ScheduleTransaction[],
-  flow: ScheduleFlow,
+  isBetweenAccounts: boolean,
 ) {
-  if (flow !== 'transfer') {
+  if (!isBetweenAccounts) {
     return transactions;
   }
   if (_account != null) {

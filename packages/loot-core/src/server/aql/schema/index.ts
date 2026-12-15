@@ -122,6 +122,7 @@ export const schema = {
     completed: f('boolean'),
     posts_transaction: f('boolean'),
     custom_upcoming_length: f('string'),
+    kind: f('string'),
     tombstone: f('boolean'),
     sort_order: f('float'),
 

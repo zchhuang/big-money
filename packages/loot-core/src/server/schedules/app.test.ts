@@ -209,6 +209,22 @@ describe('schedule app', () => {
       expect(splitActionMatches).toEqual([{ id }]);
     });
 
+    it('keeps the kind the owner set through other edits, until it is cleared', async () => {
+      const id = await createSchedule({
+        schedule: { kind: 'subscription' },
+        conditions: [{ op: 'is', field: 'date', value: '2030-01-01' }],
+      });
+      const readKind = async () =>
+        (await aqlQuery(q('schedules').filter({ id }).select('kind'))).data[0]
+          .kind;
+
+      await updateSchedule({ schedule: { id, name: 'Music' } });
+      expect(await readKind()).toBe('subscription');
+
+      await updateSchedule({ schedule: { id, kind: null } });
+      expect(await readKind()).toBeNull();
+    });
+
     it('trims schedule names when creating and updating schedules', async () => {
       const id = await createSchedule({
         schedule: { name: '  Rent  ' },

@@ -51,7 +51,13 @@ function monthOf(
   return getScheduleMonth({
     schedules,
     transactions,
-    transferPayees: new Set(['to-savings']),
+    accounts: {
+      transferAccounts: new Map([
+        ['to-savings', 'savings'],
+        ['to-loan', 'car-loan'],
+      ]),
+      loanAccounts: new Set(['car-loan']),
+    },
     month,
     today,
   });
@@ -287,6 +293,14 @@ describe('the totals', () => {
     expect(month.paid.count).toBe(0);
     expect(month.left).toMatchObject({ amount: -1000, count: 1 });
     expect(month.toCome).toMatchObject({ amount: 300000, count: 1 });
+  });
+
+  it('count paying off a loan as a payment, once', () => {
+    const month = monthOf(
+      [bill(monthly('2026-01-05'), '2027-01-05', { _payee: 'to-loan' })],
+      [paid('2026-12-05'), paid('2026-12-05', 1000, { account: 'car-loan' })],
+    );
+    expect(month.paid).toMatchObject({ amount: -1000, count: 1 });
   });
 
   it('take the leaving side of a transfer that names no account', () => {

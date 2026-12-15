@@ -65,6 +65,11 @@ type ScheduleEditAction =
       value: string | null;
     }
   | {
+      type: 'set-field';
+      field: 'kind';
+      value: ScheduleEntity['kind'];
+    }
+  | {
       type: 'set-transactions';
       transactions: TransactionEntity[];
       transactionId?: string;
@@ -116,6 +121,7 @@ function createScheduleEditReducer(useGetScheduledAmount: boolean = false) {
             posts_transaction: action.schedule.posts_transaction ?? false,
             custom_upcoming_length:
               action.schedule.custom_upcoming_length ?? null,
+            kind: action.schedule.kind ?? null,
             name: schedule.name ?? null,
           },
         };
@@ -263,6 +269,7 @@ export function useScheduleEdit({
       date: null,
       posts_transaction: false,
       custom_upcoming_length: null,
+      kind: null,
       name: null,
     },
     transactions: [],

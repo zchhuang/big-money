@@ -156,6 +156,7 @@ export type DbSchedule = {
   completed: 1 | 0;
   posts_transaction: 1 | 0;
   custom_upcoming_length: string | null;
+  kind: string | null;
   tombstone: 1 | 0;
   sort_order: number;
 };
@@ -362,6 +363,7 @@ export type DbViewSchedule = {
   completed: DbSchedule['completed'];
   posts_transaction: DbSchedule['posts_transaction'];
   custom_upcoming_length: DbSchedule['custom_upcoming_length'];
+  kind: DbSchedule['kind'];
   tombstone: DbSchedule['tombstone'];
   _payee: DbPayeeMapping['targetId'];
   _account: DbAccount['id'];

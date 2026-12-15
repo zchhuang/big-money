@@ -19,6 +19,9 @@ export type RecurConfig = {
   weekendSolveMode?: 'before' | 'after';
 };
 
+/** The kinds the owner can set. Income is always read from the amount. */
+export type StoredScheduleKind = 'bill' | 'subscription' | 'loan' | 'transfer';
+
 export type ScheduleEntity = {
   id: string;
   name?: string;
@@ -27,6 +30,8 @@ export type ScheduleEntity = {
   completed: boolean;
   posts_transaction: boolean;
   custom_upcoming_length?: string | null;
+  /** What the owner says it is; `getScheduleKind` adds what the data says. */
+  kind?: StoredScheduleKind | null;
   tombstone: boolean;
   sort_order?: number;
 

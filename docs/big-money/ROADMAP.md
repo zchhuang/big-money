@@ -746,7 +746,9 @@ provider-to-ledger integration and cross-source transfer reconciliation remain W
     series is marked subscription, bill, income or loan payment and can be
     corrected; a price change and a missed charge are each raised once, in the
     Review page and as an alert (W10.4), and only when the account's data is
-    current.
+    current. _Done so far (2026-12-15, `claude/w4-schedule-kind`):_ the kind can
+    be set on every schedule and syncs; the app guesses only loan payments
+    (L038). Price changes and missed charges are still planned.
 
 **Done when:** a user can correct detections and see why a recurring series was
 suggested; annual subscriptions work; duplicate sources and transfers do not

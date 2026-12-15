@@ -1360,6 +1360,34 @@ Rejected:
 - Recording what happened to each date when it happens: a new synced table,
   empty for every month before it.
 
+### L038 — The owner says what kind a schedule is; the app guesses only for loans
+
+**Status:** implemented on `claude/w4-schedule-kind` (2026-12-15, the first
+part of W4.3 M3). Migration `1797361200000_add_schedule_kind`. Code:
+`packages/loot-core/src/shared/schedule-kind.ts`.
+
+- **Stored on the schedule**, in a nullable `kind` column, so it syncs, undoes
+  and is deleted with it. Null means nobody said.
+- **Read from the data, never stored:** income from the amount's sign, a
+  transfer from a payee that is one of the owner's accounts.
+- **The one guess is a loan payment:** a transfer out to an off-budget account
+  whose first balance was below zero, or one the owner put under loans on the
+  Wealth page. It is worked out from the budget alone, so it holds offline, and
+  is always labelled as a guess. The owner can answer "Transfer" instead.
+- **Everything else has no kind** until the owner sets one. A name, an amount or
+  a rhythm does not tell a bill from a subscription, so suggestions do not
+  claim one either.
+- **A loan payment counts as a payment** in the month's totals, though the
+  money moves between accounts (L037). A card payment stays a transfer: what
+  was bought with the card is already counted.
+
+Rejected:
+
+- A synced preference per schedule, as for an account's Wealth group: it would
+  outlive the schedule, and undo would miss it.
+- Guessing from merchant names or a model: it would put a guess in the totals
+  of each kind.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:
