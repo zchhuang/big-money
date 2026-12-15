@@ -170,12 +170,13 @@ app.use(
         : null;
     },
     Date.now,
-    // Alert settings name financial accounts, which exist only with Plaid.
+    // Settings too: how a person is reached (phones, quiet hours) needs no
+    // bank. Without Plaid there are just no accounts to set a limit on.
     profileId => {
-      const plaid = readPlaidConfig();
-      if (!plaid) return null;
+      const vaultKey = alertsVaultKey();
+      if (!vaultKey) return null;
       const db = getAccountDb().db;
-      const vault = createVault(plaid.encryptionKey);
+      const vault = createVault(vaultKey);
       return createAlertSettings(db, vault, profileId, () =>
         createFinancialStore(db, vault, profileId).accounts(),
       );
