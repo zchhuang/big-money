@@ -203,6 +203,50 @@ describe('automatic recurring payment detection', () => {
     expect((await pending()).map(({ amount }) => amount)).toEqual([other]);
   });
 
+  it('still suggests a payment that only a one-time schedule matches', async () => {
+    await runHandler(handlers['schedule/create'], {
+      conditions: [
+        { op: 'is', field: 'account', value: account },
+        { op: 'is', field: 'payee', value: payee },
+        { op: 'is', field: 'date', value: '2015-03-01' },
+        { op: 'is', field: 'amount', value: -1500 },
+      ],
+      schedule: {},
+    });
+    await importRows(monthly(5));
+    await settle();
+    expect(await pending()).toHaveLength(1);
+  });
+
+  it('drops a found suggestion once its payee is merged into a scheduled one', async () => {
+    await importRows(monthly(5));
+    await settle();
+    const [suggestion] = await pending();
+    const scheduled = await db.insertPayee({ name: 'Streaming service inc' });
+    await runHandler(handlers['schedule/create'], {
+      conditions: [
+        ...suggestion._conditions.filter(({ field }) => field !== 'payee'),
+        { op: 'is', field: 'payee', value: scheduled },
+      ],
+      schedule: {},
+    });
+    expect(await pending()).toHaveLength(1);
+
+    await runHandler(handlers['payees-merge'], {
+      targetId: scheduled,
+      mergeIds: [payee],
+    });
+    expect(await pending()).toEqual([]);
+  });
+
+  it('drops a found suggestion once its account is closed', async () => {
+    await importRows(monthly(5));
+    await settle();
+    expect(await pending()).toHaveLength(1);
+    await db.updateAccount({ id: account, closed: 1 });
+    expect(await pending()).toEqual([]);
+  });
+
   it('does not fail an import or a sync, and recovers at the next import', async () => {
     const rejections = vi.fn();
     process.on('unhandledRejection', rejections);

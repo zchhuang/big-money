@@ -12,7 +12,11 @@ import {
   isDismissed,
   readDismissedKeys,
 } from '#shared/schedule-discovery';
-import type { DiscoverScheduleEntity, ScheduleEntity } from '#types/models';
+import type {
+  AccountEntity,
+  DiscoverScheduleEntity,
+  ScheduleEntity,
+} from '#types/models';
 import type { SyncedPrefs } from '#types/prefs';
 import type { ServerEvents } from '#types/server-events';
 
@@ -46,7 +50,7 @@ export function startDetection() {
 
 type ScheduleMatch = Pick<
   ScheduleEntity,
-  '_payee' | '_account' | '_amount' | '_amountOp'
+  '_payee' | '_account' | '_amount' | '_date'
 >;
 
 function hasSchedule(
@@ -56,6 +60,10 @@ function hasSchedule(
   const { amount } = suggestion;
   if (typeof amount !== 'number') return false;
   return schedules.some(schedule => {
+    // A one-time schedule says nothing about a payment that keeps coming.
+    if (typeof schedule._date !== 'object' || !schedule._date?.frequency) {
+      return false;
+    }
     if (schedule._payee !== suggestion.payee) return false;
     if (schedule._account && schedule._account !== suggestion.account) {
       return false;
@@ -74,28 +82,49 @@ function hasSchedule(
 async function withoutSchedules(suggestions: DiscoverScheduleEntity[]) {
   if (suggestions.length === 0) return [];
   const { data: schedules }: { data: ScheduleMatch[] } = await aqlQuery(
-    q('schedules').select(['_payee', '_account', '_amount', '_amountOp']),
+    q('schedules').select(['_payee', '_account', '_amount', '_date']),
   );
   return suggestions.filter(suggestion => !hasSchedule(suggestion, schedules));
 }
 
-/** A merged payee keeps the dismissals of the payees merged into it. */
-async function withMergedKeys(suggestions: DiscoverScheduleEntity[]) {
+/**
+ * Moves suggestions to the payee theirs was merged into, if any. The merged
+ * payee keeps the dismissals of every payee merged into it.
+ */
+async function withCurrentPayees(suggestions: DiscoverScheduleEntity[]) {
   const merged = await db.all<db.DbPayeeMapping>(
     'SELECT id, targetId FROM payee_mapping WHERE id != targetId',
   );
-  return suggestions.map(suggestion => ({
-    ...suggestion,
-    mergedKeys: merged
-      .filter(({ targetId }) => targetId === suggestion.payee)
-      .map(({ id }) => discoveryKey(suggestion, id)),
-  }));
+  return suggestions.map(suggestion => {
+    const payee =
+      merged.find(({ id }) => id === suggestion.payee)?.targetId ??
+      suggestion.payee;
+    return {
+      ...suggestion,
+      payee,
+      _conditions: suggestion._conditions.map(condition =>
+        condition.field === 'payee' && condition.op === 'is'
+          ? { ...condition, value: payee }
+          : condition,
+      ),
+      mergedKeys: merged
+        .filter(({ targetId }) => targetId === payee)
+        .map(({ id }) => discoveryKey(suggestion, id)),
+    };
+  });
+}
+
+async function withOpenAccounts(suggestions: DiscoverScheduleEntity[]) {
+  const { data: accounts }: { data: Array<Pick<AccountEntity, 'id'>> } =
+    await aqlQuery(q('accounts').filter({ closed: false }).select('id'));
+  const open = new Set(accounts.map(({ id }) => id));
+  return suggestions.filter(({ account }) => open.has(account));
 }
 
 async function scan() {
   const startedIn = session;
   const day = currentDay();
-  const suggestions = await withMergedKeys(
+  const suggestions = await withCurrentPayees(
     await withoutSchedules(await findSchedules()),
   );
   // The scan spans many queries: its budget may have closed meanwhile.
@@ -134,8 +163,10 @@ export async function getScheduleSuggestions() {
     saved.map(({ id, value }) => [id, value]),
   );
   const dismissed = readDismissedKeys(synced);
+  // Payees and accounts may have changed since the scan too.
+  const current = await withCurrentPayees(await withOpenAccounts(found));
   return withoutSchedules(
-    found.filter(suggestion => !isDismissed(suggestion, dismissed)),
+    current.filter(suggestion => !isDismissed(suggestion, dismissed)),
   );
 }
 

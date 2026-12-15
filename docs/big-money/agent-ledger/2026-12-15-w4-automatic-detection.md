@@ -17,6 +17,12 @@
   eight months back where 1st/3rd starts eight weeks back, so it missed newer
   series; and series that stopped are no longer suggested. The comparison above
   was made before these two changes.
+- **After review:** one-time schedules no longer hide a live series; rows dated
+  in the future are left out of the stopped check; a stopped series no longer
+  hides another amount at the same merchant, and is also held to the rhythm its
+  last charges had; saved suggestions follow merged payees and drop closed
+  accounts. A future-dated row still moves the scan's own window, as before, so
+  it can hide weekly and monthly series until that date.
 - **E2e runs:** the background triggers are off when `isPlaywright`, or the
   count would appear partway through unrelated screenshots. Those tests call
   `schedule/discover`, which updates the count.

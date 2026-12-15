@@ -1183,15 +1183,19 @@ M1). Code: `packages/loot-core/src/server/schedules/detection.ts`.
   device can make it again. Dismissals are synced preferences, one per
   suggestion (`dismissed-schedule:<key>`), so two devices that dismiss while
   apart keep both; the earlier single list is still read.
+- **Checked again on every read:** merged payees, closed accounts, dismissals and
+  schedules, so a change after the scan counts at once.
 - **What a dismissal covers:** account, payee (and payees merged into it),
   direction, and cadence, where weekly to monthly is one cadence because the
   best match moves between them as history grows.
 - **What counts as stopped:** the next payment is overdue by more than half a
-  period plus 2 days at the account's latest transaction. Not measured against
-  today, so an account that has not synced keeps its suggestions. Only the best
-  match of each cadence is judged, or a stopped weekly charge would return as a
-  monthly one.
-- **What counts as scheduled:** any schedule, completed ones too, with the same
+  period plus 2 days at the account's latest transaction, leaving out rows dated
+  in the future. Not measured against today, so an account that has not synced
+  keeps its suggestions. Only the best match of each cadence and amount is
+  judged, and by the rhythm its last charges really had, or a stopped weekly
+  charge would return as a monthly one.
+- **What counts as scheduled:** a repeating schedule, completed ones too, never a
+  one-time one, with the same
   payee, the same or no account, and an amount within 7.5%. Another amount at
   the same merchant is still suggested.
 

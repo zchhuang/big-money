@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
 
 import * as db from '#server/db';
 import { loadMappings } from '#server/db/mappings';
 import { loadRules } from '#server/transactions/transaction-rules';
+import * as months from '#shared/months';
 import { subDays } from '#shared/months';
 
 import { findSchedules } from './find-schedules';
@@ -149,6 +151,12 @@ describe('schedule discovery against the budget ledger', () => {
   );
 
   describe('series that stopped', () => {
+    let today: MockInstance<typeof months.currentDay>;
+    beforeEach(() => {
+      today = vi.spyOn(months, 'currentDay').mockReturnValue('2026-12-15');
+    });
+    afterEach(() => today.mockRestore());
+
     async function suggestAfter(dates: string[], latest: string) {
       const account = await db.insertAccount({
         name: 'Card',
@@ -181,6 +189,8 @@ describe('schedule discovery against the budget ledger', () => {
     it.each([
       ['weekly', weekly, '2024-04-17', 1],
       ['weekly', weekly, '2024-04-18', 0],
+      ['weekly', weekly, '2024-04-25', 0],
+      ['weekly', weekly, '2024-05-10', 0],
       ['monthly', monthly, '2024-05-22', 1],
       ['monthly', monthly, '2024-05-23', 0],
       // Expected on March 1; a period of 365 days allows 184 days late.
@@ -193,8 +203,48 @@ describe('schedule discovery against the budget ledger', () => {
       },
     );
 
-    it('is not brought back by a later purchase on another day', async () => {
-      const dates = ['2022-03-01', '2023-03-01', '2024-08-20'];
+    it('ignores a row entered ahead of time', async () => {
+      today.mockReturnValue('2024-04-20');
+      const quarterly = ['2023-10-05', '2024-01-05', '2024-04-05'];
+      expect(await suggestAfter(quarterly, '2024-10-20')).toHaveLength(1);
+    });
+
+    it('does not hide another amount at the same merchant', async () => {
+      const account = await db.insertAccount({
+        name: 'Card',
+        offbudget: 0,
+        closed: 0,
+      });
+      const payee = await db.insertPayee({ name: 'Service' });
+      await loadMappings();
+      for (const date of weekly) {
+        await db.insertTransaction({ account, payee, date, amount: -3000 });
+      }
+      // The monthly charge is due on the 1st; the weekly one ended April 5.
+      for (const date of ['2024-02-01', '2024-03-01', '2024-04-01']) {
+        await db.insertTransaction({ account, payee, date, amount: -1499 });
+      }
+      const shop = await db.insertPayee({ name: 'Shop' });
+      await loadMappings();
+      await db.insertTransaction({
+        account,
+        payee: shop,
+        date: '2024-04-25',
+        amount: -700,
+      });
+      expect((await findSchedules()).map(({ amount }) => amount)).toEqual([
+        -1499,
+      ]);
+    });
+
+    it('is not brought back by later purchases on other days', async () => {
+      const dates = [
+        '2022-03-01',
+        '2023-03-01',
+        '2024-08-20',
+        '2024-08-29',
+        '2024-09-25',
+      ];
       expect(await suggestAfter(dates, '2024-10-01')).toEqual([]);
     });
 

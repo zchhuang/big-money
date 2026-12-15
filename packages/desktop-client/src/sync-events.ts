@@ -164,6 +164,8 @@ export function listenForSyncEvent(store: AppStore, queryClient: QueryClient) {
       if (
         // A dismissal is a preference, and a schedule's amounts are its rule
         tables.includes('preferences') ||
+        // Closing an account drops its suggestions
+        tables.includes('accounts') ||
         tables.includes('schedules') ||
         tables.includes('rules') ||
         tables.includes('payee_mapping')

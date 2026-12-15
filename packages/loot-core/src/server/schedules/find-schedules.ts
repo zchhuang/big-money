@@ -4,9 +4,9 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { aqlQuery } from '#server/aql';
 import * as db from '#server/db';
-import { fromDateRepr } from '#server/models';
+import { fromDateRepr, toDateRepr } from '#server/models';
 import { RSchedule } from '#server/util/rschedule';
-import { dayFromDate, parseDate } from '#shared/months';
+import { currentDay, dayFromDate, parseDate } from '#shared/months';
 import { q } from '#shared/query';
 import { getApproxNumberThreshold } from '#shared/rules';
 import { cadenceOf } from '#shared/schedule-discovery';
@@ -179,9 +179,31 @@ function monthly2ndor4th(startDate, history: History) {
 }
 
 type Ledger = {
+  /** The latest transaction that is not in the future. */
   latestDate: string;
   history: Map<string, DiscoveryTransaction[]>;
 };
+
+function isOverdue(latestDate: string, due: Date, period: number) {
+  const late = d.differenceInCalendarDays(parseDate(latestDate), due);
+  return late > period / 2 + 2;
+}
+
+/** The usual days between the last few charges, or null with too few. */
+function recentRhythm(charges: string[]) {
+  const recent = [...new Set(charges)].sort().slice(-5);
+  if (recent.length < 3) return null;
+  const gaps = recent
+    .slice(1)
+    .map((date, i) =>
+      d.differenceInCalendarDays(parseDate(date), parseDate(recent[i])),
+    )
+    .sort((a, b) => a - b);
+  return {
+    days: gaps[Math.floor(gaps.length / 2)],
+    lastDate: recent[recent.length - 1],
+  };
+}
 
 /**
  * Whether a series ended: its next payment is overdue by more than half a
@@ -208,16 +230,13 @@ function hasStopped(
       .flatMap(occurrence => daysAround(dayFromDate(occurrence.date))),
   );
   const threshold = getApproxNumberThreshold(candidate.amount);
-  const lastCharge = (history.get(candidate.payee) ?? [])
-    .filter(
-      t =>
-        paidDays.has(t.date) &&
-        Math.abs(t.amount - candidate.amount) <= threshold,
-    )
-    .reduce(
-      (last, t) => (t.date > last ? t.date : last),
-      candidate.evidence.lastDate,
-    );
+  const charges = (history.get(candidate.payee) ?? [])
+    .filter(t => Math.abs(t.amount - candidate.amount) <= threshold)
+    .map(t => t.date);
+  const lastCharge = charges.reduce(
+    (last, date) => (paidDays.has(date) && date > last ? date : last),
+    candidate.evidence.lastDate,
+  );
   // A charge may come two days early: that date is paid, not expected next.
   const [expected, following] = schedule
     .occurrences({
@@ -227,8 +246,53 @@ function hasStopped(
     .toArray()
     .map(occurrence => occurrence.date);
   const period = d.differenceInCalendarDays(following, expected);
-  const overdue = d.differenceInCalendarDays(parseDate(latestDate), expected);
-  return overdue > period / 2 + 2;
+
+  if (isOverdue(latestDate, expected, period)) return true;
+
+  // Weekly charges also fit every two weeks and once a month. Hold them to
+  // the rhythm they really had too, or they would look on time for weeks.
+  const rhythm = recentRhythm(charges);
+  return (
+    rhythm !== null &&
+    rhythm.days < period * 0.6 &&
+    isOverdue(
+      latestDate,
+      d.addDays(parseDate(rhythm.lastDate), rhythm.days),
+      rhythm.days,
+    )
+  );
+}
+
+/** Whether two matches describe one series: alike in cadence and amount. */
+function isSameSeries(a: DiscoveryCandidate, b: DiscoveryCandidate) {
+  const threshold = getApproxNumberThreshold(b.amount);
+  return (
+    cadenceOf(a.date.frequency, a.date.interval) ===
+      cadenceOf(b.date.frequency, b.date.interval) &&
+    a.amount >= b.evidence.minAmount - threshold &&
+    a.amount <= b.evidence.maxAmount + threshold
+  );
+}
+
+/**
+ * The best match that has not stopped, given the best first. Only the best
+ * match of each series is judged: a stopped one also matches a day later, or
+ * at a slower rhythm, which would look less overdue. Another amount or a
+ * yearly charge at the same merchant is a series of its own.
+ */
+function bestLiveMatch<T extends DiscoveryCandidate>(
+  candidates: T[],
+  ledgers: Map<string, Ledger>,
+): T | undefined {
+  const judged: T[] = [];
+  for (const candidate of candidates) {
+    if (judged.some(best => isSameSeries(candidate, best))) continue;
+    if (!hasStopped(candidate, ledgers.get(candidate.account))) {
+      return candidate;
+    }
+    judged.push(candidate);
+  }
+  return undefined;
 }
 
 async function findStartDate(schedule) {
@@ -357,8 +421,13 @@ export async function findSchedules(): Promise<DiscoverScheduleEntity[]> {
           .options({ splits: 'none' }),
       );
       const historyByDate: History = groupBy(history, 'date');
+      // A row entered ahead of time must not make everything look overdue.
+      const latestPast = await db.first<Pick<db.DbViewTransaction, 'date'>>(
+        'SELECT date FROM v_transactions WHERE account = ? AND parent_id IS NULL AND date <= ? ORDER BY date DESC LIMIT 1',
+        [account.id, toDateRepr(currentDay())],
+      );
       ledgers.set(account.id, {
-        latestDate,
+        latestDate: latestPast ? fromDateRepr(latestPast.date) : currentDay(),
         history: groupBy(history, 'payee'),
       });
       allSchedules = allSchedules.concat(
@@ -384,19 +453,7 @@ export async function findSchedules(): Promise<DiscoverScheduleEntity[]> {
           s2.evidence.lastDate.localeCompare(s1.evidence.lastDate) ||
           s2.rank - s1.rank,
       );
-      // Judge only the best match of each cadence. The same stopped series also
-      // matches a day later, or a slower rhythm, which would look less overdue;
-      // a yearly charge at the same merchant is a series of its own.
-      const bestPerCadence = new Map(
-        [...schedules]
-          .reverse()
-          .map(s => [cadenceOf(s.date.frequency, s.date.interval), s]),
-      );
-      const winner = schedules.find(
-        s =>
-          bestPerCadence.get(cadenceOf(s.date.frequency, s.date.interval)) ===
-            s && !hasStopped(s, ledgers.get(s.account)),
-      );
+      const winner = bestLiveMatch(schedules, ledgers);
       if (!winner) return [];
 
       // Convert to schedule and return it
