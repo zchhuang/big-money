@@ -550,6 +550,8 @@ describe('activity the broker posts late, or not at all', () => {
     });
   }
   beforeEach(() => day({ day: thursday, price: '10000' }));
+  const isSuspected = () =>
+    store.portfolioHoldings().positions.find(p => !p.isCash)?.isSplitSuspected;
   const fundChange = () =>
     store.portfolioHoldings().positions.find(p => !p.isCash)?.dayChange?.amount
       .minor;
@@ -640,6 +642,7 @@ describe('activity the broker posts late, or not at all', () => {
     (_case, price, change) => {
       day({ price });
       expect(fundChange()).toBe(change);
+      expect(isSuspected()).toBe(change === undefined);
       expect(added()).toEqual(['0', change && '0']);
     },
   );
@@ -658,6 +661,7 @@ describe('activity the broker posts late, or not at all', () => {
     expect(store.portfolioHoldings().history[0].points[2].addedSince).toBe(
       thursday,
     );
+    expect(isSuspected()).toBe(false);
   });
 
   it('knows a real fall of a half again from the next day', () => {

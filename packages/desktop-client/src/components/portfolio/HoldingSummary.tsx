@@ -81,7 +81,9 @@ export function HoldingSummary({
       figure: <Amount sum={figures.day} money={money} isChange />,
       context:
         figures.day.value === null
-          ? t('waiting for prices and activity')
+          ? figures.splitSuspects === figures.day.missing
+            ? t('price moved by about the size of a split')
+            : t('waiting for prices and activity')
           : join(
               signed(percentOf(figures.day.value, figures.dayBase), 2),
               figures.day.missing > 0 &&
@@ -138,12 +140,14 @@ export function HoldingSummary({
       context:
         figures.cost.value === null
           ? t('no cost basis reported')
-          : figures.cost.missing > 0
+          : figures.cost.missing > figures.costShorts
             ? t('{{count}} costs unknown', {
-                count: figures.cost.missing,
+                count: figures.cost.missing - figures.costShorts,
                 defaultValue_one: '{{count}} cost unknown',
               })
-            : t('for each share'),
+            : figures.costShorts > 0
+              ? t('held both long and short')
+              : t('for each share'),
     },
     {
       key: 'cost',
@@ -168,9 +172,16 @@ export function HoldingSummary({
     <SummaryFigures
       label={label}
       valueLabel={t('Value')}
-      value={figures.value}
+      value={{
+        ...figures.value,
+        missing: figures.value.missing + figures.splitSuspects,
+      }}
       valueNote={
-        figures.value.missing > 0 ? t('a part of it has no price') : null
+        join(
+          figures.value.missing > 0 && t('a part of it has no price'),
+          figures.splitSuspects > 0 &&
+            t('uncertain until the next trading day'),
+        ) || null
       }
       money={money}
       cells={cells}

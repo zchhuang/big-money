@@ -86,7 +86,11 @@ export function AccountsPanel({ accounts, total, money }: AccountsPanelProps) {
               </View>
               <View style={{ alignItems: 'flex-end', gap: 1 }}>
                 <Amount
-                  sum={{ value, missing: account.unknownValues }}
+                  sum={{
+                    value,
+                    // Not read yet is unknown too, with no holding to count.
+                    missing: value === null ? 1 : account.unknownValues,
+                  }}
                   money={money}
                 />
                 {share !== null && (

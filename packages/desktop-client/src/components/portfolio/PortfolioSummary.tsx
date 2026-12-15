@@ -82,7 +82,9 @@ export function PortfolioSummary({
       context: hasNoDay
         ? ''
         : figures.day.value === null
-          ? t('waiting for prices and activity')
+          ? figures.splitSuspects === figures.day.missing
+            ? t('price moved by about the size of a split')
+            : t('waiting for prices and activity')
           : join(
               signed(percentOf(figures.day.value, figures.dayBase), 2),
               waiting > 0 && t('{{count}} not priced yet', { count: waiting }),
@@ -110,7 +112,10 @@ export function PortfolioSummary({
           : join(
               signed(percentOf(figures.gain.value, figures.gainBase)),
               totals.unknownBasis > 0 &&
-                (figures.cost.missing >= figures.gain.missing
+                // Only a cost that is missing is called one: a holding with no
+                // price, or a short one, has no gain either.
+                (figures.cost.missing - figures.costShorts >=
+                figures.gain.missing
                   ? t('{{count}} costs unknown', {
                       count: totals.unknownBasis,
                       defaultValue_one: '{{count}} cost unknown',
@@ -182,13 +187,22 @@ export function PortfolioSummary({
             count: unread,
             defaultValue_one: 'partial · {{count}} account not read yet',
           })),
+    figures.splitSuspects > 0 &&
+      t('uncertain · {{count}} prices moved by about the size of a split', {
+        count: figures.splitSuspects,
+        defaultValue_one:
+          'uncertain · {{count}} price moved by about the size of a split',
+      }),
   ].filter(part => typeof part === 'string');
 
   return (
     <SummaryFigures
       label={label}
       valueLabel={valueLabel}
-      value={sumOf(totals.total, totals.unknownValues + unread)}
+      value={sumOf(
+        totals.total,
+        totals.unknownValues + unread + figures.splitSuspects,
+      )}
       valueNote={partial.length > 0 ? partial.join(' · ') : null}
       money={money}
       cells={cells}

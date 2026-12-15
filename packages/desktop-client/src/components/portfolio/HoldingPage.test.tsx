@@ -78,6 +78,7 @@ function position(
     unrealizedGain: usd('20000'),
     weight: null,
     valueBreak: null,
+    isSplitSuspected: false,
     dayChange: {
       on: '2026-12-10',
       amount: usd('500'),
@@ -323,6 +324,48 @@ describe('HoldingPage', () => {
     });
     expect(textContent).toContain('+10.00, +10.00 CAD');
     expect(textContent).not.toContain('20.00.');
+  });
+
+  it('leaves a gap in the cost line where the cost was not known', async () => {
+    const costs = ['160000', '160000', null, '170000', '170000'];
+    answer = {
+      data: detailOf({
+        history: [
+          {
+            currency,
+            points: costs.map((cost, index) => ({
+              date: `2026-12-0${index + 1}`,
+              value: usd('200000'),
+              cost: cost === null ? null : usd(cost),
+            })),
+          },
+        ],
+      }),
+    };
+    renderPage();
+    const chart = await screen.findByRole('group', {
+      name: /^Value and cost since/,
+    });
+    const strokes = [...chart.querySelectorAll('.recharts-line-curve')].map(
+      line => line.getAttribute('d')?.match(/M/g)?.length,
+    );
+    // The cost, in two pieces; the value, in one.
+    expect(strokes).toEqual([2, 1]);
+  });
+
+  it('says when the price moved like a split, and marks the value', async () => {
+    answer = {
+      data: detailOf({
+        positions: [
+          position('taxable', { dayChange: null, isSplitSuspected: true }),
+        ],
+      }),
+    };
+    renderPage();
+    expect(await cell('Day change, Dec 10')).toContain(
+      'price moved by about the size of a split',
+    );
+    expect(await cell('Value')).toContain('1,000.00*uncertain');
   });
 
   it('shows the cost of a holding with no price', async () => {

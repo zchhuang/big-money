@@ -58,6 +58,7 @@ function position(
     },
     weight: null,
     valueBreak: null,
+    isSplitSuspected: false,
     ...patch,
   };
 }
@@ -92,6 +93,7 @@ describe('holdingRows', () => {
     const total = totalOf(rows);
     // What a short brought in is not money put in.
     expect(total.cost).toEqual({ value: 50900n, missing: 1 });
+    expect([total.shorts, total.costShorts]).toEqual([1, 1]);
     // The gain is a part of only the cost it was worked out from.
     expect([total.gain, total.gainBase]).toEqual([
       { value: 100n, missing: 2 },

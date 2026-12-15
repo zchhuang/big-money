@@ -128,6 +128,7 @@ export function ValueHistory({ points, money }: ValueHistoryProps) {
         points={valuePoints(shown)}
         money={money}
         putInLabel={t('What you put in')}
+        isPutInJoined
         label={
           isPrivate || value === null
             ? t('Value since {{date}}', { date: day(shown[0].date) })

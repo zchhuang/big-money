@@ -22,3 +22,6 @@
   lot's value is its part of the position's, so the lots add up to it, also when
   only the broker's value is known. Lots and "Where you hold it" total the
   shares.
+- **Recheck (same day):** the cost line leaves a gap on days whose cost is not
+  known; only the line for money put in is joined (`isPutInJoined`). A
+  split-sized price says so here too, and marks the value.
