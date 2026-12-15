@@ -2,9 +2,10 @@ import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 import { AccountPage } from './account-page';
-import { BankSyncPage } from './bank-sync-page';
 import { BudgetPage } from './budget-page';
+import { ConnectionsPage } from './connections-page';
 import { PayeesPage } from './payees-page';
+import { PortfolioPage } from './portfolio-page';
 import { ReportsPage } from './reports-page';
 import { RulesPage } from './rules-page';
 import { SchedulesPage } from './schedules-page';
@@ -159,11 +160,21 @@ export class Navigation {
     return new PayeesPage(this.page);
   }
 
-  async goToBankSyncPage() {
+  async goToConnectionsPage() {
     const settingsPage = await this.goToSettingsPage();
-    await settingsPage.goToSection('Bank Sync');
+    await settingsPage.goToSection('Connections');
 
-    return new BankSyncPage(this.page);
+    const connectionsPage = new ConnectionsPage(this.page);
+    await connectionsPage.waitFor();
+    return connectionsPage;
+  }
+
+  async goToPortfolioPage() {
+    await this.page.getByRole('link', { name: 'Portfolio' }).click();
+
+    const portfolioPage = new PortfolioPage(this.page);
+    await portfolioPage.waitFor();
+    return portfolioPage;
   }
 
   async goToSettingsPage() {
@@ -175,9 +186,9 @@ export class Navigation {
   async createAccount(data: AccountEntry) {
     await this.openAccountNavigation();
     await this.page.getByRole('button', { name: 'Add account' }).click();
-    // With a server, the app first offers bank sync or a local account.
+    // The app first offers to connect through Plaid or to add one by hand.
     await this.page
-      .getByRole('button', { name: 'Create a local account' })
+      .getByRole('button', { name: 'Add an account by hand' })
       .click();
 
     // Wait for the form heading to confirm it is fully mounted before

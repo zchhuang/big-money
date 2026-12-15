@@ -196,7 +196,7 @@ function renderPage(entry = '/inbox') {
               </>
             }
           />
-          <Route path="/bank-sync" element={<Landed />} />
+          <Route path="/connections" element={<Landed />} />
           <Route path="/more" element={<Landed />} />
           <Route path="/settings/general" element={<Landed />} />
         </Routes>
@@ -295,7 +295,7 @@ describe('AlertsPage', () => {
     status: string;
     hint: string;
   }>)(
-    'says $name in the words of its Bank Sync row',
+    'says $name in the words of its Connections row',
     async ({ payload, status, hint }) => {
       alerts = [alert('a', payload)];
       renderPage();
@@ -347,7 +347,7 @@ describe('AlertsPage', () => {
     expect(await rowIn('Dismissed', 'Fixture a')).toBeInTheDocument();
   });
 
-  it('offers only Open Bank Sync on a dismissed alert', async () => {
+  it('offers only Open Connections on a dismissed alert', async () => {
     alerts = [alert('a', {}, { isDismissed: true, isRead: true })];
     renderPage();
     await userEvent.click(
@@ -355,7 +355,7 @@ describe('AlertsPage', () => {
     );
     const row = await rowIn('Dismissed', 'Fixture a');
     expect(
-      within(row).getByRole('button', { name: 'Open Bank Sync' }),
+      within(row).getByRole('button', { name: 'Open Connections' }),
     ).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: 'Dismiss' })).toBeNull();
   });
@@ -430,7 +430,7 @@ describe('AlertsPage', () => {
     ).toBeInTheDocument();
     expect(within(posted).getByText('2h ago')).toBeInTheDocument();
     expect(
-      within(posted).queryByRole('button', { name: 'Open Bank Sync' }),
+      within(posted).queryByRole('button', { name: 'Open Connections' }),
     ).toBeNull();
     expect(
       within(posted).getByRole('button', { name: 'Dismiss' }),
@@ -470,7 +470,7 @@ describe('AlertsPage', () => {
     ).toBeInTheDocument();
     expect(within(batch).getByText('3 more')).toBeInTheDocument();
     expect(
-      within(batch).queryByRole('button', { name: 'Open Bank Sync' }),
+      within(batch).queryByRole('button', { name: 'Open Connections' }),
     ).toBeNull();
   });
 
@@ -494,7 +494,7 @@ describe('AlertsPage', () => {
       within(low).getByText('Below the $200.00 you set.'),
     ).toBeInTheDocument();
     expect(
-      within(low).queryByRole('button', { name: 'Open Bank Sync' }),
+      within(low).queryByRole('button', { name: 'Open Connections' }),
     ).toBeNull();
     expect(
       within(low).getByRole('button', { name: 'Dismiss' }),
@@ -574,6 +574,17 @@ describe('AlertsPage', () => {
       hint: 'No backup has been made yet. Check the server log or /health for details.',
     },
     {
+      name: 'backups not set up, pointing to Settings',
+      payload: {
+        reason: 'no-key',
+        lastSuccessAt: null,
+        lastFailureAt: null,
+        code: null,
+      },
+      status: '! not set up',
+      hint: 'Backups are on, but no backup key is saved yet. Open Settings to save one.',
+    },
+    {
       name: 'backups that could not go off-site, by how many',
       payload: {
         reason: 'failed',
@@ -591,7 +602,7 @@ describe('AlertsPage', () => {
     status: string;
     hint: string;
   }>)(
-    'says $name, with Dismiss and no Bank Sync',
+    'says $name, with Dismiss and no Connections link',
     async ({ payload, status, hint }) => {
       alerts = [
         {
@@ -608,10 +619,32 @@ describe('AlertsPage', () => {
         within(row).getByRole('button', { name: 'Dismiss' }),
       ).toBeEnabled();
       expect(
-        within(row).queryByRole('button', { name: 'Open Bank Sync' }),
+        within(row).queryByRole('button', { name: 'Open Connections' }),
       ).toBeNull();
     },
   );
+
+  it('says the backup key changed, and that backups before then need the old key', async () => {
+    alerts = [
+      {
+        ...alert('key', {}, { severity: 'info' }),
+        type: 'backup.key-changed',
+        payload: { changedAt: '2026-11-03T12:00:00.000Z' },
+      },
+    ];
+    renderPage();
+    const row = await rowIn('Needs you', 'Backup key changed');
+    expect(within(row).getByText('key changed')).toBeInTheDocument();
+    expect(
+      within(row).getByText(
+        'Keep your old key: backups made before Nov 3, 2026 need it.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Dismiss' })).toBeEnabled();
+    expect(
+      within(row).queryByRole('button', { name: 'Open Connections' }),
+    ).toBeNull();
+  });
 
   it('says a backup resolved a moment ago resolved just now, with no actions', async () => {
     alerts = [
@@ -630,7 +663,7 @@ describe('AlertsPage', () => {
     const row = await rowIn('Resolved', 'Server backups');
     expect(within(row).getByText('resolved just now')).toBeInTheDocument();
     expect(
-      within(row).getByText('Backups are working again.'),
+      within(row).getByText('Backups no longer need attention.'),
     ).toBeInTheDocument();
     expect(within(row).queryByRole('button')).toBeNull();
   });
@@ -654,16 +687,16 @@ describe('AlertsPage', () => {
     expect(calls.filter(([name]) => name === 'alerts-mark-read')).toEqual([]);
   });
 
-  it('opens Bank Sync from an alert', async () => {
+  it('opens Connections from an alert', async () => {
     alerts = [alert('a', {})];
     renderPage();
     const row = await rowIn('Needs you', 'Fixture a');
     await userEvent.click(
-      within(row).getByRole('button', { name: 'Open Bank Sync' }),
+      within(row).getByRole('button', { name: 'Open Connections' }),
     );
-    // Bank Sync opens on the alert's own connection.
+    // Connections opens on the alert's own connection.
     expect(screen.getByTestId('landed')).toHaveTextContent(
-      '/bank-sync?connection=item-a',
+      '/connections?connection=item-a',
     );
   });
 

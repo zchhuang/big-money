@@ -79,7 +79,7 @@ function backupAttention(raw: unknown): AlertPayloads['backup.attention'] {
     rawCode === null ? null : isBackupProblem(rawCode) ? rawCode : undefined;
   const skipped = field(raw, 'skipped');
   if (
-    (reason !== 'failed' && reason !== 'stale') ||
+    (reason !== 'failed' && reason !== 'stale' && reason !== 'no-key') ||
     lastSuccessAt === undefined ||
     lastFailureAt === undefined ||
     code === undefined ||
@@ -262,9 +262,21 @@ function transactionLarge(raw: unknown): AlertPayloads['transaction.large'] {
   };
 }
 
+function backupKeyChanged(raw: unknown): AlertPayloads['backup.key-changed'] {
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('alert-payload-invalid');
+  }
+  const changedAt = field(raw, 'changedAt');
+  if (typeof changedAt !== 'string' || Number.isNaN(Date.parse(changedAt))) {
+    throw new Error('alert-payload-invalid');
+  }
+  return { changedAt };
+}
+
 const parsers: { [T in AlertType]: (raw: unknown) => AlertPayloads[T] } = {
   'connection.attention': connectionAttention,
   'backup.attention': backupAttention,
+  'backup.key-changed': backupKeyChanged,
   'transaction.large': transactionLarge,
   'balance.low': balanceLow,
   'channel.push_stopped': channelStopped,

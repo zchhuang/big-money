@@ -5,7 +5,9 @@ server writes an encrypted copy of everything it holds to a folder you choose,
 and restores it onto an empty data folder with one command. Code:
 `packages/sync-server/src/backups/`.
 
-**Status (M3):** an optional off-site copy to an S3-compatible bucket
+**Status (M2.1):** backups are on by default, into the data folder, with a
+backup key the owner makes in the app ([On by default](#on-by-default)).
+**M3:** an optional off-site copy to an S3-compatible bucket
 (B2, R2), on top of M2's scheduled backups, pruning, a backup before every
 upgrade's migrations and a `/health` status, and M1's backups on demand
 (`backup:now`) and restore. The off-site code is tested against a local S3
@@ -52,7 +54,9 @@ would link banks again, and sealed history is gone.
 
 ## Set up
 
-Run from the repository root.
+Most owners need only [On by default](#on-by-default): make the key in the
+app. This section is the environment setup, for a folder of your choosing or
+a key made on the server. Run from the repository root.
 
 1. Make the backup key. Name a file that does not exist yet:
 
@@ -99,9 +103,96 @@ Run from the repository root.
    schedule. Check it (next sections), then run the
    [drill](#the-restore-drill).
 
-With neither `BACKUP_DIR` nor `BACKUP_RECIPIENTS` set, the server makes no
-backups and runs as stock Actual. With only one of them set, every scheduled
-backup fails and says which one is missing.
+With neither set, backups are [on by default](#on-by-default): the default
+folder, and the key from the app. With only `BACKUP_DIR` set, the key comes
+from the app; with only `BACKUP_RECIPIENTS`, backups go to the default
+folder. `BACKUP=off` turns them off.
+
+## On by default
+
+Backups are on unless you turn them off (M2.1). A server with no backup
+settings at all keeps them in `<data folder>/backups`, a folder only you can
+read, and waits for a backup key. Until there is one, nothing can be
+encrypted, so nothing is backed up. The server owner gets a
+`backup.attention` alert ("not set up"), and `/health` says
+`"status": "attention"` (only the owner sees why).
+
+**Set the key in the app.** In Settings → Data → Server backups, the server
+owner chooses _Make a backup key_.
+
+- The app makes the key pair itself and shows the key file once, in the same
+  format as `backup:keygen`, `# public key:` line included. Copy it or
+  download it, and save it in your password manager and on paper.
+- After you tick _I saved this key somewhere other than this server_ and
+  choose _Turn on backups_, the app sends the server **only the public key**.
+  The private key never reaches the server, the network or a log. The app
+  keeps no copy once the step closes; the browser frees it as it frees any
+  page text.
+- Settings then shows the public key the server stored (`age1…`). **Check it
+  matches the `# public key:` line in your saved key.** If it doesn't, the
+  key was changed on its way to the server: make a new key (below).
+- The first backup runs at once, then nightly.
+
+**Make a new backup key** (Settings → Server backups, owner only) replaces
+the key, for a lost key file or a mismatch. It asks first and says why:
+backups made until then still need the old private key, so keep it. The new
+key opens only the backups made after it is saved. The server accepts a
+replacement only when the app asks for one (`replace`), so a second window
+or a double click cannot overwrite a key silently. Each change logs a line
+with the time and the owner's user id, never key material:
+
+```text
+Backup key changed at 2026-12-01T09:30:00.000Z by the server owner (user <id>). Backups made before then still need the old key.
+```
+
+and, with alerts on, puts an info alert in the owner's inbox: _Backup key
+changed. Keep your old key: backups made before <date> need it._
+
+The app makes keys only in a secure context: over HTTPS, at `localhost`, or
+in the desktop app. The web app already needs one to start at all (browsers
+give it `SharedArrayBuffer` only there), so over a plain-HTTP address, such as
+a Tailscale address without HTTPS, you see its startup error, not Settings.
+If the key step ever runs without a secure context, it says _Open Big Money
+over HTTPS or in the desktop app to set up backups_ and makes nothing: a page
+served over plain HTTP could be changed on its way to you to take the key.
+You can also use `backup:keygen` on the server and set `BACKUP_RECIPIENTS`
+instead.
+
+**Same-disk backups.** A backup on the server's own disk covers a damaged
+database or a bad upgrade, **not losing the disk**. Settings says so. For that, set `BACKUP_DIR` to an
+external disk, or add an [off-site copy](#off-site-copy-optional).
+
+**Turn them off** with _Turn off_ in Settings, or `BACKUP=off` in the
+server's environment, which the app cannot override.
+
+- Off means nothing new is backed up, and nothing is copied off-site either
+  (a copy already queued finds them off and does nothing). Backups already
+  made stay where they are, here and in the bucket.
+- An open backup alert resolves. Settings says "Backups are off", and
+  `/health` leaves `backups` out.
+- With `BACKUP=off`, the server runs no backup job at all, as stock Actual.
+
+**What the environment sets wins.** `BACKUP_DIR` replaces the default folder.
+`BACKUP_RECIPIENTS` replaces the app's key, and Settings shows it read-only.
+A setup with both, from before M2.1, behaves exactly as before. Only the
+server owner (the account that set up the server) sees or changes these
+settings.
+
+**Upgrades without a key.** The backup before an upgrade needs a key. With
+none yet, the server logs `Upgrading without a backup first: no backup key
+is saved yet` and upgrades, rather than hold you on an old version with no
+way to set one.
+
+**Restoring onto the same data folder.** Restore leaves `<data
+folder>/backups` alone, and so a `BACKUP_DIR` at the top of the data folder
+(whatever its name), and the folder of the backup being restored. A target
+that holds only these counts as empty, and `--replace` moves everything else
+aside but not the backups. So you can restore from a backup inside the
+folder you are restoring. A `BACKUP_DIR` deeper inside the data folder
+(`<data>/server-files/backups`) would move aside with its parent, so
+restore refuses it before changing anything; move it to the top of the data
+folder or outside it. A backup never contains the backup folders: it holds
+only the server's database, the budgets and `.migrate`.
 
 ## Scheduled backups
 
@@ -157,10 +248,11 @@ in for versions; the backup's manifest lists every migration it holds.) The
 so the 03:00 run on upgrade day, or a `backup:now`, never replaces the last
 backup before an upgrade. Older ones are deleted.
 
-**`/health`** shows, with backups configured:
+**`/health`** shows, with backups on:
 
 ```json
 "backups": {
+  "status": "ok",
   "lastSuccessAt": "2026-12-12T03:00:01.000Z",
   "lastFailureAt": null,
   "failing": false,
@@ -168,14 +260,18 @@ backup before an upgrade. Older ones are deleted.
 }
 ```
 
-`failing` is true when the latest attempt failed (a retry may still be
-due); `stale` when no backup succeeded in the last 48 hours. The route is
-unauthenticated, so it shows only times and flags, never a path or a
-reason; the reason is in the server log. It covers scheduled backups, not
+`status` is `ok` or `attention`: attention when the latest attempt failed
+(`failing`; a retry may still be due), no backup succeeded in the last 48
+hours (`stale`), the off-site copy failed or skipped backups, or no key is
+saved yet (then `status` is all it shows). With backups off, `backups` is
+left out. The route is unauthenticated, so it shows only times and flags,
+never a path, a key or a reason; the owner sees why in Settings and the
+alert, and the reason is in the server log. It covers scheduled backups, not
 `backup:now` or the backup before migrations.
 
-**The alert.** Backup alerts need alerts enabled, and alerts are on only
-when Plaid is configured. Then the server owner gets a `backup.attention`
+**The alert.** Backup alerts need alerts enabled, and alerts are on when
+the server has its vault key (`PLAID_ENCRYPTION_KEY`), with or without
+Plaid: alerts are sealed with it. Then the server owner gets a `backup.attention`
 alert ([ALERTS.md](ALERTS.md)) when a scheduled backup fails for good (an
 action) or none has succeeded in 48 hours (a warning). It says what went
 wrong in a fixed phrase, never a path, and resolves after the next
@@ -507,7 +603,8 @@ volume either. The backup folder may be anywhere.
   **moved** into `<folder>/.before-restore-<time>/`, never deleted, and
   **never pruned automatically**: remove it yourself once the restored server
   works. The folder itself is never renamed, so this works when it is a mount
-  point (Docker's `/data`).
+  point (Docker's `/data`). The backup folders stay where they are
+  ([restoring onto the same data folder](#on-by-default)).
 - `--without-vault-key`: restore a backup with sealed data when the vault key
   is lost. Sealed bank data stays unreadable; you link banks again.
 - `--allow-unknown`: restore a backup this server's history does not record,

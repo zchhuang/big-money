@@ -18,6 +18,17 @@ planning targets, not claims of completed features or assigned agent tasks.
   workstreams, with shared data contracts rather than one large feature branch.
 - Portfolio work starts with visibility, analysis, and proposed allocation changes.
   Trade execution needs a separate user decision and scope.
+- **Plaid is the only way to connect accounts (owner, 2026-12-14).** Big Money
+  is positioned like Copilot Money: connect institutions once through Plaid
+  (bank accounts, cards, investments, loans) and the app keeps them current.
+  Actual's own bank-sync providers (GoCardless, SimpleFIN, Pluggy.ai, Enable
+  Banking, Akahu), its provider setup, its automatic sync interval and the
+  per-account link/sync-with-provider choices are out of the UI; one
+  Connections page replaces Bank Sync. Hand-entered accounts and file import
+  stay as secondary ways in. Provider code on the server and in loot-core is
+  kept, unreachable. An account a budget still has on Actual's sync keeps
+  "Unlink account", which makes it a plain account. W2.3's "replace Actual's
+  own bank sync" is dropped for the same reason.
 
 ## Current Baseline
 
@@ -630,12 +641,15 @@ Imports and backfills are previewed before anything is written, and rows
 the budget already has are adopted, not duplicated (slice 1). Rows the
 sync will not change are listed with why and what ends the hold (slice 2).
 
+Slice 4, source replacement, is done: a re-linked Item's account replaces
+the old one in the budget, adopting its rows, with a preview, the write and
+an exact undo (M2a #108, M2b #111). Replacing Actual's own bank sync is
+**dropped**: Big Money is Plaid-only (owner's decision, 2026-12-14). An
+account on Actual's own sync holds every overlap and is told to unlink
+first.
+
 Not done in W2.3:
 
-- **Slice 4, source replacement:** moving an account from one source or
-  link to another (a re-linked Item, Actual's own bank sync, a file import)
-  without duplicates or lost edits. Today an account on Actual's own sync
-  holds every overlap and is told to unlink first.
 - **Slice 5, reprocessing with balance history:** replaying stored source
   data after a rule change, and keeping each account's balance over time.
 - Replayable migrations beyond replay of the stored observations.
@@ -781,7 +795,16 @@ two, L three or more.
     balance is unknown until the price arrives; transfers in and reconciled
     months are explained in the balance check; the server refuses an
     on-budget investment mapping too. The Plaid Sandbox run is not done
-    yet (unverified, blocked on the owner). _Depends on:_ W2.1; W6.1
+    yet (unverified, blocked on the owner).
+  - _Portfolio overview screen (M3a, `claude/w5-1-m3a-overview`):_ `/portfolio`,
+    on the desktop top bar and the phone More page. A Stat Strip of value,
+    unrealized gain and cash per currency, then each account with its value,
+    gain, as-of date and status in Source Health's words. Empty, unavailable,
+    stale, partial, unreconciled and error states (the error keeps the last
+    figures); an unknown value or gain reads "unknown", never $0
+    (`PortfolioPage.test.tsx`). An e2e run loads the fixture brokerage on a
+    server of its own (`portfolio.test.ts`). The Account holdings screen is
+    M3b. _Depends on:_ W2.1; W6.1
     profiles own the records; W8.1 for the daily snapshot job (manual refresh
     until it is registered); W1.2 before relying on real Fidelity data.
 
@@ -962,7 +985,7 @@ inbox screen at `/inbox` with an unread count in the navigation, is on main
 (#88). Milestone 4 (large transactions, low balances, the daily summary and
 their settings) is planned in four PRs in `plans/alerts.md`. Phone delivery
 (M3) is implemented through Bark, end-to-end encrypted, with quiet hours,
-a delivery log and a lock-screen choice (L028).
+a delivery log and a lock-screen choice (L029).
 
 **Owns:** alert sources, the alert model and inbox, per-person preferences,
 delivery channels and their log. Other workstreams raise their alerts

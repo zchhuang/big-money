@@ -27,13 +27,13 @@ import { UserAccessPage } from './admin/UserAccess/UserAccessPage';
 import { UserDirectoryPage } from './admin/UserDirectory/UserDirectoryPage';
 import { AlertsPage } from './alerts/AlertsPage';
 import { AppNavigation } from './AppNavigation';
+import { ConnectionsRedirect } from './banksync/ConnectionsRedirect';
 import { BankSyncStatus } from './BankSyncStatus';
 import { CommandBar } from './CommandBar';
 import { ContextMenu } from './ContextMenu';
 import { EnableBankingCallback } from './EnableBankingCallback';
 import { FeatureErrorFallback } from './FeatureErrorFallback';
 import { GlobalKeys } from './GlobalKeys';
-import { MobileBankSyncAccountEditPage } from './mobile/banksync/MobileBankSyncAccountEditPage';
 import { MobileDashboardNavTabs } from './mobile/MobileDashboardNavTabs';
 import { MobileNavTabs } from './mobile/MobileNavTabs';
 import { MorePage } from './mobile/MorePage';
@@ -41,6 +41,7 @@ import { TransactionEdit } from './mobile/transactions/TransactionEdit';
 import { NotificationsPage } from './news/NotificationsPage';
 import { Notifications } from './Notifications';
 import { MobilePageHeaderProvider, MobilePageHeaderSlot } from './Page';
+import { PortfolioPage } from './portfolio/PortfolioPage';
 import { Reports } from './reports';
 import { NarrowAlternate, WideComponent } from './responsive';
 import { ReviewQueuePage } from './review/ReviewQueuePage';
@@ -123,6 +124,7 @@ export function FinancesApp() {
 
   const multiuserEnabled = useMultiuserEnabled();
 
+  // Brings Plaid data into the budget on the chosen interval.
   useAutomaticBankSync();
   useNewsNotification();
 
@@ -362,18 +364,10 @@ export function FinancesApp() {
                         </ErrorBoundary>
                       }
                     />
+                    {/* Bank Sync became Connections; old links still land. */}
                     <Route
-                      path="/bank-sync/account/:accountId/edit"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <WideNotSupported redirectTo="/settings/bank-sync">
-                            <MobileBankSyncAccountEditPage />
-                          </WideNotSupported>
-                        </ErrorBoundary>
-                      }
+                      path="/bank-sync/*"
+                      element={<ConnectionsRedirect to="/connections" />}
                     />
                     <Route
                       path="/payees"
@@ -410,15 +404,15 @@ export function FinancesApp() {
                       }
                     />
                     <Route
-                      path="/bank-sync"
+                      path="/connections"
                       element={
-                        <SidebarMenuRoute id="bank-sync">
+                        <SidebarMenuRoute id="connections">
                           <ErrorBoundary
                             FallbackComponent={FeatureErrorFallback}
                             resetKeys={[location.pathname]}
                           >
                             <View style={{ flexShrink: 0, paddingTop: 10 }}>
-                              <NarrowAlternate name="BankSync" />
+                              <NarrowAlternate name="Connections" />
                             </View>
                           </ErrorBoundary>
                         </SidebarMenuRoute>
@@ -430,6 +424,7 @@ export function FinancesApp() {
                     />
                     {/* The server's alert routes are /alerts. */}
                     <Route path="/inbox" element={<AlertsPage />} />
+                    <Route path="/portfolio" element={<PortfolioPage />} />
                     <Route path="/settings" element={<Settings />}>
                       <Route index element={<SettingsIndex />} />
                       <Route path="general" element={<GeneralSettings />} />
@@ -481,16 +476,22 @@ export function FinancesApp() {
                         }
                       />
                       <Route
-                        path="bank-sync"
+                        path="connections"
                         element={
-                          <SidebarMenuRoute id="bank-sync" isInSettings>
+                          <SidebarMenuRoute id="connections" isInSettings>
                             <ErrorBoundary
                               FallbackComponent={FeatureErrorFallback}
                               resetKeys={[location.pathname]}
                             >
-                              <NarrowAlternate name="BankSync" />
+                              <NarrowAlternate name="Connections" />
                             </ErrorBoundary>
                           </SidebarMenuRoute>
+                        }
+                      />
+                      <Route
+                        path="bank-sync"
+                        element={
+                          <ConnectionsRedirect to="/settings/connections" />
                         }
                       />
                       <Route path="advanced" element={<AdvancedSettings />} />
@@ -604,6 +605,7 @@ export function FinancesApp() {
                   />
                   <Route path="/schedules" element={<MobileNavTabs />} />
                   <Route path="/review" element={<MobileNavTabs />} />
+                  <Route path="/portfolio" element={<MobileNavTabs />} />
                   <Route path="*" element={null} />
                 </Routes>
               </MobilePageHeaderProvider>

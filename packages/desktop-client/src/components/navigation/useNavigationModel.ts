@@ -18,7 +18,7 @@ export function useNavigationModel(): NavigationModel {
     payees: itemDetails.payees.title,
     tags: itemDetails.tags.title,
     rules: itemDetails.rules.title,
-    'bank-sync': itemDetails['bank-sync'].title,
+    connections: itemDetails.connections.title,
   };
   return getNavigationModel({ availableItems, sidebarItems, titles, t });
 }

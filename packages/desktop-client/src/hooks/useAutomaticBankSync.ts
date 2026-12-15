@@ -1,8 +1,10 @@
 import { useEffect, useEffectEvent } from 'react';
 
 import type { AccountEntity } from '@actual-app/core/types/models';
+import { useQuery } from '@tanstack/react-query';
 
 import { useSyncAndDownloadMutation } from '#accounts';
+import { financialQueries, mappedAccountIds } from '#financial/queries';
 import { useAccounts } from '#hooks/useAccounts';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { useSyncedPref } from '#hooks/useSyncedPref';
@@ -35,72 +37,45 @@ export function parseBankSyncInterval(interval: string | undefined) {
 type IsAutomaticSyncDueArgs = {
   now: number;
   intervalMs: number;
-  /** Epoch ms of the last automatic sync attempted by this device. */
+  /** Epoch ms of the last automatic refresh attempted by this device. */
   lastAutomaticRun: number | undefined;
-  accounts: AccountEntity[];
-  /** Bank sync goes through the sync server, so it must be reachable. */
+  /** Open budget accounts mapped from a Plaid connection. */
+  mappedAccounts: AccountEntity[];
+  /** The refresh goes through the sync server, so it must be reachable. */
   isServerOnline: boolean;
 };
 
 /**
- * Decides whether an automatic bank sync should run right now.
+ * Decides whether an automatic refresh of Plaid-mapped accounts should run
+ * right now. Big Money connects accounts only through Plaid, so only mapped
+ * accounts count; Actual's own bank-sync links are not refreshed.
  *
- * The *oldest* successful sync across linked accounts is the reference point,
- * so a single account being refreshed does not hold back the others.
- *
- * A sync covers every linked account rather than just the overdue ones, because
- * the underlying sync mutation takes one account or all of them and refuses to
- * run in parallel. So an account that synced recently can be swept along early
- * — bounded at one extra refresh per interval, which is the lesser problem.
- *
- * Because `last_sync` is synced between devices, manual syncs and syncs from
- * other devices still count, so several open devices don't multiply the number
- * of requests made to the bank.
+ * The server's jobs keep collecting from Plaid; this brings what they
+ * collected into the budget (`financial-sync`) without a click. Plaid writes
+ * no `last_sync` on budget accounts, so this device's last attempt is the
+ * reference point.
  */
 export function isAutomaticSyncDue({
   now,
   intervalMs,
   lastAutomaticRun,
-  accounts,
+  mappedAccounts,
   isServerOnline,
 }: IsAutomaticSyncDueArgs) {
-  if (intervalMs <= 0) {
+  if (intervalMs <= 0 || !isServerOnline) {
     return false;
   }
 
-  if (!isServerOnline) {
+  if (!mappedAccounts.some(({ closed, tombstone }) => !closed && !tombstone)) {
     return false;
   }
 
-  const linkedAccounts = accounts.filter(
-    ({ bank, closed, tombstone }) => !!bank && !closed && !tombstone,
-  );
-
-  if (linkedAccounts.length === 0) {
-    return false;
-  }
-
-  // Don't retry immediately if the previous attempt failed — a failed sync
-  // never updates `last_sync`, so without this an account that consistently
-  // errors would be retried on every check.
-  if (lastAutomaticRun != null && now - lastAutomaticRun < intervalMs) {
-    return false;
-  }
-
-  // No zero seed here: an account that has never synced parses to 0, which is
-  // already the oldest possible value and makes the sync due.
-  const oldestSync = Math.min(
-    ...linkedAccounts.map(
-      ({ last_sync }) => parseInt(last_sync ?? '0', 10) || 0,
-    ),
-  );
-
-  return now - oldestSync >= intervalMs;
+  return lastAutomaticRun == null || now - lastAutomaticRun >= intervalMs;
 }
 
 /**
- * Periodically runs bank sync while the app is open, based on the
- * `bank-sync-interval` preference.
+ * Periodically brings Plaid data into the budget while the app is open,
+ * based on the `bank-sync-interval` preference.
  */
 export function useAutomaticBankSync() {
   const [interval] = useSyncedPref('bank-sync-interval');
@@ -108,6 +83,13 @@ export function useAutomaticBankSync() {
     'bankSync.lastAutomaticRun',
   );
   const { data: accounts = [] } = useAccounts();
+  const { data: financialAccounts = [] } = useQuery(
+    financialQueries.accounts(),
+  );
+  const mappedIds = mappedAccountIds(financialAccounts);
+  const mappedAccounts = accounts.filter(account =>
+    mappedIds.includes(account.id),
+  );
   const syncAndDownload = useSyncAndDownloadMutation();
   const serverStatus = useSyncServerStatus();
 
@@ -121,7 +103,7 @@ export function useAutomaticBankSync() {
         now,
         intervalMs,
         lastAutomaticRun,
-        accounts,
+        mappedAccounts,
         isServerOnline: serverStatus === 'online',
       })
     ) {
@@ -141,5 +123,7 @@ export function useAutomaticBankSync() {
 
     const timer = setInterval(maybeSync, CHECK_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [intervalMs]);
+    // Checked again as soon as mapped accounts load or the server comes
+    // online, so the first refresh after opening does not wait a minute.
+  }, [intervalMs, mappedAccounts.length, serverStatus]);
 }

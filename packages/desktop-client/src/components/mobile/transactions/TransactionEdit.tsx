@@ -2051,7 +2051,7 @@ function TransactionEditUnconnected({
             onPress={() => {
               dispatch(
                 pushModal({
-                  modal: { name: 'add-account', options: {} },
+                  modal: { name: 'add-account' },
                 }),
               );
             }}

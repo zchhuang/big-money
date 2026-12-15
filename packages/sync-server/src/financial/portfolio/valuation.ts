@@ -100,8 +100,13 @@ function weightOf(value: bigint, total: bigint) {
 
 export type SnapshotValuation = {
   holdings: PortfolioHolding[];
-  total: Money;
-  cash: Money;
+  /**
+   * Sum of the known values; partial when `unknownValues` > 0. Null when
+   * no holding's value is known: unknown, never zero.
+   */
+  total: Money | null;
+  /** Null with `total`. */
+  cash: Money | null;
   /** Null when no holding's gain is known; partial when `unknownBasis` > 0. */
   unrealizedGain: Money | null;
   unknownValues: number;
@@ -218,10 +223,13 @@ export function valueSnapshot(
     if (right === null) return -1;
     return left > right ? -1 : 1;
   });
+  // A snapshot with holdings and not one value known has an unknown total,
+  // not a zero one. An empty snapshot is a known zero.
+  const isUnknown = positions.length > 0 && unknownValues === positions.length;
   return {
     holdings,
-    total: money(currency, total),
-    cash: money(currency, cash),
+    total: isUnknown ? null : money(currency, total),
+    cash: isUnknown ? null : money(currency, cash),
     // No known gain is an unknown gain, never zero.
     unrealizedGain: knownBasis === 0 ? null : money(currency, gain),
     unknownValues,

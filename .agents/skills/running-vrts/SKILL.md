@@ -80,6 +80,10 @@ Run all yarn commands from the repo root.
 
    Each run claims the server (`e2e/global-setup.ts` signs up its owner), so
    stop it (SIGTERM removes its data) and start a fresh one for every run.
+   The portfolio tests (`e2e/portfolio*.test.ts`) need a second server of
+   their own, started the same way on another port with
+   `E2E_SERVER_FINANCIAL=1`, and `E2E_PORTFOLIO_START_URL` pointing at it in
+   the docker command; without it they do not run.
 
 3. Run the Playwright docker image directly. The `bin/run-vrt` wrapper passes
    `-it`, which fails without a TTY, so in an agent shell invoke docker

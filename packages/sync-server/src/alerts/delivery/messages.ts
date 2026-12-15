@@ -99,6 +99,11 @@ function detailed(alert: AlertView): { title: string; body: string } {
         title: 'Server backups need you',
         body: 'Open Big Money to see what went wrong.',
       };
+    case 'backup.key-changed':
+      return {
+        title: 'Backup key changed',
+        body: 'Keep the old private key: backups made before need it.',
+      };
     case 'channel.push_stopped': {
       const label = 'label' in payload ? payload.label : 'a phone';
       return {
@@ -107,7 +112,8 @@ function detailed(alert: AlertView): { title: string; body: string } {
       };
     }
     default:
-      break;
+      // A new alert type needs its own words here.
+      alert.type satisfies never;
   }
   return { title: 'Big Money', body: 'Something needs you.' };
 }
@@ -128,6 +134,10 @@ const GENERIC: Record<AlertView['type'], { title: string; body: string }> = {
   },
   'backup.attention': {
     title: 'Server backups need you',
+    body: 'Open Big Money to see it.',
+  },
+  'backup.key-changed': {
+    title: 'Backup key changed',
     body: 'Open Big Money to see it.',
   },
   'channel.push_stopped': {

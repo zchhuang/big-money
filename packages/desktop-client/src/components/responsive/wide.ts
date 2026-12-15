@@ -13,7 +13,7 @@ export { ManageRulesPage as RuleEdit } from '#components/ManageRulesPage';
 export { ManagePayeesPage as Payees } from '#components/payees/ManagePayeesPage';
 export { ManagePayeesPage as PayeeEdit } from '#components/payees/ManagePayeesPage';
 
-export { BankSync } from '#components/banksync';
+export { Connections } from '#components/banksync';
 
 export { UserDirectoryPage } from '#components/admin/UserDirectory/UserDirectoryPage';
 

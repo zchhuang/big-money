@@ -120,7 +120,9 @@ export {
   connectionAttention,
   connectionKey,
 } from './sources/connection-attention';
+export { channelAttention } from './sources/channel-attention';
 export { backupAttention } from './sources/backup-attention';
+export { backupKeyChanged } from './sources/backup-key-changed';
 export {
   readLargeTransactions,
   readLowBalances,

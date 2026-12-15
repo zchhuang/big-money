@@ -13,6 +13,8 @@ export type BackupConfig = {
   timezone: string | null;
   /** Back up before startup applies pending migrations. */
   beforeMigrations: boolean;
+  /** `BACKUP=off`: no backups, and the app's switch cannot turn them on. */
+  off: boolean;
 };
 
 /** Daily at 03:00, the server's local time. */
@@ -27,16 +29,8 @@ export function readBackupConfig(env = process.env): BackupConfig {
     schedule: env.BACKUP_SCHEDULE?.trim() || DEFAULT_BACKUP_SCHEDULE,
     timezone: env.BACKUP_TIMEZONE?.trim() || null,
     beforeMigrations: env.BACKUP_BEFORE_MIGRATIONS?.trim() !== 'off',
+    off: env.BACKUP?.trim().toLowerCase() === 'off',
   };
-}
-
-/**
- * Backups are on when both a folder and a public key are set; with neither,
- * the server is stock Actual. One without the other is a mistake the job
- * reports, so it counts as on.
- */
-export function backupsConfigured(config: BackupConfig): boolean {
-  return config.directory !== null || config.recipients.length > 0;
 }
 
 /** The vault key from PLAID_ENCRYPTION_KEY, as the server parses it. */

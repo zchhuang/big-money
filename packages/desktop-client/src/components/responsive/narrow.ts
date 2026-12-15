@@ -13,5 +13,4 @@ export { CategoryPage as Category } from '#components/mobile/budget/CategoryPage
 export { MobilePayeesPage as Payees } from '#components/mobile/payees/MobilePayeesPage';
 export { MobilePayeeEditPage as PayeeEdit } from '#components/mobile/payees/MobilePayeeEditPage';
 
-export { MobileBankSyncPage as BankSync } from '#components/mobile/banksync/MobileBankSyncPage';
-export { MobileBankSyncAccountEditPage as BankSyncAccountEdit } from '#components/mobile/banksync/MobileBankSyncAccountEditPage';
+export { MobileConnectionsPage as Connections } from '#components/mobile/banksync/MobileConnectionsPage';

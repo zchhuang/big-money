@@ -7,7 +7,8 @@ import type { AccountBalance, Money } from '#financial/models';
 // with W5.2 and W5.3.
 
 type Valued = {
-  total: Money;
+  /** Null when no holding's value is known. */
+  total: Money | null;
   holdings: number;
   unknownValues: number;
   holdingBreaks: number;
@@ -40,6 +41,10 @@ export function reconcileValue(
     };
   }
   const { total } = valued;
+  // No value known: nothing to compare.
+  if (total === null) {
+    return { status: 'not-checked', reason: 'values-unknown' };
+  }
   if (
     broker.current.code !== total.code ||
     broker.current.scale !== total.scale

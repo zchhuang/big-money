@@ -182,7 +182,7 @@ describe('portfolio overview', () => {
     });
     expect(detail.account.source).toEqual(FIXTURE_SOURCE);
     expect(detail.account.total).toEqual(FIXTURE_TAXABLE_TOTAL);
-    expect(detail.history.map(p => [p.date, p.value.minor])).toEqual([
+    expect(detail.history.map(p => [p.date, p.value?.minor])).toEqual([
       ['2026-12-01', '327577'],
       ['2026-12-05', '34012'],
       // A read again after B: A's holdings are current from then on.
@@ -394,6 +394,76 @@ describe('portfolio overview', () => {
       unknownBasis: 1,
       reconciliation: { status: 'not-checked', reason: 'values-unknown' },
     });
+  });
+
+  // The screen's "unknown, never zero" (desktop-client PortfolioPage.test
+  // builds its payload from this shape).
+  it('gives an unknown value and cash, not zero, when every holding is unpriced', () => {
+    const unpriced = FIXTURE_IRA.map(position => ({
+      ...position,
+      price: null,
+      value: null,
+      costBasis: null,
+    }));
+    store.ingestBatch(
+      fixtureBrokerageBatch({
+        holdings: [{ sourceAccountId: 'fx-ira', positions: unpriced }],
+      }),
+    );
+    expect(summary('fx-ira')).toMatchObject({
+      state: 'valued',
+      total: null,
+      cash: null,
+      unrealizedGain: null,
+      holdings: FIXTURE_IRA.length,
+      unknownValues: FIXTURE_IRA.length,
+      reconciliation: { status: 'not-checked', reason: 'values-unknown' },
+    });
+    // The only valued account: the sum is unknown too.
+    expect(store.portfolioOverview({ now: friday }).totals).toEqual([
+      expect.objectContaining({
+        total: null,
+        cash: null,
+        unrealizedGain: null,
+        accounts: 1,
+        unknownValues: FIXTURE_IRA.length,
+      }),
+    ]);
+    const { history } = store.portfolioAccount(accountId('fx-ira'), {
+      now: friday,
+    });
+    expect(history.at(-1)).toMatchObject({
+      value: null,
+      unknownValues: FIXTURE_IRA.length,
+    });
+  });
+
+  it('adds up the known accounts, partial, beside one with every holding unpriced', () => {
+    store.ingestBatch(
+      fixtureBrokerageBatch({
+        holdings: [
+          { sourceAccountId: 'fx-taxable', positions: FIXTURE_TAXABLE },
+          {
+            sourceAccountId: 'fx-ira',
+            positions: FIXTURE_IRA.map(position => ({
+              ...position,
+              price: null,
+              value: null,
+              costBasis: null,
+            })),
+          },
+        ],
+      }),
+    );
+    const taxable = summary('fx-taxable');
+    expect(store.portfolioOverview({ now: friday }).totals).toEqual([
+      expect.objectContaining({
+        total: FIXTURE_TAXABLE_TOTAL,
+        cash: taxable.cash,
+        accounts: 2,
+        unknownValues: FIXTURE_IRA.length,
+      }),
+    ]);
   });
 
   it('is unreconciled when the broker total is off by more than a cent per holding', () => {

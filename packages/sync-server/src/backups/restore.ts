@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import Database from 'better-sqlite3';
 
@@ -34,6 +34,7 @@ import type {
   VaultCheck,
 } from './models';
 import { SERVER_LOCK_FILE, tryAcquireServerLock } from './server-lock';
+import { DEFAULT_BACKUP_FOLDER } from './settings';
 import { describeFile } from './snapshot';
 import {
   removeStaleStaging,
@@ -77,6 +78,12 @@ export type RestoreOptions = {
   withoutVaultKey?: boolean;
   /** Move a non-empty target aside instead of refusing. */
   replace?: boolean;
+  /**
+   * Folders that stay where they are when they sit in the target (BACKUP_DIR,
+   * the backup's own folder), as the default `backups` folder does. One
+   * deeper inside the target than its top level is refused.
+   */
+  keep?: string[];
   dryRun?: boolean;
   /** Every migration this server version has. */
   knownMigrations: string[];
@@ -134,7 +141,13 @@ export async function restoreBackup(
   }
   let restored = false;
   try {
-    const oldEntries = await dataEntries(target);
+    // The backup being restored stays too: its folder, or the file itself
+    // when it lies at the top of the target.
+    const archive = resolve(options.archive);
+    const oldEntries = await dataEntries(target, [
+      ...(options.keep ?? []),
+      dirname(archive) === resolve(target) ? archive : dirname(archive),
+    ]);
     if (oldEntries.length > 0 && !options.replace) {
       throw new BackupError('target-not-empty');
     }
@@ -350,14 +363,35 @@ async function swapContents(
   return aside;
 }
 
-// What in a data folder is data: everything but the lock, restore staging
-// and earlier move-asides.
-async function dataEntries(dir: string): Promise<string[]> {
+// The top-level names in `dir` of the folders to keep there. A folder
+// deeper inside would move aside with its parent: refused, before anything
+// is changed.
+function keptNames(dir: string, keep: string[]): Set<string> {
+  const names = new Set<string>([DEFAULT_BACKUP_FOLDER]);
+  for (const path of keep) {
+    const inside = relative(resolve(dir), resolve(path));
+    if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) {
+      continue;
+    }
+    const parts = inside.split(sep);
+    if (parts.length > 1) throw new BackupError('backups-inside-data');
+    names.add(parts[0]);
+  }
+  return names;
+}
+
+// What in a data folder is data: everything but the lock, restore staging,
+// earlier move-asides and the backup folders (the default one, BACKUP_DIR):
+// they stay where they are, hold the backups, perhaps the one being
+// restored, and are never data.
+async function dataEntries(dir: string, keep: string[]): Promise<string[]> {
+  const kept = keptNames(dir, keep);
   return (await fs.readdir(dir)).filter(
     name =>
       !name.startsWith(SERVER_LOCK_FILE) &&
       !name.startsWith(STAGING_PREFIX) &&
-      !name.startsWith(ASIDE_PREFIX),
+      !name.startsWith(ASIDE_PREFIX) &&
+      !kept.has(name),
   );
 }
 

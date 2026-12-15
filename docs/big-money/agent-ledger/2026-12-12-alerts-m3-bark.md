@@ -20,7 +20,7 @@
     delivery, quiet hours, lock screen); the inbox marks the alert a push
     opened (`?alert=id`) and sends a stopped phone to Settings.
   - **Docs:** ALERTS.md (Channels, Phone delivery with Bark source
-    citations, the owner's check list), L028, plans/alerts.md progress,
+    citations, the owner's check list), L029, plans/alerts.md progress,
     ROADMAP, a release note.
   - **After the review of #109:** rows claimed atomically before sending
     (`sending`, claim id, stale after 5 minutes), with the cap checked in
@@ -34,6 +34,8 @@
     on owning the server (`users.owner`), not on the ADMIN role, and checked
     again at every send (`BARK_SERVER_OWNER_ONLY`); results are written only
     by the run whose claim holds the row; the 16-byte GCM tag has a test.
+    After merging #107, #110 and #113: phone routes and the stopped-phone
+    alert follow the vault key, not Plaid, as alerts now do.
 - **Checks:** see the PR. Red under deliberate breaks before the final
   run: no auth tag on the ciphertext; suppression removed; collapse
   removed; the cap raised; quiet hours ignored; channels not scoped to

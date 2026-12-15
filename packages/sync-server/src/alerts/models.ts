@@ -45,8 +45,11 @@ export type ConnectionAttentionPayload = {
  * Times and a job error code only, never a path.
  */
 export type BackupAttentionPayload = {
-  /** `failed`: the last run failed for good; `stale`: none in 48 hours. */
-  reason: 'failed' | 'stale';
+  /**
+   * `failed`: the last run failed for good; `stale`: none in 48 hours;
+   * `no-key`: backups are on but no backup key is saved yet (M2.1).
+   */
+  reason: 'failed' | 'stale' | 'no-key';
   lastSuccessAt: string | null;
   lastFailureAt: string | null;
   /** For `failed`: what went wrong, from a closed set with fixed phrases. */
@@ -95,6 +98,15 @@ export type TransactionLargePayload =
   | LargeBatchPayload;
 
 /**
+ * `backup.key-changed`: the server owner replaced the backup key (W8.2
+ * M2.1). Backups made before `changedAt` still need the old private key.
+ * Informational, raised once per change, for the owner only.
+ */
+export type BackupKeyChangedPayload = {
+  changedAt: string;
+};
+
+/**
  * `balance.low`: a watched account's latest current balance is below the
  * threshold the profile set for it.
  */
@@ -120,6 +132,7 @@ export type BalanceLowEnding = 'recovered' | 'unwatched' | 'turned-off';
 export type AlertPayloads = {
   'connection.attention': ConnectionAttentionPayload;
   'backup.attention': BackupAttentionPayload;
+  'backup.key-changed': BackupKeyChangedPayload;
   'transaction.large': TransactionLargePayload;
   'balance.low': BalanceLowPayload;
   'channel.push_stopped': ChannelStoppedPayload;
@@ -139,6 +152,7 @@ export type AlertType = keyof AlertPayloads;
 export const ALERT_TYPES: readonly AlertType[] = [
   'connection.attention',
   'backup.attention',
+  'backup.key-changed',
   'transaction.large',
   'balance.low',
   'channel.push_stopped',
@@ -197,7 +211,10 @@ export type AlertSettingsChange = {
  * Condition types are open while their source reports them (a
  * `SourceReport`). Event types happen once (an `EventReport`).
  */
-export const EVENT_TYPES: readonly AlertType[] = ['transaction.large'];
+export const EVENT_TYPES: readonly AlertType[] = [
+  'transaction.large',
+  'backup.key-changed',
+];
 
 /** What a source says should be open. */
 export type AlertDraft<T extends AlertType = AlertType> = {
@@ -285,7 +302,6 @@ export type AlertList = {
   unread: number;
 };
 
-/** What applying a report changed; delivery (W10.2) notifies these. */
 /** A surfaced alert's change, as delivery queues it. */
 export type AlertOccurrence = {
   id: string;
@@ -295,6 +311,7 @@ export type AlertOccurrence = {
   dedupeKey: string;
 };
 
+/** What applying a report changed; delivery (W10.2) notifies these. */
 export type ApplyResult = {
   /** Alerts deleted because their subject is gone. */
   removed: string[];

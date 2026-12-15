@@ -265,7 +265,7 @@ function syncs(t: TFunction) {
 
 function elsewhere(t: TFunction) {
   return t(
-    'Reopen the account, or map the bank account to another account in Bank Sync.',
+    'Reopen the account, or map the bank account to another account in Connections.',
   );
 }
 

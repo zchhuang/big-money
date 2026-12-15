@@ -26,8 +26,8 @@ type ConnectionAlert = Extract<AlertEntity, { type: 'connection.attention' }>;
 type LargeAlert = Extract<AlertEntity, { type: 'transaction.large' }>;
 type LowAlert = Extract<AlertEntity, { type: 'balance.low' }>;
 
-// The alert carries the connection's health fields as Bank Sync read them;
-// the times Bank Sync shows beside them are not part of the alert.
+// The alert carries the connection's health fields as Connections read them;
+// the times Connections shows beside them are not part of the alert.
 function healthOf(alert: ConnectionAlert): BankConnectionHealth {
   const { state, action, code } = alert.payload;
   return {
@@ -220,7 +220,7 @@ function lowHint(t: TFunction, alert: LowAlert, language: string) {
 
 /**
  * An alert in the app's words. A connection alert uses the same functions
- * as its row on Bank Sync, so the two always say the same thing.
+ * as its row on Connections, so the two always say the same thing.
  */
 export function describeAlert(
   t: TFunction,
@@ -230,6 +230,20 @@ export function describeAlert(
 ): AlertText {
   if (alert.type === 'transaction.large') {
     return describeLarge(t, alert, now, language);
+  }
+  if (alert.type === 'backup.key-changed') {
+    const date = new Date(alert.payload.changedAt).toLocaleDateString(
+      language,
+      { year: 'numeric', month: 'short', day: 'numeric' },
+    );
+    return {
+      title: t('Backup key changed'),
+      status: { label: t('key changed'), tone: 'quiet' },
+      hint: t('Keep your old key: backups made before {{date}} need it.', {
+        date,
+      }),
+      when: openedOrResolved(t, alert, now),
+    };
   }
   if (alert.type === 'balance.low') {
     return describeLow(t, alert, now, language);
@@ -262,11 +276,22 @@ export function describeAlert(
       return {
         title,
         status: { label: t('resolved'), tone: 'ok' },
-        hint: t('Backups are working again.'),
+        // Fixed, or turned off in Settings: either way, nothing to do.
+        hint: t('Backups no longer need attention.'),
         when: resolvedWhen(t, resolvedAt, now),
       };
     }
     const { reason, code, lastSuccessAt, skipped } = alert.payload;
+    if (reason === 'no-key') {
+      return {
+        title,
+        status: { label: `! ${t('not set up')}`, tone: 'attention' },
+        hint: t(
+          'Backups are on, but no backup key is saved yet. Open Settings to save one.',
+        ),
+        when: since(t, alert, now),
+      };
+    }
     if (code === 'offsite-skipped') {
       return {
         title,

@@ -102,16 +102,15 @@ export function AutomaticSyncSettings() {
     >
       <View style={{ gap: 4 }}>
         <Text style={{ fontSize: 17, fontWeight: 600 }}>
-          <Trans>Automatic syncing</Trans>
+          <Trans>Automatic updates</Trans>
         </Text>
         <Paragraph
           style={{ fontSize: 15, color: theme.pageTextSubdued, margin: 0 }}
         >
           <Trans>
-            Download new transactions from your linked accounts in the
-            background while {{ appName: APP_NAME }} is open. A sync runs when
-            any account hasn't synced within the chosen interval, including
-            syncs from other devices.
+            Bring what your server collected from Plaid into the budget while{' '}
+            {{ appName: APP_NAME }} is open, so your connected accounts stay
+            current without pressing Refresh.
           </Trans>
         </Paragraph>
       </View>

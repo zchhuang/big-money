@@ -40,6 +40,7 @@ import { LanguageSettings } from './LanguageSettings';
 import { PhoneNotifications } from './PhoneNotifications';
 import { RepairTransactions } from './RepairTransactions';
 import { ResetCache, ResetSync } from './Reset';
+import { ServerBackups } from './ServerBackups';
 import { SettingsBackButton } from './SettingsBackButton';
 import { SettingsGroup } from './SettingsGroup';
 import { SettingsNav } from './SettingsNav';
@@ -296,6 +297,7 @@ export function GeneralSettings() {
         </SettingsGroup>
       )}
       <SettingsGroup title={t('Data')}>
+        {serverURL && <ServerBackups />}
         {isElectron() && <Backups />}
         <ExportBudget />
       </SettingsGroup>

@@ -14,7 +14,7 @@ const titles = {
   payees: 'Payees',
   tags: 'Tags',
   rules: 'Rules',
-  'bank-sync': 'Bank Sync',
+  connections: 'Connections',
 };
 
 const availableItems: SidebarMenuItem[] = [
@@ -35,13 +35,14 @@ describe('getNavigationModel', () => {
     t,
   });
 
-  it('puts the menu items, Accounts and Settings in the desktop top bar', () => {
+  it('puts the menu items, Accounts, Portfolio and Settings in the desktop top bar', () => {
     expect(model.desktop.map(link => link.path)).toEqual([
       '/budget',
       '/review',
       '/reports',
       '/schedules',
       '/accounts',
+      '/portfolio',
       '/inbox',
       '/settings',
     ]);
@@ -57,6 +58,7 @@ describe('getNavigationModel', () => {
       '/schedules',
       '/settings/payees',
       '/settings/rules',
+      '/portfolio',
       '/inbox',
       '/settings',
       '/notifications',

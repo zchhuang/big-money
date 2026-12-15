@@ -426,7 +426,11 @@ investment account into an on-budget account in the app and on the server
 (`/accounts/:id/map` takes `offBudget`, which only the app can see). Still
 derived from the
 snapshots: the server stores only which budget row holds each month (see
-FINANCIAL_DATA.md, Tracking accounts).
+FINANCIAL_DATA.md, Tracking accounts). The Portfolio overview screen is W5.1 M3a
+(`claude/w5-1-m3a-overview`): the app only reads the overview. Its e2e
+fixture comes from `/financial/dev/portfolio-fixture`, a route only a server
+with `NODE_ENV` `development` or `test` has; a deployment cannot load
+invented data into a profile.
 
 Decision (coordinator, W1.2 plan D1, 2026-12-11): W1.2 builds the ingest half
 of W5.1 in `financial/portfolio/`, following the approved W5 plan.
@@ -882,7 +886,24 @@ schedule that writes a backup and then prunes to 7 daily, 4 ISO-weekly and
 ever deleted); a read-only backup before startup applies pending migrations,
 which stops the upgrade if it fails; and `/health` times and flags; a `backup.attention` alert (W10) on the server owner's personal profile when a run fails for good or none succeeded in 48 hours. The
 backup job registers without Plaid, so backups alone start the job system.
-M3 (2026-12-12, branch `claude/w8-2-m3-offsite`): an optional off-site
+M2.1 (2026-12-12, branch `claude/w8-2-m2-1-backups-default`): on by
+default. With no `BACKUP_DIR` they go to `<data>/backups` (restore leaves
+it in place). The owner's switch and the **public** key are stored in a
+`backup_settings` row (migration `1797600000000-backup-settings`), read at
+each run. The key pair is made in the app (age in the browser, secure
+contexts only) and only the public half is posted to the owner-only
+`/backups` routes, so the server still never holds a key that opens a
+backup. `BACKUP=off`, `BACKUP_DIR` and `BACKUP_RECIPIENTS` win over the
+stored values, and off stops the off-site copy too. Replacing a stored key
+needs an explicit `replace`; the time is kept (`key_changed_at`), logged
+with the owner's user id, and raised as a `backup.key-changed` info event.
+Alerts are now gated on the vault key, not on Plaid: their payloads were
+always sealed with `PLAID_ENCRYPTION_KEY`, which other connectors use
+without Plaid too, so a server with backups and the key gets backup alerts.
+The unauthenticated `/health` says only `ok` or `attention` of backups,
+leaves them out when off, and never why (no key, same disk): that is the
+owner's, in Settings and the alert. Restore keeps a `BACKUP_DIR` at the top
+of the target and refuses one deeper inside. M3 (2026-12-12, branch `claude/w8-2-m3-offsite`): an optional off-site
 copy, `backups.offsite`, a separate `system` job that mirrors `BACKUP_DIR`
 into an S3-compatible bucket (`BACKUP_S3_…`, signed with `aws4fetch`'s
 SigV4 signer) after each backup and once per start, pruning the bucket with
@@ -1058,7 +1079,32 @@ Rejected:
   still puts the record in the CRDT log, for an undo that is worth having
   only on the device where the owner just replaced.
 
-### L028 — Phones are alert channels, end-to-end encrypted through Bark
+### L028 — Plaid is the only connector the app offers
+
+**Status:** implemented on `claude/plaid-only-connections` (2026-12-14,
+owner's decision). Contract: [PLAID.md](PLAID.md) (Connections Screen).
+
+- **One way in.** Accounts are connected only through Plaid, on Connections
+  (`components/banksync/`). The client no longer offers Actual's providers
+  (GoCardless, SimpleFIN, Pluggy.ai, Enable Banking, Akahu) or per-account
+  linking. Refresh, and the automatic update on the `bank-sync-interval`
+  pref, run `financial-sync` for Plaid-mapped accounts only.
+- **Hidden at the UI, kept below it.** Actual's provider code in
+  `sync-server` and `loot-core` (`accounts-bank-sync` and the provider
+  handlers) is unchanged and unreachable from the app, so a later removal
+  is a separate, server-side change.
+- **Budgets linked before.** An account already linked to one of Actual's
+  providers is no longer refreshed through it, and its menu keeps "Unlink
+  account" (`isOnActualBankSync`, desktop and phone, and the failed-update
+  banner) so it can become a plain account and then be mapped from Plaid.
+  W2.3's replacement of Actual's own sync is dropped.
+
+Rejected:
+
+- Deleting the provider modules from the server and loot-core in the same
+  change: it touches shared Actual code and migrations for no visible gain.
+
+### L029 — Phones are alert channels, end-to-end encrypted through Bark
 
 **Status:** implemented on `claude/alerts-m3-bark` (2026-12-12, W10 M3,
 plan `plans/alerts.md` M3 Bark spike, approved with the coordinator's

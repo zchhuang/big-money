@@ -11,22 +11,35 @@ import {
 import { OWNER_ENV } from './page-models/owner';
 
 /**
- * Claims the app server by signing up its first account, the owner every
- * test (but the accounts one) signs in as. The password is made here and
- * passed to the test workers in their environment only; the server and its
- * data are removed when the run ends.
+ * Claims the app server, and the portfolio server when the run has one, by
+ * signing up its first account: the owner every test (but the accounts one)
+ * signs in as. The password is made here and passed to the test workers in
+ * their environment only; the servers and their data are removed when the
+ * run ends.
  */
 // oxlint-disable-next-line import/no-default-export -- Playwright loads the default export
 export default async function globalSetup(config: FullConfig) {
-  const app = config.projects.find(project => project.name === 'app');
-  const baseURL = app?.use.baseURL;
-  if (!baseURL) {
+  const baseURLOf = (name: string) =>
+    config.projects.find(project => project.name === name)?.use.baseURL;
+  const appURL = baseURLOf('app');
+  if (!appURL) {
     throw new Error('The app project has no baseURL');
   }
 
   const email = `e2e-owner-${Date.now()}@example.test`;
   const password = randomBytes(24).toString('base64url');
 
+  await claim(appURL, email, password);
+  const portfolioURL = baseURLOf('portfolio');
+  if (portfolioURL) {
+    await claim(portfolioURL, email, password);
+  }
+
+  process.env[OWNER_ENV.email] = email;
+  process.env[OWNER_ENV.password] = password;
+}
+
+async function claim(baseURL: string, email: string, password: string) {
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({
@@ -49,7 +62,4 @@ export default async function globalSetup(config: FullConfig) {
   } finally {
     await browser.close();
   }
-
-  process.env[OWNER_ENV.email] = email;
-  process.env[OWNER_ENV.password] = password;
 }

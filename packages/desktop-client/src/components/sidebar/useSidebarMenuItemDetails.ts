@@ -35,6 +35,6 @@ export function useSidebarMenuItemDetails(): Record<
     payees: { title: t('Payees'), Icon: SvgUserGroup },
     tags: { title: t('Tags'), Icon: SvgTag },
     rules: { title: t('Rules'), Icon: SvgTuning },
-    'bank-sync': { title: t('Bank Sync'), Icon: SvgLibrary },
+    connections: { title: t('Connections'), Icon: SvgLibrary },
   };
 }

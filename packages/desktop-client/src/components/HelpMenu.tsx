@@ -14,6 +14,7 @@ import { useFeatureFlag } from '#hooks/useFeatureFlag';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 
+import { PLAID_SETUP_GUIDE_URL } from './banksync/ConnectionsUnavailable';
 import { useTour } from './tour/TourProvider';
 
 const getPageDocs = (page: string) => {
@@ -34,9 +35,9 @@ const getPageDocs = (page: string) => {
     case '/tags':
     case '/settings/tags':
       return 'https://actualbudget.org/docs/transactions/tags';
-    case '/bank-sync':
-    case '/settings/bank-sync':
-      return 'https://actualbudget.org/docs/advanced/bank-sync';
+    case '/connections':
+    case '/settings/connections':
+      return PLAID_SETUP_GUIDE_URL;
     case '/settings/experimental':
       return 'https://actualbudget.org/docs/experimental';
     case '/settings':
