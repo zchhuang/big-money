@@ -96,9 +96,9 @@ export function CompositionContent({
     ),
   });
 
-  const notes = totalNotes(t, accounts, sources);
+  const notes = totalNotes(t, accounts, sources, locale);
   if (months.some(month => month.isPartial)) {
-    notes.push(t('Dashed: before every account was added.'));
+    notes.push(t('Dashed: before every account counted.'));
   }
 
   return (
@@ -160,7 +160,7 @@ export function CompositionContent({
               color: CLASS_COLORS[entry],
             }))}
             totalLabel={t('Net worth')}
-            partialLabel={t('before every account was added')}
+            partialLabel={t('before every account counted')}
             formatValue={value =>
               isPrivate ? '…' : withMinus(format(value, 'financial'))
             }

@@ -1,4 +1,7 @@
+import * as monthUtils from '@actual-app/core/shared/months';
 import type { TFunction } from 'i18next';
+
+import type { useLocale } from '#hooks/useLocale';
 
 import { countUnmapped } from './buildAccounts';
 import type { WealthAccount } from './wealthModel';
@@ -9,6 +12,7 @@ export function totalNotes(
   t: TFunction,
   accounts: readonly WealthAccount[],
   sources: WealthSources,
+  locale: ReturnType<typeof useLocale>,
 ): string[] {
   const unread = accounts.filter(
     account => account.balance === null && !account.closed,
@@ -53,6 +57,15 @@ export function totalNotes(
       t('{{names}} is partial: some holdings have no price.', {
         names: nameList(partial),
       }),
+    );
+  }
+  for (const { name, knownFrom } of accounts) {
+    if (knownFrom === null) continue;
+    notes.push(
+      t(
+        '{{name}} counts from {{date}}, the last bank reading: it has no starting balance, so what it held before is unknown.',
+        { name, date: monthUtils.format(knownFrom, 'MMM d', locale) },
+      ),
     );
   }
   return notes;
