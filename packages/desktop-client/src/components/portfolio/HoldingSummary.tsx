@@ -64,7 +64,7 @@ export function HoldingSummary({
       figure: <Amount sum={figures.day} money={money} isChange />,
       context:
         figures.day.value === null
-          ? t('needs two days of prices in a row')
+          ? t('waiting for prices and activity')
           : join(
               signed(percentOf(figures.day.value, figures.dayBase), 2),
               figures.day.missing > 0 &&
