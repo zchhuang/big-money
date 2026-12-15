@@ -32,6 +32,7 @@ import type {
   StoredAccountBalance,
 } from './models';
 import { validateCurrency, validateMoney } from './money';
+import { activityList } from './portfolio/activity';
 import { dayChange, dayChangeInputs } from './portfolio/day-change';
 import { accountHistory, portfolioHistory } from './portfolio/history';
 import { matchHoldings } from './portfolio/matching';
@@ -1316,7 +1317,7 @@ export function createFinancialService(
         ),
       };
     },
-    /** One investment account's holdings and value history (W5.1). */
+    /** One investment account's holdings, value history and activity (W5.1). */
     portfolioAccount(
       id: string,
       { fileId, now = new Date() }: { fileId?: string; now?: Date } = {},
@@ -1328,7 +1329,26 @@ export function createFinancialService(
         throw new Error('financial-portfolio-account-not-investment');
       }
       const [{ summary, holdings, history }] = portfolioFigures([acct], now);
-      return { account: summary, holdings, history };
+      const stored = portfolio.reads.securities();
+      const coverage = portfolioRepository
+        .activityCoverage()
+        .find(
+          ({ source }) =>
+            source.provider === summary.source?.provider &&
+            source.connectionId === summary.source.connectionId,
+        );
+      return {
+        account: summary,
+        holdings,
+        history,
+        activity: activityList(
+          portfolio.reads.activity(acct.id),
+          new Map(stored.map(entry => [entry.id, entry])),
+          matchHoldings(stored),
+          acct.currency,
+        ),
+        activityThrough: coverage?.to ?? null,
+      };
     },
     // Maps a canonical account to one Actual account in one of the profile's
     // budgets. Each budget has its own mapping, so one account can fill an

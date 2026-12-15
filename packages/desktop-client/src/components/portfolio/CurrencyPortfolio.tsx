@@ -8,7 +8,7 @@ import type { PortfolioHoldings } from '@actual-app/core/types/models';
 import { AccountsPanel } from './AccountsPanel';
 import { holdingRows, latestPriceDay, totalOf } from './holdingRows';
 import { HoldingsSection } from './HoldingsSection';
-import { attentionLine } from './portfolioFigures';
+import { attentionLine, bySize } from './portfolioFigures';
 import { PortfolioSummary } from './PortfolioSummary';
 import { usePortfolioMoney } from './usePortfolioMoney';
 import type { PortfolioCurrency } from './usePortfolioMoney';
@@ -37,7 +37,7 @@ export function CurrencyPortfolio({
   const isOurs = (entry: { currency: PortfolioCurrency }) =>
     entry.currency.code === code && entry.currency.scale === currency.scale;
 
-  const accounts = portfolio.accounts.filter(isOurs);
+  const accounts = portfolio.accounts.filter(isOurs).sort(bySize);
   const ids = new Set(accounts.map(({ accountId }) => accountId));
   const positions = portfolio.positions.filter(({ accountId }) =>
     ids.has(accountId),

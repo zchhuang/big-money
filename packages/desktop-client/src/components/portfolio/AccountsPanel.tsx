@@ -20,29 +20,15 @@ import {
   formatPercent,
   notCheckedReason,
 } from './portfolioFigures';
+import { accountPath, PortfolioLink } from './PortfolioLink';
 import type { MoneyFormat } from './usePortfolioMoney';
 
 type AccountsPanelProps = {
+  /** In the order to show them. */
   accounts: readonly PortfolioAccountSummary[];
   total: PortfolioTotals['total'];
   money: MoneyFormat;
 };
-
-function minorOf({ total }: PortfolioAccountSummary) {
-  return total && BigInt(total.minor);
-}
-
-/** The largest first, the unknown last, then by name. */
-function bySize(a: PortfolioAccountSummary, b: PortfolioAccountSummary) {
-  const left = minorOf(a);
-  const right = minorOf(b);
-  if (left !== right) {
-    if (left === null) return 1;
-    if (right === null) return -1;
-    return left > right ? -1 : 1;
-  }
-  return a.name.localeCompare(b.name) || a.accountId.localeCompare(b.accountId);
-}
 
 /** Each account's value, share, and whether it can be trusted. */
 export function AccountsPanel({ accounts, total, money }: AccountsPanelProps) {
@@ -51,10 +37,10 @@ export function AccountsPanel({ accounts, total, money }: AccountsPanelProps) {
   return (
     <WealthPanel title={t('Accounts')}>
       <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
-        {[...accounts].sort(bySize).map(account => {
+        {accounts.map(account => {
           const status = accountStatus(t, account, money);
           const reason = notCheckedReason(t, account);
-          const value = minorOf(account);
+          const value = account.total && BigInt(account.total.minor);
           const share = percentOf(value, total && BigInt(total.minor));
           return (
             <li
@@ -69,7 +55,11 @@ export function AccountsPanel({ accounts, total, money }: AccountsPanelProps) {
               }}
             >
               <View style={{ minWidth: 0, gap: 1 }}>
-                <span>{account.name}</span>
+                <span>
+                  <PortfolioLink to={accountPath(account.accountId)}>
+                    {account.name}
+                  </PortfolioLink>
+                </span>
                 <span style={{ fontSize: 12, color: toneColor[status.tone] }}>
                   {status.label}
                 </span>

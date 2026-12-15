@@ -98,8 +98,8 @@ Where the code differs from this document, this document is the target:
   a new one; do not design around the K.
 - **Stat Strip** (section 5) is built (`components/portfolio/StatStrip.tsx`)
   and used on What it's made of. **Portfolio** (section 5) is built
-  (`components/portfolio/`, route `/portfolio`); its account and holding pages
-  are not. "Needs attention" there is `theme.warningText`, which is Bullion
+  (`components/portfolio/`, route `/portfolio`); so is its account page
+  (`/portfolio/accounts/:id`); the holding page is not. "Needs attention" there is `theme.warningText`, which is Bullion
   until a warning color is chosen.
   **The Review Queue** is built
   (`components/review/`, route `/review`). **Source Health** is built for bank
@@ -459,6 +459,13 @@ with its full detail, under a short summary. `components/portfolio/`.
   above, and combined, by account or by type. The names stay in place while the
   figures scroll. On a phone, two lines a holding, and one choice of the second
   figure (Day, Gain, Cost, Share) for all of them.
+- **An account:** the same summary (with its share of the portfolio), chart and
+  table for one account. Tabs switch accounts. Beside the chart, "Does it add
+  up?" sets what is held against the broker's own total, in
+  `theme.numberPositive` when it does and `theme.warningText` when not, and "How
+  fresh is it?" dates each part. Then recent activity. On a phone the two panels
+  come after the chart.
+- **Names that open a page** are underlined, in the color of the text around them.
 - **Not known:** "unknown", dim; "not yet" for a price that is a day behind.
   Never 0.00. A sum that leaves something out carries `*` and a note under the
   table says what. Cash has no price, cost or gain: "—".

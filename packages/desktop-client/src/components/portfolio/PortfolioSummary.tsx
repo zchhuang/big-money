@@ -20,12 +20,19 @@ type PortfolioSummaryProps = {
   /** Names the figures, for assistive technology. */
   label: string;
   valueLabel: string;
-  totals: PortfolioTotals;
+  totals: Pick<
+    PortfolioTotals,
+    'total' | 'cash' | 'unrealizedGain' | 'unknownValues' | 'unknownBasis'
+  >;
   /** The same positions added up, with their day change and cost. */
   figures: Figures;
   /** The day the day change is for. */
   day: string | null;
   money: MoneyFormat;
+  /**
+   * For one account: its part of the portfolio, null when that is not known.
+   */
+  shareOfPortfolio?: number | null;
 };
 
 /**
@@ -39,6 +46,7 @@ export function PortfolioSummary({
   figures,
   day,
   money,
+  shareOfPortfolio,
 }: PortfolioSummaryProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
@@ -112,12 +120,26 @@ export function PortfolioSummary({
         );
         return share === null
           ? t('cash and sweep')
-          : t('{{percent}} of the portfolio', {
-              percent: formatPercent(share),
-            });
+          : shareOfPortfolio === undefined
+            ? t('{{percent}} of the portfolio', {
+                percent: formatPercent(share),
+              })
+            : t('{{percent}} of the account', {
+                percent: formatPercent(share),
+              });
       })(),
     },
   ];
+  if (shareOfPortfolio !== undefined && shareOfPortfolio !== null) {
+    cells.push({
+      key: 'share',
+      label: t('Share of portfolio'),
+      figure: (
+        <span style={styles.tnum}>{formatPercent(shareOfPortfolio)}</span>
+      ),
+      context: t('of every account'),
+    });
+  }
 
   return (
     <View

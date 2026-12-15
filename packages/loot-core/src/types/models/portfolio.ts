@@ -234,9 +234,35 @@ export type PortfolioHoldings = PortfolioOverview & {
   history: PortfolioHistory[];
 };
 
-/** One account's holdings and value history. */
+/** One thing that happened in an account: a trade, a deposit, a dividend. */
+export type PortfolioActivity = {
+  id: string;
+  accountId: string;
+  /** Calendar day, as the broker reports it. */
+  date: string;
+  type: 'buy' | 'sell' | 'cancel' | 'cash' | 'fee' | 'transfer' | 'other';
+  /** The broker's own finer word for it. */
+  subtype: string | null;
+  /** As a holding's; null when it is about cash alone. */
+  holdingId: string | null;
+  ticker: string | null;
+  name: string | null;
+  /** It is about cash or a sweep fund, not an investment. */
+  isCash: boolean;
+  /** Signed: positive adds units, negative removes them, 0 neither. */
+  quantity: PortfolioQuantity;
+  price: PortfolioPrice | null;
+  /** What it did to the account's cash: in is positive. */
+  amount: PortfolioMoney;
+};
+
+/** One account's holdings, value history and activity. */
 export type PortfolioAccountDetail = {
   account: PortfolioAccountSummary;
   holdings: PortfolioHolding[];
   history: PortfolioAccountPoint[];
+  /** The newest first; without what its source no longer reports. */
+  activity: PortfolioActivity[];
+  /** The last day activity was read for; null when it never was. */
+  activityThrough: string | null;
 };

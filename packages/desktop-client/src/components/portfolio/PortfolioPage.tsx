@@ -2,10 +2,7 @@ import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
-import { AnimatedLoading } from '@actual-app/components/icons/AnimatedLoading';
-import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
-import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { useQuery } from '@tanstack/react-query';
 
@@ -16,25 +13,10 @@ import { MobilePageHeader, Page } from '#components/Page';
 import { WealthAlert } from '#components/wealth/WealthAlert';
 
 import { CurrencyPortfolio } from './CurrencyPortfolio';
+import { PortfolioLoading } from './PortfolioLoading';
+import { PortfolioNote } from './PortfolioNote';
+import { PortfolioUnavailable } from './PortfolioUnavailable';
 import { PortfolioError, portfolioQueries } from './queries';
-
-function Note({ children }: { children: ReactNode }) {
-  return (
-    <View
-      role="status"
-      style={{
-        gap: 12,
-        padding: '12px 16px',
-        border: `1px solid ${theme.tableBorder}`,
-        borderRadius: 6,
-        backgroundColor: theme.tableBackground,
-        color: theme.pageTextSubdued,
-      }}
-    >
-      {children}
-    </View>
-  );
-}
 
 /**
  * The portfolio (W5.1): what it is worth and why that changed, each account,
@@ -48,19 +30,7 @@ export function PortfolioPage() {
 
   let body: ReactNode;
   if (portfolio.isPending) {
-    body = (
-      <View style={{ alignItems: 'center', padding: 30 }}>
-        <AnimatedLoading
-          aria-label={t('Loading portfolio')}
-          style={{
-            width: 20,
-            height: 20,
-            color: theme.pageTextDark,
-            ...styles.delayedFadeIn,
-          }}
-        />
-      </View>
-    );
+    body = <PortfolioLoading />;
   } else if (portfolio.data === undefined) {
     // A failed refresh keeps the last figures; this is a first load that
     // failed.
@@ -75,20 +45,10 @@ export function PortfolioPage() {
       </WealthAlert>
     );
   } else if (portfolio.data.kind === 'unavailable') {
-    body = (
-      <Note>
-        <Text>
-          <Trans>
-            Investments come from your server. They show here once you are
-            signed in, this budget syncs with it, and the server has bank
-            connections set up.
-          </Trans>
-        </Text>
-      </Note>
-    );
+    body = <PortfolioUnavailable />;
   } else if (portfolio.data.portfolio.accounts.length === 0) {
     body = (
-      <Note>
+      <PortfolioNote>
         <Text>
           <Trans>
             No investment accounts yet. Connect a brokerage in Connections and
@@ -103,7 +63,7 @@ export function PortfolioPage() {
         >
           <Trans>Open Connections</Trans>
         </Link>
-      </Note>
+      </PortfolioNote>
     );
   } else {
     const { portfolio: data } = portfolio.data;

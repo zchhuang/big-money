@@ -59,6 +59,31 @@ test.describe('Portfolio', () => {
     await expect(holdings).toMatchThemeScreenshots();
   });
 
+  test('opens an account, and the next one from its tabs', async () => {
+    await portfolioPage.accounts
+      .getByRole('link', { name: 'Brokerage' })
+      .click();
+    const addsUp = page.getByRole('region', { name: 'Does it add up?' });
+    await expect(addsUp).toContainText('Adds up');
+    await expect(
+      page.getByRole('row', { name: 'Dec 9 Buy FERN' }),
+    ).toContainText('−521.50');
+    await expect(page).toMatchThemeScreenshots();
+
+    await page
+      .getByRole('navigation', { name: 'Investment accounts' })
+      .getByRole('link', { name: '401(k)' })
+      .click();
+    await expect(addsUp).toContainText('Short of the broker');
+    await expect(page).toHaveURL(/\/portfolio\/accounts\/[\w-]+$/);
+
+    await page
+      .getByRole('navigation', { name: 'Up' })
+      .getByRole('link', { name: 'Portfolio' })
+      .click();
+    await portfolioPage.waitFor();
+  });
+
   test('Wealth says it leaves the brokerage out until it is in the budget', async () => {
     await new Navigation(page).goToWealthPage();
     await expect(page.getByRole('note')).toContainText(

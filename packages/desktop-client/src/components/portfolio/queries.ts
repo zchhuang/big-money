@@ -1,5 +1,8 @@
 import { send } from '@actual-app/core/platform/client/connection';
-import type { PortfolioHoldings } from '@actual-app/core/types/models';
+import type {
+  PortfolioAccountDetail,
+  PortfolioHoldings,
+} from '@actual-app/core/types/models';
 import { queryOptions } from '@tanstack/react-query';
 
 // As the alerts inbox: a budget the server does not serve (signed out, no
@@ -16,6 +19,17 @@ const NOT_SERVED = new Set([
 export type PortfolioState =
   | { kind: 'unavailable' }
   | { kind: 'ready'; portfolio: PortfolioHoldings };
+
+export type AccountState =
+  | { kind: 'unavailable' }
+  /** No such account, or not this profile's: the server does not say which. */
+  | { kind: 'not-found' }
+  | { kind: 'ready'; detail: PortfolioAccountDetail };
+
+const NOT_FOUND = new Set([
+  'financial-account-not-found',
+  'financial-portfolio-account-not-investment',
+]);
 
 /** A failure the page shows with its reason. */
 export class PortfolioError extends Error {
@@ -39,6 +53,21 @@ export const portfolioQueries = {
       },
       // Holdings change only when a connection is read: the figures are
       // asked for again when the person comes back to the app.
+      refetchOnWindowFocus: true,
+      staleTime: 60_000,
+    }),
+  account: (id: string) =>
+    queryOptions<AccountState>({
+      queryKey: [...portfolioQueries.all(), 'account', id],
+      queryFn: async () => {
+        const result = await send('portfolio-account-get', { id });
+        if ('error' in result) {
+          if (NOT_SERVED.has(result.error)) return { kind: 'unavailable' };
+          if (NOT_FOUND.has(result.error)) return { kind: 'not-found' };
+          throw new PortfolioError(result.error);
+        }
+        return { kind: 'ready', detail: result.data };
+      },
       refetchOnWindowFocus: true,
       staleTime: 60_000,
     }),
