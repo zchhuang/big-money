@@ -197,9 +197,14 @@ app.use(
   '/inference',
   createInferenceRouter(caller => {
     const vaultKey = alertsVaultKey();
-    return vaultKey
-      ? createInference(getAccountDb().db, vaultKey, caller)
-      : null;
+    if (!vaultKey) return null;
+    const { db } = getAccountDb();
+    return createInference(
+      db,
+      vaultKey,
+      caller,
+      createFinancialStore(db, createVault(vaultKey), caller.profileId),
+    );
   }),
 );
 

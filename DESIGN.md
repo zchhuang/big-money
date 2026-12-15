@@ -502,6 +502,9 @@ As built: the keyboard cursor is a 1px inset Bullion ring on the row (it never
 shifts text); selected rows take the selection tint. A suggestion shows its
 category in Chalk with its source in Label Chalk Dim and Normal "Accept" and
 Bare "Dismiss" buttons, so Bullion stays on the rows still needing a choice.
+One from a model says "suggested by AI", and one from a rule "matches your
+rule", in the same style: no icon, color or
+badge of its own. When AI has stopped, one Chalk Dim line above the list says why.
 A split opens inline under its row, not in a modal, and so does "Pays
 back…", the purchase picker on money in. Transfers and Refunds and
 repayments sit above the queue as their own lists, in the same row

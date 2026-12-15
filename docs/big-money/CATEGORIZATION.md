@@ -33,8 +33,8 @@ current suggestion.
 
 - **Suggestions** are the CLI's correction suggestions: two consistent
   approved corrections for the same payee, account and direction of money
-  suggest that category for the next one. The app has no local model; it
-  never asks one.
+  suggest that category for the next one. With AI on, a model is asked about
+  what is left (below).
 - **Explicit choices win.** A category picked by hand applies to every
   selected row, even one with a different suggestion, and is never credited
   to a suggestion, even when it agrees; only Accept credits one. On this
@@ -58,6 +58,44 @@ current suggestion.
   through to the app's undo.
 - **Interrupted changes** are finished or marked as conflicts (as `recover`
   does in the CLI) each time the queue loads.
+
+### Suggestions From AI
+
+Off by default, in Settings > General > AI suggestions. What is sent, to whom
+and after which question: [INFERENCE.md](INFERENCE.md) (W11.2, L036).
+
+- **When:** Review opens, or a sync changes transactions while it is open. The
+  queue shows first and works meanwhile; suggestions appear as they come.
+- **Order:** the owner's rules, then past corrections, then the model. A row a
+  rule would categorize now is not sent: it offers the rule's category and says
+  "matches your rule". A correction replaces a model's suggestion, and a
+  category already set is never touched. Rules are looked at in the same round
+  as the AI, so with AI off Review does not offer them, as before.
+- **Which rows:** only those the server holds a bank record for, from a
+  business; for Google, one the bank connection recognized. The rest say
+  `? needs category`, as before.
+- **No answer:** a row the model was unsure about, or gave five unusable answers
+  for, is asked about again when the model or the list of categories changes.
+- **Shown as** "suggested by AI", with the same Accept and Dismiss. Nothing is
+  applied without Accept. The answer must be one of the categories sent, or it
+  is thrown away; merchant text can at worst cause a wrong suggestion.
+- **Dismissed** stays dismissed, also when the bank changes the transaction:
+  the same category is not suggested for it again, by AI or by a rule.
+  Accepting a suggestion or
+  choosing another category uses it up too: clearing the category by hand later
+  does not bring it back.
+- **What was on screen counts.** Accept and Dismiss, one row or many, send the
+  category shown. If another suggestion has taken its place, that row is left as
+  it is, and Review shows the new one and says so.
+- **Stopped** (over a limit, unreachable, waiting for permission): one quiet
+  line above the queue says why. Everything else works. With AI off there is no
+  line, and suggestions from its rounds are withdrawn.
+- **Kept** in the same feedback file as every suggestion, with the model and
+  prompt version. So a dismissal holds on this device only: another device may
+  show the suggestion, from the server's cache.
+- Categories that are hidden, or in a hidden group, are neither sent nor
+  suggested. A budget with over 300 visible ones is not sent, and Review says
+  so. Two categories with the same name are never suggested.
 
 Feedback is kept per signed-in person (`local` with no account, as in the Node
 API without a server) for each budget,
