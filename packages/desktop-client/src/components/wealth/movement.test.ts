@@ -73,7 +73,6 @@ describe('buildMovement', () => {
       ['card', -60],
       ['loan', null],
     ]);
-    expect(result.mainClass).toBe('cash');
   });
 
   it('never calls an unknown figure zero', () => {
@@ -119,8 +118,69 @@ describe('buildMovement', () => {
     expect(result.added.value).toBe(result.end);
   });
 
-  it('names the main class only when there is one to tell apart', () => {
-    expect(buildMovement([checking], '2026-12', TODAY).mainClass).toBeNull();
+  // One bank account, linked again into an account of its own on Dec 5.
+  const old = account(
+    'old',
+    'cash',
+    [
+      ['2026-10-10', 900, 900],
+      ['2026-12-02', 100],
+      ['2026-12-05', -1000, -1000],
+    ],
+    {
+      balance: 0,
+      continuedBy: { id: 'new', name: 'new' },
+      endedOn: '2026-12-05',
+    },
+  );
+  const again = account(
+    'new',
+    'cash',
+    [
+      ['2026-12-05', 1200, 1200],
+      ['2026-12-08', -30],
+    ],
+    { openedOn: null },
+  );
+
+  it('goes on with one account when the bank account was linked again', () => {
+    const result = buildMovement([checking, old, again], '2026-12', TODAY);
+    expect(result.added).toEqual({ value: 0, names: [] });
+    expect(result.unexplained).toEqual({ value: 200, names: ['new'] });
+    expect(result.change).toEqual({ value: 260 + 100 - 30, unknown: 0 });
+    expect(result.steps[0].accounts).toHaveLength(2);
+    expect(result.steps[0].accounts.at(-1)).toMatchObject({
+      account: { id: 'new' },
+      start: 900,
+      change: 70,
+      end: 1170,
+    });
+    expect((result.start ?? 0) + 330 + 200).toBe(result.end);
+  });
+
+  it('explains nothing away when both links start at the same balance', () => {
+    const same = account('new', 'cash', [['2026-12-05', 1000, 1000]], {
+      openedOn: null,
+    });
+    const { unexplained } = buildMovement([old, same], '2026-12', TODAY);
+    expect(unexplained).toEqual({ value: 0, names: [] });
+    const before = buildMovement([old, again], '2026-10', TODAY);
+    expect(before.added).toEqual({ value: 900, names: ['new'] });
+  });
+
+  it('tells a start nobody knows from one that came later', () => {
+    const read = account('read', 'cash', [['2026-12-14', 800, 800]], {
+      hasHistory: false,
+      knownFrom: '2026-12-14',
+    });
+    expect(buildMovement([read], '2026-12', TODAY)).toMatchObject({
+      start: null,
+      isStartUnknown: true,
+    });
+    expect(buildMovement([broker], '2026-12', TODAY)).toMatchObject({
+      start: null,
+      isStartUnknown: false,
+    });
   });
 });
 

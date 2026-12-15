@@ -1,5 +1,5 @@
-import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
@@ -24,6 +24,8 @@ import { classLabel, withMinus } from './wealthLabels';
 import { WealthNotes } from './WealthNotes';
 import { WealthPanel } from './WealthPanel';
 
+const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+
 /** "What moved it" (W9.1): from one month's end to the next. */
 export function MovementContent({
   accounts,
@@ -36,10 +38,18 @@ export function MovementContent({
   const locale = useLocale();
   const isPrivate = usePrivacyMode();
   const bounds = movementBounds(accounts, today);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const month = chosen ?? bounds.end;
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('month') ?? '';
+  const isShown =
+    MONTH.test(asked) && asked >= bounds.start && asked <= bounds.end;
+  const month = isShown ? asked : bounds.end;
   const movement = buildMovement(accounts, month, today);
-  const { from, to, start, end, change, added, mainClass } = movement;
+  const { from, to, start, end, change, added, unexplained } = movement;
+
+  function onSelectMonth(next: string) {
+    // This month has no address of its own: it moves on with the calendar.
+    setParams(next === bounds.end ? {} : { month: next }, { replace: true });
+  }
 
   const balance = (value: number | null) =>
     value === null ? t('unknown') : withMinus(format(value, 'financial'));
@@ -69,27 +79,31 @@ export function MovementContent({
       details: `${label}: ${moved.value === null ? t('unknown') : signed(moved.value)}`,
     } satisfies WaterfallStep;
   });
-  const allSteps: WaterfallStep[] =
-    added.value === 0
-      ? steps
-      : [
-          ...steps,
-          {
-            key: 'added',
-            label: t('First counted'),
-            change: added.value,
-            caption: short(added.value),
-            details: `${t('First counted')}: ${signed(added.value)}`,
-            isNeutral: true,
-          },
-        ];
+  const allSteps: WaterfallStep[] = [
+    ...steps,
+    ...[
+      { key: 'added', label: t('First counted'), value: added.value },
+      { key: 'unexplained', label: t('Unexplained'), value: unexplained.value },
+    ]
+      .filter(({ value }) => value !== 0)
+      .map(({ key, label, value }) => ({
+        key,
+        label,
+        change: value,
+        caption: short(value),
+        details: `${label}: ${signed(value)}`,
+        isNeutral: true,
+      })),
+  ];
 
   const dayName = (date: string) => monthUtils.format(date, 'MMM d', locale);
   const endName = to === today ? t('Today') : dayName(to);
+  // With no account there yet, a start is nothing to know.
+  const noStart = movement.isStartUnknown ? t('unknown') : '–';
   const chartLabel = isPrivate
     ? t('What moved net worth')
     : t('From {{start}} on {{date}}: {{changes}}; to {{end}}', {
-        start: start === null ? t('unknown') : balance(start),
+        start: start === null ? noStart : balance(start),
         date: dayName(from),
         changes: allSteps.map(step => step.details).join('; '),
         end: balance(end),
@@ -103,17 +117,11 @@ export function MovementContent({
       }),
     );
   }
-  const undated = accounts.filter(
-    account =>
-      account.balance !== null &&
-      !account.hasHistory &&
-      account.knownFrom === null,
-  );
-  if (undated.length > 0) {
+  for (const name of unexplained.names) {
     notes.push(
       t(
-        'Changes leave out {{names}}: its past balances are unknown, so its latest one is used for every day.',
-        { names: undated.map(account => account.name).join(', ') },
+        'Unexplained: {{name}} was linked again, and its new balance does not follow from the old one.',
+        { name },
       ),
     );
   }
@@ -128,7 +136,12 @@ export function MovementContent({
           gap: isNarrowWidth ? 10 : 28,
         }}
       >
-        <MonthStepper month={month} bounds={bounds} onSelect={setChosen} />
+        <MonthStepper
+          month={month}
+          bounds={bounds}
+          today={today}
+          onSelect={onSelectMonth}
+        />
         <View
           role="group"
           aria-label={t('Change in net worth')}
@@ -148,22 +161,13 @@ export function MovementContent({
             />
           )}
         </View>
-        {(mainClass !== null || change.unknown > 0) && (
-          <View style={{ paddingBottom: 3, color: theme.pageTextSubdued }}>
-            {mainClass !== null && (
-              <span>
-                {t('Mostly {{group}}.', { group: classLabel(t, mainClass) })}
-              </span>
-            )}
-            {change.unknown > 0 && (
-              <span>
-                {t('{{count}} accounts unknown', {
-                  count: change.unknown,
-                  defaultValue_one: '{{count}} account unknown',
-                })}
-              </span>
-            )}
-          </View>
+        {change.unknown > 0 && (
+          <span style={{ paddingBottom: 3, color: theme.pageTextSubdued }}>
+            {t('{{count}} accounts unknown', {
+              count: change.unknown,
+              defaultValue_one: '{{count}} account unknown',
+            })}
+          </span>
         )}
       </View>
       <View
@@ -194,8 +198,8 @@ export function MovementContent({
                 start={{
                   label: dayName(from),
                   value: start ?? 0,
-                  caption: start === null ? '–' : whole(start),
-                  details: start === null ? '–' : balance(start),
+                  caption: start === null ? noStart : whole(start),
+                  details: start === null ? noStart : balance(start),
                 }}
                 end={{
                   label: endName,
@@ -215,7 +219,7 @@ export function MovementContent({
         <LargestChanges accounts={accounts} from={from} to={to} />
       </View>
       <WealthPanel title={t('By account')}>
-        <MovementTable movement={movement} />
+        <MovementTable movement={movement} today={today} />
       </WealthPanel>
       <WealthNotes notes={notes} />
     </>

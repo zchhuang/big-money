@@ -16,15 +16,22 @@ import { useLocale } from '#hooks/useLocale';
 type MonthStepperProps = {
   month: string;
   bounds: { start: string; end: string };
+  /** YYYY-MM-DD: the day the page's figures are from. */
+  today: string;
   onSelect: (month: string) => void;
 };
 
 /** The month a page shows, with arrows either side and a way back to today. */
-export function MonthStepper({ month, bounds, onSelect }: MonthStepperProps) {
+export function MonthStepper({
+  month,
+  bounds,
+  today,
+  onSelect,
+}: MonthStepperProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const locale = useLocale();
-  const current = monthUtils.currentMonth();
+  const current = monthUtils.getMonth(today);
   const size = isNarrowWidth ? styles.mobileMinHeight : 28;
   const buttonStyle = { width: size, height: size, padding: 0 };
   return (
@@ -77,7 +84,7 @@ export function MonthStepper({ month, bounds, onSelect }: MonthStepperProps) {
       >
         {month === current ? (
           t('day {{day}} of {{count}}', {
-            day: Number(monthUtils.currentDay().slice(8)),
+            day: Number(today.slice(8)),
             count: Number(monthUtils.lastDayOfMonth(month).slice(8)),
           })
         ) : (

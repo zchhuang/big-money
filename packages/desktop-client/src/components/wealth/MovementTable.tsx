@@ -39,18 +39,26 @@ const tableClass = css({
     borderTop: `1px solid ${theme.tableBorder}`,
     fontWeight: 600,
   },
+  '&[data-narrow]': { fontSize: 12 },
+  '&[data-narrow] th, &[data-narrow] td': { paddingLeft: 8 },
+  '&[data-narrow] tr > :first-child': { paddingLeft: 0 },
   '& [data-account] > *': { color: theme.pageTextSubdued },
   '& [data-account] > :first-child': { paddingLeft: 14 },
 });
 
 /** Every figure of the chart, and the accounts behind each change. */
-export function MovementTable({ movement }: { movement: Movement }) {
+export function MovementTable({
+  movement,
+  today,
+}: {
+  movement: Movement;
+  today: string;
+}) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const format = useFormat();
   const locale = useLocale();
-  const { from, to, start, end, change, steps, added } = movement;
-  const isToday = to === monthUtils.currentDay();
+  const { from, to, start, end, change, steps, added, unexplained } = movement;
   const dayName = (date: string) => monthUtils.format(date, 'MMM d', locale);
 
   // With no start there is nothing to say: the account came later.
@@ -73,7 +81,7 @@ export function MovementTable({ movement }: { movement: Movement }) {
     value === null ? t('unknown') : <ChangeFigure amount={value} />;
   const figures = (first: ReactNode, moved: ReactNode, last: ReactNode) => (
     <>
-      {!isNarrowWidth && <td>{first}</td>}
+      <td>{first}</td>
       <td>{moved}</td>
       <td>{last}</td>
     </>
@@ -86,14 +94,18 @@ export function MovementTable({ movement }: { movement: Movement }) {
   );
 
   return (
-    <table className={tableClass} aria-label={t('Changes by account')}>
+    <table
+      className={tableClass}
+      data-narrow={isNarrowWidth || undefined}
+      aria-label={t('Changes by account')}
+    >
       <thead>
         <tr>
           <td />
           {figures(
             dayName(from),
             t('Change'),
-            isToday ? t('Today') : dayName(to),
+            to === today ? t('Today') : dayName(to),
           )}
         </tr>
       </thead>
@@ -128,27 +140,30 @@ export function MovementTable({ movement }: { movement: Movement }) {
         </tbody>
       ))}
       <tfoot>
-        {added.value !== 0 && (
-          <tr>
-            <th scope="row">
-              <Trans>First counted</Trans>
-            </th>
-            {figures(
-              null,
-              <ChangeFigure
-                amount={added.value}
-                style={{ color: theme.pageTextSubdued }}
-              />,
-              null,
-            )}
-          </tr>
-        )}
+        {[
+          { label: t('First counted'), value: added.value },
+          { label: t('Unexplained'), value: unexplained.value },
+        ]
+          .filter(({ value }) => value !== 0)
+          .map(({ label, value }) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              {figures(
+                null,
+                <ChangeFigure
+                  amount={value}
+                  style={{ color: theme.pageTextSubdued }}
+                />,
+                null,
+              )}
+            </tr>
+          ))}
         <tr>
           <th scope="row">
             <Trans>Net worth</Trans>
           </th>
           {figures(
-            balance(start, '–'),
+            balance(start, startText(movement.isStartUnknown ? 1 : 0)),
             total(change),
             balance(end, t('unknown')),
           )}

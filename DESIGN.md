@@ -400,10 +400,15 @@ last, with arrows to the months before it.
   are marks, not bars, so nothing suggests a share of the whole. On phone it is
   one bar a row.
 - **Not a gain:** an account first counted in the month has its own Chalk Dim
-  bar and table row, and stays out of the change.
+  bar and table row, and stays out of the change. A bank account linked again is
+  one account throughout; where its new balance does not follow from the old
+  one, the difference is "Unexplained", drawn the same way.
 - **Beside and below:** the month's five largest transactions, leaving out moves
-  between accounts; then every class with the accounts that changed. Start,
-  changes and additions reach the end exactly.
+  between accounts; a split payment counts only its parts that stayed out of
+  other accounts. Then every class with the accounts that changed, start, change
+  and end, on phones too. Start, changes, additions and the unexplained reach the
+  end exactly.
+- **Month:** in the address (`?month=2026-11`); this month has none.
 
 ### Budget Over Time
 

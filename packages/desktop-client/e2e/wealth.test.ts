@@ -109,6 +109,61 @@ test.describe('Wealth', () => {
     expect(await endOf()).toBe(start);
   });
 
+  test('counts a split mortgage payment at what it cost', async () => {
+    await page.evaluate(async () => {
+      const { $send } = window as unknown as {
+        $send: <T>(name: string, args?: unknown) => Promise<T>;
+      };
+      const accounts =
+        await $send<Array<{ id: string; name: string }>>('accounts-get');
+      const payees =
+        await $send<Array<{ id: string; transfer_acct?: string }>>(
+          'payees-get',
+        );
+      const idOf = (name: string) =>
+        accounts.find(account => account.name === name)?.id;
+      const part = {
+        account: idOf('Ally Savings'),
+        date: '2017-01-01',
+        is_child: true,
+        parent_id: 'split',
+      };
+      await $send('transactions-batch-update', {
+        added: [
+          {
+            id: 'split',
+            account: part.account,
+            date: part.date,
+            amount: -2_000_000,
+            notes: 'Split mortgage payment',
+            is_parent: true,
+          },
+          {
+            ...part,
+            id: 'split/principal',
+            amount: -1_500_000,
+            payee: payees.find(
+              ({ transfer_acct }) => transfer_acct === idOf('Mortgage'),
+            )?.id,
+          },
+          { ...part, id: 'split/interest', amount: -500_000 },
+        ],
+      });
+    });
+    await page.reload();
+    await wealthPage.waitFor();
+    for (const title of ['Recent changes', 'Largest changes']) {
+      if (title === 'Largest changes') {
+        await page.getByRole('link', { name: 'What moved it' }).click();
+      }
+      const panel = page.getByRole('region', { name: title });
+      await expect(panel).toContainText('Split mortgage payment');
+      await expect(panel).toContainText('−5,000.00');
+      await expect(panel).not.toContainText('20,000.00');
+      await expect(panel).not.toContainText('15,000.00');
+    }
+  });
+
   test('shows what it is made of, with each month on its bar', async () => {
     await page.getByRole('link', { name: "What it's made of" }).click();
     await page.waitForURL('**/wealth/made-of');

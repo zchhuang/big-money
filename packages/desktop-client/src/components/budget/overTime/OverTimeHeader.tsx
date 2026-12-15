@@ -4,6 +4,7 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import * as monthUtils from '@actual-app/core/shared/months';
 
 import { MonthStepper } from '#components/common/MonthStepper';
 
@@ -45,7 +46,12 @@ export function OverTimeHeader({
         gap: isNarrowWidth ? 10 : '10px 28px',
       }}
     >
-      <MonthStepper month={month} bounds={bounds} onSelect={onSelectMonth} />
+      <MonthStepper
+        month={month}
+        bounds={bounds}
+        today={monthUtils.currentDay()}
+        onSelect={onSelectMonth}
+      />
       <View
         style={{
           flexDirection: 'row',

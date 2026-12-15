@@ -44,7 +44,7 @@ function endAt(
     hasHistory: true,
     openedOn: before.length > 0 ? old.openedOn : null,
     knownFrom: null,
-    continuedBy: next.name,
+    continuedBy: { id: next.id, name: next.name },
     endedOn: end,
     disagreement: null,
     days:
