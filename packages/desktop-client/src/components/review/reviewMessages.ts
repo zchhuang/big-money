@@ -34,6 +34,15 @@ export function describeReviewProblem(
             '{{count}} transactions have no suggestion to accept any more. Choose a category for them.',
             { count },
           );
+    case 'suggestion-changed':
+      return count === 1
+        ? t(
+            'A suggestion changed before you answered it, so that transaction was left as it was. The new suggestion is shown now.',
+          )
+        : t(
+            '{{count}} suggestions changed before you answered them, so those transactions were left as they were. The new suggestions are shown now.',
+            { count },
+          );
     case 'pending':
       return t(
         'An earlier change to this transaction was interrupted. Reload the queue to finish it, then try again.',

@@ -50,10 +50,40 @@ const NAMES_ANYONE = new RegExp(
   [
     String.raw`\b(?:check|cheque|chk)s?\b(?!\s?(?:card|crd))`,
     String.raw`\bach\b.*\bfrom\b`,
-    String.raw`\bbill[\s-]?(?:pay(?:ments?)?|pa?y?mts?)\b`,
   ].join('|'),
   'i',
 );
+// A company's own descriptor can say this ("ATT*BILL PAYMENT"), and so can a
+// payment to anyone, whose name then follows.
+const BILL_PAY = /\bbill[\s-]?(?:pay(?:ments?)?|pa?y?mts?)\b/i;
+const AFTER_BILL_PAY =
+  /\b(?:to|web|online|ppd|ccd|id|ref|conf|no|auto|autopay|recurring|payment|thank|you)\b/gi;
+
+/**
+ * Whether the text speaks of bill pay for someone who may not be `business`:
+ * a name after the wording that is not the business's own. `business` is null
+ * when no source vouches for it, and then the wording is enough.
+ */
+function isBillPayToAnyone(text: string, business: string | null): boolean {
+  const [, ...names] = text.split(BILL_PAY);
+  if (names.length === 0) return false;
+  if (business === null) return true;
+  const own = lettersOf(business.split(BILL_PAY)[0]);
+  return names.some(after => {
+    const name = lettersOf(
+      after
+        // The state that follows a phone or reference number.
+        .replace(/(\d)\s+[a-z]{2}\s*$/i, '$1')
+        .replace(AFTER_BILL_PAY, ' '),
+    );
+    // Banks cut names short, so the start of the business's name will do.
+    return name !== '' && !(name.length >= 3 && own.startsWith(name));
+  });
+}
+
+function lettersOf(text: string) {
+  return text.toLowerCase().replace(/[^\p{L}]/gu, '');
+}
 
 const MONTH = String.raw`(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)`;
 const DATE_IN_WORDS = new RegExp(
@@ -93,7 +123,11 @@ export function businessOf(
       text =>
         PAYS_PEOPLE.test(text) ||
         IS_TRANSFER.test(text) ||
-        NAMES_ANYONE.test(text),
+        NAMES_ANYONE.test(text) ||
+        isBillPayToAnyone(
+          text,
+          counterparty.entityId ? counterparty.name : null,
+        ),
     )
   ) {
     return null;

@@ -28,5 +28,9 @@
   it. Rows without an answer are asked about again after the model or categories
   change, a used suggestion does not come back, over 300 categories says so, and
   `ai:evaluate` asks for the key instead of reading it from the command.
+- **After the recheck:** Accept and Dismiss send the category on screen, and the
+  engine refuses when another suggestion replaced it. Rule suggestions that were
+  turned down stay away too, rules are run afresh each round instead of cached,
+  and a recognized business may say bill pay.
 - **Next:** the owner runs `ai:evaluate` and picks the default model; then
   milestone 3.

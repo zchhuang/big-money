@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { listen, send } from '@actual-app/core/platform/client/connection';
 import type {
   ReviewAiPass,
+  ReviewApproval,
   ReviewErrorCode,
   ReviewQueue,
+  ReviewShown,
   ReviewSplitLine,
 } from '@actual-app/core/server/categorization/app';
 
@@ -133,7 +135,7 @@ export function useReviewQueue() {
     /** Why the AI could not answer, or null when it could. */
     aiStopped,
     reload,
-    categorize(items: { id: string; category?: string }[]) {
+    categorize(items: ReviewApproval[]) {
       return run(async () => {
         const result = await send('categorization-approve', { items });
         if (result.applied.length > 0) {
@@ -148,10 +150,10 @@ export function useReviewQueue() {
         };
       });
     },
-    dismiss(ids: string[]) {
+    dismiss(items: ReviewShown[]) {
       return run(async () => {
-        const { failed } = await send('categorization-reject', { ids });
-        const count = ids.length - failed.length;
+        const { failed } = await send('categorization-reject', { items });
+        const count = items.length - failed.length;
         return {
           outcome: count > 0 ? { kind: 'dismissed', count } : null,
           failed,

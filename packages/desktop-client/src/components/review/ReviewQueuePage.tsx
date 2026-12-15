@@ -157,18 +157,23 @@ export function ReviewQueuePage() {
     );
   }
 
+  // Says which suggestion was on screen: another may have replaced it since.
+  function shownSuggestions(targets: ReviewQueueItem[]) {
+    return targets.flatMap(item =>
+      hasSuggestion(item) && item.suggestion
+        ? [{ id: item.id, shown: item.suggestion.category }]
+        : [],
+    );
+  }
+
   function accept(targets: ReviewQueueItem[]) {
-    const withSuggestion = targets.filter(hasSuggestion);
-    if (withSuggestion.length > 0) {
-      void review.categorize(withSuggestion.map(item => ({ id: item.id })));
-    }
+    const shown = shownSuggestions(targets);
+    if (shown.length > 0) void review.categorize(shown);
   }
 
   function dismiss(targets: ReviewQueueItem[]) {
-    const withSuggestion = targets.filter(hasSuggestion);
-    if (withSuggestion.length > 0) {
-      void review.dismiss(withSuggestion.map(item => item.id));
-    }
+    const shown = shownSuggestions(targets);
+    if (shown.length > 0) void review.dismiss(shown);
   }
 
   function toggle(id: string) {

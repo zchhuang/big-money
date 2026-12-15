@@ -161,16 +161,68 @@ describe('ReviewQueuePage', () => {
     await waitFor(() =>
       expect(calls).toContainEqual({
         name: 'categorization-approve',
-        args: { items: [{ id: 't-market' }] },
+        // With what is on screen, so that nothing else can be applied.
+        args: { items: [{ id: 't-market', shown: 'food' }] },
       }),
     );
     await userEvent.keyboard('d');
     await waitFor(() =>
       expect(calls).toContainEqual({
         name: 'categorization-reject',
-        args: { ids: ['t-market'] },
+        args: { items: [{ id: 't-market', shown: 'food' }] },
       }),
     );
+  });
+
+  it('accepts every suggestion as shown, and says when one had changed', async () => {
+    const flight = {
+      ...airline,
+      state: 'suggested' as const,
+      suggestion: {
+        category: 'travel',
+        explanation: 'Suggested by fixture-model.',
+        source: 'ai' as const,
+      },
+    };
+    const queue: ReviewQueue = { items: [market, flight], undo: null };
+    const calls = serve(queue, {
+      'categorization-approve': async () => {
+        // Meanwhile a rule took the AI's place.
+        queue.items = [
+          {
+            ...flight,
+            suggestion: {
+              category: 'food',
+              confidence: 1,
+              explanation: 'One of your rules sets this category.',
+              source: 'rule',
+            },
+          },
+        ];
+        return {
+          batch: 'b',
+          applied: ['t-market'],
+          failed: [{ id: 't-air', error: 'suggestion-changed' }],
+        };
+      },
+    });
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Accept 2 suggestions' }),
+    );
+    expect(calls).toContainEqual({
+      name: 'categorization-approve',
+      args: {
+        items: [
+          { id: 't-market', shown: 'food' },
+          { id: 't-air', shown: 'travel' },
+        ],
+      },
+    });
+    expect(
+      await screen.findByText(/suggestion changed before .* left as it was/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('matches your rule')).toBeInTheDocument();
   });
 
   it('ignores action keys while the last change is still running', async () => {

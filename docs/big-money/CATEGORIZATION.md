@@ -80,9 +80,13 @@ and after which question: [INFERENCE.md](INFERENCE.md) (W11.2, L036).
   applied without Accept. The answer must be one of the categories sent, or it
   is thrown away; merchant text can at worst cause a wrong suggestion.
 - **Dismissed** stays dismissed, also when the bank changes the transaction:
-  the same category is not suggested for it again. Accepting a suggestion or
+  the same category is not suggested for it again, by AI or by a rule.
+  Accepting a suggestion or
   choosing another category uses it up too: clearing the category by hand later
   does not bring it back.
+- **What was on screen counts.** Accept and Dismiss, one row or many, send the
+  category shown. If another suggestion has taken its place, that row is left as
+  it is, and Review shows the new one and says so.
 - **Stopped** (over a limit, unreachable, waiting for permission): one quiet
   line above the queue says why. Everything else works. With AI off there is no
   line, and suggestions from its rounds are withdrawn.

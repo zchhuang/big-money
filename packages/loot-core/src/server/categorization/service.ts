@@ -30,6 +30,7 @@ export type ReviewErrorCode =
   | 'not-eligible'
   | 'invalid-category'
   | 'no-suggestion'
+  | 'suggestion-changed'
   | 'pending'
   | 'invalid-split'
   | 'unknown';
@@ -42,7 +43,10 @@ export type ReviewQueue = {
   undo: { batch: string; count: number; split: boolean } | null;
 };
 
-export type ReviewApproval = { id: string; category?: string };
+/** A suggestion, by the category that was on screen. */
+export type ReviewShown = { id: string; shown: string };
+/** An explicit choice, or a suggestion accepted as it was shown. */
+export type ReviewApproval = { id: string; category: string } | ReviewShown;
 
 export type ReviewBatchResult = {
   batch: string;
@@ -76,6 +80,7 @@ function bankTransactionId(importedId?: string): string | null {
 export function reviewErrorCode(error: unknown): ReviewErrorCode {
   const message = error instanceof Error ? error.message : '';
   if (message.includes('changed since')) return 'changed';
+  if (message.includes('took the place')) return 'suggestion-changed';
   if (message.includes('already categorized')) return 'already-categorized';
   if (message.includes('not eligible')) return 'not-eligible';
   if (message.includes('generate a suggestion')) return 'no-suggestion';
@@ -200,7 +205,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         categories.map(({ id, name }) => `${id} ${name}`).sort(),
       ]),
     );
-    ownerRules.refresh();
+    await ownerRules.refresh();
 
     // A rule wins over anything suggested before it was made, and takes its
     // suggestion along when it goes.
@@ -208,7 +213,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
     const withoutRule = new Set<string>();
     for (const item of await engine.queue()) {
       if (item.state !== 'suggested') continue;
-      const rule = await ownerRules.decide(item);
+      const rule = await ownerRules.decide(item.id);
       if (rule) {
         verdicts.push({
           transactionId: item.id,
@@ -235,7 +240,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       ) {
         continue;
       }
-      const rule = await ownerRules.decide(item);
+      const rule = await ownerRules.decide(item.id);
       if (rule) {
         verdicts.push({
           transactionId: item.id,
@@ -394,7 +399,14 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         const result: ReviewBatchResult = { batch, applied: [], failed: [] };
         for (const item of items) {
           try {
-            await engine.approve(item.id, item.category, { batch });
+            if ('category' in item) {
+              await engine.approve(item.id, item.category, { batch });
+            } else {
+              await engine.approve(item.id, undefined, {
+                batch,
+                shown: item.shown,
+              });
+            }
             result.applied.push(item.id);
           } catch (error) {
             result.failed.push({ id: item.id, error: reviewErrorCode(error) });
@@ -404,13 +416,13 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       });
     },
 
-    reject(ids: string[]) {
+    reject(items: ReviewShown[]) {
       return serialize(async () => {
         const { engine } = await open();
         const failed: { id: string; error: ReviewErrorCode }[] = [];
-        for (const id of ids) {
+        for (const { id, shown } of items) {
           try {
-            await engine.reject(id);
+            await engine.reject(id, shown);
           } catch (error) {
             failed.push({ id, error: reviewErrorCode(error) });
           }

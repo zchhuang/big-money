@@ -83,6 +83,41 @@ describe('which transactions may be asked about', () => {
     expect(local('Zel*Jane')).toBeNull();
   });
 
+  it.each([
+    ['ATT', 'ATT*BILL PAYMENT'],
+    ['AT&T', 'ATT*BILL PAYMENT 800-288-2020 TX'],
+    ['AT&T', 'ONLINE BILL PAYMENT AT&T'],
+    ['Fixture Power & Light', 'BILL PAY FIXTURE POWER'],
+    ['Fixture Power & Light', 'FIXTURE POWER BILL PYMT WEB ID: 4471'],
+  ])('still asks about %s, whose bank text says %j', (name, text) => {
+    const row = { ...shop, sourceTexts: [text] };
+    expect(businessOf({ ...row, counterparty: merchant(name) })).not.toBeNull();
+    // Without an entity nobody vouches for who is being paid.
+    expect(
+      businessOf(
+        { ...row, counterparty: { name, kind: 'merchant' } },
+        { recognizedOnly: false },
+      ),
+    ).toBeNull();
+  });
+
+  it.each([
+    ['AT&T', 'BILL PAY JANE DOE'],
+    ['AT&T', 'ATT BILL PAYMENT TO JANE DOE'],
+    ['AT&T', 'BILL PAY ATT JANE DOE'],
+    ['Fixture Bank', 'FIXTURE BANK ONLINE BILL PAY J DOE'],
+    ['Fixture Bank', 'BILL PAYMENT FIXTURE BANK; BILL PAY JANE DOE'],
+    ['BILL PAY JANE DOE', 'x'],
+  ])('leaves out %s when the text is %j', (name, text) => {
+    expect(
+      businessOf({
+        ...shop,
+        counterparty: merchant(name),
+        sourceTexts: [text],
+      }),
+    ).toBeNull();
+  });
+
   it('still asks when the bank says it was paid by check card', () => {
     const sourceTexts = ['CHECK CARD PURCHASE FIXTURE MARKET', 'CHECKCARD 12'];
     expect(businessOf({ ...shop, sourceTexts })).not.toBeNull();

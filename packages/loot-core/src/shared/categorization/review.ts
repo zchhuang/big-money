@@ -63,6 +63,11 @@ export type ApproveOptions = {
   batch?: string;
   /** The split parent the review created for this decision. */
   splitParent?: string;
+  /**
+   * The category that was on screen when a suggestion was accepted. Another
+   * one may have taken its place since, and is then not applied.
+   */
+  shown?: string;
 };
 
 /**
@@ -171,9 +176,10 @@ export function createCategorizationReview<T extends ReviewTransaction>(
       now() +
       Math.min(3_600_000, 30_000 * 2 ** Math.min(saved.attempts - 1, 7));
   }
-  function dismissAi(saved: ReviewEntry, suggestion?: Suggestion) {
+  /** Corrections speak for themselves: they change as the person decides. */
+  function turnDown(saved: ReviewEntry, suggestion?: Suggestion) {
     if (
-      suggestion?.source === 'ai' &&
+      (suggestion?.source === 'ai' || suggestion?.source === 'rule') &&
       !saved.dismissed?.includes(suggestion.category)
     ) {
       saved.dismissed = [...(saved.dismissed ?? []), suggestion.category];
@@ -185,9 +191,18 @@ export function createCategorizationReview<T extends ReviewTransaction>(
    */
   function settle(saved: ReviewEntry) {
     if (!saved.suggestion) return;
-    dismissAi(saved, saved.suggestion);
+    turnDown(saved, saved.suggestion);
     saved.state = 'pending';
     delete saved.suggestion;
+  }
+  function requireShown(saved: ReviewEntry, shown?: string) {
+    if (
+      shown !== undefined &&
+      saved.suggestion &&
+      saved.suggestion.category !== shown
+    ) {
+      throw new Error('Another suggestion took the place of the one shown');
+    }
   }
   async function current(id: string) {
     const tx = (await ledger.transactions()).find(tx => tx.id === id);
@@ -221,7 +236,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
     decision.status = 'undone';
     const saved = entry(tx);
     saved.state = 'rejected';
-    dismissAi(saved, decision.suggestion);
+    turnDown(saved, decision.suggestion);
     delete saved.suggestion;
     await save();
     return decision;
@@ -427,8 +442,8 @@ export function createCategorizationReview<T extends ReviewTransaction>(
     },
     /**
      * Offers what the person's rules say, before anything else suggested, and
-     * returns how many rows that changed. A dismissed row stays dismissed, and
-     * a rule that sets no category leaves the row without a suggestion.
+     * returns how many rows that changed. What was turned down for a row is
+     * not offered for it again, and a rule that sets no category leaves the row without a suggestion.
      */
     async offerRules(verdicts: RuleVerdict[]): Promise<number> {
       const byId = new Map((await ledger.transactions()).map(t => [t.id, t]));
@@ -440,7 +455,11 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         const saved = entry(tx);
         const before = saved.suggestion;
         if (saved.state === 'rejected') continue;
-        if (category && categories.some(c => c.id === category)) {
+        if (
+          category &&
+          categories.some(c => c.id === category) &&
+          !saved.dismissed?.includes(category)
+        ) {
           if (before?.source === 'rule' && before.category === category) {
             continue;
           }
@@ -452,7 +471,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
             source: 'rule',
           };
           changed++;
-        } else if (before) {
+        } else if (before && before.source !== 'correction') {
           saved.state = 'pending';
           delete saved.suggestion;
           changed++;
@@ -519,6 +538,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
       if (!categoryId && saved.state !== 'suggested') {
         throw new Error('No current suggestion to approve');
       }
+      if (!categoryId) requireShown(saved, options?.shown);
       const decision: Decision = {
         id: uuidv4(),
         transactionId: id,
@@ -554,13 +574,14 @@ export function createCategorizationReview<T extends ReviewTransaction>(
       await save();
       return decision;
     },
-    async reject(id: string) {
+    async reject(id: string, shown?: string) {
       const saved = state.entries.find(e => e.transactionId === id);
       if (!saved || saved.state !== 'suggested') {
         throw new Error('No suggestion to reject');
       }
+      requireShown(saved, shown);
       saved.state = 'rejected';
-      dismissAi(saved, saved.suggestion);
+      turnDown(saved, saved.suggestion);
       await save();
       return { transactionId: id, state: saved.state };
     },
@@ -650,7 +671,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
           settle(saved);
         } else {
           saved.state = 'rejected';
-          dismissAi(saved, decision.suggestion);
+          turnDown(saved, decision.suggestion);
           delete saved.suggestion;
         }
         await save();

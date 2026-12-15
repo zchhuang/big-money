@@ -80,7 +80,8 @@ Only this reaches the provider, besides the fixed prompt: the business name,
   are transfers between the owner's accounts, removed and zero rows, and
   anything whose source text names a payment app (Venmo, Zelle, PayPal, Cash
   App and similar), a transfer, a check, an ACH payment from someone, or bill
-  pay. A shop paid through PayPal is left out too, because it cannot be told
+  pay. A recognized business may say bill pay itself ("ATT*BILL PAYMENT"); it is
+  left out only if another name follows. A shop paid through PayPal is left out too, because it cannot be told
   from a person.
 - Email addresses, dates, amounts, card and other long numbers, and order codes
   are cut out of the name.

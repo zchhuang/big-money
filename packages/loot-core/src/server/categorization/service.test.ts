@@ -8,10 +8,15 @@ import * as db from '#server/db';
 import { loadMappings } from '#server/db/mappings';
 import {
   deleteRule,
+  getRules,
   insertRule,
   loadRules,
 } from '#server/transactions/transaction-rules';
-import type { AiCategories, AiSettings } from '#types/models';
+import type {
+  AiCategories,
+  AiSettings,
+  RuleConditionEntity,
+} from '#types/models';
 
 import { createReviewService } from './service';
 import { reviewScope, reviewStatePath } from './storage';
@@ -144,10 +149,14 @@ describe('review service', () => {
       { id: 't2', category: 'food' },
     ]);
     await service().queue();
-    expect(await service().reject(['t3'])).toEqual({ failed: [] });
+    expect(await service().reject([{ id: 't3', shown: 'food' }])).toEqual({
+      failed: [],
+    });
     const rejected = await service().queue();
     expect(rejected.items[0]).toMatchObject({ id: 't3', state: 'rejected' });
-    expect(await service().approve([{ id: 't3' }])).toMatchObject({
+    expect(
+      await service().approve([{ id: 't3', shown: 'food' }]),
+    ).toMatchObject({
       applied: [],
       failed: [{ id: 't3', error: 'no-suggestion' }],
     });
@@ -345,7 +354,9 @@ describe('asking the AI', () => {
     }
 
     // Accepting is what applies it, credited to the AI.
-    expect((await review.approve([{ id: 't1' }])).applied).toEqual(['t1']);
+    expect(
+      (await review.approve([{ id: 't1', shown: 'food' }])).applied,
+    ).toEqual(['t1']);
     expect(await categoryOf('t1')).toBe('food');
     expect(await categoryOf('t2')).toBeNull();
     const saved = JSON.parse(
@@ -389,7 +400,7 @@ describe('asking the AI', () => {
     });
     // Offered, not applied, until it is accepted.
     expect(await categoryOf('by-rule')).toBeNull();
-    await review.approve([{ id: 'by-rule' }]);
+    await review.approve([{ id: 'by-rule', shown: 'travel' }]);
     expect(await categoryOf('by-rule')).toBe('travel');
   });
 
@@ -446,7 +457,7 @@ describe('asking the AI', () => {
     await review.approve([
       { id: 't1', category: 'travel' },
       { id: 't2', category: 'travel' },
-      { id: 't3' },
+      { id: 't3', shown: 'food' },
     ]);
     expect(await categoryOf('t3')).toBe('food');
   });
@@ -454,7 +465,7 @@ describe('asking the AI', () => {
   it('does not bring a dismissed suggestion back, even once the charge posts', async () => {
     const review = aiService();
     await review.askAi();
-    await review.reject(['t1']);
+    await review.reject([{ id: 't1', shown: 'food' }]);
     await review.askAi();
     expect((await itemsById(review)).get('t1')?.state).toBe('rejected');
     expect(asked).toHaveLength(1);
@@ -467,7 +478,7 @@ describe('asking the AI', () => {
     expect(await categoryOf('t1')).toBeNull();
 
     // A suggestion accepted and then undone was turned down too.
-    const { batch } = await review.approve([{ id: 't2' }]);
+    const { batch } = await review.approve([{ id: 't2', shown: 'food' }]);
     await review.undo(batch);
     await db.updateTransaction({ id: 't2', date: '2026-11-21' });
     await review.askAi();
@@ -592,7 +603,9 @@ describe('asking the AI', () => {
     async (_name, category) => {
       const review = aiService();
       await review.askAi();
-      await review.approve([{ id: 't1', ...(category ? { category } : {}) }]);
+      await review.approve([
+        category ? { id: 't1', category } : { id: 't1', shown: 'food' },
+      ]);
       await db.updateTransaction({ id: 't1', category: null });
       expect((await itemsById(review)).get('t1')?.suggestion).toBeUndefined();
       await review.askAi();
@@ -624,6 +637,106 @@ describe('asking the AI', () => {
       problem: 'too-many-categories',
     });
     expect(asked).toEqual([]);
+  });
+
+  /** A rule for a payee of its own, which `id` gets. */
+  async function ruleFor(id: string, conditions?: object[]) {
+    await db.insertPayee({ id: 'ruled', name: 'Ruled shop' });
+    await db.updateTransaction({ id, payee: 'ruled' });
+    return insertRule({
+      stage: null,
+      conditionsOp: 'and',
+      conditions: (conditions ?? [
+        { op: 'is', field: 'payee', value: 'ruled' },
+      ]) as RuleConditionEntity[],
+      actions: [{ op: 'set', field: 'category', value: 'travel' }],
+    });
+  }
+
+  it('applies only the suggestion that was on screen', async () => {
+    const review = aiService();
+    await review.askAi();
+    // Groceries, from the AI, is on screen when a rule takes its place.
+    await ruleFor('t1');
+    await review.askAi();
+    expect(
+      await review.approve([
+        { id: 't1', shown: 'food' },
+        { id: 't2', shown: 'food' },
+      ]),
+    ).toMatchObject({
+      applied: ['t2'],
+      failed: [{ id: 't1', error: 'suggestion-changed' }],
+    });
+    expect(await categoryOf('t1')).toBeNull();
+    // Nor is a suggestion dismissed that was never seen.
+    expect(await review.reject([{ id: 't1', shown: 'food' }])).toEqual({
+      failed: [{ id: 't1', error: 'suggestion-changed' }],
+    });
+    expect((await itemsById(review)).get('t1')?.suggestion?.source).toBe(
+      'rule',
+    );
+
+    // The other way round: the rule's is on screen, then the AI's again.
+    for (const rule of getRules()) await deleteRule(rule.id);
+    await review.askAi();
+    expect((await itemsById(review)).get('t1')?.suggestion?.source).toBe('ai');
+    expect(
+      (await review.approve([{ id: 't1', shown: 'travel' }])).failed,
+    ).toEqual([{ id: 't1', error: 'suggestion-changed' }]);
+    expect(await categoryOf('t1')).toBeNull();
+  });
+
+  it.each([
+    [
+      'passed over, once the category is cleared by hand',
+      async (review: ReturnType<typeof aiService>) => {
+        await review.approve([{ id: 't1', category: 'food' }]);
+        await db.updateTransaction({ id: 't1', category: null });
+      },
+    ],
+    [
+      'dismissed, once the bank changes the row',
+      async (review: ReturnType<typeof aiService>) => {
+        await review.reject([{ id: 't1', shown: 'travel' }]);
+        await db.updateTransaction({ id: 't1', date: '2026-11-20' });
+      },
+    ],
+  ])(
+    'does not bring back a rule suggestion that was %s',
+    async (_name, turnDown) => {
+      const review = aiService();
+      await ruleFor('t1');
+      await review.askAi();
+      expect((await itemsById(review)).get('t1')?.suggestion?.source).toBe(
+        'rule',
+      );
+      await turnDown(review);
+      await review.askAi();
+      expect((await itemsById(review)).get('t1')?.suggestion).toBeUndefined();
+      // Still the rule's to decide, so the AI is not asked instead.
+      for (const { transactions } of asked) {
+        expect(transactions).not.toContain('bank-t1');
+      }
+    },
+  );
+
+  it('follows a rule that reads the notes when they are edited', async () => {
+    const review = aiService();
+    await ruleFor('t1', [{ op: 'contains', field: 'notes', value: 'trip' }]);
+    await db.updateTransaction({ id: 't1', notes: 'work trip' });
+    await review.askAi();
+    expect((await itemsById(review)).get('t1')?.suggestion?.source).toBe(
+      'rule',
+    );
+    await db.updateTransaction({ id: 't1', notes: 'lunch' });
+    await review.askAi();
+    expect((await itemsById(review)).get('t1')?.suggestion?.source).toBe('ai');
+    await db.updateTransaction({ id: 't1', notes: 'trip again' });
+    await review.askAi();
+    expect((await itemsById(review)).get('t1')?.suggestion?.source).toBe(
+      'rule',
+    );
   });
 
   it('keeps what it got before a limit, and leaves the rest waiting', async () => {

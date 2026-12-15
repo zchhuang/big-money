@@ -45,7 +45,7 @@ export type ReviewEntry = {
   attempts: number;
   retryAt?: number;
   /**
-   * Categories an AI suggested and the person turned down. Unlike the rest of
+   * Categories an AI or a rule suggested and the person turned down. Unlike the rest of
    * the entry they outlive a change to the transaction, such as a pending
    * charge posting, so the same suggestion does not come back.
    */

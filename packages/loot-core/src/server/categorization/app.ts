@@ -6,15 +6,17 @@ import { mutator } from '#server/mutators';
 import * as prefs from '#server/prefs';
 
 import { createReviewService } from './service';
-import type { ReviewApproval, ReviewSplitLine } from './service';
+import type { ReviewApproval, ReviewShown, ReviewSplitLine } from './service';
 import { reviewScope } from './storage';
 
 export type {
   ReviewAiPass,
+  ReviewApproval,
   ReviewBatchResult,
   ReviewErrorCode,
   ReviewQueue,
   ReviewQueueItem,
+  ReviewShown,
   ReviewSplitLine,
 } from './service';
 
@@ -36,8 +38,8 @@ function getQueue() {
 function approve({ items }: { items: ReviewApproval[] }) {
   return service.approve(items);
 }
-function reject({ ids }: { ids: string[] }) {
-  return service.reject(ids);
+function reject({ items }: { items: ReviewShown[] }) {
+  return service.reject(items);
 }
 function undo({ batch }: { batch: string }) {
   return service.undo(batch);
