@@ -1,6 +1,9 @@
+import type { FinancialAccountListEntity } from '@actual-app/core/types/models';
 import { describe, expect, it } from 'vitest';
 
+import { joinRelinked } from './joinRelinked';
 import { buildMovement, movementBounds } from './movement';
+import { summarizeTotal } from './wealthModel';
 import type { WealthAccount, WealthClass } from './wealthModel';
 
 const TODAY = '2026-12-15';
@@ -57,6 +60,47 @@ const loan = account('loan', 'loan', [['2026-10-01', -900, -900]], {
 const unread = account('unread', 'cash', [], { balance: null });
 const all = [checking, card, broker, loan, unread];
 
+/** Known only by what the bank said on one day. */
+const readOnly = (
+  id: string,
+  entry: WealthClass,
+  date: string,
+  amount: number,
+) =>
+  account(id, entry, [[date, amount, amount]], {
+    hasHistory: false,
+    knownFrom: date,
+  });
+
+/** Pairs of one bank account each, joined as the page joins them. */
+function relinked(...pairs: Array<[old: WealthAccount, next: WealthAccount]>) {
+  const source = (
+    { id }: WealthAccount,
+    supersededBy: string | null,
+  ): FinancialAccountListEntity => ({
+    id: `bank-${id}`,
+    name: id,
+    type: 'bank',
+    currency: { code: 'USD', scale: 2 },
+    actualFileId: null,
+    actualAccountId: id,
+    importStartDate: null,
+    connections: [],
+    holdings: null,
+    collections: [],
+    supersededBy,
+  });
+  return joinRelinked(pairs.flat(), [], {
+    accounts: pairs.flatMap(([old, next]) => [
+      source(old, `bank-${next.id}`),
+      source(next, null),
+    ]),
+    connections: [],
+    portfolio: null,
+    failures: [],
+  });
+}
+
 describe('buildMovement', () => {
   it('gets from the start to the end exactly, class by class', () => {
     const result = buildMovement(all, '2026-12', TODAY);
@@ -82,7 +126,7 @@ describe('buildMovement', () => {
     expect(cash.accounts.at(-1)).toMatchObject({
       account: { id: 'unread' },
       start: null,
-      change: null,
+      change: { value: null, unknown: 1 },
       end: null,
     });
     // An account added in the month had no start, which is not unknown.
@@ -152,10 +196,98 @@ describe('buildMovement', () => {
     expect(result.steps[0].accounts.at(-1)).toMatchObject({
       account: { id: 'new' },
       start: 900,
-      change: 70,
+      change: { value: 70, unknown: 0 },
       end: 1170,
     });
     expect((result.start ?? 0) + 330 + 200).toBe(result.end);
+  });
+
+  it.each([
+    ['cash', 1000, 100, 800],
+    ['loan', -5000, 1000, -4200],
+  ] as const)(
+    'keeps the change before a new link that has one reading only: %s',
+    (entry, held, moved, reading) => {
+      const accounts = relinked([
+        account('old', entry, [
+          ['2026-10-10', held, held],
+          ['2026-12-02', moved],
+        ]),
+        readOnly('new', entry, '2026-12-14', reading),
+      ]);
+      const result = buildMovement(accounts, '2026-12', TODAY);
+      const change = { value: moved, unknown: 1 };
+      expect(result).toMatchObject({
+        start: held,
+        change,
+        unexplained: { value: reading - held - moved, names: ['new'] },
+        end: reading,
+      });
+      expect(result.steps[0]).toMatchObject({
+        change,
+        accounts: [{ account: { id: 'new' }, start: held, change }],
+      });
+      expect(summarizeTotal(accounts, result.from).change).toEqual(change);
+    },
+  );
+
+  it('comes to the end exactly, and to the change on home, in any budget', () => {
+    const rows = (id: string, entry: WealthClass, held: number) =>
+      account(id, entry, [
+        ['2026-10-20', held, held],
+        ['2026-11-12', 7],
+        ['2026-12-02', 31],
+      ]);
+    const kinds: WealthAccount[][] = [
+      [checking],
+      [card],
+      [broker],
+      [loan],
+      [unread],
+      [readOnly('read', 'cash', '2026-12-14', 801)],
+      [readOnly('read-before', 'investment', '2026-11-20', 403)],
+      relinked([
+        rows('a1', 'cash', 1000),
+        readOnly('a2', 'cash', '2026-12-14', 805),
+      ]),
+      relinked([
+        rows('b1', 'loan', -5000),
+        readOnly('b2', 'loan', '2026-11-25', -4100),
+      ]),
+      relinked([
+        readOnly('c1', 'cash', '2026-11-03', 211),
+        account('c2', 'cash', [
+          ['2026-12-05', 260, 260],
+          ['2026-12-09', -13],
+        ]),
+      ]),
+    ];
+    const wrong: unknown[] = [];
+    // Every mix of them, and each of the three months.
+    for (let mix = 1; mix < 2 ** kinds.length; mix++) {
+      const accounts = kinds.filter((_, kind) => mix & (1 << kind)).flat();
+      for (const month of ['2026-10', '2026-11', '2026-12']) {
+        const result = buildMovement(accounts, month, TODAY);
+        const bars = [
+          ...result.steps.map(step => step.change.value ?? 0),
+          result.added.value,
+          result.unexplained.value,
+        ];
+        const reached = bars.reduce((sum, bar) => sum + bar, result.start ?? 0);
+        if (reached !== (result.end ?? 0)) {
+          wrong.push({ month, mix, reached, end: result.end });
+        }
+        if (month !== '2026-12') continue;
+        const home = summarizeTotal(accounts, result.from).change;
+        if (
+          (home.value ?? 0) !== (result.change.value ?? 0) ||
+          home.unknown !== result.change.unknown
+        ) {
+          wrong.push({ mix, home, change: result.change });
+        }
+      }
+    }
+    expect(wrong.slice(0, 3)).toEqual([]);
   });
 
   it('explains nothing away when both links start at the same balance', () => {

@@ -132,7 +132,7 @@ export function MovementTable({
               </th>
               {figures(
                 balance(entry.start, startText(hasUnknownStart(entry) ? 1 : 0)),
-                changeText(entry.change),
+                total(entry.change),
                 balance(entry.end, t('unknown')),
               )}
             </tr>

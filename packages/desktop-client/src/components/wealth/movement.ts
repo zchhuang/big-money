@@ -7,8 +7,11 @@ import type { Total, WealthAccount, WealthClass } from './wealthModel';
 export type MovementAccount = {
   account: WealthAccount;
   start: number | null;
-  /** Null when its balance or its past is unknown. */
-  change: number | null;
+  /**
+   * Of every link that held it in the month. The old one's can be known and
+   * the new one's not, as when the bank has told only what it holds now.
+   */
+  change: Total;
   end: number | null;
 };
 
@@ -81,11 +84,9 @@ export function buildMovement(
     const first = earliestDay(links);
     // Before the first reading it was there, at a balance nobody knows.
     const isKnown = balance !== null && (knownFrom === null || knownFrom <= to);
-    const inMonth = isKnown
-      ? links
-          .flatMap(({ days }) => days)
-          .filter(({ date }) => date > from && date <= to)
-      : [];
+    const daysOf = ({ days }: WealthAccount) =>
+      isKnown ? days.filter(({ date }) => date > from && date <= to) : [];
+    const inMonth = links.flatMap(daysOf);
     const openings = (isHandover: boolean) =>
       inMonth
         .filter(({ date }) => handovers.has(date) === isHandover)
@@ -93,23 +94,27 @@ export function buildMovement(
     const heldOn = (date: string) =>
       links.reduce((sum, link) => sum + balanceOn(link, date), 0);
     // The links that held the account at some time in the month.
-    const isDated = links
-      .filter(
-        ({ days, endedOn }) =>
-          olds.length === 0 ||
-          ((days.at(0)?.date ?? to) <= to &&
-            (endedOn === null || endedOn > from)),
-      )
-      .every(({ hasHistory }) => hasHistory);
+    const holders = links.filter(
+      ({ days, endedOn }) =>
+        olds.length === 0 ||
+        ((days.at(0)?.date ?? to) <= to &&
+          (endedOn === null || endedOn > from)),
+    );
     return {
       account,
       isThere: isKnown ? first !== null && first <= to : !account.closed,
       start: isKnown && first !== null && first <= from ? heldOn(from) : null,
       end: isKnown ? heldOn(to) : null,
-      change:
-        isKnown && isDated
-          ? inMonth.reduce((sum, day) => sum + day.amount - day.opening, 0)
-          : null,
+      change: addUp(
+        holders.map(link =>
+          isKnown && link.hasHistory
+            ? daysOf(link).reduce(
+                (sum, day) => sum + day.amount - day.opening,
+                0,
+              )
+            : null,
+        ),
+      ),
       opening: openings(false),
       unexplained: openings(true),
     };
@@ -123,13 +128,17 @@ export function buildMovement(
       {
         class: entry,
         start: startOf(members),
-        change: addUp(members.map(({ change }) => change)),
+        change: addTotals(members),
         end: addUp(members.map(({ end }) => end)),
         accounts: members
           .filter(
-            ({ change, unexplained }) => change !== 0 || unexplained !== 0,
+            ({ change, unexplained }) =>
+              change.value !== 0 || change.unknown > 0 || unexplained !== 0,
           )
-          .sort((a, b) => Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0))
+          .sort(
+            (a, b) =>
+              Math.abs(b.change.value ?? 0) - Math.abs(a.change.value ?? 0),
+          )
           .map(({ account, start, change, end }) => ({
             account,
             start,
@@ -140,7 +149,7 @@ export function buildMovement(
     ];
   });
 
-  const change = addUp(there.map(row => row.change));
+  const change = addTotals(there);
   const start = startOf(there);
   const sumOf = (key: 'opening' | 'unexplained') => ({
     value: there.reduce((sum, row) => sum + row[key], 0),
@@ -156,6 +165,14 @@ export function buildMovement(
     steps,
     added: sumOf('opening'),
     unexplained: sumOf('unexplained'),
+  };
+}
+
+/** An unknown change counts an account once, whatever its links. */
+function addTotals(rows: ReadonlyArray<{ change: Total }>): Total {
+  return {
+    value: addUp(rows.map(({ change }) => change.value)).value,
+    unknown: rows.filter(({ change }) => change.unknown > 0).length,
   };
 }
 

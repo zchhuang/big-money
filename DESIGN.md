@@ -402,7 +402,8 @@ last, with arrows to the months before it.
 - **Not a gain:** an account first counted in the month has its own Chalk Dim
   bar and table row, and stays out of the change. A bank account linked again is
   one account throughout; where its new balance does not follow from the old
-  one, the difference is "Unexplained", drawn the same way.
+  one, the difference is "Unexplained", drawn the same way. What the old link
+  is known to have changed still counts when the new one has only a reading.
 - **Beside and below:** the month's five largest transactions, leaving out moves
   between accounts; a split payment counts only its parts that stayed out of
   other accounts. Then every class with the accounts that changed, start, change
