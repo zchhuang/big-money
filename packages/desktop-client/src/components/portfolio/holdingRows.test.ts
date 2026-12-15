@@ -48,7 +48,7 @@ function position(
     pricedOn: pricedOn === undefined ? (day?.on ?? null) : pricedOn,
     value: value === null ? null : money(value),
     valueFrom: 'price',
-    costBasis: null,
+    costBasis: value === null || gain === null ? null : money(value - gain),
     unrealizedGain: gain === null ? null : money(gain),
     dayChange: day && {
       on: day.on,
@@ -68,6 +68,37 @@ function rowsOf(positions: PortfolioPosition[]) {
 }
 
 describe('holdingRows', () => {
+  it('shows a cost the broker sends where the gain is not known', () => {
+    const rows = rowsOf([
+      position(
+        'NOPRICE',
+        'a',
+        { value: null, gain: null },
+        { costBasis: money(50000) },
+      ),
+      position(
+        'SHORT',
+        'a',
+        { value: -900, gain: null },
+        { side: 'short', costBasis: money(700) },
+      ),
+      position('LONG', 'a'),
+    ]);
+    expect(rows.map(({ cost }) => cost)).toEqual([
+      { value: 50000n, missing: 0 },
+      { value: 700n, missing: 0 },
+      { value: 900n, missing: 0 },
+    ]);
+    const total = totalOf(rows);
+    // What a short brought in is not money put in.
+    expect(total.cost).toEqual({ value: 50900n, missing: 1 });
+    // The gain is a part of only the cost it was worked out from.
+    expect([total.gain, total.gainBase]).toEqual([
+      { value: 100n, missing: 2 },
+      900n,
+    ]);
+  });
+
   it('joins one security held at two brokers, to the share and the cent', () => {
     const [row, ...others] = rowsOf([
       position('HTMX', 'taxable', {
@@ -88,6 +119,24 @@ describe('holdingRows', () => {
     expect(row.averageCost).toEqual({ ...usd, units: '22962' });
     expect(row.accountIds).toEqual(['taxable', 'roth']);
   });
+
+  it.each([
+    // 1,000,000 units for $12.00.
+    ['1000000', 0, 1200, { ...usd, scale: 6, units: '12' }],
+    // 3 units for $1.00: four digits that count.
+    ['3', 0, 100, { ...usd, scale: 4, units: '3333' }],
+    // From a dollar up, cents are enough.
+    ['3', 0, 1000, { ...usd, units: '333' }],
+    ['10', 0, 0, { ...usd, units: '0' }],
+  ])(
+    'keeps the digits of a small average cost: %s units',
+    (shares, scale, cost, averageCost) => {
+      const [row] = rowsOf([
+        position('COIN', 'a', { shares, scale, value: cost, gain: 0 }),
+      ]);
+      expect(row.averageCost).toEqual(averageCost);
+    },
+  );
 
   it('gives no average and marks the sum when one broker sends no cost', () => {
     const [row] = rowsOf([
@@ -155,6 +204,10 @@ describe('holdingRows', () => {
       ).map(row => [row.ticker, row.accountIds.join()]);
     expect(found({ search: 'aldr c' })).toEqual([['ALDR', 'a']]);
     expect(found({ search: 'ht' })).toEqual([['HTMX', 'a,b']]);
+    positions.push(
+      position('USD', 'a', {}, { isCash: true, name: 'US Dollar' }),
+    );
+    expect(found({ search: 'Cash' })).toEqual([[null, 'a']]);
     expect(found({ accountId: 'b' })).toEqual([['HTMX', 'b']]);
     expect(found({ kind: 'stock' })).toEqual([['ALDR', 'a']]);
   });
@@ -196,7 +249,19 @@ describe('the day change', () => {
       position('BTC', 'a', { day: weekend }, crypto),
     ];
     expect(latestPriceDay(positions)).toBe('2026-12-10');
-    expect(totalOf(rowsOf(positions)).day.value).toBe(15n);
+    // Friday's change never takes in Saturday's: it is counted apart.
+    const rows = rowsOf(positions);
+    const total = totalOf(rows);
+    expect(total.day).toEqual({ value: 10n, missing: 1 });
+    expect(total.dayBase).toBe(990n);
+    expect([total.waiting, total.later.count]).toEqual([0, 1]);
+    // Its own row still shows it.
+    expect(rows[1].later).toEqual({
+      count: 1,
+      on: '2026-12-12',
+      value: 5n,
+      base: 95n,
+    });
     expect(latestPriceDay([positions[1]])).toBe('2026-12-12');
   });
 });

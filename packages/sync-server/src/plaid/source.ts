@@ -366,6 +366,9 @@ function readItem(
         kind: 'activity',
         externalId: id,
         reason: 'malformed-record',
+        ...(isRecord(stored) && isCalendarDate(stored.date)
+          ? { date: stored.date }
+          : {}),
       });
       continue;
     }
@@ -376,6 +379,7 @@ function readItem(
         kind: 'activity',
         externalId: id,
         reason: reason(error),
+        date: stored.date,
       });
     }
   }

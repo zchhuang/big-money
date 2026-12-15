@@ -40,6 +40,7 @@ type Read = {
   activityReadAt?: string;
   /** Fields of the fund's security record. */
   security?: Partial<SourceSecurity>;
+  rejected?: SourceBatch['rejected'];
   /** The hour this batch was read, when a day has several. */
   hour?: string;
 };
@@ -62,6 +63,7 @@ function read(
     hour = '22',
     activityReadAt = `${day}T${hour}:00:00Z`,
     security = {},
+    rejected: refused = [],
   }: Read,
   into = store,
 ) {
@@ -77,7 +79,7 @@ function read(
     ],
     transactions: [],
     coverage: { kind: 'partial', removed: [] },
-    rejected: [],
+    rejected: refused,
     securities: [
       {
         ...FIXTURE_SECURITIES[0],
@@ -323,8 +325,9 @@ describe('day change', () => {
   });
 
   it('gains on a short position when the price falls', () => {
-    read({ day: '2026-12-10', price: '10000' });
-    read({ day: '2026-12-11', price: '9900', position: { side: 'short' } });
+    const position = { side: 'short' } as const;
+    read({ day: '2026-12-10', price: '10000', position });
+    read({ day: '2026-12-11', price: '9900', position });
     expect(change()[0]).toMatchObject({
       amount: dollars('1000'),
       previousValue: dollars('-100000'),
@@ -355,6 +358,15 @@ describe('one security at two brokers', () => {
 });
 
 describe('money added', () => {
+  // The shares a deposit bought: these accounts list no cash.
+  const bought = (units: string, amount: string, date?: string) => ({
+    type: 'buy' as const,
+    subtype: 'buy',
+    securityExternalId: 'fx-index',
+    quantity: { units, scale: 0 },
+    amount: dollars(amount),
+    ...(date ? { date } : {}),
+  });
   const added = () =>
     store
       .portfolioHoldings()
@@ -371,7 +383,7 @@ describe('money added', () => {
       day: '2026-12-11',
       price: '10100',
       shares: '12',
-      activity: [{ amount: dollars('20000') }],
+      activity: [{ amount: dollars('20000') }, bought('2', '-20200')],
     });
     expect(added()).toEqual([
       ['2026-12-10', '100000', '0', '100000'],
@@ -411,7 +423,10 @@ describe('money added', () => {
       price: '10000',
       shares: '110',
       priced: '2026-12-11',
-      activity: [{ date: '2026-12-11', amount: dollars('1000000') }],
+      activity: [
+        { date: '2026-12-11', amount: dollars('1000000') },
+        bought('100', '-1000000', '2026-12-11'),
+      ],
     });
     expect(added()[1]).toEqual(['2026-12-11', '1100000', '1000000', '0']);
   });
@@ -465,6 +480,209 @@ describe('money added', () => {
     expect(store.portfolioAccount(accountId).history.map(p => p.added)).toEqual(
       [null, dollars('0')],
     );
+  });
+});
+
+// One account with ten shares and $1,000 of cash, read each day.
+describe('activity the broker posts late, or not at all', () => {
+  const fund = (shares: string, price: string, priced: string) =>
+    ({
+      securityExternalId: 'fx-index',
+      side: 'long',
+      quantity: { units: shares, scale: 0 },
+      price: { code: 'USD', units: price, scale: 2 },
+      priceAsOf: priced,
+      value: null,
+      costBasis: null,
+      taxLots: [],
+    }) satisfies SourcePosition;
+  const cash = (cents: string) =>
+    ({
+      ...fund('0', '100', '2026-12-10'),
+      securityExternalId: 'fx-usd',
+      quantity: { units: cents, scale: 2 },
+      priceAsOf: null,
+    }) satisfies SourcePosition;
+  type Day = {
+    day?: string;
+    price?: string;
+    shares?: string;
+    cents?: string;
+    activity?: Array<Partial<SourceActivity>>;
+    rejected?: SourceBatch['rejected'];
+  };
+  const thursday = '2026-12-10';
+  const friday = '2026-12-11';
+  const monday = '2026-12-14';
+  function day({
+    day: on = friday,
+    price = '10100',
+    shares = '10',
+    cents = '100000',
+    activity,
+    rejected,
+  }: Day) {
+    return read({
+      day: on,
+      price,
+      positions: [fund(shares, price, on), cash(cents)],
+      activity,
+      rejected,
+    });
+  }
+  beforeEach(() => day({ day: thursday, price: '10000' }));
+  const fundChange = () =>
+    store.portfolioHoldings().positions.find(p => !p.isCash)?.dayChange?.amount
+      .minor;
+  const added = () =>
+    store.portfolioHoldings().history[0].points.map(p => p.added?.minor);
+
+  const trade = (
+    type: 'buy' | 'sell',
+    units: string,
+    amount: string,
+    patch: Partial<SourceActivity> = {},
+  ) => ({
+    type,
+    subtype: type,
+    securityExternalId: 'fx-index',
+    quantity: { units, scale: 0 },
+    amount: dollars(amount),
+    ...patch,
+  });
+  const deposit = { amount: dollars('1000000') };
+
+  it.each<[string, Day]>([
+    ['nothing', {}],
+    [
+      'a buy',
+      { shares: '15', cents: '49500', activity: [trade('buy', '5', '-50500')] },
+    ],
+    [
+      'a sell, with its fee outside the amount',
+      {
+        shares: '5',
+        cents: '150005',
+        activity: [trade('sell', '-5', '50500', { fees: dollars('495') })],
+      },
+    ],
+    [
+      'a dividend',
+      {
+        cents: '104200',
+        activity: [
+          {
+            subtype: 'dividend',
+            securityExternalId: 'fx-index',
+            amount: dollars('4200'),
+          },
+        ],
+      },
+    ],
+    [
+      'a fee',
+      {
+        cents: '97500',
+        activity: [
+          { type: 'fee', subtype: 'account fee', amount: dollars('-2500') },
+        ],
+      },
+    ],
+    ['cents of interest nobody posted', { cents: '100043' }],
+    [
+      'a buy whose shares and cash have not moved yet',
+      { activity: [trade('buy', '5', '-50500')] },
+    ],
+  ])('keeps an ordinary day with %s known', (_case, patch) => {
+    day(patch);
+    expect(fundChange()).toBe(`${Number(patch.shares ?? 10) * 100}`);
+    expect(added()).toEqual(['0', '0']);
+  });
+
+  it('is unknown after a split the broker has not posted', () => {
+    day({ price: '5000', shares: '20' });
+    expect(fundChange()).toBeUndefined();
+    // Shares shown at the new count before the new price.
+    day({ day: monday, price: '5100', shares: '20' });
+    expect(fundChange()).toBeUndefined();
+    day({ day: '2026-12-15', price: '5200', shares: '20' });
+    expect(fundChange()).toBe('2000');
+  });
+
+  it('finds a split whose shares came before its price', () => {
+    read({
+      day: friday,
+      hour: '12',
+      price: '10000',
+      priced: thursday,
+      positions: [fund('20', '10000', thursday), cash('100000')],
+    });
+    day({ price: '5000', shares: '20' });
+    expect(fundChange()).toBeUndefined();
+  });
+
+  it.each([
+    ['the day the cash came', friday],
+    ['the next trading day', monday],
+  ])(
+    'is unknown while a deposit is not posted, then known, dated %s',
+    (_case, date) => {
+      day({ cents: '1100000' });
+      expect(added()).toEqual(['0', undefined]);
+      expect(fundChange()).toBe('1000');
+      day({
+        day: monday,
+        price: '10200',
+        cents: '1100000',
+        activity: [{ ...deposit, date }],
+      });
+      expect(added()).toEqual(['0', '1000000', '0']);
+    },
+  );
+
+  it('counts a posted deposit on the day its cash comes', () => {
+    const activity = [{ ...deposit, date: friday }];
+    day({ activity });
+    day({ day: monday, price: '10200', cents: '1100000', activity });
+    expect(added()).toEqual(['0', '0', '1000000']);
+  });
+
+  it('is unknown when an unposted deposit was invested the same day', () => {
+    const buy = trade('buy', '5', '-50500');
+    day({ shares: '15', activity: [buy] });
+    expect(added()).toEqual(['0', undefined]);
+    day({
+      shares: '15',
+      day: monday,
+      activity: [
+        { ...buy, date: friday },
+        { date: friday, amount: dollars('50500') },
+      ],
+    });
+    expect(added()[1]).toBe('50500');
+  });
+
+  it('is unknown when shares arrive with no record', () => {
+    day({ shares: '110' });
+    expect(added()).toEqual(['0', undefined]);
+  });
+
+  it('counts a refused record only against the days it is dated in', () => {
+    const refused = (date?: string) => [
+      {
+        kind: 'activity' as const,
+        externalId: 'refused',
+        reason: 'unsupported-currency',
+        ...(date ? { date } : {}),
+      },
+    ];
+    day({ rejected: refused('2026-02-10') });
+    expect([fundChange(), added()]).toEqual(['1000', ['0', '0']]);
+    day({ day: monday, price: '10200', rejected: refused(friday) });
+    expect(added()).toEqual(['0', undefined, '0']);
+    expect(fundChange()).toBeUndefined();
+    day({ day: '2026-12-15', price: '10300', rejected: refused() });
+    expect(added()).toEqual(['0', undefined, undefined, undefined]);
   });
 });
 
@@ -674,6 +892,47 @@ describe('one holding', () => {
       ['2025-01-07', '60000', null],
     ]);
     expect(holding().lots[0].isReported).toBe(true);
+  });
+
+  it.each([
+    {
+      name: 'a price that splits a cent',
+      position: {},
+      price: '1001',
+      values: ['501', '500'],
+    },
+    {
+      name: "only the broker's value",
+      position: { price: null, value: dollars('3001') },
+      price: '1001',
+      values: ['1501', '1500'],
+    },
+    {
+      name: 'a short',
+      position: { side: 'short' as const },
+      price: '1001',
+      values: ['-501', '-500'],
+    },
+  ])('has lots that add up to the holding: $name', ({ values, ...rest }) => {
+    const half = (on: string) => ({
+      quantity: { units: '5', scale: 1 },
+      costBasis: null,
+      purchasedOn: on,
+    });
+    read({
+      day: '2026-12-10',
+      price: rest.price,
+      shares: '1',
+      position: {
+        ...rest.position,
+        taxLots: [half('2024-05-06'), half('2025-01-07')],
+      },
+    });
+    const { positions, lots } = holding();
+    expect(lots.map(({ value }) => value?.minor)).toEqual(values);
+    expect(BigInt(positions[0].value?.minor ?? 0)).toBe(
+      values.reduce((sum, value) => sum + BigInt(value), 0n),
+    );
   });
 
   it('gives one undated line for a broker that sends no lots', () => {

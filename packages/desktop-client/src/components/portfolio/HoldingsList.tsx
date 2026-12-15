@@ -8,11 +8,12 @@ import { css } from '@emotion/css';
 
 import { Amount, toneOf } from './Amount';
 import { HoldingName } from './HoldingName';
-import { percentOf } from './holdingRows';
+import { percentOf, shownDay } from './holdingRows';
 import type { Figures, HoldingRow } from './holdingRows';
 import type { HoldingsProps } from './HoldingsTable';
 import { OptionTabs } from './OptionTabs';
 import { formatPercent, formatPrice, formatQuantity } from './portfolioFigures';
+import { Private } from './Private';
 
 type Second = 'day' | 'gain' | 'cost' | 'share';
 
@@ -39,6 +40,7 @@ export function HoldingsList({
   groups,
   total,
   whole,
+  currency,
   money,
   names,
 }: HoldingsProps) {
@@ -61,17 +63,23 @@ export function HoldingsList({
         <span style={dim}>
           <Amount sum={figures.cost} money={money} />
           {row?.averageCost && (
-            <span style={styles.tnum}> @ {formatPrice(row.averageCost)}</span>
+            <span style={styles.tnum}>
+              {' '}
+              @ {formatPrice(row.averageCost, currency.code)}
+            </span>
           )}
         </span>
       );
     }
-    const base = second === 'day' ? figures.dayBase : figures.cost.value;
-    const percent = percentOf(figures[second].value, base);
+    const { sum, base } =
+      second === 'day'
+        ? shownDay(figures)
+        : { sum: figures.gain, base: figures.gainBase };
+    const percent = percentOf(sum.value, base);
     return (
       <span>
         <Amount
-          sum={figures[second]}
+          sum={sum}
           money={money}
           isChange
           unknown={
@@ -83,9 +91,7 @@ export function HoldingsList({
           }
         />
         {percent !== null && (
-          <span
-            style={{ ...styles.tnum, color: toneOf(figures[second].value) }}
-          >
+          <span style={{ ...styles.tnum, color: toneOf(sum.value) }}>
             {' '}
             {formatPercent(percent, {
               signed: true,
@@ -143,11 +149,13 @@ export function HoldingsList({
                     <HoldingName row={row} />
                   </span>
                   <span style={{ ...styles.tnum, ...dim, fontSize: 12 }}>
-                    {row.quantity && row.price
-                      ? `${formatQuantity(row.quantity)} × ${formatPrice(row.price)}`
-                      : row.accountIds
-                          .map(id => names.get(id) ?? '')
-                          .join(', ')}
+                    {row.quantity && row.price ? (
+                      <Private>
+                        {`${formatQuantity(row.quantity)} × ${formatPrice(row.price, currency.code)}`}
+                      </Private>
+                    ) : (
+                      row.accountIds.map(id => names.get(id) ?? '').join(', ')
+                    )}
                   </span>
                 </View>
                 {amounts(row, row)}

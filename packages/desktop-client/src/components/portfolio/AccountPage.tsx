@@ -10,7 +10,7 @@ import { ViewTabs } from '#components/common/ViewTabs';
 import { WealthAlert } from '#components/wealth/WealthAlert';
 
 import { AccountContent } from './AccountContent';
-import { bySize } from './portfolioFigures';
+import { bySize, isTotalPartial } from './portfolioFigures';
 import { accountPath, PortfolioLink } from './PortfolioLink';
 import { PortfolioLoading } from './PortfolioLoading';
 import { PortfolioNote } from './PortfolioNote';
@@ -62,6 +62,11 @@ export function AccountPage() {
   } else {
     const { detail } = account.data;
     const { currency } = detail.account;
+    const totals = portfolio?.totals.find(
+      entry =>
+        entry.currency.code === currency.code &&
+        entry.currency.scale === currency.scale,
+    );
     body = (
       <>
         {account.isRefetchError && (
@@ -82,12 +87,9 @@ export function AccountPage() {
           // A search or a range chosen for one account is not the next one's.
           key={detail.account.accountId}
           detail={detail}
-          portfolioTotal={
-            portfolio?.totals.find(
-              entry =>
-                entry.currency.code === currency.code &&
-                entry.currency.scale === currency.scale,
-            )?.total ?? null
+          portfolioTotal={totals?.total ?? null}
+          isPortfolioPartial={
+            portfolio !== null && isTotalPartial(portfolio, currency)
           }
           isOnlyCurrency={
             portfolio?.accounts.every(

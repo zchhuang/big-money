@@ -6,6 +6,7 @@ import type {
 
 import type { Currency } from '#financial/models';
 
+import { holdingsChange, listsCash } from './explanation';
 import { moneyAdded } from './flows';
 import type {
   Activity,
@@ -30,7 +31,13 @@ export function accountHistory(
   currency: Currency,
 ): PortfolioAccountPoint[] {
   const days = valueDays(snapshots, securities, currency);
-  return days.map(({ date, snapshot, total, unknownValues }, index) => {
+  const hasCash = listsCash(snapshots, securities);
+  const held = ({ snapshot, cash }: (typeof days)[number]) => ({
+    snapshot,
+    cash: hasCash && cash ? BigInt(cash.minor) : null,
+  });
+  return days.map((day, index) => {
+    const { date, snapshot, total, unknownValues } = day;
     const previous = days.at(index - 1);
     let added: bigint | null = null;
     // From nothing to something, or back, is an account opened, closed or
@@ -59,6 +66,7 @@ export function accountHistory(
           upTo: date,
           heldAt: snapshot.observedAt,
           isFirstStep: index === 1,
+          change: holdingsChange(held(previous), held(day), securities),
         },
       );
     }

@@ -22,6 +22,8 @@ type AccountContentProps = {
   detail: PortfolioAccountDetail;
   /** The portfolio's value in this currency; null until it is known. */
   portfolioTotal: PortfolioMoney | null;
+  /** Something in the portfolio has no value, so the total leaves it out. */
+  isPortfolioPartial: boolean;
   /** Every account is in this currency, so its figures need no code. */
   isOnlyCurrency: boolean;
 };
@@ -30,6 +32,7 @@ type AccountContentProps = {
 export function AccountContent({
   detail,
   portfolioTotal,
+  isPortfolioPartial,
   isOnlyCurrency,
 }: AccountContentProps) {
   const { t } = useTranslation();
@@ -83,6 +86,7 @@ export function AccountContent({
                 label={account.name}
                 valueLabel={t('Value')}
                 totals={account}
+                unread={0}
                 figures={figures}
                 day={day}
                 money={money}
@@ -90,6 +94,7 @@ export function AccountContent({
                   whole,
                   portfolioTotal && BigInt(portfolioTotal.minor),
                 )}
+                isSharePartial={isPortfolioPartial || account.unknownValues > 0}
               />
               <ValueHistory
                 // An account's own value has no accounts joining it.
@@ -122,6 +127,7 @@ export function AccountContent({
       <ActivitySection
         title={t('Recent activity')}
         activity={activity}
+        currencyCode={currency.code}
         money={money}
         empty={
           activityThrough === null
