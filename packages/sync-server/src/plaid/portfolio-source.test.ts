@@ -413,11 +413,38 @@ describe('Plaid portfolio adapter', () => {
   );
 
   it.each([
-    ['amount', { amount: 3 * 123456.1 }],
-    ['fees', { fees: 6 * 123456.1 }],
+    ['float noise', 3 * 123456.1, '-37036830'],
+    ['more decimals than money has', 12.3456789, '-1235'],
+    ['half a cent, away from zero', -0.0050000001, '1'],
+    ['almost nothing', 1.2345e-20, '0'],
+  ])('rounds an activity amount with %s to the cent', (_, amount, minor) => {
+    apply([
+      account('brokerage'),
+      read('2026-11-01', '2026-12-11'),
+      securityRecord(security()),
+      activityRecord(activity({ amount, fees: Math.abs(amount) })),
+    ]);
+    expect(run().rejected).toEqual([]);
+    expect(
+      financial().portfolio.activity(accountId('brokerage')),
+    ).toMatchObject([
+      {
+        amount: { code: 'USD', scale: 2, minor },
+        fees: { scale: 2, minor: minor.replace('-', '') },
+      },
+    ]);
+  });
+
+  it.each([
+    [
+      'an amount too large to be exact',
+      { amount: 12345678901234568 },
+      'financial-precision-loss',
+    ],
+    ['another currency', { iso_currency_code: 'EUR' }, 'unsupported-currency'],
   ])(
-    'rejects activity whose %s has float noise rather than storing it as cash',
-    (_, patch) => {
+    'rejects activity in %s, with its date, keeping the rest',
+    (_, patch, reason) => {
       apply([
         account('brokerage'),
         read('2026-11-01', '2026-12-11'),
@@ -431,7 +458,8 @@ describe('Plaid portfolio adapter', () => {
         {
           kind: 'activity',
           externalId: 'act-noisy',
-          reason: 'financial-precision-loss',
+          reason,
+          date: '2026-12-01',
         },
       ]);
       expect(
@@ -542,6 +570,10 @@ describe('Plaid portfolio adapter', () => {
     const summary = run();
     expect(summary.rejected).toEqual([]);
     expect(summary.portfolio?.activity).toMatchObject({ created: 2 });
+    // Dated when Plaid was asked for activity, not when this batch was made.
+    expect(
+      db.prepare('SELECT read_at FROM portfolio_activity_coverage').all(),
+    ).toEqual([{ read_at: '2026-12-11T12:00:00Z' }]);
   });
 
   it('leaves out a malformed activity row dated outside the window', () => {

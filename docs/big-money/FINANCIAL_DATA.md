@@ -471,8 +471,9 @@ A double prints up to 17 significant digits, and its noise sits in the last
 ones: `3 * 123456.1` prints as `370368.30000000005`. Money past either limit
 is not stored as exact:
 
-- an activity amount or fee is cash, so the activity record is rejected
-  (`financial-precision-loss`);
+- an activity amount or fee is rounded to the currency's minor unit, half away
+  from zero, so a fraction of a cent never costs the record. One with more than
+  15 digits after rounding still rejects it (`financial-precision-loss`);
 - a holding's value or cost basis is optional, so it is left out, as below.
 
 What Plaid computed is optional, and is left out rather than rejected when it
@@ -511,8 +512,8 @@ behaves as before, and its summary has no `portfolio`.
 - `securities`: what the source says about each security the batch mentions:
   name, ticker, FIGI, type and subtype, cash equivalence, and close price with
   its date. CUSIP and ISIN are licensed and never stored. Each source alias
-  maps to one canonical security. Matching one security across sources is
-  W5's. A later batch may refer to a security an earlier batch introduced.
+  maps to one canonical security. Securities of different sources are joined
+  only when read (One security at several brokers). A later batch may refer to a security an earlier batch introduced.
 - `holdings`: for each listed account, its **full** position set as read at
   the batch's `observedAt`.
   - A position is a security, a `side` (`long` or `short`), a quantity
@@ -531,7 +532,8 @@ behaves as before, and its summary has no `portfolio`.
     Plaid adapter (W1.2 PR 2b) decides whether to add them as optional
     fields.
 - `activity`: a **partial** read for one window (`from`..`to`, calendar
-  dates, inclusive).
+  dates, inclusive), with `readAt`, when the source was asked. A batch that
+  sends stored records again keeps their read's time.
   - Each record has a type (`buy`, `sell`, `cancel`, `cash`, `fee`,
     `transfer`, `other`), a subtype, a signed quantity, a price, an amount
     (inflow positive, like transactions), fees, and an optional security.
@@ -642,9 +644,116 @@ and an earlier one cannot be read from Plaid's holdings later.
 - Rows are deleted with their security, so with the profile, and are in server
   backups like the rest of the account database. Disconnecting keeps them.
 - A connection linked again brings new security IDs, so its closes start a new
-  series. Joining one security across connections is W5's.
+  series. A holding's day change reads its own security's closes only, so it
+  is unknown again for the first day.
 
-No route serves them yet: the holdings API will read them for the day change.
+### Day change
+
+`portfolio/day-change.ts`. A position at its price, less the same shares at the
+close of the trading day before (`PortfolioDayChange`: both days, the amount,
+and the earlier value for a percentage). Both values are rounded to cents
+first, so it is the difference between two figures a person could check.
+
+- The later day is the price's own date. A price the broker sends without one
+  takes the date of the latest close when the two prices are equal; otherwise
+  its day is unknown.
+- A price dated on a weekend or a market holiday is the last close dated again,
+  so it counts as that trading day's: Saturday still shows Friday's change.
+  Each holding has that day as `pricedOn`, whether or not its change is known.
+- The earlier price is a kept close, never a broker's midday price. It must be
+  from the previous trading day, or for crypto from the calendar day before. An
+  older close is not used: the change would cover several days.
+- `portfolio/trading-days.ts` works out the New York Stock Exchange's holidays
+  from its standing rules. Only prices in US dollars use them; in another
+  currency every weekday is a trading day, so the day after that country's
+  holiday is unknown. So is the day after a one-off closing.
+- `null` is unknown, never zero: the first day, a day the server was off, or a
+  split, spin-off or merger dated on or after the day of the earlier close, at
+  any broker that holds the security.
+- It is also unknown until the connection's activity answers for the whole
+  period: read from the earlier close's day to the price's, with no record of
+  those days refused, and asked for after this price was first read. A split nobody has
+  reported yet would otherwise read as a crash. A refresh reads
+  Plaid's activity in the same job when the holdings changed, so a new close
+  normally has its change when the job ends. If that read fails, the change
+  waits for the next refresh.
+- And when the account's share count changed since the read before the earlier
+  close's, the whole account must add up between the two reads (see Money added);
+  otherwise the change can be a split the broker has shown but not posted. The
+  same count needs no record. A difference under a hundred-thousandth of the
+  position is rounding.
+- Shares bought that day count as if held since the close before.
+- Cash has none.
+
+### Money added
+
+`portfolio/flows.ts`, `checkpoints.ts` and `history.ts`. The net money put into
+an account between two checkpoints of its value history, so the rest of the
+change is the market's (prices, dividends, interest, fees and taxes).
+
+- **In or out:** deposits, withdrawals, contributions, distributions, and
+  transfers of cash or shares. A contribution that buys shares directly, as in
+  a 401(k), counts; so does a distribution that sells them. Shares moved are
+  worth quantity × price, signed by the quantity.
+- **Neither:** trades, reinvestments, dividends, interest, fees, taxes, splits,
+  mergers, exercises.
+- **A checkpoint** is a day whose holdings add up with an earlier checkpoint's:
+  every record dated after the first day and up to the second, each used once,
+  gives exactly the change in every holding's shares and in the cash. Cash must
+  agree to the cent, or to the cent with the fees the records report beside
+  their amounts. `added` counts from the date in `addedSince`. The days passed
+  over have no `added`: something is not posted or not settled, and they are
+  part of the combined period.
+- **When none agrees within seven days** a record is taken as lost. The count
+  starts again at the next day with no record dated in the four days up to it,
+  so no settlement is pending. The first day must be like that too.
+- **An account that never lists cash** adds up only when its records spent all
+  that came in, as in a 401(k). A deposit left in cash nobody shows would read
+  as a loss.
+- **Unknown (`null`, never zero)** between two days also when: the
+  activity of those days was not read, or was asked for before the later
+  holdings were read, the connection's latest read refused a record of those days
+  (or one with no readable date), the
+  holdings without a value are not the same ones in the same number, a record does not say which it was (no subtype, "pending
+  credit", "adjustment", another type) or what it was worth, or the account
+  went from no positions to some or back, which is also what a source dropping
+  an account looks like.
+- **Every account together:** `added` counts from the latest day that every
+  account has a checkpoint with, so one unsettled account makes a longer period.
+- **What no read can tell apart:** a record that never comes and another of
+  exactly the same size, still waiting, in one period. `random-histories.test.ts`
+  plays invented accounts with late, lost and unsettled records, and requires
+  every other figure to be right or unknown.
+- Only the connection the later point came from counts: after a relink, both
+  report the same days. A record its source no longer reports is left out.
+- `portfolio_activity_coverage` (migration
+  `1798000000000-portfolio-activity-coverage`) keeps the dates each
+  connection's reads cover, when the source was last asked (`read_at`, never
+  when a batch sent the stored records again), and the date of each record that
+  read refused (`refused_on`, null when unknown). It
+  starts empty; the next refresh fills it. Rows are deleted with the profile.
+- `started`, on a point of every account together, is the first value of the
+  accounts first read that day, or `null` when one of them is unknown.
+
+### One security at several brokers
+
+`portfolio/matching.ts`. Each position has a `holdingId`, the same for one
+security everywhere it is held, so a screen can show one row for it. Nothing is
+merged in storage: accounts, closes and activity stay under their own security.
+
+- The same FIGI is the same security.
+- So is the same ticker, type and price currency at different connections, for
+  equities, ETFs, mutual funds and crypto only: every bond and option of an
+  issuer can carry its ticker.
+- A ticker joins nothing when the securities that share it carry two different
+  FIGIs, or when joining them would put two securities of one connection
+  together, since a source that lists two means two.
+- The currency is the latest close's, or the last kept close's when a read
+  leaves it out. One that never had a close is joined by FIGI only.
+- The ID is that of the security stored first. It is worked out on each read
+  and **can change** when a source reports a FIGI, ticker or type differently,
+  or another broker is linked. Nothing may store it; a link made from one must
+  still find the holding through any of its securities' IDs.
 
 ### Valuation and reconciliation
 
@@ -722,9 +831,8 @@ activity and lots, and come with W5.2 and W5.3.
 **Stale.** An account's figures are stale when the connection that sent its
 latest snapshot left the account out of its last refresh
 (`not-in-last-refresh`), or when its oldest price is dated before the
-previous weekday (`price-old`; the date is the UTC day of the request).
-Market holidays are not known until W8.1's calendar, so a holiday can read
-as stale for a day. Each carries `lastSeenAt`, when that connection last
+previous trading day (`price-old`; the date is the UTC day of the request,
+and holidays are those of Day change). Each carries `lastSeenAt`, when that connection last
 returned the account.
 
 **Which snapshot is current** (`portfolio/selection.ts`), one rule for the
@@ -755,14 +863,18 @@ again over another connection's (a relink read again).
   (`PortfolioOverview`), each with this budget's mapping, and totals per
   currency. An investment account no source has sent holdings for is listed
   as `no-holdings`.
+- `/financial/portfolio/holdings`: the overview, every position of every
+  account with its day change and `holdingId`, and the accounts' value
+  histories added up per currency (`PortfolioHoldings`). In that history an
+  account's first value is `started`: neither added that day nor the market's.
 - `/financial/portfolio/accounts/:id`: one account's summary, holdings
-  (largest value first, unknown last) and value history
+  (largest value first, unknown last) and value history with the money added
   (`PortfolioAccountDetail`). Another profile's account answers 404
   `financial-account-not-found`; an account that is not an investment
   account answers 404 `financial-portfolio-account-not-investment`.
 
-The app reads them through the loot-core handlers `portfolio-overview-get`
-and `portfolio-account-get` (`server/financial/portfolio.ts`).
+The app reads them through the loot-core handlers `portfolio-overview-get`,
+`portfolio-holdings-get` and `portfolio-account-get` (`server/financial/portfolio.ts`).
 
 - `/financial/dev/portfolio-fixture`, on a dev or e2e server only
   (`NODE_ENV` `development` or `test`, `allowsFixtureData`; a deployment has

@@ -348,9 +348,7 @@ function readItem(
   // no window recorded there is no activity part at all.
   const [covered] = snapshot.activityWindow;
   const window =
-    covered && isActivityWindow(covered.value)
-      ? { from: covered.value.from, to: covered.value.to }
-      : null;
+    covered && isActivityWindow(covered.value) ? covered.value : null;
   const inWindow = window
     ? snapshot.activity.filter(({ value }) => {
         // A malformed row is sent (as rejected) unless its date shows it is
@@ -368,6 +366,9 @@ function readItem(
         kind: 'activity',
         externalId: id,
         reason: 'malformed-record',
+        ...(isRecord(stored) && isCalendarDate(stored.date)
+          ? { date: stored.date }
+          : {}),
       });
       continue;
     }
@@ -378,6 +379,7 @@ function readItem(
         kind: 'activity',
         externalId: id,
         reason: reason(error),
+        date: stored.date,
       });
     }
   }
@@ -393,7 +395,17 @@ function readItem(
     rejected,
     ...(securities.length ? { securities } : {}),
     ...(snapshot.investmentAccounts.length ? { holdings } : {}),
-    ...(window ? { activity: { window, records } } : {}),
+    ...(window
+      ? {
+          activity: {
+            window: { from: window.from, to: window.to },
+            // The daily read's own time: this batch may follow a holdings
+            // read that asked Plaid for no activity.
+            readAt: window.readAt,
+            records,
+          },
+        }
+      : {}),
   };
 }
 

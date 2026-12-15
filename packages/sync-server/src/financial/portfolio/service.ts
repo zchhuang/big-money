@@ -8,7 +8,12 @@ import type {
   SourceRejection,
 } from '#financial/models';
 import { validateMoney } from '#financial/money';
-import { identifier, isCalendarDate, stable } from '#financial/validation';
+import {
+  identifier,
+  isCalendarDate,
+  stable,
+  validateTimestamp,
+} from '#financial/validation';
 
 import { ACTIVITY_TYPES } from './models';
 import type {
@@ -157,6 +162,7 @@ export function validatePortfolioBatch(batch: SourceBatch) {
     if (!isCalendarDate(from) || !isCalendarDate(to) || from > to) {
       throw new Error('invalid-financial-date');
     }
+    validateTimestamp(batch.activity.readAt);
   }
 }
 // How a record a source sent again compares with what the store holds:
@@ -391,7 +397,7 @@ export function createPortfolioService(
         if (outcome) summary.snapshots[outcome]++;
       }
       if (batch.activity) {
-        const { window, records } = batch.activity;
+        const { window, readAt, records } = batch.activity;
         // Records this read named, kept or not: one it rejected is still at
         // the source, so it is never taken as missing.
         const seen = new Set(
@@ -399,14 +405,26 @@ export function createPortfolioService(
             .filter(rejection => rejection.kind === 'activity')
             .map(rejection => rejection.externalId),
         );
+        // Records already refused before the batch, and those refused here.
+        const refusedOn = batch.rejected
+          .filter(rejection => rejection.kind === 'activity')
+          .map(({ date }) => (isCalendarDate(date) ? date : null));
         for (const record of records) {
           const id = reportedId(record, 'externalId');
           seen.add(id);
           const outcome = attempt('activity', id, () =>
             ingestActivity(batch, accounts, window, record),
           );
-          if (outcome) summary.activity[outcome]++;
+          if (outcome) {
+            summary.activity[outcome]++;
+          } else {
+            refusedOn.push(isCalendarDate(record?.date) ? record.date : null);
+          }
         }
+        repository.saveActivityCoverage(
+          { source: batch.source, ...window, readAt, refusedOn },
+          batch.version,
+        );
         summary.activity.missing = repository.markActivityMissing(
           batch.source,
           batch.version,

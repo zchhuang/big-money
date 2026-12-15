@@ -74,6 +74,9 @@ export type SourceActivity = {
 // window `from`..`to` (calendar dates, inclusive).
 export type SourceActivityWindow = {
   window: { from: string; to: string };
+  // When the source was asked, which can be long before the batch: a batch
+  // sends again what an earlier read stored.
+  readAt: string;
   records: SourceActivity[];
 };
 
@@ -83,6 +86,17 @@ export type Security = Omit<SourceSecurity, 'externalId'> & {
 };
 // A security's closing price on one day (the price's own date, YYYY-MM-DD).
 export type DailyClose = { securityId: string; day: string; price: Price };
+// The dates one connection's activity reads cover (calendar dates, inclusive),
+// when the latest was made, and the date of each record it refused (null when
+// that is unknown). Outside them, or after it, no activity is not known to be
+// none.
+export type ActivityCoverage = {
+  source: { provider: string; connectionId: string };
+  from: string;
+  to: string;
+  readAt: string;
+  refusedOn: Array<string | null>;
+};
 export type Position = Omit<SourcePosition, 'securityExternalId'> & {
   securityId: string;
 };

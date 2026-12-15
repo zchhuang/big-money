@@ -1232,6 +1232,42 @@ Rejected:
 - A history of every read: refreshes run several times a day, and only the
   day's last close is used.
 
+### L034 — The holdings read model
+
+**Status:** implemented on `claude/w5-1-holdings-api` (2026-12-15, W5.1),
+server only; the Portfolio page reads it next. Contract:
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#day-change) (Day change, Money added, One
+security at several brokers).
+
+- **The server sends positions, not combined rows.** A screen filters by
+  account and then combines, so the sums depend on the filter. Each position
+  carries the `holdingId` to combine by; every figure in it is exact.
+- **Securities are matched when read.** Storage keeps one per connection, so a
+  wrong match is fixed by the rule and needs no data repair.
+- **Coverage is stored.** The financial module kept activity records but not
+  which dates had been read, so it could not tell "no deposit" from "never
+  looked". One row per connection says so, with the time the source was asked:
+  holdings are read more often, and can show a deposit or a split that no
+  activity read has seen. It also keeps the date of each record refused, so one
+  bad record hides its own days only.
+- **Records must account for the change.** Having read the activity is not
+  enough: a broker can show shares or cash before it posts why. Money added is
+  worked out only between two days whose records, each used once, give exactly
+  the change in shares and cash; the days between are one combined period.
+- **A holding ID is for one read.** It follows what the sources say now, so it
+  can change; nothing stores it.
+
+Rejected:
+
+- Using the latest earlier close whatever its age: a week's move would be
+  called a day's.
+- Counting an unreadable activity record as zero: its money would be shown as
+  a market gain or loss.
+- Matching records to changes within a few days of each other: it took three
+  rounds of cases, and one record could still explain two changes.
+- Matching by ticker alone: one ticker can be two companies in two countries,
+  or two bonds of one issuer.
+
 ### L035 — Models are asked only by the server, through named tasks
 
 **Status:** implemented on `claude/w11-model-layer-plan` (2026-12-15, W11 M1,

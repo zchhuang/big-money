@@ -5,6 +5,7 @@ import { financialContext } from '#financial/repository';
 
 import type {
   Activity,
+  ActivityCoverage,
   DailyClose,
   HoldingSnapshot,
   Position,
@@ -140,6 +141,23 @@ export function createPortfolioRepository(
         )
         .all(profileId)
         .map(row => open<Security>(row.payload, 'security', row.id));
+    },
+    // The connection each security came from, by security.
+    securityConnections(): Map<string, string> {
+      return new Map(
+        db
+          .prepare<
+            unknown[],
+            { security_id: string; provider: string; connection_id: string }
+          >(
+            'SELECT security_id,provider,connection_id FROM portfolio_security_sources WHERE profile_id=?',
+          )
+          .all(profileId)
+          .map(row => [
+            row.security_id,
+            JSON.stringify([row.provider, row.connection_id]),
+          ]),
+      );
     },
     // The latest snapshot one source gave for one account.
     latestSnapshot(accountId: string, source: Source) {
@@ -298,6 +316,54 @@ export function createPortfolioRepository(
         );
       }
       return candidates.length;
+    },
+    // The dates the source's activity reads cover, as its latest read gives
+    // them: a source sends its whole window each time.
+    saveActivityCoverage(
+      { source, from, to, readAt, refusedOn }: ActivityCoverage,
+      version: number,
+    ) {
+      db.prepare(
+        `INSERT INTO portfolio_activity_coverage(profile_id,provider,connection_id,version,from_date,to_date,read_at,refused_on) VALUES (?,?,?,?,?,?,?,?)
+         ON CONFLICT(profile_id,provider,connection_id) DO UPDATE
+           SET version=excluded.version, from_date=excluded.from_date,
+               to_date=excluded.to_date, read_at=excluded.read_at,
+               refused_on=excluded.refused_on
+           WHERE excluded.version >= portfolio_activity_coverage.version`,
+      ).run(
+        profileId,
+        source.provider,
+        source.connectionId,
+        version,
+        from,
+        to,
+        readAt,
+        JSON.stringify(refusedOn),
+      );
+    },
+    activityCoverage(): ActivityCoverage[] {
+      return db
+        .prepare<
+          unknown[],
+          {
+            provider: string;
+            connection_id: string;
+            from_date: string;
+            to_date: string;
+            read_at: string;
+            refused_on: string;
+          }
+        >(
+          'SELECT provider,connection_id,from_date,to_date,read_at,refused_on FROM portfolio_activity_coverage WHERE profile_id=?',
+        )
+        .all(profileId)
+        .map(row => ({
+          source: { provider: row.provider, connectionId: row.connection_id },
+          from: row.from_date,
+          to: row.to_date,
+          readAt: row.read_at,
+          refusedOn: JSON.parse(row.refused_on),
+        }));
     },
     // By date, then in the order first received. Version and missing come
     // from the source that read the record latest.

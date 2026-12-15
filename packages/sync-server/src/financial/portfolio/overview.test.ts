@@ -599,7 +599,13 @@ describe('portfolio value history', () => {
     });
     const taxable = accountId('fx-taxable');
     expect(store.portfolioAccount(taxable, { now: friday }).history).toEqual([
-      { date: '2026-12-11', value: FIXTURE_TAXABLE_TOTAL, unknownValues: 0 },
+      {
+        date: '2026-12-11',
+        value: FIXTURE_TAXABLE_TOTAL,
+        unknownValues: 0,
+        added: null,
+        addedSince: null,
+      },
     ]);
 
     // The index fund rises to 102.25 on Monday: 12.5 more dollars.
@@ -642,8 +648,20 @@ describe('portfolio value history', () => {
       }),
     );
     expect(store.portfolioAccount(taxable, { now: friday }).history).toEqual([
-      { date: '2026-12-11', value: dollars('327577'), unknownValues: 0 },
-      { date: '2026-12-14', value: dollars('328828'), unknownValues: 0 },
+      {
+        date: '2026-12-11',
+        value: dollars('327577'),
+        unknownValues: 0,
+        added: null,
+        addedSince: null,
+      },
+      {
+        date: '2026-12-14',
+        value: dollars('328828'),
+        unknownValues: 0,
+        added: null,
+        addedSince: null,
+      },
     ]);
   });
 });

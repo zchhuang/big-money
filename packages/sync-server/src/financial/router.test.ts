@@ -2435,6 +2435,16 @@ describe('financial API portfolio', () => {
     });
     expect(accounts.map(a => a.accountId)).not.toContain(taxable(THEM));
 
+    // Every position of this profile, with the same accounts and totals.
+    const holdings = await send('/portfolio/holdings').expect(200);
+    expect(holdings.body.data).toMatchObject(overview.body.data);
+    const positions: Array<{ accountId: string }> =
+      holdings.body.data.positions;
+    expect(positions).toHaveLength(9);
+    expect(new Set(positions.map(p => p.accountId))).toEqual(
+      new Set(accounts.map(a => a.accountId)),
+    );
+
     const detail = await send(`/portfolio/accounts/${taxable()}`).expect(200);
     expect(detail.body.data.account.total).toEqual(FIXTURE_TAXABLE_TOTAL);
     expect(detail.body.data.holdings).toHaveLength(6);

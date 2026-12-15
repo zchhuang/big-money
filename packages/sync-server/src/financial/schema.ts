@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 
 import {
+  addActivityCoverage,
   addActivityMissing,
   addClosePrices,
   addPortfolioTables,
@@ -231,6 +232,7 @@ export function applyFinancialSchema(db: Database.Database) {
   addRefundTables(db);
   addValuationRows(db);
   addClosePrices(db);
+  addActivityCoverage(db);
   addFirstSeen(db);
   addBalanceHistory(db);
 }

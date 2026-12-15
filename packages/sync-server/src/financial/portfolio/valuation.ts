@@ -98,8 +98,14 @@ function weightOf(value: bigint, total: bigint) {
   return Number(divideHalfAwayFromZero(value * 10000n, total)) / 100;
 }
 
+/** A holding's own figures, before it is compared with anything else. */
+export type ValuedHolding = Omit<
+  PortfolioHolding,
+  'holdingId' | 'pricedOn' | 'dayChange'
+>;
+
 export type SnapshotValuation = {
-  holdings: PortfolioHolding[];
+  holdings: ValuedHolding[];
   /**
    * Sum of the known values; partial when `unknownValues` > 0. Null when
    * no holding's value is known: unknown, never zero.
@@ -116,6 +122,16 @@ export type SnapshotValuation = {
   holdingBreaks: number;
   priceAsOf: string | null;
 };
+
+/** Orders amounts of one scale, largest first and unknown last. */
+export function largestFirst(a: Money | null, b: Money | null) {
+  const left = a ? BigInt(a.minor) : null;
+  const right = b ? BigInt(b.minor) : null;
+  if (left === right) return 0;
+  if (left === null) return 1;
+  if (right === null) return -1;
+  return left > right ? -1 : 1;
+}
 
 /** Values every position of a snapshot in the account's currency. */
 export function valueSnapshot(
@@ -194,7 +210,7 @@ export function valueSnapshot(
       unrealizedGain,
     };
   });
-  const holdings: PortfolioHolding[] = rows.map(row => ({
+  const holdings: ValuedHolding[] = rows.map(row => ({
     securityId: row.position.securityId,
     name: row.security?.name ?? null,
     ticker: row.security?.ticker ?? null,
@@ -215,14 +231,7 @@ export function valueSnapshot(
       row.valueBreak === null ? null : money(currency, row.valueBreak),
   }));
   // Largest first, so the screen reads from what matters.
-  holdings.sort((a, b) => {
-    const left = a.value ? BigInt(a.value.minor) : null;
-    const right = b.value ? BigInt(b.value.minor) : null;
-    if (left === right) return 0;
-    if (left === null) return 1;
-    if (right === null) return -1;
-    return left > right ? -1 : 1;
-  });
+  holdings.sort((a, b) => largestFirst(a.value, b.value));
   // A snapshot with holdings and not one value known has an unknown total,
   // not a zero one. An empty snapshot is a known zero.
   const isUnknown = positions.length > 0 && unknownValues === positions.length;
@@ -259,6 +268,24 @@ export function valueHistory(
   securities: ReadonlyMap<string, Security>,
   currency: Currency,
 ): PortfolioValuePoint[] {
+  return valueDays(snapshots, securities, currency).map(
+    ({ date, total, unknownValues }) => ({ date, value: total, unknownValues }),
+  );
+}
+
+/** The points of `valueHistory`, each with the snapshot it values. */
+export function valueDays(
+  snapshots: readonly HoldingSnapshot[],
+  securities: ReadonlyMap<string, Security>,
+  currency: Currency,
+): Array<{
+  date: string;
+  snapshot: HoldingSnapshot;
+  total: Money | null;
+  unknownValues: number;
+  /** The holdings with no value, in a fixed order. */
+  unvalued: string[];
+}> {
   const valued = new Map<HoldingSnapshot, ReturnType<typeof valueSnapshot>>();
   const value = (snapshot: HoldingSnapshot) => {
     let known = valued.get(snapshot);
@@ -281,25 +308,22 @@ export function valueHistory(
     }
     byDate.set(date, snapshot);
   }
-  const points: PortfolioValuePoint[] = [];
+  const points: ReturnType<typeof valueDays> = [];
   let previous: HoldingSnapshot | null = null;
   for (const [date, snapshot] of byDate) {
     if (snapshot === previous) continue;
     previous = snapshot;
-    const { total, unknownValues } = value(snapshot);
-    points.push({ date, value: total, unknownValues });
+    const { total, unknownValues, holdings } = value(snapshot);
+    points.push({
+      date,
+      snapshot,
+      total,
+      unknownValues,
+      unvalued: holdings
+        .filter(holding => holding.value === null)
+        .map(({ securityId }) => securityId)
+        .sort(),
+    });
   }
   return points;
-}
-
-/**
- * The weekday before `date` (YYYY-MM-DD): the last close a price should be
- * as of. Market holidays are not known here (W8.1's calendar).
- */
-export function previousWeekday(date: string): string {
-  const day = new Date(`${date}T00:00:00Z`);
-  do {
-    day.setUTCDate(day.getUTCDate() - 1);
-  } while (day.getUTCDay() === 0 || day.getUTCDay() === 6);
-  return day.toISOString().slice(0, 10);
 }

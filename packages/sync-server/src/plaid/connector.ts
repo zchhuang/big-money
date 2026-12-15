@@ -15,7 +15,7 @@ import type { PlaidService } from './service';
 import { plaidErrorCode, plaidErrorType, PRODUCT_UNAVAILABLE } from './service';
 
 // Products a refresh collects, in order. Auth and Identity are read on
-// demand. Investment activity follows holdings, once a day.
+// demand. Investment activity follows holdings, once a day and when they changed.
 const refreshed = ['transactions', 'investments', 'liabilities'] as const;
 type RefreshedProduct = (typeof refreshed)[number];
 
@@ -93,8 +93,8 @@ export function createPlaidConnector({
     ingested(result.ingestion);
     return result.updated;
   }
-  // Investment activity, once its holdings were read: a trailing window at
-  // most once a day. Not ready yet is skipped and tried on the next run.
+  // Investment activity, once its holdings were read: a trailing window once a
+  // day, and whenever those holdings changed. Not ready yet is skipped and tried on the next run.
   async function collectActivity(
     itemId: string,
     outcome: CollectOutcome,

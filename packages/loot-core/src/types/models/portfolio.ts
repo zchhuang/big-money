@@ -10,9 +10,29 @@ export type PortfolioQuantity = { units: string; scale: number };
 /** An exact price per unit: `units` × 10^-scale of `code`. */
 export type PortfolioPrice = { code: string; scale: number; units: string };
 
+/**
+ * What a position gained or lost on its price's day: the same shares at the
+ * price before, taken from the price now.
+ */
+export type PortfolioDayChange = {
+  /** The trading day of the price it is worth now. */
+  on: string;
+  /** The day of the close it is compared with: the trading day before. */
+  since: string;
+  amount: PortfolioMoney;
+  /** The same shares at that close, for a percentage. */
+  previousValue: PortfolioMoney;
+};
+
 /** One position in one security, as the account's latest snapshot holds it. */
 export type PortfolioHolding = {
   securityId: string;
+  /**
+   * The same for one security at every broker that holds it, so its
+   * positions can be shown as one. Worked out on each read and it can
+   * change: never store it.
+   */
+  holdingId: string;
   name: string | null;
   ticker: string | null;
   type: string;
@@ -40,6 +60,18 @@ export type PortfolioHolding = {
    * for cash, which has no gain.
    */
   unrealizedGain: PortfolioMoney | null;
+  /**
+   * The trading day its price is from: a price dated on a weekend or a market
+   * holiday is the last close, dated again. `priceAsOf` is the date as sent.
+   * Null when unknown, and for cash.
+   */
+  pricedOn: string | null;
+  /**
+   * Null is unknown, never zero: no dated price, no close kept for the
+   * trading day before, a split since, or activity not read after the price
+   * was. Null too for cash, which has none.
+   */
+  dayChange: PortfolioDayChange | null;
   /** Percent of the account's total, to 2 decimals; null when unknown. */
   weight: number | null;
   /**
@@ -175,9 +207,53 @@ export type PortfolioValuePoint = {
   unknownValues: number;
 };
 
+/**
+ * An account's value point, with the money put in since `addedSince`, the last
+ * earlier day whose records add up with this one's. Days in between have
+ * something not posted or not settled yet, and no `added` of their own.
+ */
+export type PortfolioAccountPoint = PortfolioValuePoint & {
+  /**
+   * Net of what was taken out. The rest of the change in value is the
+   * market's: prices, dividends, interest and fees. Null is unknown, never
+   * zero: the activity of those days was not read, does not add up to what
+   * changed, or cannot be told apart. Null on the first point, which has
+   * nothing before it.
+   */
+  added: PortfolioMoney | null;
+  /** The date of an earlier point; null with `added`. */
+  addedSince: string | null;
+};
+
+/** A point of every account together. */
+export type PortfolioHistoryPoint = PortfolioValuePoint & {
+  /** As an account's; null when any account's is unknown. 0 on the first. */
+  added: PortfolioMoney | null;
+  addedSince: string | null;
+  /**
+   * The first value of the accounts first read on this day. It is in `value`
+   * and was neither added that day nor made by the market. Null when one of
+   * those values is unknown.
+   */
+  started: PortfolioMoney | null;
+};
+
+/** The accounts of one currency, added up day by day. */
+export type PortfolioHistory = {
+  currency: { code: string; scale: number };
+  points: PortfolioHistoryPoint[];
+};
+
+/** Every position of every investment account, with the overview. */
+export type PortfolioHoldings = PortfolioOverview & {
+  /** One per account, security and side; the largest value first. */
+  positions: Array<PortfolioHolding & { accountId: string }>;
+  history: PortfolioHistory[];
+};
+
 /** One account's holdings and value history. */
 export type PortfolioAccountDetail = {
   account: PortfolioAccountSummary;
   holdings: PortfolioHolding[];
-  history: PortfolioValuePoint[];
+  history: PortfolioAccountPoint[];
 };

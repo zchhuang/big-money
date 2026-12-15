@@ -285,7 +285,9 @@ Record kinds are `account`, `transaction`, `security`, `holding`,
 `identity`.
 
 - `activity_window` (one record, ID `covered`) holds the span of dates the
-  investment activity reads cover, `{from, to, readAt}`. A read joins the
+  investment activity reads cover, `{from, to, readAt}`, and
+  `isBehindHoldings` when a holdings read has brought changes since; it is
+  stored with them, so a failed activity read stays due. A read joins the
   span when they overlap or touch, and otherwise replaces it, because the
   dates between them were never read.
 - `investment_account` holds every account a holdings read has covered (the
@@ -402,13 +404,18 @@ L009) that the `connectors.refresh` background job runs.
   configured. A product the Item has but the server does not is reported as
   skipped. Auth and Identity are not refreshed.
 - **Investment activity:** read after the other products, when holdings
-  were collected (not when they were skipped), at most once a day (20 hours
-  since the last daily read). A read through the manual route does not count
+  were collected (not when they were skipped), once a day (20 hours since the
+  last daily read), and in the same job whenever the holdings changed since:
+  a quantity (cash is one), a price or its date, a cost, or a closing date.
+  Day change and money added are unknown until activity is read after the
+  holdings (FINANCIAL_DATA.md). Plaid updates a broker one to four times a day,
+  so this adds a few calls and no cost: Investments Transactions is a monthly
+  subscription per Item, not a fee per call. A read through the manual route does not count
   as the daily read. Not due is reported as skipped `not_due`.
   - The daily decision is made inside the Item's lock, so two refreshes make
     one read.
   - A failed activity read is skipped as `failed`, and the read stays due for
-    the next scheduled refresh. This covers rate limits, Plaid outages,
+    the next scheduled refresh, even if the holdings no longer change. This covers rate limits, Plaid outages,
     refused requests and pages that shifted. Retrying the job would repeat
     every other product's reads.
   - Only a cancelled run, or an error the person must repair (sign in
