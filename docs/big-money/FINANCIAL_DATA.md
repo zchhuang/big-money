@@ -609,6 +609,7 @@ latest version the store has seen for it:
   receipt times and activity dates are plaintext.
 - The financial service exposes reads only:
   - `portfolio.securities()`;
+  - `portfolio.closePrices()`, by security and day;
   - `portfolio.latestHoldings(accountId)`;
   - `portfolio.holdingHistory(accountId)`, each source's series together,
     oldest first;
@@ -616,6 +617,34 @@ latest version the store has seen for it:
 - Another profile's account reads as not found.
 - The Plaid adapter (`plaid/source.ts`) sends these parts; see Source
   Adapters.
+
+### Daily closing prices
+
+Since 2026-12-15 (W5.1), ingestion also keeps each security's closing price
+for each day one was dated, in `portfolio_close_prices`, from migration
+`1797900000000-portfolio-close-prices`. A security keeps only its latest close,
+and an earlier one cannot be read from Plaid's holdings later.
+
+- One row per profile, security and day. The day is the price's own date
+  (`closePriceAsOf`), never the day it was read. The price is sealed and bound
+  to its security and day; IDs, day and version are plain.
+- A later read of the same date replaces that day's price and no other. An
+  older read never does, but it records a date no other read has. A retry
+  writes the same price again.
+- A close without a date is not recorded: it belongs to no day. Nor is a
+  missing price. Neither changes what is already kept.
+- This is the source's closing price, not the broker's price on a position
+  (`price`, `priceAsOf`), which can be from the middle of a day. Those stay in
+  the holding snapshots.
+- It starts empty; the next refresh records the first close. Earlier days, and
+  days with no close, have no row. They are unknown: a reader must not invent
+  a price, and weekends and market holidays normally have none.
+- Rows are deleted with their security, so with the profile, and are in server
+  backups like the rest of the account database. Disconnecting keeps them.
+- A connection linked again brings new security IDs, so its closes start a new
+  series. Joining one security across connections is W5's.
+
+No route serves them yet: the holdings API will read them for the day change.
 
 ### Valuation and reconciliation
 

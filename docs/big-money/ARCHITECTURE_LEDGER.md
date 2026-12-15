@@ -1209,6 +1209,28 @@ Rejected:
 - A job on the sync server: it holds bank records, not the budget.
 - Syncing the results: every device would rewrite the others' list.
 
+### L033 — One closing price per security and day
+
+**Status:** implemented on `claude/w5-1-daily-closes` (2026-12-15, W5.1),
+server only; no route reads it until the holdings API. Contract:
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#daily-closing-prices).
+
+- **At the same write as the security.** Each accepted security with a dated
+  close also writes `portfolio_close_prices`, keyed by the price's own date and
+  deleted with the security.
+- **Why the snapshots are not enough.** A holding snapshot keeps the broker's
+  price at each read, which can be from the middle of a day, so it cannot give
+  a day change against the previous close.
+- **Nothing is invented.** No backfill, and no row for a day without a close.
+
+Rejected:
+
+- Keying by the day of the read: a Friday close read on Monday would become
+  Monday's.
+- Recording an undated close under the read's day, for the same reason.
+- A history of every read: refreshes run several times a day, and only the
+  day's last close is used.
+
 ## Boundaries still to decide
 
 These are planned work, not implemented architecture:

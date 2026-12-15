@@ -81,6 +81,8 @@ export type SourceActivityWindow = {
 export type Security = Omit<SourceSecurity, 'externalId'> & {
   id: string;
 };
+// A security's closing price on one day (the price's own date, YYYY-MM-DD).
+export type DailyClose = { securityId: string; day: string; price: Price };
 export type Position = Omit<SourcePosition, 'securityExternalId'> & {
   securityId: string;
 };
