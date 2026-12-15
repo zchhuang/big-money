@@ -207,21 +207,29 @@ export type PortfolioValuePoint = {
   unknownValues: number;
 };
 
-/** An account's value point, with the money put in since the one before. */
+/**
+ * An account's value point, with the money put in since `addedSince`, the last
+ * earlier day whose records add up with this one's. Days in between have
+ * something not posted or not settled yet, and no `added` of their own.
+ */
 export type PortfolioAccountPoint = PortfolioValuePoint & {
   /**
    * Net of what was taken out. The rest of the change in value is the
    * market's: prices, dividends, interest and fees. Null is unknown, never
-   * zero: the activity of those days was not read, or cannot be told apart.
-   * Null on the first point, which has nothing before it.
+   * zero: the activity of those days was not read, does not add up to what
+   * changed, or cannot be told apart. Null on the first point, which has
+   * nothing before it.
    */
   added: PortfolioMoney | null;
+  /** The date of an earlier point; null with `added`. */
+  addedSince: string | null;
 };
 
 /** A point of every account together. */
 export type PortfolioHistoryPoint = PortfolioValuePoint & {
-  /** As an account's; null when any account's is unknown. */
+  /** As an account's; null when any account's is unknown. 0 on the first. */
   added: PortfolioMoney | null;
+  addedSince: string | null;
   /**
    * The first value of the accounts first read on this day. It is in `value`
    * and was neither added that day nor made by the market. Null when one of

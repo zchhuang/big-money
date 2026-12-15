@@ -48,8 +48,8 @@ type ValueChartProps = {
 
 /**
  * What the holdings were worth, over what was put in. A day whose value is
- * not known leaves a gap, and the dashed line stops where the money put in
- * stops being known.
+ * not known leaves a gap. The dashed line joins the days the money put in is
+ * known for, and is not drawn before the first or after the last of them.
  */
 export function ValueChart({
   points,
@@ -186,6 +186,7 @@ export function ValueChart({
               strokeWidth={1.5}
               strokeDasharray="4 4"
               dot={false}
+              connectNulls
               activeDot={{ r: 3 }}
               {...animationProps}
             />

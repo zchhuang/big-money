@@ -604,6 +604,7 @@ describe('portfolio value history', () => {
         value: FIXTURE_TAXABLE_TOTAL,
         unknownValues: 0,
         added: null,
+        addedSince: null,
       },
     ]);
 
@@ -652,12 +653,14 @@ describe('portfolio value history', () => {
         value: dollars('327577'),
         unknownValues: 0,
         added: null,
+        addedSince: null,
       },
       {
         date: '2026-12-14',
         value: dollars('328828'),
         unknownValues: 0,
         added: null,
+        addedSince: null,
       },
     ]);
   });

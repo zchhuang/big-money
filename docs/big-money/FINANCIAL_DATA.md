@@ -677,19 +677,19 @@ first, so it is the difference between two figures a person could check.
   Plaid's activity in the same job when the holdings changed, so a new close
   normally has its change when the job ends. If that read fails, the change
   waits for the next refresh.
-- And it is unknown when the account's share count changed and no record says
-  why (`portfolio/explanation.ts`): that can be a split the broker has shown
-  but not posted. Shares are counted from the read before the earlier close's,
-  so one unexplained change leaves two trading days unknown. A difference under
-  a thousandth of the position is rounding.
+- And when the account's share count changed since the read before the earlier
+  close's, the whole account must add up between the two reads (see Money added);
+  otherwise the change can be a split the broker has shown but not posted. The
+  same count needs no record. A difference under a hundred-thousandth of the
+  position is rounding.
 - Shares bought that day count as if held since the close before.
 - Cash has none.
 
 ### Money added
 
-`portfolio/flows.ts`. The net money put into an account between two points of
-its value history, so the rest of the change is the market's (prices,
-dividends, interest, fees and taxes).
+`portfolio/flows.ts`, `checkpoints.ts` and `history.ts`. The net money put into
+an account between two checkpoints of its value history, so the rest of the
+change is the market's (prices, dividends, interest, fees and taxes).
 
 - **In or out:** deposits, withdrawals, contributions, distributions, and
   transfers of cash or shares. A contribution that buys shares directly, as in
@@ -697,27 +697,33 @@ dividends, interest, fees and taxes).
   worth quantity × price, signed by the quantity.
 - **Neither:** trades, reinvestments, dividends, interest, fees, taxes, splits,
   mergers, exercises.
-- **Unknown (`null`, never zero),** for the whole step between two points: the
+- **A checkpoint** is a day whose holdings add up with an earlier checkpoint's:
+  every record dated after the first day and up to the second, each used once,
+  gives exactly the change in every holding's shares and in the cash. Cash must
+  agree to the cent, or to the cent with the fees the records report beside
+  their amounts. `added` counts from the date in `addedSince`. The days passed
+  over have no `added`: something is not posted or not settled, and they are
+  part of the combined period.
+- **When none agrees within seven days** a record is taken as lost. The count
+  starts again at the next day with no record dated in the four days up to it,
+  so no settlement is pending. The first day must be like that too.
+- **An account that never lists cash** adds up only when its records spent all
+  that came in, as in a 401(k). A deposit left in cash nobody shows would read
+  as a loss.
+- **Unknown (`null`, never zero)** between two days also when: the
   activity of those days was not read, or was asked for before the later
   holdings were read, the connection's latest read refused a record of those days
   (or one with no readable date), the
-  number of holdings without a value changed, a record does not say which it was (no subtype, "pending
+  holdings without a value are not the same ones in the same number, a record does not say which it was (no subtype, "pending
   credit", "adjustment", another type) or what it was worth, or the account
   went from no positions to some or back, which is also what a source dropping
   an account looks like.
-- **The records must account for what changed** (`portfolio/explanation.ts`).
-  Every security whose share count changed needs a trade or transfer, and the
-  account's cash must have moved by the records' sum, within one dollar and the
-  fees they report. Otherwise a deposit the broker has not posted would read as
-  a gain, so the step is unknown until its record arrives.
-- **Records can be early or late.** When the step's own records do not account
-  for the change, those up to four calendar days beyond either end may, or the
-  step's last ones may still be waiting. A trade not settled yet therefore
-  leaves the step known, and a deposit counts on the day its cash comes, not
-  the day it is dated. When two readings give different amounts, it is unknown.
-- A broker that shows a trade's shares before its cash leaves both days
-  unknown: its total really is off by the trade until then. An account that
-  never lists cash has only its shares checked.
+- **Every account together:** `added` counts from the latest day that every
+  account has a checkpoint with, so one unsettled account makes a longer period.
+- **What no read can tell apart:** a record that never comes and another of
+  exactly the same size, still waiting, in one period. `random-histories.test.ts`
+  plays invented accounts with late, lost and unsettled records, and requires
+  every other figure to be right or unknown.
 - Only the connection the later point came from counts: after a relink, both
   report the same days. A record its source no longer reports is left out.
 - `portfolio_activity_coverage` (migration
@@ -726,8 +732,6 @@ dividends, interest, fees and taxes).
   when a batch sent the stored records again), and the date of each record that
   read refused (`refused_on`, null when unknown). It
   starts empty; the next refresh fills it. Rows are deleted with the profile.
-- Money moved on an account's first day may be in its first value or not, so the
-  next step is unknown.
 - `started`, on a point of every account together, is the first value of the
   accounts first read that day, or `null` when one of them is unknown.
 
