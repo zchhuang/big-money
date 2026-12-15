@@ -166,6 +166,7 @@ function position(
     },
     weight: null,
     valueBreak: null,
+    isSplitSuspected: false,
     ...patch,
   };
 }
@@ -329,6 +330,9 @@ describe('PortfolioPage', () => {
     const value = await cell('Portfolio value');
     expect(value.textContent).toContain('3,275.77*');
     expect(value.textContent).toContain('partial · 1 account not read yet');
+    const unread = await accountLine('Fixture New');
+    expect(unread.textContent).toContain('unknown');
+    expect(unread.textContent).not.toContain('—');
   });
 
   it('gives a portfolio of only cash no gain, rather than an unknown one', async () => {
@@ -618,6 +622,80 @@ describe('PortfolioPage', () => {
         'HTMX',
         'Total',
       ]);
+    });
+
+    it('names each total for what it really leaves out', async () => {
+      const one = [account('Taxable')];
+      const none = { value: null, unrealizedGain: null };
+      replies = [
+        {
+          data: {
+            accounts: one,
+            totals: [totals()],
+            positions: [
+              position('ALDR', 'Taxable'),
+              position('NOPRICE', 'Taxable', {
+                ...none,
+                price: null,
+                costBasis: usd('50000'),
+              }),
+              position('NOCOST', 'Taxable', {
+                costBasis: null,
+                unrealizedGain: null,
+              }),
+              position('SHORT', 'Taxable', {
+                side: 'short',
+                value: usd('-90000'),
+                costBasis: usd('70000'),
+                unrealizedGain: null,
+              }),
+            ],
+          },
+        },
+      ];
+      renderPage();
+      // 800 and 500: the one with no price has a cost.
+      expect(await shown('Total', 'Total cost')).toContain('1,300.00*');
+      expect(await shown('SHORT', 'Total cost')).toBe('700.00');
+      for (const note of [
+        '* Cost leaves out 1 holding with unknown cost.',
+        '* Gain leaves out 2 holdings with no price or unknown cost.',
+        '* Cost and gain leave out 1 short holding.',
+      ]) {
+        expect(screen.getByText(note)).toBeTruthy();
+      }
+    });
+
+    it('says when a price moved like a split, and marks the value', async () => {
+      const one = [account('Taxable')];
+      replies = [
+        {
+          data: {
+            accounts: one,
+            totals: [totals()],
+            positions: [
+              position('ALDR', 'Taxable'),
+              position('HALF', 'Taxable', {
+                dayChange: null,
+                isSplitSuspected: true,
+              }),
+            ],
+          },
+        },
+      ];
+      renderPage();
+      expect(await shown('HALF', 'Day change')).toBe('unknown');
+      const value = await cell('Portfolio value');
+      expect(value.textContent).toContain('3,275.77*');
+      expect(value.textContent).toContain(
+        'uncertain · 1 price moved by about the size of a split',
+      );
+      expect(
+        screen.getByText(
+          'Day change is unknown for 1 holding, and its value may be wrong: its price moved by about the size of a split.',
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/prices and activity/)).toBeNull();
     });
 
     it('reads what is not known as unknown, and says what totals leave out', async () => {

@@ -90,7 +90,9 @@ export function PortfolioSummary({
       context: hasNoDay
         ? ''
         : figures.day.value === null
-          ? t('waiting for prices and activity')
+          ? figures.splitSuspects === figures.day.missing
+            ? t('price moved by about the size of a split')
+            : t('waiting for prices and activity')
           : join(
               signed(percentOf(figures.day.value, figures.dayBase), 2),
               waiting > 0 && t('{{count}} not priced yet', { count: waiting }),
@@ -112,14 +114,21 @@ export function PortfolioSummary({
       context: hasNoGain
         ? ''
         : totals.unrealizedGain === null
-          ? t('no cost basis reported')
+          ? figures.cost.value === null
+            ? t('no cost basis reported')
+            : t('needs prices and costs')
           : join(
-              signed(percentOf(figures.gain.value, figures.cost.value)),
+              signed(percentOf(figures.gain.value, figures.gainBase)),
               totals.unknownBasis > 0 &&
-                t('{{count}} costs unknown', {
-                  count: totals.unknownBasis,
-                  defaultValue_one: '{{count}} cost unknown',
-                }),
+                // Only a cost that is missing is called one: a holding with no
+                // price, or a short one, has no gain either.
+                (figures.cost.missing - figures.costShorts >=
+                figures.gain.missing
+                  ? t('{{count}} costs unknown', {
+                      count: totals.unknownBasis,
+                      defaultValue_one: '{{count}} cost unknown',
+                    })
+                  : t('{{count}} unknown', { count: totals.unknownBasis })),
             ),
     },
     {
@@ -186,6 +195,12 @@ export function PortfolioSummary({
             count: unread,
             defaultValue_one: 'partial · {{count}} account not read yet',
           })),
+    figures.splitSuspects > 0 &&
+      t('uncertain · {{count}} prices moved by about the size of a split', {
+        count: figures.splitSuspects,
+        defaultValue_one:
+          'uncertain · {{count}} price moved by about the size of a split',
+      }),
   ].filter(part => typeof part === 'string');
 
   return (
@@ -215,7 +230,10 @@ export function PortfolioSummary({
           {valueLabel}
         </h2>
         <Amount
-          sum={sumOf(totals.total, totals.unknownValues + unread)}
+          sum={sumOf(
+            totals.total,
+            totals.unknownValues + unread + figures.splitSuspects,
+          )}
           money={money}
           style={{
             fontSize: 30,

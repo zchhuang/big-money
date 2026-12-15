@@ -66,7 +66,7 @@ export function HoldingsList({
     const { sum, base } =
       second === 'day'
         ? shownDay(figures)
-        : { sum: figures.gain, base: figures.cost.value };
+        : { sum: figures.gain, base: figures.gainBase };
     const percent = percentOf(sum.value, base);
     return (
       <span>

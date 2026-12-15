@@ -36,6 +36,7 @@ import { activityList } from './portfolio/activity';
 import {
   closesBySecurity,
   dayChange,
+  isSplitSuspected,
   pricedOn,
   splitsByHolding,
 } from './portfolio/day-change';
@@ -749,6 +750,10 @@ export function createFinancialService(
               position && !holding.isCash
                 ? pricedOn(position, securities.get(holding.securityId), closes)
                 : null,
+            isSplitSuspected:
+              position !== undefined &&
+              !holding.isCash &&
+              isSplitSuspected(position, securities, inputs),
             dayChange:
               snapshot && position && !holding.isCash
                 ? dayChange(

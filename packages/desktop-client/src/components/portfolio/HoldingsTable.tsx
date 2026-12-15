@@ -161,7 +161,7 @@ export function HoldingsTable({
           {isCash ? none : <Amount sum={figures.gain} money={money} isChange />}
         </td>
         <td style={{ ...styles.tnum, color: toneOf(figures.gain.value) }}>
-          {percent(figures.gain.value, figures.cost.value, { signed: true })}
+          {percent(figures.gain.value, figures.gainBase, { signed: true })}
         </td>
       </>
     );
