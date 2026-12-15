@@ -40,6 +40,7 @@ function account(
     hasHistory: true,
     openedOn: rows.find(row => row.opening !== 0)?.date ?? null,
     continuedBy: null,
+    maybeSameAs: [],
     lastChangedOn: rows.at(-1)?.date ?? null,
     days: rows,
     ...patch,

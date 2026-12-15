@@ -173,6 +173,25 @@ describe('WealthPage', () => {
     );
   });
 
+  it('asks about two accounts that may be one, and counts both', async () => {
+    replies['financial-accounts-get'] = {
+      data: [
+        { ...bankAccount('checking', 'bank'), maybeSameAs: ['bank-car'] },
+        { ...bankAccount('car', 'bank'), maybeSameAs: ['bank-checking'] },
+      ],
+    };
+    renderPage();
+    const panel = await screen.findByRole('region', {
+      name: 'Needs attention',
+    });
+    expect(
+      within(panel).getAllByText(
+        'Fixture Car and Fixture Checking may be one bank account. Both are counted; close one if they are.',
+      ),
+    ).toHaveLength(1);
+    expect(screen.getByTestId('net-worth')).toHaveTextContent('6,025.00');
+  });
+
   it('shows the month against its budget and what ran over', async () => {
     renderPage();
     const panel = await screen.findByRole('region', { name: 'January budget' });

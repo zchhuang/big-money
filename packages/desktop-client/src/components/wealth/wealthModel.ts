@@ -55,6 +55,8 @@ export type WealthAccount = {
   openedOn: string | null;
   /** The account that took over, when its bank account was linked again. */
   continuedBy: string | null;
+  /** Accounts that may be the same bank account; all of them still count. */
+  maybeSameAs: ReadonlyArray<AccountEntity['id']>;
   /** The last day a row changed it. */
   lastChangedOn: string | null;
   days: LedgerDay[];

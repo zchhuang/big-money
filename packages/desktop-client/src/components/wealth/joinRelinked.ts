@@ -1,17 +1,68 @@
 import type { WealthAccount } from './wealthModel';
-import { isConnected, linksByAccount } from './wealthSources';
+import { linksByAccount } from './wealthSources';
 import type { WealthLedger, WealthSources } from './wealthSources';
 
 const SOURCE_ROW = /^big-money:(?:opening|valuation):([^:]+)/;
 
+/** The bank accounts whose rows each budget account holds, now or before. */
+function sourcesByAccount(
+  sourceRows: WealthLedger['sourceRows'],
+  links: ReturnType<typeof linksByAccount>,
+) {
+  const result = new Map<string, Set<string>>();
+  function add(accountId: string, sourceId: string) {
+    const ids = result.get(accountId);
+    if (ids) ids.add(sourceId);
+    else result.set(accountId, new Set([sourceId]));
+  }
+  for (const [accountId, linked] of links) {
+    for (const { id } of linked) add(accountId, id);
+  }
+  for (const { account, imported_id } of sourceRows) {
+    const id = SOURCE_ROW.exec(imported_id)?.[1];
+    if (id) add(account, id);
+  }
+  return result;
+}
+
+const startOf = (account: WealthAccount) =>
+  account.openedOn ?? account.days.at(0)?.date ?? '';
+
+/** The old account, stopped on the day `next` starts. */
+function endAt(
+  old: WealthAccount,
+  end: string,
+  next: WealthAccount,
+): WealthAccount {
+  const before = old.days.filter(day => day.date < end);
+  const held = before.reduce((total, day) => total + day.amount, 0);
+  return {
+    ...old,
+    class: next.class,
+    balance: 0,
+    isPartial: false,
+    hasHistory: true,
+    openedOn: before.length > 0 ? old.openedOn : null,
+    continuedBy: next.name,
+    days:
+      held === 0
+        ? before
+        : [
+            ...before,
+            { account: old.id, date: end, amount: -held, opening: -held },
+          ],
+  };
+}
+
 /**
  * Counts a bank account once when it was linked again into an account of its
- * own. The old account stops on the day the new one starts: its balance is
+ * own. The old account stops on the day the next one starts: its balance is
  * handed over there, which is not a change in net worth.
  *
- * Which accounts are the same is the server's answer (`sameBankAccountAs`),
- * never a guess from names or amounts. The old one is found even after its
- * mapping is gone, through the rows its bank data wrote.
+ * The server says which accounts those are, and only when it is certain
+ * (`supersededBy`). A likeness it is not certain of (`maybeSameAs`) merges
+ * nothing: both count, marked for the person to check. The old account is
+ * found even after its mapping is gone, through the rows its bank data wrote.
  */
 export function joinRelinked(
   accounts: readonly WealthAccount[],
@@ -19,88 +70,79 @@ export function joinRelinked(
   sources: WealthSources | null,
 ): WealthAccount[] {
   if (!sources) return [...accounts];
-  const filledBy = new Map<string, Set<string>>();
-  function fills(accountId: string, sourceId: string) {
-    const ids = filledBy.get(accountId);
-    if (ids) ids.add(sourceId);
-    else filledBy.set(accountId, new Set([sourceId]));
-  }
   const links = linksByAccount(sources);
-  for (const [accountId, linked] of links) {
-    for (const { id } of linked) fills(accountId, id);
-  }
-  for (const { account, imported_id } of sourceRows) {
-    const id = SOURCE_ROW.exec(imported_id)?.[1];
-    if (id) fills(account, id);
-  }
-  const sameAs = new Map(
-    sources.accounts.map(({ id, sameBankAccountAs = [] }) => [
-      id,
-      sameBankAccountAs,
-    ]),
+  const filledBy = sourcesByAccount(sourceRows, links);
+  const bankAccounts = new Map(
+    sources.accounts.map(entry => [entry.id, entry]),
   );
-  function isSame(a: WealthAccount, b: WealthAccount) {
-    const others = filledBy.get(b.id);
-    return [...(filledBy.get(a.id) ?? [])].some(id =>
-      (sameAs.get(id) ?? []).some(other => others?.has(other)),
-    );
-  }
+  const budgetAccountOf = (sourceId: string) =>
+    bankAccounts.get(sourceId)?.actualAccountId ?? null;
 
-  const startOf = (account: WealthAccount) =>
-    account.openedOn ?? account.days.at(0)?.date ?? '';
-  const isLive = (account: WealthAccount) =>
-    (links.get(account.id) ?? []).some(entry =>
-      isConnected(entry, sources.connections),
+  // The old accounts each one took over from.
+  const earlier = new Map<string, WealthAccount[]>();
+  for (const old of accounts) {
+    // One that something else fills now goes on.
+    const isEnded = (links.get(old.id) ?? []).every(
+      entry => (entry.supersededBy ?? null) !== null,
     );
-  // Who takes over from whom: a live link, then any link, then the later one.
-  function comesAfter(a: WealthAccount, b: WealthAccount) {
-    if (isLive(a) !== isLive(b)) return isLive(a);
-    if (a.isLinked !== b.isLinked) return a.isLinked;
-    if (startOf(a) !== startOf(b)) return startOf(a) > startOf(b);
-    return a.id > b.id;
+    if (!isEnded) continue;
+    for (const id of filledBy.get(old.id) ?? []) {
+      const nextId = budgetAccountOf(bankAccounts.get(id)?.supersededBy ?? '');
+      const next = accounts.find(account => account.id === nextId);
+      // One whose balance is unknown has nothing to take over with yet.
+      if (!next || next.id === old.id || next.balance === null) continue;
+      earlier.set(next.id, [...(earlier.get(next.id) ?? []), old]);
+      break;
+    }
   }
 
   const result = new Map(accounts.map(account => [account.id, account]));
-  for (const old of accounts) {
-    // One whose balance is unknown has nothing to take over with yet.
-    const later = accounts.filter(
-      other =>
-        other.id !== old.id &&
-        other.balance !== null &&
-        isSame(old, other) &&
-        comesAfter(other, old),
+  for (const [nextId, olds] of earlier) {
+    const next = result.get(nextId);
+    if (!next) continue;
+    // Newest first, so each ends where the one after it starts.
+    const ordered = [...olds].sort((a, b) =>
+      startOf(b).localeCompare(startOf(a)),
     );
-    if (later.length === 0) continue;
-    const [last] = later.filter(
-      other => !later.some(next => next !== other && comesAfter(next, other)),
-    );
-    const end = later.map(startOf).sort()[0];
-    const before = old.days.filter(day => day.date < end);
-    const held = before.reduce((total, day) => total + day.amount, 0);
-    const takenOver = result.get(old.id) ?? old;
-    result.set(old.id, {
-      ...takenOver,
-      class: last.class,
-      balance: 0,
-      isPartial: false,
-      hasHistory: true,
-      openedOn: before.length > 0 ? takenOver.openedOn : null,
-      continuedBy: last.name,
-      days:
-        held === 0
-          ? before
-          : [
-              ...before,
-              { account: old.id, date: end, amount: -held, opening: -held },
-            ],
-    });
-    // The bank account was already there when the next one started.
-    if (before.length > 0) {
-      for (const { id } of later) {
-        const next = result.get(id);
-        if (next) result.set(id, { ...next, openedOn: null });
+    let end = startOf(next);
+    let successor = next;
+    for (const old of ordered) {
+      const ending = endAt(old, end, next);
+      result.set(old.id, ending);
+      if (ending.days.some(day => day.date < end)) {
+        // The bank account was already there when this one started.
+        result.set(successor.id, {
+          ...(result.get(successor.id) ?? successor),
+          openedOn: null,
+        });
+        end = startOf(old);
+        successor = old;
       }
     }
   }
-  return [...result.values()];
+
+  // Both sides still count, so each names the other.
+  return [...result.values()].map(account => {
+    if (!countsNow(account)) return account;
+    const alike = new Set(
+      [...(filledBy.get(account.id) ?? [])].flatMap(
+        id => bankAccounts.get(id)?.maybeSameAs ?? [],
+      ),
+    );
+    const maybeSameAs = [...result.values()].filter(
+      other =>
+        other.id !== account.id &&
+        countsNow(other) &&
+        [...(filledBy.get(other.id) ?? [])].some(id => alike.has(id)),
+    );
+    return maybeSameAs.length === 0
+      ? account
+      : { ...account, maybeSameAs: maybeSameAs.map(other => other.id) };
+  });
+}
+
+function countsNow(account: WealthAccount) {
+  return (
+    account.continuedBy === null && !account.closed && account.balance !== 0
+  );
 }

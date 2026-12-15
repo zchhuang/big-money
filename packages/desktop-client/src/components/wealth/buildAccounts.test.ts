@@ -154,13 +154,16 @@ describe('a bank account linked again', () => {
     id: string,
     actualAccountId: string | null,
     connectionId: string,
-    same: string[],
+    verdict: Pick<
+      FinancialAccountListEntity,
+      'supersededBy' | 'maybeSameAs'
+    > = {},
   ): FinancialAccountListEntity {
     return {
       ...linkedTo(actualAccountId, 'loan'),
       id,
       connections: [{ provider: 'plaid', connectionId }],
-      sameBankAccountAs: same,
+      ...verdict,
     };
   }
   const connection = {
@@ -190,7 +193,10 @@ describe('a bank account linked again', () => {
       { account: 'b', imported_id: 'big-money:opening:new' },
     ],
   };
-  function wealth(old: FinancialAccountListEntity, next: string[]) {
+  function wealth(
+    old: FinancialAccountListEntity,
+    next = loan('new', 'b', 'item-2'),
+  ) {
     return buildAccounts({
       accounts: [
         budgetAccount('a', { offbudget: 1 }),
@@ -198,7 +204,7 @@ describe('a bank account linked again', () => {
       ],
       ledger: rows,
       sources: {
-        accounts: [old, loan('new', 'b', 'item-2', next)],
+        accounts: [old, next],
         connections: [connection],
         portfolio: null,
       },
@@ -210,7 +216,9 @@ describe('a bank account linked again', () => {
     ['still mapped', 'a'],
     ['unmapped, its rows left behind', null],
   ])('counts a re-linked loan once, the old one %s', (_, mappedTo) => {
-    const accounts = wealth(loan('old', mappedTo, 'item-1', ['new']), ['old']);
+    const accounts = wealth(
+      loan('old', mappedTo, 'item-1', { supersededBy: 'new' }),
+    );
 
     const total = summarizeTotal(accounts, '2026-10-31');
     expect(total.balance).toEqual({ value: -460_000, unknown: 0 });
@@ -233,24 +241,40 @@ describe('a bank account linked again', () => {
     expect(accounts[0].continuedBy).toBe('b');
   });
 
-  it('keeps two accounts the server does not call the same', () => {
-    const accounts = wealth(loan('old', 'a', 'item-1', []), []);
+  it('counts both, marked to check, when the server is not certain', () => {
+    const accounts = wealth(
+      loan('old', null, 'item-1', { maybeSameAs: ['new'] }),
+      loan('new', 'b', 'item-2', { maybeSameAs: ['old'] }),
+    );
     expect(summarizeTotal(accounts, '2026-10-31').balance.value).toBe(
       -475_000 - 460_000,
     );
+    expect(accounts.map(account => account.maybeSameAs)).toEqual([
+      ['b'],
+      ['a'],
+    ]);
+    expect(accounts.every(account => account.continuedBy === null)).toBe(true);
+  });
+
+  it('keeps two accounts the server says nothing about', () => {
+    const accounts = wealth(loan('old', 'a', 'item-1'));
+    expect(summarizeTotal(accounts, '2026-10-31').balance.value).toBe(
+      -475_000 - 460_000,
+    );
+    expect(accounts.flatMap(account => account.maybeSameAs)).toEqual([]);
   });
 
   it('does not list the new link as left out while the old one counts', () => {
-    const sources = (same: string[]) => ({
+    const sources = (supersededBy: string | null) => ({
       accounts: [
-        loan('old', 'a', 'item-1', same),
-        loan('new', null, 'item-2', same.length > 0 ? ['old'] : []),
+        loan('old', 'a', 'item-1', { supersededBy }),
+        loan('new', null, 'item-2'),
       ],
       connections: [connection],
       portfolio: null,
     });
-    expect(countUnmapped(sources(['new']))).toBe(0);
-    expect(countUnmapped(sources([]))).toBe(1);
+    expect(countUnmapped(sources('new'))).toBe(0);
+    expect(countUnmapped(sources(null))).toBe(1);
   });
 });
 

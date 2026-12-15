@@ -97,6 +97,29 @@ export function NeedsAttention({
     });
   }
 
+  for (const account of accounts) {
+    for (const otherId of account.maybeSameAs) {
+      const other = accounts.find(entry => entry.id === otherId);
+      // Each names the other: one row for the pair.
+      if (!other || account.id > other.id) continue;
+      const [first, second] = [account, other].sort((a, b) =>
+        a.name.localeCompare(b.name),
+      );
+      rows.push({
+        key: `maybe-same-${account.id}-${other.id}`,
+        text: t(
+          '{{first}} and {{second}} may be one bank account. Both are counted; close one if they are.',
+          { first: first.name, second: second.name },
+        ),
+        action: (
+          <Link variant="internal" to={`/accounts/${first.id}`}>
+            <Trans>Check</Trans>
+          </Link>
+        ),
+      });
+    }
+  }
+
   const unmapped = countUnmapped(sources);
   if (unmapped > 0) {
     rows.push({

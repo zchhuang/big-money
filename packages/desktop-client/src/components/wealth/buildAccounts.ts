@@ -86,6 +86,7 @@ export function buildAccounts({
       hasHistory: !isLinked || wealthClass !== 'loan' || hasRowsAfterStart,
       openedOn: start && start.amount !== 0 ? start.date : null,
       continuedBy: null,
+      maybeSameAs: [],
       lastChangedOn: own.at(-1)?.date ?? null,
       days: own,
     };
@@ -100,13 +101,15 @@ export function buildAccounts({
 export function countUnmapped(sources: WealthSources | null): number {
   if (!sources) return 0;
   const { accounts, connections } = sources;
-  const mapped = new Set(
-    accounts.filter(entry => entry.actualAccountId).map(entry => entry.id),
+  const continuing = new Set(
+    accounts
+      .filter(entry => entry.actualAccountId !== null)
+      .map(entry => entry.supersededBy),
   );
   return accounts.filter(
     account =>
       account.actualAccountId === null &&
       isConnected(account, connections) &&
-      !(account.sameBankAccountAs ?? []).some(id => mapped.has(id)),
+      !continuing.has(account.id),
   ).length;
 }

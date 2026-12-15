@@ -201,7 +201,8 @@ describe('financial API accounts', () => {
         connections: [source],
         holdings: null,
         looksLike: null,
-        sameBankAccountAs: [],
+        supersededBy: null,
+        maybeSameAs: [],
         collections: [{ ...source, seenAt: null, missing: false }],
       },
     ]);
@@ -1335,35 +1336,6 @@ describe('financial API replacing a mapping', () => {
     );
     await send(`/accounts/${twin.id}/map`, body).expect(200);
     expect(mapped(twin.id).actualAccountId).toBe('actual-checking');
-  });
-
-  it('lists which accounts are one bank account, however they are mapped', async () => {
-    const { before, after } = seed();
-    async function same() {
-      const { body: listed } = await send('/accounts').expect(200);
-      return Object.fromEntries(
-        listed.data.map((a: { id: string; sameBankAccountAs: string[] }) => [
-          a.id,
-          a.sameBankAccountAs,
-        ]),
-      );
-    }
-    const pair = { [before.id]: [after.id], [after.id]: [before.id] };
-    expect(await same()).toEqual(pair);
-    // Unmapped first, which the guard does not see.
-    store().unmapAccount(before.id, fileId);
-    await send(`/accounts/${after.id}/map`, body).expect(200);
-    expect(await same()).toEqual(pair);
-
-    // Not once the owner says they are two accounts.
-    store().unmapAccount(after.id, fileId);
-    store().mapAccount(before.id, fileId, 'actual-checking', null);
-    await send(`/accounts/${after.id}/map`, {
-      ...body,
-      actualAccountId: 'actual-elsewhere',
-      confirmDistinct: before.id,
-    }).expect(200);
-    expect(await same()).toEqual({ [before.id]: [], [after.id]: [] });
   });
 
   it('lists which mapped account each account looks like, and never the fingerprint', async () => {

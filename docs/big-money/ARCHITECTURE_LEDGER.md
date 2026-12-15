@@ -1189,9 +1189,10 @@ match the implemented code and remaining limitations are explicit.
 - **Unknown values:** a connected account with neither a starting balance nor a
   bank balance is unknown, left out of totals, and counted beside them. An
   account's starting balance is not a change in net worth.
-- **A bank account linked again counts once.** Which accounts are the same is
-  the server's fingerprint (`sameBankAccountAs`), never names or amounts. The
-  old budget account is found by its mapping or by the import IDs its source
-  wrote, and ends on the day the new one starts; the hand-over is no change.
-  Without a fingerprint both count, and a disconnected one is marked.
+- **A bank account linked again counts once, when that is certain.** The server
+  decides (`supersededBy`) and sends account IDs only. The old budget account
+  is found by its mapping or by the import IDs its source wrote, and ends on
+  the day the new one starts; the hand-over is no change. A likeness that is
+  not certain (`maybeSameAs`) merges nothing: both count, and Wealth asks under
+  "Needs attention".
 - **Not in this contract:** the recorded daily balances (L030) are not read yet.
