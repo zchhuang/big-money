@@ -41,7 +41,12 @@ import type {
   ScheduleEntity,
 } from '#types/models';
 
-import { findSchedules } from './find-schedules';
+import {
+  detectSchedules,
+  getScheduleSuggestions,
+  onSyncEvent,
+  startDetection,
+} from './detection';
 
 // Utilities
 
@@ -506,10 +511,6 @@ export async function skipNextDate({ id }) {
   return setNextDate({ id, advance: true });
 }
 
-function discoverSchedules() {
-  return findSchedules();
-}
-
 async function getUpcomingDates({ config, count }) {
   const rules = recurConfigToRSchedule(config);
 
@@ -832,7 +833,8 @@ export type SchedulesHandlers = {
   'schedule/skip-next-date': typeof skipNextDate;
   'schedule/post-transaction': typeof postTransactionForSchedule;
   'schedule/force-run-service': typeof advanceSchedulesService;
-  'schedule/discover': typeof discoverSchedules;
+  'schedule/discover': typeof detectSchedules;
+  'schedule/suggestions': typeof getScheduleSuggestions;
   'schedule/get-upcoming-dates': typeof getUpcomingDates;
 };
 
@@ -852,10 +854,13 @@ app.method(
   'schedule/force-run-service',
   mutator(() => advanceSchedulesService(true)),
 );
-app.method('schedule/discover', discoverSchedules);
+app.method('schedule/discover', detectSchedules);
+app.method('schedule/suggestions', getScheduleSuggestions);
 app.method('schedule/get-upcoming-dates', getUpcomingDates);
 
 app.service(trackJSONPaths);
+app.service(startDetection);
+app.events.on('sync', onSyncEvent);
 
 app.events.on('sync', ({ type }) => {
   const completeEvent =

@@ -36,9 +36,20 @@ test('reviews annual evidence, persists dismissal, restores and creates a schedu
         runTransfers: false,
       });
     });
+    // The scan that runs by itself after an import; off in e2e runs.
+    await page.evaluate(() => window.$send('schedule/discover'));
+    const suggestionsFor = (count: number) =>
+      page.getByTestId('app-navigation').getByRole('link', {
+        name: new RegExp(`^Schedules\\s*, ${count} suggestions to review$`),
+      });
+    const review = page.getByRole('button', {
+      name: /^Review \d+ suggestions$/,
+    });
     const navigation = new Navigation(page);
     await navigation.goToSchedulesPage();
-    await page.getByRole('button', { name: 'Find schedules' }).click();
+    const found = Number((await review.innerText()).match(/\d+/)?.[0]);
+    await expect(suggestionsFor(found)).toBeVisible();
+    await review.click();
     const dialog = page.getByRole('dialog');
     await expect(
       dialog.getByText('Annual demo service', { exact: true }),
@@ -64,6 +75,10 @@ test('reviews annual evidence, persists dismissal, restores and creates a schedu
     ).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toHaveCount(0);
+    await expect(suggestionsFor(found - 1)).toBeVisible();
+    await page.evaluate(() => window.$send('schedule/discover'));
+    await page.reload();
+    await expect(suggestionsFor(found - 1)).toBeVisible();
     await page.getByRole('button', { name: 'Find schedules' }).click();
     await expect(
       dialog.getByText('Annual demo service', { exact: true }),
