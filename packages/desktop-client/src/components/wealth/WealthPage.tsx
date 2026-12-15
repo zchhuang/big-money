@@ -7,20 +7,27 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
+import { describeError } from '#components/banksync/connectionStatus';
 import { Link } from '#components/common/Link';
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 import { MobilePageHeader, Page } from '#components/Page';
 
+import { CompositionContent } from './CompositionContent';
 import { useWealth } from './useWealth';
 import { WealthAlert } from './WealthAlert';
 import { WealthContent } from './WealthContent';
+import { WealthTabs } from './WealthTabs';
 
 /**
  * The home page (W9.1): net worth, its year, and every account that makes
  * it up. A figure the app does not know reads "unknown", never zero, and a
  * total that leaves an account out says so.
  */
-export function WealthPage() {
+export function WealthPage({
+  view = 'balance-sheet',
+}: {
+  view?: 'balance-sheet' | 'made-of';
+}) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const wealth = useWealth();
@@ -70,7 +77,22 @@ export function WealthPage() {
       </View>
     );
   } else {
-    body = <WealthContent {...wealth} />;
+    const { accounts, today, sources, problem, retry } = wealth;
+    const Content = view === 'made-of' ? CompositionContent : WealthContent;
+    body = (
+      <>
+        {problem && (
+          <WealthAlert onRetry={retry}>
+            <Trans>
+              Your connections could not be read, so how current each balance is
+              does not show.
+            </Trans>{' '}
+            {describeError(t, problem)}
+          </WealthAlert>
+        )}
+        <Content accounts={accounts} today={today} sources={sources} />
+      </>
+    );
   }
 
   return (
@@ -88,6 +110,7 @@ export function WealthPage() {
           paddingBottom: isNarrowWidth ? MOBILE_NAV_HEIGHT + 20 : 24,
         }}
       >
+        <WealthTabs />
         {body}
       </View>
     </Page>

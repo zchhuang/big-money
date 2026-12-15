@@ -58,4 +58,26 @@ test.describe('Wealth', () => {
     await wealthPage.waitFor();
     await expect(wealthPage.row('Investments')).toBeVisible();
   });
+
+  test('shows what it is made of, with each month on its bar', async () => {
+    await page.getByRole('link', { name: "What it's made of" }).click();
+    await page.waitForURL('**/wealth/made-of');
+    const chart = page.getByRole('img', {
+      name: 'Net worth by type of account, month by month',
+    });
+    await expect(chart).toBeVisible();
+    await expect(
+      page
+        .getByRole('table', { name: 'Balances by month' })
+        .getByRole('row', { name: /^Net worth/ }),
+    ).toBeVisible();
+    await expect(page).toMatchThemeScreenshots();
+
+    const box = await chart.boundingBox();
+    if (!box) throw new Error('The chart has no size');
+    await page.mouse.move(box.x + box.width - 80, box.y + box.height / 2);
+    const figures = page.getByTestId('month-figures');
+    await expect(figures).toContainText('so far');
+    await expect(figures).toContainText('Net worth');
+  });
 });

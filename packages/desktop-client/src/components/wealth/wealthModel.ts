@@ -10,7 +10,7 @@ export const LIABILITY_CLASSES = ['card', 'loan'] as const;
 export const WEALTH_CLASSES = [...ASSET_CLASSES, ...LIABILITY_CLASSES] as const;
 export type WealthClass = (typeof WEALTH_CLASSES)[number];
 
-export const WEALTH_RANGES = ['1M', '3M', '1Y', 'All'] as const;
+export const WEALTH_RANGES = ['1M', '3M', '6M', '1Y', 'All'] as const;
 export type WealthRange = (typeof WEALTH_RANGES)[number];
 
 /** One account's rows on one day, added up. */
@@ -240,7 +240,7 @@ export function rangeStart(
   today: string,
   earliest: string | null,
 ): string {
-  const months = { '1M': 1, '3M': 3, '1Y': 12, All: null }[range];
+  const months = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12, All: null }[range];
   const first = earliest ?? today;
   if (months === null) return first;
   const start = monthUtils.dayFromDate(

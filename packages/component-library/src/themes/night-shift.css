@@ -281,6 +281,12 @@
   --color-tooltipBorder: var(--night-line);
   --color-calendarCellBackground: var(--night-ground);
   --color-overlayBackground: rgb(0 0 0 / 65%);
+  --color-chartSeries1: var(--night-series1);
+  --color-chartSeries2: var(--night-series2);
+  --color-chartSeries3: var(--night-series3);
+  --color-chartSeries4: var(--night-series4);
+  --color-chartSeries5: var(--night-series5);
+  --color-chartSeries6: var(--night-series6);
   --color-chartQual1: var(--palette-chartQual1);
   --color-chartQual2: var(--palette-chartQual2);
   --color-chartQual3: var(--palette-chartQual3);

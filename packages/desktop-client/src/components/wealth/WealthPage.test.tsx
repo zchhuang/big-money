@@ -106,15 +106,19 @@ function Landed() {
   return <p data-testid="landed">{pathname + search}</p>;
 }
 
-function renderPage() {
+function renderPage(path = '/wealth') {
   render(
     <TestProviders
       store={createTestAppStore()}
       queryClient={createTestQueryClient()}
     >
-      <MemoryRouter initialEntries={['/wealth']}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/wealth" element={<WealthPage />} />
+          <Route
+            path="/wealth/made-of"
+            element={<WealthPage view="made-of" />}
+          />
           <Route path="*" element={<Landed />} />
         </Routes>
       </MemoryRouter>
@@ -228,6 +232,40 @@ describe('WealthPage', () => {
     );
     expect(await screen.findByTestId('landed')).toHaveTextContent(
       '/connections',
+    );
+  });
+
+  it('shows what it is made of, with unknown for what was never read', async () => {
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('link', { name: "What it's made of" }),
+    );
+    const strip = await screen.findByRole('group', {
+      name: 'Net worth and what it is made of',
+    });
+    expect(
+      within(strip).getByRole('group', { name: 'Net worth' }),
+    ).toHaveTextContent('6,025.00');
+    const investments = within(strip).getByRole('group', {
+      name: 'Investments',
+    });
+    expect(investments).toHaveTextContent('unknown');
+    expect(investments).not.toHaveTextContent('0.00');
+
+    const loans = await row('Balances by month', /^Loans/);
+    expect(
+      within(loans)
+        .getAllByRole('cell')
+        .map(cell => cell.textContent),
+    ).toEqual(['−4,000', '−4,000', '−4,000', '−4,000']);
+    expect(await row('Balances by month', /^Investments/)).toHaveTextContent(
+      'unknown',
+    );
+    expect(await row('Balances by month', /^Net worth/)).toHaveTextContent(
+      '6,025',
+    );
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Not counting Fixture Brokerage: balance unknown.',
     );
   });
 });
