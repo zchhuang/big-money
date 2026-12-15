@@ -39,15 +39,20 @@ test.describe('Schedules', () => {
     });
     await scheduleEditModal.add();
 
-    const schedule = schedulesPage.getNthSchedule(2);
+    const row = schedulesPage.getSchedule('Home Depot');
+    const schedule = schedulesPage.getDetails(row);
     await expect(schedule.payee).toHaveText('Home Depot');
     await expect(schedule.account).toHaveText('HSBC');
-    await expect(schedule.amount).toHaveText('~−25.00');
-    await expect(schedule.status).toHaveText('Due');
+    await expect(schedule.amount).toHaveText('about −25.00');
+    await expect(schedule.status).toHaveText('due today');
     await expect(page).toMatchThemeScreenshots();
 
-    await schedulesPage.postNthSchedule(2);
-    await expect(schedulesPage.getNthSchedule(2).status).toHaveText('Paid');
+    await schedulesPage.performAction(row, 'Post transaction today');
+    await expect(schedule.status).toHaveText('in 31 days');
+    await schedulesPage.showPaid();
+    await expect(row).toHaveCount(2);
+    const paid = schedulesPage.getDetails(row.filter({ hasText: 'paid' }));
+    await expect(paid.amount).toHaveText('−25.00');
     await expect(page).toMatchThemeScreenshots();
 
     // Go to transactions page
@@ -78,10 +83,12 @@ test.describe('Schedules', () => {
 
     // Go back to schedules page
     await navigation.goToSchedulesPage();
-    await schedulesPage.completeNthSchedule(2);
-    await expect(schedulesPage.getNthScheduleRow(4)).toHaveText(
-      'Show completed schedules',
-    );
+    await schedulesPage.performAction(row, 'Complete');
+    await expect(row).toHaveCount(0);
+    await page
+      .getByRole('button', { name: 'Show completed schedules (1)' })
+      .click();
+    await expect(page.getByTestId('completed-row')).toContainText('Home Depot');
     await expect(page).toMatchThemeScreenshots();
   });
 
@@ -196,28 +203,23 @@ test.describe('Schedules', () => {
     });
     await scheduleEditModal.add();
 
-    const schedule = schedulesPage.getNthSchedule(2);
-    await expect(schedule.payee).toHaveText('Apple');
-    await expect(schedule.account).toHaveText('HSBC');
-    await expect(schedule.amount).toHaveText('~−5.00');
-    await expect(schedule.status).toHaveText('Due');
+    const rows = schedulesPage.getSchedule('Apple');
+    await expect(rows).toHaveCount(2);
+    for (const index of [0, 1]) {
+      const schedule = schedulesPage.getDetails(rows.nth(index));
+      await expect(schedule.account).toHaveText('HSBC');
+      await expect(schedule.amount).toHaveText('about −5.00');
+      await expect(schedule.status).toHaveText('due today');
+    }
     await expect(page).toMatchThemeScreenshots();
 
-    const schedule2 = schedulesPage.getNthSchedule(3);
-    await expect(schedule2.payee).toHaveText('Apple');
-    await expect(schedule2.account).toHaveText('HSBC');
-    await expect(schedule2.amount).toHaveText('~−5.00');
-    await expect(schedule2.status).toHaveText('Due');
-    await expect(page).toMatchThemeScreenshots();
-
-    await schedulesPage.postNthSchedule(2);
-    await expect(schedulesPage.getNthSchedule(2).status).toHaveText('Paid');
-    await expect(schedulesPage.getNthSchedule(3).status).toHaveText('Due');
-    await expect(page).toMatchThemeScreenshots();
-
-    await schedulesPage.postNthSchedule(3);
-    await expect(schedulesPage.getNthSchedule(2).status).toHaveText('Paid');
-    await expect(schedulesPage.getNthSchedule(3).status).toHaveText('Paid');
+    const due = rows.filter({ hasText: 'due today' });
+    await schedulesPage.performAction(due.first(), 'Post transaction today');
+    await expect(due).toHaveCount(1);
+    await schedulesPage.performAction(due, 'Post transaction today');
+    await expect(due).toHaveCount(0);
+    await schedulesPage.showPaid();
+    await expect(rows.filter({ hasText: 'paid' })).toHaveCount(2);
     await expect(page).toMatchThemeScreenshots();
 
     // Go to transactions page
@@ -303,7 +305,7 @@ test.describe('Schedules', () => {
     });
     await scheduleEditModal.add();
 
-    await schedulesPage.rightClickNthSchedule(2);
+    await schedulesPage.getSchedule('Home Depot').click({ button: 'right' });
     const menu = page.getByRole('menu');
     await expect(menu).toBeVisible();
     await expect(menu.getByRole('button', { name: 'Complete' })).toBeVisible();

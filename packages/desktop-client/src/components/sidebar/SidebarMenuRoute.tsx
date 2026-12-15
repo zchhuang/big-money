@@ -16,12 +16,15 @@ import { useSidebarMenuItemDetails } from './useSidebarMenuItemDetails';
 type SidebarMenuRouteProps = {
   id: SettingsSectionId;
   isInSettings?: boolean;
+  /** When the page is called something other than its place in the menu. */
+  title?: string;
   children: ReactNode;
 };
 
 export function SidebarMenuRoute({
   id,
   isInSettings = false,
+  title,
   children,
 }: SidebarMenuRouteProps) {
   const { isNarrowWidth } = useResponsive();
@@ -52,5 +55,5 @@ export function SidebarMenuRoute({
     return children;
   }
 
-  return <Page header={itemDetails[id].title}>{children}</Page>;
+  return <Page header={title ?? itemDetails[id].title}>{children}</Page>;
 }

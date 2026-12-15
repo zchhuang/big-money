@@ -6,7 +6,7 @@ export { AccountPage as Account } from '#components/mobile/accounts/AccountPage'
 export { MobileRulesPage as Rules } from '#components/mobile/rules/MobileRulesPage';
 export { MobileRuleEditPage as RuleEdit } from '#components/mobile/rules/MobileRuleEditPage';
 
-export { MobileSchedulesPage as Schedules } from '#components/mobile/schedules/MobileSchedulesPage';
+export { Schedules } from '#components/schedules';
 export { MobileScheduleEditPage as ScheduleEdit } from '#components/mobile/schedules/MobileScheduleEditPage';
 
 export { CategoryPage as Category } from '#components/mobile/budget/CategoryPage';

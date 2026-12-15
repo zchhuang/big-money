@@ -10,7 +10,6 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
 import { format as formatDate } from '@actual-app/core/shared/months';
-import { q } from '@actual-app/core/shared/query';
 import {
   dismissalPrefs,
   isDismissed,
@@ -33,10 +32,10 @@ import {
   useSelectedItems,
 } from '#hooks/useSelected';
 import { mergeSyncedPrefs, saveSyncedPrefs } from '#prefs/prefsSlice';
-import { aqlQuery } from '#queries/aqlQuery';
 import { useDispatch, useSelector } from '#redux';
 import { getRecurringDescription } from '#util/schedule';
 
+import { acceptSuggestion } from './acceptSuggestion';
 import { ScheduleAmountCell } from './SchedulesTable';
 
 const ROW_HEIGHT = 66;
@@ -249,32 +248,7 @@ export function DiscoverSchedules() {
     setError(false);
     try {
       for (const schedule of selected) {
-        let scheduleId = createdIds.current.get(schedule.id);
-        if (!scheduleId) {
-          scheduleId = await send('schedule/create', {
-            conditions: schedule._conditions,
-            schedule: {},
-          });
-          createdIds.current.set(schedule.id, scheduleId);
-        }
-
-        // Now query for matching transactions and link them automatically
-        const { filters } = await send('make-filters-from-conditions', {
-          conditions: schedule._conditions,
-        });
-
-        if (filters.length > 0) {
-          const { data: transactions } = await aqlQuery(
-            q('transactions').filter({ $and: filters }).select('id'),
-          );
-
-          await send('transactions-batch-update', {
-            updated: transactions.map(t => ({
-              id: t.id,
-              schedule: scheduleId,
-            })),
-          });
-        }
+        await acceptSuggestion(schedule, createdIds.current);
       }
 
       return true;

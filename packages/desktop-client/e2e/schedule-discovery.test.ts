@@ -42,14 +42,27 @@ test('reviews annual evidence, persists dismissal, restores and creates a schedu
       page.getByTestId('app-navigation').getByRole('link', {
         name: new RegExp(`^Schedules\\s*, ${count} suggestions to review$`),
       });
-    const review = page.getByRole('button', {
-      name: /^Review \d+ suggestions$/,
-    });
     const navigation = new Navigation(page);
     await navigation.goToSchedulesPage();
-    const found = Number((await review.innerText()).match(/\d+/)?.[0]);
+    const found = Number(await page.getByTestId('found-count').innerText());
     await expect(suggestionsFor(found)).toBeVisible();
-    await review.click();
+    const suggestion = page
+      .getByTestId('suggestion')
+      .filter({ hasText: 'Annual demo service' });
+    await page.getByRole('button', { name: 'Review suggestions' }).click();
+    await expect(suggestion).toContainText('2 transactions, last seen');
+    await expect(suggestion).toContainText('−99.00');
+
+    // Dismissed and brought back on the page itself.
+    await page
+      .getByRole('button', { name: 'Dismiss Annual demo service' })
+      .click();
+    await expect(suggestion).toHaveCount(0);
+    await expect(suggestionsFor(found - 1)).toBeVisible();
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(suggestion).toBeVisible();
+
+    await page.getByRole('button', { name: 'Find schedules' }).click();
     const dialog = page.getByRole('dialog');
     await expect(
       dialog.getByText('Annual demo service', { exact: true }),
@@ -89,8 +102,18 @@ test('reviews annual evidence, persists dismissal, restores and creates a schedu
     await dialog.getByRole('button', { name: 'Create schedules' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(
-      page.getByText('Annual demo service', { exact: true }),
+      page.getByTestId('row').filter({ hasText: 'Annual demo service' }),
     ).toBeVisible();
+
+    // Accepting on the page links the payments it was found in.
+    const other = page.getByTestId('suggestion').first();
+    await page.getByRole('button', { name: 'Review suggestions' }).click();
+    const before = Number(await page.getByTestId('found-count').innerText());
+    await other.getByRole('button', { name: /^Accept/ }).click();
+    await expect(page.getByRole('status')).toContainText('is tracked now.');
+    await expect(page.getByTestId('found-count')).toHaveText(
+      String(before - 1),
+    );
   } finally {
     await page.close();
   }

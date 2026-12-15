@@ -117,13 +117,19 @@ export function getScheduleMonthStart(
   }, monthUtils.firstDayOfMonth(month));
 }
 
-function getStart({ _date, next_date }: MonthSchedule, month: string) {
+function getPeriodDays({ _date }: MonthSchedule) {
+  return _date != null && typeof _date === 'object'
+    ? DAYS_IN_PERIOD[_date.frequency] * (_date.interval ?? 1)
+    : DAYS_IN_PERIOD.monthly;
+}
+
+function getStart(schedule: MonthSchedule, month: string) {
+  const { next_date } = schedule;
   const first = monthUtils.firstDayOfMonth(month);
-  const period =
-    _date != null && typeof _date === 'object'
-      ? DAYS_IN_PERIOD[_date.frequency] * (_date.interval ?? 1)
-      : DAYS_IN_PERIOD.monthly;
-  const start = monthUtils.subDays(first, Math.max(62, period * 2));
+  const start = monthUtils.subDays(
+    first,
+    Math.max(62, getPeriodDays(schedule) * 2),
+  );
   return next_date != null && next_date < start ? next_date : start;
 }
 
@@ -168,9 +174,7 @@ export function getScheduleMonth({
         schedule,
         transactions: bySchedule.get(schedule.id) ?? [],
         flow: getFlow(schedule, accounts),
-        isBetweenAccounts:
-          schedule._payee != null &&
-          accounts.transferAccounts.has(schedule._payee),
+        isBetweenAccounts: staysInOwnAccounts(schedule, accounts),
         start: getStart(schedule, month),
         end: last,
         today,
@@ -198,6 +202,50 @@ export function getScheduleMonth({
   };
 }
 
+/**
+ * The first date after `after` that a schedule still expects a payment on, for
+ * schedules a month has nothing left of. Null when it has no more dates.
+ */
+export function getNextExpected({
+  schedule,
+  transactions,
+  accounts,
+  after,
+}: {
+  schedule: MonthSchedule;
+  /** The schedule's own linked transactions. */
+  transactions: readonly ScheduleTransaction[];
+  accounts: ScheduleAccounts;
+  after: string;
+}): ScheduleOccurrence | null {
+  if (schedule.completed || schedule.next_date == null) {
+    return null;
+  }
+  const dates = getDates(
+    schedule,
+    monthUtils.addDays(after, 1),
+    monthUtils.addDays(after, Math.max(62, getPeriodDays(schedule) * 2)),
+  );
+  const waitingFrom = getFirstUnpaidDate(
+    schedule,
+    dates,
+    getOwnSide(schedule, transactions, staysInOwnAccounts(schedule, accounts)),
+  );
+  const date =
+    waitingFrom > after ? waitingFrom : dates.find(next => next > after);
+  if (date == null || date === AFTER_EVERY_DATE) {
+    return null;
+  }
+  return {
+    scheduleId: schedule.id,
+    date,
+    state: 'upcoming',
+    flow: getFlow(schedule, accounts),
+    transactions: [],
+    ...getExpectedAmount(schedule),
+  };
+}
+
 export function sumOccurrences(
   occurrences: readonly ScheduleOccurrence[],
 ): MonthTotal {
@@ -221,6 +269,13 @@ function getFlow(
   return kind === 'income' || kind === 'transfer' ? kind : 'payment';
 }
 
+function staysInOwnAccounts(
+  { _payee }: MonthSchedule,
+  { transferAccounts }: ScheduleAccounts,
+) {
+  return _payee != null && transferAccounts.has(_payee);
+}
+
 function getOccurrences({
   schedule,
   transactions,
@@ -231,7 +286,7 @@ function getOccurrences({
   today,
 }: {
   schedule: MonthSchedule;
-  transactions: ScheduleTransaction[];
+  transactions: readonly ScheduleTransaction[];
   flow: ScheduleFlow;
   isBetweenAccounts: boolean;
   start: string;
@@ -291,7 +346,11 @@ function getPaid(
   };
 }
 
-function getExpectedAmount({ _amount, _amountOp }: MonthSchedule) {
+/** What a schedule expects each time, before anything is paid. */
+export function getExpectedAmount({
+  _amount,
+  _amountOp,
+}: Pick<MonthSchedule, '_amount' | '_amountOp'>) {
   if (_amount == null) {
     return { amount: null, isAbout: false, range: null };
   }
@@ -333,7 +392,7 @@ function getDates(
 /** A linked transfer links both of its sides; only one of them is the payment. */
 function getOwnSide(
   { _account, _amount }: MonthSchedule,
-  transactions: ScheduleTransaction[],
+  transactions: readonly ScheduleTransaction[],
   isBetweenAccounts: boolean,
 ) {
   if (!isBetweenAccounts) {
@@ -353,7 +412,7 @@ function getOwnSide(
 function getFirstUnpaidDate(
   schedule: MonthSchedule,
   dates: string[],
-  transactions: ScheduleTransaction[],
+  transactions: readonly ScheduleTransaction[],
 ): string {
   const { next_date } = schedule;
   if (schedule.completed || next_date == null) {
@@ -376,7 +435,7 @@ function getFirstUnpaidDate(
 function assign(
   schedule: MonthSchedule,
   dates: string[],
-  transactions: ScheduleTransaction[],
+  transactions: readonly ScheduleTransaction[],
 ) {
   const byDate = new Map<string, ScheduleTransaction[]>();
   const others: ScheduleTransaction[] = [];

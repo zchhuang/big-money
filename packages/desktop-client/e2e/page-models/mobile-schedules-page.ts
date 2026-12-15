@@ -10,12 +10,10 @@ export class MobileSchedulesPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.searchBox = page.getByPlaceholder('Filter schedules…');
+    this.searchBox = page.getByPlaceholder('Search name, account or amount');
     this.addButton = page.getByRole('button', { name: 'Add new schedule' });
-    this.schedulesList = page.getByRole('grid', { name: 'Schedules' });
-    this.emptyMessage = page.getByText(
-      'No schedules found. Create your first schedule to get started!',
-    );
+    this.schedulesList = page.getByRole('main');
+    this.emptyMessage = page.getByText('No schedules match these filters');
     this.loadingIndicator = page.getByTestId('animated-loading');
   }
 
@@ -51,7 +49,7 @@ export class MobileSchedulesPage {
    * Get all visible schedule items
    */
   getAllSchedules() {
-    return this.schedulesList.getByRole('gridcell');
+    return this.schedulesList.getByTestId('row');
   }
 
   /**

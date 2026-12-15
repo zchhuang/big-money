@@ -748,7 +748,8 @@ provider-to-ledger integration and cross-source transfer reconciliation remain W
     Review page and as an alert (W10.4), and only when the account's data is
     current. _Done so far (2026-12-15, `claude/w4-schedule-kind`):_ the kind can
     be set on every schedule and syncs; the app guesses only loan payments
-    (L038). Price changes and missed charges are still planned.
+    (L038). The Schedules page lists what is overdue, due and paid this month.
+    Price changes and missed charges are still planned.
 
 **Done when:** a user can correct detections and see why a recurring series was
 suggested; annual subscriptions work; duplicate sources and transfers do not

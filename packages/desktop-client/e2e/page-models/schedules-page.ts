@@ -13,7 +13,7 @@ export class SchedulesPage {
     this.addNewScheduleButton = this.page.getByRole('button', {
       name: 'Add new schedule',
     });
-    this.schedulesTableRow = this.page.getByTestId('table').getByTestId('row');
+    this.schedulesTableRow = this.page.getByRole('main').getByTestId('row');
   }
 
   /**
@@ -26,22 +26,19 @@ export class SchedulesPage {
   }
 
   /**
-   * Retrieve the row element for the nth-schedule.
-   * 0-based index
+   * The rows of one schedule, by its name; a schedule has one for each date
+   * it is expected on this month.
    */
-  getNthScheduleRow(index: number) {
-    return this.schedulesTableRow.nth(index);
+  getSchedule(name: string) {
+    return this.schedulesTableRow.filter({
+      has: this.page.getByRole('button', { name, exact: true }),
+    });
   }
 
-  /**
-   * Retrieve the data for the nth-schedule.
-   * 0-based index
-   */
-  getNthSchedule(index: number) {
-    const row = this.getNthScheduleRow(index);
-
+  /** What one row says. */
+  getDetails(row: Locator) {
     return {
-      payee: row.getByTestId('payee'),
+      payee: row.getByRole('rowheader').getByRole('button'),
       account: row.getByTestId('account'),
       date: row.getByTestId('date'),
       status: row.getByTestId('status'),
@@ -49,31 +46,19 @@ export class SchedulesPage {
     };
   }
 
-  /**
-   * Create a transaction for the nth-schedule.
-   * 0-based index
-   */
-  async postNthSchedule(index: number) {
-    await this._performNthAction(index, 'Post transaction today');
+  /** The payments already made this month; they start folded. */
+  async showPaid() {
+    await this.page
+      .getByRole('region', { name: /^Paid in/ })
+      .getByRole('button', { name: 'Show' })
+      .click();
   }
 
-  /**
-   * Complete the nth-schedule.
-   * 0-based index
-   */
-  async completeNthSchedule(index: number) {
-    await this._performNthAction(index, 'Complete');
-  }
-
-  async _performNthAction(index: number, actionName: string | RegExp) {
-    const row = this.getNthScheduleRow(index);
-    const actions = row.getByTestId('actions');
-
-    await actions.getByRole('button').click();
-    await this.page.getByRole('button', { name: actionName }).click();
-  }
-
-  async rightClickNthSchedule(index: number) {
-    await this.getNthScheduleRow(index).click({ button: 'right' });
+  async performAction(row: Locator, actionName: string) {
+    await row.getByRole('button', { name: /^More for/ }).click();
+    await this.page
+      .getByRole('menu')
+      .getByRole('button', { name: actionName, exact: true })
+      .click();
   }
 }

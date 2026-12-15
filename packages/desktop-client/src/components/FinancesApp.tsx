@@ -364,7 +364,10 @@ export function FinancesApp() {
                     <Route
                       path="/schedules"
                       element={
-                        <SidebarMenuRoute id="schedules">
+                        <SidebarMenuRoute
+                          id="schedules"
+                          title={t('Expected payments')}
+                        >
                           <ErrorBoundary
                             FallbackComponent={FeatureErrorFallback}
                             resetKeys={[location.pathname]}

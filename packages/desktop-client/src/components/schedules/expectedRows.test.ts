@@ -1,0 +1,202 @@
+import type { ScheduleTransaction } from '@actual-app/core/shared/schedule-month';
+import type { ScheduleEntity } from '@actual-app/core/types/models';
+import { describe, expect, it } from 'vitest';
+
+import {
+  buildExpectedPayments,
+  getGroupTotals,
+  matchesFilters,
+  NO_FILTERS,
+} from './expectedRows';
+
+// Every name and figure is invented.
+function schedule(
+  id: string,
+  next_date: string | null,
+  fields: Partial<ScheduleEntity> = {},
+): ScheduleEntity {
+  const date = { frequency: 'monthly', start: next_date ?? '2026-01-05' };
+  return {
+    id,
+    name: id,
+    rule: `${id}-rule`,
+    next_date,
+    completed: false,
+    posts_transaction: false,
+    tombstone: false,
+    _payee: 'power-co',
+    _account: 'checking',
+    _amount: -1000,
+    _amountOp: 'is',
+    _date: date,
+    _conditions: [{ field: 'date', op: 'isapprox', value: date }],
+    _actions: [],
+    ...fields,
+  } as ScheduleEntity;
+}
+
+function build(
+  schedules: ScheduleEntity[],
+  { today = '2026-12-15', transactions = [] as ScheduleTransaction[] } = {},
+) {
+  return buildExpectedPayments({
+    schedules,
+    transactions,
+    accounts: {
+      transferAccounts: new Map([['to-savings', 'savings']]),
+      loanAccounts: new Set(),
+    },
+    accountNames: new Map([['checking', 'Fixture Checking']]),
+    payeeNames: new Map([
+      ['power-co', 'Fixture Power'],
+      ['to-savings', 'Fixture Savings'],
+    ]),
+    today,
+  });
+}
+
+const groupsOf = (payments: ReturnType<typeof build>) =>
+  payments.rows.map(({ schedule, group, date }) =>
+    [schedule.id, group, date].join(' '),
+  );
+
+const payment = (
+  date: string,
+  amount = -1000,
+  scheduleId = 'a',
+): ScheduleTransaction => ({
+  id: `${scheduleId}-${date}`,
+  schedule: scheduleId,
+  account: 'checking',
+  date,
+  amount,
+});
+
+describe('where a schedule is listed', () => {
+  it('goes by its date, up to seven days ahead being soon', () => {
+    expect(
+      groupsOf(
+        build([
+          schedule('later', '2026-12-23'),
+          schedule('soon', '2026-12-22'),
+          schedule('today', '2026-12-15'),
+          schedule('late', '2026-12-12'),
+          schedule('next', '2027-03-03'),
+        ]),
+      ),
+    ).toEqual([
+      'late now 2026-12-12',
+      'today now 2026-12-15',
+      'soon soon 2026-12-22',
+      'later later 2026-12-23',
+      'next after 2027-03-03',
+    ]);
+  });
+
+  it('reaches into next month for the next seven days', () => {
+    const weekly = {
+      _date: { frequency: 'weekly', start: '2026-12-30' },
+      _conditions: [],
+    } satisfies Partial<ScheduleEntity>;
+    expect(
+      groupsOf(
+        build([schedule('a', '2026-12-30', weekly)], { today: '2026-12-30' }),
+      ),
+    ).toEqual(['a now 2026-12-30', 'a soon 2027-01-06']);
+  });
+
+  it('is under paid, with its next date, once this month is paid', () => {
+    const { rows } = build([schedule('a', '2026-12-12')], {
+      transactions: [payment('2026-12-12', -950)],
+    });
+    expect(
+      rows.map(({ group, date, amount, isNext }) => [
+        group,
+        date,
+        amount,
+        isNext,
+      ]),
+    ).toEqual([
+      ['paid', '2026-12-12', -950, false],
+      ['after', '2027-01-12', -1000, false],
+    ]);
+  });
+
+  it('still lists a schedule with no date, and keeps completed ones apart', () => {
+    const payments = build([
+      schedule('dateless', null),
+      schedule('over', '2026-12-20', { completed: true }),
+    ]);
+    expect(groupsOf(payments)).toEqual([
+      'dateless unmatched 2026-12-05',
+      'dateless after ',
+    ]);
+    expect(payments.completed.map(({ key }) => key)).toEqual(['over']);
+  });
+});
+
+it('gathers every overdue date of a schedule in one row that can be posted', () => {
+  const { rows, figures } = build([schedule('a', '2026-10-05')]);
+  const [row] = rows;
+  expect(row).toMatchObject({
+    group: 'now',
+    date: '2026-10-05',
+    amount: -3000,
+    isNext: true,
+  });
+  expect(row.occurrences).toHaveLength(3);
+  expect(figures.overdue.amount).toBe(-3000);
+});
+
+it('names a schedule after its payee, and says the payee only when it differs', () => {
+  const { rows } = build([
+    schedule('a', '2026-12-20', { name: undefined }),
+    schedule('b', '2026-12-21', { name: 'Electricity' }),
+  ]);
+  expect(rows.map(({ name, payeeName }) => [name, payeeName])).toEqual([
+    ['Fixture Power', null],
+    ['Electricity', 'Fixture Power'],
+  ]);
+});
+
+it('adds payments and income apart, and leaves transfers out', () => {
+  const { rows } = build([
+    schedule('bill', '2026-12-20', { _amountOp: 'isapprox' }),
+    schedule('pay', '2026-12-20', { _amount: 5000 }),
+    schedule('move', '2026-12-20', { _payee: 'to-savings', _amount: -700 }),
+  ]);
+  expect(getGroupTotals(rows)).toMatchObject({
+    payments: { amount: -1000, count: 1, isAbout: true },
+    income: { amount: 5000, count: 1, isAbout: false },
+  });
+});
+
+describe('filters', () => {
+  const { rows, completed } = build([
+    schedule('late', '2026-12-12', { kind: 'bill' }),
+    schedule('today', '2026-12-15', { _account: 'card' }),
+    schedule('over', '2026-12-20', { completed: true }),
+  ]);
+  const found = (filters: Partial<typeof NO_FILTERS>) =>
+    [...rows, ...completed]
+      .filter(row =>
+        matchesFilters(row, { ...NO_FILTERS, ...filters }, [
+          row.name,
+          row.payeeName,
+        ]),
+      )
+      .map(row => row.schedule.id);
+
+  it.each<[string, Partial<typeof NO_FILTERS>, string[]]>([
+    ['nothing chosen', {}, ['late', 'today', 'over']],
+    ['a kind', { kind: 'bill' }, ['late']],
+    ['no kind set', { kind: 'none' }, ['today', 'over']],
+    ['overdue', { state: 'overdue' }, ['late']],
+    ['due soon, today included', { state: 'soon' }, ['today']],
+    ['an account', { accountId: 'card' }, ['today']],
+    ['words, whatever their case and accents', { search: ' LÁTE ' }, ['late']],
+    ['two at once', { kind: 'bill', state: 'soon' }, []],
+  ])('keep what matches %s', (_, filters, expected) => {
+    expect(found(filters)).toEqual(expected);
+  });
+});
