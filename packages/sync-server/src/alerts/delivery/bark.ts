@@ -193,16 +193,16 @@ const DEVICE_KEY = /^[A-Za-z0-9]{8,64}$/;
 /**
  * Bark's push URL as the app shows it (`https://api.day.app/<key>/...`),
  * or a device key alone, for the hosted server. Another Bark server
- * (`https://host/prefix/<key>`, the key last) is `custom`: the caller lets
- * only the server owner use one, since the sync server would send requests
- * there and report what came back. Https only, with no user name.
+ * (`https://host/prefix/<key>`, the key last) comes back as its `server`:
+ * the caller lets only the server owner use one, since the sync server
+ * would send requests there and report what came back. Https only, with no user name.
  */
 export function parseBarkTarget(
   input: string,
-): { server: string; deviceKey: string; custom: boolean } | null {
+): { server: string; deviceKey: string } | null {
   const text = input.trim();
   if (DEVICE_KEY.test(text)) {
-    return { server: HOSTED_BARK, deviceKey: text, custom: false };
+    return { server: HOSTED_BARK, deviceKey: text };
   }
   let url: URL;
   try {
@@ -216,7 +216,7 @@ export function parseBarkTarget(
     // The hosted URL may go on with a title and body after the key.
     const [deviceKey] = segments;
     if (!deviceKey || !DEVICE_KEY.test(deviceKey)) return null;
-    return { server: HOSTED_BARK, deviceKey, custom: false };
+    return { server: HOSTED_BARK, deviceKey };
   }
   // Another server may sit under a path prefix: keep it.
   const deviceKey = segments.at(-1);
@@ -225,5 +225,5 @@ export function parseBarkTarget(
     .slice(0, -1)
     .map(segment => `/${segment}`)
     .join('');
-  return { server: url.origin + prefix, deviceKey, custom: true };
+  return { server: url.origin + prefix, deviceKey };
 }

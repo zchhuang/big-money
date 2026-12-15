@@ -96,6 +96,12 @@ function lastDelivery(t: TFunction, channel: AlertChannel, now: number) {
         ? t('{{what}} sent just now.', { what })
         : t('{{what}} sent {{age}} ago.', { what, age });
     case 'suppressed':
+      if (last.errorCode === 'BARK_SERVER_OWNER_ONLY') {
+        return t(
+          '{{what}} not sent: only the server owner can use this Bark server.',
+          { what },
+        );
+      }
       return t('{{what}} not sent: the alert ended first.', { what });
     case 'expired':
       return t('{{what}} dropped: more than a day late.', { what });

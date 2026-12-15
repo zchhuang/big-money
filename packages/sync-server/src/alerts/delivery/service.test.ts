@@ -1,4 +1,4 @@
-import { createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -31,8 +31,9 @@ import { channelAttention } from '#alerts/sources/channel-attention';
 import { createVault } from '#plaid/vault';
 import { addPerson, createOwnerTables } from '#profiles/testing';
 
-import { fetchTransport } from './bark';
+import { encryptForBark, fetchTransport } from './bark';
 import type { BarkTransport } from './bark';
+import { testMessage } from './messages';
 
 // Phone delivery on real storage, through a fake Bark server on localhost
 // that decrypts the way the Bark app does (AES-256-GCM; key and IV are their
@@ -138,6 +139,7 @@ beforeEach(() => {
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
   createOwnerTables(db);
+  db.exec('ALTER TABLE users ADD COLUMN owner INTEGER');
   addPerson(db, 'user-a', 'profile-a');
   addPerson(db, 'user-b', 'profile-b');
   // A second member of profile A (profiles have owners only, for now).
@@ -214,6 +216,19 @@ async function phone(
   expect(test).toEqual({ status: 'sent', code: null });
   bark.received = [];
   return made.channel.id;
+}
+
+/** Makes this person, and no one else, the server's owner. */
+function ownServer(userId: string) {
+  db.prepare('UPDATE users SET owner = (id = ?)').run(userId);
+}
+
+function rows() {
+  return db
+    .prepare(
+      "SELECT state, attempts, claim_id, error_code FROM alert_deliveries WHERE kind = 'alert' ORDER BY rowid",
+    )
+    .all();
 }
 
 function low(account: string, minor: string): AlertDraft<'balance.low'> {
@@ -738,11 +753,8 @@ describe('phone delivery', () => {
     expect(() => delivery().create('user-a', { target, appUrl: APP })).toThrow(
       'bark-server-owner-only',
     );
-    const made = delivery().create(
-      'user-a',
-      { target, appUrl: APP },
-      { allowCustomServer: true },
-    );
+    ownServer('user-a');
+    const made = delivery().create('user-a', { target, appUrl: APP });
     bark.devices.set('DEVICEA1', { key: made.secret.key, iv: made.secret.iv });
     await delivery().test('user-a', made.channel.id);
     expect(bark.paths).toEqual(['/bark/push']);
@@ -753,6 +765,107 @@ describe('phone delivery', () => {
         appUrl: APP,
       }).channel.state,
     ).toBe('pending');
+  });
+
+  it("stops a person's own Bark server once they no longer own the server", async () => {
+    ownServer('user-a');
+    const made = delivery().create('user-a', {
+      target: 'https://bark.test/bark/DEVICEA1',
+      appUrl: APP,
+    });
+    bark.devices.set('DEVICEA1', { key: made.secret.key, iv: made.secret.iv });
+    await delivery().test('user-a', made.channel.id);
+    await phone('user-a', 'DEVICEA2');
+    bark.paths = [];
+    raise(low('acct-1', '100'));
+    ownServer('user-c');
+    await runDue();
+    // Only the phone on Bark's hosted server got it.
+    expect(bark.received.map(push => push.raw.device_key)).toEqual([
+      'DEVICEA2',
+    ]);
+    expect(bark.paths).toEqual(['/push']);
+    expect(
+      delivery()
+        .list('user-a')
+        .find(channel => channel.id === made.channel.id)?.lastDelivery,
+    ).toMatchObject({
+      kind: 'alert',
+      state: 'suppressed',
+      errorCode: 'BARK_SERVER_OWNER_ONLY',
+    });
+    await expect(delivery().test('user-a', made.channel.id)).rejects.toThrow(
+      'bark-server-owner-only',
+    );
+    expect(bark.paths).toEqual(['/push']);
+  });
+
+  it.each([
+    ['sent', 'ok', false],
+    ['failed', 'down', true],
+    ['retried', 'down', false],
+    ['gone', 'gone', false],
+  ] as const)(
+    'leaves a newer claim alone when the run it replaced ends as %s',
+    async (_name, mode, lastAttempt) => {
+      const channel = await phone('user-a', 'DEVICEA1');
+      raise(low('acct-1', '100'));
+      if (mode === 'gone') bark.devices.delete('DEVICEA1');
+      else bark.mode = mode;
+      let release = (): void => undefined;
+      bark.hold = new Promise(resolve => {
+        release = resolve;
+      });
+      const slow = delivery().deliver(channel, lastAttempt);
+      // Its claim went stale and another run has taken the row since.
+      db.prepare(
+        "UPDATE alert_deliveries SET claim_id = 'newer', claimed_at = ? WHERE state = 'sending'",
+      ).run(clock);
+      release();
+      expect(await slow).toEqual({ retry: null });
+      expect(rows()).toEqual([
+        { state: 'sending', attempts: 0, claim_id: 'newer', error_code: null },
+      ]);
+    },
+  );
+
+  it('sends nothing more once its claim was taken over', async () => {
+    const channel = await phone('user-a', 'DEVICEA1');
+    raise(low('acct-1', '100'), low('acct-2', '200'));
+    let release = (): void => undefined;
+    bark.hold = new Promise(resolve => {
+      release = resolve;
+    });
+    const slow = delivery().deliver(channel, false);
+    db.prepare(
+      "UPDATE alert_deliveries SET claim_id = 'newer' WHERE state = 'sending'",
+    ).run();
+    release();
+    await slow;
+    expect(bark.received).toHaveLength(1);
+  });
+
+  it('puts a 16-byte GCM tag after the ciphertext', () => {
+    const message = testMessage(APP);
+    const key = 'k'.repeat(32);
+    const iv = 'i'.repeat(12);
+    const sealed = Buffer.from(encryptForBark(message, key, iv), 'base64');
+    // GCM keeps the length, so decrypting all but the last 16 bytes gives
+    // the whole JSON, and those 16 are the tag Node computes for it.
+    const body = sealed.subarray(0, -16);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    const plain = createDecipheriv('aes-256-gcm', key, iv, {
+      authTagLength: 16,
+    });
+    plain.setAuthTag(sealed.subarray(-16));
+    const text = Buffer.concat([plain.update(body), plain.final()]);
+    expect(JSON.parse(text.toString('utf8'))).toMatchObject({
+      title: message.title,
+      body: message.body,
+    });
+    expect(Buffer.concat([cipher.update(text), cipher.final()])).toEqual(body);
+    expect(cipher.getAuthTag()).toHaveLength(16);
+    expect(sealed.length - text.length).toBe(16);
   });
 
   it("decrypts Bark's documented example with the key and IV as their characters", () => {

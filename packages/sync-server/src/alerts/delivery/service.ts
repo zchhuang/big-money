@@ -15,6 +15,7 @@ import type { AlertService } from '#alerts/service';
 import {
   BARK_IV_LENGTH,
   BARK_KEY_LENGTH,
+  HOSTED_BARK,
   parseBarkTarget,
   randomBarkText,
   sendBark,
@@ -181,12 +182,23 @@ export function createDeliveryService(deps: DeliveryDeps) {
     return channel;
   }
 
+  /** Another Bark server than the hosted one is the server owner's alone. */
+  function mayUse(userId: string, server: string) {
+    return server === HOSTED_BARK || repository.isServerOwner(userId);
+  }
+
   /** A phone that Bark no longer knows: stop, and say so in the inbox. */
-  function stop(channel: ChannelRow, at: number, code: string) {
+  function stop(
+    channel: ChannelRow,
+    claimed: { ids: string[]; claimId: string },
+    at: number,
+    code: string,
+  ) {
     repository.transaction(() => {
       repository.setState(channel.id, 'gone', at);
-      const queued = repository.queuedOf(channel.id).map(row => row.id);
-      repository.finish(queued, { state: 'gone', errorCode: code });
+      const outcome = { state: 'gone', errorCode: code } as const;
+      repository.finish(claimed.ids, claimed.claimId, outcome);
+      repository.closeQueue(channel.id, outcome, at - CLAIM_STALE_MS);
     });
     deps.onChannelGone();
   }
@@ -208,12 +220,11 @@ export function createDeliveryService(deps: DeliveryDeps) {
     create(
       userId: string,
       raw: { target?: unknown; label?: unknown; appUrl?: unknown },
-      { allowCustomServer = false }: { allowCustomServer?: boolean } = {},
     ): { channel: ChannelView; secret: ChannelSecret } {
       const target =
         typeof raw.target === 'string' ? parseBarkTarget(raw.target) : null;
       if (!target) fail('invalid-bark-target');
-      if (target.custom && !allowCustomServer) fail('bark-server-owner-only');
+      if (!mayUse(userId, target.server)) fail('bark-server-owner-only');
       const label = readLabel(raw.label);
       const appUrl = readAppUrl(raw.appUrl);
       const key = randomBarkText(BARK_KEY_LENGTH);
@@ -252,6 +263,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
     async test(userId: string, id: string): Promise<TestResult> {
       const channel = own(userId, id);
       const config = repository.config(channel);
+      if (!mayUse(userId, config.server)) fail('bark-server-owner-only');
       const deliveryId = randomUUID();
       const at = now();
       repository.queue({
@@ -272,7 +284,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
       const done = now();
       if (outcome.kind === 'sent') {
         repository.transaction(() => {
-          repository.finish([deliveryId], {
+          repository.finish([deliveryId], null, {
             state: 'sent',
             pushId: deliveryId,
             sentAt: done,
@@ -285,7 +297,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
         // evaluation resolves that alert.
         if (channel.state !== 'active') deps.onChannelGone();
       } else if (outcome.kind === 'gone') {
-        repository.finish([deliveryId], {
+        repository.finish([deliveryId], null, {
           state: 'gone',
           errorCode: outcome.code,
           attempted: true,
@@ -293,7 +305,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
         repository.setState(channel.id, 'gone', done);
         deps.onChannelGone();
       } else {
-        repository.finish([deliveryId], {
+        repository.finish([deliveryId], null, {
           state: 'failed',
           errorCode: outcome.code,
           attempted: true,
@@ -361,14 +373,27 @@ export function createDeliveryService(deps: DeliveryDeps) {
       if (!channel) return { retry: null };
       // A phone that stopped, or whose owner left the profile or was
       // disabled, gets nothing more.
+      const at = now();
       if (channel.state !== 'active' || !repository.isMember(channel.userId)) {
-        const queued = repository.queuedOf(channel.id).map(row => row.id);
-        repository.finish(queued, {
-          state: channel.state === 'gone' ? 'gone' : 'suppressed',
-        });
+        repository.closeQueue(
+          channel.id,
+          { state: channel.state === 'gone' ? 'gone' : 'suppressed' },
+          at - CLAIM_STALE_MS,
+        );
+        scheduleNext(channel.id);
         return { retry: null };
       }
-      const at = now();
+      // A Bark server of one's own, whose person no longer owns the server.
+      const config = repository.config(channel);
+      if (!mayUse(channel.userId, config.server)) {
+        repository.closeQueue(
+          channel.id,
+          { state: 'suppressed', errorCode: 'BARK_SERVER_OWNER_ONLY' },
+          at - CLAIM_STALE_MS,
+        );
+        scheduleNext(channel.id);
+        return { retry: null };
+      }
       const person = deps.person(channel.userId);
       const views = new Map<string, AlertView>(
         deps.alerts
@@ -386,15 +411,16 @@ export function createDeliveryService(deps: DeliveryDeps) {
               kind: 'send';
               send: { row: DeliveryRow; alert: AlertView }[];
               budget: number;
+              claimId: string;
             } => {
           repository.releaseStale(channel.id, at - CLAIM_STALE_MS);
           const send: { row: DeliveryRow; alert: AlertView }[] = [];
           for (const row of repository.due(channel.id, at)) {
             const alert = row.alertId ? views.get(row.alertId) : undefined;
             if (!alert || alert.state !== 'open' || alert.isDismissed) {
-              repository.finish([row.id], { state: 'suppressed' });
+              repository.finish([row.id], null, { state: 'suppressed' });
             } else if (at - row.createdAt > STALE_AFTER_MS) {
-              repository.finish([row.id], { state: 'expired' });
+              repository.finish([row.id], null, { state: 'expired' });
             } else {
               send.push({ row, alert });
             }
@@ -426,8 +452,9 @@ export function createDeliveryService(deps: DeliveryDeps) {
             repository.postpone(ids, until);
             return { kind: 'later', until };
           }
-          repository.claim(ids, randomUUID(), at);
-          return { kind: 'send', send, budget };
+          const claimId = randomUUID();
+          repository.claim(ids, claimId, at);
+          return { kind: 'send', send, budget, claimId };
         },
       );
 
@@ -439,9 +466,8 @@ export function createDeliveryService(deps: DeliveryDeps) {
         deps.enqueue(channel.id, decision.until);
         return { retry: null };
       }
-      const { send, budget } = decision;
+      const { send, budget, claimId } = decision;
 
-      const config = repository.config(channel);
       const lockScreen = person.lockScreen;
       const pushes: { message: BarkMessage; id: string; rows: string[] }[] =
         send.length > COLLAPSE_OVER || send.length > budget
@@ -478,34 +504,47 @@ export function createDeliveryService(deps: DeliveryDeps) {
           push.id,
         );
         const done = now();
+        // How many rows this run still held. None: its claim went stale
+        // (the machine slept, say) and another run has them, so it stops.
+        let held: number;
         if (outcome.kind === 'sent') {
-          repository.transaction(() => {
-            repository.finish(push.rows, {
+          held = repository.transaction(() => {
+            const finished = repository.finish(push.rows, claimId, {
               state: 'sent',
               pushId: randomUUID(),
               sentAt: done,
               attempted: true,
             });
             repository.markSuccess(channel.id, done);
+            return finished;
           });
         } else if (outcome.kind === 'gone') {
-          stop(channel, done, outcome.code);
+          stop(
+            channel,
+            { ids: send.map(item => item.row.id), claimId },
+            done,
+            outcome.code,
+          );
+          scheduleNext(channel.id);
           return { retry: null };
         } else if (outcome.kind === 'retry' && !lastAttempt) {
-          repository.attempted(push.rows, outcome.code);
+          held = repository.attempted(push.rows, claimId, outcome.code);
+          if (held === 0) break;
           retry = outcome.code;
           // The rest of this run's claim was not tried: back to the queue.
           repository.unclaim(
             pushes.slice(pushes.indexOf(push) + 1).flatMap(rest => rest.rows),
+            claimId,
           );
           break;
         } else {
-          repository.finish(push.rows, {
+          held = repository.finish(push.rows, claimId, {
             state: 'failed',
             errorCode: outcome.code,
             attempted: true,
           });
         }
+        if (held === 0) break;
       }
       if (!retry) scheduleNext(channel.id);
       return { retry };

@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 
 import express from 'express';
 import request from 'supertest';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { getAccountDb } from '#account-db';
+import { getAccountDb, isAdmin } from '#account-db';
 import { createAlertDelivery } from '#alerts/index';
 import { createVault } from '#plaid/vault';
 import { createProfileService } from '#profiles/service';
@@ -55,7 +55,12 @@ function stored() {
   return rows;
 }
 
+// The shared fixture makes both people owners; here only genericAdmin is.
+beforeEach(() => {
+  getAccountDb().mutate("UPDATE users SET owner = 0 WHERE id = 'genericUser'");
+});
 afterEach(() => {
+  getAccountDb().mutate("UPDATE users SET owner = 1 WHERE id = 'genericUser'");
   pushes = [];
   getAccountDb().mutate(
     'DELETE FROM alert_channels WHERE profile_id IN (?, ?)',
@@ -176,6 +181,33 @@ describe('/alerts/channels', () => {
       .post(`/channels/${allowed.body.data.channel.id}/test`)
       .set('x-actual-token', 'valid-token');
     expect(pushes[0].url).toBe('https://bark.internal.test/bark/push');
+  });
+
+  it('refuses an admin who is not the server owner', async () => {
+    const db = getAccountDb();
+    const before = db.first('SELECT role FROM users WHERE id = ?', [
+      'genericUser',
+    ]);
+    db.mutate("UPDATE users SET role = 'ADMIN' WHERE id = 'genericUser'");
+    try {
+      expect(isAdmin('genericUser')).toBe(true);
+      const res = await add(
+        'valid-token-user',
+        'https://bark.internal.test/bark/DEVICETHEM',
+      );
+      expect(res.status).toBe(400);
+      expect(res.body.reason).toBe('bark-server-owner-only');
+      expect(stored()).toEqual([]);
+      // The hosted server stays open to them.
+      expect(
+        (await add('valid-token-user', 'https://api.day.app/DEVICETHEM'))
+          .status,
+      ).toBe(200);
+    } finally {
+      db.mutate("UPDATE users SET role = ? WHERE id = 'genericUser'", [
+        before.role,
+      ]);
+    }
   });
 
   it('needs a session, and answers 503 when alerts are off', async () => {

@@ -204,6 +204,31 @@ describe('PhoneNotifications', () => {
     );
   });
 
+  it('says why a phone on another Bark server stopped getting pushes', async () => {
+    channels = [
+      {
+        id: 'c1',
+        kind: 'bark',
+        label: 'Fixture Phone',
+        state: 'active',
+        createdAt: new Date().toISOString(),
+        lastSuccessAt: null,
+        lastDelivery: {
+          kind: 'alert',
+          state: 'suppressed',
+          at: new Date().toISOString(),
+          errorCode: 'BARK_SERVER_OWNER_ONLY',
+        },
+      },
+    ];
+    renderSettings();
+    expect(
+      await screen.findByText(
+        /not sent: only the server owner can use this Bark server\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('saves quiet hours with the timezone, and none', async () => {
     const user = userEvent.setup();
     renderSettings();

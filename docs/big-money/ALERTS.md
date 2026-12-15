@@ -428,8 +428,11 @@ channels in the request's profile; anyone else's id answers 404
 the bare device key; anything else, `http`, or a URL with a user name
 answers 400 `invalid-bark-target`. Another Bark server
 (`https://host/<prefix>/<device key>`, the key last; the prefix is kept)
-is for the **server owner only** (`isAdmin`); anyone else gets 400
-`bark-server-owner-only`. Otherwise any member could make the sync server
+is for the **server owner only** (`users.owner = 1`; an admin who is not
+the owner is refused too); anyone else gets 400 `bark-server-owner-only`.
+Ownership is checked again at every send, test pushes included: if it has
+passed to someone else, what is queued is `suppressed` with
+`BARK_SERVER_OWNER_ONLY`. Otherwise any member could make the sync server
 send requests to private or tailnet hosts and read back status codes. `appUrl` is the
 origin the browser was on (`invalid-app-url` otherwise): a tap on a push
 opens it again. With alerts off, every route answers 503
@@ -518,7 +521,9 @@ reachable (over Tailscale later is fine: the inbox reads the alert then).
   on the same channel sees only what is still queued. The hourly cap is
   checked in that transaction and counts pushes in flight. A claim older
   than 5 minutes (a run that died; the job times out at 60 s) goes back
-  to the queue.
+  to the queue. A result is written only while the run's own claim still
+  holds the row, so a run that outlived its claim changes nothing and sends
+  no more.
 - **Pending until tested:** a new channel, or one with a new key, gets
   nothing until a test push gets through. Its key is answered once; a new
   key invalidates the old one.

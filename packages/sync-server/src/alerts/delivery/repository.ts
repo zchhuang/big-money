@@ -179,6 +179,20 @@ export function createDeliveryRepository(
       );
     },
 
+    /**
+     * Whether this person owns the server. Not the ADMIN role: the owner can
+     * give that to others.
+     */
+    isServerOwner(userId: string): boolean {
+      return (
+        db
+          .prepare<[string], { one: number }>(
+            'SELECT 1 AS one FROM users WHERE id = ? AND owner = 1 AND enabled = 1',
+          )
+          .get(userId) !== undefined
+      );
+    },
+
     /** A channel of this profile, whoever's it is (for the delivery job). */
     channelById(id: string): ChannelRow | null {
       const row = db
@@ -316,25 +330,38 @@ export function createDeliveryRepository(
         .map(toDelivery);
     },
 
-    queuedOf(channelId: string): DeliveryRow[] {
-      return db
-        .prepare<[string, string], StoredDelivery>(
-          `SELECT ${DELIVERY} FROM alert_deliveries
-           WHERE profile_id = ? AND channel_id = ?
-             AND state IN ('queued', 'sending')`,
-        )
-        .all(profileId, channelId)
-        .map(toDelivery);
+    /**
+     * Ends every alert push waiting on the channel. One a run is sending
+     * right now is left to that run, unless its claim is older than
+     * `staleBefore`.
+     */
+    closeQueue(
+      channelId: string,
+      outcome: { state: DeliveryState; errorCode?: string | null },
+      staleBefore: number,
+    ) {
+      db.prepare(
+        `UPDATE alert_deliveries SET state = ?, error_code = ?,
+           claim_id = NULL, claimed_at = NULL
+         WHERE profile_id = ? AND channel_id = ? AND kind = 'alert'
+           AND (state = 'queued' OR (state = 'sending' AND claimed_at <= ?))`,
+      ).run(
+        outcome.state,
+        outcome.errorCode ?? null,
+        profileId,
+        channelId,
+        staleBefore,
+      );
     },
 
     /**
      * Puts back what a run claimed but never finished (it crashed, or timed
-     * out) once the claim is older than `before`.
+     * out) once the claim is as old as `before`.
      */
     releaseStale(channelId: string, before: number) {
       db.prepare(
         `UPDATE alert_deliveries SET state = 'queued', claim_id = NULL, claimed_at = NULL
-         WHERE profile_id = ? AND channel_id = ? AND state = 'sending' AND claimed_at < ?`,
+         WHERE profile_id = ? AND channel_id = ? AND state = 'sending' AND claimed_at <= ?`,
       ).run(profileId, channelId, before);
     },
 
@@ -362,13 +389,14 @@ export function createDeliveryRepository(
       return claimed;
     },
 
-    /** The earliest queued push still waiting, if any. */
+    /** The earliest alert push still waiting, if any. */
     nextDue(channelId: string, staleAfterMs: number): number | null {
       const row = db
         .prepare<[number, string, string], { due: number | null }>(
           `SELECT MIN(CASE state WHEN 'queued' THEN due_at ELSE claimed_at + ? END) AS due
            FROM alert_deliveries
-           WHERE profile_id = ? AND channel_id = ? AND state IN ('queued', 'sending')`,
+           WHERE profile_id = ? AND channel_id = ? AND kind = 'alert'
+             AND state IN ('queued', 'sending')`,
         )
         .get(staleAfterMs, profileId, channelId);
       return row?.due ?? null;
@@ -390,8 +418,14 @@ export function createDeliveryRepository(
         .map(row => row.sent_at);
     },
 
+    /**
+     * Ends these rows if `claimId` still holds them (null: rows no run has
+     * claimed), and answers how many it ended. A run whose claim went stale
+     * and was taken over changes nothing.
+     */
     finish(
       ids: string[],
+      claimId: string | null,
       outcome: {
         state: DeliveryState;
         errorCode?: string | null;
@@ -399,14 +433,16 @@ export function createDeliveryRepository(
         sentAt?: number | null;
         attempted?: boolean;
       },
-    ) {
+    ): number {
       const statement = db.prepare(
         `UPDATE alert_deliveries SET state = ?, error_code = ?, push_id = ?,
            sent_at = ?, attempts = attempts + ?, claim_id = NULL, claimed_at = NULL
-         WHERE profile_id = ? AND id = ?`,
+         WHERE profile_id = ? AND id = ? AND claim_id IS ?
+           AND state IN ('queued', 'sending')`,
       );
+      let finished = 0;
       for (const id of ids) {
-        statement.run(
+        finished += statement.run(
           outcome.state,
           outcome.errorCode ?? null,
           outcome.pushId ?? null,
@@ -414,27 +450,36 @@ export function createDeliveryRepository(
           outcome.attempted ? 1 : 0,
           profileId,
           id,
-        );
+          claimId,
+        ).changes;
       }
+      return finished;
     },
 
-    /** A failed attempt that will be tried again: queued again. */
-    attempted(ids: string[], errorCode: string) {
+    /**
+     * A failed attempt that will be tried again: queued again, if `claimId`
+     * still holds the rows. Answers how many it held.
+     */
+    attempted(ids: string[], claimId: string, errorCode: string): number {
       const statement = db.prepare(
         `UPDATE alert_deliveries SET attempts = attempts + 1, error_code = ?,
            state = 'queued', claim_id = NULL, claimed_at = NULL
-         WHERE profile_id = ? AND id = ?`,
+         WHERE profile_id = ? AND id = ? AND claim_id = ?`,
       );
-      for (const id of ids) statement.run(errorCode, profileId, id);
+      let held = 0;
+      for (const id of ids) {
+        held += statement.run(errorCode, profileId, id, claimId).changes;
+      }
+      return held;
     },
 
     /** Rows a run claimed and did not try: queued again, unchanged. */
-    unclaim(ids: string[]) {
+    unclaim(ids: string[], claimId: string) {
       const statement = db.prepare(
         `UPDATE alert_deliveries SET state = 'queued', claim_id = NULL, claimed_at = NULL
-         WHERE profile_id = ? AND id = ? AND state = 'sending'`,
+         WHERE profile_id = ? AND id = ? AND claim_id = ?`,
       );
-      for (const id of ids) statement.run(profileId, id);
+      for (const id of ids) statement.run(profileId, id, claimId);
     },
 
     postpone(ids: string[], dueAt: number) {

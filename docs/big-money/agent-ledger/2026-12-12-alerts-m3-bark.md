@@ -30,6 +30,10 @@
     the phone's owner (inbox and push); another Bark server for the server
     owner only, path prefix kept; Bark citations pinned to a commit with
     line numbers and its documented example as a test.
+  - **After the second review (2026-12-15):** another Bark server is gated
+    on owning the server (`users.owner`), not on the ADMIN role, and checked
+    again at every send (`BARK_SERVER_OWNER_ONLY`); results are written only
+    by the run whose claim holds the row; the 16-byte GCM tag has a test.
 - **Checks:** see the PR. Red under deliberate breaks before the final
   run: no auth tag on the ciphertext; suppression removed; collapse
   removed; the cap raised; quiet hours ignored; channels not scoped to
