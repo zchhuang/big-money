@@ -178,6 +178,32 @@ describe('buildOverTime', () => {
     ).toBe(result.months[0].spent);
   });
 
+  it.each([false, true])(
+    'keeps spending and money back apart in what is folded, hidden: %s',
+    hidden => {
+      const groups = Array.from({ length: 5 }, (_, index) =>
+        group(`g${index}`),
+      );
+      const folded = ['home', 'giving'].map(id =>
+        group(id, undefined, { hidden }),
+      );
+      const all = [...groups, ...folded];
+      const result = buildOverTime({
+        ...base,
+        groups: all,
+        sheets: [
+          sheet('2026-12', all, {
+            'g0-1': [50_00, 0],
+            'home-1': [300_00, 0],
+            'giving-1': [-300_00, 0],
+          }),
+        ],
+      });
+      expect(result.months[0].byGroup[REST]).toBe(0);
+      expect(result.months[0].rest).toEqual({ spent: 300_00, back: -300_00 });
+    },
+  );
+
   it('counts what is hidden and says so', () => {
     const mixed = group('mixed', [
       { id: 'seen' },

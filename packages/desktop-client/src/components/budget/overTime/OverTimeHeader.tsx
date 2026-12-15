@@ -24,6 +24,8 @@ type OverTimeHeaderProps = {
   budget: BudgetOverTime;
   bounds: { start: string; end: string };
   month: string;
+  /** The month asked for while it is read. */
+  loadingMonth: string | null;
   onSelectMonth: (month: string) => void;
   onBudgetAction: (month: string, action: string, arg?: unknown) => void;
 };
@@ -34,6 +36,7 @@ export function OverTimeHeader({
   budget,
   bounds,
   month,
+  loadingMonth,
   onSelectMonth,
   onBudgetAction,
 }: OverTimeHeaderProps) {
@@ -42,6 +45,8 @@ export function OverTimeHeader({
   const locale = useLocale();
   const current = monthUtils.currentMonth();
   const today = monthUtils.currentDay();
+  // Quick presses each count, though the month shown has yet to follow.
+  const asked = loadingMonth ?? month;
   const now = budget.months.find(entry => entry.month === month);
   const overspent = budget.overspent.at(0);
 
@@ -85,8 +90,8 @@ export function OverTimeHeader({
         >
           {step(
             t('Previous month'),
-            monthUtils.subMonths(month, 1),
-            month <= bounds.start,
+            monthUtils.subMonths(asked, 1),
+            asked <= bounds.start,
             SvgCheveronLeft,
           )}
           <h2
@@ -103,21 +108,31 @@ export function OverTimeHeader({
           </h2>
           {step(
             t('Next month'),
-            monthUtils.addMonths(month, 1),
-            month >= bounds.end,
+            monthUtils.addMonths(asked, 1),
+            asked >= bounds.end,
             SvgCheveronRight,
           )}
         </View>
         <View
           style={{
-            minHeight: 18,
+            // On a phone the button below is taller than a line of text.
+            minHeight:
+              isNarrowWidth && month !== current ? styles.mobileMinHeight : 18,
+            justifyContent: 'center',
             marginTop: 4,
             alignItems: isNarrowWidth ? 'center' : 'flex-start',
             fontSize: 12,
             color: theme.pageTextSubdued,
           }}
         >
-          {month === current ? (
+          {/* In the place of the line below, so nothing moves. */}
+          <span role="status">
+            {loadingMonth !== null &&
+              t('Loading {{month}}…', {
+                month: monthUtils.format(loadingMonth, 'MMMM yyyy', locale),
+              })}
+          </span>
+          {loadingMonth !== null ? null : month === current ? (
             t('day {{day}} of {{count}}', {
               day: Number(today.slice(8)),
               count: Number(monthUtils.lastDayOfMonth(month).slice(8)),

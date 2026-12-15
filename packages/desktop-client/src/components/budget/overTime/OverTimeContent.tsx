@@ -1,4 +1,4 @@
-import { Trans, useTranslation } from 'react-i18next';
+import { Trans } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
@@ -6,7 +6,6 @@ import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
 
 import { Link } from '#components/common/Link';
-import { useLocale } from '#hooks/useLocale';
 import { useNavigate } from '#hooks/useNavigate';
 import { SheetNameProvider } from '#hooks/useSheetName';
 
@@ -33,8 +32,6 @@ export function OverTimeContent({
 }: OverTimeContentProps) {
   const { isNarrowWidth, atLeastMediumWidth } = useResponsive();
   const navigate = useNavigate();
-  const locale = useLocale();
-  const { t } = useTranslation();
 
   function onShowActivity(categoryId: string) {
     if (isNarrowWidth) {
@@ -66,22 +63,10 @@ export function OverTimeContent({
         budget={budget}
         bounds={bounds}
         month={month}
+        loadingMonth={loadingMonth}
         onSelectMonth={onSelectMonth}
         onBudgetAction={onBudgetAction}
       />
-      <View
-        role="status"
-        style={{
-          position: loadingMonth === null ? 'absolute' : undefined,
-          fontSize: 12,
-          color: theme.pageTextSubdued,
-        }}
-      >
-        {loadingMonth !== null &&
-          t('Loading {{month}}…', {
-            month: monthUtils.format(loadingMonth, 'MMMM yyyy', locale),
-          })}
-      </View>
       <View
         style={{
           display: 'grid',

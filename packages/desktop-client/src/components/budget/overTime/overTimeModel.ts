@@ -37,6 +37,8 @@ export type OverTimeMonth = Spending & {
   isSoFar: boolean;
   /** By group id, and `REST` for the groups that fold. */
   byGroup: Record<string, number>;
+  /** What the rest is made of: spending, and net refunds below zero. */
+  rest: { spent: number; back: number };
 };
 
 export type BudgetOverTime = {
@@ -176,7 +178,13 @@ export function buildOverTime({
         months.some(({ spent, budgeted }) => spent !== 0 || budgeted !== 0),
     );
 
+  // A tracking budget leaves hidden groups out of its totals.
+  const hidden =
+    budgetType === 'envelope' ? expenses.filter(group => group.hidden) : [];
   const explained = (count: number) =>
+    hidden.every(({ id }) =>
+      shown.every(({ cells }) => spending(cells, id).spent === 0),
+    ) &&
     totals.every((total, index) =>
       (['spent', 'budgeted'] as const).every(
         key =>
@@ -196,20 +204,32 @@ export function buildOverTime({
   }));
   const named = colored.slice(0, namedCount);
 
+  // Each group for itself, or one group's refund would cancel what another
+  // spent.
+  const unnamed = [...visible.slice(namedCount), ...hidden];
+  const months = totals.map((total, index) => {
+    const byGroup = Object.fromEntries(
+      named.map(group => [group.id, group.months[index].spent]),
+    );
+    const net = total.spent - sum(Object.values(byGroup));
+    const parts = unnamed.map(
+      ({ id }) => spending(shown[index].cells, id).spent,
+    );
+    // What no group explains still counts.
+    parts.push(net - sum(parts));
+    return {
+      ...total,
+      isSoFar: total.month === current,
+      byGroup: { ...byGroup, [REST]: net },
+      rest: {
+        spent: sum(parts.filter(value => value > 0)),
+        back: sum(parts.filter(value => value < 0)),
+      },
+    };
+  });
+
   return {
-    months: totals.map((total, index) => {
-      const byGroup = Object.fromEntries(
-        named.map(group => [group.id, group.months[index].spent]),
-      );
-      return {
-        ...total,
-        isSoFar: total.month === current,
-        byGroup: {
-          ...byGroup,
-          [REST]: total.spent - sum(Object.values(byGroup)),
-        },
-      };
-    }),
+    months,
     groups: colored,
     named,
     hasRest: visible.length > namedCount || !explained(namedCount),

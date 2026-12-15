@@ -55,9 +55,21 @@ export function OverallChart({
   ];
 
   // As the bars draw it: spending in one group and money back in another.
-  const hasRefund = budget.months.some(({ byGroup }) => {
-    const values = series.map(({ key }) => byGroup[key] ?? 0);
-    return values.some(value => value > 0) && values.some(value => value < 0);
+  const segmentsOf = ({ byGroup, rest }: (typeof budget.months)[number]) =>
+    series.flatMap(({ key, color }) =>
+      key === REST
+        ? [
+            { key, color, value: rest.spent },
+            { key: `${key}-back`, color, value: rest.back },
+          ]
+        : [{ key, color, value: byGroup[key] ?? 0 }],
+    );
+  const hasRefund = budget.months.some(entry => {
+    const segments = segmentsOf(entry);
+    return (
+      segments.some(({ value }) => value > 0) &&
+      segments.some(({ value }) => value < 0)
+    );
   });
 
   // Seven totals share a phone's width, so a long one is shortened there.
@@ -126,11 +138,7 @@ export function OverallChart({
                   })
                 : monthUtils.format(entry.month, 'MMM', locale),
             title: describe(entry),
-            segments: series.map(({ key, color }) => ({
-              key,
-              color,
-              value: entry.byGroup[key] ?? 0,
-            })),
+            segments: segmentsOf(entry),
             caption: (
               <span
                 style={{

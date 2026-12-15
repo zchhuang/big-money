@@ -404,7 +404,7 @@ its own, under one chart of everything.
   over its budget says "over" ("!" on phone) in Outflow. Pressing a month opens
   it, here and in every group's chart; the arrow keys go from month to month.
 - **Net refunds:** a group that got back more than it spent hangs below zero, as
-  on Wealth. A solid line then marks the month's total, so it agrees with the
+  on Wealth, also inside "Everything else". A solid line then marks the month's total, so it agrees with the
   figure above it, and the chart says so.
 - **Group panels:** one per group, each on its own scale, which it states, with that group's
   budget as the dashed line and its categories below. On phone they are cards
@@ -414,7 +414,8 @@ its own, under one chart of everything.
   opens its transactions. Its name for screen readers includes the amount,
   except in privacy mode.
 - **Loading:** a month not read yet leaves the last one in place, with a line
-  that says which is loading.
+  under its name that says which is loading. Nothing moves, and the arrows count
+  from the month asked for.
 - **Tracking budgets:** To budget gives way to Saved, or to Projected savings
   until the month is over, as in the table.
 - **Colors:** by the budget's own order, so a group keeps its color whatever it
