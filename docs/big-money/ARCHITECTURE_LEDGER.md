@@ -1548,6 +1548,9 @@ Suggested names are not built.
   the number may be all that tells two payees apart: checks, transfers,
   accounts, loans and payment apps.
 - **Existing payees keep their names.** `imported_payee` keeps the bank's.
+- **Names the rules cannot work out** (2026-12-16, owner) are suggested by AI
+  when asked, and applied as L045 renames once accepted
+  ([INFERENCE.md](INFERENCE.md#what-suggest-names-sends)).
 - **Finding the payee** (`server/payees/bank-names.ts`), first match wins: the
   very name in a rename rule; a payee called that; a rename rule whose name is
   the same once tidied, unless two payees claim it; a payee called the tidied

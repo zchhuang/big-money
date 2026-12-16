@@ -7,8 +7,8 @@ checked answer or "no answer". Plan: `plans/w11-model-layer.md`. Decision:
 
 **Built:** the layer, Gemini and OpenAI-compatible adapters, Settings >
 General > AI suggestions and a connection test (milestone 1), and category
-suggestions in Review (milestone 2, L036). **Not built:** recurring payments
-and merchant names (3), and the CLI on these tasks (4).
+suggestions in Review (milestone 2, L036), and payee names (part of 3).
+**Not built:** recurring payments (3), and the CLI on these tasks (4).
 
 ## What a caller gets
 
@@ -93,6 +93,24 @@ Only this reaches the provider, besides the fixed prompt: the business name,
   does taking back the free tier's permission.
 - Email addresses, dates, amounts, card and other long numbers, and order codes
   are cut out of the name.
+
+### What Suggest names sends
+
+The **Suggest names** button on the Payees page asks what to call payees that
+still go by the bank's wording (`POST /inference/suggest-names`). Only the name
+is sent, not even the direction of money. Which names may go follows the rules
+above: task `suggest-names`, class `merchant`, for recognized businesses, and
+`suggest-any-names`, class `names`, once every name may be sent.
+
+- Nothing is asked until the owner presses the button, and nothing is renamed
+  until they accept. The list can be changed or dismissed, and one undo takes
+  all of it back.
+- A payee with a rename rule was named by the owner and is neither asked about
+  nor changed (`server/payees/suggest-names.ts` in `loot-core`). A dismissed one
+  has the synced preference `dismissed-payee-name:<payee>` and is not asked
+  about again.
+- The model is told to answer null when it is not sure. Its answers are refused
+  when they are long, hold a link or markup, or have no letter or digit.
 
 ## Settings and secrets
 
@@ -185,6 +203,8 @@ command, where the shell's history keeps it.
 yarn workspace @actual-app/sync-server ai:evaluate gemini-3.1-flash-lite
 yarn workspace @actual-app/sync-server ai:evaluate --local http://localhost:11434 MODEL
 ```
+
+The script measures categories only, not names.
 
 **No real model has been measured yet**, so the default was not chosen from
 results. The set is small and one person's idea of where things belong: use it
