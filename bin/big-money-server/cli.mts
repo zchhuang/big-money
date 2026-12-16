@@ -5,7 +5,6 @@ import {
   chmodSync,
   existsSync,
   lstatSync,
-  readdirSync,
   readFileSync,
   renameSync,
   statSync,
@@ -25,8 +24,10 @@ import {
   parseTime,
   removeAgent,
 } from './launchd.mts';
+import { createMacApp } from './mac-app.mts';
 import { createReleases, paths } from './releases.mts';
 import type { DeployResult, ServiceControl } from './releases.mts';
+import { runYarn } from './yarn.mts';
 
 const REPOSITORY = 'zchhuang/big-money';
 const MAX_LOG_BYTES = 20_000_000;
@@ -68,25 +69,11 @@ function readPort() {
   return Number(env.ACTUAL_PORT ?? 5006);
 }
 
+const buildEnvironment = { ...process.env, PATH: nodePath };
+
 function build(dir: string) {
-  const yarnFolder = path.join(dir, '.yarn', 'releases');
-  const yarnFile = readdirSync(yarnFolder).find(name => name.endsWith('.cjs'));
-  if (!yarnFile) throw new Error(`No yarn in ${yarnFolder}.`);
-  const yarn = path.join(yarnFolder, yarnFile);
-  const run = (...args: string[]) => {
-    const result = spawnSync(process.execPath, [yarn, ...args], {
-      cwd: dir,
-      encoding: 'utf8',
-      maxBuffer: 256 * 1024 * 1024,
-      env: { ...process.env, PATH: nodePath },
-    });
-    if (result.status !== 0) {
-      const tail = `${result.stdout}\n${result.stderr}`.trim().slice(-3000);
-      throw new Error(`yarn ${args.join(' ')} failed:\n${tail}`);
-    }
-  };
-  run('install', '--immutable');
-  run('build:server');
+  runYarn(dir, ['install', '--immutable'], buildEnvironment);
+  runYarn(dir, ['build:server'], buildEnvironment);
   for (const file of [
     'packages/sync-server/build/app.js',
     'packages/desktop-client/build/index.html',
@@ -94,6 +81,46 @@ function build(dir: string) {
     if (!existsSync(path.join(dir, file))) {
       throw new Error(`The build did not make ${file}.`);
     }
+  }
+}
+
+function buildMacApp(dir: string) {
+  const env = {
+    ...buildEnvironment,
+    REACT_APP_BIG_MONEY_SERVER_URL: `http://localhost:${readPort()}`,
+  };
+  const flags = ['--skip-translations', '--skip-exe-build'];
+  runYarn(dir, ['build:desktop', ...flags], env);
+  const builder = ['workspace', 'desktop-electron', 'exec', 'electron-builder'];
+  const target = ['--mac', 'dir', `--${process.arch}`, '--publish', 'never'];
+  runYarn(dir, [...builder, ...target], env);
+}
+
+// Only the real server has an app; a trial home must name its own.
+const macApp = createMacApp({
+  home,
+  app:
+    process.env.BIG_MONEY_APP ??
+    (label === 'com.bigmoney.server'
+      ? '/Applications/Big Money.app'
+      : path.join(home, 'Big Money.app')),
+  build: buildMacApp,
+});
+
+/** The server has already moved, so a failure here is told, not undone. */
+async function updateMacApp(releases: ReturnType<typeof createReleases>) {
+  const release = releases.currentRelease();
+  const commit = releases.currentCommit();
+  if (!release || !commit) return;
+  try {
+    if ((await macApp.update(release, commit)) === 'updated') {
+      console.log('The Mac app is updated too.');
+    }
+  } catch (error) {
+    record(
+      `The server runs ${commit.slice(0, 9)}, but the Mac app could not be updated: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exitCode = 1;
   }
 }
 
@@ -148,7 +175,7 @@ function notify(message: string) {
 async function install(checkout: string | undefined) {
   if (process.platform !== 'darwin') throw new Error('This needs a Mac.');
   const { releases, service } = openReleases();
-  if (!releases.isInstalled()) {
+  if (!releases.currentRelease()) {
     if (!checkout) throw new Error('Give the folder of a built checkout.');
     releases.adopt(path.resolve(checkout));
   }
@@ -199,13 +226,20 @@ async function deploy(args: string[], isNightly: boolean) {
     }
   }
   report(await releases.deploy(commit));
+  await updateMacApp(releases);
+}
+
+async function undo() {
+  const { releases } = openReleases();
+  report(await releases.undo());
+  await updateMacApp(releases);
 }
 
 async function nightlyRun() {
   try {
     await deploy([], true);
     if (process.exitCode) {
-      notify("Tonight's update failed. The old version is running.");
+      notify('Tonight\'s update had a problem. Run "big-money status".');
     }
   } catch (error) {
     record(`The nightly update failed: ${String(error)}`);
@@ -254,6 +288,13 @@ async function status() {
   } catch {
     console.log('Latest:   could not reach GitHub');
   }
+  if (macApp.isInstalled()) {
+    console.log(
+      macApp.version() === running
+        ? 'Mac app:  same version'
+        : 'Mac app:  another version; "deploy" brings it along',
+    );
+  }
   console.log(`Nightly:  ${hasAgent(nightlyLabel) ? 'on' : 'off'}`);
   if (existsSync(lastUpdateFile)) {
     console.log(`Last:     ${readFileSync(lastUpdateFile, 'utf8').trim()}`);
@@ -284,7 +325,7 @@ async function main([command, ...args]: string[]) {
     case 'nightly':
       return nightly(args[0], args[1]);
     case 'undo':
-      return report(await openReleases().releases.undo());
+      return undo();
     case 'status':
       return status();
     case 'recover': {
