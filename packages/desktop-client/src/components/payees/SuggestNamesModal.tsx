@@ -21,10 +21,8 @@ import {
   ModalHeader,
 } from '#components/common/Modal';
 import { useNavigate } from '#hooks/useNavigate';
-import { addNotification } from '#notifications/notificationsSlice';
+import { useUndo } from '#hooks/useUndo';
 import { payeeQueries } from '#payees';
-import { useDispatch } from '#redux';
-import { undo } from '#undo';
 
 import { describeNamesStopped } from './describeNamesStopped';
 import { SuggestedNameRow } from './SuggestedNameRow';
@@ -44,8 +42,8 @@ function whyNotAsk(settings: AiSettings): AiFailure | null {
 /** Names the AI suggests for payees that still go by the bank's wording. */
 export function SuggestNamesModal() {
   const { t } = useTranslation();
-  const dispatch = useDispatch();
   const navigate = useNavigate();
+  const { showUndoNotification } = useUndo();
   const queryClient = useQueryClient();
   const [settings, setSettings] = useState<AiSettings | null>(null);
   const [blocked, setBlocked] = useState<AiFailure | null>(null);
@@ -135,19 +133,12 @@ export function SuggestNamesModal() {
         })),
       });
       void queryClient.invalidateQueries({ queryKey: payeeQueries.lists() });
-      dispatch(
-        addNotification({
-          notification: {
-            type: 'message',
-            timeout: 10000,
-            message:
-              named === 1
-                ? t('Renamed 1 payee.')
-                : t('Renamed {{count}} payees.', { count: named }),
-            button: { title: t('Undo'), action: undo },
-          },
-        }),
-      );
+      showUndoNotification({
+        message:
+          named === 1
+            ? t('Renamed 1 payee.')
+            : t('Renamed {{count}} payees.', { count: named }),
+      });
       close();
     } catch {
       setHasFailed(true);
