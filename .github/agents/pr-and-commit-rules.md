@@ -80,6 +80,19 @@ or changed screen) needs before and after screenshots in the PR body.
 Pure refactors and server-only changes need no screenshots; say "No visual
 change" in Testing.
 
+## Mac and iPhone builds run by hand
+
+PR checks build the Linux and Windows apps only, because GitHub often has no Mac
+runner for this repository. When a change touches `packages/desktop-electron`,
+`packages/mobile-client` or their build scripts, start the Mac builds on the
+branch and give the result in Testing:
+
+```bash
+gh workflow run mac-builds.yml --ref <branch>
+```
+
+If no runner picks them up, mark the Mac and iPhone builds `unverified`.
+
 ## Do not create GitHub issues
 
 **Agents must never create GitHub issues.** Filing an issue is a human
