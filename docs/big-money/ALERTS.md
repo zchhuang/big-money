@@ -618,11 +618,11 @@ copied with a button instead.
 server's routes are `/alerts`, so the page cannot share the path), titled
 Alerts:
 
-- **Navigation.** "Alerts" sits before Settings in the desktop top bar and
-  on the phone's More page, with the unread count beside it in Mono, in the
+- **Navigation.** "Alerts" is in the desktop's "…" menu (or a tab, if the
+  person makes it one) and on the phone's More page, with the unread count beside it in Mono, in the
   needs-you color, and nothing when nothing is unread
-  (`UnreadCount.tsx`). On the phone the More tab carries the same count,
-  so it shows from any tab. Screen readers hear it with the link (", 2
+  (`UnreadCount.tsx`). The "…" and the phone's More tab add it to
+  the count of Schedules, so it shows from anywhere. Screen readers hear it with the link (", 2
   unread alerts"); it is not a live region, since it sits inside links and
   would speak each poll once per copy on screen. The inbox is read with
   TanStack Query (`alertQueries.inbox`), every minute, when the app regains

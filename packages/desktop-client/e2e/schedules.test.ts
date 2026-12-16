@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { ConfigurationPage } from './page-models/configuration-page';
+import { MobileNavigation } from './page-models/mobile-navigation';
 import { Navigation } from './page-models/navigation';
 import type { SchedulesPage } from './page-models/schedules-page';
 
@@ -418,7 +419,7 @@ test.describe('Schedules', () => {
       });
       await page.setViewportSize({ width, height: 800 });
       if (width === 375) {
-        await page.getByRole('link', { name: /^Accounts/ }).click();
+        await new MobileNavigation(page).goToAccountsPage();
         await page.getByRole('button', { name: /^Fixture Card/ }).click();
       } else {
         await navigation.goToAccountPage('Fixture Card');

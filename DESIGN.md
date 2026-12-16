@@ -346,9 +346,16 @@ repetition. Every color routes through the semantic token layer.
 - **Desktop:** A 52px top bar on Graphite: wordmark, then text tabs. The active
   tab is Chalk 600 with a 2px Bullion underline; inactive tabs are Chalk Dim.
   Sync freshness sits at the right in 12px
+- **The "…" menu:** Five tabs by default (Wealth, Budget, Accounts, Portfolio,
+  Review; the owner asked for fewer on 2026-12-15). Every other page is in "…"
+  right after the last tab, as are tabs with no room on a narrow window.
+  Settings moves any page either way. With one of its pages open, "…" carries
+  that page's name and the Bullion underline. A count on a page inside (overdue
+  and found payments, unread alerts) is on its row, and the sum is on "…"
 - **Phone:** Bottom tab bar with four text tabs: Wealth, Budget, Review and
   More. The active tab carries a 2px Bullion line on its top edge. Accounts is a
-  link on More, and each account opens from Wealth
+  link on More, and each account opens from Wealth. More lists the rest in the
+  desktop's order, and its tab carries the same sum
 - **Reports:** In no menu since 2026-12-15 (owner's decision), until the owner
   picks a new design
 - **Mobile sheets (_inherited_):** Menus open as bottom sheets with a grab
