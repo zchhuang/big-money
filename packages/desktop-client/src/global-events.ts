@@ -13,6 +13,7 @@ import type { Modal } from './modals/modalsSlice';
 import {
   addGenericErrorNotification,
   addNotification,
+  removeUndoNotification,
 } from './notifications/notificationsSlice';
 import { payeeQueries } from './payees';
 import { loadPrefs } from './prefs/prefsSlice';
@@ -54,6 +55,7 @@ export function handleGlobalEvents(store: AppStore, queryClient: QueryClient) {
   const unlistenUndo = listen('undo-event', undoState => {
     const { tables, undoTag } = undoState;
     const promises: Promise<unknown>[] = [];
+    store.dispatch(removeUndoNotification());
 
     if (
       tables.includes('categories') ||
