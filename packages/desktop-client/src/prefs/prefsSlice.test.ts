@@ -1,4 +1,4 @@
-import type { GlobalPrefs } from '@actual-app/core/types/prefs';
+import type { GlobalPrefs, SyncedPrefs } from '@actual-app/core/types/prefs';
 
 vi.mock(
   '@actual-app/core/platform/client/connection',
@@ -11,16 +11,20 @@ async function setup() {
     await import('@actual-app/core/platform/client/connection');
   const { configureTestAppStore, createTestQueryClient } =
     await import('#mocks');
-  const { loadGlobalPrefs, loadPrefs, saveGlobalPrefs } =
+  const { loadGlobalPrefs, loadPrefs, saveGlobalPrefs, saveSyncedPrefs } =
     await import('./prefsSlice');
 
   let storedGlobalPrefs: GlobalPrefs = {};
+  let storedSyncedPrefs: SyncedPrefs = {};
   let globalLoads = 0;
   let releaseFirstLoad: (() => void) | undefined;
 
   initServer({
     'load-prefs': async () => ({}),
-    'preferences/get': async () => ({}),
+    'preferences/get': async () => storedSyncedPrefs,
+    'preferences/save': async ({ id, value }) => {
+      storedSyncedPrefs = { ...storedSyncedPrefs, [id]: value };
+    },
     'save-global-prefs': async prefs => {
       storedGlobalPrefs = { ...storedGlobalPrefs, ...prefs };
       return 'ok';
@@ -42,6 +46,7 @@ async function setup() {
     loadGlobalPrefs,
     loadPrefs,
     saveGlobalPrefs,
+    saveSyncedPrefs,
     waitForFirstLoad: () => vi.waitFor(() => expect(globalLoads).toBe(1)),
     releaseFirstLoad: () => releaseFirstLoad?.(),
   };
@@ -71,5 +76,21 @@ describe('prefsSlice', () => {
     await loading;
 
     expect(store.getState().prefs.global.theme).toBe('light');
+  });
+
+  it('keeps a synced pref saved while loadPrefs is in flight', async () => {
+    const { store, loadPrefs, saveSyncedPrefs, ...server } = await setup();
+
+    const loading = store.dispatch(loadPrefs());
+    await server.waitForFirstLoad();
+    await store.dispatch(
+      saveSyncedPrefs({ prefs: { 'flags.goalTemplatesEnabled': 'true' } }),
+    );
+    server.releaseFirstLoad();
+    await loading;
+
+    expect(store.getState().prefs.synced['flags.goalTemplatesEnabled']).toBe(
+      'true',
+    );
   });
 });
