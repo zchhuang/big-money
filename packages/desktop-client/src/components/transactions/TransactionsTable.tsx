@@ -153,6 +153,7 @@ import {
 } from '#util/schedule-actions';
 
 import { AmountCell } from './table/AmountCell';
+import { CategoryToCheck } from './table/CategoryToCheck';
 import { ClearedMark } from './table/ClearedMark';
 import {
   getEntryColumns,
@@ -168,6 +169,7 @@ import { ExpectedHeading } from './table/ExpectedHeading';
 import { expectedSummary } from './table/expectedSummary';
 import { plainRows, registerRows } from './table/registerRows';
 import type { RegisterRow } from './table/registerRows';
+import { useSuggestedCategory } from './table/SuggestedCategories';
 import {
   deserializeTransaction,
   isLastChild,
@@ -1157,6 +1159,7 @@ const Transaction = memo(function Transaction({
     serializeTransaction(originalTransaction, showZeroInDeposit),
   );
   const isPreview = isPreviewId(transaction.id);
+  const suggestedCategory = useSuggestedCategory(transaction.id);
 
   if (
     originalTransaction !== prevTransaction ||
@@ -1978,13 +1981,21 @@ const Transaction = memo(function Transaction({
             textAlign="flex"
             value={categoryId}
             formatter={value =>
-              value
-                ? (getCategoriesById(categoryGroups)[value]?.name ?? '')
-                : transaction.id
-                  ? isRegister
-                    ? t('? needs category')
-                    : t('Categorize')
-                  : ''
+              value ? (
+                (getCategoriesById(categoryGroups)[value]?.name ?? '')
+              ) : transaction.id ? (
+                isRegister ? (
+                  suggestedCategory ? (
+                    <CategoryToCheck name={suggestedCategory} />
+                  ) : (
+                    t('? needs category')
+                  )
+                ) : (
+                  t('Categorize')
+                )
+              ) : (
+                ''
+              )
             }
             exposed={focusedField === 'category'}
             onExpose={name => !isPreview && onEdit(id, name)}

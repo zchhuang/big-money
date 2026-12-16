@@ -23,7 +23,11 @@ type AccountTreeProps = {
   isBucketOpen?: (bucket: GroupBucket) => boolean;
   onToggleBucket?: (bucket: GroupBucket) => void;
   /** The balance to show for these accounts; the sum of their rows without it. */
-  renderFigure?: (accounts: AccountEntity[]) => ReactNode;
+  /** `account` is given for the row of one, not for a group of one. */
+  renderFigure?: (
+    accounts: AccountEntity[],
+    account?: AccountEntity,
+  ) => ReactNode;
   /** A second line under an account's name. */
   renderDetail?: (account: AccountEntity) => ReactNode;
 };
@@ -80,7 +84,7 @@ export function AccountTree({
                 account={account}
                 isClosed={side === 'closed'}
                 showSyncDot={showSyncDot}
-                figure={renderFigure?.([account])}
+                figure={renderFigure?.([account], account)}
                 detail={renderDetail?.(account)}
               />
             ))

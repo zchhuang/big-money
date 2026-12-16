@@ -114,7 +114,9 @@ test.describe('Command bar', () => {
     await page.keyboard.press('ControlOrMeta+k');
     await search.fill('clothing');
     await page.keyboard.press('Enter');
-    await expect(page.getByText('category is Clothing')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Category: Clothing' }),
+    ).toBeVisible();
     await expect(page.getByPlaceholder('Search')).toHaveValue('');
   });
 });

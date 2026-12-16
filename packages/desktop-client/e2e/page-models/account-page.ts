@@ -53,7 +53,9 @@ export class AccountPage {
     this.transactionTable = this.page.getByTestId('transaction-table');
     this.transactionTableRow = this.transactionTable.getByTestId('row');
 
-    this.filterButton = this.page.getByRole('button', { name: 'Filter' });
+    this.filterButton = this.page.getByRole('button', {
+      name: 'More filters',
+    });
     this.filterSelectTooltip = this.page.getByTestId('filters-select-tooltip');
 
     this.selectionBar = this.page.getByTestId('selection-bar');
@@ -237,7 +239,11 @@ export class AccountPage {
    */
   async removeFilter(idx: number) {
     await this.page
-      .getByRole('button', { name: 'Delete filter' })
+      // A filter with a button of its own (not the account), or one in the
+      // line under them.
+      .getByRole('button', {
+        name: /^(Clear the filter: (?!Account)|Delete filter)/,
+      })
       .nth(idx)
       .click();
   }

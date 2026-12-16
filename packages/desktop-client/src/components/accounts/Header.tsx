@@ -27,7 +27,6 @@ import type { DayFigures } from '@actual-app/core/server/transactions/figures';
 import { tsToRelativeTime } from '@actual-app/core/shared/util';
 import type {
   AccountEntity,
-  RuleConditionEntity,
   TransactionFilterEntity,
 } from '@actual-app/core/types/models';
 import { useQuery } from '@tanstack/react-query';
@@ -36,9 +35,6 @@ import { format as formatDate } from 'date-fns';
 import { isAccountFailedSync } from '#accounts/syncStatus';
 import { isOnActualBankSync } from '#components/accounts/actualBankSync';
 import { AnimatedRefresh } from '#components/AnimatedRefresh';
-import { Search } from '#components/common/Search';
-import { FilterButton } from '#components/filters/FiltersMenu';
-import { FiltersStack } from '#components/filters/FiltersStack';
 import type { SavedFilter } from '#components/filters/SavedFilterMenuButton';
 import { NotesButton } from '#components/NotesButton';
 import { financialQueries, mappedAccountIds } from '#financial/queries';
@@ -55,6 +51,9 @@ import { Balances } from './Balance';
 import { BalanceHistoryGraph } from './BalanceHistoryGraph';
 import { BankBalanceCheck } from './BankBalanceCheck';
 import { FiguresLine } from './FiguresLine';
+import { FilterBar } from './filters/FilterBar';
+import type { PageFilters } from './filters/FilterBar';
+import { ListedFilters } from './filters/ListedFilters';
 import { PageMenu } from './PageMenu';
 import { ReconcileMenu, ReconcilingMessage } from './Reconcile';
 import { SortMenu } from './SortMenu';
@@ -81,10 +80,6 @@ type AccountHeaderProps = {
   isFiltered: boolean;
   figures: DayFigures[] | undefined;
   sort: Sort | null;
-  search: string;
-  filterConditions: RuleConditionEntity[];
-  filterConditionsOp: 'and' | 'or';
-  onSearch: (newSearch: string) => void;
   onAddTransaction: () => void;
   onDoneReconciling: ComponentProps<typeof ReconcilingMessage>['onDone'];
   onCreateReconciliationTransaction: ComponentProps<
@@ -100,15 +95,25 @@ type AccountHeaderProps = {
   onMenuSelect: (item: AccountMenuItem) => void;
   onReconcile: ComponentProps<typeof ReconcileMenu>['onReconcile'];
   onSort: ComponentProps<typeof SortMenu>['onSort'];
-  onApplyFilter: (filter: RuleConditionEntity) => void;
-} & Pick<
-  ComponentProps<typeof FiltersStack>,
-  | 'onUpdateFilter'
-  | 'onDeleteFilter'
-  | 'onConditionsOpChange'
-  | 'onClearFilters'
-  | 'onReloadSavedFilter'
->;
+  onClearAll: () => void;
+} & PageFilters &
+  Pick<
+    ComponentProps<typeof FilterBar>,
+    | 'uncheckedQuery'
+    | 'suggestedIds'
+    | 'getQueryWithout'
+    | 'onSearch'
+    | 'onCheck'
+    | 'onApplyFilter'
+  > &
+  Pick<
+    ComponentProps<typeof ListedFilters>,
+    | 'onUpdateFilter'
+    | 'onDeleteFilter'
+    | 'onConditionsOpChange'
+    | 'onClearFilters'
+    | 'onReloadSavedFilter'
+  >;
 
 export function AccountHeader({
   tableRef,
@@ -145,6 +150,12 @@ export function AccountHeader({
   onMenuSelect,
   onReconcile,
   onSort,
+  check,
+  uncheckedQuery,
+  suggestedIds,
+  getQueryWithout,
+  onCheck,
+  onClearAll,
   onApplyFilter,
   onUpdateFilter,
   onClearFilters,
@@ -329,17 +340,8 @@ export function AccountHeader({
               <Trans>Add New</Trans>
             </Button>
           )}
-          <View style={{ flexShrink: 0 }}>
-            {/* @ts-expect-error fix me */}
-            <FilterButton onApply={onApplyFilter} />
-          </View>
           <View style={{ flex: 1 }} />
 
-          <Search
-            placeholder={t('Search')}
-            value={search}
-            onChange={onSearch}
-          />
           {workingHard && (
             <View>
               <AnimatedLoading style={{ width: 16, height: 16 }} />
@@ -489,6 +491,21 @@ export function AccountHeader({
             }}
           </PageMenu>
         </SpaceBetween>
+        {!showEmptyMessage && (
+          <FilterBar
+            view={accountId}
+            accountName={accountName}
+            filters={{ filterConditions, filterConditionsOp, check, search }}
+            uncheckedQuery={uncheckedQuery}
+            suggestedIds={suggestedIds}
+            getQueryWithout={getQueryWithout}
+            onSearch={onSearch}
+            onCheck={onCheck}
+            onApplyFilter={onApplyFilter}
+            onUpdateFilter={onUpdateFilter}
+            onDeleteFilter={onDeleteFilter}
+          />
+        )}
         <View
           style={{
             flexDirection: 'row',
@@ -497,8 +514,8 @@ export function AccountHeader({
             columnGap: spacing.lg,
           }}
         >
-          {filterConditions?.length > 0 && (
-            <FiltersStack
+          {(filterConditions.length > 0 || check !== null || search !== '') && (
+            <ListedFilters
               conditions={filterConditions}
               conditionsOp={filterConditionsOp}
               onUpdateFilter={onUpdateFilter}
@@ -508,6 +525,7 @@ export function AccountHeader({
               filterId={filterId}
               savedFilters={savedFilters}
               onConditionsOpChange={onConditionsOpChange}
+              onClearAll={onClearAll}
             />
           )}
           {!showEmptyMessage && <FiguresLine figures={figures} />}

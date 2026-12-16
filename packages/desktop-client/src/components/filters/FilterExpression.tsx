@@ -5,18 +5,13 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@actual-app/components/button';
 import { SvgDelete } from '@actual-app/components/icons/v0';
 import { Popover } from '@actual-app/components/popover';
-import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { RuleConditionEntity } from '@actual-app/core/types/models';
 
-import { Value } from '#components/rules/Value';
-import { friendlyOp, mapField } from '#util/rule';
-
+import { ConditionText } from './ConditionText';
 import { FilterEditor } from './FiltersMenu';
-import { subfieldFromFilter } from './subfieldFromFilter';
-
-let isDatepickerClick = false;
+import { shouldCloseFilter } from './shouldCloseFilter';
 
 type FilterExpressionProps<T extends RuleConditionEntity> = {
   field: T['field'];
@@ -42,8 +37,6 @@ export function FilterExpression<T extends RuleConditionEntity>({
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const triggerRef = useRef(null);
-
-  const field = subfieldFromFilter({ field: originalField, value });
 
   return (
     <View
@@ -77,30 +70,9 @@ export function FilterExpression<T extends RuleConditionEntity>({
             textOverflow: 'ellipsis',
           }}
         >
-          {customName ? (
-            <Text style={{ color: theme.pageTextPositive }}>{customName}</Text>
-          ) : (
-            <>
-              <Text style={{ color: theme.pageTextPositive }}>
-                {mapField(field, options)}
-              </Text>{' '}
-              <Text>{friendlyOp(op, null)}</Text>{' '}
-              {!['onbudget', 'offbudget'].includes(op?.toLocaleLowerCase()) && (
-                <Value
-                  value={value}
-                  field={field}
-                  inline
-                  valueIsRaw={
-                    op === 'contains' ||
-                    op === 'matches' ||
-                    op === 'doesNotContain' ||
-                    op === 'hasTags' ||
-                    op === 'hasAnyTag'
-                  }
-                />
-              )}
-            </>
-          )}
+          <ConditionText
+            condition={{ field: originalField, customName, op, value, options }}
+          />
         </div>
       </Button>
       <Button variant="bare" onPress={onDelete} aria-label={t('Delete filter')}>
@@ -118,30 +90,7 @@ export function FilterExpression<T extends RuleConditionEntity>({
         placement="bottom start"
         isOpen={editing}
         onOpenChange={() => setEditing(false)}
-        shouldCloseOnInteractOutside={element => {
-          // Datepicker selections for some reason register 2x clicks
-          // We want to keep the popover open after selecting a date.
-          // So we ignore the "close" event on selection + the subsequent event.
-          if (element instanceof HTMLElement && element.dataset.pikaYear) {
-            isDatepickerClick = true;
-            return false;
-          }
-          if (isDatepickerClick) {
-            isDatepickerClick = false;
-            return false;
-          }
-
-          if (
-            element instanceof HTMLElement &&
-            (element.closest('[data-testid="account-autocomplete-modal"]') ||
-              element.closest('[data-testid="payee-autocomplete-modal"]') ||
-              element.closest('[data-testid="category-autocomplete-modal"]'))
-          ) {
-            return false;
-          }
-
-          return true;
-        }}
+        shouldCloseOnInteractOutside={shouldCloseFilter}
         style={{
           width: 275,
           padding: 15,

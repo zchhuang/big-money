@@ -56,6 +56,7 @@ import type {
   TransactionTableColumn,
   TransactionTableColumnId,
 } from '#components/transactions/table/columns';
+import { SuggestedCategoriesContext } from '#components/transactions/table/SuggestedCategories';
 import { TransactionList } from '#components/transactions/TransactionList';
 import { validateAccountName } from '#components/util/accountValidation';
 import { WealthAlert } from '#components/wealth/WealthAlert';
@@ -65,10 +66,11 @@ import type { WealthClass } from '#components/wealth/wealthModel';
 import { useAccountPreviewTransactions } from '#hooks/useAccountPreviewTransactions';
 import { useAccounts } from '#hooks/useAccounts';
 import { SchedulesProvider } from '#hooks/useCachedSchedules';
-import { useCategories } from '#hooks/useCategories';
+import { useCategories, useCategoriesById } from '#hooks/useCategories';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { usePayees } from '#hooks/usePayees';
+import { useReviewSummary } from '#hooks/useReviewSummary';
 import { getSchedulesQuery } from '#hooks/useSchedules';
 import { SelectedProviderWithItems } from '#hooks/useSelected';
 import type { Actions } from '#hooks/useSelected';
@@ -102,8 +104,13 @@ import { updateNewTransactions } from '#transactions/transactionsSlice';
 
 import { AccountEmptyMessage } from './AccountEmptyMessage';
 import { FiguresOf } from './FiguresOf';
+import { checkFilter } from './filters/checks';
+import type { Check } from './filters/checks';
+import { NoMatches } from './filters/NoMatches';
 import { AccountHeader } from './Header';
 import { useAccountsWealth } from './list/accountsWealth';
+
+const NONE: string[] = [];
 
 type ConditionEntity = Partial<RuleConditionEntity> | TransactionFilterEntity;
 
@@ -249,6 +256,8 @@ type AccountInternalProps = {
   splitsExpandedDispatch: ReturnType<typeof useSplitsExpanded>['dispatch'];
   expandSplits?: boolean | undefined;
   savedFilters: TransactionFilterEntity[];
+  /** Transactions with a suggested category. Undefined until known. */
+  suggestedIds: string[] | undefined;
   onBatchEdit: ReturnType<typeof useTransactionBatchActions>['onBatchEdit'];
   onBatchDuplicate: ReturnType<
     typeof useTransactionBatchActions
@@ -281,6 +290,7 @@ type AccountInternalState = {
   filterConditions: ConditionEntity[];
   filterId?: SavedFilter | undefined;
   filterConditionsOp: 'and' | 'or';
+  check: Check | null;
   loading: boolean;
   workingHard: boolean;
   reconcileAmount: null | number;
@@ -302,6 +312,8 @@ type AccountInternalState = {
   } | null;
   /** Everything the page's filters and search match, loaded or not. */
   shownQuery: Query | null;
+  /** The same, whatever check is on. */
+  uncheckedQuery: Query | null;
 };
 
 export type TableRef = RefObject<{
@@ -330,11 +342,13 @@ class AccountInternal extends PureComponent<
     this.table = createRef();
 
     this.state = {
-      // App search opens this page with what was typed there.
+      // App search opens this page with what was typed there, and another
+      // account page with its own filters.
       search: props.location.state?.search ?? '',
       filterConditions: props.filterConditions || [],
       filterId: undefined,
-      filterConditionsOp: 'and',
+      filterConditionsOp: props.location.state?.filterConditionsOp ?? 'and',
+      check: props.location.state?.check ?? null,
       loading: true,
       workingHard: false,
       reconcileAmount: null,
@@ -347,6 +361,7 @@ class AccountInternal extends PureComponent<
       isAdding: false,
       sort: null,
       shownQuery: null,
+      uncheckedQuery: null,
     };
   }
 
@@ -408,7 +423,6 @@ class AccountInternal extends PureComponent<
     // Important that any async work happens last so that the
     // listeners are set up synchronously
     this.fetchTransactions(this.state.filterConditions);
-    if (this.state.search !== '') this.onSearch(this.state.search);
 
     // If there is a pending undo, apply it immediately (this happens
     // when an undo changes the location to this page)
@@ -438,7 +452,22 @@ class AccountInternal extends PureComponent<
 
     //Resest sort/filter/search on account change
     if (this.props.accountId !== prevProps.accountId) {
-      this.setState({ sort: null, search: '', filterConditions: [] });
+      this.setState({
+        sort: null,
+        search: '',
+        filterConditions: [],
+        filterConditionsOp: 'and',
+        filterId: undefined,
+        check: null,
+      });
+    }
+
+    // Which transactions need a category is known once the suggestions are.
+    if (
+      this.state.check === 'category' &&
+      !isEqual(prevProps.suggestedIds, this.props.suggestedIds)
+    ) {
+      this.runQuery();
     }
   }
 
@@ -480,8 +509,8 @@ class AccountInternal extends PureComponent<
   fetchTransactions = (filterConditions?: ConditionEntity[]) => {
     const query = this.makeRootTransactionsQuery();
     this.rootQuery = this.currentQuery = query;
-    if (filterConditions) void this.applyFilters(filterConditions);
-    else this.updateQuery(query);
+    if (filterConditions?.length) void this.applyFilters(filterConditions);
+    else this.runQuery();
 
     if (this.props.accountId) {
       this.props.dispatch(markAccountRead({ id: this.props.accountId }));
@@ -494,15 +523,43 @@ class AccountInternal extends PureComponent<
     return queries.transactions(typeAccountIds ?? accountId);
   };
 
+  /** Narrows a query by the search and, unless left out, the check. */
+  narrow = (query: Query, check = this.state.check) => {
+    const { search } = this.state;
+    const found =
+      search === ''
+        ? query
+        : queries.transactionsSearch(query, search, this.props.dateFormat);
+    return check
+      ? found.filter(checkFilter(check, this.props.suggestedIds ?? []))
+      : found;
+  };
+
+  isFiltered = () =>
+    this.state.filterConditions.length > 0 ||
+    this.state.search !== '' ||
+    this.state.check !== null;
+
+  /** Lists what the filters, the check and the search leave. */
+  runQuery = () => {
+    this.setState({
+      uncheckedQuery: this.withoutHidden(this.narrow(this.currentQuery, null)),
+    });
+    this.updateQuery(this.narrow(this.currentQuery), this.isFiltered());
+  };
+
+  withoutHidden = (query: Query) =>
+    this.state.showReconciled
+      ? query
+      : query.filter({ reconciled: { $eq: false } });
+
   updateQuery(query: Query, isFiltered: boolean = false) {
     if (this.paged) {
       this.paged.unsubscribe();
     }
 
     this.setState({
-      shownQuery: this.state.showReconciled
-        ? query
-        : query.filter({ reconciled: { $eq: false } }),
+      shownQuery: this.withoutHidden(query),
     });
 
     // Filter out reconciled transactions if they are hidden
@@ -595,6 +652,8 @@ class AccountInternal extends PureComponent<
         {
           loading: true,
           search: '',
+          filterConditions: [],
+          check: null,
           showBalances: nextProps.showBalances,
           balances: null,
           showCleared: nextProps.showCleared,
@@ -614,21 +673,7 @@ class AccountInternal extends PureComponent<
   };
 
   onSearchDone = debounce(() => {
-    if (this.state.search === '') {
-      this.updateQuery(
-        this.currentQuery,
-        this.state.filterConditions.length > 0,
-      );
-    } else {
-      this.updateQuery(
-        queries.transactionsSearch(
-          this.currentQuery,
-          this.state.search,
-          this.props.dateFormat,
-        ),
-        true,
-      );
-    }
+    this.runQuery();
   }, 150);
 
   onSync = async () => {
@@ -729,8 +774,7 @@ class AccountInternal extends PureComponent<
     );
 
     if (!account) return false;
-    if (this.state.search !== '') return false;
-    if (this.state.filterConditions.length > 0) return false;
+    if (this.isFiltered()) return false;
     if (this.state.sort === null) {
       return true;
     } else {
@@ -911,9 +955,6 @@ class AccountInternal extends PureComponent<
           } else {
             this.fetchTransactions();
           }
-          if (this.state.search !== '') {
-            this.onSearch(this.state.search);
-          }
         });
         break;
       }
@@ -1019,6 +1060,7 @@ class AccountInternal extends PureComponent<
             transactions: [],
             filterConditions: [],
             search: '',
+            check: null,
             sort: null,
             showBalances: true,
           },
@@ -1450,9 +1492,6 @@ class AccountInternal extends PureComponent<
       filterId: { ...state.filterId, status: 'changed' } as SavedFilter,
     }));
     void this.applyFilters([...this.state.filterConditions]);
-    if (this.state.search !== '') {
-      this.onSearch(this.state.search);
-    }
   };
 
   onReloadSavedFilter = (savedFilter: SavedFilter, item?: string) => {
@@ -1479,9 +1518,6 @@ class AccountInternal extends PureComponent<
     this.setState({ filterConditionsOp: 'and' });
     this.setState({ filterId: undefined });
     void this.applyFilters([]);
-    if (this.state.search !== '') {
-      this.onSearch(this.state.search);
-    }
   };
 
   onUpdateFilter = (
@@ -1499,9 +1535,6 @@ class AccountInternal extends PureComponent<
         status: state.filterId && 'changed',
       } as SavedFilter,
     }));
-    if (this.state.search !== '') {
-      this.onSearch(this.state.search);
-    }
   };
 
   onDeleteFilter = (condition: RuleConditionEntity) => {
@@ -1517,9 +1550,6 @@ class AccountInternal extends PureComponent<
           status: state.filterId && 'changed',
         } as SavedFilter,
       }));
-    }
-    if (this.state.search !== '') {
-      this.onSearch(this.state.search);
     }
   };
 
@@ -1562,10 +1592,6 @@ class AccountInternal extends PureComponent<
       }));
       void this.applyFilters([...filterConditions, condition]);
     }
-
-    if (this.state.search !== '') {
-      this.onSearch(this.state.search);
-    }
   };
 
   onScheduleAction = async (
@@ -1578,33 +1604,60 @@ class AccountInternal extends PureComponent<
     }
   };
 
+  filterRootQuery = async (conditions: ConditionEntity[]) => {
+    if (conditions.length === 0) return this.rootQuery;
+    const customQueryFilters = conditions.flatMap(condition =>
+      !isTransactionFilterEntity(condition) && condition.queryFilter
+        ? [condition.queryFilter]
+        : [],
+    );
+    const { filters: queryFilters } = await send(
+      'make-filters-from-conditions',
+      {
+        conditions: conditions.filter(
+          cond => isTransactionFilterEntity(cond) || !cond.customName,
+        ),
+      },
+    );
+    const conditionsOpKey =
+      this.state.filterConditionsOp === 'or' ? '$or' : '$and';
+    return this.rootQuery.filter({
+      [conditionsOpKey]: [...queryFilters, ...customQueryFilters],
+    });
+  };
+
+  /** What the page would list without one of its filters. */
+  getQueryWithout = async (condition?: RuleConditionEntity) => {
+    const others = this.state.filterConditions.filter(c => c !== condition);
+    return this.withoutHidden(this.narrow(await this.filterRootQuery(others)));
+  };
+
+  onCheck = (check: Check | null) => {
+    this.setState({ check }, this.runQuery);
+  };
+
+  onClearAll = () => {
+    this.setState(
+      {
+        search: '',
+        check: null,
+        filterId: undefined,
+        filterConditionsOp: 'and',
+      },
+      () => void this.applyFilters([]),
+    );
+  };
+
   applyFilters = async (conditions: ConditionEntity[]) => {
     if (conditions.length > 0) {
-      const filteredCustomQueryFilters: Partial<RuleConditionEntity>[] =
-        conditions.filter(cond => !isTransactionFilterEntity(cond));
-      const customQueryFilters = filteredCustomQueryFilters.map(
-        f => f.queryFilter,
-      );
-      const { filters: queryFilters } = await send(
-        'make-filters-from-conditions',
-        {
-          conditions: conditions.filter(
-            cond => isTransactionFilterEntity(cond) || !cond.customName,
-          ),
-        },
-      );
-      const conditionsOpKey =
-        this.state.filterConditionsOp === 'or' ? '$or' : '$and';
-      this.currentQuery = this.rootQuery.filter({
-        [conditionsOpKey]: [...queryFilters, ...customQueryFilters],
-      });
+      this.currentQuery = await this.filterRootQuery(conditions);
 
       this.setState(
         {
           filterConditions: conditions,
         },
         () => {
-          this.updateQuery(this.currentQuery, true);
+          this.runQuery();
         },
       );
     } else {
@@ -1725,7 +1778,7 @@ class AccountInternal extends PureComponent<
     // when transactions have the same values in the sorted column(s)
     this.currentQuery = this.currentQuery.orderBy({ sort_order: sortAscDesc });
 
-    this.updateQuery(this.currentQuery, isFiltered);
+    this.runQuery();
   };
 
   onSort = (headerClicked: string, ascDesc: 'asc' | 'desc') => {
@@ -1759,9 +1812,6 @@ class AccountInternal extends PureComponent<
     }
 
     this.applySort(headerClicked, ascDesc, prevField, prevAscDesc);
-    if (this.state.search !== '') {
-      this.onSearch(this.state.search);
-    }
   };
 
   render() {
@@ -1870,6 +1920,12 @@ class AccountInternal extends PureComponent<
                     // @ts-expect-error fix me
                     filterConditions={this.state.filterConditions}
                     filterConditionsOp={this.state.filterConditionsOp}
+                    check={this.state.check}
+                    suggestedIds={this.props.suggestedIds ?? NONE}
+                    uncheckedQuery={this.state.uncheckedQuery}
+                    getQueryWithout={this.getQueryWithout}
+                    onCheck={this.onCheck}
+                    onClearAll={this.onClearAll}
                     onSearch={this.onSearch}
                     onMenuSelect={this.onMenuSelect}
                     onAddTransaction={this.onAddTransaction}
@@ -1935,6 +1991,8 @@ class AccountInternal extends PureComponent<
                               )
                             }
                           />
+                        ) : !loading && transactionsFiltered ? (
+                          <NoMatches onClearAll={this.onClearAll} />
                         ) : !loading ? (
                           <View
                             style={{
@@ -2110,6 +2168,23 @@ function AccountView({ typeAccounts }: { typeAccounts?: string }) {
 
   const savedFiters = useTransactionFilters();
 
+  const { data: categories } = useCategoriesById();
+  const suggestions = useReviewSummary()?.suggestions;
+  const suggestedIds = useMemo(
+    () => suggestions && Object.keys(suggestions),
+    [suggestions],
+  );
+  const suggestedNames = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(suggestions ?? {}).flatMap(([id, category]) => {
+          const name = categories?.list[category]?.name;
+          return name ? [[id, name]] : [];
+        }),
+      ),
+    [suggestions, categories],
+  );
+
   const typeAccountIds = useMemo(
     () => typeAccounts?.split(','),
     [typeAccounts],
@@ -2143,43 +2218,46 @@ function AccountView({ typeAccounts }: { typeAccounts?: string }) {
         <SplitsExpandedProvider
           initialMode={expandSplits ? 'collapse' : 'expand'}
         >
-          <AccountHack
-            newTransactions={newTransactions}
-            matchedTransactions={matchedTransactions}
-            accounts={accounts}
-            dateFormat={dateFormat}
-            hideFraction={String(hideFraction) === 'true'}
-            expandSplits={expandSplits}
-            showBalances={showBalances}
-            showNetWorthChart={String(showNetWorthChart) === 'true'}
-            setShowNetWorthChart={val => setShowNetWorthChart(String(val))}
-            showCleared={showCleared}
-            showReconciled={String(hideReconciled) !== 'true'}
-            setShowReconciled={val => setHideReconciled(String(!val))}
-            showGroup={showGroup}
-            showExtraBalances={String(showExtraBalances) === 'true'}
-            setShowExtraBalances={extraBalances =>
-              setShowExtraBalances(String(extraBalances))
-            }
-            transactionColumns={transactionColumns}
-            columnOrder={columnOrder}
-            saveColumns={saveColumns}
-            payees={payees}
-            modalShowing={modalShowing}
-            accountsSyncing={accountsSyncing}
-            filterConditions={filterConditions}
-            categoryGroups={categoryGroups}
-            accountId={params.id}
-            typeAccountIds={typeAccountIds}
-            categoryId={location?.state?.categoryId}
-            location={location}
-            savedFilters={savedFiters}
-            onReopenAccount={onReopenAccount}
-            onUpdateAccount={onUpdateAccount}
-            onSyncAndDownload={onSyncAndDownload}
-            onUnlinkAccount={onUnlinkAccount}
-            onCreatePayee={onCreatePayee}
-          />
+          <SuggestedCategoriesContext value={suggestedNames}>
+            <AccountHack
+              newTransactions={newTransactions}
+              matchedTransactions={matchedTransactions}
+              accounts={accounts}
+              dateFormat={dateFormat}
+              hideFraction={String(hideFraction) === 'true'}
+              expandSplits={expandSplits}
+              showBalances={showBalances}
+              showNetWorthChart={String(showNetWorthChart) === 'true'}
+              setShowNetWorthChart={val => setShowNetWorthChart(String(val))}
+              showCleared={showCleared}
+              showReconciled={String(hideReconciled) !== 'true'}
+              setShowReconciled={val => setHideReconciled(String(!val))}
+              showGroup={showGroup}
+              showExtraBalances={String(showExtraBalances) === 'true'}
+              setShowExtraBalances={extraBalances =>
+                setShowExtraBalances(String(extraBalances))
+              }
+              transactionColumns={transactionColumns}
+              columnOrder={columnOrder}
+              saveColumns={saveColumns}
+              payees={payees}
+              modalShowing={modalShowing}
+              accountsSyncing={accountsSyncing}
+              filterConditions={filterConditions}
+              categoryGroups={categoryGroups}
+              accountId={params.id}
+              typeAccountIds={typeAccountIds}
+              categoryId={location?.state?.categoryId}
+              location={location}
+              savedFilters={savedFiters}
+              suggestedIds={suggestedIds}
+              onReopenAccount={onReopenAccount}
+              onUpdateAccount={onUpdateAccount}
+              onSyncAndDownload={onSyncAndDownload}
+              onUnlinkAccount={onUnlinkAccount}
+              onCreatePayee={onCreatePayee}
+            />
+          </SuggestedCategoriesContext>
         </SplitsExpandedProvider>
       </SchedulesProvider>
     </ErrorBoundary>

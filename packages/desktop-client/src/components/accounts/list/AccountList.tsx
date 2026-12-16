@@ -19,12 +19,14 @@ import type { WealthClass } from '#components/wealth/wealthModel';
 import { useAccountGroups } from '#hooks/useAccountGroups';
 import { useAccounts } from '#hooks/useAccounts';
 import { useLocalPref } from '#hooks/useLocalPref';
+import { useReviewSummary } from '#hooks/useReviewSummary';
 import { replaceModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 
 import { AccountDetail } from './AccountDetail';
 import { AccountListLink } from './AccountListLink';
 import { accountsInView, listAccountTypes, totalOf } from './accountListModel';
+import { ToReview } from './ToReview';
 
 const LIST_WIDTH = 300;
 
@@ -41,6 +43,7 @@ export function AccountList({ wealth }: { wealth: WealthState }) {
     'sidebar.accountsOpenState',
   );
   const now = useNow();
+  const toReview = useReviewSummary()?.countByAccount;
 
   const known = wealth.kind === 'ready' ? wealth.accounts : [];
   const { types, closed } = listAccountTypes(accounts, groups, known);
@@ -60,11 +63,14 @@ export function AccountList({ wealth }: { wealth: WealthState }) {
       )
     );
   }
-  function renderFigure(members: AccountEntity[]) {
+  function renderFigure(members: AccountEntity[], account?: AccountEntity) {
     return (
-      <TotalFigure
-        total={totalOf(members.flatMap(({ id }) => byId.get(id) ?? []))}
-      />
+      <>
+        <TotalFigure
+          total={totalOf(members.flatMap(({ id }) => byId.get(id) ?? []))}
+        />
+        {account && <ToReview count={toReview?.[account.id]} />}
+      </>
     );
   }
   function renderDetail({ id }: AccountEntity) {

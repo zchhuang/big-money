@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { aqlQuery } from '#server/aql';
 import * as db from '#server/db';
 import { loadMappings } from '#server/db/mappings';
 import {
@@ -12,6 +13,8 @@ import {
   insertRule,
   loadRules,
 } from '#server/transactions/transaction-rules';
+import { TO_REVIEW_FILTER } from '#shared/categorization/to-review';
+import { q } from '#shared/query';
 import type {
   AiCategories,
   AiSettings,
@@ -103,6 +106,42 @@ describe('review service', () => {
       parentId: null,
     });
     expect(undo).toBeNull();
+  });
+
+  it('is the list the query filter for it gives', async () => {
+    await db.insertTransaction({
+      id: 'loose-part',
+      is_child: 1,
+      parent_id: 'parent',
+      account: 'checking',
+      amount: -500,
+      date: '2026-11-12',
+    });
+    // A transfer whose other side is gone, and no payee at all.
+    await db.insertTransaction({
+      id: 'half-transfer',
+      account: 'checking',
+      payee: 'to-savings',
+      amount: -700,
+      date: '2026-11-12',
+    });
+    await db.insertTransaction({
+      id: 'no-payee',
+      account: 'checking',
+      amount: -700,
+      date: '2026-11-12',
+    });
+
+    const { items } = await service().queue();
+    const { data } = await aqlQuery(
+      q('transactions')
+        .options({ splits: 'inline' })
+        .filter(TO_REVIEW_FILTER)
+        .select('id'),
+    );
+    const ids = (data as { id: string }[]).map(({ id }) => id).sort();
+    expect(ids).toEqual(items.map(({ id }) => id).sort());
+    expect(ids).toEqual(['loose-part', 'no-payee', 't1', 't2', 't3']);
   });
 
   it('categorizes in one batch, learns from it and undoes the batch', async () => {
