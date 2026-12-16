@@ -1,5 +1,10 @@
+import { RSchedule } from '#server/util/rschedule';
 import * as monthUtils from '#shared/months';
-import { getNextDateAfter } from '#shared/schedules';
+import {
+  getDateWithSkippedWeekend,
+  getNextDateAfter,
+  recurConfigToRSchedule,
+} from '#shared/schedules';
 import type { RecurConfig } from '#types/models';
 
 export type ScheduleDatesOptions = {
@@ -12,8 +17,8 @@ export type ScheduleDatesOptions = {
  * Expands a schedule date (a single date or a recurrence) into the dates it
  * falls on, as `YYYY-MM-DD` strings in ascending order.
  *
- * Each date is found with `getNextDateAfter`, the same step the app uses to
- * advance a schedule, so the result matches what the app shows: every
+ * The result is what `getNextDateAfter`, the step the app advances a schedule
+ * with, gives one date at a time, so it matches what the app shows: every
  * recurrence setting is honoured, the window applies to the dates after the
  * weekend move, and a date that several occurrences move onto (a daily
  * schedule's Saturday and Sunday both landing on Monday) is listed once.
@@ -44,6 +49,10 @@ export function getScheduleDates(
     throw new Error('`weekendSolveMode` is required when `skipWeekend` is set');
   }
 
+  if (end != null && count == null) {
+    return expandWindow(date, start, end);
+  }
+
   const dateCond = { op: 'is', field: 'date', value: date };
   const dates: string[] = [];
 
@@ -57,6 +66,31 @@ export function getScheduleDates(
   }
 
   return dates;
+}
+
+/** Far enough to see a weekend date that moves into the window. */
+const WEEKEND_MOVE_DAYS = 3;
+
+/** Every date from `start` to `end`, reading the recurrence once. */
+function expandWindow(date: RecurConfig, start: string, end: string) {
+  if (end < start) {
+    return [];
+  }
+  const { skipWeekend, weekendSolveMode } = date;
+  const days = new RSchedule({ rrules: recurConfigToRSchedule(date) })
+    .occurrences({
+      start: monthUtils.parseDate(monthUtils.subDays(start, WEEKEND_MOVE_DAYS)),
+      end: monthUtils.parseDate(monthUtils.addDays(end, WEEKEND_MOVE_DAYS + 1)),
+    })
+    .toArray()
+    .map(occurrence =>
+      monthUtils.dayFromDate(
+        skipWeekend && weekendSolveMode
+          ? getDateWithSkippedWeekend(occurrence.date, weekendSolveMode)
+          : occurrence.date,
+      ),
+    );
+  return [...new Set(days)].filter(day => isWithin(day, start, end)).sort();
 }
 
 function isWithin(day: string, start: string, end: string | undefined) {
