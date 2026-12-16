@@ -77,14 +77,19 @@ export type ExpectedPayments = {
   completed: CompletedRow[];
 };
 
-type ExpectedPaymentsInput = {
+/** The schedules and what their rows are named with. */
+export type ScheduleSource = {
   schedules: readonly ScheduleEntity[];
+  /** Every transaction linked to one. */
   transactions: readonly ScheduleTransaction[];
   accounts: ScheduleAccounts;
   accountNames: ReadonlyMap<string, string>;
   payeeNames: ReadonlyMap<string, string>;
   /** The day each schedule was made, where known. */
   createdDates: Readonly<Record<string, string>>;
+};
+
+type ExpectedPaymentsInput = ScheduleSource & {
   today: string;
 };
 
@@ -103,6 +108,7 @@ export function buildExpectedPayments(
     getScheduleMonth({ schedules, transactions, accounts, month, today });
 
   const figures = figuresFor(month);
+  const abouts = describeAll(input);
   // Near the end of a month, the next seven days reach into the one after.
   const spill =
     soonEnd > lastDay
@@ -117,52 +123,18 @@ export function buildExpectedPayments(
     bySchedule.set(occurrence.scheduleId, [...others, occurrence]);
   }
 
-  const rows = schedules.flatMap((schedule): ExpectedRow[] => {
-    const about = describe(schedule, input);
-    const toRow = (
-      group: RowGroup,
-      occurrences: ScheduleOccurrence[],
-    ): ExpectedRow => {
-      const [first] = occurrences;
-      const total = sumOccurrences(occurrences);
-      return {
-        ...about,
-        key: `${schedule.id}/${group}/${first.date}`,
-        group,
-        date: first.date,
-        occurrences,
-        flow: first.flow,
-        amount: total.unknownCount > 0 ? null : total.amount,
-        isAbout: total.isAbout,
-        range: occurrences.length === 1 ? first.range : null,
-        isNext:
-          first.date === about.owed?.date &&
-          (first.state === 'overdue' ||
-            first.state === 'due' ||
-            first.state === 'upcoming'),
-      };
-    };
+  const rows = [...abouts.values()].flatMap((about): ExpectedRow[] => {
+    const { schedule } = about;
+    const row = (group: RowGroup, rowOccurrences: ScheduleOccurrence[]) =>
+      toRow(about, group, rowOccurrences);
 
     const occurrences = bySchedule.get(schedule.id) ?? [];
     const overdue = occurrences.filter(({ state }) => state === 'overdue');
     const shown = [
-      ...(overdue.length > 0 ? [toRow('now', overdue)] : []),
-      ...occurrences.flatMap(occurrence => {
-        switch (occurrence.state) {
-          case 'overdue':
-            return [];
-          case 'due':
-            return [toRow('now', [occurrence])];
-          case 'upcoming':
-            return [
-              toRow(occurrence.date <= soonEnd ? 'soon' : 'later', [
-                occurrence,
-              ]),
-            ];
-          default:
-            return [toRow(occurrence.state, [occurrence])];
-        }
-      }),
+      ...(overdue.length > 0 ? [row('now', overdue)] : []),
+      ...occurrences
+        .filter(({ state }) => state !== 'overdue')
+        .map(occurrence => row(getGroup(occurrence, soonEnd), [occurrence])),
     ];
 
     const isWaiting = shown.some(isStillToCome);
@@ -176,7 +148,7 @@ export function buildExpectedPayments(
       after: lastDay,
     });
     if (next) {
-      return [...shown, toRow('after', [next])];
+      return [...shown, row('after', [next])];
     }
     // No dates left: it is with the completed ones, once nothing shows it.
     if (schedule._date != null && schedule.next_date != null) {
@@ -198,7 +170,6 @@ export function buildExpectedPayments(
     ];
   });
 
-  const byId = new Map(schedules.map(schedule => [schedule.id, schedule]));
   const earlier = getUnmatched({
     schedules,
     transactions,
@@ -210,28 +181,83 @@ export function buildExpectedPayments(
     end: monthUtils.subDays(monthUtils.firstDayOfMonth(month), 1),
     today,
   }).flatMap((occurrence): ExpectedRow[] => {
-    const schedule = byId.get(occurrence.scheduleId);
-    return schedule
-      ? [
-          {
-            ...describe(schedule, input),
-            ...occurrence,
-            key: `${schedule.id}/earlier/${occurrence.date}`,
-            group: 'earlier',
-            occurrences: [occurrence],
-            isNext: false,
-          },
-        ]
-      : [];
+    const about = abouts.get(occurrence.scheduleId);
+    return about ? [toRow(about, 'earlier', [occurrence])] : [];
   });
 
   const shownIds = new Set(rows.map(({ schedule }) => schedule.id));
   return {
     figures,
     rows: [...rows, ...earlier].sort(byDate),
-    completed: schedules
-      .filter(({ id, completed }) => completed || !shownIds.has(id))
-      .map(schedule => describe(schedule, input)),
+    completed: [...abouts.values()].filter(
+      ({ schedule }) => schedule.completed || !shownIds.has(schedule.id),
+    ),
+  };
+}
+
+/** Every date of one month, each in a row of its own. */
+export function buildCalendarMonth({
+  month,
+  ...input
+}: ExpectedPaymentsInput & { month: string }): ExpectedRow[] {
+  const { schedules, transactions, accounts, today } = input;
+  const soonEnd = monthUtils.addDays(today, SOON_DAYS);
+  const { occurrences } = getScheduleMonth({
+    schedules,
+    transactions,
+    accounts,
+    month,
+    today,
+  });
+  const abouts = describeAll(input);
+  return occurrences.flatMap(occurrence => {
+    const about = abouts.get(occurrence.scheduleId);
+    return about
+      ? [toRow(about, getGroup(occurrence, soonEnd), [occurrence])]
+      : [];
+  });
+}
+
+function getGroup(
+  { date, state }: ScheduleOccurrence,
+  soonEnd: string,
+): RowGroup {
+  switch (state) {
+    case 'overdue':
+    case 'due':
+      return 'now';
+    case 'upcoming':
+      return date <= soonEnd ? 'soon' : 'later';
+    default:
+      return state;
+  }
+}
+
+function toRow(
+  about: CompletedRow,
+  group: RowGroup,
+  occurrences: ScheduleOccurrence[],
+): ExpectedRow {
+  const [first] = occurrences;
+  const total = sumOccurrences(occurrences);
+  return {
+    ...about,
+    // Two payments on one day are told apart by what was paid.
+    key: [about.schedule.id, group, first.date, first.transactions[0]?.id].join(
+      '/',
+    ),
+    group,
+    date: first.date,
+    occurrences,
+    flow: first.flow,
+    amount: total.unknownCount > 0 ? null : total.amount,
+    isAbout: total.isAbout,
+    range: occurrences.length === 1 ? first.range : null,
+    isNext:
+      first.date === about.owed?.date &&
+      (first.state === 'overdue' ||
+        first.state === 'due' ||
+        first.state === 'upcoming'),
   };
 }
 
@@ -243,6 +269,12 @@ export function isStillToCome({ group }: Pick<ExpectedRow, 'group'>) {
 /** Dates in order; a schedule without one comes last. */
 function byDate(a: ExpectedRow, b: ExpectedRow) {
   return (a.date ?? '9999').localeCompare(b.date ?? '9999');
+}
+
+function describeAll(input: ExpectedPaymentsInput) {
+  return new Map(
+    input.schedules.map(schedule => [schedule.id, describe(schedule, input)]),
+  );
 }
 
 function describe(

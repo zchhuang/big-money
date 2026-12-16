@@ -13,12 +13,12 @@ import { useScheduleAccounts } from '#hooks/useScheduleAccounts';
 import { useSchedules } from '#hooks/useSchedules';
 
 import { buildExpectedPayments } from './expectedRows';
-import type { ExpectedPayments } from './expectedRows';
+import type { ExpectedPayments, ScheduleSource } from './expectedRows';
 
 export type ExpectedPaymentsResult =
   | { kind: 'loading' }
   | { kind: 'failed' }
-  | ({ kind: 'ready' } & ExpectedPayments);
+  | ({ kind: 'ready'; source: ScheduleSource } & ExpectedPayments);
 
 /** Every schedule and this month's payments, from the budget on this device. */
 export function useExpectedPayments(today: string): ExpectedPaymentsResult {
@@ -52,16 +52,17 @@ export function useExpectedPayments(today: string): ExpectedPaymentsResult {
   ) {
     return { kind: 'loading' };
   }
+  const source = {
+    schedules,
+    transactions,
+    accounts,
+    accountNames: new Map(accountList.map(({ id, name }) => [id, name])),
+    payeeNames: new Map(payeeList.map(({ id, name }) => [id, name])),
+    createdDates: createdDates ?? {},
+  };
   return {
     kind: 'ready',
-    ...buildExpectedPayments({
-      schedules,
-      transactions,
-      accounts,
-      accountNames: new Map(accountList.map(({ id, name }) => [id, name])),
-      payeeNames: new Map(payeeList.map(({ id, name }) => [id, name])),
-      createdDates: createdDates ?? {},
-      today,
-    }),
+    source,
+    ...buildExpectedPayments({ ...source, today }),
   };
 }

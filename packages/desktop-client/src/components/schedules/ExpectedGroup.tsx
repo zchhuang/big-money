@@ -11,7 +11,7 @@ import { css } from '@emotion/css';
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 
-import { ExpectedListRow } from './ExpectedListRow';
+import { ExpectedList } from './ExpectedList';
 import { getGroupTotals } from './expectedRows';
 import type { ExpectedRow } from './expectedRows';
 import { ExpectedTableRow } from './ExpectedTableRow';
@@ -48,6 +48,9 @@ type ExpectedGroupProps = {
   hasTotal?: boolean;
   /** Starts closed, behind its title. */
   isFolded?: boolean;
+  /** Rows without columns, for where there is less room than the screen has. */
+  isCompact?: boolean;
+  isWhole?: boolean;
 };
 
 /** One part of the list, under its title and what it adds up to. */
@@ -58,11 +61,14 @@ export function ExpectedGroup({
   note,
   hasTotal = true,
   isFolded = false,
+  isCompact = false,
+  isWhole = false,
 }: ExpectedGroupProps) {
   const headingId = useId();
   const { atLeastMediumWidth, isNarrowWidth } = useResponsive();
   const [isOpened, setIsOpened] = useState(false);
   const isOpen = !isFolded || isOpened;
+  const hasColumns = atLeastMediumWidth && !isCompact;
   const { payments, income } = getGroupTotals(rows);
 
   return (
@@ -120,7 +126,7 @@ export function ExpectedGroup({
               gap: '0 12px',
               marginLeft: 'auto',
               // Over the amounts, not the buttons beside them.
-              marginRight: atLeastMediumWidth ? ACTIONS_WIDTH - 14 : 0,
+              marginRight: hasColumns ? ACTIONS_WIDTH - 14 : 0,
               fontWeight: 600,
             }}
           >
@@ -146,7 +152,8 @@ export function ExpectedGroup({
         </p>
       )}
       {isOpen &&
-        (atLeastMediumWidth ? (
+        rows.length > 0 &&
+        (hasColumns ? (
           <table aria-labelledby={headingId} className={tableClass}>
             <colgroup>
               <col style={{ width: 118 }} />
@@ -185,20 +192,12 @@ export function ExpectedGroup({
             </tbody>
           </table>
         ) : (
-          <ul
-            aria-labelledby={headingId}
-            style={{
-              margin: 0,
-              padding: 0,
-              listStyle: 'none',
-              backgroundColor: theme.tableBackground,
-              borderBottom: `1px solid ${theme.tableBorder}`,
-            }}
-          >
-            {rows.map(row => (
-              <ExpectedListRow key={row.key} row={row} text={text} />
-            ))}
-          </ul>
+          <ExpectedList
+            labelledBy={headingId}
+            rows={rows}
+            text={text}
+            isWhole={isWhole}
+          />
         ))}
     </section>
   );

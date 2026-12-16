@@ -12,6 +12,7 @@ import * as monthUtils from '@actual-app/core/shared/months';
 
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 import { WealthAlert } from '#components/wealth/WealthAlert';
+import { useLocalPref } from '#hooks/useLocalPref';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 
@@ -21,8 +22,10 @@ import { matchesFilters, NO_FILTERS, ROW_GROUPS } from './expectedRows';
 import type { CompletedRow, ExpectedRow, RowGroup } from './expectedRows';
 import { FoundForYou } from './FoundForYou';
 import { MonthSummary } from './MonthSummary';
+import { ScheduleCalendar } from './ScheduleCalendar';
 import { ScheduleFilterBar } from './ScheduleFilterBar';
 import { ScheduleNotice } from './ScheduleNotice';
+import { ScheduleViewSwitch } from './ScheduleViewSwitch';
 import { useExpectedPayments } from './useExpectedPayments';
 import { useScheduleText } from './useScheduleText';
 
@@ -35,6 +38,8 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
   const payments = useExpectedPayments(today);
   const text = useScheduleText(today);
   const [filters, setFilters] = useState(NO_FILTERS);
+  const [view = 'list', setView] = useLocalPref('schedules.view');
+  const viewSwitch = <ScheduleViewSwitch view={view} onChange={setView} />;
 
   const onAdd = () =>
     dispatch(pushModal({ modal: { name: 'schedule-edit', options: {} } }));
@@ -43,11 +48,15 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
       style={{
         display: 'flex',
         flexWrap: 'wrap',
+        alignItems: 'center',
         justifyContent: isNarrowWidth ? 'center' : 'flex-end',
         gap: 6,
         flexShrink: 0,
       }}
     >
+      {!isNarrowWidth && (
+        <div style={{ marginRight: 'auto' }}>{viewSwitch}</div>
+      )}
       <Button
         variant="bare"
         style={{
@@ -133,6 +142,13 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
       ]);
     const rows = payments.rows.filter(isMatch);
     const completed = payments.completed.filter(isMatch);
+    const noMatches = rows.length + completed.length === 0 && (
+      <ScheduleNotice title={t('No schedules match these filters')}>
+        <Button onPress={() => setFilters(NO_FILTERS)}>
+          <Trans>Clear all filters</Trans>
+        </Button>
+      </ScheduleNotice>
+    );
     const { month } = payments.figures;
     const titles: Record<RowGroup, string> = {
       now: t('Overdue and due today'),
@@ -170,14 +186,21 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
             .map(([id, name]) => ({ id, name }))
             .sort((a, b) => a.name.localeCompare(b.name))}
         />
-        {rows.length + completed.length === 0 && (
-          <ScheduleNotice title={t('No schedules match these filters')}>
-            <Button onPress={() => setFilters(NO_FILTERS)}>
-              <Trans>Clear all filters</Trans>
-            </Button>
-          </ScheduleNotice>
+        {view === 'list' && noMatches}
+        {view === 'calendar' && (
+          <ScheduleCalendar
+            source={payments.source}
+            today={today}
+            rows={rows}
+            isMatch={isMatch}
+            noMatches={noMatches}
+            text={text}
+          />
         )}
-        {ROW_GROUPS.map(group => {
+        {ROW_GROUPS.filter(
+          // On the calendar everything else has its day.
+          group => view === 'list' || group === 'earlier',
+        ).map(group => {
           const groupRows = rows.filter(row => row.group === group);
           return (
             groupRows.length > 0 && (
@@ -216,11 +239,11 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
         gap: isNarrowWidth ? 14 : 18,
         width: '100%',
         maxWidth: 1180,
-        paddingTop: isNarrowWidth ? 14 : 0,
+
         paddingBottom: isNarrowWidth ? MOBILE_NAV_HEIGHT + 20 : 32,
       }}
     >
-      {!isNarrowWidth && tools}
+      {isNarrowWidth ? viewSwitch : tools}
       {body}
       {isNarrowWidth && tools}
     </View>

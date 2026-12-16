@@ -2,7 +2,13 @@ import { MemoryRouter } from 'react-router';
 
 import type { DiscoverScheduleEntity } from '@actual-app/core/types/models';
 import { onlineManager } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import {
@@ -11,6 +17,7 @@ import {
   TestProviders,
 } from '#mocks';
 import { installFakeBackend } from '#mocks/fakeBackend';
+import { mergeSyncedPrefs } from '#prefs/prefsSlice';
 
 import { Schedules } from './index';
 
@@ -114,11 +121,15 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  localStorage.clear();
   onlineManager.setOnline(true);
 });
 
-function renderPage() {
+function renderPage({ isPrivate = false } = {}) {
   const store = createTestAppStore();
+  if (isPrivate) {
+    store.dispatch(mergeSyncedPrefs({ isPrivacyEnabled: 'true' }));
+  }
   render(
     <TestProviders store={store} queryClient={createTestQueryClient()}>
       <MemoryRouter>
@@ -186,6 +197,66 @@ it('links the past payments on a second try, without a second schedule', async (
   ]);
 });
 
+it('says a day whole, and moves by keyboard into the next month', async () => {
+  renderPage();
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Calendar' }),
+  );
+  const grid = await screen.findByRole('grid', {
+    name: 'Payments in January 2017',
+  });
+  expect(
+    await within(grid).findByRole('button', {
+      name: 'Friday, January 6. Fixture Water, unknown, in 5 days',
+    }),
+  ).toBeInTheDocument();
+
+  const today = within(grid).getByRole('button', {
+    name: 'Today, Sunday, January 1. nothing expected',
+  });
+  // One day is in the tab order; the arrows do the rest.
+  expect(
+    within(grid)
+      .getAllByRole('button')
+      .filter(day => day.tabIndex === 0),
+  ).toEqual([today]);
+  today.focus();
+  await userEvent.keyboard('{ArrowRight>4}');
+  expect(document.activeElement).toHaveAccessibleName(
+    'Thursday, January 5. Fixture Rent, −500.00, in 4 days',
+  );
+  expect(
+    within(screen.getByRole('region', { name: /^Thu Jan 5/ })).getByRole(
+      'button',
+      { name: 'Fixture Rent' },
+    ),
+  ).toBeInTheDocument();
+
+  await userEvent.keyboard('{PageDown}');
+  expect(
+    await screen.findByRole('grid', { name: 'Payments in February 2017' }),
+  ).toBeInTheDocument();
+  expect(document.activeElement).toHaveAccessibleName(
+    /^Sunday, February 5\. Fixture Rent/,
+  );
+});
+
+it('keeps the filters when the view changes, and the view for next time', async () => {
+  renderPage();
+  await userEvent.type(
+    await screen.findByPlaceholderText('Search name, account or amount'),
+    'rent',
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Calendar' }));
+  const rent = await screen.findByRole('button', { name: /^Thursday.*Rent/ });
+  expect(rent).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Friday.*Water/ })).toBeNull();
+
+  cleanup();
+  renderPage();
+  expect(await screen.findByRole('grid')).toBeInTheDocument();
+});
+
 it('finds a schedule by a date typed the way dates are set to show', async () => {
   renderPage();
   await screen.findByTestId('still-to-pay');
@@ -231,5 +302,71 @@ it('acts on the date a row shows, and says when that was refused', async () => {
         .getState()
         .notifications.notifications.map(({ message }) => message),
     ).toEqual([expect.stringContaining('nothing was done')]),
+  );
+});
+
+it('adds up only what the filters leave on the calendar', async () => {
+  schedules = [
+    schedule('Rent', '2017-01-05', -50_000),
+    { ...schedule('Gym', '2017-01-09', -1000), _account: 'card' },
+  ];
+  renderPage();
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Calendar' }),
+  );
+  const total = await screen.findByTestId('calendar-total');
+  expect(total).toHaveTextContent(/^510\.00 to pay$/);
+
+  await userEvent.type(
+    screen.getByPlaceholderText('Search name, account or amount'),
+    'gym',
+  );
+  expect(total).toHaveTextContent(/^10\.00 to pay$/);
+});
+
+it('says nothing matches only when the month shown has no match either', async () => {
+  // One payment, made last month: the list has nothing of it any more.
+  schedules = [
+    schedule('Rent', '2017-01-05', -50_000),
+    { ...schedule('Gift', '2016-12-20', -1000), _date: '2016-12-20' },
+  ];
+  transactions = [
+    {
+      id: 'gift',
+      schedule: 'Gift',
+      account: 'checking',
+      date: '2016-12-20',
+      amount: -1000,
+      parent_id: null,
+      transfer_id: null,
+    },
+  ];
+  renderPage();
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Calendar' }),
+  );
+  await userEvent.type(
+    screen.getByPlaceholderText('Search name, account or amount'),
+    '12/20/2016',
+  );
+  expect(
+    screen.getByText('No schedules match these filters'),
+  ).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Previous month' }));
+  expect(
+    await screen.findByRole('button', { name: /December 20.*Fixture Gift/ }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText('No schedules match these filters')).toBeNull();
+});
+
+it('keeps amounts out of what a day is read as, in privacy mode', async () => {
+  renderPage({ isPrivate: true });
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Calendar' }),
+  );
+  expect(
+    await screen.findByRole('button', { name: /^Thursday, January 5\./ }),
+  ).toHaveAccessibleName(
+    'Thursday, January 5. Fixture Rent, amount hidden, in 4 days',
   );
 });
