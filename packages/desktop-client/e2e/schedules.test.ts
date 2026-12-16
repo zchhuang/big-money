@@ -64,6 +64,8 @@ test.describe('Schedules', () => {
     await expect(transaction.category).toHaveText('Categorize');
     await expect(transaction.debit).toHaveText('−25.00');
     await expect(transaction.credit).toHaveText('');
+    // Balances are worked out after the list; the picture needs both.
+    await expect(accountPage.accountBalance).toHaveText('7,785.00');
 
     const icon = transaction.payee.getByTestId('schedule-icon');
     await icon.hover();
@@ -241,6 +243,8 @@ test.describe('Schedules', () => {
     await expect(transaction2.category).toHaveText('Categorize');
     await expect(transaction2.debit).toHaveText('−5.00');
     await expect(transaction2.credit).toHaveText('');
+    // Balances are worked out after the list; the picture needs both.
+    await expect(accountPage.accountBalance).toHaveText('7,800.00');
 
     const icon = transaction.payee.getByTestId('schedule-icon');
     await icon.hover();
