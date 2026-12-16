@@ -49,6 +49,8 @@ import { markAccountRead } from '#accounts/accountsSlice';
 import * as reconciliation from '#accounts/reconciliation';
 import { FeatureErrorFallback } from '#components/FeatureErrorFallback';
 import type { SavedFilter } from '#components/filters/SavedFilterMenuButton';
+import { actOnPreviews } from '#components/schedules/actOnPreviews';
+import type { PreviewAction } from '#components/schedules/actOnPreviews';
 import type {
   TransactionTableColumn,
   TransactionTableColumnId,
@@ -1551,35 +1553,12 @@ class AccountInternal extends PureComponent<
   };
 
   onScheduleAction = async (
-    name: 'skip' | 'post-transaction' | 'post-transaction-today' | 'complete',
+    name: PreviewAction,
     ids: TransactionEntity['id'][],
   ) => {
-    const scheduleIds = ids.map(id => id.split('/')[1]);
-
-    switch (name) {
-      case 'post-transaction':
-        for (const id of scheduleIds) {
-          await send('schedule/post-transaction', { id });
-        }
-        void this.refetchTransactions();
-        break;
-      case 'post-transaction-today':
-        for (const id of scheduleIds) {
-          await send('schedule/post-transaction', { id, today: true });
-        }
-        void this.refetchTransactions();
-        break;
-      case 'skip':
-        for (const id of scheduleIds) {
-          await send('schedule/skip-next-date', { id });
-        }
-        break;
-      case 'complete':
-        for (const id of scheduleIds) {
-          await send('schedule/update', { schedule: { id, completed: true } });
-        }
-        break;
-      default:
+    await actOnPreviews(name, ids, this.props.dispatch);
+    if (name === 'post-transaction' || name === 'post-transaction-today') {
+      void this.refetchTransactions();
     }
   };
 

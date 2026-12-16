@@ -16,6 +16,7 @@ import {
 import { MobileSheet } from '#components/mobile/MobileSheet';
 import { MobileSheetRow } from '#components/mobile/MobileSheetRow';
 import { MobileSheetSection } from '#components/mobile/MobileSheetSection';
+import { parsePreviewId } from '#components/schedules/actOnPreviews';
 import { useLocale } from '#hooks/useLocale';
 import { useSchedules } from '#hooks/useSchedules';
 import type { Modal as ModalType } from '#modals/modalsSlice';
@@ -33,7 +34,7 @@ export function ScheduledTransactionMenuModal({
 }: ScheduledTransactionMenuModalProps) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const scheduleId = transactionId?.split('/')?.[1];
+  const { scheduleId, date } = parsePreviewId(transactionId);
   const schedulesQuery = useMemo(
     () => q('schedules').filter({ id: scheduleId }).select('*'),
     [scheduleId],
@@ -77,7 +78,7 @@ export function ScheduledTransactionMenuModal({
           <Trans>Scheduled date</Trans>
         </Text>
         <Text style={{ ...styles.mediumText, fontWeight: 600 }}>
-          {format(schedule.next_date || '', 'MMMM dd, yyyy', locale)}
+          {format(date || schedule.next_date || '', 'MMMM dd, yyyy', locale)}
         </Text>
       </View>
 

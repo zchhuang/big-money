@@ -94,6 +94,7 @@
     "#components/reports/useReport": "./src/components/reports/useReport.ts",
     "#components/reports/util": "./src/components/reports/util.ts",
     "#components/schedules": "./src/components/schedules/index.tsx",
+    "#components/schedules/actOnPreviews": "./src/components/schedules/actOnPreviews.ts",
     "#components/schedules/schedule-edit-utils": "./src/components/schedules/schedule-edit-utils.ts",
     "#components/select/getFirstDayOfWeek": "./src/components/select/getFirstDayOfWeek.ts",
     "#components/sidebar/sidebarMenu": "./src/components/sidebar/sidebarMenu.ts",
