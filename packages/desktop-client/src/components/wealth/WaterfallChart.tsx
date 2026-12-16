@@ -3,6 +3,7 @@ import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
 
 import { PrivacyFilter } from '#components/PrivacyFilter';
+import { useWideLayout } from '#hooks/useWideLayout';
 
 import { layOutWaterfall } from './waterfall';
 
@@ -26,6 +27,7 @@ type WaterfallChartProps = {
 };
 
 const HEIGHT = 200;
+const WIDE_HEIGHT = 340;
 // Room over the tallest bar for its figure.
 const HEAD = 24;
 const MARK = 4;
@@ -39,7 +41,9 @@ export function WaterfallChart({
 }: WaterfallChartProps) {
   const layout = layOutWaterfall(start.value, steps);
   const last = layout.bars.at(-1)?.level ?? layout.start;
-  const plot = HEIGHT - HEAD - MARK;
+  const { isWide } = useWideLayout();
+  const chartHeight = isWide ? WIDE_HEIGHT : HEIGHT;
+  const plot = chartHeight - HEAD - MARK;
 
   const columns = [
     {
@@ -86,7 +90,7 @@ export function WaterfallChart({
               offset={4}
             >
               <View style={{ gap: 8 }}>
-                <View style={{ position: 'relative', height: HEIGHT }}>
+                <View style={{ position: 'relative', height: chartHeight }}>
                   <div
                     style={{
                       position: 'absolute',

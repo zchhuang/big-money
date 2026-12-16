@@ -11,6 +11,7 @@ import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
+import { useWideLayout } from '#hooks/useWideLayout';
 
 import { BalanceSheet } from './BalanceSheet';
 import { BudgetPanel } from './BudgetPanel';
@@ -48,6 +49,7 @@ export function WealthContent({
 }: Extract<WealthState, { kind: 'ready' }>) {
   const { t } = useTranslation();
   const { isNarrowWidth, atLeastMediumWidth } = useResponsive();
+  const { isWide: isWideWindow } = useWideLayout();
   const format = useFormat();
   const locale = useLocale();
   const [range, setRange] = useState<(typeof RANGES)[number]>('1Y');
@@ -162,6 +164,83 @@ export function WealthContent({
     />
   );
   const isWide = atLeastMediumWidth;
+  const sheets = [
+    { title: t('Assets'), classes: ASSET_CLASSES },
+    { title: t('Liabilities'), classes: LIABILITY_CLASSES },
+  ].map(({ title, classes }) => (
+    <View
+      key={title}
+      style={{
+        flex: isNarrowWidth || isWideWindow ? undefined : 1,
+        minWidth: 0,
+        width: isNarrowWidth ? '100%' : undefined,
+      }}
+    >
+      <BalanceSheet
+        title={title}
+        classes={summarizeClasses(accounts, classes, month)}
+        sources={sources}
+        now={now}
+      />
+    </View>
+  ));
+
+  const chart = (
+    <NetWorthChart
+      series={series}
+      label={
+        isPrivate
+          ? t('Net worth since {{date}}', { date: since })
+          : t('Net worth since {{date}}, now {{amount}}', {
+              date: since,
+              amount: netWorth,
+            })
+      }
+    />
+  );
+
+  // The whole page side by side: the chart over the panels, and the balance
+  // sheet, whose two sides stack until each has room for a name.
+  if (isWideWindow) {
+    return (
+      <View
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 4fr) minmax(0, 3fr)',
+          alignItems: 'start',
+          gap: 32,
+        }}
+      >
+        <View style={{ gap: 14 }}>
+          {header}
+          {chart}
+          <WealthNotes notes={notes} />
+          <View
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+              alignItems: 'start',
+              gap: 14,
+            }}
+          >
+            {attention}
+            <RecentChanges accounts={accounts} />
+            <BudgetPanel />
+          </View>
+        </View>
+        <View
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(440px, 1fr))',
+            alignItems: 'start',
+            gap: 32,
+          }}
+        >
+          {sheets}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View
@@ -173,17 +252,7 @@ export function WealthContent({
     >
       <View style={{ flex: isWide ? 1 : undefined, minWidth: 0, gap: 14 }}>
         {header}
-        <NetWorthChart
-          series={series}
-          label={
-            isPrivate
-              ? t('Net worth since {{date}}', { date: since })
-              : t('Net worth since {{date}}, now {{amount}}', {
-                  date: since,
-                  amount: netWorth,
-                })
-          }
-        />
+        {chart}
         {isNarrowWidth && (
           <RangePicker ranges={RANGES} range={range} onChange={setRange} />
         )}
@@ -196,26 +265,7 @@ export function WealthContent({
             gap: isNarrowWidth ? 16 : 24,
           }}
         >
-          {[
-            { title: t('Assets'), classes: ASSET_CLASSES },
-            { title: t('Liabilities'), classes: LIABILITY_CLASSES },
-          ].map(({ title, classes }) => (
-            <View
-              key={title}
-              style={{
-                flex: isNarrowWidth ? undefined : 1,
-                minWidth: 0,
-                width: isNarrowWidth ? '100%' : undefined,
-              }}
-            >
-              <BalanceSheet
-                title={title}
-                classes={summarizeClasses(accounts, classes, month)}
-                sources={sources}
-                now={now}
-              />
-            </View>
-          ))}
+          {sheets}
         </View>
       </View>
       <View style={{ width: isWide ? 320 : undefined, gap: 14 }}>

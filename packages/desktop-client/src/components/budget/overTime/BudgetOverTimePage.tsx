@@ -41,6 +41,7 @@ export function BudgetOverTimePage() {
 
   return (
     <Page
+      width="columns"
       header={
         isNarrowWidth ? <MobilePageHeader title={t('Budget')} /> : t('Budget')
       }
@@ -51,7 +52,6 @@ export function BudgetOverTimePage() {
           marginTop: 10,
           flexShrink: 0,
           gap: 14,
-          maxWidth: 1400,
           paddingBottom: isNarrowWidth ? MOBILE_NAV_HEIGHT + 20 : 24,
         }}
       >

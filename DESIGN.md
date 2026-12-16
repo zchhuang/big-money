@@ -363,6 +363,34 @@ repetition. Every color routes through the semantic token layer.
   destructive rows in the error color. Dismiss by swipe down, tap outside or
   Escape; no close button
 
+### Wide Windows
+
+Set on 2026-12-15, after the owner found the pages bad in full screen. `Page`
+takes a `width`, and that is the one place the rule lives
+(`components/Page.tsx`, `hooks/useWideLayout.ts`). Wealth, Budget over time,
+Portfolio and the pages under it, Schedules and Review follow it. New pages do
+too, Accounts next.
+
+- **One frame:** title, tabs and content share the left and right edges. Above
+  1440px the frame is centered; no page is pinned left beside a void. At 1440px
+  and below, and on phones, nothing here applies.
+- **More side by side, not longer rows:** from 1800px a page opens into more
+  columns, up to 2560px. Past that the margins grow. A name and its amount stay
+  within one column.
+- **`columns`** opens at 1800px: Wealth puts the balance sheet beside the
+  chart, with its two sides next to each other once each has 440px. "What moved
+  it" has the accounts beside the waterfall. "What it's made of" has the table
+  beside the chart while every month fits. Budget has up to four groups across,
+  or one or two groups beside the chart. An investment account has its activity
+  beside its holdings. Portfolio waits until 2300px to put every holding beside
+  the chart, because its table needs the room.
+- **`lists`** opens at 2300px: Schedules has what is overdue or due in a week
+  beside the rest. Its rows are too full to halve before that.
+- **`reading`** is one 1100px column at any width: Review.
+- **Charts** grow taller on a wide window, so a line does not go flat.
+- **Not covered:** the Budget table, which fills the window with months, and
+  Settings, Alerts and the management lists.
+
 ### Wealth (home)
 
 Decided by the owner on 2026-12-15 from three prototypes: the **balance sheet**
@@ -375,7 +403,7 @@ home.
 - **Chart:** one Chalk line, no fill. Dashed and Chalk Dim while an account was
   still to be added, with a dotted rule on the day each one was. The arrow keys
   step through its days.
-- **Balance sheet:** Assets and Liabilities side by side, each class in Chalk
+- **Balance sheet:** Assets and Liabilities side by side (see Wide Windows), each class in Chalk
   600 over its accounts in Chalk Dim. On phone the classes open to their
   accounts. A connected account shows its age, or its failure in Outflow; one
   kept by hand says so, and that label chooses its class. Until then a name such
@@ -542,7 +570,8 @@ bar floats above the tab bar (a transient surface: border plus shadow).
 - **Do** show where data came from and how fresh it is.
 - **Do** reuse the existing component library (`@actual-app/components`) before
   writing new UI.
-- **Do** respect the breakpoints: 512px (small), 730px (medium), 1100px (wide);
+- **Do** respect the breakpoints: 512px (small), 730px (medium), 1100px (wide),
+  and the two in Wide Windows;
   touch-primary targets on phone are at least 40px tall.
 
 ### Don't:

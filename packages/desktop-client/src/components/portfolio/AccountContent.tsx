@@ -8,6 +8,8 @@ import type {
   PortfolioMoney,
 } from '@actual-app/core/types/models';
 
+import { useWideLayout } from '#hooks/useWideLayout';
+
 import { ActivitySection } from './ActivitySection';
 import { AddsUpPanel } from './AddsUpPanel';
 import { FreshnessPanel } from './FreshnessPanel';
@@ -37,6 +39,7 @@ export function AccountContent({
 }: AccountContentProps) {
   const { t } = useTranslation();
   const { atLeastMediumWidth } = useResponsive();
+  const { isWide } = useWideLayout();
   const { account, activity, activityThrough } = detail;
   const { accountId, currency, total } = account;
   const money = usePortfolioMoney(
@@ -112,34 +115,48 @@ export function AccountContent({
           <FreshnessPanel account={account} activityThrough={activityThrough} />
         </View>
       </View>
-      {account.state === 'valued' && (
-        <HoldingsSection
-          title={t('Holdings and cash')}
-          positions={positions}
-          accounts={[account]}
-          currency={currency}
-          whole={whole}
-          day={day}
-          money={money}
-          note={t('Share is of this account.')}
-        />
-      )}
-      <ActivitySection
-        title={t('Recent activity')}
-        activity={activity}
-        currencyCode={currency.code}
-        money={money}
-        empty={
-          activityThrough === null
-            ? t('No activity has been read from this account yet.')
-            : t('No activity in the dates the broker sends.')
-        }
-      />
-      {activity.length > 0 && activityThrough !== null && (
-        <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-          <Trans>Brokers send about two years of activity.</Trans>
-        </span>
-      )}
+      <View
+        style={{
+          display: 'grid',
+          gridTemplateColumns:
+            isWide && account.state === 'valued'
+              ? 'minmax(0, 2fr) minmax(0, 1fr)'
+              : 'minmax(0, 1fr)',
+          alignItems: 'start',
+          gap: isWide ? 32 : 20,
+        }}
+      >
+        {account.state === 'valued' && (
+          <HoldingsSection
+            title={t('Holdings and cash')}
+            positions={positions}
+            accounts={[account]}
+            currency={currency}
+            whole={whole}
+            day={day}
+            money={money}
+            note={t('Share is of this account.')}
+          />
+        )}
+        <View style={{ gap: 20 }}>
+          <ActivitySection
+            title={t('Recent activity')}
+            activity={activity}
+            currencyCode={currency.code}
+            money={money}
+            empty={
+              activityThrough === null
+                ? t('No activity has been read from this account yet.')
+                : t('No activity in the dates the broker sends.')
+            }
+          />
+          {activity.length > 0 && activityThrough !== null && (
+            <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+              <Trans>Brokers send about two years of activity.</Trans>
+            </span>
+          )}
+        </View>
+      </View>
     </View>
   );
 }

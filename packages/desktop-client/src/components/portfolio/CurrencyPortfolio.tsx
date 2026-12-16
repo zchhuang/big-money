@@ -5,6 +5,8 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { PortfolioHoldings } from '@actual-app/core/types/models';
 
+import { useWideLayout } from '#hooks/useWideLayout';
+
 import { AccountsPanel } from './AccountsPanel';
 import { holdingRows, latestPriceDay, totalOf } from './holdingRows';
 import { HoldingsSection } from './HoldingsSection';
@@ -29,6 +31,7 @@ export function CurrencyPortfolio({
 }: CurrencyPortfolioProps) {
   const { t } = useTranslation();
   const { atLeastMediumWidth, isNarrowWidth } = useResponsive();
+  const { isExtraWide } = useWideLayout();
   const money = usePortfolioMoney(
     currency,
     isOneOfSeveral ? null : currency.code,
@@ -65,7 +68,18 @@ export function CurrencyPortfolio({
     />
   );
   return (
-    <View style={{ gap: 20 }}>
+    <View
+      style={{
+        display: 'grid',
+        // The whole table beside the chart, once its columns all fit.
+        gridTemplateColumns:
+          isExtraWide && totals
+            ? 'minmax(0, 4fr) minmax(0, 5fr)'
+            : 'minmax(0, 1fr)',
+        alignItems: 'start',
+        gap: isExtraWide ? 32 : 20,
+      }}
+    >
       <View
         style={{
           flexDirection: atLeastMediumWidth ? 'row' : 'column',

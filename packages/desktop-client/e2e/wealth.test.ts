@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { ConfigurationPage } from './page-models/configuration-page';
@@ -32,6 +32,20 @@ test.describe('Wealth', () => {
     await expect(
       wealthPage.side('Liabilities').getByRole('link', { name: 'Mortgage' }),
     ).toBeVisible();
+    await expect(page).toMatchThemeScreenshots();
+  });
+
+  test('puts the balance sheet beside the chart on a wide window', async () => {
+    await page.setViewportSize({ width: 2560, height: 1000 });
+    const left = async (locator: Locator) => (await locator.boundingBox())!.x;
+    const assets = wealthPage.side('Assets');
+    const liabilities = wealthPage.side('Liabilities');
+    const chart = page.getByRole('group', { name: /^Net worth since/ });
+
+    await expect(async () => {
+      expect(await left(assets)).toBeGreaterThan(await left(chart));
+      expect(await left(liabilities)).toBeGreaterThan(await left(assets));
+    }).toPass();
     await expect(page).toMatchThemeScreenshots();
   });
 

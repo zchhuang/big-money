@@ -11,6 +11,7 @@ import type { PortfolioActivity } from '@actual-app/core/types/models';
 import { css } from '@emotion/css';
 
 import { useLocale } from '#hooks/useLocale';
+import { useWideLayout } from '#hooks/useWideLayout';
 
 import { activityLabel, isEarned } from './activityLabel';
 import { Amount } from './Amount';
@@ -20,7 +21,6 @@ import type { MoneyFormat } from './usePortfolioMoney';
 
 const tableClass = css({
   width: '100%',
-  maxWidth: 820,
   borderCollapse: 'separate',
   borderSpacing: 0,
   fontSize: 13,
@@ -62,6 +62,7 @@ export function ActivitySection({
 }: ActivitySectionProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
+  const { isWide } = useWideLayout();
   const locale = useLocale();
   const [isWhole, setIsWhole] = useState(false);
 
@@ -145,7 +146,12 @@ export function ActivitySection({
           ))}
         </ul>
       ) : (
-        <table className={tableClass} aria-label={title}>
+        <table
+          className={tableClass}
+          // On a wide window the column it is in keeps it short enough.
+          style={{ maxWidth: isWide ? undefined : 820 }}
+          aria-label={title}
+        >
           <thead>
             <tr>
               <th scope="col">

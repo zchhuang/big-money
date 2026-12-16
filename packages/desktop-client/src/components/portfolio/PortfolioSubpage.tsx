@@ -25,6 +25,7 @@ export function PortfolioSubpage({
   const navigate = useNavigate();
   return (
     <Page
+      width="columns"
       header={
         isNarrowWidth ? (
           <MobilePageHeader
@@ -57,7 +58,6 @@ export function PortfolioSubpage({
           marginTop: 10,
           flexShrink: 0,
           gap: 16,
-          maxWidth: 1400,
           paddingBottom: MOBILE_NAV_HEIGHT,
         }}
       >

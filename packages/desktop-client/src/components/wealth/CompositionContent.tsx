@@ -11,6 +11,7 @@ import { StatStrip } from '#components/portfolio/StatStrip';
 import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
+import { useWideLayout } from '#hooks/useWideLayout';
 
 import { ChangeFigure } from './ChangeFigure';
 import { CLASS_COLORS } from './classColors';
@@ -40,6 +41,7 @@ export function CompositionContent({
 }: Extract<WealthState, { kind: 'ready' }>) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
+  const { isWide, isExtraWide } = useWideLayout();
   const format = useFormat();
   const locale = useLocale();
   const isPrivate = usePrivacyMode();
@@ -56,6 +58,8 @@ export function CompositionContent({
   );
 
   const isLong = months.length > 12 || step > 1;
+  // Beside the chart while every month of the table fits there.
+  const isTableBeside = months.length <= (isExtraWide ? 13 : isWide ? 7 : 0);
   const columns = months.map(month => ({
     ...month,
     tick: monthUtils.format(
@@ -179,22 +183,33 @@ export function CompositionContent({
             </span>
             <RangePicker ranges={RANGES} range={range} onChange={setRange} />
           </View>
-          <StackedMonthsChart
-            months={columns}
-            series={shown.map(entry => ({
-              key: entry,
-              label: classLabel(t, entry),
-              color: CLASS_COLORS[entry],
-            }))}
-            totalLabel={t('Net worth')}
-            partialLabel={t('before every account counted')}
-            formatValue={value =>
-              isPrivate ? '…' : withMinus(format(value, 'financial'))
-            }
-            height={isNarrowWidth ? 220 : 340}
-            label={t('Net worth by type of account, month by month')}
-          />
-          <CompositionTable months={columns} classes={shown} />
+          <View
+            style={{
+              display: 'grid',
+              gridTemplateColumns: isTableBeside
+                ? 'minmax(0, 1fr) minmax(0, 1fr)'
+                : 'minmax(0, 1fr)',
+              alignItems: 'center',
+              gap: isTableBeside ? 40 : 10,
+            }}
+          >
+            <StackedMonthsChart
+              months={columns}
+              series={shown.map(entry => ({
+                key: entry,
+                label: classLabel(t, entry),
+                color: CLASS_COLORS[entry],
+              }))}
+              totalLabel={t('Net worth')}
+              partialLabel={t('before every account counted')}
+              formatValue={value =>
+                isPrivate ? '…' : withMinus(format(value, 'financial'))
+              }
+              height={isNarrowWidth ? 220 : isWide ? 460 : 340}
+              label={t('Net worth by type of account, month by month')}
+            />
+            <CompositionTable months={columns} classes={shown} />
+          </View>
         </View>
       )}
       <WealthNotes notes={notes} />
