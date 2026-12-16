@@ -229,9 +229,13 @@ async function deploy(args: string[], isNightly: boolean) {
   await updateMacApp(releases);
 }
 
-async function undo() {
+async function undo(args: string[]) {
+  const unknown = args.find(arg => /^-/.test(arg) && arg !== '--old-data');
+  if (unknown) throw new Error(`"undo" does not know ${unknown}.`);
   const { releases } = openReleases();
-  report(await releases.undo());
+  const version = args.find(arg => !arg.startsWith('-'));
+  const withOldData = args.includes('--old-data');
+  report(await releases.undo({ version, withOldData }));
   await updateMacApp(releases);
 }
 
@@ -296,6 +300,11 @@ async function status() {
     );
   }
   console.log(`Nightly:  ${hasAgent(nightlyLabel) ? 'on' : 'off'}`);
+  for (const copy of releases.keptCopies()) {
+    console.log(
+      `Copy:     data from ${copy.commit.slice(0, 9)}, as it was ${copy.at.toLocaleString()}`,
+    );
+  }
   if (existsSync(lastUpdateFile)) {
     console.log(`Last:     ${readFileSync(lastUpdateFile, 'utf8').trim()}`);
   }
@@ -309,7 +318,9 @@ async function status() {
 const USAGE = `Use: big-money <command>
   status               what is running, and whether there is something newer
   deploy [branch]      update now (from main unless you name a branch)
-  undo                 go back to the version before
+  undo                 go back to the version before, with today's data
+  undo --old-data      go back to the data from before the update too
+  undo <version> --old-data   further back; "status" lists the versions
   nightly on [04:00]   update every night; "nightly off" stops that
   restart | stop | start
   logs                 the last lines of the server's log`;
@@ -325,7 +336,7 @@ async function main([command, ...args]: string[]) {
     case 'nightly':
       return nightly(args[0], args[1]);
     case 'undo':
-      return undo();
+      return undo(args);
     case 'status':
       return status();
     case 'recover': {
