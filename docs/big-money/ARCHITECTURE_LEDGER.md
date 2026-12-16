@@ -1685,3 +1685,12 @@ Names suggested by AI are on `claude/suggest-payee-names`.
   not certain (`maybeSameAs`) merges nothing: both count, and Wealth asks under
   "Needs attention".
 - **Not in this contract:** the recorded daily balances (L030) are not read yet.
+
+### L049 — The app keeps trying a server it cannot reach
+
+- **Decision (2026-12-16, owner):** a budget sync that fails because the server
+  cannot be reached is tried again by itself: after 5 s, then twice as long each
+  time, up to a minute, for as long as the budget is open.
+- **Contract:** only an unreachable server is retried. An answer that refuses
+  (signed out, reset, wrong key) is never retried, as trying again cannot help.
+  An edit's own sync takes the place of a waiting retry.

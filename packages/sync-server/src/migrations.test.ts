@@ -1,16 +1,65 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  linkSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { load } from 'migrate';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createMigrationStore } from './migration-record';
 import { loadMigrationModules } from './migrations';
 
 const migrationModule = {
   up: vi.fn(),
   down: vi.fn(),
 };
+
+describe('the migration record', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true });
+  });
+  function runOn(stateStore: ReturnType<typeof createMigrationStore>) {
+    return new Promise<void>((resolve, reject) => {
+      const migrations = {
+        '1-a.js': { up: vi.fn(async () => undefined), down: vi.fn() },
+      };
+      load({ stateStore, migrations }, (error, set) => {
+        if (error) return reject(error);
+        set.up(failure => (failure ? reject(failure) : resolve()));
+      });
+    });
+  }
+  function newFile() {
+    dirs.push(mkdtempSync(path.join(tmpdir(), 'migrate-record-')));
+    return path.join(dirs[0], '.migrate');
+  }
+
+  it('is replaced whole, never written in place', async () => {
+    const file = newFile();
+    const before = JSON.stringify({ lastRun: null, migrations: [] });
+    writeFileSync(file, before);
+    // A second name for the old file: writing in place would change it too.
+    linkSync(file, `${file}.old`);
+    await runOn(createMigrationStore(file));
+    expect(readFileSync(`${file}.old`, 'utf8')).toBe(before);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({
+      lastRun: '1-a.js',
+      migrations: [{ title: '1-a.js', timestamp: expect.any(Number) }],
+    });
+  });
+
+  it("is not taken for a new server's when it is damaged", async () => {
+    const file = newFile();
+    writeFileSync(file, '');
+    await expect(runOn(createMigrationStore(file))).rejects.toThrow('damaged');
+  });
+});
 
 describe('migrations', () => {
   it('preserves the legacy JavaScript title for a TypeScript migration', async () => {

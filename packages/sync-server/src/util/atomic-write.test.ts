@@ -3,7 +3,7 @@ import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { atomicWriteFile } from './atomic-write';
+import { atomicWriteFile, removeLeftoverTempFiles } from './atomic-write';
 
 describe('atomicWriteFile', () => {
   let dir: string;
@@ -96,4 +96,13 @@ describe('atomicWriteFile', () => {
       expect(fs.statSync(target).mode & 0o777).toBe(0o666);
     },
   );
+
+  it('clears what killed writes left, and nothing else', async () => {
+    for (const name of ['file-abc.blob', 'file-abc.blob.123.0.tmp', 'a.tmp']) {
+      fs.writeFileSync(path.join(dir, name), '');
+    }
+    await removeLeftoverTempFiles(dir);
+    expect(fs.readdirSync(dir).sort()).toEqual(['a.tmp', 'file-abc.blob']);
+    await removeLeftoverTempFiles(path.join(dir, 'missing'));
+  });
 });

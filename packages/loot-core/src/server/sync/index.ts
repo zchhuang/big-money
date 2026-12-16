@@ -46,6 +46,8 @@ export { resetSync } from './reset';
 export { repairSync } from './repair';
 
 const FULL_SYNC_DELAY = 1000;
+const FIRST_RETRY_DELAY = 5_000;
+const MAX_RETRY_DELAY = 60_000;
 let SYNCING_MODE = 'enabled';
 type SyncingMode = 'enabled' | 'offline' | 'disabled' | 'import';
 
@@ -771,6 +773,19 @@ export function scheduleFullSync(): Promise<
   }
 }
 
+let retryDelay = FIRST_RETRY_DELAY;
+
+/**
+ * Tries again while the server cannot be reached, less often the longer it is
+ * gone. Shares the timeout, so an edit's own sync takes its place.
+ */
+function scheduleRetry() {
+  clearFullSyncTimeout();
+  if (!prefs.getPrefs()?.id) return;
+  syncTimeout = setTimeout(fullSync, retryDelay);
+  retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY);
+}
+
 function getTablesFromMessages(messages: Message[]): string[] {
   return messages.reduce((acc, message) => {
     const dataset =
@@ -853,6 +868,7 @@ export const fullSync = once(async function (): Promise<
         void asyncStorage.setItem('readOnly', 'true');
       } else if (e.reason === 'network-failure') {
         app.events.emit('sync', { type: 'error', subtype: 'network' });
+        scheduleRetry();
       } else {
         app.events.emit('sync', { type: 'error', subtype: e.reason });
       }
@@ -865,6 +881,7 @@ export const fullSync = once(async function (): Promise<
     return { error: { message: e.message, reason: e.reason, meta: e.meta } };
   }
 
+  retryDelay = FIRST_RETRY_DELAY;
   const tables = getTablesFromMessages(messages);
 
   app.events.emit('sync', {
