@@ -1443,8 +1443,12 @@ Code: `getNextOwed` in `packages/loot-core/src/shared/schedule-month.ts`, and
   as it may start years before. Nothing stores that day, so it is read from the
   log of changes (`schedule/get-created-dates`). Where the log was cleared, as
   by a sync reset, the list starts at the first date paid.
-- **Without a `date` they act on `next_date`, as before.** The account pages
-  and the app's own posting still call them so.
+- **An account's rows pass their date too** (`actOnPreviews.ts`, on
+  `claude/w4-schedule-row-date`): a row for a date to come has it in its id
+  (`preview/<schedule>/<date>`). Several rows are done oldest first, and a
+  refusal is said.
+- **Without a `date` they act on `next_date`, as before.** Only outside callers
+  still do so.
 
 ## Boundaries still to decide
 

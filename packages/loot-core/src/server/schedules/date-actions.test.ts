@@ -94,6 +94,19 @@ it('does not post a date twice from a page that is behind', async () => {
   expect((await read()).paid).toEqual(['2017-01-10 -1000']);
 });
 
+it('does not post a date again that was paid days early', async () => {
+  await makeBill('2017-01-06');
+  await postTransactionForSchedule({ id, date: '2017-01-06', today: true });
+  expect((await read()).next).toBe('2017-01-06');
+
+  for (const today of [false, true]) {
+    expect(
+      await postTransactionForSchedule({ id, date: '2017-01-06', today }),
+    ).toEqual({ error: 'date-changed' });
+  }
+  expect((await read()).paid).toEqual(['2017-01-01 -1000']);
+});
+
 it('skips the date asked for when an earlier one is already paid', async () => {
   await makeBill('2016-10-10');
   await postTransactionForSchedule({ id, date: '2016-10-10' });

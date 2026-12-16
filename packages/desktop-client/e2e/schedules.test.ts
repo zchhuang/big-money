@@ -392,4 +392,75 @@ test.describe('Schedules', () => {
     await expect(on('Jan 1').filter({ hasText: 'paid' })).toHaveCount(1);
     await expect(on('Jan 8').filter({ hasText: 'paid' })).toHaveCount(1);
   });
+
+  for (const width of [1280, 375]) {
+    test(`posts no second payment from an account, ${width} wide`, async () => {
+      const id = await page.evaluate(async () => {
+        const { $send: send } = window as unknown as {
+          $send: (name: string, args?: object) => Promise<unknown>;
+        };
+        const account = await send('account-create', { name: 'Fixture Card' });
+        const id = await send('schedule/create', {
+          schedule: { name: 'Fixture Lessons' },
+          conditions: [
+            { field: 'account', op: 'is', value: account },
+            { field: 'amount', op: 'is', value: -2000 },
+            {
+              field: 'date',
+              op: 'is',
+              value: { frequency: 'monthly', start: '2017-01-05' },
+            },
+          ],
+        });
+        // Due January 5 and paid on the 1st.
+        await send('schedule/post-transaction', { id, today: true });
+        return id;
+      });
+      await page.setViewportSize({ width, height: 800 });
+      if (width === 375) {
+        await page.getByRole('link', { name: /^Accounts/ }).click();
+        await page.getByRole('button', { name: /^Fixture Card/ }).click();
+      } else {
+        await navigation.goToAccountPage('Fixture Card');
+      }
+      const row = page.getByText('upcoming').first();
+      if (width === 375) {
+        await row.click();
+        await expect(page.getByText('January 05, 2017')).toBeVisible();
+        await page
+          .getByRole('button', { name: 'Post transaction today' })
+          .click();
+      } else {
+        await row.click({ button: 'right' });
+        await page
+          .getByRole('button', { name: 'Post transaction today' })
+          .click();
+      }
+      await expect(
+        page.getByText(/^Nothing was done\. This date/),
+      ).toBeVisible();
+      const paid = await page.evaluate(scheduleId => {
+        const { $send: send } = window as unknown as {
+          $send: (name: string, args?: object) => Promise<{ data: unknown }>;
+        };
+        return send('query', {
+          table: 'transactions',
+          tableOptions: {},
+          filterExpressions: [{ schedule: scheduleId }],
+          selectExpressions: ['date', 'amount'],
+          groupExpressions: [],
+          orderExpressions: [],
+          calculation: false,
+          rawMode: false,
+          withDead: false,
+          validateRefs: true,
+          limit: null,
+          offset: null,
+        }).then(({ data }) => data);
+      }, id);
+      expect(paid).toEqual([
+        expect.objectContaining({ date: '2017-01-01', amount: -2000 }),
+      ]);
+    });
+  }
 });
