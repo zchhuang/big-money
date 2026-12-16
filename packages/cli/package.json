@@ -18,6 +18,7 @@
   "type": "module",
   "imports": {
     "#cache": "./src/cache.ts",
+    "#ask/*": "./src/ask/*.ts",
     "#commands/*": "./src/commands/*.ts",
     "#config": "./src/config.ts",
     "#connection": "./src/connection.ts",

@@ -5,7 +5,11 @@ import { joinRelinked } from './joinRelinked';
 import { alignTransfers, classifyAccount } from './wealthModel';
 import type { LedgerDay, WealthAccount } from './wealthModel';
 import { isConnected, isReporting, linksByAccount } from './wealthSources';
-import type { WealthLedger, WealthSources } from './wealthSources';
+import type {
+  ConnectionReading,
+  WealthLedger,
+  WealthSources,
+} from './wealthSources';
 
 // The starting balance is every marked row on the first day that has one.
 // A later marked row is not a start (the demo's mortgage marks them all).
@@ -55,7 +59,7 @@ export function buildAccounts({
 }: {
   accounts: readonly AccountEntity[];
   ledger: WealthLedger;
-  sources: WealthSources;
+  sources: WealthSources<ConnectionReading>;
   /** The person's class for each account kept by hand. */
   choices: Readonly<Record<AccountEntity['id'], unknown>>;
 }): WealthAccount[] {
@@ -182,7 +186,7 @@ export function buildAccounts({
 export function countUnmapped({
   accounts,
   connections,
-}: WealthSources): number {
+}: WealthSources<ConnectionReading>): number {
   if (accounts === null) return 0;
   const continuing = new Set(
     accounts

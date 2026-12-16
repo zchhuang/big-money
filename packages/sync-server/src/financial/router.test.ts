@@ -2453,6 +2453,21 @@ describe('financial API portfolio', () => {
     ]);
   });
 
+  it('changes nothing on the reads a read-only key may ask for', async () => {
+    store().ingestBatch(fixtureBrokerageBatch());
+    const { db } = getAccountDb();
+    const changes = () => db.prepare('SELECT total_changes() AS n').get();
+    const before = changes();
+    for (const path of [
+      '/accounts',
+      '/portfolio/overview',
+      '/portfolio/holdings',
+    ]) {
+      await send(path).expect(200);
+    }
+    expect(changes()).toEqual(before);
+  });
+
   it("answers 404 for another profile's investment account or holding, and for a bank account", async () => {
     store().ingestBatch(fixtureBrokerageBatch());
     store(THEM).ingestBatch(fixtureBrokerageBatch());

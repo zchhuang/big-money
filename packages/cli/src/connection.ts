@@ -18,6 +18,10 @@ type ConnectionOptions = {
   skipBudget?: boolean;
 };
 
+// What `init` returns: `api.internal` stays null in the built CLI, where the
+// package is CommonJS and its exports are read once, at import.
+export type Engine = Awaited<ReturnType<typeof api.init>>;
+
 function info(message: string, verbose?: boolean) {
   if (verbose) process.stderr.write(message + '\n');
 }
@@ -39,22 +43,23 @@ async function resolveBudgetIdForSyncId(syncId: string): Promise<string> {
 
 export async function withConnection<T>(
   globalOpts: CliGlobalOpts,
-  fn: (config: CliConfig) => Promise<T>,
+  fn: (config: CliConfig, engine: Engine) => Promise<T>,
   { mutates, skipBudget = false }: ConnectionOptions,
 ): Promise<T> {
   const config = await resolveConfig(globalOpts);
 
   info(`Connecting to ${config.serverUrl}...`, globalOpts.verbose);
 
+  let engine: Engine;
   if (config.sessionToken) {
-    await api.init({
+    engine = await api.init({
       serverURL: config.serverUrl,
       dataDir: config.dataDir,
       sessionToken: config.sessionToken,
       verbose: globalOpts.verbose,
     });
   } else if (config.password) {
-    await api.init({
+    engine = await api.init({
       serverURL: config.serverUrl,
       dataDir: config.dataDir,
       email: config.email,
@@ -68,7 +73,7 @@ export async function withConnection<T>(
   }
 
   try {
-    if (skipBudget) return await fn(config);
+    if (skipBudget) return await fn(config, engine);
     if (!config.syncId) {
       throw new Error(
         'Sync ID is required for this command. Set --sync-id or ACTUAL_SYNC_ID.',
@@ -149,7 +154,7 @@ export async function withConnection<T>(
         writeCacheState(meta, state);
       }
 
-      const result = await fn(config);
+      const result = await fn(config, engine);
 
       if (mutates) {
         info(`Pushing changes for ${config.syncId}...`, globalOpts.verbose);

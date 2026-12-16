@@ -1,6 +1,10 @@
 import type { WealthAccount } from './wealthModel';
 import { linksByAccount } from './wealthSources';
-import type { WealthLedger, WealthSources } from './wealthSources';
+import type {
+  ConnectionReading,
+  WealthLedger,
+  WealthSources,
+} from './wealthSources';
 
 const SOURCE_ROW = /^big-money:(?:opening|valuation):([^:]+)/;
 
@@ -70,7 +74,7 @@ function endAt(
 export function joinRelinked(
   accounts: readonly WealthAccount[],
   sourceRows: WealthLedger['sourceRows'],
-  sources: WealthSources,
+  sources: WealthSources<ConnectionReading>,
 ): WealthAccount[] {
   if (sources.accounts === null) return [...accounts];
   const links = linksByAccount(sources);

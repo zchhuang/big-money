@@ -35,6 +35,12 @@ const READ_KEY_ROUTES: ReadonlySet<string> = new Set([
   // The salt and test value of an end-to-end encrypted budget, never its key.
   'POST /sync/user-get-key',
   'POST /sync/sync',
+  // Figures the app works out from the bank's records, which no budget holds:
+  // what an account is, what investments are worth, and how fresh it all is.
+  'POST /financial/accounts',
+  'POST /financial/portfolio/overview',
+  'POST /financial/portfolio/holdings',
+  'GET /plaid/freshness',
 ]);
 
 export function readKeyOpens(method: string, path: string): boolean {

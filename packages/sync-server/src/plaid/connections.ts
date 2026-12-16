@@ -178,3 +178,21 @@ export function plaidConnections(
     };
   });
 }
+
+/**
+ * What a read-only key may learn of a connection: who it is with and how
+ * fresh it is. Not what went wrong, nor anything that could change it.
+ */
+export function connectionFreshness({
+  provider,
+  connectionId,
+  institution,
+  health,
+}: ConnectionView) {
+  return {
+    provider,
+    connectionId,
+    institution: { name: institution.name },
+    health: { state: health.state, lastSuccessAt: health.lastSuccessAt },
+  };
+}
