@@ -81,6 +81,8 @@ export type SyncedPrefs = Partial<
     | `learn-categories`
     // Big Money: 'false' keeps a new payee's name as the bank wrote it.
     | 'tidy-bank-names'
+    // Big Money: 'true' while the AI's name for a payee is dismissed.
+    | `dismissed-payee-name:${string}`
     | `show-hidden-tags`
     | 'dismissed-schedule-candidates'
     // Big Money: 'true' while a recurring suggestion is dismissed.

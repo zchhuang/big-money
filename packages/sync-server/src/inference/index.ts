@@ -12,6 +12,7 @@ import { createCategorizeService } from './categorize-service';
 import { createInferenceRepository } from './repository';
 import { createInferenceService } from './service';
 import { createInferenceSettingsService } from './settings-service';
+import { createSuggestNamesService } from './suggest-names-service';
 
 /**
  * One profile's model layer. Build it only for a profile the caller is a
@@ -38,12 +39,13 @@ export function createInference(
     geminiUrl,
     timeoutMs,
   });
+  const transactions = (ids: readonly string[]) =>
+    financial ? readBankTransactions(financial, ids) : [];
   return {
     settings: createInferenceSettingsService(repository, now),
     tasks,
-    ...createCategorizeService(tasks, ids =>
-      financial ? readBankTransactions(financial, ids) : [],
-    ),
+    ...createCategorizeService(tasks, transactions),
+    ...createSuggestNamesService(tasks, transactions),
   };
 }
 export type Inference = ReturnType<typeof createInference>;

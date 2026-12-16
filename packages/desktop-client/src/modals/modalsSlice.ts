@@ -666,6 +666,9 @@ export type Modal =
       name: 'payee-category-learning';
     }
   | {
+      name: 'suggest-payee-names';
+    }
+  | {
       name: 'category-automations-edit';
       options: {
         categoryId: CategoryEntity['id'];

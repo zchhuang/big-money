@@ -1538,7 +1538,7 @@ Contract: [CATEGORIZATION.md](CATEGORIZATION.md#the-standard-set).
 
 **Status:** renames and merges implemented on `claude/payee-names-last`, and
 store numbers and search on `claude/tidy-bank-names` (both 2026-12-16).
-Suggested names are not built.
+Names suggested by AI are on `claude/suggest-payee-names`.
 
 - **Decision:** a merchant's identity is its payee ID, resolved through
   `payee_mapping` after a merge. The payee's name is the alias. There is no
@@ -1567,6 +1567,9 @@ Suggested names are not built.
   the number may be all that tells two payees apart: checks, transfers,
   accounts, loans and payment apps.
 - **Existing payees keep their names.** `imported_payee` keeps the bank's.
+- **Names the rules cannot work out** (2026-12-16, owner) are suggested by AI
+  when asked, and applied as L045 renames once accepted
+  ([INFERENCE.md](INFERENCE.md#what-suggest-names-sends)).
 - **Finding the payee** (`server/payees/bank-names.ts`), first match wins: the
   very name in a rename rule; a payee called that; a rename rule whose name is
   the same once tidied, unless two payees claim it; a payee called the tidied

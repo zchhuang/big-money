@@ -283,6 +283,14 @@ export const ManagePayees = ({
           )}
         </View>
         <View style={{ flex: 1 }} />
+        <Button
+          style={{ marginRight: 10 }}
+          onPress={() =>
+            dispatch(pushModal({ modal: { name: 'suggest-payee-names' } }))
+          }
+        >
+          <Trans>Suggest names</Trans>
+        </Button>
         <Search
           placeholder={t('Filter payees...')}
           value={filter}

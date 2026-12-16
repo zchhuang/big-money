@@ -9,6 +9,7 @@ import { getJSON, patch, post } from '#server/post';
 import { getServer } from '#server/server-config';
 import type {
   AiCategories,
+  AiNames,
   AiSettings,
   AiSettingsChange,
   AiTestResult,
@@ -62,6 +63,16 @@ export async function askAiCategories(request: {
 }) {
   return call<AiCategories>((url, headers) =>
     post(`${url}/categorize`, request, headers),
+  );
+}
+
+/**
+ * Asks what to call the business behind each bank transaction. Here too the
+ * server decides which of them a model is told about.
+ */
+export async function askAiNames(transactions: string[]) {
+  return call<AiNames>((url, headers) =>
+    post(`${url}/suggest-names`, { transactions }, headers),
   );
 }
 

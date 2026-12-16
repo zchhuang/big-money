@@ -1,5 +1,6 @@
 import { createApp } from '#server/app';
 import * as db from '#server/db';
+import { askAiNames } from '#server/inference/app';
 import { payeeModel } from '#server/models';
 import { mutator } from '#server/mutators';
 import { getCompletedScheduleRuleIds } from '#server/schedules/app';
@@ -16,6 +17,7 @@ import type {
 } from '#types/models';
 
 import { getForgettableBankNames } from './bank-names';
+import { getUnnamedPayees, suggestPayeeNames } from './suggest-names';
 
 export type PayeesHandlers = {
   'payee-create': typeof createPayee;
@@ -25,6 +27,8 @@ export type PayeesHandlers = {
   'payees-get-rule-counts': typeof getPayeeRuleCounts;
   'payees-merge': typeof mergePayees;
   'payees-batch-change': typeof batchChangePayees;
+  'payees-suggest-names': typeof suggestNames;
+  'payees-apply-names': typeof applyPayeeNames;
   'payees-check-orphaned': typeof checkOrphanedPayees;
   'payees-get-rules': typeof getPayeeRules;
   'payee-location-create': typeof createPayeeLocation;
@@ -49,6 +53,8 @@ app.method(
   ),
 );
 app.method('payees-batch-change', mutator(undoable(batchChangePayees)));
+app.method('payees-suggest-names', suggestNames);
+app.method('payees-apply-names', mutator(undoable(applyPayeeNames)));
 app.method('payees-check-orphaned', checkOrphanedPayees);
 app.method('payees-get-rules', getPayeeRules);
 app.method('payee-location-create', mutator(createPayeeLocation));
@@ -176,6 +182,44 @@ async function batchChangePayees({
   for (const [id, names] of bankNames) {
     await rules.updatePayeeRenameRule(names, id);
   }
+}
+
+async function suggestNames() {
+  return suggestPayeeNames(askAiNames);
+}
+
+/**
+ * Gives payees the names the owner chose from the suggestions, all in one
+ * undo. Payees given one name become one payee, and join the payee that has
+ * that name already. One the owner named in the meantime is left alone.
+ */
+async function applyPayeeNames({
+  names,
+}: {
+  names: Array<{ name: string; payeeIds: Array<PayeeEntity['id']> }>;
+}): Promise<{ named: number }> {
+  const unnamed = await getUnnamedPayees();
+  let named = 0;
+  for (const { name: chosen, payeeIds } of names) {
+    const name = chosen.trim();
+    if (name === '') continue;
+    const ids = payeeIds.filter(id => unnamed.delete(id));
+    if (ids.length === 0) continue;
+
+    const existing = (await db.getPayees()).find(
+      payee =>
+        payee.transfer_acct == null &&
+        payee.name?.toLowerCase() === name.toLowerCase(),
+    );
+    const targetId = existing?.id ?? ids[0];
+    if (ids.includes(targetId)) {
+      await batchChangePayees({ updated: [{ id: targetId, name }] });
+    }
+    const mergeIds = ids.filter(id => id !== targetId);
+    if (mergeIds.length > 0) await mergePayees({ targetId, mergeIds });
+    named += ids.length;
+  }
+  return { named };
 }
 
 async function checkOrphanedPayees({

@@ -39,6 +39,12 @@ A new payee gets a tidier name than the one your bank sent: "SQ *BLUE BTL 0423" 
 
 The bank's own name stays on the transaction. Searching an account for it finds the transaction, also after you rename the payee.
 
+### Suggested Names
+
+Some names are too short to tidy, such as "WHOLEFDS MKT". On the **Payees** page, **Suggest names** asks AI what the businesses behind them are called. You can change or dismiss each suggestion before you use it. Payees that get the same name become one payee, and one undo takes everything back.
+
+Payees you named yourself are never changed. AI has to be turned on in **Settings**, which also says what is sent. Names your bank connection does not recognize are left out unless you turn on **Ask about every bank transaction** there.
+
 ## Merging Payees
 
 A powerful feature is merging payees. You may already have months worth of data and a lot of ugly **Morrisons** payees that all vary slightly. You may want to merge all of these together into one payee.
