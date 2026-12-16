@@ -1,9 +1,11 @@
+import { useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import { evalArithmetic } from '@actual-app/core/shared/arithmetic';
 import {
   amountToCurrency,
   currencyToInteger,
@@ -54,15 +56,22 @@ export function AmountCell({
     : credit !== ''
       ? 'credit'
       : 'debit';
-  const typed = field === 'debit' ? debit : credit;
+  const saved = field === 'debit' ? debit : credit;
+  const inputRef = useRef<HTMLInputElement>(null);
   const value =
     field === 'debit' && debit === '' && credit === ''
       ? amountToCurrency(0)
-      : typed;
+      : saved;
 
   function onFlip() {
     const other = field === 'debit' ? 'credit' : 'debit';
-    if (typed !== '') onUpdate(other, typed);
+    // What is in the field now, which may not be saved yet.
+    const typed = inputRef.current?.value ?? saved;
+    if (typed !== '') {
+      // A minus sign would turn the amount back to where it came from.
+      const isNegative = (evalArithmetic(typed) ?? 0) < 0;
+      onUpdate(other, isNegative ? `0-(${typed})` : typed);
+    }
     onEdit(other);
   }
 
@@ -101,6 +110,7 @@ export function AmountCell({
           ...style,
         }}
         inputProps={{
+          ref: inputRef,
           value,
           'aria-label': field === 'debit' ? t('Money out') : t('Money in'),
           onUpdate: (next: string) => onUpdate(field, next),

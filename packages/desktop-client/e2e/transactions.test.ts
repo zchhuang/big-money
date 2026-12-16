@@ -347,6 +347,21 @@ test.describe('Transactions', () => {
     });
   });
 
+  test('keeps an amount being typed when switching it to money in', async () => {
+    // The second row is money out in Ally Savings
+    const row = accountPage.getNthTransaction(1);
+    await expect(row.debit).toHaveText('−28.00');
+    await row.debit.click();
+    await page.getByRole('textbox', { name: 'Money out' }).fill('70+5');
+    await page.getByRole('button', { name: 'Make this money in' }).click();
+    await expect(page.getByRole('textbox', { name: 'Money in' })).toHaveValue(
+      '75.00',
+    );
+    await page.keyboard.press('Enter');
+    await expect(row.credit).toHaveText('+75.00');
+    await expect(row.debit).toHaveCount(0);
+  });
+
   test('sorts from the menu, with day headings only by date', async () => {
     const headings = page.getByTestId('day-heading');
     await expect(headings.first()).toBeVisible();

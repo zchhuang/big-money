@@ -2077,6 +2077,47 @@ describe("An account page's table", () => {
     expect(getTransactions()[0].amount).toBe(2777);
   });
 
+  test.each([
+    ['an amount', '75.00', 7500],
+    ['a sum', '10+5', 1500],
+    ['a sum below zero', '10-85', 7500],
+  ])('keeps %s being typed when switching to money in', async (...args) => {
+    const [, text, amount] = args;
+    const { container, getTransactions } = renderRegister();
+    const input = await editField(container, 'debit', 0);
+    await userEvent.clear(input);
+    await userEvent.type(input, text);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Make this money in' }),
+    );
+    await userEvent.keyboard('[Enter]');
+    expect(getTransactions()[0].amount).toBe(amount);
+  });
+
+  test('keeps an amount being typed when switching to money out', async () => {
+    const { container, getTransactions } = renderRegister();
+    const input = await editField(container, 'credit', 0);
+    await userEvent.clear(input);
+    await userEvent.type(input, '75.00');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Make this money out' }),
+    );
+    await userEvent.keyboard('[Enter]');
+    expect(getTransactions()[1].amount).toBe(-7500);
+  });
+
+  test('keeps an emptied field empty when switching, ready to type in', async () => {
+    const { container, getTransactions } = renderRegister();
+    await userEvent.clear(await editField(container, 'debit', 0));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Make this money in' }),
+    );
+    expect(screen.getByRole('textbox', { name: 'Money in' })).toHaveValue('');
+    expect(getTransactions()[0].amount).toBe(-2777);
+    await userEvent.keyboard('75.00[Enter]');
+    expect(getTransactions()[0].amount).toBe(7500);
+  });
+
   test('moves down past a day heading with Enter', async () => {
     const { container } = renderRegister();
     await editField(container, 'notes', 1);
