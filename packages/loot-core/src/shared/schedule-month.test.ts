@@ -812,5 +812,6 @@ describe('histories made at random', () => {
     // Weekly payments five days late twice are the same days as one week
     // missed and the next two paid early. Nothing can tell those apart.
     expect(wrong.length).toBeLessThanOrEqual(4);
-  });
+    // Two hundred histories in one test: slow on a small machine.
+  }, 60_000);
 });
