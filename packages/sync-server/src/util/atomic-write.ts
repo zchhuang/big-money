@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import { dirname, isAbsolute, sep } from 'node:path';
+import { dirname, isAbsolute, join, sep } from 'node:path';
 
 let tempFileCounter = 0;
 
@@ -22,6 +22,19 @@ async function resolveTarget(filepath: string): Promise<string> {
   return resolveTarget(
     isAbsolute(link) ? link : dirname(filepath) + sep + link,
   );
+}
+
+/**
+ * Removes the temp files of writes that were killed. Only for startup, under
+ * the data folder's lock: a write still going would lose its file.
+ */
+export async function removeLeftoverTempFiles(folder: string): Promise<void> {
+  const names = await fs.readdir(folder).catch(() => []);
+  for (const name of names) {
+    if (/\.\d+\.\d+\.tmp$/.test(name)) {
+      await fs.rm(join(folder, name), { force: true });
+    }
+  }
 }
 
 // Writes a temp file and renames it over the target, so a write that fails or
