@@ -1,8 +1,11 @@
-import { NavLink } from 'react-router';
+import { useEffect } from 'react';
+import { NavLink, useLocation } from 'react-router';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
 import { css } from '@emotion/css';
+
+import { rememberView } from '#util/lastViews';
 
 const tabClass = css({
   display: 'flex',
@@ -27,6 +30,10 @@ type ViewTabsProps = {
 /** The views of one page, each at its own address. */
 export function ViewTabs({ label, tabs }: ViewTabsProps) {
   const { isNarrowWidth } = useResponsive();
+  const { pathname } = useLocation();
+  // The first tab is the page's own address, where links to it point.
+  const page = tabs[0].to;
+  useEffect(() => rememberView(page, pathname), [page, pathname]);
   return (
     <nav
       aria-label={label}

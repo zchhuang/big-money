@@ -26,6 +26,7 @@ import { usePayees } from '#hooks/usePayees';
 import { useSchedules } from '#hooks/useSchedules';
 import { SelectedProvider, useSelected } from '#hooks/useSelected';
 import { useSelectionKeys } from '#hooks/useSelectionKeys';
+import { useSessionState } from '#hooks/useSessionState';
 import { useUndo } from '#hooks/useUndo';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
@@ -126,7 +127,10 @@ export function ManageRules({
 
   const [allRules, setAllRules] = useState<RuleEntity[]>([]);
   const [page, setPage] = useState(0);
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useSessionState(
+    isModal ? null : 'rules.search',
+    '',
+  );
   const dispatch = useDispatch();
   const { showUndoNotification } = useUndo();
 
