@@ -69,10 +69,12 @@ test.describe('Payees', () => {
   });
 
   test('gives every store one tidy payee, found by the bank name after a rename', async () => {
+    // Each row gets its own amount, or an import would match an earlier one.
+    let imported = 0;
     async function importPayees(...names: string[]) {
       const fileChooserPromise = page.waitForEvent('filechooser');
       await page.getByRole('button', { name: 'Import', exact: true }).click();
-      const lines = names.map((name, i) => `2016-12-0${i + 1},${name},-5.00`);
+      const lines = names.map(name => `2016-12-05,${name},-${++imported}.00`);
       await (
         await fileChooserPromise
       ).setFiles({
@@ -98,7 +100,7 @@ test.describe('Payees', () => {
     await expect(rows.filter({ hasText: 'Blue Btl' })).toHaveCount(2);
 
     payeesPage = await navigation.goToPayeesPage();
-    await payeesPage.searchFor('Blue Btl');
+    await payeesPage.searchFor('Blue');
     await page.getByTestId('table').getByText('Blue Btl').click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('Blue Bottle');
