@@ -1338,7 +1338,7 @@ Rejected:
 ### L037 — A month of scheduled payments is worked out from links, in the client
 
 **Status:** the calculation is implemented on
-`claude/w4-schedule-month-figures` (2026-12-15, W4.2); no screen uses it yet.
+`claude/w4-schedule-month-figures` (2026-12-15, W4.2); the Schedules page shows it.
 Code: `packages/loot-core/src/shared/schedule-month.ts` and
 `schedule-matching.ts`.
 
@@ -1391,7 +1391,7 @@ Rejected:
   empty for every month before it.
 - Matching inside one month, with a few dates around it: later payments piled
   onto its last date, and two months could both count a payment.
-- Giving a payment to the oldest date still owed: the answer would change once
+- Giving every payment to the oldest date still owed: the answer would change once
   the app moved the schedule on.
 
 ### L038 — The owner says what kind a schedule is; the app guesses only for loans
@@ -1421,6 +1421,30 @@ Rejected:
   outlive the schedule, and undo would miss it.
 - Guessing from merchant names or a model: it would put a guess in the totals
   of each kind.
+
+### L039 — Only a schedule's first owed date can be posted or skipped
+
+**Status:** implemented on `claude/w4-schedule-list` (2026-12-15, W4.3 M3).
+Code: `getNextOwed` in `packages/loot-core/src/shared/schedule-month.ts`, and
+`packages/loot-core/src/server/schedules/app.ts`.
+
+- **The engine keeps one place per schedule** (`next_date`), so dates are dealt
+  with in order. The first date from there that nothing paid yet (L037) is the
+  one that can be acted on; it is later than `next_date` from a payment until
+  the app's daily run.
+- **The page names the date, and the engine checks it.**
+  `schedule/post-transaction` and `schedule/skip-next-date` take an optional
+  `date`. The engine works out the first owed date itself and changes nothing
+  when it is another one (`date-changed`), so a page that is behind, or a second
+  click, cannot act on the wrong date. Skipping moves past the date named.
+- **A payment is offered only where it would count.** One dated today is refused
+  when it would be read as paying a different date.
+- **Dates passed with no payment are listed from the day a schedule was made**,
+  as it may start years before. Nothing stores that day, so it is read from the
+  log of changes (`schedule/get-created-dates`). Where the log was cleared, as
+  by a sync reset, the list starts at the first date paid.
+- **Without a `date` they act on `next_date`, as before.** The account pages
+  and the app's own posting still call them so.
 
 ## Boundaries still to decide
 

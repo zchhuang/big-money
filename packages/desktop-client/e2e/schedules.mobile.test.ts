@@ -38,7 +38,7 @@ test.describe('Mobile Schedules', () => {
 
     // Check that the header is present
     await expect(
-      page.getByRole('heading', { name: 'Schedules' }),
+      page.getByRole('heading', { name: 'Expected payments' }),
     ).toBeVisible();
 
     // Check that the add button is present
@@ -48,7 +48,7 @@ test.describe('Mobile Schedules', () => {
     await expect(schedulesPage.searchBox).toBeVisible();
     await expect(schedulesPage.searchBox).toHaveAttribute(
       'placeholder',
-      'Filter schedules…',
+      'Search name, account or amount',
     );
 
     await expect(page).toMatchThemeScreenshots();

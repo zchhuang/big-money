@@ -1,11 +1,7 @@
 // @ts-strict-ignore
-import React, { useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import React, { useMemo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
-import { Button } from '@actual-app/components/button';
-import { SvgDotsHorizontalTriple } from '@actual-app/components/icons/v1';
-import { SvgCheck } from '@actual-app/components/icons/v2';
 import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
@@ -21,7 +17,6 @@ import { PrivacyFilter } from '#components/PrivacyFilter';
 import { Cell, Field, Row, Table, TableHeader } from '#components/table';
 import { DisplayId } from '#components/util/DisplayId';
 import { useAccounts } from '#hooks/useAccounts';
-import { useContextMenu } from '#hooks/useContextMenu';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useFormat } from '#hooks/useFormat';
 import { usePayees } from '#hooks/usePayees';
@@ -32,34 +27,8 @@ type SchedulesTableProps = {
   schedules: readonly ScheduleEntity[];
   statuses: ScheduleStatuses;
   filter: string;
-  allowCompleted: boolean;
   onSelect: (id: ScheduleEntity['id']) => void;
-  style: CSSProperties;
-  tableStyle?: CSSProperties;
-} & (
-  | {
-      minimal: true;
-      onAction?: never;
-    }
-  | {
-      minimal?: false;
-      onAction: (
-        actionName: ScheduleItemAction,
-        id: ScheduleEntity['id'],
-      ) => void;
-    }
-);
-
-type CompletedScheduleItem = { id: 'show-completed' };
-type SchedulesTableItem = ScheduleEntity | CompletedScheduleItem;
-
-export type ScheduleItemAction =
-  | 'post-transaction'
-  | 'post-transaction-today'
-  | 'skip'
-  | 'complete'
-  | 'restart'
-  | 'delete';
+};
 
 export const ROW_HEIGHT = 43;
 
@@ -153,68 +122,17 @@ export function ScheduleAmountCell({
 
 function ScheduleRow({
   schedule,
-  onAction,
   onSelect,
-  minimal,
   statuses,
   dateFormat,
 }: {
   schedule: ScheduleEntity;
   dateFormat: string;
-} & Pick<
-  SchedulesTableProps,
-  'onSelect' | 'onAction' | 'minimal' | 'statuses'
->) {
+} & Pick<SchedulesTableProps, 'onSelect' | 'statuses'>) {
   const { t } = useTranslation();
-
-  const rowRef = useRef(null);
-  const buttonRef = useRef(null);
-
-  const status = statuses.get(schedule.id);
-  useContextMenu({
-    triggerRef: rowRef,
-    items: !minimal
-      ? [
-          {
-            name: 'post-transaction',
-            text: t('Post transaction'),
-            onClick: () => onAction('post-transaction', schedule.id),
-          },
-          {
-            name: 'post-transaction-today',
-            text: t('Post transaction today'),
-            onClick: () => onAction('post-transaction-today', schedule.id),
-          },
-          {
-            name: 'restart',
-            text: t('Restart'),
-            onClick: () => onAction('restart', schedule.id),
-            hidden: status !== 'completed',
-          },
-          {
-            name: 'skip',
-            text: t('Skip next scheduled date'),
-            onClick: () => onAction('skip', schedule.id),
-            hidden: status === 'completed',
-          },
-          {
-            name: 'complete',
-            text: t('Complete'),
-            onClick: () => onAction('complete', schedule.id),
-            hidden: status === 'completed',
-          },
-          {
-            name: 'delete',
-            text: t('Delete'),
-            onClick: () => onAction('delete', schedule.id),
-          },
-        ]
-      : [],
-  });
 
   return (
     <Row
-      ref={rowRef}
       height={ROW_HEIGHT}
       inset={15}
       onClick={() => onSelect(schedule.id)}
@@ -252,46 +170,6 @@ function ScheduleRow({
         <StatusBadge status={statuses.get(schedule.id)} />
       </Field>
       <ScheduleAmountCell amount={schedule._amount} op={schedule._amountOp} />
-      {!minimal && (
-        <Field width={80} style={{ textAlign: 'center' }}>
-          {schedule._date &&
-            typeof schedule._date === 'object' &&
-            schedule._date.frequency && (
-              <SvgCheck style={{ width: 13, height: 13 }} />
-            )}
-        </Field>
-      )}
-      {!minimal && (
-        <Field width={40} name="actions">
-          <View>
-            <Button
-              ref={buttonRef}
-              variant="bare"
-              aria-label={t('Menu')}
-              onPress={() => {
-                if (rowRef.current) {
-                  const rect = buttonRef.current?.getBoundingClientRect();
-                  const clientX = rect ? rect.left : 0;
-                  const clientY = rect ? rect.bottom : 0;
-                  (rowRef.current as HTMLElement).dispatchEvent(
-                    new MouseEvent('contextmenu', {
-                      bubbles: true,
-                      clientX,
-                      clientY,
-                    }),
-                  );
-                }
-              }}
-            >
-              <SvgDotsHorizontalTriple
-                width={15}
-                height={15}
-                style={{ transform: 'rotateZ(90deg)' }}
-              />
-            </Button>
-          </View>
-        </Field>
-      )}
     </Row>
   );
 }
@@ -301,18 +179,12 @@ export function SchedulesTable({
   schedules,
   statuses,
   filter,
-  minimal,
-  allowCompleted,
-  style,
   onSelect,
-  onAction,
-  tableStyle,
 }: SchedulesTableProps) {
   const { t } = useTranslation();
   const format = useFormat();
 
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
-  const [showCompleted, setShowCompleted] = useState(false);
 
   const { data: payees } = usePayees();
   const { data: accounts = [] } = useAccounts();
@@ -354,59 +226,16 @@ export function SchedulesTable({
     });
   }, [payees, accounts, schedules, filter, statuses, format, dateFormat]);
 
-  const items: readonly SchedulesTableItem[] = useMemo(() => {
-    const unCompletedSchedules = filteredSchedules.filter(s => !s.completed);
+  const items = filteredSchedules.filter(schedule => !schedule.completed);
 
-    if (!allowCompleted) {
-      return unCompletedSchedules;
-    }
-    if (showCompleted) {
-      return filteredSchedules;
-    }
-
-    const hasCompletedSchedule = filteredSchedules.find(s => s.completed);
-
-    if (!hasCompletedSchedule) return unCompletedSchedules;
-
-    return [...unCompletedSchedules, { id: 'show-completed' }];
-  }, [filteredSchedules, showCompleted, allowCompleted]);
-
-  function renderItem({ item }: { item: SchedulesTableItem }) {
-    if (item.id === 'show-completed') {
-      return (
-        <Row
-          height={ROW_HEIGHT}
-          inset={15}
-          style={{
-            cursor: 'pointer',
-            backgroundColor: 'transparent',
-            ':hover': { backgroundColor: theme.tableRowBackgroundHover },
-          }}
-          onClick={() => setShowCompleted(true)}
-        >
-          <Field
-            width="flex"
-            style={{
-              fontStyle: 'italic',
-              textAlign: 'center',
-              color: theme.tableText,
-            }}
-          >
-            <Trans>Show completed schedules</Trans>
-          </Field>
-        </Row>
-      );
-    }
+  function renderItem({ item }: { item: ScheduleEntity }) {
     return (
-      <ScheduleRow
-        schedule={item as ScheduleEntity}
-        {...{ statuses, dateFormat, onSelect, onAction, minimal }}
-      />
+      <ScheduleRow schedule={item} {...{ statuses, dateFormat, onSelect }} />
     );
   }
 
   return (
-    <View style={{ ...styles.tableContainer, ...tableStyle }}>
+    <View style={styles.tableContainer}>
       <TableHeader height={ROW_HEIGHT} inset={15}>
         <Field width="flex">
           <Trans>Name</Trans>
@@ -426,19 +255,13 @@ export function SchedulesTable({
         <Field width={100} style={{ textAlign: 'right' }}>
           <Trans>Amount</Trans>
         </Field>
-        {!minimal && (
-          <Field width={80} style={{ textAlign: 'center' }}>
-            <Trans>Recurring</Trans>
-          </Field>
-        )}
-        {!minimal && <Field width={40} />}
       </TableHeader>
       <Table
         loading={isLoading}
         rowHeight={ROW_HEIGHT}
         backgroundColor="transparent"
-        style={{ flex: 1, backgroundColor: 'transparent', ...style }}
-        items={items as ScheduleEntity[]}
+        style={{ flex: 1, backgroundColor: 'transparent' }}
+        items={items}
         renderItem={renderItem}
         renderEmpty={filter ? t('No matching schedules') : t('No schedules')}
       />

@@ -3,10 +3,18 @@ import { describe, expect, it } from 'vitest';
 import type { RecurConfig } from '#types/models';
 
 import * as monthUtils from './months';
-import { getScheduleMonth } from './schedule-month';
+import { getNextExpected, getScheduleMonth } from './schedule-month';
 import type { MonthSchedule, ScheduleTransaction } from './schedule-month';
 
 const TODAY = '2026-12-15';
+
+const ACCOUNTS = {
+  transferAccounts: new Map([
+    ['to-savings', 'savings'],
+    ['to-loan', 'car-loan'],
+  ]),
+  loanAccounts: new Set(['car-loan']),
+};
 
 function bill(
   date: RecurConfig | string,
@@ -50,13 +58,7 @@ function monthOf(
   return getScheduleMonth({
     schedules,
     transactions,
-    accounts: {
-      transferAccounts: new Map([
-        ['to-savings', 'savings'],
-        ['to-loan', 'car-loan'],
-      ]),
-      loanAccounts: new Set(['car-loan']),
-    },
+    accounts: ACCOUNTS,
     month,
     today,
   });
@@ -828,4 +830,50 @@ describe('histories made at random', () => {
     expect(wrong.length).toBeLessThanOrEqual(4);
     // Two hundred histories in one test: slow on a small machine.
   }, 60_000);
+});
+
+describe('the next date after a month', () => {
+  const yearly: RecurConfig = { frequency: 'yearly', start: '2020-03-03' };
+
+  it.each<[string, MonthSchedule, ScheduleTransaction[], string | null]>([
+    [
+      'is the one the app waits on',
+      bill(yearly, '2027-03-03'),
+      [],
+      '2027-03-03',
+    ],
+    [
+      'is the one after, when the payment has just arrived',
+      bill(monthly('2026-01-12'), '2026-12-12'),
+      [paid('2026-12-12')],
+      '2027-01-12',
+    ],
+    [
+      'is the one after, when it was paid ahead',
+      bill(monthly('2026-01-01'), '2027-01-01'),
+      [paid('2026-12-31')],
+      '2027-02-01',
+    ],
+    [
+      'is none for a single payment made',
+      bill('2026-12-12', '2026-12-12'),
+      [paid('2026-12-12')],
+      null,
+    ],
+    [
+      'is none once completed',
+      bill(yearly, '2027-03-03', { completed: true }),
+      [],
+      null,
+    ],
+  ])('%s', (_, schedule, transactions, expected) => {
+    expect(
+      getNextExpected({
+        schedule,
+        transactions,
+        accounts: ACCOUNTS,
+        after: '2026-12-31',
+      })?.date ?? null,
+    ).toBe(expected);
+  });
 });

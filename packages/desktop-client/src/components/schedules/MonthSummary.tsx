@@ -1,0 +1,202 @@
+import { Trans, useTranslation } from 'react-i18next';
+
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
+import { theme } from '@actual-app/components/theme';
+import type { ScheduleMonth } from '@actual-app/core/shared/schedule-month';
+
+import { FinancialText } from '#components/FinancialText';
+import { PrivacyFilter } from '#components/PrivacyFilter';
+
+import { isStillToCome } from './expectedRows';
+import type { ExpectedRow } from './expectedRows';
+import { SubduedLine } from './SubduedLine';
+import { SummaryFigure } from './SummaryFigure';
+import type { ScheduleText } from './useScheduleText';
+
+type MonthSummaryProps = {
+  figures: ScheduleMonth;
+  rows: ExpectedRow[];
+  text: ScheduleText;
+};
+
+/** What the month still costs, whatever the filters below it say. */
+export function MonthSummary({ figures, rows, text }: MonthSummaryProps) {
+  const { t } = useTranslation();
+  const { isNarrowWidth, atLeastMediumWidth } = useResponsive();
+  const { left, paid, overdue, toCome } = figures;
+  const month = text.monthName(figures.month);
+  const allAmount = left.amount + paid.amount;
+  const isKnown = left.unknownCount + paid.unknownCount === 0;
+  const share =
+    isKnown && allAmount < 0
+      ? Math.min(1, Math.max(0, paid.amount / allAmount))
+      : null;
+
+  const isAhead = (row: ExpectedRow) =>
+    isStillToCome(row) &&
+    row.occurrences.every(({ state }) => state !== 'overdue') &&
+    row.flow !== 'income';
+  const next = rows.find(isAhead);
+  const nextIncome = rows.find(
+    row =>
+      row.flow === 'income' &&
+      isStillToCome(row) &&
+      row.date?.startsWith(figures.month),
+  );
+
+  const paidText =
+    left.count + paid.count === 0
+      ? t('Nothing expected this month')
+      : share == null
+        ? t('{{paid}} already paid', {
+            paid: text.total(paid, { isSigned: false }),
+          })
+        : t('{{paid}} of {{all}} already paid', {
+            paid: text.total(paid, { isSigned: false }),
+            all: text.total(
+              {
+                amount: allAmount,
+                count: left.count + paid.count,
+                isAbout: left.isAbout || paid.isAbout,
+                unknownCount: 0,
+              },
+              { isSigned: false },
+            ),
+          });
+
+  const bar = share != null && (
+    <span
+      role="img"
+      aria-label={t('{{percent}}% of this month paid', {
+        percent: Math.round(share * 100),
+      })}
+      style={{
+        display: 'block',
+        height: 4,
+        marginTop: 8,
+        borderRadius: 2,
+        overflow: 'hidden',
+        backgroundColor: theme.tableBorder,
+      }}
+    >
+      <span
+        style={{
+          display: 'block',
+          height: 4,
+          width: `${share * 100}%`,
+          backgroundColor: theme.pageText,
+        }}
+      />
+    </span>
+  );
+
+  const leftTitle = t('Still to pay in {{month}}', { month });
+  const leftText = text.total(left, { isSigned: false });
+
+  if (isNarrowWidth) {
+    return (
+      <section aria-label={leftTitle} style={{ padding: '0 14px' }}>
+        <SubduedLine>{leftTitle}</SubduedLine>
+        <FinancialText
+          as="div"
+          data-testid="still-to-pay"
+          style={{
+            fontSize: 30,
+            fontWeight: 600,
+            letterSpacing: '-.03em',
+            lineHeight: 1.15,
+          }}
+        >
+          <PrivacyFilter>{leftText}</PrivacyFilter>
+        </FinancialText>
+        <SubduedLine>
+          <PrivacyFilter>{paidText}</PrivacyFilter>
+        </SubduedLine>
+        {bar}
+        {toCome.count > 0 && (
+          <SubduedLine style={{ marginTop: 8 }}>
+            <PrivacyFilter>
+              {t('{{amount}} still to come in', { amount: text.total(toCome) })}
+            </PrivacyFilter>
+          </SubduedLine>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section
+      aria-label={t('{{month}} so far', { month })}
+      style={{
+        display: 'grid',
+        gridTemplateColumns: atLeastMediumWidth
+          ? '1.5fr 1.3fr 1fr 1fr'
+          : '1fr 1fr',
+        gap: 1,
+        flexShrink: 0,
+        border: `1px solid ${theme.tableBorder}`,
+        borderRadius: 6,
+        overflow: 'hidden',
+        backgroundColor: theme.tableBorder,
+      }}
+    >
+      <SummaryFigure
+        title={leftTitle}
+        value={<PrivacyFilter>{leftText}</PrivacyFilter>}
+        testId="still-to-pay"
+        note={
+          <>
+            {left.count > 0 &&
+              `${t('{{count}} payments', {
+                count: left.count,
+                defaultValue_one: '{{count}} payment',
+              })} · `}
+            <PrivacyFilter>{paidText}</PrivacyFilter>
+          </>
+        }
+      >
+        {bar}
+      </SummaryFigure>
+      <SummaryFigure
+        title={t('Next due')}
+        value={next ? text.name(next) : t('Nothing')}
+        note={
+          next && (
+            <>
+              {text.state(next)} ·{' '}
+              <PrivacyFilter>
+                {text.amount(next.amount, next.isAbout)}
+              </PrivacyFilter>
+            </>
+          )
+        }
+      />
+      <SummaryFigure
+        title={t('Overdue')}
+        value={<PrivacyFilter>{text.total(overdue)}</PrivacyFilter>}
+        color={overdue.count > 0 ? theme.numberNegative : undefined}
+        note={
+          overdue.count > 0
+            ? t('{{count}} payments', {
+                count: overdue.count,
+                defaultValue_one: '{{count}} payment',
+              })
+            : t('Nothing overdue')
+        }
+      />
+      <SummaryFigure
+        title={t('Still to come in')}
+        value={<PrivacyFilter>{text.total(toCome)}</PrivacyFilter>}
+        color={toCome.amount > 0 ? theme.numberPositive : undefined}
+        note={
+          toCome.count === 0 ? (
+            <Trans>Nothing expected</Trans>
+          ) : (
+            nextIncome?.date != null &&
+            `${text.name(nextIncome)} · ${text.day(nextIncome.date)}`
+          )
+        }
+      />
+    </section>
+  );
+}

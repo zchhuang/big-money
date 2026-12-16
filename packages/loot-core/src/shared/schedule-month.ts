@@ -166,6 +166,177 @@ export function getScheduleMonth({
   };
 }
 
+/**
+ * The first date after `after` that a schedule still expects a payment on, for
+ * schedules a month has nothing left of. Null when it has no more dates.
+ */
+export function getNextExpected({
+  schedule,
+  transactions,
+  accounts,
+  after,
+}: {
+  schedule: MonthSchedule;
+  /** All that are linked to it; others are passed over. */
+  transactions: readonly ScheduleTransaction[];
+  accounts: ScheduleAccounts;
+  after: string;
+}): ScheduleOccurrence | null {
+  if (schedule.next_date == null) {
+    return null;
+  }
+  return (
+    getOccurrences({
+      schedule,
+      transactions,
+      flow: getFlow(schedule, accounts),
+      start: monthUtils.addDays(after, 1),
+      end: getEndOfSearch(schedule, transactions, after),
+      // Nothing after `after` is late yet.
+      today: after,
+    }).find(({ date, state }) => date > after && state === 'upcoming') ?? null
+  );
+}
+
+/** Late enough to have a date nothing paid yet, however far ahead is paid. */
+function getEndOfSearch(
+  schedule: MonthSchedule,
+  transactions: readonly ScheduleTransaction[],
+  from: string,
+) {
+  const { payments } = readPayments(schedule, transactions);
+  const lastDay = [from, schedule.next_date, ...payments.map(p => p.date)]
+    .filter(date => date != null)
+    .reduce((last, date) => (date > last ? date : last));
+  return monthUtils.addDays(
+    lastDay,
+    Math.max(62, Math.ceil(getPeriodDays(schedule) * 2)),
+  );
+}
+
+export type NextOwed = {
+  /** The first date from the one the app waits on that nothing paid yet. */
+  date: string;
+  /** A payment on that date, or on `today`, would be for it and no other. */
+  canPost: boolean;
+  canPostToday: boolean;
+  /** There is a later date to move on to. */
+  canSkip: boolean;
+};
+
+/**
+ * The only date of a schedule that can be posted or skipped: the app keeps one
+ * place per schedule, so dates are dealt with in order. The page offers what
+ * this says, and the server asks it again before it changes anything.
+ */
+export function getNextOwed(options: NextOwedOptions): NextOwed | null {
+  const { schedule, transactions, today } = options;
+  const known = readPayments(schedule, transactions);
+  if (known.owed?.today !== today) {
+    known.owed = { today, next: findNextOwed(options) };
+  }
+  return known.owed.next;
+}
+
+type NextOwedOptions = {
+  schedule: MonthSchedule;
+  /** All that are linked to it; others are passed over. */
+  transactions: readonly ScheduleTransaction[];
+  today: string;
+};
+
+function findNextOwed({
+  schedule,
+  transactions,
+  today,
+}: NextOwedOptions): NextOwed | null {
+  const { next_date } = schedule;
+  if (next_date == null || schedule.completed) {
+    return null;
+  }
+  const end = getEndOfSearch(schedule, transactions, next_date);
+  const read = (linked: readonly ScheduleTransaction[]) =>
+    getOccurrences({
+      schedule,
+      transactions: linked,
+      flow: 'payment',
+      start: next_date,
+      end,
+      today,
+    });
+
+  const owed = read(transactions).find(
+    ({ date, state }) => date >= next_date && state !== 'paid',
+  );
+  if (owed == null) {
+    return null;
+  }
+  const { payments } = readPayments(schedule, transactions);
+  const isPaidOn = (date: string) => {
+    const payment: ScheduleTransaction = {
+      id: 'the-payment-to-post',
+      schedule: schedule.id,
+      account: schedule._account ?? '',
+      date,
+      amount: getExpectedAmount(schedule).amount ?? 0,
+    };
+    return read([...payments, payment]).some(
+      occurrence =>
+        occurrence.date === owed.date &&
+        occurrence.transactions.includes(payment),
+    );
+  };
+  return {
+    date: owed.date,
+    canPost: isPaidOn(owed.date),
+    canPostToday: isPaidOn(today),
+    canSkip: getDates(schedule, owed.date, end).some(date => date > owed.date),
+  };
+}
+
+/**
+ * Dates the schedules moved past with no payment linked, in any month. Only
+ * from the day a schedule was made, as nothing was expected before it; or, where
+ * that is not known, from the first date paid.
+ */
+export function getUnmatched({
+  schedules,
+  transactions,
+  accounts,
+  createdDates,
+  start,
+  end,
+  today,
+}: Omit<ScheduleMonthOptions, 'month'> & {
+  /** By schedule id. */
+  createdDates: Readonly<Record<ScheduleEntity['id'], string>>;
+  start: string;
+  end: string;
+}): ScheduleOccurrence[] {
+  return schedules.flatMap(schedule => {
+    const { byDate, others } = readPayments(schedule, transactions);
+    const began =
+      createdDates[schedule.id] ??
+      [...byDate.keys(), ...others.map(({ date }) => date)].sort()[0];
+    return began == null
+      ? []
+      : getOccurrences({
+          schedule,
+          transactions,
+          flow: getFlow(schedule, accounts),
+          start,
+          end,
+          today,
+        }).filter(
+          ({ date, state }) =>
+            state === 'unmatched' &&
+            date >= began &&
+            date >= start &&
+            date <= end,
+        );
+  });
+}
+
 export function sumOccurrences(
   occurrences: readonly ScheduleOccurrence[],
 ): MonthTotal {
@@ -193,6 +364,8 @@ type SchedulePayments = {
   payments: ScheduleTransaction[];
   byDate: Map<string, ScheduleTransaction[]>;
   others: ScheduleTransaction[];
+  /** See `getNextOwed`, as it was asked last. */
+  owed?: { today: string; next: NextOwed | null };
 };
 
 /**
@@ -342,7 +515,11 @@ function getOccurrences({
   ];
 }
 
-function getExpectedAmount({ _amount, _amountOp }: MonthSchedule) {
+/** What a schedule expects each time, before anything is paid. */
+export function getExpectedAmount({
+  _amount,
+  _amountOp,
+}: Pick<MonthSchedule, '_amount' | '_amountOp'>) {
   if (_amount == null) {
     return { amount: null, isAbout: false, range: null };
   }
