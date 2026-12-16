@@ -61,6 +61,8 @@ export function MergeUnusedPayeesModal({
       await send('payees-merge', {
         targetId: targetPayee.id,
         mergeIds: payees.map(payee => payee.id),
+        // The checkbox below decides it.
+        keepBankNames: false,
       });
 
       let ruleId;
