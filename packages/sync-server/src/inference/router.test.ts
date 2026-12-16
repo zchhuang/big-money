@@ -388,6 +388,66 @@ describe('/inference/categorize', () => {
     },
   );
 
+  it('asks about every name only once the owner turned that on, and not after', async () => {
+    const ids = ingest('genericAdmin', {
+      shop: { counterparty: { name: 'Corner Fixture', kind: 'merchant' } },
+      zelle: {
+        description: 'ZELLE TO BEN FIXTURE 4417882',
+        transferHint: true,
+      },
+    });
+    const body = { transactions: Object.values(ids), categories };
+    await change(OWNER, { enabled: true, geminiKey: KEY });
+    // On the free tier it needs the permission for business names first.
+    const early = await change(OWNER, { sendAllNames: true });
+    expect(early.status).toBe(400);
+    await change(OWNER, { freeMerchantConsent: true });
+    await categorize(OWNER, body);
+    expect(provider.received).toEqual([]);
+
+    const saved = await change(OWNER, { sendAllNames: true });
+    expect(saved.body.data.sendAllNames).toBe(true);
+    provider.answerJson(
+      200,
+      geminiReply(
+        '{"answers":[{"item":1,"category":"Groceries"},{"item":2,"category":null}]}',
+      ),
+    );
+    const response = await categorize(OWNER, body);
+    expect(response.body.data).toMatchObject({
+      answers: {
+        [ids.shop]: { kind: 'answer', value: 'Groceries' },
+        [ids.zelle]: { kind: 'abstained' },
+      },
+      provenance: { task: 'categorize-names', version: 1 },
+    });
+    const sent = provider.received[0].body as { input: string };
+    expect(JSON.parse(sent.input).items).toEqual([
+      { item: 1, business: 'Corner Fixture', money: 'out' },
+      { item: 2, business: 'ZELLE TO BEN FIXTURE', money: 'out' },
+    ]);
+
+    // Taking back the first takes this along, and it does not return with it.
+    await change(OWNER, { freeMerchantConsent: false });
+    const again = await change(OWNER, { freeMerchantConsent: true });
+    expect(again.body.data.sendAllNames).toBe(false);
+    const after = await categorize(OWNER, body);
+    expect(after.body.data.answers[ids.shop]).toEqual({ kind: 'skipped' });
+    expect(provider.received).toHaveLength(1);
+  });
+
+  it('forgets that every name may be sent when the key changes', async () => {
+    await change(OWNER, { enabled: true, geminiKey: KEY, geminiTier: 'paid' });
+    await change(OWNER, { sendAllNames: true });
+    const other = await change(OWNER, {
+      geminiKey: 'fixture-gemini-key-0002',
+      geminiTier: 'paid',
+    });
+    expect(other.body.data.sendAllNames).toBe(false);
+    const both = await change(OWNER, { geminiKey: KEY, sendAllNames: true });
+    expect(both.status).toBe(400);
+  });
+
   it('answers once for a bank transaction named twice', async () => {
     const { market } = ingest('genericAdmin', {
       market: merchant('Fixture Market'),

@@ -52,6 +52,7 @@ const DEFAULTS: InferenceSettings = {
   localModel: null,
   dailyCap: DEFAULT_DAILY_CAP,
   freeMerchantConsent: false,
+  sendAllNames: false,
 };
 
 export function readInferenceSettings(
@@ -129,17 +130,18 @@ export function createInferenceSettingsService(
       }
       settings.dailyCap = raw.dailyCap;
     }
-    if (raw.freeMerchantConsent !== undefined) {
+    for (const consent of ['freeMerchantConsent', 'sendAllNames'] as const) {
+      const isAgreed = raw[consent];
+      if (isAgreed === undefined) continue;
       // Agreed to on its own, about what is saved: never beside a change to
       // who would read it.
       if (
-        typeof raw.freeMerchantConsent !== 'boolean' ||
-        (raw.freeMerchantConsent &&
-          ASKS_AGAIN.some(field => raw[field] !== undefined))
+        typeof isAgreed !== 'boolean' ||
+        (isAgreed && ASKS_AGAIN.some(field => raw[field] !== undefined))
       ) {
         fail('invalid-inference-settings');
       }
-      settings.freeMerchantConsent = raw.freeMerchantConsent;
+      settings[consent] = isAgreed;
     }
     if (raw.localAddress !== undefined) {
       const address = readLocalAddress(raw.localAddress);
@@ -188,6 +190,17 @@ export function createInferenceSettingsService(
           next.geminiTier !== previous.geminiTier
         ) {
           next.freeMerchantConsent = false;
+          next.sendAllNames = false;
+        }
+        // All names is business names and more: not without the first, and
+        // not back by itself when the first is given again.
+        if (
+          next.provider === 'gemini' &&
+          next.geminiTier === 'free' &&
+          !next.freeMerchantConsent
+        ) {
+          if (settings.sendAllNames) fail('invalid-inference-settings');
+          next.sendAllNames = false;
         }
         // What failed was the setup before this one.
         if (RETRIES_AT_ONCE.some(field => isChanged(raw, field))) {

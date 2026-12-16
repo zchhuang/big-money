@@ -105,10 +105,10 @@ function describeAuto(
       : t('{{count}} still need a category.', { count: left })
     : left === 1
       ? t(
-          '1 has no suggestion, so choose its category yourself. AI skips transfers, payments to people, unrecognized businesses and anything it is unsure about.',
+          '1 has no suggestion, so choose its category yourself. AI leaves out what Settings does not let it see and anything it is unsure about.',
         )
       : t(
-          '{{count}} have no suggestion, so choose those yourself. AI skips transfers, payments to people, unrecognized businesses and anything it is unsure about.',
+          '{{count}} have no suggestion, so choose those yourself. AI leaves out what Settings does not let it see and anything it is unsure about.',
           { count: left },
         );
   return done ? `${done} ${rest}` : rest;
@@ -116,6 +116,14 @@ function describeAuto(
 
 /** A derived row (an opening, a fee) has a second colon: AI never sees it. */
 const LINKED_BANK_ROW = /^big-money:[^:]+$/;
+
+/** Whether the server kept the AI from being asked, which Settings can change. */
+export function isWithheldFromAi({
+  importedId,
+  state,
+}: Pick<ReviewQueueItem, 'importedId' | 'state'>) {
+  return LINKED_BANK_ROW.test(importedId ?? '') && state === 'pending';
+}
 
 /** Why Categorize left this row as it was, when the AI itself was working. */
 export function describeNoSuggestion(
@@ -142,7 +150,7 @@ export function describeNoSuggestion(
       );
     default:
       return t(
-        'Not categorized: AI skips transfers, payments to people and unrecognized businesses. Choose a category yourself.',
+        'Not categorized: AI was not asked, as this can be a transfer, a person or a business your bank connection does not recognize. Settings says which of these AI may see.',
       );
   }
 }

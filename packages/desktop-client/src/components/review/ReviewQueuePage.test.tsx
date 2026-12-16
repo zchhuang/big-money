@@ -609,7 +609,7 @@ describe('ReviewQueuePage', () => {
   it.each([
     [{}, /only looks at transactions from a linked bank/],
     [{ importedId: 'big-money:fee:1' }, /from a linked bank/],
-    [{ importedId: 'big-money:1' }, /AI skips transfers/],
+    [{ importedId: 'big-money:1' }, /AI was not asked.*Open Settings/],
     [{ importedId: 'big-money:1', state: 'abstained' }, /was not sure/],
     [{ importedId: 'big-money:1', state: 'rejected' }, /you dismissed/],
     [{ importedId: 'big-money:1', state: 'retry' }, /no usable answer/],
