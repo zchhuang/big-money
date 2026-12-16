@@ -379,6 +379,7 @@ function mockSchedules(): db.DbSchedule[] {
       tombstone: 0,
       name: 'Mock Schedule 1',
       custom_upcoming_length: null,
+      kind: null,
       sort_order: 0,
     },
     {
@@ -390,6 +391,7 @@ function mockSchedules(): db.DbSchedule[] {
       tombstone: 0,
       name: 'Mock Schedule 2',
       custom_upcoming_length: null,
+      kind: null,
       sort_order: 0,
     },
   ];

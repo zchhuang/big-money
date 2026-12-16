@@ -24,6 +24,7 @@ import type {
 import { Checkbox, FormField, FormLabel } from '#components/forms';
 import { OpSelect } from '#components/rules/RuleEditor';
 import { CustomUpcomingLength } from '#components/schedules/CustomUpcomingLength';
+import { ScheduleKindField } from '#components/schedules/ScheduleKindField';
 import { DateSelect } from '#components/select/DateSelect';
 import { RecurringSchedulePicker } from '#components/select/RecurringSchedulePicker';
 import { SelectedItemsButton } from '#components/table';
@@ -43,6 +44,7 @@ export type ScheduleFormFields = {
   date: null | string | RecurConfig;
   posts_transaction: boolean;
   custom_upcoming_length: null | string;
+  kind: ScheduleEntity['kind'];
   name: null | string;
 };
 
@@ -76,6 +78,11 @@ export type ScheduleEditFormDispatch =
       type: 'set-field';
       field: 'custom_upcoming_length';
       value: string | null;
+    }
+  | {
+      type: 'set-field';
+      field: 'kind';
+      value: ScheduleEntity['kind'];
     }
   | {
       type: 'set-repeats';
@@ -243,6 +250,8 @@ export function ScheduleEditForm({
             )}
           </FormField>
         </SpaceBetween>
+
+        <ScheduleKindField fields={fields} dispatch={dispatch} />
 
         <View style={{ marginTop: 20 }}>
           <FormLabel title={t('Date')} />

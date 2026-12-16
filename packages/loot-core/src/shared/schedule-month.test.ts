@@ -50,7 +50,13 @@ function monthOf(
   return getScheduleMonth({
     schedules,
     transactions,
-    transferPayees: new Set(['to-savings']),
+    accounts: {
+      transferAccounts: new Map([
+        ['to-savings', 'savings'],
+        ['to-loan', 'car-loan'],
+      ]),
+      loanAccounts: new Set(['car-loan']),
+    },
     month,
     today,
   });
@@ -459,6 +465,21 @@ describe('the totals', () => {
     expect(month.toCome).toMatchObject({ amount: 300000, count: 1 });
   });
 
+  it('count paying off a loan as a payment, once', () => {
+    const month = monthOf(
+      [bill(monthly('2026-01-05'), '2027-01-05', { _payee: 'to-loan' })],
+      [
+        paid('2026-12-05', -1000, { id: 'out', transfer_id: 'in' }),
+        paid('2026-12-05', 1000, {
+          id: 'in',
+          account: 'car-loan',
+          transfer_id: 'out',
+        }),
+      ],
+    );
+    expect(month.paid).toMatchObject({ amount: -1000, count: 1 });
+  });
+
   it('take the leaving side of a transfer that names no account', () => {
     const month = monthOf(
       [
@@ -527,6 +548,20 @@ describe('the totals', () => {
     );
     expect(month.paid.count).toBe(0);
     expect(month.received).toMatchObject({ amount: 3000, count: 1 });
+  });
+
+  it('keep a bill a bill when money comes back for it', () => {
+    const month = monthOf(
+      [
+        bill(monthly('2026-01-10'), '2027-01-10', {
+          _amount: null,
+          kind: 'bill',
+        }),
+      ],
+      [paid('2026-12-10', 3000)],
+    );
+    expect(month.received.count).toBe(0);
+    expect(month.paid).toMatchObject({ amount: 3000, count: 1 });
   });
 
   it('say how many dates have no payment linked', () => {

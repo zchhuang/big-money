@@ -258,6 +258,42 @@ test.describe('Schedules', () => {
     await expect(page).toMatchThemeScreenshots();
   });
 
+  test('keeps the kind a person sets, and guesses only for a loan', async () => {
+    const openPhoneBills = async () => {
+      await schedulesPage.schedulesTableRow
+        .filter({ hasText: 'Phone bills' })
+        .click();
+      return page.getByTestId('schedule-edit-modal');
+    };
+
+    let modal = await openPhoneBills();
+    await expect(modal.getByLabel('Kind')).toHaveText('Not set');
+    await modal.getByLabel('Kind').click();
+    await page.getByRole('button', { name: 'Subscription' }).click();
+    await modal.getByRole('button', { name: 'Save' }).click();
+    await expect(modal).toHaveCount(0);
+
+    modal = await openPhoneBills();
+    await expect(modal.getByLabel('Kind')).toHaveText('Subscription');
+    await modal.getByRole('button', { name: 'Cancel' }).click();
+
+    const added = await schedulesPage.addNewSchedule();
+    const form = added.locator;
+    // The account, not the "Create payee" option above it.
+    await added.payeeInput.pressSequentially('Mortgage');
+    await page.getByRole('option', { name: 'Mortgage', exact: true }).click();
+    await added.fill({ amount: 25 });
+    await added.amountInput.blur();
+    await expect(form.getByLabel('Kind')).toHaveText('Not set');
+    await expect(form.getByText('Probably a loan payment')).toBeVisible();
+
+    await form.getByRole('button', { name: 'Make positive' }).click();
+    await expect(
+      form.getByText('Read from the payee: one of your own accounts'),
+    ).toBeVisible();
+    await expect(form.getByLabel('Kind')).toHaveCount(0);
+  });
+
   test('right clicking a schedule opens context menu', async () => {
     const scheduleEditModal = await schedulesPage.addNewSchedule();
     await scheduleEditModal.fill({

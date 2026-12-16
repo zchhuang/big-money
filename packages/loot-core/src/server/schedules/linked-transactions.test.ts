@@ -55,6 +55,7 @@ async function readPaid() {
       {
         id: 'bill',
         completed: false,
+        kind: null,
         next_date: '2027-01-10',
         _account: null,
         _payee: 'landlord',
@@ -64,7 +65,7 @@ async function readPaid() {
       },
     ],
     transactions: data,
-    transferPayees: new Set(),
+    accounts: { transferAccounts: new Map(), loanAccounts: new Set() },
     month: '2026-12',
     today: '2026-12-15',
   }).paid;

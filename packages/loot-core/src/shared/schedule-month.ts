@@ -2,6 +2,8 @@ import { getScheduleDates } from '#server/schedules/occurrences';
 import type { RecurConfig, ScheduleEntity } from '#types/models';
 
 import * as monthUtils from './months';
+import { getScheduleKind } from './schedule-kind';
+import type { ScheduleAccounts } from './schedule-kind';
 import { getMatchingRange, matchPayments } from './schedule-matching';
 import { getScheduledAmount } from './schedules';
 
@@ -76,7 +78,7 @@ export type ScheduleMonth = {
 
 export type MonthSchedule = Pick<
   ScheduleEntity,
-  'id' | 'completed' | '_amountOp'
+  'id' | 'completed' | 'kind' | '_amountOp'
 > & {
   next_date: string | null;
   _account: string | null;
@@ -92,8 +94,7 @@ type ScheduleMonthOptions = {
    * a payment is for depends on the ones around it.
    */
   transactions: readonly ScheduleTransaction[];
-  /** Payees that stand for one of the owner's own accounts. */
-  transferPayees: ReadonlySet<string>;
+  accounts: ScheduleAccounts;
   /** `YYYY-MM` */
   month: string;
   today: string;
@@ -120,7 +121,7 @@ function getPeriodDays({ _date }: MonthSchedule) {
 export function getScheduleMonth({
   schedules,
   transactions,
-  transferPayees,
+  accounts,
   month,
   today,
 }: ScheduleMonthOptions): ScheduleMonth {
@@ -136,7 +137,7 @@ export function getScheduleMonth({
       getOccurrences({
         schedule,
         transactions,
-        flow: getFlow(schedule, transferPayees),
+        flow: getFlow(schedule, accounts),
         start: first,
         end: last,
         today,
@@ -176,17 +177,16 @@ export function sumOccurrences(
   };
 }
 
-/** A schedule without an amount is taken for a payment: its direction is unknown. */
+/**
+ * Paying off a loan is a payment, though the money moves between accounts.
+ * So is a schedule without an amount: its direction is unknown.
+ */
 function getFlow(
-  { _payee, _amount }: MonthSchedule,
-  transferPayees: ReadonlySet<string>,
+  schedule: MonthSchedule,
+  accounts: ScheduleAccounts,
 ): ScheduleFlow {
-  if (_payee != null && transferPayees.has(_payee)) {
-    return 'transfer';
-  }
-  return _amount != null && getScheduledAmount(_amount) > 0
-    ? 'income'
-    : 'payment';
+  const kind = getScheduleKind(schedule, accounts)?.kind;
+  return kind === 'income' || kind === 'transfer' ? kind : 'payment';
 }
 
 type SchedulePayments = {
@@ -291,7 +291,10 @@ function getOccurrences({
     null,
   );
   const getFlowOf = (amount: number | undefined) =>
-    schedule._amount == null && flow === 'payment' && (amount ?? 0) > 0
+    schedule._amount == null &&
+    schedule.kind == null &&
+    flow === 'payment' &&
+    (amount ?? 0) > 0
       ? 'income'
       : flow;
 

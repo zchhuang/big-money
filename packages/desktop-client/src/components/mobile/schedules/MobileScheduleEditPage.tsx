@@ -102,6 +102,7 @@ export function MobileScheduleEditPage() {
           id: state.schedule.id,
           posts_transaction: state.fields.posts_transaction,
           custom_upcoming_length: state.fields.custom_upcoming_length,
+          kind: state.fields.kind,
           name: state.fields.name,
         },
         conditions,
