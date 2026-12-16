@@ -368,6 +368,7 @@ test.describe('Schedules', () => {
       });
 
     await schedulesPage.performAction(on('Jan 1'), 'Post transaction today');
+    await expect(on('Jan 1')).toHaveCount(0);
     await schedulesPage.openMenu(on('Jan 15'));
     await expect(page.getByRole('menu')).toContainText(
       'Post or skip Jan 8 first',
@@ -379,7 +380,10 @@ test.describe('Schedules', () => {
       on('Jan 8'),
       'Post transaction for Jan 8',
     );
+    // Paid and skipped dates fold away once the page has read the change.
+    await expect(on('Jan 8')).toHaveCount(0);
     await schedulesPage.performAction(on('Jan 15'), 'Skip Jan 15');
+    await expect(on('Jan 15')).toHaveCount(0);
     await schedulesPage.openMenu(on('Jan 22'));
     await expect(page.getByRole('menu')).toContainText('Skip Jan 22');
     await page.keyboard.press('Escape');
