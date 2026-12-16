@@ -358,8 +358,12 @@ function getExpectedAmount({ _amount, _amountOp }: MonthSchedule) {
 
 type Expanded = { start: string; end: string; dates: string[] };
 
-/** Dates worked out so far, as every month shown needs the whole history. */
-const expandedDates = new WeakMap<RecurConfig, Expanded>();
+/**
+ * Dates worked out so far, as every month shown needs the whole history. By what
+ * the recurrence says, as each change reads the schedules anew.
+ */
+const expandedDates = new Map<string, Expanded>();
+const MOST_EXPANDED = 1000;
 
 function expandDates(date: RecurConfig | string, start: string, end: string) {
   if (typeof date === 'string') {
@@ -368,7 +372,8 @@ function expandDates(date: RecurConfig | string, start: string, end: string) {
   const config = date.skipWeekend
     ? { ...date, weekendSolveMode: date.weekendSolveMode ?? 'after' }
     : date;
-  const known = expandedDates.get(date);
+  const key = JSON.stringify(config);
+  const known = expandedDates.get(key);
   const expanded: Expanded = known
     ? {
         start: start < known.start ? start : known.start,
@@ -390,7 +395,10 @@ function expandDates(date: RecurConfig | string, start: string, end: string) {
         ],
       }
     : { start, end, dates: getScheduleDates(config, { start, end }) };
-  expandedDates.set(date, expanded);
+  if (expandedDates.size >= MOST_EXPANDED) {
+    expandedDates.clear();
+  }
+  expandedDates.set(key, expanded);
   return expanded.dates.filter(day => day >= start && day <= end);
 }
 
