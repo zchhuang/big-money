@@ -2,7 +2,7 @@ import { MemoryRouter } from 'react-router';
 
 import type { DiscoverScheduleEntity } from '@actual-app/core/types/models';
 import { onlineManager } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import {
@@ -56,6 +56,8 @@ let suggestions: unknown[];
 let created: unknown[];
 let linked: unknown[];
 let canLink: boolean;
+let transactions: unknown[];
+let changes: unknown[];
 
 beforeEach(() => {
   schedules = [
@@ -66,6 +68,8 @@ beforeEach(() => {
   created = [];
   linked = [];
   canLink = true;
+  transactions = [];
+  changes = [];
   setHandlers({
     'accounts-get': () => [
       { id: 'checking', name: 'Fixture Checking', offbudget: 0, closed: 0 },
@@ -80,6 +84,13 @@ beforeEach(() => {
       // A reply the page cannot use, as when the engine fails.
       return canLink ? { filters: [{ amount: -999 }] } : undefined;
     },
+    'schedule/post-transaction': args => {
+      changes.push(args);
+      return { error: 'date-changed' };
+    },
+    'schedule/skip-next-date': args => {
+      changes.push(args);
+    },
     'transactions-batch-update': args => {
       linked.push(args);
     },
@@ -91,7 +102,10 @@ beforeEach(() => {
             ? schedules
             : JSON.stringify(args).includes('999')
               ? [{ id: 'past-payment' }]
-              : [],
+              : table === 'transactions' &&
+                  JSON.stringify(args).includes('transfer_id')
+                ? transactions
+                : [],
         dependencies: [table],
       };
     },
@@ -103,16 +117,15 @@ afterEach(() => {
 });
 
 function renderPage() {
+  const store = createTestAppStore();
   render(
-    <TestProviders
-      store={createTestAppStore()}
-      queryClient={createTestQueryClient()}
-    >
+    <TestProviders store={store} queryClient={createTestQueryClient()}>
       <MemoryRouter>
         <Schedules />
       </MemoryRouter>
     </TestProviders>,
   );
+  return store;
 }
 
 it('says an amount is unknown instead of showing zero, with no network', async () => {
@@ -170,4 +183,52 @@ it('links the past payments on a second try, without a second schedule', async (
   expect(linked).toEqual([
     { updated: [{ id: 'past-payment', schedule: 'new-schedule' }] },
   ]);
+});
+
+it('finds a schedule by a date typed the way dates are set to show', async () => {
+  renderPage();
+  await screen.findByTestId('still-to-pay');
+  await userEvent.type(
+    screen.getByPlaceholderText('Search name, account or amount'),
+    '01/05/2017',
+  );
+  expect(screen.getAllByTestId('row')).toHaveLength(1);
+  expect(screen.getByRole('row', { name: /Fixture Rent/ })).toBeInTheDocument();
+});
+
+it('acts on the date a row shows, and says when that was refused', async () => {
+  // Owed since October, and October was paid: November is the one to act on.
+  schedules = [schedule('Rent', '2016-10-10', -50_000)];
+  transactions = [
+    {
+      id: 'october',
+      schedule: 'Rent',
+      account: 'checking',
+      date: '2016-10-10',
+      amount: -50_000,
+      parent_id: null,
+      transfer_id: null,
+    },
+  ];
+  const store = renderPage();
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Skip Fixture Rent on Nov 10' }),
+  );
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Post Fixture Rent for Nov 10' }),
+  );
+  await waitFor(() =>
+    expect(changes).toEqual([
+      { id: 'Rent', date: '2016-11-10' },
+      { id: 'Rent', date: '2016-11-10' },
+    ]),
+  );
+  // The fake backend refuses the payment, as for a page that is behind.
+  await waitFor(() =>
+    expect(
+      store
+        .getState()
+        .notifications.notifications.map(({ message }) => message),
+    ).toEqual([expect.stringContaining('nothing was done')]),
+  );
 });

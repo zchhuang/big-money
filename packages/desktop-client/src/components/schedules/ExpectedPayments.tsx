@@ -124,7 +124,10 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
           ? [
               text.state(row),
               text.amount(row.amount, row.isAbout),
-              row.date == null ? null : text.day(row.date),
+              ...row.occurrences.flatMap(({ date }) => [
+                text.day(date),
+                text.typedDay(date),
+              ]),
             ]
           : []),
       ]);
@@ -140,7 +143,10 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
       }),
       paid: t('Paid in {{month}}', { month: text.monthName(month) }),
       unmatched: t('No payment linked'),
+      earlier: t('Earlier dates with no payment linked'),
     };
+    const isMissing = (group: RowGroup) =>
+      group === 'unmatched' || group === 'earlier';
     const isLookingFor = filters.state != null || filters.search !== '';
     const accounts = new Map(
       [...payments.rows, ...payments.completed].flatMap(
@@ -181,12 +187,12 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
                 title={titles[group]}
                 rows={groupRows}
                 text={text}
-                hasTotal={group !== 'after' && group !== 'unmatched'}
+                hasTotal={group !== 'after' && !isMissing(group)}
                 isFolded={
-                  (group === 'paid' || group === 'unmatched') && !isLookingFor
+                  (group === 'paid' || isMissing(group)) && !isLookingFor
                 }
                 note={
-                  group === 'unmatched' && (
+                  isMissing(group) && (
                     <Trans>
                       The app moved past these dates and no payment is linked to
                       them. They were skipped, or paid without being linked, so

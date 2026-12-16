@@ -20,7 +20,20 @@ export function useScheduleActions({ id }: Pick<ScheduleEntity, 'id'>) {
 
   async function run(change: () => Promise<unknown>, done?: string) {
     try {
-      await change();
+      const result = await change();
+      if (isRefused(result)) {
+        dispatch(
+          addNotification({
+            notification: {
+              type: 'warning',
+              message: t(
+                'This schedule has changed since, so nothing was done. Check its dates and try again.',
+              ),
+            },
+          }),
+        );
+        return;
+      }
       if (done) {
         showUndoNotification({ message: done });
       }
@@ -47,10 +60,12 @@ export function useScheduleActions({ id }: Pick<ScheduleEntity, 'id'>) {
         );
       }
     },
-    post: () => run(() => send('schedule/post-transaction', { id })),
-    postToday: () =>
-      run(() => send('schedule/post-transaction', { id, today: true })),
-    skip: () => run(() => send('schedule/skip-next-date', { id })),
+    post: (date: string) =>
+      run(() => send('schedule/post-transaction', { id, date })),
+    postToday: (date: string) =>
+      run(() => send('schedule/post-transaction', { id, date, today: true })),
+    skip: (date: string) =>
+      run(() => send('schedule/skip-next-date', { id, date })),
     complete: () =>
       run(() => send('schedule/update', { schedule: { id, completed: true } })),
     restart: () =>
@@ -66,4 +81,9 @@ export function useScheduleActions({ id }: Pick<ScheduleEntity, 'id'>) {
         t('Schedule deleted successfully'),
       ),
   };
+}
+
+/** The date named was no longer the one to act on. */
+function isRefused(result: unknown) {
+  return typeof result === 'object' && result != null && 'error' in result;
 }

@@ -84,11 +84,7 @@ export function ExpectedListRow({ row, text }: ExpectedListRowProps) {
         </div>
       </div>
       <div onClick={event => event.stopPropagation()}>
-        <ScheduleMenuButton
-          schedule={row.schedule}
-          name={name}
-          rowRef={rowRef}
-        />
+        <ScheduleMenuButton row={row} text={text} rowRef={rowRef} />
       </div>
     </li>
   );

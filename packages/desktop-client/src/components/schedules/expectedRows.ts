@@ -9,11 +9,14 @@ import type {
 import {
   getExpectedAmount,
   getNextExpected,
+  getNextOwed,
   getScheduleMonth,
+  getUnmatched,
   sumOccurrences,
 } from '@actual-app/core/shared/schedule-month';
 import type {
   MonthTotal,
+  NextOwed,
   ScheduleFlow,
   ScheduleMonth,
   ScheduleOccurrence,
@@ -23,6 +26,8 @@ import type { ScheduleEntity } from '@actual-app/core/types/models';
 
 /** How far ahead counts as due soon. */
 const SOON_DAYS = 7;
+/** How many months back dates with no payment linked are listed. */
+const EARLIER_MONTHS = 12;
 
 /** What the list is divided into, in order. */
 export const ROW_GROUPS = [
@@ -32,6 +37,7 @@ export const ROW_GROUPS = [
   'after',
   'paid',
   'unmatched',
+  'earlier',
 ] as const;
 export type RowGroup = (typeof ROW_GROUPS)[number];
 
@@ -44,6 +50,8 @@ export type ExpectedRow = {
   payeeName: string | null;
   accountName: string | null;
   kind: ResolvedScheduleKind | null;
+  /** The one date that can be posted or skipped, on this row or another. */
+  owed: NextOwed | null;
   group: RowGroup;
   /** Null when the schedule has no date ahead of it. */
   date: string | null;
@@ -53,13 +61,14 @@ export type ExpectedRow = {
   amount: number | null;
   isAbout: boolean;
   range: { low: number; high: number } | null;
-  /** The date the app posts or skips next. */
+  /** The row starts with the date that can be posted or skipped. */
   isNext: boolean;
 };
 
+/** A schedule that is completed, or has no dates left. */
 export type CompletedRow = Pick<
   ExpectedRow,
-  'key' | 'schedule' | 'name' | 'payeeName' | 'accountName' | 'kind'
+  'key' | 'schedule' | 'name' | 'payeeName' | 'accountName' | 'kind' | 'owed'
 >;
 
 export type ExpectedPayments = {
@@ -81,14 +90,10 @@ type ExpectedPaymentsInput = {
  * This month's expected payments as rows. A schedule with nothing left this
  * month shows its next date, so every schedule still running is in the list.
  */
-export function buildExpectedPayments({
-  schedules,
-  transactions,
-  accounts,
-  accountNames,
-  payeeNames,
-  today,
-}: ExpectedPaymentsInput): ExpectedPayments {
+export function buildExpectedPayments(
+  input: ExpectedPaymentsInput,
+): ExpectedPayments {
+  const { schedules, transactions, accounts, today } = input;
   const month = monthUtils.monthFromDate(today);
   const lastDay = monthUtils.lastDayOfMonth(month);
   const soonEnd = monthUtils.addDays(today, SOON_DAYS);
@@ -111,7 +116,7 @@ export function buildExpectedPayments({
   }
 
   const rows = schedules.flatMap((schedule): ExpectedRow[] => {
-    const about = describe(schedule, { accounts, accountNames, payeeNames });
+    const about = describe(schedule, input);
     const toRow = (
       group: RowGroup,
       occurrences: ScheduleOccurrence[],
@@ -129,7 +134,7 @@ export function buildExpectedPayments({
         isAbout: total.isAbout,
         range: occurrences.length === 1 ? first.range : null,
         isNext:
-          first.date === schedule.next_date &&
+          first.date === about.owed?.date &&
           (first.state === 'overdue' ||
             first.state === 'due' ||
             first.state === 'upcoming'),
@@ -158,9 +163,7 @@ export function buildExpectedPayments({
       }),
     ];
 
-    const isWaiting = shown.some(
-      ({ group }) => group !== 'paid' && group !== 'unmatched',
-    );
+    const isWaiting = shown.some(isStillToCome);
     if (schedule.completed || isWaiting) {
       return shown;
     }
@@ -175,8 +178,8 @@ export function buildExpectedPayments({
     if (next) {
       return [...shown, toRow('after', [next])];
     }
-    // A single payment, made: nothing is left to list.
-    if (shown.some(({ group }) => group === 'paid')) {
+    // No dates left: it is with the completed ones, once nothing shows it.
+    if (schedule._date != null && schedule.next_date != null) {
       return shown;
     }
     const expected = getExpectedAmount(schedule);
@@ -195,15 +198,45 @@ export function buildExpectedPayments({
     ];
   });
 
+  const byId = new Map(schedules.map(schedule => [schedule.id, schedule]));
+  const earlier = getUnmatched({
+    schedules,
+    transactions,
+    accounts,
+    start: monthUtils.firstDayOfMonth(
+      monthUtils.subMonths(month, EARLIER_MONTHS),
+    ),
+    end: monthUtils.subDays(monthUtils.firstDayOfMonth(month), 1),
+    today,
+  }).flatMap((occurrence): ExpectedRow[] => {
+    const schedule = byId.get(occurrence.scheduleId);
+    return schedule
+      ? [
+          {
+            ...describe(schedule, input),
+            ...occurrence,
+            key: `${schedule.id}/earlier/${occurrence.date}`,
+            group: 'earlier',
+            occurrences: [occurrence],
+            isNext: false,
+          },
+        ]
+      : [];
+  });
+
+  const shownIds = new Set(rows.map(({ schedule }) => schedule.id));
   return {
     figures,
-    rows: rows.sort(byDate),
+    rows: [...rows, ...earlier].sort(byDate),
     completed: schedules
-      .filter(schedule => schedule.completed)
-      .map(schedule =>
-        describe(schedule, { accounts, accountNames, payeeNames }),
-      ),
+      .filter(({ id, completed }) => completed || !shownIds.has(id))
+      .map(schedule => describe(schedule, input)),
   };
+}
+
+/** Its date is owed or ahead: not paid, and not passed over. */
+export function isStillToCome({ group }: Pick<ExpectedRow, 'group'>) {
+  return group !== 'paid' && group !== 'unmatched' && group !== 'earlier';
 }
 
 /** Dates in order; a schedule without one comes last. */
@@ -214,10 +247,12 @@ function byDate(a: ExpectedRow, b: ExpectedRow) {
 function describe(
   schedule: ScheduleEntity,
   {
+    transactions,
     accounts,
     accountNames,
     payeeNames,
-  }: Pick<ExpectedPaymentsInput, 'accounts' | 'accountNames' | 'payeeNames'>,
+    today,
+  }: ExpectedPaymentsInput,
 ): CompletedRow {
   const payeeName = payeeNames.get(schedule._payee) ?? null;
   const name = schedule.name || payeeName;
@@ -228,6 +263,13 @@ function describe(
     payeeName: payeeName === name ? null : payeeName,
     accountName: accountNames.get(schedule._account) ?? null,
     kind: getScheduleKind(schedule, accounts),
+    owed: getNextOwed({
+      schedule,
+      transactions: transactions.filter(
+        transaction => transaction.schedule === schedule.id,
+      ),
+      today,
+    }),
   };
 }
 
@@ -274,6 +316,8 @@ export function getRowState(row: ExpectedRow): StateFilter {
     case 'later':
     case 'after':
       return 'upcoming';
+    case 'earlier':
+      return 'unmatched';
     default:
       return row.group;
   }

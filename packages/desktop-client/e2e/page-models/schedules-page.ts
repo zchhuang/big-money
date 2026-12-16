@@ -54,8 +54,12 @@ export class SchedulesPage {
       .click();
   }
 
-  async performAction(row: Locator, actionName: string) {
+  async openMenu(row: Locator) {
     await row.getByRole('button', { name: /^More for/ }).click();
+  }
+
+  async performAction(row: Locator, actionName: string) {
+    await this.openMenu(row);
     await this.page
       .getByRole('menu')
       .getByRole('button', { name: actionName, exact: true })

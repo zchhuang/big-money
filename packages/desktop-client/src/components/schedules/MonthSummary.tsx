@@ -7,6 +7,7 @@ import type { ScheduleMonth } from '@actual-app/core/shared/schedule-month';
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 
+import { isStillToCome } from './expectedRows';
 import type { ExpectedRow } from './expectedRows';
 import { SubduedLine } from './SubduedLine';
 import { SummaryFigure } from './SummaryFigure';
@@ -31,18 +32,16 @@ export function MonthSummary({ figures, rows, text }: MonthSummaryProps) {
       ? Math.min(1, Math.max(0, paid.amount / allAmount))
       : null;
 
-  const isAhead = ({ group, flow, occurrences }: ExpectedRow) =>
-    group !== 'paid' &&
-    group !== 'unmatched' &&
-    occurrences.every(({ state }) => state !== 'overdue') &&
-    flow !== 'income';
+  const isAhead = (row: ExpectedRow) =>
+    isStillToCome(row) &&
+    row.occurrences.every(({ state }) => state !== 'overdue') &&
+    row.flow !== 'income';
   const next = rows.find(isAhead);
   const nextIncome = rows.find(
-    ({ flow, group, date }) =>
-      flow === 'income' &&
-      group !== 'paid' &&
-      group !== 'unmatched' &&
-      date?.startsWith(figures.month),
+    row =>
+      row.flow === 'income' &&
+      isStillToCome(row) &&
+      row.date?.startsWith(figures.month),
   );
 
   const paidText =

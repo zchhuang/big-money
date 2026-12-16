@@ -11,7 +11,7 @@ import { ScheduleNameButton } from './ScheduleNameButton';
 import { useScheduleActions } from './useScheduleActions';
 import type { ScheduleText } from './useScheduleText';
 
-/** A schedule that is over, which can be started again. */
+/** A schedule that is over; a completed one can be started again. */
 export function CompletedSchedule({
   row,
   text,
@@ -49,14 +49,20 @@ export function CompletedSchedule({
             .join(' · ')}
         </div>
       </div>
-      <Button
-        variant="bare"
-        aria-label={t('Restart {{name}}', { name })}
-        onPress={() => void actions.restart()}
-      >
-        <Trans>Restart</Trans>
-      </Button>
-      <ScheduleMenuButton schedule={row.schedule} name={name} rowRef={rowRef} />
+      {row.schedule.completed ? (
+        <Button
+          variant="bare"
+          aria-label={t('Restart {{name}}', { name })}
+          onPress={() => void actions.restart()}
+        >
+          <Trans>Restart</Trans>
+        </Button>
+      ) : (
+        <span style={{ fontSize: 12 }}>
+          <Trans>No dates left</Trans>
+        </span>
+      )}
+      <ScheduleMenuButton row={row} text={text} rowRef={rowRef} />
     </li>
   );
 }

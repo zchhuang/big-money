@@ -24,11 +24,14 @@ import { undoable } from '#server/undo';
 import { RSchedule } from '#server/util/rschedule';
 import { currentDay, dayFromDate, parseDate, subDays } from '#shared/months';
 import { q } from '#shared/query';
+import { getNextOwed } from '#shared/schedule-month';
+import type { NextOwed, ScheduleTransaction } from '#shared/schedule-month';
 import {
   DEFAULT_UPCOMING_SCHEDULE_DAYS,
   extractScheduleConds,
   getDateWithSkippedWeekend,
   getHasTransactionsQuery,
+  getLinkedTransactionsQuery,
   getNextDate,
   getNextDateAfter,
   getScheduledAmount,
@@ -233,11 +236,14 @@ export async function setNextDate({
   conditions,
   reset,
   advance,
+  after,
 }: {
   id: string;
   conditions?;
   reset?: boolean;
   advance?: boolean;
+  /** With `advance`, the date to move past; the next date unless given. */
+  after?: string;
 }) {
   if (conditions == null) {
     const rule = await getRuleForSchedule(id);
@@ -256,7 +262,7 @@ export async function setNextDate({
   // Only do this if a date condition exists
   if (dateCond) {
     const newNextDate = advance
-      ? getNextDateAfter(dateCond, nextDate)
+      ? getNextDateAfter(dateCond, after ?? nextDate)
       : getNextDateFrom(dateCond, new Date());
 
     if (newNextDate != null && newNextDate !== nextDate) {
@@ -507,8 +513,42 @@ export async function deleteSchedule({ id }) {
   });
 }
 
-export async function skipNextDate({ id }) {
-  return setNextDate({ id, advance: true });
+/** Nothing was changed: the date asked for is not the one to act on now. */
+type DateActionError = { error: 'date-changed' | 'no-account' };
+
+/**
+ * What can be done about `date` now; null when it is no longer the first one
+ * owed. A page can show a schedule as it was before another device, or the
+ * daily run, changed it.
+ */
+async function getOwedOn(id: string, date: string): Promise<NextOwed | null> {
+  const schedule = await getSchedule(id);
+  if (schedule == null) {
+    return null;
+  }
+  const { data }: { data: ScheduleTransaction[] } = await aqlQuery(
+    getLinkedTransactionsQuery().filter({ schedule: id }),
+  );
+  const owed = getNextOwed({
+    schedule,
+    transactions: data,
+    today: currentDay(),
+  });
+  return owed?.date === date ? owed : null;
+}
+
+/** Moves past `date`, or past the next date when none is named. */
+export async function skipNextDate({
+  id,
+  date,
+}: {
+  id: string;
+  date?: string;
+}): Promise<DateActionError | void> {
+  if (date != null && !(await getOwedOn(id, date))?.canSkip) {
+    return { error: 'date-changed' };
+  }
+  return setNextDate({ id, advance: true, after: date });
 }
 
 async function getUpcomingDates({ config, count }) {
@@ -587,24 +627,33 @@ function onApplySync(oldValues, newValues) {
 // This is the service that move schedules forward automatically and
 // posts transactions
 
-async function postTransactionForSchedule({
+/** Pays `date`, or the next date when none is named, on that day or today. */
+export async function postTransactionForSchedule({
   id,
   today,
+  date,
 }: {
   id: string;
   today?: boolean;
-}) {
+  date?: string;
+}): Promise<DateActionError | void> {
   const { data } = await aqlQuery(q('schedules').filter({ id }).select('*'));
   const schedule = data[0];
   if (schedule == null || schedule._account == null) {
-    return;
+    return date == null ? undefined : { error: 'no-account' };
+  }
+  if (date != null) {
+    const owed = await getOwedOn(id, date);
+    if (!(today ? owed?.canPostToday : owed?.canPost)) {
+      return { error: 'date-changed' };
+    }
   }
 
   const transaction = {
     payee: schedule._payee,
     account: schedule._account,
     amount: getScheduledAmount(schedule._amount),
-    date: today ? currentDay() : schedule.next_date,
+    date: today ? currentDay() : (date ?? schedule.next_date),
     schedule: schedule.id,
     cleared: false,
   };

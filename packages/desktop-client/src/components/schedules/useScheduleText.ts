@@ -98,6 +98,7 @@ export function useScheduleText(today: string) {
             ? t('moved')
             : t('paid');
       case 'unmatched':
+      case 'earlier':
         return t('no payment linked');
       default:
         return row.occurrences.length > 1
@@ -138,6 +139,8 @@ export function useScheduleText(today: string) {
     amount,
     total,
     day,
+    /** In the owner's own format, as a date is typed. */
+    typedDay: (date: string) => monthUtils.format(date, dateFormat, locale),
     /** Empty for a date too far ahead for the weekday to matter. */
     weekday: (date: string) =>
       Math.abs(daysUntil(date)) > FAR_DAYS

@@ -6,55 +6,45 @@ import { Button } from '@actual-app/components/button';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { SvgDotsHorizontalTriple } from '@actual-app/components/icons/v1';
 import { styles } from '@actual-app/components/styles';
-import type { ScheduleEntity } from '@actual-app/core/types/models';
 
 import { useContextMenu } from '#hooks/useContextMenu';
 
+import type { CompletedRow, ExpectedRow } from './expectedRows';
+import { useDateActions } from './useDateActions';
 import { useScheduleActions } from './useScheduleActions';
+import type { ScheduleText } from './useScheduleText';
 
 type ScheduleMenuButtonProps = {
-  schedule: ScheduleEntity;
-  name: string;
+  row: CompletedRow | ExpectedRow;
+  text: ScheduleText;
   /** Right-clicking anywhere on it opens the same menu. */
   rowRef: RefObject<HTMLElement | null>;
 };
 
 /** Every action on a schedule, behind one button and a right-click. */
 export function ScheduleMenuButton({
-  schedule,
-  name,
+  row,
+  text,
   rowRef,
 }: ScheduleMenuButtonProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const { schedule } = row;
+  const name = text.name(row);
   const actions = useScheduleActions(schedule);
+  const dateActions = useDateActions(row, text);
 
   useContextMenu({
     triggerRef: rowRef,
     items: [
       { name: 'edit', text: t('Edit'), onClick: actions.edit },
-      {
-        name: 'post-transaction',
-        text: t('Post transaction'),
-        onClick: () => void actions.post(),
-      },
-      {
-        name: 'post-transaction-today',
-        text: t('Post transaction today'),
-        onClick: () => void actions.postToday(),
-      },
+      ...dateActions,
       {
         name: 'restart',
         text: t('Restart'),
         onClick: () => void actions.restart(),
         hidden: !schedule.completed,
-      },
-      {
-        name: 'skip',
-        text: t('Skip next scheduled date'),
-        onClick: () => void actions.skip(),
-        hidden: schedule.completed,
       },
       {
         name: 'complete',

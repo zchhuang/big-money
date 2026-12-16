@@ -23,6 +23,7 @@ export function ExpectedTableRow({ row, text }: ExpectedTableRowProps) {
   const { t } = useTranslation();
   const rowRef = useRef<HTMLTableRowElement>(null);
   const actions = useScheduleActions(row.schedule);
+  const { owed } = row;
   const name = text.name(row);
   const kind = text.kind(row);
   const range = text.range(row);
@@ -92,29 +93,35 @@ export function ExpectedTableRow({ row, text }: ExpectedTableRowProps) {
       {/* Its own buttons; a click beside them does not open the row. */}
       <td onClick={event => event.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 2 }}>
-          {row.isNext && row.group === 'now' && (
+          {row.group === 'now' && row.isNext && owed && (
             <>
-              <Button
-                variant="bare"
-                aria-label={t('Post {{name}}', { name })}
-                onPress={() => void actions.post()}
-              >
-                <Trans>Post</Trans>
-              </Button>
-              <Button
-                variant="bare"
-                aria-label={t('Skip {{name}}', { name })}
-                onPress={() => void actions.skip()}
-              >
-                <Trans>Skip</Trans>
-              </Button>
+              {owed.canPost && row.schedule._account != null && (
+                <Button
+                  variant="bare"
+                  aria-label={t('Post {{name}} for {{day}}', {
+                    name,
+                    day: text.day(owed.date),
+                  })}
+                  onPress={() => void actions.post(owed.date)}
+                >
+                  <Trans>Post</Trans>
+                </Button>
+              )}
+              {owed.canSkip && (
+                <Button
+                  variant="bare"
+                  aria-label={t('Skip {{name}} on {{day}}', {
+                    name,
+                    day: text.day(owed.date),
+                  })}
+                  onPress={() => void actions.skip(owed.date)}
+                >
+                  <Trans>Skip</Trans>
+                </Button>
+              )}
             </>
           )}
-          <ScheduleMenuButton
-            schedule={row.schedule}
-            name={name}
-            rowRef={rowRef}
-          />
+          <ScheduleMenuButton row={row} text={text} rowRef={rowRef} />
         </div>
       </td>
     </tr>
