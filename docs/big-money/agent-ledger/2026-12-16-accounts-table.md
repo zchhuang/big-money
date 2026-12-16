@@ -18,6 +18,8 @@
   them clears a selection that holds one.
 - **Found on the way:** the text of a selected row had the row's own color, so
   the payee vanished. `tableRowBackgroundHighlightText` is now the text color.
+- **Messages:** the bar raises the notification inset while it shows, or the
+  Undo message covers its last buttons.
 - **Checks:** see the PR's Testing section.
 - **Gotcha:** keyboard moves skip headings because only the table's own rows
   are given to the navigator; pass it transactions, never `RegisterRow`s.
