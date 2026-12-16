@@ -67,4 +67,33 @@ test.describe('Payees', () => {
       menu.getByRole('button', { name: 'Create rule' }),
     ).toBeVisible();
   });
+
+  test('a right-click acts on the payee under it, not on ticked ones elsewhere', async () => {
+    const row = (name: string) =>
+      page.getByTestId('row').filter({ hasText: name });
+    const tick = async (name: string) => {
+      await row(name).hover();
+      await row(name).getByTestId('select').click();
+    };
+    const deleteFromMenu = async (name: string) => {
+      await row(name).click({ button: 'right' });
+      await page
+        .getByRole('menu')
+        .getByRole('button', { name: 'Delete' })
+        .click();
+    };
+    await tick('Deposit');
+    await tick('Kroger');
+
+    await deleteFromMenu('Movies');
+    await expect(row('Movies')).toHaveCount(0);
+    await expect(row('Deposit')).toHaveCount(1);
+    await expect(row('Kroger')).toHaveCount(1);
+
+    // On a ticked payee it still acts on all of them.
+    await deleteFromMenu('Deposit');
+    await expect(row('Deposit')).toHaveCount(0);
+    await expect(row('Kroger')).toHaveCount(0);
+    await expect(row('Publix')).toHaveCount(1);
+  });
 });

@@ -929,6 +929,17 @@ export async function updatePayeeRenameRule(fromNames: string[], to: string) {
   }
 }
 
+/** The bank names, in lower case, that a rename rule already turns into a payee. */
+export function getRenamedBankNames(): Set<string> {
+  const names = new Set<string>();
+  for (const rule of getOneOfSetterRules('pre', 'imported_payee', 'payee', {
+    actionValue: null,
+  })) {
+    for (const name of rule.conditions[0].value) names.add(name.toLowerCase());
+  }
+  return names;
+}
+
 export function getProbableCategory(transactions) {
   const scores = new Map();
 
