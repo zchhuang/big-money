@@ -1538,7 +1538,7 @@ Contract: [CATEGORIZATION.md](CATEGORIZATION.md#the-standard-set).
 
 **Status:** renames and merges implemented on `claude/payee-names-last`, and
 store numbers and search on `claude/tidy-bank-names` (both 2026-12-16).
-Suggested names are not built.
+Names suggested by AI are on `claude/suggest-payee-names`.
 
 - **Decision:** a merchant's identity is its payee ID, resolved through
   `payee_mapping` after a merge. The payee's name is the alias. There is no
