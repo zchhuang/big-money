@@ -7,9 +7,9 @@ import * as monthUtils from './months';
  * a missed date just before one paid twice was paid late, but a date missed
  * long ago does not pull every payment since back by one.
  */
-const PASSED_OVER = 0.5;
+const PASSED_OVER = 0.43;
 /** Two whole payments on one date, rather than one each on two dates. */
-const SHARED = 1.1;
+const SHARED = 1.2;
 /** Another part of a payment made in parts. */
 const IN_PARTS = 0.1;
 /** Being for no date at all. */
