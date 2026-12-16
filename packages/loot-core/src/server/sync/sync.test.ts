@@ -4,6 +4,8 @@ import { getClock, Timestamp } from '@actual-app/crdt';
 import { aqlQuery } from '#server/aql';
 import * as db from '#server/db';
 import { loadMappings } from '#server/db/mappings';
+import { PostError } from '#server/errors';
+import * as postModule from '#server/post';
 import * as prefs from '#server/prefs';
 import { setReadOnlySession } from '#server/read-only';
 import { createSchedule, updateSchedule } from '#server/schedules/app';
@@ -17,6 +19,7 @@ import { isError } from './utils';
 
 import {
   applyMessages,
+  clearFullSyncTimeout,
   fullSync,
   receiveMessages,
   sendMessages,
@@ -33,6 +36,38 @@ afterEach(() => {
   setReadOnlySession(false);
   global.resetTime();
   setSyncingMode('disabled');
+});
+
+describe('when the server cannot be reached', () => {
+  it('tries again by itself, less and less often, until it answers', async () => {
+    void prefs.loadPrefs();
+    void prefs.savePrefs({ groupId: 'group' });
+    const post = vi
+      .spyOn(postModule, 'postBinary')
+      .mockRejectedValue(new PostError('network-failure'));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      clearFullSyncTimeout();
+      vi.useRealTimers();
+      post.mockRestore();
+    });
+
+    await fullSync();
+    expect(post).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(post).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(post).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(post).toHaveBeenCalledTimes(3);
+
+    post.mockImplementation(mockSyncServer.handleRequestBinary);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(post).toHaveBeenCalledTimes(4);
+    // It answered: no more attempts.
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(post).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe('Sync', () => {

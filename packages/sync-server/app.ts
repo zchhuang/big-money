@@ -17,6 +17,7 @@ import {
 } from './src/backups/startup-messages';
 import { config } from './src/load-config';
 import { migrationTitles, run as runMigrations } from './src/migrations';
+import { removeLeftoverTempFiles } from './src/util/atomic-write';
 
 // Held for the server's whole life, so a restore refuses to replace this
 // data folder under it and a second server waits (docs/big-money/BACKUP.md).
@@ -33,6 +34,8 @@ try {
   mkdirSync(dataDir, { recursive: true });
   serverLock = await acquireServerLock(dataDir);
   await removeStaleStagingAtStart(dataDir);
+  await removeLeftoverTempFiles(dataDir);
+  await removeLeftoverTempFiles(config.get('userFiles'));
   // Every upgrade gets a way back: a backup before pending migrations. The
   // desktop app waits as long as it takes, rather than give up on a server
   // that is about to start.

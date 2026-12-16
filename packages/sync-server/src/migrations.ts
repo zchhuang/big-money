@@ -3,6 +3,7 @@ import path from 'node:path';
 import { load } from 'migrate';
 
 import { config } from './load-config';
+import { createMigrationStore } from './migration-record';
 
 type MigrationCallback = (err?: Error) => void;
 type MigrationModule = {
@@ -63,7 +64,7 @@ export async function run(direction: 'up' | 'down' = 'up'): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       load(
         {
-          stateStore: migrationStatePath(),
+          stateStore: createMigrationStore(migrationStatePath()),
           migrations: migrationsModules,
         },
         (err, set) => {
