@@ -29,13 +29,13 @@ test.describe('Find in the desktop app', () => {
       page.evaluate(() =>
         [...(CSS.highlights.get('find-current') ?? [])].map(String),
       );
-    expect(await marked()).toEqual(['by hand']);
+    await expect.poll(marked).toEqual(['by hand']);
 
     await page.keyboard.press('Enter');
     await expect(bar.getByRole('status')).toHaveText(/^2 of \d+$/);
     await page.keyboard.press('Escape');
     await expect(bar).not.toBeVisible();
-    expect(await marked()).toEqual([]);
+    await expect.poll(marked).toEqual([]);
   });
 
   test('uses the search of a page that has one', async () => {
