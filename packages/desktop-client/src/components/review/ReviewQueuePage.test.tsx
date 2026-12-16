@@ -109,7 +109,7 @@ function serve(
   return calls;
 }
 
-function renderPage() {
+function renderPage(state?: { showAutomatic: boolean }) {
   const store = createTestAppStore();
   const queryClient = createTestQueryClient();
   queryClient.setQueryData(accountQueries.lists(), [
@@ -117,7 +117,7 @@ function renderPage() {
   ]);
   render(
     <TestProviders store={store} queryClient={queryClient}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[{ pathname: '/review', state }]}>
         <ReviewQueuePage />
       </MemoryRouter>
     </TestProviders>,
@@ -299,7 +299,8 @@ describe('ReviewQueuePage', () => {
         .filter(
           name =>
             name.startsWith('categorization-') &&
-            name !== 'categorization-ask-ai',
+            name !== 'categorization-ask-ai' &&
+            name !== 'categorization-automatic',
         ),
     ).toEqual(['categorization-queue']);
   });
@@ -749,5 +750,55 @@ describe('ReviewQueuePage', () => {
     renderPage();
     expect(await screen.findByText('Nothing to review')).toBeInTheDocument();
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+});
+
+describe('what was categorized automatically', () => {
+  const batches = [
+    {
+      run: 'run-1',
+      at: '2026-11-14T09:30:00.000Z',
+      items: ['Fixture Grocer', 'Fixture Rail'].map((payee, i) => ({
+        id: `auto-${i}`,
+        date: '2026-11-13',
+        payee,
+        account: 'checking',
+        amount: -2500,
+        category: i === 0 ? 'food' : 'travel',
+      })),
+    },
+  ];
+  const served = { 'categorization-automatic': async () => batches };
+  const undone = (calls: Calls) =>
+    calls
+      .filter(call => call.name === 'categorization-automatic-undo')
+      .map(call => call.args);
+
+  it('is folded until asked for, and undoes one or all', async () => {
+    const calls = serve({ items: [], undoable: null } as never, served);
+    renderPage();
+    const region = await screen.findByRole('region', {
+      name: 'Categorized automatically',
+    });
+    expect(within(region).queryByText('Fixture Grocer')).toBeNull();
+    await userEvent.click(within(region).getByRole('button', { name: 'Show' }));
+    expect(within(region).getByText('Groceries')).toBeVisible();
+
+    await userEvent.click(
+      within(region).getByRole('button', { name: 'Undo: Fixture Rail' }),
+    );
+    await waitFor(() => expect(undone(calls)).toEqual([{ ids: ['auto-1'] }]));
+    await userEvent.click(
+      await within(region).findByRole('button', { name: 'Undo all 2' }),
+    );
+    await waitFor(() =>
+      expect(undone(calls)[1]).toEqual({ ids: ['auto-0', 'auto-1'] }),
+    );
+  });
+
+  it('is open when the person came to see it', async () => {
+    serve({ items: [], undoable: null } as never, served);
+    renderPage({ showAutomatic: true });
+    expect(await screen.findByText('Fixture Grocer')).toBeVisible();
   });
 });

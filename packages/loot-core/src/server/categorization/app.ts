@@ -1,3 +1,4 @@
+import * as connection from '#platform/server/connection';
 import * as fs from '#platform/server/fs';
 import { createApp } from '#server/app';
 import { getCurrentAccountUserId } from '#server/budgetfiles/ownership';
@@ -6,11 +7,13 @@ import { mutator } from '#server/mutators';
 import * as prefs from '#server/prefs';
 import { undoable } from '#server/undo';
 
+import { listAutomatic, undoAutomatic } from './automatic';
 import { createReviewService } from './service';
 import type { ReviewApproval, ReviewShown, ReviewSplitLine } from './service';
 import { applyStandardSet } from './standard-set';
 import { reviewScope } from './storage';
 
+export type { AutomaticBatch, AutomaticItem } from './automatic';
 export type {
   ReviewAiPass,
   ReviewApproval,
@@ -50,6 +53,20 @@ function approve({
 function applySuggestions({ ids }: { ids: string[] }) {
   return service.applySuggestions(ids);
 }
+async function categorizeArrivals({ ids }: { ids: string[] }) {
+  const result = await service.categorizeArrivals(ids);
+  // Open transaction lists read again on this, as after a bank sync.
+  if (result.count > 0) {
+    connection.send('sync-event', {
+      type: 'success',
+      tables: ['transactions'],
+    });
+  }
+  return result;
+}
+function getAutomatic() {
+  return listAutomatic();
+}
 function reject({ items }: { items: ReviewShown[] }) {
   return service.reject(items);
 }
@@ -72,6 +89,9 @@ export type CategorizationHandlers = {
   'categorization-undo': typeof undo;
   'categorization-split': typeof split;
   'categorization-ask-ai': typeof askAi;
+  'categorization-arrivals': typeof categorizeArrivals;
+  'categorization-automatic': typeof getAutomatic;
+  'categorization-automatic-undo': typeof undoAutomatic;
   'categorization-apply-standard-set': typeof applyStandardSet;
 };
 
@@ -86,6 +106,12 @@ app.method('categorization-split', mutator(split));
 // Not a mutator: it changes no transaction, and a mutator would hold up every
 // change in the app while a model thinks.
 app.method('categorization-ask-ai', askAi);
+// Nor is this one, for the same reason: it writes in a mutation of its own.
+// That is not undoable, as nobody pressed anything: Cmd/Ctrl+Z must take back
+// what the person did last, and Review undoes this.
+app.method('categorization-arrivals', categorizeArrivals);
+app.method('categorization-automatic', getAutomatic);
+app.method('categorization-automatic-undo', mutator(undoable(undoAutomatic)));
 // For pages whose Undo is the app's own, such as an account: Review's reaches
 // only what Review did.
 app.method(

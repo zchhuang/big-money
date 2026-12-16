@@ -28,6 +28,7 @@ import {
   hasLedgerChanges,
 } from '#financial/syncNotifications';
 import { useAccounts } from '#hooks/useAccounts';
+import { useCategorizeArrivals } from '#hooks/useCategorizeArrivals';
 import { useNavigate } from '#hooks/useNavigate';
 import { addNotification } from '#notifications/notificationsSlice';
 import { payeeQueries } from '#payees';
@@ -820,11 +821,14 @@ export function useSyncAndDownloadMutation() {
   const { data: accounts = [] } = useAccounts();
   const store = useStore();
   const navigate = useNavigate();
+  const categorizeArrivals = useCategorizeArrivals();
 
   // Mapped accounts sync together: the server plans every mapped account of
   // the budget in one pass.
   async function syncMappedAccounts(ids: Array<AccountEntity['id']>) {
-    if (store.getState().account.accountsSyncing.length > 0) return false;
+    if (store.getState().account.accountsSyncing.length > 0) {
+      return { changed: false, addedIds: [] };
+    }
     dispatch(setAccountsSyncing({ ids }));
     try {
       const outcome = await send('financial-sync');
@@ -835,7 +839,10 @@ export function useSyncAndDownloadMutation() {
       }
       const changed = hasLedgerChanges(outcome);
       if (changed) dispatch(markUpdatedAccounts({ ids }));
-      return changed;
+      return {
+        changed,
+        addedIds: 'data' in outcome ? outcome.data.ledger.addedIds : [],
+      };
     } finally {
       dispatch(setAccountsSyncing({ ids: [] }));
     }
@@ -863,8 +870,10 @@ export function useSyncAndDownloadMutation() {
       );
       // Only accounts connected through Plaid refresh: Actual's own
       // bank-sync providers are not offered in Big Money.
-      const hasDownloaded =
-        mapped.length > 0 ? await syncMappedAccounts(mapped) : false;
+      const { changed: hasDownloaded, addedIds } =
+        mapped.length > 0
+          ? await syncMappedAccounts(mapped)
+          : { changed: false, addedIds: [] };
 
       if (hasDownloaded) {
         // Sync again afterwards if new transactions were created
@@ -872,6 +881,9 @@ export function useSyncAndDownloadMutation() {
         if (syncState.error) {
           return { error: syncState.error };
         }
+
+        // Not waited for: an AI may take a while, and the bank's part is done.
+        void categorizeArrivals(addedIds);
 
         // `hasDownloaded` is already true, we know there has been
         // updates

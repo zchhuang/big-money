@@ -39,10 +39,13 @@ describe('useScrollToSetting', () => {
     );
   });
 
-  it('goes to AI suggestions while its own settings are hidden', async () => {
-    open('ai-all-names', ['themes', 'ai-suggestions']);
-    await waitFor(() =>
-      expect(screen.getByTestId('ai-suggestions')).toHaveFocus(),
-    );
-  });
+  it.each(['ai-all-names', 'ai-automatic'] as const)(
+    'goes to AI suggestions while %s is hidden',
+    async anchor => {
+      open(anchor, ['themes', 'ai-suggestions']);
+      await waitFor(() =>
+        expect(screen.getByTestId('ai-suggestions')).toHaveFocus(),
+      );
+    },
+  );
 });

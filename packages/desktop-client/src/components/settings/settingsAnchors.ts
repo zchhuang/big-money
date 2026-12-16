@@ -8,6 +8,7 @@ const SETTINGS_PAGE_BY_ANCHOR = {
   'phone-notifications': 'general',
   'ai-suggestions': 'general',
   'ai-all-names': 'general',
+  'ai-automatic': 'general',
   authentication: 'general',
   encryption: 'general',
   'server-backups': 'general',

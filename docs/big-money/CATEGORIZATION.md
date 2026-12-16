@@ -83,6 +83,29 @@ takes those; a split transaction stands for its parts.
   made again for that transaction.
 - Leaving Accounts before the answer comes changes nothing.
 
+### Categorizing Automatically
+
+Settings, AI suggestions, **Categorize new transactions automatically** (shown
+while AI is on; off until turned on, for the whole budget) does what Categorize
+does to each transaction bank sync adds, right after the sync and with no press
+(L044):
+
+- Only rows that sync added, and only then. Rows already here, rows typed or imported
+  from a file, and rows that arrive as part of a decision in Review are left
+  alone. With AI off, nothing is categorized.
+- What gets no suggestion waits in Review. So does what the AI was not asked
+  about because it stopped answering or the daily limit was reached; what it had
+  answered by then is applied. Nothing is tried again by itself.
+- A bank's first sync, and one after older history is loaded, add many rows at
+  once. With this on, they all count as new, however old: the whole history is
+  categorized until the daily limit, and the rest waits in Review, where
+  Categorize all takes it on.
+- A message says how many, with **See them**. Review lists them under
+  **Categorized automatically** for 30 days, a sync at a time, on every device,
+  with **Undo** for one and for a whole sync. One given another category since
+  leaves the list.
+- It counts as unseen (below, Saved Categories).
+
 ### Suggestions From AI
 
 Off by default, in Settings > General > AI suggestions. What is sent, to whom
@@ -103,7 +126,7 @@ and after which question: [INFERENCE.md](INFERENCE.md) (W11.2, L036).
 - **No answer:** a row the model was unsure about, or gave five unusable answers
   for, is asked about again when the model or the list of categories changes.
 - **Shown as** "suggested by AI", with the same Accept and Dismiss. Nothing is
-  applied without Accept, Categorize or Categorize all. The answer must be one of the categories sent, or it
+  applied without Accept, Categorize or Categorize all, unless automatic categorizing is on. The answer must be one of the categories sent, or it
   is thrown away; merchant text can at worst cause a wrong suggestion.
 - **Dismissed** stays dismissed, also when the bank changes the transaction:
   the same category is not suggested for it again, by AI or by a rule.
