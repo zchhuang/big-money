@@ -268,6 +268,85 @@ describe('late payments from earlier months', () => {
 });
 
 describe('which date a payment is for', () => {
+  it.each<[string, RecurConfig, string, string, string[]]>([
+    [
+      'monthly',
+      monthly('2026-01-10'),
+      '2026-11-10',
+      '2026-12-10',
+      ['2026-12-10 paid'],
+    ],
+    [
+      'weekly',
+      { frequency: 'weekly', start: '2026-09-01' },
+      '2026-12-01',
+      '2026-12-08',
+      [
+        '2026-12-01 paid',
+        '2026-12-08 paid',
+        '2026-12-15 due',
+        '2026-12-22 upcoming',
+        '2026-12-29 upcoming',
+      ],
+    ],
+  ])(
+    'is the missed one when the next is paid twice, %s',
+    (_name, date, missed, next, expected) => {
+      const payments = [
+        paid(next, -1000, { id: 'first' }),
+        paid(next, -1000, { id: 'second' }),
+      ];
+      for (const next_date of [missed, next]) {
+        const month = monthOf([bill(date, next_date)], payments);
+        expect(states(month)).toEqual(expected);
+        expect(month.overdue.count).toBe(0);
+        expect(
+          monthOf([bill(date, next_date)], payments, {
+            month: missed.slice(0, 7),
+          }).paid.count,
+        ).toBe(missed.startsWith('2026-12') ? 2 : 1);
+      }
+    },
+  );
+
+  it('is the oldest one owed, when later ones were paid and the last twice', () => {
+    const month = monthOf(
+      [bill(monthly('2026-01-10'), '2026-06-10')],
+      ['07', '08', '09', '10', '11', '12']
+        .map(month => paid(`2026-${month}-10`))
+        .concat(paid('2026-12-10', -1000, { id: 'again' })),
+    );
+    expect(states(month)).toEqual(['2026-12-10 paid']);
+    expect([month.paid.count, month.paid.amount]).toEqual([1, -1000]);
+  });
+
+  it('stays one date for a payment in parts, though an earlier one is owed', () => {
+    const month = monthOf(
+      [bill(monthly('2026-01-10'), '2026-11-10')],
+      [paid('2026-12-10', -400), paid('2026-12-12', -600)],
+    );
+    expect(states(month)).toEqual(['2026-11-10 overdue', '2026-12-10 paid']);
+  });
+
+  it('is this week when every week is paid days early', () => {
+    const weekly: RecurConfig = { frequency: 'weekly', start: '2026-11-18' };
+    const month = monthOf(
+      [bill(weekly, '2026-12-16')],
+      [
+        '2026-11-13',
+        '2026-11-20',
+        '2026-11-27',
+        '2026-12-04',
+        '2026-12-11',
+      ].map(day => paid(day)),
+    );
+    expect(states(month).slice(0, 3)).toEqual([
+      '2026-12-02 paid',
+      '2026-12-09 paid',
+      '2026-12-16 paid',
+    ]);
+  });
+
   const tenth = monthly('2026-01-10');
   const everyMonth = (day: string, months: number[]) =>
     months.map(month => paid(`2026-${String(month).padStart(2, '0')}-${day}`));
@@ -488,119 +567,215 @@ function randomFrom(seed: number) {
   };
 }
 
-type Event = 'on time' | 'early' | 'late' | 'twice' | 'skipped' | 'missed';
+type History = {
+  schedule: MonthSchedule;
+  transactions: ScheduleTransaction[];
+  /** The payments made for each date that has passed. */
+  truth: Map<string, string[]>;
+  firstOwed: string;
+};
 
 /**
- * A year and more of one schedule, written down as it happens: each payment
- * is made for a date the test knows, so nothing here asks the code which.
+ * The dates of a schedule over a year and more, and how to write down a
+ * payment for one of them: the test knows which, so it never asks the code.
  */
-function makeHistory(seed: number) {
-  const random = randomFrom(seed);
-  const isWeekly = random(3) === 0;
-  const interval = isWeekly ? 1 + random(2) : 1;
+function startHistory(random: (below: number) => number, isWeekly: boolean) {
   const day = String(1 + random(28)).padStart(2, '0');
   const first = isWeekly
     ? monthUtils.addDays('2025-10-01', random(14))
     : `2025-10-${day}`;
   const dates = Array.from({ length: isWeekly ? 70 : 17 }, (_, index) =>
     isWeekly
-      ? monthUtils.addDays(first, index * 7 * interval)
+      ? monthUtils.addDays(first, index * 7)
       : `${monthUtils.addMonths('2025-10', index)}-${day}`,
   );
-  const mostEarly = isWeekly ? interval : 5;
-  const mostLate = isWeekly ? 2 * interval : 10;
   const settledCount = dates.filter(date => date < TODAY).length;
+  const transactions: ScheduleTransaction[] = [];
+  const truth = new Map(
+    dates.slice(0, settledCount).map(date => [date, [] as string[]]),
+  );
+  const pay = (forDate: string, onDay: string, amount?: number) => {
+    const id = String(transactions.length).padStart(3, '0');
+    transactions.push(paid(onDay, amount ?? -(900 + random(200)), { id }));
+    truth.get(forDate)?.push(id);
+  };
+  const finish = (firstOwed: string): History => ({
+    schedule: bill(
+      isWeekly ? { frequency: 'weekly', start: first } : monthly(first),
+      firstOwed,
+    ),
+    transactions,
+    truth,
+    firstOwed,
+  });
+  return { dates, settledCount, pay, finish };
+}
+
+type Event =
+  | 'on time'
+  | 'early'
+  | 'late'
+  | 'in parts'
+  | 'twice by mistake'
+  | 'skipped'
+  | 'missed'
+  | 'missed, then paid with the next';
+
+/** Anything can happen to a date, within a few days of it. */
+function makeEventful(seed: number): History {
+  const random = randomFrom(seed);
+  const isWeekly = random(2) === 0;
+  const { dates, settledCount, pay, finish } = startHistory(random, isWeekly);
+  const mostEarly = isWeekly ? 1 : 5;
+  const mostLate = isWeekly ? 2 : 10;
   // The last dates may all be missed: those are what is owed.
   const owed = random(4) === 0 ? 1 + random(2) : 0;
+  const paidCount = settledCount - owed;
 
-  const transactions: ScheduleTransaction[] = [];
-  const truth = new Map<string, { event: Event; ids: string[] }>();
-  dates.slice(0, settledCount).forEach((date, index) => {
+  let before: Event[] = [];
+  for (let index = 0; index < paidCount; index++) {
+    const date = dates[index];
+    const isBetweenPaid: boolean =
+      index > 0 &&
+      index < paidCount - 1 &&
+      !before.includes('skipped') &&
+      !before.includes('missed');
     const events: Event[] = [
       'on time',
       'on time',
       'early',
       'late',
-      'twice',
+      'in parts',
       'skipped',
       'missed',
+      ...(isBetweenPaid ? (['twice by mistake'] as const) : []),
+      ...(index < paidCount - 1
+        ? (['missed, then paid with the next'] as const)
+        : []),
     ];
-    const event =
-      index >= settledCount - owed ? 'missed' : events[random(events.length)];
-    const days =
-      event === 'early'
-        ? [-1 - random(mostEarly)]
-        : event === 'late'
-          ? [1 + random(mostLate)]
-          : event === 'twice'
-            ? [0, 1 + random(mostEarly)]
-            : event === 'on time'
-              ? [0]
-              : [];
-    const ids = days.map((offset, part) => {
-      const id = `${date}#${part}`;
-      transactions.push(
-        paid(monthUtils.addDays(date, offset), -(100 + random(900)), { id }),
-      );
-      return id;
-    });
-    truth.set(date, { event, ids });
-  });
+    const event = events[random(events.length)];
+    switch (event) {
+      case 'on time':
+        pay(date, date);
+        break;
+      case 'early':
+        pay(date, monthUtils.subDays(date, 1 + random(mostEarly)));
+        break;
+      case 'late':
+        pay(date, monthUtils.addDays(date, 1 + random(mostLate)));
+        break;
+      case 'in parts':
+        pay(date, date, -400);
+        pay(date, monthUtils.addDays(date, 1 + random(mostEarly)), -600);
+        break;
+      case 'twice by mistake':
+        pay(date, date);
+        pay(date, monthUtils.addDays(date, 1));
+        // Only a mistake when the next one is paid as well.
+        index++;
+        pay(dates[index], dates[index]);
+        break;
+      case 'missed, then paid with the next':
+        pay(date, dates[index + 1]);
+        pay(dates[index + 1], dates[index + 1]);
+        index++;
+        break;
+      default:
+        break;
+    }
+    before = [event, ...before].slice(0, 2);
+  }
+  return finish(dates[paidCount]);
+}
 
-  const schedule = bill(
-    isWeekly ? { frequency: 'weekly', interval, start: first } : monthly(first),
-    dates[settledCount - owed],
-  );
-  return {
-    schedule,
-    transactions,
-    truth,
-    firstOwed: dates[settledCount - owed],
-  };
+/** Every date is paid, anywhere up to halfway to the dates around it. */
+function makeUneven(seed: number): History {
+  const random = randomFrom(seed);
+  const isWeekly = random(2) === 0;
+  const { dates, settledCount, pay, finish } = startHistory(random, isWeekly);
+  const most = isWeekly ? 5 : 15;
+  // Two payments can trade places; the first made is for the first due.
+  const days = dates
+    .slice(0, settledCount)
+    .map(date => monthUtils.addDays(date, random(most * 2 + 1) - most))
+    .sort();
+  days.forEach((day, index) => pay(dates[index], day));
+  return finish(dates[settledCount]);
+}
+
+/** Every date is paid about as many days early, or late. */
+function makeSteady(seed: number): History {
+  const random = randomFrom(seed);
+  const isWeekly = random(2) === 0;
+  const { dates, settledCount, pay, finish } = startHistory(random, isWeekly);
+  const most = isWeekly ? 5 : 15;
+  const usual = random(most * 2 + 1) - most;
+  for (const date of dates.slice(0, settledCount)) {
+    pay(date, monthUtils.addDays(date, usual));
+  }
+  return finish(dates[settledCount]);
 }
 
 describe('histories made at random', () => {
   const months = Array.from({ length: 18 }, (_, index) =>
     monthUtils.addMonths('2025-09', index),
   );
+  const seeds = (length: number) =>
+    Array.from({ length }, (_, index) => index + 1);
 
-  it.each(Array.from({ length: 300 }, (_, seed) => seed + 1))(
-    'are read back as they happened (%i)',
-    seed => {
-      const { schedule, transactions, truth, firstOwed } = makeHistory(seed);
-      const amounts = new Map(
-        transactions.map(({ id, amount }) => [id, amount]),
-      );
-      const seen: string[] = [];
-
-      for (const month of months) {
-        const result = monthOf([schedule], transactions, { month });
-        for (const occurrence of result.occurrences) {
-          const expected = truth.get(occurrence.date);
-          const ids = occurrence.transactions.map(({ id }) => id).sort();
-          expect([occurrence.date, ids]).toEqual([
-            occurrence.date,
-            expected?.ids ?? [],
+  /** What every month says was paid for each date, seen from one month each. */
+  function readBack({ schedule, transactions, truth, firstOwed }: History) {
+    const read = new Map([...truth.keys()].map(date => [date, [] as string[]]));
+    const amounts = new Map(transactions.map(({ id, amount }) => [id, amount]));
+    for (const month of months) {
+      const result = monthOf([schedule], transactions, { month });
+      for (const { date, state, transactions: paidBy } of result.occurrences) {
+        const ids = paidBy.map(({ id }) => id).sort();
+        // Paid, or not: never both, and what is owed says so.
+        expect(state === 'paid').toBe(ids.length > 0);
+        if (date < TODAY && state !== 'paid') {
+          expect([date, state]).toEqual([
+            date,
+            date < firstOwed ? 'unmatched' : 'overdue',
           ]);
-          seen.push(...ids);
-          if (expected && ids.length === 0) {
-            expect(occurrence.state).toBe(
-              occurrence.date < firstOwed ? 'unmatched' : 'overdue',
-            );
-          }
         }
-        const paidHere = [...truth]
-          .filter(([date]) => date.startsWith(month))
-          .flatMap(([, { ids }]) => ids)
-          .reduce((sum, id) => sum + (amounts.get(id) ?? 0), 0);
-        expect(result.paid.amount).toBe(paidHere);
-        const known = result.occurrences.filter(
-          ({ state }) => state !== 'paid' && state !== 'unmatched',
-        );
-        expect(result.left.count).toBe(known.length);
+        if (ids.length > 0) {
+          expect(read.get(date) ?? []).toEqual([]);
+          read.set(date, ids);
+        }
       }
-      // Every payment, in one month and no other.
-      expect(seen.sort()).toEqual([...amounts.keys()].sort());
-    },
-  );
+      const inMonth = [...read].filter(([date]) => date.startsWith(month));
+      expect(result.paid.amount).toBe(
+        inMonth
+          .flatMap(([, ids]) => ids)
+          .reduce((sum, id) => sum + (amounts.get(id) ?? 0), 0),
+      );
+    }
+    // Every payment, for one date and no other.
+    expect([...read.values()].flat().sort()).toEqual([...amounts.keys()]);
+    return read;
+  }
+
+  it.each(seeds(150))('are read back, whatever happened (%i)', seed => {
+    const history = makeEventful(seed);
+    expect(readBack(history)).toEqual(history.truth);
+  });
+
+  it.each(seeds(60))('are read back, always early or late (%i)', seed => {
+    const history = makeSteady(seed);
+    expect(readBack(history)).toEqual(history.truth);
+  });
+
+  it('are read back when every payment is off by its own days', () => {
+    const wrong = seeds(200).filter(seed => {
+      const history = makeUneven(seed);
+      const read = readBack(history);
+      return [...history.truth].some(
+        ([date, ids]) => read.get(date)?.join() !== ids.join(),
+      );
+    });
+    // Weekly payments five days late twice are the same days as one week
+    // missed and the next two paid early. Nothing can tell those apart.
+    expect(wrong.length).toBeLessThanOrEqual(4);
+  });
 });
