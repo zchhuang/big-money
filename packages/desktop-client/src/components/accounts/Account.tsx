@@ -330,7 +330,8 @@ class AccountInternal extends PureComponent<
     this.table = createRef();
 
     this.state = {
-      search: '',
+      // App search opens this page with what was typed there.
+      search: props.location.state?.search ?? '',
       filterConditions: props.filterConditions || [],
       filterId: undefined,
       filterConditionsOp: 'and',
@@ -407,6 +408,7 @@ class AccountInternal extends PureComponent<
     // Important that any async work happens last so that the
     // listeners are set up synchronously
     this.fetchTransactions(this.state.filterConditions);
+    if (this.state.search !== '') this.onSearch(this.state.search);
 
     // If there is a pending undo, apply it immediately (this happens
     // when an undo changes the location to this page)

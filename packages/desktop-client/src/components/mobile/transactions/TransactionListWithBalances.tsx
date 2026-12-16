@@ -22,15 +22,17 @@ import type { Binding, SheetFields, SheetNames } from '#spreadsheet';
 import { TransactionList } from './TransactionList';
 
 type TransactionSearchInputProps = {
+  initialText?: string;
   placeholder: string;
   onSearch: TransactionListWithBalancesProps['onSearch'];
 };
 
 function TransactionSearchInput({
+  initialText = '',
   placeholder,
   onSearch,
 }: TransactionSearchInputProps) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText);
 
   return (
     <View
@@ -80,6 +82,8 @@ type TransactionListWithBalancesProps = {
   showRunningBalances?: boolean;
   runningBalances?: Map<TransactionEntity['id'], IntegerAmount>;
   searchPlaceholder: string;
+  /** What the search field starts with, when app search opens the list. */
+  initialSearchText?: string;
   onSearch: (searchText: string) => void;
   isLoadingMore: boolean;
   onLoadMore: () => void;
@@ -102,6 +106,7 @@ export function TransactionListWithBalances({
   showRunningBalances,
   runningBalances,
   searchPlaceholder = 'Search...',
+  initialSearchText,
   onSearch,
   isLoadingMore,
   onLoadMore,
@@ -156,6 +161,7 @@ export function TransactionListWithBalances({
           {belowBalances}
           <TransactionSearchInput
             placeholder={searchPlaceholder}
+            initialText={initialSearchText}
             onSearch={onSearch}
           />
         </View>

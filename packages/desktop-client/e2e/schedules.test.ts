@@ -50,6 +50,7 @@ test.describe('Schedules', () => {
 
     await schedulesPage.performAction(row, 'Post transaction today');
     await expect(schedule.status).toHaveText('in 31 days');
+    await schedulesPage.closeMessage('Transaction posted.');
     await schedulesPage.showPaid();
     await expect(row).toHaveCount(2);
     const paid = schedulesPage.getDetails(row.filter({ hasText: 'paid' }));
@@ -62,6 +63,8 @@ test.describe('Schedules', () => {
     await expect(transaction.payee).toHaveText('Home Depot');
     await expect(transaction.category).toHaveText('? needs category');
     await expect(transaction.debit).toHaveText('−25.00');
+    // Balances are worked out after the list; the picture needs both.
+    await expect(accountPage.accountBalance).toHaveText('7,785.00');
 
     const icon = transaction.payee.getByTestId('schedule-icon');
     await icon.hover();
@@ -85,6 +88,7 @@ test.describe('Schedules', () => {
     await navigation.goToSchedulesPage();
     await schedulesPage.performAction(row, 'Complete');
     await expect(row).toHaveCount(0);
+    await schedulesPage.closeMessage('Schedule completed.');
     await page
       .getByRole('button', { name: 'Show completed schedules (1)' })
       .click();
@@ -216,8 +220,10 @@ test.describe('Schedules', () => {
     const due = rows.filter({ hasText: 'due today' });
     await schedulesPage.performAction(due.first(), 'Post transaction today');
     await expect(due).toHaveCount(1);
+    await schedulesPage.closeMessage('Transaction posted.');
     await schedulesPage.performAction(due, 'Post transaction today');
     await expect(due).toHaveCount(0);
+    await schedulesPage.closeMessage('Transaction posted.');
     await schedulesPage.showPaid();
     await expect(rows.filter({ hasText: 'paid' })).toHaveCount(2);
     await expect(page).toMatchThemeScreenshots();
@@ -234,6 +240,8 @@ test.describe('Schedules', () => {
     await expect(transaction2.payee).toHaveText('Apple');
     await expect(transaction2.category).toHaveText('? needs category');
     await expect(transaction2.debit).toHaveText('−5.00');
+    // Balances are worked out after the list; the picture needs both.
+    await expect(accountPage.accountBalance).toHaveText('7,800.00');
 
     const icon = transaction.payee.getByTestId('schedule-icon');
     await icon.hover();

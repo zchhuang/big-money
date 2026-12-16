@@ -54,6 +54,7 @@ export function ServerBackups() {
   if (query.data.kind === 'offline') {
     return (
       <SettingsRow
+        anchor="server-backups"
         title={t('Server backups')}
         description={t('Server is offline. Backup settings are unavailable.')}
       />
@@ -117,6 +118,7 @@ export function ServerBackups() {
 
   return (
     <SettingsRow
+      anchor="server-backups"
       title={
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'baseline' }}>
           <Text>

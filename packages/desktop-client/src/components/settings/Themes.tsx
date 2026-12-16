@@ -111,6 +111,7 @@ export function ThemeSettings() {
   if (showInstaller) {
     return (
       <SettingsGroup
+        anchor="themes"
         title={t('Themes')}
         description={
           <Trans>
@@ -131,6 +132,7 @@ export function ThemeSettings() {
 
   return (
     <SettingsGroup
+      anchor="themes"
       title={t('Themes')}
       description={
         <Trans>

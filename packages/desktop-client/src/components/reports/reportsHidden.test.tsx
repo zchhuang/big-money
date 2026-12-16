@@ -113,10 +113,9 @@ describe('Reports while it is hidden', () => {
 
   it('does not open from the desktop app shortcut', () => {
     renderWithReportsSaved(<GlobalKeys />);
+    // The second tab shown, though Reports is saved before it.
     fireEvent.keyDown(document, { key: '2', metaKey: true });
-    expect(screen.getByTestId('path')).toHaveTextContent('/budget');
-    fireEvent.keyDown(document, { key: '3', metaKey: true });
-    expect(screen.getByTestId('path')).toHaveTextContent('/accounts');
+    expect(screen.getByTestId('path')).toHaveTextContent('/payees');
   });
 
   it('is a shortcut of the installed web app only while it is shown', () => {

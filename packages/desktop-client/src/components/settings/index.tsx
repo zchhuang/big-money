@@ -47,7 +47,9 @@ import { SettingsGroup } from './SettingsGroup';
 import { SettingsNav } from './SettingsNav';
 import { SettingsRow } from './SettingsRow';
 import { SidebarSettings } from './SidebarSettings';
+import { StandardCategories } from './StandardCategories';
 import { ThemeSettings } from './Themes';
+import { useScrollToSetting } from './useScrollToSetting';
 
 function About() {
   const { t } = useTranslation();
@@ -64,6 +66,7 @@ function About() {
 
   return (
     <SettingsGroup
+      anchor="about"
       title={t('About')}
       description={
         <Trans values={{ appName: APP_NAME }}>
@@ -161,6 +164,7 @@ function AdvancedAbout() {
 
   return (
     <SettingsGroup
+      anchor="budget-file"
       title={t('Budget file')}
       description={t(
         'IDs are the names {{appName}} uses to identify your budget internally.',
@@ -307,6 +311,16 @@ export function GeneralSettings() {
   );
 }
 
+export function CategorySettings() {
+  const { t } = useTranslation();
+
+  return (
+    <SettingsSections title={t('Categories')}>
+      <StandardCategories />
+    </SettingsSections>
+  );
+}
+
 export function AdvancedSettings() {
   const { t } = useTranslation();
 
@@ -334,6 +348,7 @@ export function ExperimentalSettings() {
 
 export function Settings() {
   const { t } = useTranslation();
+  useScrollToSetting();
   const { isNarrowWidth } = useResponsive();
   const dispatch = useDispatch();
   const isCurrencyExperimentalEnabled = useFeatureFlag('currency');

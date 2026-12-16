@@ -68,3 +68,6 @@ export type AiCategories = {
   stopped: AiFailure | null;
   provenance: { model: string; task: string; version: number } | null;
 };
+
+/** The server's answer about what to call each transaction's business. */
+export type AiNames = AiCategories;

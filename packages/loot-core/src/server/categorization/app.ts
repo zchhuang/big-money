@@ -4,9 +4,11 @@ import { getCurrentAccountUserId } from '#server/budgetfiles/ownership';
 import { askAiCategories, getAiSettings } from '#server/inference/app';
 import { mutator } from '#server/mutators';
 import * as prefs from '#server/prefs';
+import { undoable } from '#server/undo';
 
 import { createReviewService } from './service';
 import type { ReviewApproval, ReviewShown, ReviewSplitLine } from './service';
+import { applyStandardSet } from './standard-set';
 import { reviewScope } from './storage';
 
 export type {
@@ -59,6 +61,7 @@ export type CategorizationHandlers = {
   'categorization-undo': typeof undo;
   'categorization-split': typeof split;
   'categorization-ask-ai': typeof askAi;
+  'categorization-apply-standard-set': typeof applyStandardSet;
 };
 
 // Not `undoable`: these changes have their own journaled undo, which checks
@@ -72,3 +75,8 @@ app.method('categorization-split', mutator(split));
 // Not a mutator: it changes no transaction, and a mutator would hold up every
 // change in the app while a model thinks.
 app.method('categorization-ask-ai', askAi);
+// Unlike the rest, a change to the budget's categories: the app's undo.
+app.method(
+  'categorization-apply-standard-set',
+  mutator(undoable(applyStandardSet)),
+);

@@ -65,4 +65,11 @@ export class SchedulesPage {
       .getByRole('button', { name: actionName, exact: true })
       .click();
   }
+
+  /** Checks what the app said it did, and closes it before it covers a row. */
+  async closeMessage(text: string) {
+    const message = this.page.getByRole('alert').filter({ hasText: text });
+    await message.getByRole('button', { name: 'Close' }).click();
+    await message.waitFor({ state: 'detached' });
+  }
 }

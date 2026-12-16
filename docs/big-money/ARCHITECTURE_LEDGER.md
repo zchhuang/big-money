@@ -1515,11 +1515,30 @@ Migration `1798300000000-inference-names`. Contract:
 - **Own transfers matched by the server stay out:** they are no spending. One it
   did not match is asked about, and the prompt asks for no category.
 
+### L042 — One standard set of categories, applied by the owner
+
+**Status:** implemented on `claude/w11-standard-categories` (2026-12-16, W11).
+Contract: [CATEGORIZATION.md](CATEGORIZATION.md#the-standard-set).
+
+- **Decision (2026-12-16, owner):** categories should be a stable set to build
+  on, which the owner oversees, rather than a growing list.
+- **They are ordinary categories.** The set is a list in code
+  (`shared/categorization/standard-set.ts`) that fills the budget's own
+  categories. Their IDs already survive a rename, so there is no second store,
+  no marker on a category and no schema change.
+- **Nothing is applied by itself.** The app suggests a destination by name; the
+  owner changes it, leaves entries out, and applies. AI plays no part, and still
+  picks only from the budget's categories.
+- **A category is taken over or merged, never copied,** so history, rules and
+  budgeted amounts follow, in one change with one undo. Spending and income are
+  never mixed, and Starting Balances is never offered.
+- **Not chosen:** locking the list. Adding a category in Budget still works.
+
 ### L045 — A merchant is its payee; the bank's names live in its rename rule
 
-**Status:** renames and merges implemented on `claude/payee-names-last`
-(2026-12-16). Aliases that ignore store numbers, search by the bank's name and
-suggested names are not built.
+**Status:** renames and merges implemented on `claude/payee-names-last`, and
+store numbers and search on `claude/tidy-bank-names` (both 2026-12-16).
+Names suggested by AI are on `claude/suggest-payee-names`.
 
 - **Decision:** a merchant's identity is its payee ID, resolved through
   `payee_mapping` after a merge. The payee's name is the alias. There is no
@@ -1537,6 +1556,37 @@ suggested names are not built.
   Plaid's merchant name; the statement text stays in the server's records.
 - **Rejected:** a table of aliases. It would need its own sync, undo and screen,
   and would disagree with rules people already have.
+
+### L046 — New payees get a tidied name, unless turned off
+
+- **Decision (2026-12-16, owner):** a new payee's name is tidied as it arrives,
+  with a setting to turn that off. The setting is the synced preference
+  `tidy-bank-names` (on unless it is `'false'`), on the Payees page.
+- **What is cut** (`shared/bank-names.ts`): a card reader's mark ("SQ *"), store
+  and phone numbers, and order codes. Cities stay, and so does any name where
+  the number may be all that tells two payees apart: checks, transfers,
+  accounts, loans and payment apps.
+- **Existing payees keep their names.** `imported_payee` keeps the bank's.
+- **Names the rules cannot work out** (2026-12-16, owner) are suggested by AI
+  when asked, and applied as L045 renames once accepted
+  ([INFERENCE.md](INFERENCE.md#what-suggest-names-sends)).
+- **Finding the payee** (`server/payees/bank-names.ts`), first match wins: the
+  very name in a rename rule; a payee called that; a rename rule whose name is
+  the same once tidied, unless two payees claim it; a payee called the tidied
+  name. The third holds with the setting off too, so a payee the owner renamed
+  covers stores not seen before. Other rules still run afterwards.
+- **Scope:** bank syncs, imported files and wallet rows. Rows added through the
+  API are not tidied, but do find a renamed payee.
+- **Category rules:** after a merge one automatic "payee is X, set the category"
+  rule is left: that of the payee merged into, else the first of the others.
+
+### L047 — A link from outside the app only shows something
+
+- **Decision (2026-12-16, owner chose links):** `bigmoney://` links open the Mac
+  app at a page, a setting, an account or a filled-in search.
+- **Contract:** any program or web page can call one, so a link never changes
+  data, and a name that is not on the list in `appSearch/appLinks.ts` is
+  ignored. [APP_LINKS.md](APP_LINKS.md) has the list.
 
 ### L032 — Wealth is home, computed from the ledger in the client
 

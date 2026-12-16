@@ -34,9 +34,9 @@ export function AiCategoriesRow({
 
   return (
     <SettingsRow
-      title={t('What category suggestions send')}
+      title={t('What AI suggestions send')}
       description={t(
-        'For a bank transaction without a category: the name of the business, whether money went out or came in, and the names of your categories. Never amounts, dates, balances, account names or notes.',
+        'For a bank transaction without a category: the name of the business, whether money went out or came in, and the names of your categories. Never amounts, dates, balances, account names or notes. Suggest names on the Payees page sends only names, and only when you ask.',
       )}
       control={
         isFree &&

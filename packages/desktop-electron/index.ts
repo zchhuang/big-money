@@ -33,6 +33,7 @@ import type {
   UtilityProcess,
 } from 'electron';
 
+import { createAppLinkStore } from './app-links';
 import { openExternalUrl, revealLocalFile } from './external-links';
 import { copyLegacyUserData, pinUserDataDir } from './legacy-data-dir';
 import type { LegacyCopyResult } from './legacy-data-dir';
@@ -643,6 +644,28 @@ async function createWindow() {
 
 app.setAppUserModelId('com.knowthywealth.desktop');
 
+// `bigmoney://` links, on the Mac (docs/big-money/APP_LINKS.md). macOS can send
+// one before the app is ready, so this listens from the start.
+const appLinks = createAppLinkStore();
+let hasStarted = false;
+
+app.on('open-url', (event, link) => {
+  event.preventDefault();
+  if (!appLinks.receive(link)) return;
+  if (!clientWin) {
+    // A new window takes the link once it has loaded. While the app starts,
+    // its first window is already on the way.
+    if (hasStarted) void createWindow();
+    return;
+  }
+  if (clientWin.isMinimized()) clientWin.restore();
+  clientWin.show();
+  clientWin.focus();
+  clientWin.webContents.send('app-link');
+});
+
+ipcMain.handle('take-app-link', () => appLinks.take());
+
 app.on('ready', async () => {
   if (legacyCopyResult.status === 'failed') {
     dialog.showErrorBox(
@@ -710,6 +733,7 @@ app.on('ready', async () => {
   if (process.argv[1] !== '--server') {
     await createWindow();
   }
+  hasStarted = true;
 
   // This is mainly to aid debugging Sentry errors - it will add a
   // breadcrumb

@@ -7,6 +7,9 @@ import { View } from '@actual-app/components/view';
 import * as Platform from '@actual-app/core/shared/platform';
 import { css } from '@emotion/css';
 
+import { lastViewOf } from '#util/lastViews';
+
+import { AppSearchButton } from './appSearch/AppSearchButton';
 import { LinkCount } from './navigation/LinkCount';
 import { MoreMenu } from './navigation/MoreMenu';
 import { findCurrentLink } from './navigation/navigationModel';
@@ -76,7 +79,7 @@ export function AppNavigation() {
             {desktopTabs.map(({ path, label }, index) => (
               <Link
                 key={path}
-                to={path}
+                to={lastViewOf(path, path === current?.path)}
                 aria-current={path === current?.path ? 'page' : undefined}
                 className={navigationTabClassName}
                 // A tab with no room is in the "…" menu instead.
@@ -96,9 +99,11 @@ export function AppNavigation() {
             />
           )}
         </nav>
+        <View style={{ marginLeft: 'auto', flexShrink: 0 }}>
+          <AppSearchButton />
+        </View>
         <View
           style={{
-            marginLeft: 'auto',
             maxWidth: 190,
             minWidth: 0,
             WebkitAppRegion: 'no-drag',

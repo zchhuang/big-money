@@ -40,7 +40,9 @@ const initialState: PrefsState = {
   generation: 0,
 };
 
-let globalPrefsSaveCount = 0;
+// A load that began before a save finished read the old values, so it reads
+// them again instead of putting them back.
+let prefsSaveCount = 0;
 
 export const loadPrefs = createAppAsyncThunk(
   `${sliceName}/loadPrefs`,
@@ -58,12 +60,12 @@ export const loadPrefs = createAppAsyncThunk(
     let globalPrefs: GlobalPrefs;
     let syncedPrefs: SyncedPrefs;
     do {
-      savesBeforeLoad = globalPrefsSaveCount;
+      savesBeforeLoad = prefsSaveCount;
       [globalPrefs, syncedPrefs] = await Promise.all([
         send('load-global-prefs'),
         send('preferences/get'),
       ]);
-    } while (savesBeforeLoad !== globalPrefsSaveCount);
+    } while (savesBeforeLoad !== prefsSaveCount);
 
     if (getState().prefs.generation !== generation) {
       return null;
@@ -106,9 +108,9 @@ export const loadGlobalPrefs = createAppAsyncThunk(
     let savesBeforeLoad: number;
     let globalPrefs: GlobalPrefs;
     do {
-      savesBeforeLoad = globalPrefsSaveCount;
+      savesBeforeLoad = prefsSaveCount;
       globalPrefs = await send('load-global-prefs');
-    } while (savesBeforeLoad !== globalPrefsSaveCount);
+    } while (savesBeforeLoad !== prefsSaveCount);
 
     dispatch(
       setPrefs({
@@ -133,7 +135,7 @@ export const saveGlobalPrefs = createAppAsyncThunk(
     { dispatch },
   ) => {
     await send('save-global-prefs', prefs);
-    globalPrefsSaveCount++;
+    prefsSaveCount++;
     dispatch(mergeGlobalPrefs(prefs));
     onSaveGlobalPrefs?.();
   },
@@ -154,6 +156,7 @@ export const saveSyncedPrefs = createAppAsyncThunk(
         }),
       ),
     );
+    prefsSaveCount++;
     dispatch(mergeSyncedPrefs(prefs));
   },
 );

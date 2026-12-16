@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { Trans, useTranslation } from 'react-i18next';
 
@@ -20,9 +20,13 @@ import type { TransactionEntity } from '@actual-app/core/types/models';
 import { useSchedules } from '#hooks/useSchedules';
 import { useSelectedDispatch, useSelectedItems } from '#hooks/useSelected';
 import { pushModal } from '#modals/modalsSlice';
+import { setNotificationInset } from '#notifications/notificationsSlice';
 import { useDispatch } from '#redux';
 
 import { SelectionBarMenu } from './SelectionBarMenu';
+
+/** Keeps messages, such as the one with Undo, above the bar. */
+const MESSAGE_INSET = 64;
 
 type SelectionBarProps = {
   onSelectAll: () => void;
@@ -83,6 +87,15 @@ export function SelectionBar({
   const selectedItems = useSelectedItems();
   const dispatchSelected = useSelectedDispatch();
   const selectedIds = useMemo(() => [...selectedItems], [selectedItems]);
+
+  const isShown = selectedIds.length > 0;
+  useEffect(() => {
+    if (!isShown) return;
+    dispatch(setNotificationInset({ inset: { bottom: MESSAGE_INSET } }));
+    return () => {
+      dispatch(setNotificationInset(null));
+    };
+  }, [dispatch, isShown]);
 
   const scheduleIds = useMemo(() => {
     return selectedIds
@@ -321,7 +334,7 @@ export function SelectionBar({
     'merge-transactions': onMergeTransactions,
   };
 
-  if (selectedIds.length === 0) return null;
+  if (!isShown) return null;
 
   const count = selectedIds.length;
 

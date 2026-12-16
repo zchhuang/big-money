@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { v4 as uuidv4 } from 'uuid';
 
+import { useUndo } from '#hooks/useUndo';
 import { addNotification } from '#notifications/notificationsSlice';
 import { useDispatch } from '#redux';
 import type { AppDispatch } from '#redux/store';
@@ -144,12 +145,21 @@ export function useDeleteTagsMutation() {
   const queryClient = useQueryClient();
   const dispatch = useDispatch();
   const { t } = useTranslation();
+  const { showUndoNotification } = useUndo();
 
   return useMutation({
     mutationFn: async ({ ids }: DeleteTagsPayload) => {
       return await send('tags-delete-all', ids);
     },
-    onSuccess: () => invalidateQueries(queryClient),
+    onSuccess: (_, { ids }) => {
+      invalidateQueries(queryClient);
+      showUndoNotification({
+        message: t('{{count}} tags deleted.', {
+          count: ids.length,
+          defaultValue_one: '{{count}} tag deleted.',
+        }),
+      });
+    },
     onError: error => {
       console.error('Error deleting tags:', error);
       dispatchErrorNotification(

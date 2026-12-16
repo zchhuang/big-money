@@ -27,6 +27,7 @@ import { useDispatch } from '#redux';
 
 import { PayeeMenu } from './PayeeMenu';
 import { PayeeTable } from './PayeeTable';
+import { TidyBankNames } from './TidyBankNames';
 
 const getPayeesById = memoizeOne((payees: PayeeEntity[]) => groupById(payees));
 
@@ -282,6 +283,14 @@ export const ManagePayees = ({
           )}
         </View>
         <View style={{ flex: 1 }} />
+        <Button
+          style={{ marginRight: 10 }}
+          onPress={() =>
+            dispatch(pushModal({ modal: { name: 'suggest-payee-names' } }))
+          }
+        >
+          <Trans>Suggest names</Trans>
+        </Button>
         <Search
           placeholder={t('Filter payees...')}
           value={filter}
@@ -340,6 +349,7 @@ export const ManagePayees = ({
           >
             <Trans>Category learning settings</Trans>
           </Button>
+          <TidyBankNames />
         </View>
       </View>
     </View>

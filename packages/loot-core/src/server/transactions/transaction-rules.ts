@@ -929,15 +929,37 @@ export async function updatePayeeRenameRule(fromNames: string[], to: string) {
   }
 }
 
-/** The bank names, in lower case, that a rename rule already turns into a payee. */
-export function getRenamedBankNames(): Set<string> {
-  const names = new Set<string>();
-  for (const rule of getOneOfSetterRules('pre', 'imported_payee', 'payee', {
-    actionValue: null,
-  })) {
-    for (const name of rule.conditions[0].value) names.add(name.toLowerCase());
+/** The bank names that rename rules turn into a payee. */
+export function getRenameRuleNames(): Array<{ name: string; payeeId: string }> {
+  return [
+    ...getOneOfSetterRules('pre', 'imported_payee', 'payee', {
+      actionValue: null,
+    }),
+  ].flatMap(rule =>
+    rule.conditions[0].value.map((name: string) => ({
+      name,
+      payeeId: rule.actions[0].value,
+    })),
+  );
+}
+
+/**
+ * After payees merged, keeps one automatic "payee is X, set the category" rule
+ * for the one that is left: its own, else the first of the others. Rules with
+ * more to them stay.
+ */
+export async function keepOneCategoryRule(
+  targetId: string,
+  ownRuleIds: ReadonlySet<string>,
+) {
+  const all = [
+    ...getIsSetterRules(null, 'payee', 'category', { condValue: targetId }),
+  ].filter(rule => rule.conditions[0].op === 'is');
+  const own = all.filter(rule => ownRuleIds.has(rule.id));
+  const kept = new Set((own.length > 0 ? own : all.slice(0, 1)).map(r => r.id));
+  for (const rule of all) {
+    if (!kept.has(rule.id)) await deleteRule(rule.id);
   }
-  return names;
 }
 
 export function getProbableCategory(transactions) {
