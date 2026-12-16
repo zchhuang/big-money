@@ -24,6 +24,8 @@ export type Notification = {
   messageActions?: Record<string, () => void> | undefined;
   onClose?: (() => void) | undefined;
   internal?: string | undefined;
+  /** Offers to undo the last change: only one shows, as undo takes only that. */
+  isUndo?: boolean | undefined;
 };
 export type NotificationWithId = Notification & { id: string };
 
@@ -65,7 +67,10 @@ const notificationsSlice = createSlice({
       if (state.notifications.find(n => n.id === notification.id)) {
         return;
       }
-      state.notifications = [...state.notifications, notification];
+      const kept = notification.isUndo
+        ? state.notifications.filter(n => !n.isUndo)
+        : state.notifications;
+      state.notifications = [...kept, notification];
     },
     addGenericErrorNotification(state) {
       const notification: NotificationWithId = {
@@ -85,6 +90,10 @@ const notificationsSlice = createSlice({
       state.notifications = state.notifications.filter(
         notif => notif.id !== action.payload.id,
       );
+    },
+    /** Once something was undone, an offer left standing would undo more. */
+    removeUndoNotification(state) {
+      state.notifications = state.notifications.filter(n => !n.isUndo);
     },
     setNotificationInset(
       state,
@@ -108,5 +117,6 @@ export const {
   addGenericErrorNotification,
   addNotification,
   removeNotification,
+  removeUndoNotification,
   setNotificationInset,
 } = actions;

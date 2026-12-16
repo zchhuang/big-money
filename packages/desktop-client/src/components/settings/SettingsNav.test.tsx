@@ -36,6 +36,7 @@ describe('SettingsNav', () => {
 
     expect(hrefs).toEqual([
       '/settings/general',
+      '/settings/categories',
       '/settings/payees',
       '/settings/tags',
       '/settings/rules',
@@ -58,6 +59,7 @@ describe('SettingsNav', () => {
 
     expect(hrefs).toEqual([
       '/settings/general',
+      '/settings/categories',
       '/settings/tags',
       '/settings/rules',
       '/settings/connections',
