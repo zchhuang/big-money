@@ -7,6 +7,7 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import { collectionThrough } from '@actual-app/core/shared/account-collections';
 import type { BankConnectionEntity } from '@actual-app/core/types/models';
 import { useQuery } from '@tanstack/react-query';
 
@@ -14,7 +15,7 @@ import { accountQueries } from '#accounts';
 
 import { BankAccountMappings } from './BankAccountMappings';
 import { BankConnectionRow } from './BankConnectionRow';
-import { collectionThrough, describeError } from './connectionStatus';
+import { describeError } from './connectionStatus';
 import { ConnectionsUnavailable } from './ConnectionsUnavailable';
 import { reopenSignIn, useBankConnections } from './useBankConnections';
 import { useFinancialAccounts } from './useFinancialAccounts';

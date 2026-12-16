@@ -1,8 +1,9 @@
-import type { CategoryGroupEntity } from '@actual-app/core/types/models';
 import { describe, expect, it } from 'vitest';
 
-import { buildOverTime, monthWindow, REST } from './overTimeModel';
-import type { MonthCells } from './overTimeModel';
+import type { CategoryGroupEntity } from '#types/models';
+
+import { buildOverTime, monthWindow, REST } from './budget-over-time';
+import type { MonthCells } from './budget-over-time';
 
 type Cell = [spent: number, budgeted: number, left?: number];
 

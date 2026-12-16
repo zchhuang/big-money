@@ -1,15 +1,20 @@
+import { collectionThrough } from '@actual-app/core/shared/account-collections';
+import type {
+  WealthClass,
+  WealthRange,
+} from '@actual-app/core/shared/wealth/wealthModel';
+import {
+  isConnected,
+  linksByAccount,
+} from '@actual-app/core/shared/wealth/wealthSources';
+import type { WealthSources } from '@actual-app/core/shared/wealth/wealthSources';
 import type { BankConnectionEntity } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
 
 import {
-  collectionThrough,
   connectionStatus,
   formatAge,
 } from '#components/banksync/connectionStatus';
-
-import type { WealthClass, WealthRange } from './wealthModel';
-import { isConnected, linksByAccount } from './wealthSources';
-import type { WealthSources } from './wealthSources';
 
 export function classLabel(t: TFunction, entry: WealthClass): string {
   switch (entry) {

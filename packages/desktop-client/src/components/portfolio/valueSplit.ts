@@ -1,6 +1,5 @@
+import { rangeStart } from '@actual-app/core/shared/wealth/wealthModel';
 import type { PortfolioHistoryPoint } from '@actual-app/core/types/models';
-
-import { rangeStart } from '#components/wealth/wealthModel';
 
 // The value over time, and what made it change (W5.1). Pure.
 

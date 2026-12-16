@@ -1,4 +1,4 @@
-import * as monthUtils from '@actual-app/core/shared/months';
+import * as monthUtils from '#shared/months';
 
 import {
   addUp,

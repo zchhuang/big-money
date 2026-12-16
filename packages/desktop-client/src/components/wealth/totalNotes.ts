@@ -1,12 +1,11 @@
 import * as monthUtils from '@actual-app/core/shared/months';
+import { countUnmapped } from '@actual-app/core/shared/wealth/buildAccounts';
+import { holdsLatestOnly } from '@actual-app/core/shared/wealth/wealthModel';
+import type { WealthAccount } from '@actual-app/core/shared/wealth/wealthModel';
+import type { WealthSources } from '@actual-app/core/shared/wealth/wealthSources';
 import type { TFunction } from 'i18next';
 
 import type { useLocale } from '#hooks/useLocale';
-
-import { countUnmapped } from './buildAccounts';
-import { holdsLatestOnly } from './wealthModel';
-import type { WealthAccount } from './wealthModel';
-import type { WealthSources } from './wealthSources';
 
 /** What a total of these accounts leaves out, or counts once. */
 export function totalNotes(

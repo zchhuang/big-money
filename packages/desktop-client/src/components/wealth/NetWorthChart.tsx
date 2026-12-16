@@ -5,6 +5,10 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
+import type {
+  WealthPoint,
+  WealthSeries,
+} from '@actual-app/core/shared/wealth/wealthModel';
 import { css } from '@emotion/css';
 import {
   CartesianGrid,
@@ -26,7 +30,6 @@ import { usePrivacyMode } from '#hooks/usePrivacyMode';
 import { useWideLayout } from '#hooks/useWideLayout';
 
 import { withMinus } from './wealthLabels';
-import type { WealthPoint, WealthSeries } from './wealthModel';
 
 // Recharts hides the ring of the chart, which takes the arrow keys.
 const focusRing = css({

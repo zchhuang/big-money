@@ -1,16 +1,16 @@
 import { useEffect } from 'react';
 
 import { listen } from '@actual-app/core/platform/client/connection';
+import { buildAccounts } from '@actual-app/core/shared/wealth/buildAccounts';
+import type { WealthAccount } from '@actual-app/core/shared/wealth/wealthModel';
+import type { WealthSources } from '@actual-app/core/shared/wealth/wealthSources';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isEqual } from 'es-toolkit/compat';
 
 import { accountQueries } from '#accounts';
 import { useSelector } from '#redux';
 
-import { buildAccounts } from './buildAccounts';
 import { wealthQueries } from './queries';
-import type { WealthAccount } from './wealthModel';
-import type { WealthSources } from './wealthSources';
 
 export type WealthState =
   | { kind: 'loading' }

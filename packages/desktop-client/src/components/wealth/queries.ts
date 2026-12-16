@@ -1,15 +1,20 @@
 import { send } from '@actual-app/core/platform/client/connection';
+import { toMonthCells } from '@actual-app/core/shared/budget-over-time';
 import * as monthUtils from '@actual-app/core/shared/months';
-import { q } from '@actual-app/core/shared/query';
+import type { RecentChange } from '@actual-app/core/shared/wealth/addUpParts';
+import {
+  readChanges,
+  readWealthLedger,
+} from '@actual-app/core/shared/wealth/readLedger';
+import type { LedgerReader } from '@actual-app/core/shared/wealth/readLedger';
+import type {
+  WealthLedger,
+  WealthSources,
+} from '@actual-app/core/shared/wealth/wealthSources';
 import type { AccountEntity } from '@actual-app/core/types/models';
 import { queryOptions } from '@tanstack/react-query';
 
 import { aqlQuery } from '#queries/aqlQuery';
-
-import { addUpParts } from './addUpParts';
-import type { ChangeRow } from './addUpParts';
-import type { TransferLeg } from './wealthModel';
-import type { WealthLedger, WealthSources } from './wealthSources';
 
 // As the portfolio and the inbox: no server behind this budget, or no bank
 // connections on it, is not a failure. The page works from the budget alone.
@@ -43,18 +48,6 @@ async function readPart<T, None>(
   return { data: last, failure };
 }
 
-/** A change to what the person owns or owes, not a move between accounts. */
-export type RecentChange = {
-  id: string;
-  date: string;
-  amount: number;
-  payee: string | null;
-  notes: string | null;
-  account: AccountEntity['id'];
-  /** Marked as a starting balance. */
-  start: boolean;
-};
-
 export const RECENT_DAYS = 30;
 
 export type BudgetSummary = {
@@ -65,31 +58,10 @@ export type BudgetSummary = {
   over: string[];
 };
 
-async function readChanges(
-  after: string,
-  upTo: string,
-): Promise<RecentChange[]> {
-  const { data }: { data: ChangeRow[] } = await aqlQuery(
-    q('transactions')
-      .filter({
-        $and: [{ date: { $gt: after } }, { date: { $lte: upTo } }],
-        transfer_id: null,
-      })
-      .options({ splits: 'all' })
-      .select([
-        'id',
-        'date',
-        'amount',
-        'notes',
-        'account',
-        { payee: 'payee.name' },
-        { start: 'starting_balance_flag' },
-        { isParent: 'is_parent' },
-        { parentId: 'parent_id' },
-      ]),
-  );
-  return addUpParts(data);
-}
+const reader: LedgerReader = {
+  query: aqlQuery,
+  checkBalance: accountId => send('financial-balance-check', { accountId }),
+};
 
 export const wealthQueries = {
   all: () => ['wealth'],
@@ -97,70 +69,26 @@ export const wealthQueries = {
   ledger: (accountIds: ReadonlyArray<AccountEntity['id']>) =>
     queryOptions<WealthLedger>({
       queryKey: [...wealthQueries.ledgers(), accountIds],
-      queryFn: async () => {
-        const today = monthUtils.currentDay();
-        const upToToday = { date: { $lte: today } };
-        const [totals, startingRows, transfers, sourceRows, checks] =
-          await Promise.all([
-            aqlQuery(
-              q('transactions')
-                .filter(upToToday)
-                .groupBy(['account', 'date'])
-                .select(['account', 'date', { amount: { $sum: '$amount' } }]),
-            ).then(({ data }: { data: WealthLedger['totals'] }) => data),
-            aqlQuery(
-              q('transactions')
-                .filter({ ...upToToday, starting_balance_flag: true })
-                .select(['account', 'date', 'amount']),
-            ).then(({ data }: { data: WealthLedger['startingRows'] }) => data),
-            aqlQuery(
-              q('transactions')
-                .filter({ ...upToToday, transfer_id: { $ne: null } })
-                .select(['id', 'account', 'date', 'amount', 'transfer_id']),
-            ).then(({ data }: { data: TransferLeg[] }) => data),
-            aqlQuery(
-              q('transactions')
-                .filter({
-                  $or: [
-                    { imported_id: { $like: 'big-money:opening:%' } },
-                    { imported_id: { $like: 'big-money:valuation:%' } },
-                  ],
-                })
-                .select(['account', 'imported_id']),
-            ).then(({ data }: { data: WealthLedger['sourceRows'] }) => data),
-            Promise.all(
-              accountIds.map(
-                async accountId =>
-                  [
-                    accountId,
-                    await send('financial-balance-check', { accountId }),
-                  ] as const,
-              ),
-            ),
-          ]);
-        return {
-          totals,
-          startingRows,
-          transfers,
-          sourceRows,
-          checks: Object.fromEntries(checks),
-          today,
-        };
-      },
+      queryFn: () =>
+        readWealthLedger(reader, accountIds, monthUtils.currentDay()),
     }),
   recent: () =>
     queryOptions<RecentChange[]>({
       queryKey: [...wealthQueries.all(), 'recent'],
       queryFn: () => {
         const today = monthUtils.currentDay();
-        return readChanges(monthUtils.subDays(today, RECENT_DAYS), today);
+        return readChanges(
+          reader,
+          monthUtils.subDays(today, RECENT_DAYS),
+          today,
+        );
       },
     }),
   /** Changes after the first day, up to and with the second. */
   changes: (after: string, upTo: string) =>
     queryOptions<RecentChange[]>({
       queryKey: [...wealthQueries.all(), 'changes', after, upTo],
-      queryFn: () => readChanges(after, upTo),
+      queryFn: () => readChanges(reader, after, upTo),
     }),
   reviewCount: () =>
     queryOptions<number>({
@@ -178,13 +106,8 @@ export const wealthQueries = {
             : send('envelope-budget-month', { month }),
           send('get-categories'),
         ]);
-        const figures = new Map(
-          cells.map(({ name, value }) => [
-            name.slice(name.indexOf('!') + 1),
-            Number(value) || 0,
-          ]),
-        );
-        const figure = (name: string) => figures.get(name) ?? 0;
+        const { cells: figures } = toMonthCells(month, cells);
+        const figure = (name: string) => figures[name] ?? 0;
         return {
           month,
           // Spending is stored negative, and so is the envelope budget.

@@ -1,8 +1,8 @@
+import { isWealthClass } from '@actual-app/core/shared/wealth/wealthModel';
 import type { AccountEntity } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
 
 import { classLabel } from '#components/wealth/wealthLabels';
-import { isWealthClass } from '#components/wealth/wealthModel';
 
 /**
  * What an account page is called: by the link that opened it, by its account,

@@ -6,12 +6,11 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { SvgExpandArrow } from '@actual-app/components/icons/v0';
 import { Popover } from '@actual-app/components/popover';
 import { styles } from '@actual-app/components/styles';
+import type { BudgetType } from '@actual-app/core/shared/budget-over-time';
 
 import { BudgetMonthMenu as EnvelopeMonthMenu } from '#components/budget/envelope/budgetsummary/BudgetMonthMenu';
 import { BudgetMonthMenu as TrackingMonthMenu } from '#components/budget/tracking/budgetsummary/BudgetMonthMenu';
 import { useMonthActions } from '#components/budget/useMonthActions';
-
-import type { BudgetType } from './overTimeModel';
 
 type FillMonthButtonProps = {
   budgetType: BudgetType;

@@ -1,9 +1,8 @@
+import type { WealthAccount } from '@actual-app/core/shared/wealth/wealthModel';
 import type {
   AccountEntity,
   AccountGroupEntity,
 } from '@actual-app/core/types/models';
-
-import type { WealthAccount } from '#components/wealth/wealthModel';
 
 import { accountsInView, listAccountTypes, totalOf } from './accountListModel';
 

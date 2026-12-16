@@ -1,8 +1,5 @@
-import * as monthUtils from '@actual-app/core/shared/months';
-import type {
-  AccountEntity,
-  FinancialAccountEntity,
-} from '@actual-app/core/types/models';
+import * as monthUtils from '#shared/months';
+import type { AccountEntity, FinancialAccountEntity } from '#types/models';
 
 /** The groups of the balance sheet, assets first. */
 export const ASSET_CLASSES = ['cash', 'investment', 'other'] as const;

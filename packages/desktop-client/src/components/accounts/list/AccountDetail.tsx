@@ -1,10 +1,10 @@
 import { useTranslation } from 'react-i18next';
 
 import { theme } from '@actual-app/components/theme';
+import type { WealthAccount } from '@actual-app/core/shared/wealth/wealthModel';
+import type { WealthSources } from '@actual-app/core/shared/wealth/wealthSources';
 
 import { accountFreshness } from '#components/wealth/wealthLabels';
-import type { WealthAccount } from '#components/wealth/wealthModel';
-import type { WealthSources } from '#components/wealth/wealthSources';
 
 type AccountDetailProps = {
   account: WealthAccount;

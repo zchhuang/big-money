@@ -1,13 +1,26 @@
-import * as monthUtils from '@actual-app/core/shared/months';
-import type {
-  CategoryEntity,
-  CategoryGroupEntity,
-} from '@actual-app/core/types/models';
+import * as monthUtils from '#shared/months';
+import type { CategoryEntity, CategoryGroupEntity } from '#types/models';
 
 export type BudgetType = 'envelope' | 'tracking';
 
 /** One month of the budget sheet: each cell by its name. */
 export type MonthCells = { month: string; cells: Record<string, number> };
+
+/** The cells a budget month handler returns, by name without the sheet's. */
+export function toMonthCells(
+  month: string,
+  cells: ReadonlyArray<{ name: string; value: unknown }>,
+): MonthCells {
+  return {
+    month,
+    cells: Object.fromEntries(
+      cells.map(({ name, value }) => [
+        name.slice(name.indexOf('!') + 1),
+        Number(value) || 0,
+      ]),
+    ),
+  };
+}
 
 /** Integer amounts. Spending is positive here; a net refund is negative. */
 export type Spending = { spent: number; budgeted: number };

@@ -7,12 +7,15 @@ import { SvgArrowThinRight } from '@actual-app/components/icons/v1';
 import { Popover } from '@actual-app/components/popover';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
+import type {
+  BudgetType,
+  OverTimeCategory,
+} from '@actual-app/core/shared/budget-over-time';
 
 import { BalanceMovementMenu } from '#components/budget/envelope/BalanceMovementMenu';
 import { BalanceMenu } from '#components/budget/tracking/BalanceMenu';
 
 import { Amount } from './Amount';
-import type { BudgetType, OverTimeCategory } from './overTimeModel';
 import { useFigureLabel } from './useFigureLabel';
 
 type LeftCellProps = {

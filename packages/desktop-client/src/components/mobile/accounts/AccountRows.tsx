@@ -1,12 +1,12 @@
 import { DropIndicator, ListBox, useDragAndDrop } from 'react-aria-components';
 
 import { theme } from '@actual-app/components/theme';
+import type { WealthAccount } from '@actual-app/core/shared/wealth/wealthModel';
+import type { WealthSources } from '@actual-app/core/shared/wealth/wealthSources';
 import type { AccountEntity } from '@actual-app/core/types/models';
 import { css } from '@emotion/css';
 
 import { useMoveAccountMutation } from '#accounts';
-import type { WealthAccount } from '#components/wealth/wealthModel';
-import type { WealthSources } from '#components/wealth/wealthSources';
 import { useUpdatedAccounts } from '#hooks/useUpdatedAccounts';
 
 import { AccountRow } from './AccountRow';

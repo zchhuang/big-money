@@ -4,6 +4,8 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import { REST } from '@actual-app/core/shared/budget-over-time';
+import type { BudgetOverTime } from '@actual-app/core/shared/budget-over-time';
 import * as monthUtils from '@actual-app/core/shared/months';
 import { integerToAmount } from '@actual-app/core/shared/util';
 
@@ -15,8 +17,6 @@ import { useWideLayout } from '#hooks/useWideLayout';
 
 import { MonthColumns } from './MonthColumns';
 import { MonthDetails } from './MonthDetails';
-import { REST } from './overTimeModel';
-import type { BudgetOverTime } from './overTimeModel';
 import { SERIES_COLORS } from './seriesColors';
 import { useMonthTitle } from './useMonthTitle';
 

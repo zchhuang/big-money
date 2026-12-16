@@ -6,6 +6,13 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import { addUp } from '@actual-app/core/shared/wealth/wealthModel';
+import type {
+  ClassSummary,
+  Total,
+  WealthClass,
+} from '@actual-app/core/shared/wealth/wealthModel';
+import type { WealthSources } from '@actual-app/core/shared/wealth/wealthSources';
 import { css } from '@emotion/css';
 
 import { Link } from '#components/common/Link';
@@ -15,9 +22,6 @@ import { ClassPicker } from './ClassPicker';
 import { TotalFigure } from './TotalFigure';
 import { UnknownCount } from './UnknownCount';
 import { accountFreshness, classLabel } from './wealthLabels';
-import { addUp } from './wealthModel';
-import type { ClassSummary, Total, WealthClass } from './wealthModel';
-import type { WealthSources } from './wealthSources';
 
 const tableClass = css({
   width: '100%',
