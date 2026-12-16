@@ -10,6 +10,9 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { css } from '@emotion/css';
 
+/** Marks a search field that ⌘F goes to (`components/find/Find.tsx`). */
+export const PAGE_SEARCH_ATTRIBUTE = 'data-page-search';
+
 type SearchProps = {
   ref?: Ref<HTMLInputElement>;
   value: string;
@@ -71,6 +74,7 @@ export function Search({
       />
 
       <Input
+        {...{ [PAGE_SEARCH_ATTRIBUTE]: true }}
         ref={ref}
         value={value}
         placeholder={placeholder}

@@ -38,6 +38,7 @@ import { AccountSyncCheck } from './accounts/AccountSyncCheck';
 import { AnimatedRefresh } from './AnimatedRefresh';
 import { MonthCountSelector } from './budget/MonthCountSelector';
 import { Link } from './common/Link';
+import { FIND_IGNORE_ATTRIBUTE } from './find/findMatches';
 import { HelpMenu } from './HelpMenu';
 import { LoggedInUser } from './LoggedInUser';
 import { NotificationsButton } from './news/NotificationsButton';
@@ -279,6 +280,7 @@ export function Titlebar({ style }: TitlebarProps) {
 
   return isNarrowWidth ? null : (
     <View
+      {...{ [FIND_IGNORE_ATTRIBUTE]: true }}
       style={{
         flexDirection: 'row',
         alignItems: 'center',

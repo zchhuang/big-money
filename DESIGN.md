@@ -356,6 +356,10 @@ repetition. Every color routes through the semantic token layer.
   More. The active tab carries a 2px Bullion line on its top edge. Accounts is a
   link on More, and each account opens from Wealth. More lists the rest in the
   desktop's order, and its tab carries the same sum
+- **Find (⌘F):** A page with a search field puts the cursor there. Elsewhere,
+  and on a second press, the desktop app opens a small bar at the top right:
+  a field, "2 of 7", previous, next, close. The match you are on is Bullion
+  (the selection); the others are Line with Chalk text
 - **Reports:** In no menu since 2026-12-15 (owner's decision), until the owner
   picks a new design
 - **Mobile sheets (_inherited_):** Menus open as bottom sheets with a grab

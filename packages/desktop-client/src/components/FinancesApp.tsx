@@ -35,6 +35,7 @@ import { CommandBar } from './CommandBar';
 import { ContextMenu } from './ContextMenu';
 import { EnableBankingCallback } from './EnableBankingCallback';
 import { FeatureErrorFallback } from './FeatureErrorFallback';
+import { Find } from './find/Find';
 import { GlobalKeys } from './GlobalKeys';
 import { MobileDashboardNavTabs } from './mobile/MobileDashboardNavTabs';
 import { MobileNavTabs } from './mobile/MobileNavTabs';
@@ -235,6 +236,7 @@ export function FinancesApp() {
         <RouterBehaviors />
         <GlobalKeys />
         <CommandBar />
+        <Find contentRef={scrollableRef} />
         <ContextMenu />
         <TourAutoOffer />
         <Tour />
