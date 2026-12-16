@@ -18,6 +18,7 @@ import type {
   RuleConditionEntity,
 } from '#types/models';
 
+import { listAutomatic, recordRun, undoAutomatic } from './automatic';
 import { createReviewService } from './service';
 import { reviewScope, reviewStatePath } from './storage';
 
@@ -928,6 +929,86 @@ describe('asking the AI', () => {
     expect(await review.applySuggestions(['t3'])).toEqual({
       count: 0,
       left: 1,
+    });
+  });
+
+  describe('categorizing what bank sync adds', () => {
+    const turn = (value: 'true' | 'false') =>
+      db.update('preferences', { id: 'auto-categorize', value });
+    const listed = async () =>
+      (await listAutomatic()).map(batch => batch.items.map(i => i.id).sort());
+
+    it('does nothing until it is turned on', async () => {
+      const review = aiService();
+      expect(await review.categorizeArrivals(['t1'])).toEqual({ count: 0 });
+      await turn('true');
+      await turn('false');
+      expect(await review.categorizeArrivals(['t1'])).toEqual({ count: 0 });
+      expect(asked).toEqual([]);
+      expect(await categoryOf('t1')).toBeNull();
+    });
+
+    it('categorizes the arrivals only, unseen, and lists them', async () => {
+      await turn('true');
+      expect(
+        await aiService().categorizeArrivals(['t1', 't2', 'done']),
+      ).toEqual({ count: 2 });
+      expect(await categoryOf('t1')).toBe('food');
+      expect(await categoryOf('t3')).toBeNull();
+      expect(await categoryOf('done')).toBe('travel');
+      expect(getRules()).toEqual([]);
+      expect(await listed()).toEqual([['t1', 't2']]);
+      expect((await listAutomatic())[0].items[0]).toMatchObject({
+        payee: 'Corner market',
+        account: 'checking',
+        amount: -1250,
+        category: 'food',
+      });
+    });
+
+    it('stops if it is turned off while the AI thinks', async () => {
+      await turn('true');
+      meanwhile = () => turn('false');
+      expect(await aiService().categorizeArrivals(['t1'])).toEqual({
+        count: 0,
+      });
+      expect(await categoryOf('t1')).toBeNull();
+      expect(await listed()).toEqual([]);
+    });
+
+    it('leaves a category chosen while the AI thinks', async () => {
+      await turn('true');
+      meanwhile = () => db.updateTransaction({ id: 't1', category: 'travel' });
+      await aiService().categorizeArrivals(['t1', 't2']);
+      expect(await categoryOf('t1')).toBe('travel');
+      expect(await listed()).toEqual([['t2']]);
+    });
+
+    it('takes back only what still has the automatic category', async () => {
+      await turn('true');
+      await aiService().categorizeArrivals(['t1', 't2', 't3']);
+      await db.updateTransaction({ id: 't2', category: 'travel' });
+      expect(await listed()).toEqual([['t1', 't3']]);
+      expect(await undoAutomatic({ ids: ['t1', 't2', 'done'] })).toEqual({
+        undone: 1,
+      });
+      expect(await categoryOf('t1')).toBeNull();
+      expect(await categoryOf('t2')).toBe('travel');
+      expect(await categoryOf('done')).toBe('travel');
+      expect(await listed()).toEqual([['t3']]);
+    });
+
+    it('lists a run for 30 days, and drops its record after', async () => {
+      await db.updateTransaction({ id: 't1', category: 'food' });
+      await recordRun('old', {
+        at: '2026-10-01T12:00:00.000Z',
+        items: { t1: 'food' },
+      });
+      const at = (day: string) => listAutomatic(Date.parse(day));
+      expect(await at('2026-10-30T12:00:00.000Z')).toHaveLength(1);
+      expect(await at('2026-11-02T12:00:00.000Z')).toEqual([]);
+      await recordRun('new', { at: '2026-11-02T12:00:00.000Z', items: {} });
+      expect(await at('2026-10-30T12:00:00.000Z')).toEqual([]);
     });
   });
 

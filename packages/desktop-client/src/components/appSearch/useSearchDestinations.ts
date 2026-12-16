@@ -216,6 +216,11 @@ export function useSearchDestinations(): SearchDestinations {
             t('send all names to AI, Venmo, Zelle, people, privacy'),
           ),
           setting(
+            'ai-automatic',
+            t('Categorize new transactions automatically'),
+            t('auto categorize by default, AI categories, bank sync'),
+          ),
+          setting(
             'authentication',
             t('Authentication method'),
             t('password, sign in, log in, OpenID, security'),

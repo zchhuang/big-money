@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router';
 
 import { Button } from '@actual-app/components/button';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
@@ -21,6 +22,7 @@ import { useSelected } from '#hooks/useSelected';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 
+import { AutomaticReviewSection } from './AutomaticReviewSection';
 import { HeldReviewSection } from './HeldReviewSection';
 import { PaysBackPicker } from './PaysBackPicker';
 import { isBankRow } from './refundReviewModel';
@@ -58,6 +60,7 @@ function isTyping(target: EventTarget | null) {
 export function ReviewQueuePage() {
   const { t } = useTranslation();
   const dispatch = useDispatch();
+  const location = useLocation();
   const { isNarrowWidth } = useResponsive();
   const format = useFormat();
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
@@ -436,6 +439,15 @@ export function ReviewQueuePage() {
           formatDate={date => formatDate(date, dateFormat)}
           format={money}
           isNarrow={isNarrowWidth}
+        />
+        <AutomaticReviewSection
+          isOpenAtFirst={!!location.state?.showAutomatic}
+          accountName={accountName}
+          categoryName={categoryName}
+          formatDate={date => formatDate(date, dateFormat)}
+          format={money}
+          isNarrow={isNarrowWidth}
+          onChanged={() => void review.reload()}
         />
         {header}
         {selectionBar}

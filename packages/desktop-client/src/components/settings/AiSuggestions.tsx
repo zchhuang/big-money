@@ -17,6 +17,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '#components/common/Link';
 
 import { AiAllNamesRow } from './AiAllNamesRow';
+import { AiAutomaticRow } from './AiAutomaticRow';
 import { AiCategoriesRow } from './AiCategoriesRow';
 import { aiRefusalText, aiTestFailureText } from './aiReasons';
 import { AiTextSetting } from './AiTextSetting';
@@ -357,6 +358,7 @@ export function AiSuggestions() {
           >
             {refused('sendAllNames')}
           </AiAllNamesRow>
+          <AiAutomaticRow />
           <SettingsRow
             title={t('Daily limit')}
             htmlFor="settings-ai-cap"

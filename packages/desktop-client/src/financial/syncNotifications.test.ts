@@ -22,6 +22,7 @@ function result(
       },
       ledger: {
         added: 0,
+        addedIds: [],
         merged: 0,
         updated: 0,
         removed: 0,

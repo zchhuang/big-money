@@ -81,6 +81,10 @@ export type SyncedPrefs = Partial<
     | `learn-categories`
     // Big Money: 'false' keeps a new payee's name as the bank wrote it.
     | 'tidy-bank-names'
+    // Big Money: 'true' categorizes what bank sync brings in, unasked.
+    | 'auto-categorize'
+    // Big Money: what one such run categorized, as JSON (AutomaticRun).
+    | `auto-categorized:${string}`
     // Big Money: 'true' while the AI's name for a payee is dismissed.
     | `dismissed-payee-name:${string}`
     | `show-hidden-tags`

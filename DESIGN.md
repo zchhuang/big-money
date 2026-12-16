@@ -613,6 +613,9 @@ beside its prompt, and the header's primary button is "Categorize all"; while
 either works, its label is "Categorizing…". When AI has stopped, one Chalk Dim line above the list says why.
 A row that Categorize leaves uncategorized says why in one line under its payee,
 until the next action.
+What was categorized automatically is its own list above the queue, folded to its
+count since nothing in it waits for the person, with a Bare "Undo" on each row
+and one for each sync.
 A split opens inline under its row, not in a modal, and so does "Pays
 back…", the purchase picker on money in. Transfers and Refunds and
 repayments sit above the queue as their own lists, in the same row

@@ -1499,7 +1499,8 @@ match the implemented code and remaining limitations are explicit.
 - **In Accounts too (2026-12-16, owner):** the same two buttons there apply
   through `categorization-apply-suggestions`, which the app's undo covers, since
   Review's reaches only what Review did.
-- **Rejected:** categorizing as transactions arrive, with no press.
+- **Amended by L044:** categorizing as transactions arrive, with no press, was
+  rejected here; the owner may now turn it on.
 
 ### L041 — The owner may let AI be told any name
 
@@ -1553,6 +1554,31 @@ Contract: [CATEGORIZATION.md](CATEGORIZATION.md#saved-categories).
   rules each batch changed (`savedRules`), so that Undo covers them.
 - **Not chosen:** saving after one choice. One visit to a shop that sells
   everything would then decide all the next ones.
+
+### L044 — The owner may have arrivals categorized with no press
+
+**Status:** implemented on `claude/w11-auto-categorize` (2026-12-16, W11).
+Contract: [CATEGORIZATION.md](CATEGORIZATION.md#categorizing-automatically).
+
+- **Decision (2026-12-16, owner):** a setting to categorize by AI by default. It
+  reverses what L040 rejected, for who turns it on. How it works was chosen
+  here.
+- **A switch, off by default,** kept with the budget (the synced preference
+  `auto-categorize`), since it is the budget that changes.
+- **Arrivals only, once.** The device whose bank sync added rows categorizes
+  those rows (`LedgerSyncResult.addedIds`) and no others. So turning it on
+  changes nothing already there, two devices never do the same rows, and what
+  was undone is not done again.
+- **Unseen,** as in L040: it never makes a rule. A category already set stays.
+- **What it did is in the budget:** each run is a synced preference
+  (`auto-categorized:<run>`), written in the same mutation and before the
+  categories, so every device lists it in Review and can undo it for 30 days.
+  A table would have needed a budget migration for a short-lived list.
+- **Undo** takes the category off only where it is still the automatic one. The
+  run is not in the app's undo: nobody pressed anything, so Cmd/Ctrl+Z takes
+  back what the person did last.
+- **Not chosen:** every uncategorized transaction in the background. It would
+  work through the backlog unasked, and again after an undo.
 
 ### L045 — A merchant is its payee; the bank's names live in its rename rule
 
