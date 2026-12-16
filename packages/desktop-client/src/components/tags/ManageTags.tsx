@@ -15,6 +15,7 @@ import { getNormalisedString } from '@actual-app/core/shared/normalisation';
 import { Search } from '#components/common/Search';
 import { useTableNavigator } from '#components/table';
 import { SelectedProvider, useSelected } from '#hooks/useSelected';
+import { useSelectionKeys } from '#hooks/useSelectionKeys';
 import { useTags } from '#hooks/useTags';
 
 import { SelectedTagsButton } from './SelectedTagsButton';
@@ -42,6 +43,7 @@ export function ManageTags() {
   }, [filter, tags]);
 
   const selectedInst = useSelected('manage-tags', filteredTags, []);
+  useSelectionKeys({ selection: selectedInst });
   const tableNavigator = useTableNavigator(filteredTags, [
     'select',
     'tag',
