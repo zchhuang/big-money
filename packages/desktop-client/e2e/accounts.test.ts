@@ -115,6 +115,46 @@ test.describe('Accounts', () => {
     await expect(accountPage.accountName).toHaveText('HSBC');
   });
 
+  test('adds up what the page lists, and follows edits and the search', async () => {
+    accountPage = await navigation.createAccount({
+      name: 'Figures',
+      offBudget: false,
+      balance: 100,
+    });
+    const figures = page.getByTestId('transaction-figures');
+    await expect(figures).toHaveText(
+      '1 transactionout0.00in0.00starting balances+100.00',
+    );
+
+    await accountPage.createSingleTransaction({
+      payee: '',
+      notes: 'lunch',
+      category: 'Food',
+      debit: '12.34',
+    });
+    await accountPage.createSingleTransaction({
+      payee: 'HSBC',
+      notes: 'set aside',
+      debit: '20.00',
+    });
+    await expect(figures).toHaveText(
+      '3 transactionsout−12.34in0.00transfers−20.00starting balances+100.00',
+    );
+    await expect(accountPage.accountBalance).toHaveText('67.66');
+
+    const lunch = accountPage.transactionTableRow.filter({ hasText: 'lunch' });
+    await lunch.getByTestId('debit').click();
+    const input = lunch.getByTestId('debit').getByRole('textbox');
+    await input.selectText();
+    await input.pressSequentially('15.00');
+    await page.keyboard.press('Enter');
+    await expect(figures).toContainText('out−15.00');
+
+    await page.getByPlaceholder('Search').fill('lunch');
+    await expect(figures).toHaveText('1 transactionout−15.00in0.00');
+    await expect(page.getByText('Filtered balance:')).toContainText('15.00');
+  });
+
   test('moves an account within its type with the keyboard', async () => {
     await page.goto('/accounts');
     const names = () =>

@@ -11,6 +11,7 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { v4 as uuidv4 } from 'uuid';
 
+import { useUndo } from '#hooks/useUndo';
 import { pushModal } from '#modals/modalsSlice';
 import { addNotification } from '#notifications/notificationsSlice';
 import type { Notification } from '#notifications/notificationsSlice';
@@ -255,6 +256,7 @@ export function useDeleteCategoryMutation() {
   const queryClient = useQueryClient();
   const dispatch = useDispatch();
   const { t } = useTranslation();
+  const { showUndoNotification } = useUndo();
 
   const deleteCategory = async ({
     id,
@@ -264,6 +266,7 @@ export function useDeleteCategoryMutation() {
     transferId?: CategoryEntity['id'];
   }) => {
     await send('category-delete', { id, transferId });
+    showUndoNotification({ message: t('Category deleted.') });
   };
 
   return useMutation({
@@ -476,11 +479,17 @@ export function useDeleteCategoryGroupMutation() {
   const queryClient = useQueryClient();
   const dispatch = useDispatch();
   const { t } = useTranslation();
+  const { showUndoNotification } = useUndo();
+
+  async function deleteGroup(payload: DeleteCategoryGroupPayload) {
+    await send('category-group-delete', payload);
+    showUndoNotification({ message: t('Category group deleted.') });
+  }
 
   return useMutation({
     mutationFn: async ({ id, transferId }: DeleteCategoryGroupPayload) => {
       if (transferId) {
-        await send('category-group-delete', { id, transferId });
+        await deleteGroup({ id, transferId });
         return;
       }
       const { grouped: categoryGroups } = await queryClient.ensureQueryData(
@@ -510,17 +519,14 @@ export function useDeleteCategoryGroupMutation() {
               options: {
                 group: id,
                 onDelete: async transferCategory => {
-                  await send('category-group-delete', {
-                    id,
-                    transferId: transferCategory,
-                  });
+                  await deleteGroup({ id, transferId: transferCategory });
                 },
               },
             },
           }),
         );
       } else {
-        await send('category-group-delete', { id });
+        await deleteGroup({ id });
       }
     },
     onSuccess: () => invalidateQueries(queryClient),

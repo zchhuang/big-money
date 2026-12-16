@@ -19,6 +19,7 @@ import type {
   TransactionEntity,
 } from '@actual-app/core/types/models';
 
+import { useUndo } from '#hooks/useUndo';
 import { pushModal } from '#modals/modalsSlice';
 import type {
   ConfirmTransactionEditReason,
@@ -77,6 +78,7 @@ type BatchUnlinkScheduleProps = {
 export function useTransactionBatchActions() {
   const dispatch = useDispatch();
   const { t } = useTranslation();
+  const { showUndoNotification } = useUndo();
 
   const onBatchEdit = async ({ name, ids, onSuccess }: BatchEditProps) => {
     const { data } = await aqlQuery(
@@ -179,6 +181,12 @@ export function useTransactionBatchActions() {
 
       await send('transactions-batch-update', changes);
 
+      showUndoNotification({
+        message: t('{{count}} transactions changed.', {
+          count: ids.length,
+          defaultValue_one: '{{count}} transaction changed.',
+        }),
+      });
       onSuccess?.(ids, name, value, mode);
     };
 
@@ -299,6 +307,12 @@ export function useTransactionBatchActions() {
 
       await send('transactions-batch-update', changes);
 
+      showUndoNotification({
+        message: t('{{count}} transactions duplicated.', {
+          count: ids.length,
+          defaultValue_one: '{{count}} transaction duplicated.',
+        }),
+      });
       onSuccess?.(ids);
     };
 
@@ -370,6 +384,12 @@ export function useTransactionBatchActions() {
                 });
 
                 await send('transactions-batch-update', changes);
+                showUndoNotification({
+                  message: t('{{count}} transactions deleted.', {
+                    count: ids.length,
+                    defaultValue_one: '{{count}} transaction deleted.',
+                  }),
+                });
                 onSuccess?.(ids);
               },
             },
