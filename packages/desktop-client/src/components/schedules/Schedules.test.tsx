@@ -75,6 +75,7 @@ beforeEach(() => {
       { id: 'checking', name: 'Fixture Checking', offbudget: 0, closed: 0 },
     ],
     'payees-get': () => [{ id: 'payee-found', name: 'Fixture Music' }],
+    'schedule/get-created-dates': () => ({}),
     'schedule/suggestions': () => suggestions,
     'schedule/create': args => {
       created.push(args);

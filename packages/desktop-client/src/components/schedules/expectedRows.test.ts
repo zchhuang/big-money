@@ -38,11 +38,16 @@ function schedule(
 
 function build(
   schedules: ScheduleEntity[],
-  { today = '2026-12-15', transactions = [] as ScheduleTransaction[] } = {},
+  {
+    today = '2026-12-15',
+    transactions = [] as ScheduleTransaction[],
+    createdDates = {} as Record<string, string>,
+  } = {},
 ) {
   return buildExpectedPayments({
     schedules,
     transactions,
+    createdDates,
     accounts: {
       transferAccounts: new Map([['to-savings', 'savings']]),
       loanAccounts: new Set(),
@@ -230,12 +235,15 @@ it('lists earlier dates the app moved past, for a year back', () => {
         _date: { frequency: 'monthly', start: '2024-01-20' },
       }),
     ],
-    { transactions: [payment('2026-12-03')] },
+    {
+      transactions: [payment('2026-12-03')],
+      createdDates: { a: '2026-10-01', old: '2024-01-20' },
+    },
   );
   const earlier = rows.filter(({ group }) => group === 'earlier');
   expect(
     earlier.filter(row => row.schedule.id === 'a').map(({ date }) => date),
-  ).toEqual(['2026-10-10']);
+  ).toEqual(['2026-10-10', '2026-11-10']);
   expect(
     earlier.filter(row => row.schedule.id === 'old').map(({ date }) => date),
   ).toEqual(
@@ -245,6 +253,32 @@ it('lists earlier dates the app moved past, for a year back', () => {
   );
   // They are said, not added up.
   expect(figures.left).toMatchObject({ amount: -1000, count: 1 });
+});
+
+it('lists no earlier dates from before a schedule was made', () => {
+  // Made today, with a start two years back.
+  const made = schedule('a', '2026-12-20', {
+    _date: { frequency: 'monthly', start: '2024-12-20' },
+  });
+  const earlier = (options: Parameters<typeof build>[1]) =>
+    build([made], options)
+      .rows.filter(({ group }) => group === 'earlier')
+      .map(({ date }) => date);
+
+  expect(earlier({ createdDates: { a: '2026-12-15' } })).toEqual([]);
+  // Not known when it was made: from the first date paid, if any was.
+  expect(earlier({})).toEqual([]);
+  expect(earlier({ transactions: [payment('2026-09-20')] })).toEqual([
+    '2026-10-20',
+    '2026-11-20',
+  ]);
+  // Known, and older payments were linked to it: still from that day.
+  expect(
+    earlier({
+      transactions: [payment('2026-02-20')],
+      createdDates: { a: '2026-11-01' },
+    }),
+  ).toEqual(['2026-11-20']);
 });
 
 it('still has a next date when payments were made months ahead', () => {

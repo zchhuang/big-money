@@ -83,6 +83,8 @@ type ExpectedPaymentsInput = {
   accounts: ScheduleAccounts;
   accountNames: ReadonlyMap<string, string>;
   payeeNames: ReadonlyMap<string, string>;
+  /** The day each schedule was made, where known. */
+  createdDates: Readonly<Record<string, string>>;
   today: string;
 };
 
@@ -169,9 +171,7 @@ export function buildExpectedPayments(
     }
     const next = getNextExpected({
       schedule,
-      transactions: transactions.filter(
-        transaction => transaction.schedule === schedule.id,
-      ),
+      transactions,
       accounts,
       after: lastDay,
     });
@@ -203,6 +203,7 @@ export function buildExpectedPayments(
     schedules,
     transactions,
     accounts,
+    createdDates: input.createdDates,
     start: monthUtils.firstDayOfMonth(
       monthUtils.subMonths(month, EARLIER_MONTHS),
     ),
@@ -265,9 +266,7 @@ function describe(
     kind: getScheduleKind(schedule, accounts),
     owed: getNextOwed({
       schedule,
-      transactions: transactions.filter(
-        transaction => transaction.schedule === schedule.id,
-      ),
+      transactions,
       today,
     }),
   };

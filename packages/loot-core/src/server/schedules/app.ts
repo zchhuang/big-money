@@ -874,6 +874,26 @@ export async function advanceSchedulesService(syncSuccess) {
   }
 }
 
+/**
+ * The day each schedule was made, from the log of changes: its rule is set once,
+ * then. Clearing the log, as a sync reset does, forgets the schedules before it,
+ * so they are left out.
+ */
+export async function getCreatedDates(): Promise<Record<string, string>> {
+  const rows = await db.all<{ id: string; timestamp: string }>(
+    `SELECT row AS id, MIN(timestamp) AS timestamp FROM messages_crdt
+     WHERE dataset = 'schedules' AND column = 'rule' GROUP BY row`,
+  );
+  return Object.fromEntries(
+    rows.map(({ id, timestamp }) => [
+      id,
+      dayFromDate(
+        new Date(timestamp.slice(0, '2026-12-15T00:00:00.000Z'.length)),
+      ),
+    ]),
+  );
+}
+
 export type SchedulesHandlers = {
   'schedule/create': typeof createSchedule;
   'schedule/update': typeof updateSchedule;
@@ -885,6 +905,7 @@ export type SchedulesHandlers = {
   'schedule/discover': typeof detectSchedules;
   'schedule/suggestions': typeof getScheduleSuggestions;
   'schedule/get-upcoming-dates': typeof getUpcomingDates;
+  'schedule/get-created-dates': typeof getCreatedDates;
 };
 
 // Expose functions to the client
@@ -906,6 +927,7 @@ app.method(
 app.method('schedule/discover', detectSchedules);
 app.method('schedule/suggestions', getScheduleSuggestions);
 app.method('schedule/get-upcoming-dates', getUpcomingDates);
+app.method('schedule/get-created-dates', getCreatedDates);
 
 app.service(trackJSONPaths);
 app.service(startDetection);

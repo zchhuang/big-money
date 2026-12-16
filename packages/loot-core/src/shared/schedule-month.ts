@@ -177,7 +177,7 @@ export function getNextExpected({
   after,
 }: {
   schedule: MonthSchedule;
-  /** The schedule's own linked transactions, all of them. */
+  /** All that are linked to it; others are passed over. */
   transactions: readonly ScheduleTransaction[];
   accounts: ScheduleAccounts;
   after: string;
@@ -204,12 +204,10 @@ function getEndOfSearch(
   transactions: readonly ScheduleTransaction[],
   from: string,
 ) {
-  const lastDay = transactions.reduce(
-    (last, { date }) => (date > last ? date : last),
-    schedule.next_date != null && schedule.next_date > from
-      ? schedule.next_date
-      : from,
-  );
+  const { payments } = readPayments(schedule, transactions);
+  const lastDay = [from, schedule.next_date, ...payments.map(p => p.date)]
+    .filter(date => date != null)
+    .reduce((last, date) => (date > last ? date : last));
   return monthUtils.addDays(
     lastDay,
     Math.max(62, Math.ceil(getPeriodDays(schedule) * 2)),
@@ -237,7 +235,7 @@ export function getNextOwed({
   today,
 }: {
   schedule: MonthSchedule;
-  /** The schedule's own linked transactions, all of them. */
+  /** All that are linked to it; others are passed over. */
   transactions: readonly ScheduleTransaction[];
   today: string;
 }): NextOwed | null {
@@ -262,6 +260,7 @@ export function getNextOwed({
   if (owed == null) {
     return null;
   }
+  const { payments } = readPayments(schedule, transactions);
   const isPaidOn = (date: string) => {
     const payment: ScheduleTransaction = {
       id: 'the-payment-to-post',
@@ -270,7 +269,7 @@ export function getNextOwed({
       date,
       amount: getExpectedAmount(schedule).amount ?? 0,
     };
-    return read([...transactions, payment]).some(
+    return read([...payments, payment]).some(
       occurrence =>
         occurrence.date === owed.date &&
         occurrence.transactions.includes(payment),
@@ -284,33 +283,47 @@ export function getNextOwed({
   };
 }
 
-/** Dates the schedules moved past with no payment linked, in any month. */
+/**
+ * Dates the schedules moved past with no payment linked, in any month. Only
+ * from the day a schedule was made, as nothing was expected before it; or, where
+ * that is not known, from the first date paid.
+ */
 export function getUnmatched({
   schedules,
   transactions,
   accounts,
+  createdDates,
   start,
   end,
   today,
 }: Omit<ScheduleMonthOptions, 'month'> & {
+  /** By schedule id. */
+  createdDates: Readonly<Record<ScheduleEntity['id'], string>>;
   start: string;
   end: string;
 }): ScheduleOccurrence[] {
-  return schedules.flatMap(schedule =>
-    getOccurrences({
-      schedule,
-      transactions: transactions.filter(
-        transaction => transaction.schedule === schedule.id,
-      ),
-      flow: getFlow(schedule, accounts),
-      start,
-      end,
-      today,
-    }).filter(
-      ({ date, state }) =>
-        state === 'unmatched' && date >= start && date <= end,
-    ),
-  );
+  return schedules.flatMap(schedule => {
+    const { byDate, others } = readPayments(schedule, transactions);
+    const began =
+      createdDates[schedule.id] ??
+      [...byDate.keys(), ...others.map(({ date }) => date)].sort()[0];
+    return began == null
+      ? []
+      : getOccurrences({
+          schedule,
+          transactions,
+          flow: getFlow(schedule, accounts),
+          start,
+          end,
+          today,
+        }).filter(
+          ({ date, state }) =>
+            state === 'unmatched' &&
+            date >= began &&
+            date >= start &&
+            date <= end,
+        );
+  });
 }
 
 export function sumOccurrences(

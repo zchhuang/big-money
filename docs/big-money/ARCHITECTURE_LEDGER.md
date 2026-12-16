@@ -1439,6 +1439,10 @@ Code: `getNextOwed` in `packages/loot-core/src/shared/schedule-month.ts`, and
   click, cannot act on the wrong date. Skipping moves past the date named.
 - **A payment is offered only where it would count.** One dated today is refused
   when it would be read as paying a different date.
+- **Dates passed with no payment are listed from the day a schedule was made**,
+  as it may start years before. Nothing stores that day, so it is read from the
+  log of changes (`schedule/get-created-dates`). Where the log was cleared, as
+  by a sync reset, the list starts at the first date paid.
 - **Without a `date` they act on `next_date`, as before.** The account pages
   and the app's own posting still call them so.
 
