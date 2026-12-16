@@ -7,7 +7,8 @@ import {
 } from '#server/budgetfiles/ownership';
 import * as encryption from '#server/encryption';
 import { PostError } from '#server/errors';
-import { get, post } from '#server/post';
+import { del, get, post } from '#server/post';
+import { setReadOnlySession } from '#server/read-only';
 import { getServer, isValidBaseURL } from '#server/server-config';
 import type { OpenIdConfig } from '#types/models';
 
@@ -20,6 +21,9 @@ export type AuthHandlers = {
   'subscribe-sign-in': typeof signIn;
   'subscribe-sign-up': typeof signUp;
   'subscribe-create-invite': typeof createInvite;
+  'subscribe-get-read-keys': typeof getReadKeys;
+  'subscribe-create-read-key': typeof createReadKey;
+  'subscribe-remove-read-key': typeof removeReadKey;
   'subscribe-sign-out': typeof signOut;
   'subscribe-set-token': typeof setToken;
   'enable-openid': typeof enableOpenId;
@@ -36,6 +40,9 @@ app.method('subscribe-change-password', changePassword);
 app.method('subscribe-sign-in', signIn);
 app.method('subscribe-sign-up', signUp);
 app.method('subscribe-create-invite', createInvite);
+app.method('subscribe-get-read-keys', getReadKeys);
+app.method('subscribe-create-read-key', createReadKey);
+app.method('subscribe-remove-read-key', removeReadKey);
 app.method('subscribe-sign-out', signOut);
 app.method('subscribe-set-token', setToken);
 app.method('enable-openid', enableOpenId);
@@ -184,6 +191,7 @@ async function getUser() {
         userId = null,
         displayName = null,
         loginMethod = null,
+        readOnly = false,
         prefs: serverPrefs,
       } = {},
     } = JSON.parse(res) || {};
@@ -198,6 +206,7 @@ async function getUser() {
       }
     }
 
+    setReadOnlySession(readOnly === true);
     return {
       offline: false,
       userName,
@@ -390,6 +399,62 @@ export async function forgetSession() {
     'lastBudget',
     'readOnly',
   ]);
+}
+
+type ReadKey = {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+};
+
+/** Asks the server about the signed-in person's read-only keys. */
+async function readKeysRequest<T>(
+  send: (url: string, headers: Record<string, string>) => Promise<T>,
+): Promise<T | { error: string }> {
+  const userToken = await asyncStorage.getItem('user-token');
+  const serverConfig = getServer();
+  if (!userToken || !serverConfig) {
+    return { error: 'not-logged-in' };
+  }
+  try {
+    return await send(serverConfig.SIGNUP_SERVER + '/read-keys', {
+      'X-ACTUAL-TOKEN': userToken,
+    });
+  } catch (err) {
+    if (err instanceof PostError) {
+      return { error: err.reason || 'network-failure' };
+    }
+    throw err;
+  }
+}
+
+async function getReadKeys() {
+  return readKeysRequest<{ keys: ReadKey[] }>(async (url, headers) => {
+    let res: { status?: string; reason?: string; data?: { keys: ReadKey[] } };
+    try {
+      res = JSON.parse(await get(url, { headers }));
+    } catch {
+      throw new PostError('network-failure');
+    }
+    if (res.status !== 'ok' || !res.data) {
+      throw new PostError(res.reason ?? 'network-failure');
+    }
+    return res.data;
+  });
+}
+
+/** Makes a key and returns it. The server keeps only its hash. */
+async function createReadKey({ name }: { name: string }) {
+  return readKeysRequest<ReadKey & { key: string }>((url, headers) =>
+    post(url, { name }, headers),
+  );
+}
+
+async function removeReadKey({ id }: { id: string }) {
+  return readKeysRequest<object>((url, headers) =>
+    del(`${url}/${encodeURIComponent(id)}`, {}, headers),
+  );
 }
 
 async function setToken({ token }: { token: string }) {

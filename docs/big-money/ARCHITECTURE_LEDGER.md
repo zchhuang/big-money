@@ -1626,6 +1626,24 @@ Names suggested by AI are on `claude/suggest-payee-names`.
 - **Category rules:** after a merge one automatic "payee is X, set the category"
   rule is left: that of the payee merged into, else the first of the others.
 
+### L051 — An assistant reads with a key the server holds to reading
+
+- **Decision (2026-12-16, owner):** an assistant gets a read-only key, made and
+  removed in Settings, never a login. Contract:
+  [ASSISTANT_ACCESS.md](ASSISTANT_ACCESS.md).
+- **Enforced by the server, not the tools.** A key lives in `read_keys`
+  (migration `1798400000000-read-keys`), apart from sessions. `validateSession`
+  accepts it only for the routes in `READ_KEY_ROUTES`, so a new route refuses it
+  until someone lists it, and `/sync/sync` takes it only without changes.
+- **The client keeps to reading too** (`server/read-only.ts`): loot-core posts
+  due payments and moves schedules on as it syncs, so a reader with a login
+  changes the budget. With a key it makes no change.
+- **Not limited to totals:** budgets are files, and the server cannot open an
+  encrypted one, so a key opens whole budgets. Sending less is for the tools
+  built on it.
+- **Out of reach:** bank connections and records, AI, alerts, backups, settings,
+  and the account's email.
+
 ### L047 — A link from outside the app only shows something
 
 - **Decision (2026-12-16, owner chose links):** `bigmoney://` links open the Mac

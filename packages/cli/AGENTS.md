@@ -29,6 +29,13 @@ changing it.
   CLI connection flow. Do not point `--data-dir` at an open desktop budget or
   the sync server's own storage.
 
+## Read-only key
+
+`--read-key` signs in with a key from Settings instead of a login
+([ASSISTANT_ACCESS.md](../../docs/big-money/ASSISTANT_ACCESS.md)). Use it for
+anything that only reads: with a login, even `accounts list` can post a
+scheduled payment that is due.
+
 ## Commands
 
 Run from the repository root.

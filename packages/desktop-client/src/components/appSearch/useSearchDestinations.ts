@@ -221,6 +221,11 @@ export function useSearchDestinations(): SearchDestinations {
             t('auto categorize by default, AI categories, bank sync'),
           ),
           setting(
+            'assistant-access',
+            t('Assistant access'),
+            t('read-only key, Claude, MCP, API key, command line'),
+          ),
+          setting(
             'authentication',
             t('Authentication method'),
             t('password, sign in, log in, OpenID, security'),

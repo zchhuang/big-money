@@ -12,6 +12,7 @@ import * as db from '#server/db';
 import { toDateRepr } from '#server/models';
 import { mutator, runMutator } from '#server/mutators';
 import * as prefs from '#server/prefs';
+import { isReadOnlySession } from '#server/read-only';
 import { Rule } from '#server/rules';
 import { addSyncListener, batchMessages } from '#server/sync';
 import {
@@ -942,6 +943,10 @@ app.events.on('sync', ({ type }) => {
       logger.info('database is not available, skipping schedule service');
       return;
     }
+
+    // Moving schedules on and posting what is due is the app's work, not a
+    // reader's.
+    if (isReadOnlySession()) return;
 
     const { lastScheduleRun } = prefs.getPrefs();
     if (lastScheduleRun !== currentDay()) {

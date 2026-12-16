@@ -35,6 +35,7 @@ import { app as payeesApp } from './payees/app';
 import { get } from './post';
 import { app as preferencesApp } from './preferences/app';
 import * as prefs from './prefs';
+import { setReadOnlySession } from './read-only';
 import { app as reportsApp } from './reports/app';
 import { app as rulesApp } from './rules/app';
 import { app as schedulesApp } from './schedules/app';
@@ -350,6 +351,7 @@ export async function init(config: InitConfig) {
   asyncStorage.init({ persist: false });
   await fs.init();
   fs._setDocumentDir(dataDir || process.cwd());
+  setReadOnlySession(false);
 
   if (serverURL) {
     setServer(serverURL);

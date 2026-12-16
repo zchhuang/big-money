@@ -4,6 +4,8 @@ import ipaddr from 'ipaddr.js';
 import { getSession } from '#account-db';
 import { renewIfDue } from '#auth/service';
 import { config } from '#load-config';
+import { isReadKey, readKeyOpens } from '#read-keys/models';
+import { readKeySession } from '#read-keys/service';
 
 export const TOKEN_EXPIRATION_NEVER = -1;
 const MS_PER_SECOND = 1000;
@@ -13,6 +15,25 @@ export function validateSession(req: Request, res: Response) {
 
   if (!token) {
     token = req.headers['x-actual-token'];
+  }
+
+  // A read-only key is not a session. It opens only the routes listed for it,
+  // whatever router the request is for.
+  if (isReadKey(token)) {
+    const readSession = readKeySession(token);
+    if (!readSession) {
+      res.status(401).send({
+        status: 'error',
+        reason: 'unauthorized',
+        details: 'token-not-found',
+      });
+      return null;
+    }
+    if (!readKeyOpens(req.method, req.baseUrl + req.path)) {
+      res.status(403).send({ status: 'error', reason: 'read-only-key' });
+      return null;
+    }
+    return readSession;
   }
 
   const session = getSession(token);

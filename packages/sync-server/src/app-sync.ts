@@ -64,6 +64,19 @@ export { app as handlers };
 
 const OK_RESPONSE = { status: 'ok' };
 
+// Who else opens a budget, by name and email, is not for a read-only key.
+function usersWithAccess(
+  filesService: FilesService,
+  file: File,
+  res: Response,
+) {
+  if (res.locals.read_only) return [];
+  return filesService.findUsersWithAccess(file.id).map(access => ({
+    ...access,
+    owner: access.userId === file.owner,
+  }));
+}
+
 function boolToInt(deleted: boolean) {
   return deleted ? 1 : 0;
 }
@@ -152,6 +165,11 @@ app.post('/sync', async (req, res): Promise<void> => {
   const keyId = requestPb.keyId || null;
   const since = requestPb.since || null;
   const messages = requestPb.messages;
+
+  if (res.locals.read_only && messages.length > 0) {
+    res.status(403).send({ status: 'error', reason: 'read-only-key' });
+    return;
+  }
 
   if (!since) {
     res.status(422).send({
@@ -492,10 +510,7 @@ app.get('/list-user-files', (req, res) => {
       name: row.name,
       encryptKeyId: row.encryptKeyId,
       owner: row.owner,
-      usersWithAccess: fileService.findUsersWithAccess(row.id).map(access => ({
-        ...access,
-        owner: access.userId === row.owner,
-      })),
+      usersWithAccess: usersWithAccess(fileService, row, res),
     })),
   });
 });
@@ -538,10 +553,7 @@ app.get('/get-user-file-info', (req, res) => {
       groupId: file.groupId,
       name: file.name,
       encryptMeta: file.encryptMeta ? JSON.parse(file.encryptMeta) : null,
-      usersWithAccess: fileService.findUsersWithAccess(file.id).map(access => ({
-        ...access,
-        owner: access.userId === file.owner,
-      })),
+      usersWithAccess: usersWithAccess(fileService, file, res),
     },
   });
 });

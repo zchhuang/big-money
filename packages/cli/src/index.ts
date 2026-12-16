@@ -30,6 +30,10 @@ program
     '--session-token <token>',
     'Session token (env: ACTUAL_SESSION_TOKEN)',
   )
+  .option(
+    '--read-key <key>',
+    'Read-only key from Settings, instead of a login (env: ACTUAL_READ_KEY)',
+  )
   .option('--sync-id <id>', 'Budget sync ID (env: ACTUAL_SYNC_ID)')
   .option('--data-dir <path>', 'Data directory (env: ACTUAL_DATA_DIR)')
   .option(

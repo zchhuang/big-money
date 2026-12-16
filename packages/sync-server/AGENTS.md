@@ -22,6 +22,7 @@ is to convert them.
 | `src/alerts/`     | Alerts (W10): sources evaluated as jobs, a profile's alerts and each member's read state, the `/alerts` inbox routes; reads other modules only through their own functions                                                                                                 | [ALERTS.md](../../docs/big-money/ALERTS.md)                             |
 | `src/backups/`    | Whole-server backups: online SQLite snapshot, age-encrypted archive to public keys, local folder target, verified restore, scheduled job with 7/4/12 retention, data-folder lock, optional S3 off-site mirror, on by default with an owner-only `/backups` settings router | [BACKUP.md](../../docs/big-money/BACKUP.md)                             |
 | `src/inference/`  | The model layer (W11): named AI tasks, the data-class policy, Gemini and OpenAI-compatible adapters, a profile's AI settings, the daily cap and usage                                                                                                                      | [INFERENCE.md](../../docs/big-money/INFERENCE.md)                       |
+| `src/read-keys/`  | Read-only keys for assistants: one list of the routes a key opens, refused everywhere else                                                                                                                                                                                 | [ASSISTANT_ACCESS.md](../../docs/big-money/ASSISTANT_ACCESS.md)         |
 | `migrations/`     | Schema for these modules, in Actual's server account database                                                                                                                                                                                                              | [Architecture ledger](../../docs/big-money/ARCHITECTURE_LEDGER.md)      |
 
 Both modules follow the
@@ -68,6 +69,8 @@ HTTP and storage.
   `profile_secrets` for the profile it is given or the request's scope
   (`#profiles/request-scope`), and refuses without one. Never fall back to a
   server-wide secret.
+- **A read-only key opens listed routes only** (`READ_KEY_ROUTES`). List a
+  route only if it changes nothing and a reader calls it.
 - **Background work is a registered job.** Use `registerJob` (`src/jobs/`),
   not a `setInterval` or a queue of your own. Handlers are idempotent, scope
   stores to `ctx.owner`, honor `ctx.signal`, and throw `PermanentJobError` or
