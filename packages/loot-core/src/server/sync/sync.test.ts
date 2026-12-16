@@ -7,6 +7,7 @@ import { loadMappings } from '#server/db/mappings';
 import { PostError } from '#server/errors';
 import * as postModule from '#server/post';
 import * as prefs from '#server/prefs';
+import { setReadOnlySession } from '#server/read-only';
 import { createSchedule, updateSchedule } from '#server/schedules/app';
 import * as sheet from '#server/sheet';
 import * as mockSyncServer from '#server/tests/mockSyncServer';
@@ -32,6 +33,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setReadOnlySession(false);
   global.resetTime();
   setSyncingMode('disabled');
 });
@@ -144,6 +146,30 @@ describe('Sync', () => {
     if (isError(result)) throw result.error;
     expect(result.messages.length).toBe(0);
     expect(mockSyncServer.getMessages().length).toBe(2);
+  });
+
+  it('neither makes nor sends changes with a read-only key', async () => {
+    void prefs.loadPrefs();
+    void prefs.savePrefs({ groupId: 'group' });
+    await applyMessages([
+      {
+        dataset: 'transactions',
+        row: 'foo',
+        column: 'amount',
+        value: 3200,
+        timestamp: Timestamp.send(),
+      },
+    ]);
+    setReadOnlySession(true);
+
+    await expect(db.insertAccount({ name: 'New' })).rejects.toThrow(
+      'read-only key',
+    );
+    expect(await db.all('SELECT * FROM accounts')).toEqual([]);
+
+    // Out of step with the server, so the sync asks again from further back.
+    await fullSync();
+    expect(mockSyncServer.getMessages()).toEqual([]);
   });
 
   it('should sync multiple clients', async () => {

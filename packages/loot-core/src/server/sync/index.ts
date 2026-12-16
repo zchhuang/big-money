@@ -21,6 +21,7 @@ import { app } from '#server/main-app';
 import { runMutator } from '#server/mutators';
 import { postBinary } from '#server/post';
 import * as prefs from '#server/prefs';
+import { assertCanChange, isReadOnlySession } from '#server/read-only';
 import { getServer } from '#server/server-config';
 import * as sheet from '#server/sheet';
 import { resolveName } from '#server/spreadsheet/util';
@@ -731,6 +732,7 @@ export async function batchMessages(func: () => Promise<void>): Promise<void> {
 }
 
 export async function sendMessages(messages: Message[]) {
+  assertCanChange();
   if (IS_BATCHING) {
     _BATCHED = _BATCHED.concat(messages);
   } else {
@@ -923,7 +925,9 @@ async function _fullSync(
     // Default to 5 minutes ago
     new Timestamp(Date.now() - 5 * 60 * 1000, 0, '0').toString();
 
-  const messages = getMessagesSince(since);
+  // A retry asks from further back, which would send the server its own
+  // messages again. It refuses any from a read-only key.
+  const messages = isReadOnlySession() ? [] : getMessagesSince(since);
 
   const userToken = await asyncStorage.getItem('user-token');
 

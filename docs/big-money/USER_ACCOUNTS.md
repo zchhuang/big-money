@@ -56,7 +56,8 @@ first one.
    first user is still `ADMIN` for server settings, but cannot read others' budgets.
 4. **Sessions.** Decision: a random 32-byte token. The `sessions` table stores only its SHA-256
    hash, and the session expires after 30 days, renewing on use. Logout deletes the session, and
-   changing or resetting the password deletes all of that user's sessions. Trade-off: every
+   changing or resetting the password deletes all of that user's sessions and
+   [read-only keys](ASSISTANT_ACCESS.md). Trade-off: every
    existing session is signed out once at upgrade.
 5. **Passwords.** Decision: at least 12 characters, no composition rules, argon2id (the existing
    options), and the same `invalid-login` answer for an unknown login and a wrong password. An

@@ -29,6 +29,7 @@ import { loadPrefs, saveSyncedPrefs } from '#prefs/prefsSlice';
 import { useDispatch, useSelector } from '#redux';
 
 import { AiSuggestions } from './AiSuggestions';
+import { AssistantAccess } from './AssistantAccess';
 import { AuthSettings } from './AuthSettings';
 import { Backups } from './Backups';
 import { BudgetTypeSettings } from './BudgetTypeSettings';
@@ -296,6 +297,7 @@ export function GeneralSettings() {
       </SettingsGroup>
       {serverURL && <PhoneNotifications />}
       {serverURL && <AiSuggestions />}
+      {serverURL && <AssistantAccess />}
       {serverURL && (
         <SettingsGroup title={t('Security')}>
           <AuthSettings />

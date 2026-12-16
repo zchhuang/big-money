@@ -54,7 +54,8 @@
     "#profiles/*": "./src/profiles/*.ts",
     "#alerts/*": "./src/alerts/*.ts",
     "#backups/*": "./src/backups/*.ts",
-    "#inference/*": "./src/inference/*.ts"
+    "#inference/*": "./src/inference/*.ts",
+    "#read-keys/*": "./src/read-keys/*.ts"
   },
   "publishConfig": {
     "imports": {
@@ -94,7 +95,8 @@
       "#profiles/*": "./build/src/profiles/*.js",
       "#alerts/*": "./build/src/alerts/*.js",
       "#backups/*": "./build/src/backups/*.js",
-      "#inference/*": "./build/src/inference/*.js"
+      "#inference/*": "./build/src/inference/*.js",
+      "#read-keys/*": "./build/src/read-keys/*.js"
     }
   },
   "scripts": {

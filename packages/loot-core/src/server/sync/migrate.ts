@@ -1,6 +1,8 @@
 // @ts-strict-ignore
 import { Timestamp } from '@actual-app/crdt';
 
+import { isReadOnlySession } from '#server/read-only';
+
 import { addSyncListener, applyMessages } from './index';
 import type { Message } from './index';
 
@@ -37,6 +39,8 @@ function migrateParentIds(_oldValues, newValues) {
 let _unlisten = null;
 export function listen() {
   unlisten();
+  // The app makes this change and sends it; a read-only copy receives it.
+  if (isReadOnlySession()) return;
   _unlisten = addSyncListener(migrateParentIds);
 }
 

@@ -27,6 +27,7 @@ describe('resolveConfig', () => {
     'ACTUAL_EMAIL',
     'ACTUAL_PASSWORD',
     'ACTUAL_SESSION_TOKEN',
+    'ACTUAL_READ_KEY',
     'ACTUAL_SYNC_ID',
     'ACTUAL_DATA_DIR',
     'ACTUAL_ENCRYPTION_PASSWORD',
@@ -55,6 +56,26 @@ describe('resolveConfig', () => {
         delete process.env[key];
       }
     }
+  });
+
+  describe('read-only key', () => {
+    it('replaces every other login, and keeps its own copy', async () => {
+      process.env.ACTUAL_SERVER_URL = 'http://test';
+      process.env.ACTUAL_PASSWORD = 'password';
+      process.env.ACTUAL_SESSION_TOKEN = 'session';
+      process.env.ACTUAL_READ_KEY = 'bmread_fixture';
+      const config = await resolveConfig({});
+      expect(config.sessionToken).toBe('bmread_fixture');
+      expect(config.password).toBeUndefined();
+      expect(config.email).toBeUndefined();
+      expect(config.dataDir).toBe(join(homedir(), '.actual-cli', 'read-only'));
+    });
+  });
+
+  it('refuses a login passed as a read-only key', async () => {
+    process.env.ACTUAL_SERVER_URL = 'http://test';
+    process.env.ACTUAL_READ_KEY = 'a-session-token';
+    await expect(resolveConfig({})).rejects.toThrow('not a read-only key');
   });
 
   describe('priority chain', () => {
