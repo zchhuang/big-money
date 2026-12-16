@@ -27,6 +27,7 @@ import { useDispatch } from '#redux';
 
 import { PayeeMenu } from './PayeeMenu';
 import { PayeeTable } from './PayeeTable';
+import { TidyBankNames } from './TidyBankNames';
 
 const getPayeesById = memoizeOne((payees: PayeeEntity[]) => groupById(payees));
 
@@ -340,6 +341,7 @@ export const ManagePayees = ({
           >
             <Trans>Category learning settings</Trans>
           </Button>
+          <TidyBankNames />
         </View>
       </View>
     </View>

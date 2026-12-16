@@ -67,4 +67,51 @@ test.describe('Payees', () => {
       menu.getByRole('button', { name: 'Create rule' }),
     ).toBeVisible();
   });
+
+  test('gives every store one tidy payee, found by the bank name after a rename', async () => {
+    async function importPayees(...names: string[]) {
+      const fileChooserPromise = page.waitForEvent('filechooser');
+      await page.getByRole('button', { name: 'Import', exact: true }).click();
+      const lines = names.map((name, i) => `2016-12-0${i + 1},${name},-5.00`);
+      await (
+        await fileChooserPromise
+      ).setFiles({
+        name: 'card.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(['Date,Payee,Amount', ...lines, ''].join('\n')),
+      });
+      const importButton = page.getByRole('button', {
+        name: /Import \d+ transactions?/,
+      });
+      await importButton.click();
+      await expect(importButton).not.toBeVisible();
+    }
+
+    const accountPage = await navigation.createAccount({
+      name: 'Card',
+      offBudget: false,
+      balance: 0,
+    });
+    await accountPage.waitFor();
+    await importPayees('SQ *BLUE BTL 0423', 'SQ *BLUE BTL 0777');
+    const rows = accountPage.transactionTableRow;
+    await expect(rows.filter({ hasText: 'Blue Btl' })).toHaveCount(2);
+
+    payeesPage = await navigation.goToPayeesPage();
+    await payeesPage.searchFor('Blue Btl');
+    await page.getByTestId('table').getByText('Blue Btl').click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Blue Bottle');
+    await page.keyboard.press('Enter');
+    await expect(page.getByText(/1 associated rule/)).toBeVisible();
+
+    await navigation.goToAccountPage('Card');
+    await accountPage.waitFor();
+    await importPayees('SQ *BLUE BTL 0999');
+    await expect(rows.filter({ hasText: 'Blue Bottle' })).toHaveCount(3);
+
+    await page.getByPlaceholder('Search').fill('btl 0777');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('Blue Bottle');
+  });
 });

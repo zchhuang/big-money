@@ -98,6 +98,8 @@ export function transactionsSearch(
   return currentQuery.filter({
     $or: {
       'payee.name': { $like: `%${escapedSearch}%` },
+      // What the bank called it, which a renamed payee no longer shows.
+      imported_payee: { $like: `%${escapedSearch}%` },
       'payee.transfer_acct.name': { $like: `%${escapedSearch}%` },
       notes: { $like: `%${escapedSearch}%` },
       'category.name': { $like: `%${escapedSearch}%` },
