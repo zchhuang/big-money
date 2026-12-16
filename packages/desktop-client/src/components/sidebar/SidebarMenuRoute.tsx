@@ -6,15 +6,12 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { Page } from '#components/Page';
 import { useSidebarMenu } from '#hooks/useSidebarMenu';
 
-import {
-  getSidebarMenuItemPath,
-  isSettingsSectionOnMobile,
-} from './sidebarMenu';
-import type { SettingsSectionId } from './sidebarMenu';
+import { getSidebarMenuItemPath, isSettingsSection } from './sidebarMenu';
+import type { SidebarMenuItemId } from './sidebarMenu';
 import { useSidebarMenuItemDetails } from './useSidebarMenuItemDetails';
 
 type SidebarMenuRouteProps = {
-  id: SettingsSectionId;
+  id: SidebarMenuItemId;
   isInSettings?: boolean;
   /** When the page is called something other than its place in the menu. */
   title?: string;
@@ -32,10 +29,10 @@ export function SidebarMenuRoute({
   const itemDetails = useSidebarMenuItemDetails();
   const location = useLocation();
 
-  const isMobilePage = isNarrowWidth && !isSettingsSectionOnMobile(id);
-  const isSettingsPage = isNarrowWidth
-    ? !isMobilePage
-    : !sidebarItems.some(item => item.id === id);
+  const isSection = isSettingsSection(id);
+  const isMobilePage = isNarrowWidth && !isSection;
+  const isSettingsPage =
+    isSection && (isNarrowWidth || !sidebarItems.some(item => item.id === id));
 
   if (isSettingsPage !== isInSettings) {
     return (

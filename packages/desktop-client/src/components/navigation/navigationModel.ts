@@ -9,17 +9,16 @@ import type {
 export type NavigationLink = { path: string; label: string };
 
 /** The alerts inbox (W10); the server's own routes are `/alerts`. */
-export const ALERTS_PATH = '/inbox';
+export const ALERTS_PATH = getSidebarMenuItemPath('alerts', true);
 
-/** Schedules, when it is in the menu; also its phone page. */
-export const SCHEDULES_PATH = '/schedules';
-
-/** The portfolio overview (W5.1). */
-export const PORTFOLIO_PATH = '/portfolio';
+/** Expected payments, on a wide screen and on a phone. */
+export const SCHEDULES_PATH = getSidebarMenuItemPath('schedules', true);
 
 export type NavigationModel = {
-  /** The desktop top bar, in order. */
-  desktop: NavigationLink[];
+  /** The desktop top bar's tabs, in order. */
+  desktopTabs: NavigationLink[];
+  /** The "…" menu after the tabs: every other page. */
+  desktopMore: NavigationLink[];
   /** The phone tab bar, in order. */
   phoneTabs: NavigationLink[];
   /** The phone More page: every page the tab bar does not reach. */
@@ -39,58 +38,59 @@ export function getPhoneTabs(t: TFunction): NavigationLink[] {
   ];
 }
 
+/**
+ * The link whose page is open. Payees is at `/settings/payees` when it is not
+ * a tab, so the longest match wins over Settings.
+ */
+export function findCurrentLink(
+  links: readonly NavigationLink[],
+  pathname: string,
+): NavigationLink | null {
+  const matches = links.filter(
+    ({ path }) => pathname === path || pathname.startsWith(`${path}/`),
+  );
+  return matches.reduce<NavigationLink | null>(
+    (best, link) =>
+      best && best.path.length >= link.path.length ? best : link,
+    null,
+  );
+}
+
 type NavigationModelInput = {
-  /** Menu items the user can reach, in their chosen order. */
-  availableItems: SidebarMenuItem[];
-  /** The available items the user keeps in the menu. */
+  /** The pages kept as tabs, in the person's order. */
   sidebarItems: SidebarMenuItem[];
+  /** The pages that are not tabs, in the person's order. */
+  moreItems: SidebarMenuItem[];
   titles: Record<SidebarMenuItemId, string>;
   t: TFunction;
 };
 
 /**
- * The one list of where the app's navigation goes, for the desktop top bar,
- * the phone tab bar and the phone More page.
+ * The one list of where the app's navigation goes, for the desktop top bar
+ * and its "…" menu, the phone tab bar and the phone More page.
  */
 export function getNavigationModel({
-  availableItems,
   sidebarItems,
+  moreItems,
   titles,
   t,
 }: NavigationModelInput): NavigationModel {
-  const isInMenu = (id: SidebarMenuItemId) =>
-    sidebarItems.some(item => item.id === id);
-  const link = (id: SidebarMenuItemId): NavigationLink => ({
-    path: getSidebarMenuItemPath(id, isInMenu(id)),
+  const toLink = ({ id, hidden }: SidebarMenuItem): NavigationLink => ({
+    path: getSidebarMenuItemPath(id, !hidden),
     label: titles[id],
   });
-
-  const settings = { path: '/settings', label: t('Settings') };
-  const alerts = { path: ALERTS_PATH, label: t('Alerts') };
-  const accounts = { path: '/accounts', label: t('Accounts') };
-  const portfolio = { path: PORTFOLIO_PATH, label: t('Portfolio') };
-  const phoneTabs = getPhoneTabs(t);
+  const desktopTabs = sidebarItems.map(toLink);
+  const desktopMore = moreItems.map(toLink);
 
   return {
-    desktop: [
-      ...sidebarItems.map(item => link(item.id)),
-      accounts,
-      portfolio,
-      alerts,
-      settings,
-    ],
-    phoneTabs,
+    desktopTabs,
+    desktopMore,
+    phoneTabs: getPhoneTabs(t),
     phoneMore: [
-      accounts,
       { path: '/transactions/new', label: t('Add transaction') },
-      ...availableItems
-        .map(item => link(item.id))
-        .filter(
-          item => !(PHONE_TAB_PATHS as readonly string[]).includes(item.path),
-        ),
-      portfolio,
-      alerts,
-      settings,
+      ...[...desktopTabs, ...desktopMore].filter(
+        ({ path }) => !PHONE_TAB_PATHS.some(tabPath => tabPath === path),
+      ),
       { path: '/notifications', label: t('Notifications') },
     ],
   };

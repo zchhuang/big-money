@@ -6,110 +6,119 @@ import {
   moveSidebarMenuItem,
   parseSidebarMenuItems,
   parseSidebarStartPage,
+  SIDEBAR_MENU_ITEM_IDS,
 } from './sidebarMenu';
+import type { SidebarMenuItem } from './sidebarMenu';
+
+/** The pages as tabs, then the ones behind "…". */
+function split(items: SidebarMenuItem[]) {
+  const ids = (hidden: boolean) =>
+    items.filter(item => item.hidden === hidden).map(({ id }) => id);
+  return { tabs: ids(false), more: ids(true) };
+}
+
+function parse(saved: { id: string; hidden: boolean }[]) {
+  return parseSidebarMenuItems(JSON.stringify(saved));
+}
+
+const oldDefault = [
+  { id: 'wealth', hidden: false },
+  { id: 'budget', hidden: false },
+  { id: 'review', hidden: false },
+  { id: 'reports', hidden: false },
+  { id: 'schedules', hidden: false },
+  { id: 'payees', hidden: true },
+  { id: 'tags', hidden: true },
+  { id: 'rules', hidden: true },
+  { id: 'connections', hidden: true },
+];
 
 describe('parseSidebarMenuItems', () => {
-  it('returns the defaults when nothing is saved', () => {
-    expect(parseSidebarMenuItems(undefined)).toEqual([
-      { id: 'wealth', hidden: false },
-      { id: 'budget', hidden: false },
-      { id: 'review', hidden: false },
-      { id: 'reports', hidden: false },
-      { id: 'schedules', hidden: false },
-      { id: 'payees', hidden: true },
-      { id: 'tags', hidden: true },
-      { id: 'rules', hidden: true },
-      { id: 'connections', hidden: true },
-    ]);
+  it.each([
+    ['nothing is saved', undefined],
+    ['the saved value is malformed', '{not json'],
+  ])('returns the defaults when %s', (_when, raw) => {
+    expect(parseSidebarMenuItems(raw)).toEqual(getDefaultSidebarMenuItems());
   });
 
-  it('returns the defaults for a malformed value', () => {
-    expect(parseSidebarMenuItems('{not json')).toEqual(
-      getDefaultSidebarMenuItems(),
+  it('keeps the saved order and choices, for every page', () => {
+    const saved = getDefaultSidebarMenuItems()
+      .reverse()
+      .map(item => ({ ...item, hidden: !item.hidden }));
+    expect(parse(saved)).toEqual(saved);
+  });
+
+  it('adds a page the saved menu lacks at its default position', () => {
+    const items = parse(
+      getDefaultSidebarMenuItems().filter(({ id }) => id !== 'portfolio'),
     );
-  });
-
-  it('keeps the saved order and visibility', () => {
-    const saved = [
-      { id: 'wealth', hidden: false },
-      { id: 'payees', hidden: false },
-      { id: 'budget', hidden: false },
-      { id: 'reports', hidden: false },
-      { id: 'review', hidden: false },
-      { id: 'schedules', hidden: true },
-      { id: 'tags', hidden: true },
-      { id: 'rules', hidden: false },
-      { id: 'connections', hidden: true },
-    ];
-
-    expect(parseSidebarMenuItems(JSON.stringify(saved))).toEqual(saved);
+    expect(items).toEqual(getDefaultSidebarMenuItems());
   });
 
   it('keeps a saved Bank Sync entry as Connections, where it was', () => {
-    const saved = [
-      { id: 'bank-sync', hidden: false },
-      { id: 'budget', hidden: false },
-    ];
-
-    const items = parseSidebarMenuItems(JSON.stringify(saved));
-    // Shown, as saved, though Connections is hidden by default.
-    expect(items.filter(item => item.id === 'connections')).toEqual([
-      { id: 'connections', hidden: false },
-    ]);
-    expect(items.map(item => item.id)).not.toContain('bank-sync');
-  });
-
-  it('drops unknown and duplicate entries', () => {
-    const items = parseSidebarMenuItems(
-      JSON.stringify([
-        { id: 'reports', hidden: false },
-        { id: 'unknown', hidden: false },
-        { id: 'reports', hidden: true },
-        null,
-      ]),
-    );
-
-    expect(items.filter(item => item.id === 'reports')).toEqual([
-      { id: 'reports', hidden: false },
-    ]);
-    expect(items).toHaveLength(9);
-  });
-
-  it('inserts missing pages at their default position', () => {
-    const items = parseSidebarMenuItems(
-      JSON.stringify([
-        { id: 'schedules', hidden: false },
+    const { tabs, more } = split(
+      parse([
+        { id: 'bank-sync', hidden: false },
         { id: 'budget', hidden: false },
       ]),
     );
+    // A tab, as saved, though Connections is not one by default.
+    expect(tabs.indexOf('connections')).toBe(tabs.indexOf('budget') - 1);
+    expect(more).not.toContain('connections');
+  });
 
-    expect(items.map(item => item.id)).toEqual([
+  it('drops unknown and duplicate entries', () => {
+    const items = parse([
+      { id: 'payees', hidden: false },
+      { id: 'unknown', hidden: false },
+      { id: 'payees', hidden: true },
+    ]);
+    expect(items.filter(item => item.id === 'payees')).toEqual([
+      { id: 'payees', hidden: false },
+    ]);
+    expect(items).toHaveLength(SIDEBAR_MENU_ITEM_IDS.length);
+  });
+});
+
+describe('a menu saved before every page could be moved', () => {
+  it('becomes the new default when nobody had changed it', () => {
+    expect(parse(oldDefault)).toEqual(getDefaultSidebarMenuItems());
+  });
+
+  it('keeps each choice, with the pages that had none after the tabs', () => {
+    const saved = oldDefault.map(item =>
+      item.id === 'payees' ? { ...item, hidden: false } : item,
+    );
+    const defaults = split(getDefaultSidebarMenuItems());
+    const added = ['accounts', 'portfolio', 'alerts', 'settings'] as const;
+
+    const { tabs, more } = split(parse(saved));
+    expect(tabs).toEqual([
+      'wealth',
+      'budget',
+      'review',
+      'reports',
+      'schedules',
+      'payees',
+      ...added.filter(id => defaults.tabs.includes(id)),
+    ]);
+    expect(more).toEqual([
+      'tags',
+      'rules',
+      'connections',
+      ...added.filter(id => defaults.more.includes(id)),
+    ]);
+  });
+
+  it('keeps a changed order even with the same pages as tabs', () => {
+    const [wealth, budget, ...rest] = oldDefault;
+    const { tabs } = split(parse([budget, wealth, ...rest]));
+    expect(tabs.slice(0, 5)).toEqual([
+      'budget',
       'wealth',
       'review',
       'reports',
       'schedules',
-      'budget',
-      'payees',
-      'tags',
-      'rules',
-      'connections',
-    ]);
-    expect(items.find(item => item.id === 'reports')?.hidden).toBe(false);
-    expect(items.find(item => item.id === 'payees')?.hidden).toBe(true);
-  });
-
-  it('always keeps wealth, budget, review and reports in the sidebar', () => {
-    const items = parseSidebarMenuItems(
-      JSON.stringify(
-        getDefaultSidebarMenuItems().map(item => ({ ...item, hidden: true })),
-      ),
-    );
-
-    expect(items.filter(item => !item.hidden)).toEqual([
-      { id: 'wealth', hidden: false },
-      { id: 'budget', hidden: false },
-      { id: 'review', hidden: false },
-      { id: 'reports', hidden: false },
     ]);
   });
 });
@@ -200,8 +209,7 @@ describe('keepUnofferedItems', () => {
 });
 
 describe('isInMobileSettingsNav', () => {
-  it('leaves schedules and tags out of the mobile settings menu', () => {
-    expect(isInMobileSettingsNav('schedules')).toBe(false);
+  it('leaves tags out of the mobile settings menu', () => {
     expect(isInMobileSettingsNav('tags')).toBe(false);
     expect(isInMobileSettingsNav('payees')).toBe(true);
     expect(isInMobileSettingsNav('connections')).toBe(true);
@@ -216,8 +224,11 @@ describe('getSidebarMenuItemPath', () => {
 
   it('keeps settings sections under /settings when they are not in the sidebar', () => {
     expect(getSidebarMenuItemPath('payees', false)).toBe('/settings/payees');
-    expect(getSidebarMenuItemPath('schedules', false)).toBe(
-      '/settings/schedules',
-    );
+  });
+
+  it('gives pages of their own one path, tab or not', () => {
+    expect(getSidebarMenuItemPath('schedules', false)).toBe('/schedules');
+    expect(getSidebarMenuItemPath('settings', false)).toBe('/settings');
+    expect(getSidebarMenuItemPath('alerts', true)).toBe('/inbox');
   });
 });

@@ -101,7 +101,11 @@ describe('Reports while it is hidden', () => {
 
     const { synced } = store.getState().prefs;
     const saved = JSON.parse(synced['sidebar-menu-items'] ?? '[]');
-    expect(saved.map(({ id }: { id: string }) => id)).toEqual(savedOrder);
+    expect(
+      saved
+        .map(({ id }: { id: string }) => id)
+        .filter((id: string) => savedOrder.includes(id)),
+    ).toEqual(savedOrder);
     expect(saved[1]).toEqual({ id: 'reports', hidden: false });
     expect(saved[2]).toEqual({ id: 'payees', hidden: true });
     expect(synced['sidebar-start-page']).toBe('reports');

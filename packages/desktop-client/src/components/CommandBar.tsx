@@ -3,7 +3,6 @@ import type { ComponentType, ReactNode, SVGProps } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import {
-  SvgCog,
   SvgLibrary,
   SvgPiggyBank,
   SvgReports,
@@ -105,13 +104,15 @@ export function CommandBar() {
 
   const navigationItems = useMemo(
     () => [
-      ...menuItems.map(item => ({
-        id: item.id === 'reports' ? 'reports-nav' : item.id,
-        name: menuItemDetails[item.id].title,
-        path: getSidebarMenuItemPath(item.id, !item.hidden),
-        Icon: menuItemDetails[item.id].Icon,
-      })),
-      { id: 'settings', name: t('Settings'), path: '/settings', Icon: SvgCog },
+      // Accounts is below, with its balance.
+      ...menuItems
+        .filter(item => item.id !== 'accounts')
+        .map(item => ({
+          id: item.id === 'reports' ? 'reports-nav' : item.id,
+          name: menuItemDetails[item.id].title,
+          path: getSidebarMenuItemPath(item.id, !item.hidden),
+          Icon: menuItemDetails[item.id].Icon,
+        })),
       {
         id: 'accounts',
         name: t('All Accounts'),

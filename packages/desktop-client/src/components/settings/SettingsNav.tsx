@@ -28,7 +28,7 @@ export function SettingsNav() {
     ? getDefaultSidebarMenuItems().filter(
         item => isSettingsSection(item.id) && isInMobileSettingsNav(item.id),
       )
-    : settingsItems;
+    : settingsItems.filter(item => isSettingsSection(item.id));
 
   return (
     <View

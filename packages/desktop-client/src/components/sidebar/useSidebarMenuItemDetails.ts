@@ -3,8 +3,12 @@ import { useTranslation } from 'react-i18next';
 
 import {
   SvgChartArea,
+  SvgChartPie,
+  SvgCog,
   SvgInboxCheck,
   SvgLibrary,
+  SvgNotifications,
+  SvgPiggyBank,
   SvgReports,
   SvgTag,
   SvgTuning,
@@ -31,12 +35,16 @@ export function useSidebarMenuItemDetails(): Record<
   return {
     wealth: { title: t('Wealth'), Icon: SvgChartArea },
     budget: { title: t('Budget'), Icon: SvgWallet },
+    accounts: { title: t('Accounts'), Icon: SvgPiggyBank },
+    portfolio: { title: t('Portfolio'), Icon: SvgChartPie },
     review: { title: t('Review'), Icon: SvgInboxCheck },
     reports: { title: t('Reports'), Icon: SvgReports },
     schedules: { title: t('Schedules'), Icon: SvgCalendar3 },
+    alerts: { title: t('Alerts'), Icon: SvgNotifications },
     payees: { title: t('Payees'), Icon: SvgUserGroup },
     tags: { title: t('Tags'), Icon: SvgTag },
     rules: { title: t('Rules'), Icon: SvgTuning },
     connections: { title: t('Connections'), Icon: SvgLibrary },
+    settings: { title: t('Settings'), Icon: SvgCog },
   };
 }

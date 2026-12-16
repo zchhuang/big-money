@@ -128,6 +128,25 @@ export class Navigation {
     return new AccountPage(this.page);
   }
 
+  /** Pages that are not tabs are links in the "…" menu after the tabs. */
+  async openMorePages() {
+    await this.page
+      .getByTestId('app-navigation')
+      .getByRole('button', { name: /more pages/i })
+      .click();
+    return this.page.getByRole('navigation', { name: 'More pages' });
+  }
+
+  private async openMorePage(name: string) {
+    const pages = await this.openMorePages();
+    // A count may follow the name, as in "Schedules, 2 overdue payments".
+    await pages
+      .getByRole('link', { name: new RegExp(`^${name}(\\s*,|$)`) })
+      .click();
+    // Off the bar: the pointer is still where it last clicked.
+    await this.page.mouse.move(0, 0);
+  }
+
   /** By address: no menu links to Reports while it is hidden. */
   async goToReportsPage() {
     await this.page.goto('/reports');
@@ -159,7 +178,7 @@ export class Navigation {
   }
 
   async goToSchedulesPage() {
-    await this.page.getByRole('link', { name: 'Schedules' }).click();
+    await this.openMorePage('Schedules');
 
     return new SchedulesPage(this.page);
   }
@@ -204,7 +223,7 @@ export class Navigation {
   }
 
   async goToSettingsPage() {
-    await this.page.getByRole('link', { name: 'Settings' }).click();
+    await this.openMorePage('Settings');
 
     return new SettingsPage(this.page);
   }

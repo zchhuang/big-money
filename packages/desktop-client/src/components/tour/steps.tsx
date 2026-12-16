@@ -210,9 +210,9 @@ function getBudgetTourSteps({
       ) : (
         <Trans>
           Commonly used pages live along the top, like your net worth, budget,
-          and scheduled transactions. Other less common ones are in{' '}
-          <strong>Settings</strong>, such as the payees, rules and tags pages.
-          You can also change these defaults in <strong>Settings</strong>.
+          and accounts. The others, such as schedules and alerts, are in the{' '}
+          <strong>…</strong> menu after them. You can choose which go where in{' '}
+          <strong>Settings</strong>.
         </Trans>
       ),
     },
