@@ -143,6 +143,17 @@ export default defineConfig({
           },
         ]
       : []),
+    // Prints how long pages take; it is asked for, never part of the suite.
+    ...(process.env.E2E_SPEED
+      ? [
+          {
+            name: 'speed',
+            testMatch: /\.speed\.ts$/,
+            retries: 0,
+            use: { baseURL: appBaseURL },
+          },
+        ]
+      : []),
   ],
   webServer: webServers,
 });
