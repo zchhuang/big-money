@@ -92,9 +92,24 @@ export function validateReviewState(
       (decision.suggestion !== undefined &&
         !isSuggestion(decision.suggestion)) ||
       !optionalString(decision.batch) ||
-      !optionalString(decision.splitParent)
+      !optionalString(decision.splitParent) ||
+      !(decision.seen === undefined || decision.seen === true)
     ) {
       throw new Error('Invalid categorization decision');
     }
+  }
+  if (value.savedRules === undefined) return;
+  if (
+    !Array.isArray(value.savedRules) ||
+    !value.savedRules.every(
+      saved =>
+        record(saved) &&
+        typeof saved.batch === 'string' &&
+        typeof saved.ruleId === 'string' &&
+        typeof saved.category === 'string' &&
+        (saved.previous === null || typeof saved.previous === 'string'),
+    )
+  ) {
+    throw new Error('Invalid saved categorization rule');
   }
 }

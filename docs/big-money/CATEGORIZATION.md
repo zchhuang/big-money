@@ -113,8 +113,28 @@ in a file in the budget's folder on this device
 (`categorization/<scope hash>.json`, ARCHITECTURE_LEDGER L014). It is not part
 of the uploaded budget, so it does not sync and other devices do not see it,
 and it is separate from the CLI's sidecar: corrections made in the CLI do not
-suggest in the app, and the reverse. Ledger writes are plain category updates:
-the queue never creates rules on its own.
+suggest in the app, and the reverse.
+
+### Saved Categories
+
+Two choices for a payee that agree save its category (L043), so its next
+transactions are categorized as they arrive, with no question to an AI.
+
+- **What is saved** is the rule category learning makes, "payee is X, set the
+  category". It shows under Rules, syncs, and can be changed or deleted there.
+  Review says so when it saves one.
+- **What counts as a choice:** a category picked in Review, or a suggestion
+  accepted there. What Categorize or Categorize all applied does not count,
+  nor does a part of a split.
+- **Mixed payees get none:** the payee's latest five categorized transactions
+  must all agree, whoever categorized them. Those Categorize applied are left
+  out.
+- **Undo** in Review takes the rule back, or gives it its old category, unless
+  the rule was edited since.
+- **Turned off** with Category Learning, for the whole budget or one payee
+  (both on the Payees page).
+- Editing a category in a transaction list learns as it did before: three of
+  the payee's last five. That count cannot tell what Categorize applied.
 
 Code: `packages/loot-core/src/server/categorization/` (ledger adapter,
 storage, service, handlers) and

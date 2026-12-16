@@ -1534,6 +1534,23 @@ Contract: [CATEGORIZATION.md](CATEGORIZATION.md#the-standard-set).
   never mixed, and Starting Balances is never offered.
 - **Not chosen:** locking the list. Adding a category in Budget still works.
 
+### L043 — A merchant's saved category is its payee's rule
+
+**Status:** implemented on `claude/w3-saved-mapping` (2026-12-16, W3).
+Contract: [CATEGORIZATION.md](CATEGORIZATION.md#saved-categories).
+
+- **Decision (2026-12-16, owner):** a category, once settled for a merchant, is
+  saved so that it is not asked about again. How it is saved was chosen here.
+- **It is the rule category learning already makes** (`setCategoryRule`), on the
+  payee (L045). There is no second store and no schema change.
+- **Only the owner's own choices make one.** A decision in Review's feedback
+  file is marked `seen` when a suggestion was accepted on screen. One applied
+  by Categorize (L040) is not, so an AI's answer never becomes a rule unseen.
+- **Amends W3.1,** where the queue never made rules. The feedback file lists the
+  rules each batch changed (`savedRules`), so that Undo covers them.
+- **Not chosen:** saving after one choice. One visit to a shop that sells
+  everything would then decide all the next ones.
+
 ### L045 — A merchant is its payee; the bank's names live in its rename rule
 
 **Status:** renames and merges implemented on `claude/payee-names-last`, and

@@ -37,8 +37,15 @@ const service = createReviewService({
 function getQueue() {
   return service.queue();
 }
-function approve({ items }: { items: ReviewApproval[] }) {
-  return service.approve(items);
+function approve({
+  items,
+  seen,
+}: {
+  items: ReviewApproval[];
+  /** The suggestions were on screen, and accepted there. */
+  seen?: boolean;
+}) {
+  return service.approve(items, { seen });
 }
 function reject({ items }: { items: ReviewShown[] }) {
   return service.reject(items);

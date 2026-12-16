@@ -162,6 +162,94 @@ describe('review service', () => {
     });
   });
 
+  describe('saving a category for a payee', () => {
+    // The shared setup has one transaction of the payee under Travel.
+    beforeEach(async () => {
+      await loadMappings();
+      await loadRules();
+      await db.updateTransaction({ id: 'done', category: null });
+    });
+    const categoryRules = () =>
+      getRules().map(rule => {
+        const { conditions, actions } = rule.serialize();
+        return [conditions[0].value, actions[0].value];
+      });
+
+    it('makes a rule after two choices that agree, and undoes it with them', async () => {
+      const first = await service().approve([{ id: 't1', category: 'food' }]);
+      expect(first.saved).toEqual([]);
+      expect(getRules()).toEqual([]);
+
+      const second = await service().approve([{ id: 't2', category: 'food' }]);
+      expect(second.saved).toEqual([
+        { payee: 'Corner market', category: 'Groceries' },
+      ]);
+      expect(categoryRules()).toEqual([['market', 'food']]);
+
+      // Nothing more to save.
+      const third = await service().approve([{ id: 't3', category: 'food' }]);
+      expect(third.saved).toEqual([]);
+      expect(getRules()).toHaveLength(1);
+
+      await service().undo(third.batch);
+      expect(getRules()).toHaveLength(1);
+      await service().undo(second.batch);
+      expect(getRules()).toEqual([]);
+    });
+
+    it('saves nothing for a payee with mixed categories', async () => {
+      await db.updateTransaction({ id: 'done', category: 'travel' });
+      const result = await service().approve([
+        { id: 't1', category: 'food' },
+        { id: 't2', category: 'food' },
+      ]);
+      expect(result.applied).toHaveLength(2);
+      expect(result.saved).toEqual([]);
+      expect(getRules()).toEqual([]);
+    });
+
+    it('follows both learning switches', async () => {
+      const both = [
+        { id: 't1', category: 'food' },
+        { id: 't2', category: 'food' },
+      ];
+      await db.insert('preferences', {
+        id: 'learn-categories',
+        value: 'false',
+      });
+      const off = await service().approve(both);
+      expect(off.saved).toEqual([]);
+      await service().undo(off.batch);
+
+      await db.update('preferences', { id: 'learn-categories', value: 'true' });
+      await db.updatePayee({ id: 'market', learn_categories: 0 });
+      expect((await service().approve(both)).saved).toEqual([]);
+      expect(getRules()).toEqual([]);
+    });
+
+    it('gives a rule its old category back on undo, unless it was edited', async () => {
+      const id = await insertRule({
+        stage: null,
+        conditionsOp: 'and',
+        conditions: [{ op: 'is', field: 'payee', value: 'market' }],
+        actions: [{ op: 'set', field: 'category', value: 'travel' }],
+      });
+      const both = [
+        { id: 't1', category: 'food' },
+        { id: 't2', category: 'food' },
+      ];
+      const first = await service().approve(both);
+      expect(categoryRules()).toEqual([['market', 'food']]);
+      await service().undo(first.batch);
+      expect(categoryRules()).toEqual([['market', 'travel']]);
+
+      const second = await service().approve(both);
+      await deleteRule(id);
+      expect(await service().undo(second.batch)).toEqual({ undone: 2 });
+      expect(getRules()).toEqual([]);
+    });
+  });
+
   it('keeps feedback per person', async () => {
     await service().approve([
       { id: 't1', category: 'food' },
@@ -321,6 +409,56 @@ describe('asking the AI', () => {
     const { items } = await review.queue();
     return new Map(items.map(item => [item.id, item]));
   }
+
+  it('saves what was seen and accepted, never what was applied unseen, and then asks no more', async () => {
+    await db.updateTransaction({ id: 'done', category: 'food' });
+    const review = aiService();
+    await review.askAi();
+    const both = [
+      { id: 't1', shown: 'food' },
+      { id: 't2', shown: 'food' },
+    ];
+    const unseen = await review.approve(both);
+    expect(unseen.applied).toEqual(['t1', 't2']);
+    expect(unseen.saved).toEqual([]);
+    expect(getRules()).toEqual([]);
+
+    for (const id of ['t1', 't2']) {
+      await db.insertTransaction({
+        id: `${id}-next`,
+        account: 'checking',
+        payee: 'market',
+        amount: -900,
+        date: '2026-11-20',
+      });
+      await fromBank(`${id}-next`);
+    }
+    // Two applied before are suggested for the next, as corrections.
+    await review.queue();
+    const seen = await review.approve(
+      both.map(item => ({ ...item, id: `${item.id}-next` })),
+      { seen: true },
+    );
+    expect(seen.saved).toEqual([
+      { payee: 'Corner market', category: 'Groceries' },
+    ]);
+
+    // The rule speaks for another account too, where no correction does.
+    asked = [];
+    await db.insertTransaction({
+      id: 'other-card',
+      account: 'savings',
+      payee: 'market',
+      amount: -700,
+      date: '2026-11-21',
+    });
+    await fromBank('other-card');
+    await review.askAi(['other-card']);
+    expect(asked).toEqual([]);
+    expect((await itemsById(review)).get('other-card')).toMatchObject({
+      suggestion: { category: 'food', source: 'rule' },
+    });
+  });
 
   it('suggests, with where it came from, and changes no transaction', async () => {
     // Not from a bank, so there is no record to ask by.

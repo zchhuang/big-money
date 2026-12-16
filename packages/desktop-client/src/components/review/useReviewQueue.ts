@@ -4,6 +4,7 @@ import { listen, send } from '@actual-app/core/platform/client/connection';
 import type {
   ReviewAiPass,
   ReviewApproval,
+  ReviewBatchResult,
   ReviewErrorCode,
   ReviewQueue,
   ReviewShown,
@@ -13,7 +14,11 @@ import type {
 import { hasSuggestion } from './reviewQueueModel';
 
 export type ReviewOutcome =
-  | { kind: 'categorized'; count: number }
+  | {
+      kind: 'categorized';
+      count: number;
+      saved: ReviewBatchResult['saved'];
+    }
   /** After Categorize: how many it categorized, and how many it could not. */
   | { kind: 'auto'; count: number; left: number; isAiStopped: boolean }
   | { kind: 'dismissed'; count: number }
@@ -156,14 +161,21 @@ export function useReviewQueue() {
     reload,
     categorize(items: ReviewApproval[]) {
       return run(async () => {
-        const result = await send('categorization-approve', { items });
+        const result = await send('categorization-approve', {
+          items,
+          seen: true,
+        });
         if (result.applied.length > 0) {
           setMadeBatches(batches => [...batches, result.batch]);
         }
         return {
           outcome:
             result.applied.length > 0
-              ? { kind: 'categorized', count: result.applied.length }
+              ? {
+                  kind: 'categorized',
+                  count: result.applied.length,
+                  saved: result.saved,
+                }
               : null,
           failed: result.failed,
         };
