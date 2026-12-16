@@ -78,6 +78,25 @@ export function addInferenceSuggestions(db: Database.Database) {
   `);
 }
 
+// Whether every bank transaction's name may be sent, also one that can be a
+// person's. No one has been asked yet, so it starts as no.
+export function addInferenceNames(db: Database.Database) {
+  const columns = db
+    .prepare<[], { name: string }>('PRAGMA table_info(inference_settings)')
+    .all();
+  if (!columns.some(column => column.name === 'send_all_names')) {
+    db.exec(`
+      ALTER TABLE inference_settings
+        ADD COLUMN send_all_names INTEGER NOT NULL DEFAULT 0
+        CHECK(send_all_names IN (0, 1));
+    `);
+  }
+}
+
+export function dropInferenceNames(db: Database.Database) {
+  db.exec('ALTER TABLE inference_settings DROP COLUMN send_all_names');
+}
+
 export function dropInferenceSuggestions(db: Database.Database) {
   db.exec(`
     DROP TABLE IF EXISTS inference_answers;

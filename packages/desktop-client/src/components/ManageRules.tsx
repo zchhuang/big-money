@@ -25,6 +25,7 @@ import { useCategories } from '#hooks/useCategories';
 import { usePayees } from '#hooks/usePayees';
 import { useSchedules } from '#hooks/useSchedules';
 import { SelectedProvider, useSelected } from '#hooks/useSelected';
+import { useSelectionKeys } from '#hooks/useSelectionKeys';
 import { useUndo } from '#hooks/useUndo';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
@@ -163,6 +164,10 @@ export function ManageRules({
   }, [allRules, filter, filterData, page, schedules]);
 
   const selectedInst = useSelected('manage-rules', filteredRules, []);
+  useSelectionKeys({
+    selection: selectedInst,
+    modal: isModal ? 'manage-rules' : undefined,
+  });
   const [hoveredRule, setHoveredRule] = useState(null);
 
   const onSearchChange = (value: string) => {

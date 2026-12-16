@@ -17,6 +17,11 @@ export type AiSettings = {
    * key, tier or provider takes it back.
    */
   freeMerchantConsent: boolean;
+  /**
+   * The owner agreed that the name on any bank transaction may be sent, also
+   * a person's. Taken back with the one above.
+   */
+  sendAllNames: boolean;
   hasGeminiKey: boolean;
   /** Only the server owner may use a model server on their own network. */
   canUseLocal: boolean;
@@ -35,6 +40,8 @@ export type AiSettingsChange = {
   dailyCap?: number;
   /** Only on its own, never beside a key, tier or provider. */
   freeMerchantConsent?: boolean;
+  /** Likewise, and on the free tier only after the one above. */
+  sendAllNames?: boolean;
   /** null removes the saved key. */
   geminiKey?: string | null;
 };

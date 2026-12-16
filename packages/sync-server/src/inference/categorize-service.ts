@@ -2,7 +2,7 @@
 // bank transactions and its category names; which of those transactions may be
 // asked about, and what is said of them, is decided here. Nothing is stored
 // about them: a suggestion lives in the app's review feedback.
-import { businessOf } from './merchants';
+import { businessOf, nameOf } from './merchants';
 import type { BankTransaction } from './merchants';
 import type { Failure, ItemAnswer, Provenance } from './models';
 import { isRecord } from './providers/json';
@@ -30,7 +30,9 @@ export function createCategorizeService(
       if (!request) return null;
       const { ids, categories } = request;
       // Before any record is opened: off means off.
-      const refused = tasks.refusal('categorize');
+      const isAnyName = tasks.refusal('categorize-names') === null;
+      const task = isAnyName ? 'categorize-names' : 'categorize';
+      const refused = tasks.refusal(task);
       if (refused) return { answers: {}, stopped: refused, provenance: null };
 
       // A name no one vouches for may reach the owner's own model only. If the
@@ -40,11 +42,15 @@ export function createCategorizeService(
       const found = new Map(transactions(ids).map(t => [t.id, t]));
       const asked = ids.flatMap(id => {
         const transaction = found.get(id);
-        const item = transaction && businessOf(transaction, { recognizedOnly });
+        const item =
+          transaction &&
+          (isAnyName
+            ? nameOf(transaction)
+            : businessOf(transaction, { recognizedOnly }));
         return item ? [{ id, item }] : [];
       });
       const result = await tasks.runItems(
-        'categorize',
+        task,
         asked.map(({ item }) => item),
         { categories },
         { onlyFor: provider },

@@ -31,6 +31,7 @@ import {
   useSelectedDispatch,
   useSelectedItems,
 } from '#hooks/useSelected';
+import { useSelectionKeys } from '#hooks/useSelectionKeys';
 import { mergeSyncedPrefs, saveSyncedPrefs } from '#prefs/prefsSlice';
 import { useDispatch, useSelector } from '#redux';
 import { getRecurringDescription } from '#util/schedule';
@@ -241,6 +242,10 @@ export function DiscoverSchedules() {
     schedules,
     [],
   );
+  useSelectionKeys({
+    selection: selectedInst,
+    modal: 'schedules-discover',
+  });
 
   async function onCreate() {
     const selected = schedules.filter(s => selectedInst.items.has(s.id));

@@ -24,6 +24,7 @@ type SettingsRow = {
   local_model: string | null;
   daily_cap: number;
   free_merchant_consent: number;
+  send_all_names: number;
 };
 
 /** When a provider that failed may be asked again, and what went wrong. */
@@ -65,7 +66,8 @@ export function createInferenceRepository(
       const row = db
         .prepare<[string], SettingsRow>(
           `SELECT enabled, provider, gemini_tier, gemini_model, local_address,
-                  local_model, daily_cap, free_merchant_consent
+                  local_model, daily_cap, free_merchant_consent,
+                  send_all_names
            FROM inference_settings WHERE profile_id = ?`,
         )
         .get(profileId);
@@ -79,6 +81,7 @@ export function createInferenceRepository(
             localModel: row.local_model,
             dailyCap: row.daily_cap,
             freeMerchantConsent: row.free_merchant_consent === 1,
+            sendAllNames: row.send_all_names === 1,
           }
         : null;
     },
@@ -88,8 +91,8 @@ export function createInferenceRepository(
         `INSERT OR REPLACE INTO inference_settings
            (profile_id, enabled, provider, gemini_tier, gemini_model,
             local_address, local_model, daily_cap,
-            free_merchant_consent, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            free_merchant_consent, send_all_names, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         profileId,
         settings.enabled ? 1 : 0,
@@ -100,6 +103,7 @@ export function createInferenceRepository(
         settings.localModel,
         settings.dailyCap,
         settings.freeMerchantConsent ? 1 : 0,
+        settings.sendAllNames ? 1 : 0,
         now,
       );
     },

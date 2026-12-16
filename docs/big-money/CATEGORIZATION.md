@@ -80,7 +80,9 @@ and after which question: [INFERENCE.md](INFERENCE.md) (W11.2, L036).
   category already set is never touched. Rules are looked at in the same round
   as the AI, so with AI off Review does not offer them, as before.
 - **Which rows:** only those the server holds a bank record for, from a
-  business; for Google, one the bank connection recognized. The rest say
+  business; for Google, one the bank connection recognized. With "Ask about
+  every bank transaction" on in Settings, any the bank named or described,
+  except transfers matched between the owner's accounts. The rest say
   `? needs category`, as before.
 - **No answer:** a row the model was unsure about, or gave five unusable answers
   for, is asked about again when the model or the list of categories changes.
