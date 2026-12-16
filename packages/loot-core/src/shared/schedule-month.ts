@@ -229,16 +229,27 @@ export type NextOwed = {
  * place per schedule, so dates are dealt with in order. The page offers what
  * this says, and the server asks it again before it changes anything.
  */
-export function getNextOwed({
-  schedule,
-  transactions,
-  today,
-}: {
+export function getNextOwed(options: NextOwedOptions): NextOwed | null {
+  const { schedule, transactions, today } = options;
+  const known = readPayments(schedule, transactions);
+  if (known.owed?.today !== today) {
+    known.owed = { today, next: findNextOwed(options) };
+  }
+  return known.owed.next;
+}
+
+type NextOwedOptions = {
   schedule: MonthSchedule;
   /** All that are linked to it; others are passed over. */
   transactions: readonly ScheduleTransaction[];
   today: string;
-}): NextOwed | null {
+};
+
+function findNextOwed({
+  schedule,
+  transactions,
+  today,
+}: NextOwedOptions): NextOwed | null {
   const { next_date } = schedule;
   if (next_date == null || schedule.completed) {
     return null;
@@ -353,6 +364,8 @@ type SchedulePayments = {
   payments: ScheduleTransaction[];
   byDate: Map<string, ScheduleTransaction[]>;
   others: ScheduleTransaction[];
+  /** See `getNextOwed`, as it was asked last. */
+  owed?: { today: string; next: NextOwed | null };
 };
 
 /**
