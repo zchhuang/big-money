@@ -130,6 +130,7 @@ export function RepairTransactions() {
 
   return (
     <SettingsRow
+      anchor="repair-transactions"
       title={t('Split transactions and transfers')}
       description={
         <Trans>

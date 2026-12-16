@@ -34,7 +34,7 @@ test.describe('Command bar', () => {
     // Open the command bar
     await page.keyboard.press('ControlOrMeta+k');
     const commandBar = page.getByRole('combobox', {
-      name: 'Command Bar',
+      name: 'Search the app',
     });
 
     await expect(commandBar).toBeVisible();
@@ -49,15 +49,17 @@ test.describe('Command bar', () => {
     await page.keyboard.press('ControlOrMeta+k');
 
     const commandBar = page.getByRole('combobox', {
-      name: 'Command Bar',
+      name: 'Search the app',
     });
 
     await expect(commandBar).toBeVisible();
     await expect(commandBar).toHaveValue('');
 
-    // Reports is hidden, so nothing matches it.
+    // Reports is hidden, so no page matches it.
     await commandBar.fill('reports');
-    await expect(page.getByText('No results found')).toBeVisible();
+    await expect(
+      page.getByText('Nothing in the app has that name.'),
+    ).toBeVisible();
 
     // Search and navigate to Wealth
     await commandBar.fill('wealth');
@@ -66,7 +68,8 @@ test.describe('Command bar', () => {
 
     // Navigate to schedule page
     await page.keyboard.press('ControlOrMeta+k');
-    // Wealth, Budget, Portfolio, Review, then Schedules
+    // Wealth, Budget, Accounts, Portfolio, Review, then Schedules
+    await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
@@ -82,5 +85,29 @@ test.describe('Command bar', () => {
         name: 'Add new schedule',
       }),
     ).toBeVisible();
+  });
+
+  test('Finds settings, transactions and other words for a page', async () => {
+    const search = page.getByRole('combobox', { name: 'Search the app' });
+
+    await page.getByRole('button', { name: 'Search the app' }).click();
+    await search.fill('net worth');
+    await expect(page.getByRole('option').first()).toContainText('Wealth');
+
+    await search.fill('backup key');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#setting-server-backups')).toBeFocused();
+
+    // A payee's transactions, then another search while they are open
+    await page.keyboard.press('ControlOrMeta+k');
+    await search.fill('kroger');
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('payee is Kroger')).toBeVisible();
+
+    await page.keyboard.press('ControlOrMeta+k');
+    await search.fill('zzz nothing');
+    await page.keyboard.press('Enter');
+    await expect(page.getByPlaceholder('Search')).toHaveValue('zzz nothing');
+    await expect(page.getByText('payee is Kroger')).not.toBeVisible();
   });
 });

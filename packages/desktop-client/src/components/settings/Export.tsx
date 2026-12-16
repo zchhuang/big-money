@@ -51,6 +51,7 @@ export function ExportBudget() {
 
   return (
     <SettingsRow
+      anchor="export"
       title={t('Export')}
       description={
         <>

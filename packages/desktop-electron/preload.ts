@@ -75,6 +75,16 @@ contextBridge.exposeInMainWorld('Actual', {
     ipcRenderer.on(type, handler);
   },
 
+  takeAppLink: () => ipcRenderer.invoke('take-app-link'),
+
+  onAppLink: (listener: () => void) => {
+    const onLink = () => listener();
+    ipcRenderer.on('app-link', onLink);
+    return () => {
+      ipcRenderer.off('app-link', onLink);
+    };
+  },
+
   // No auto-updates in the desktop app
   isUpdateReadyForDownload: () => false,
   waitForUpdateReadyForDownload: () =>

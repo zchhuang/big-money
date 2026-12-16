@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 
@@ -74,6 +80,13 @@ function TransactionListWithPreviews() {
     },
     [search],
   );
+
+  // App search opens this page with what was typed there.
+  const initialSearchText: string = location.state?.search ?? '';
+  const startSearch = useEffectEvent(() => {
+    if (initialSearchText) onSearch(initialSearchText);
+  });
+  useEffect(() => startSearch(), []);
 
   const [prevHideReconciled, setPrevHideReconciled] = useState(hideReconciled);
   if (hideReconciled !== prevHideReconciled) {
@@ -165,6 +178,7 @@ function TransactionListWithPreviews() {
       isLoadingMore={isLoadingMoreTransactions}
       onLoadMore={fetchMoreTransactions}
       searchPlaceholder={t('Search All Accounts')}
+      initialSearchText={initialSearchText}
       onSearch={onSearch}
       onOpenTransaction={onOpenTransaction}
       showMakeTransfer

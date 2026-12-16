@@ -60,7 +60,7 @@ export function AiSuggestions() {
   const title = t('AI suggestions');
   if (query.data.kind === 'problem') {
     return (
-      <SettingsGroup title={title}>
+      <SettingsGroup anchor="ai-suggestions" title={title}>
         <SettingsRow
           title={t('Unavailable')}
           description={
@@ -139,6 +139,7 @@ export function AiSuggestions() {
 
   return (
     <SettingsGroup
+      anchor="ai-suggestions"
       title={title}
       description={t(
         'A model can suggest categories for new transactions in Review. It can only suggest: nothing changes until you accept it.',

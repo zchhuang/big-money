@@ -352,6 +352,13 @@ repetition. Every color routes through the semantic token layer.
   Settings moves any page either way. With one of its pages open, "…" carries
   that page's name and the Bullion underline. A count on a page inside (overdue
   and found payments, unread alerts) is on its row, and the sum is on "…"
+- **App search:** "Search ⌘K" in the top bar, left of the budget name (icon only
+  under 1100px), and a button at the top of the phone's More page. The window
+  lists pages and accounts until something is typed, then also settings,
+  categories, payees and closed accounts, best match first. A row found by
+  another word for it shows that word in Chalk Dim ("Wealth net worth"). The
+  last row always searches transactions. A setting it opens gets a 1px Bullion
+  outline until focus moves on
 - **Phone:** Bottom tab bar with four text tabs: Wealth, Budget, Review and
   More. The active tab carries a 2px Bullion line on its top edge. Accounts is a
   link on More, and each account opens from Wealth. More lists the rest in the

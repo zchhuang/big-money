@@ -6,7 +6,13 @@ import { theme } from '@actual-app/components/theme';
 import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
 
+import { settingRowFocusStyle } from './settingFocusStyle';
+import { settingElementId } from './settingsAnchors';
+import type { SettingsAnchor } from './settingsAnchors';
+
 type SettingsRowProps = {
+  /** Lets a link open this setting. */
+  anchor?: SettingsAnchor;
   title: ReactNode;
   description?: ReactNode;
   control?: ReactNode;
@@ -16,6 +22,7 @@ type SettingsRowProps = {
 };
 
 export function SettingsRow({
+  anchor,
   title,
   description,
   control,
@@ -27,9 +34,12 @@ export function SettingsRow({
 
   return (
     <View
+      id={anchor && settingElementId(anchor)}
+      tabIndex={anchor && -1}
       style={{
         flexShrink: 0,
         gap: spacing.md,
+        ...settingRowFocusStyle,
         padding: isNested
           ? `0 0 0 ${spacing.lg}px`
           : `${spacing.md}px ${spacing.lg}px`,

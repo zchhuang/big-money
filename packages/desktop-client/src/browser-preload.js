@@ -248,6 +248,11 @@ global.Actual = {
   onEventFromMain: () => {
     // Only for electron app
   },
+  takeAppLink: async () => null,
+  onAppLink: () => {
+    // Only for electron app
+    return () => undefined;
+  },
   isUpdateReadyForDownload: () => isUpdateReadyForDownload,
   waitForUpdateReadyForDownload: () => isUpdateReadyForDownloadPromise,
   applyAppUpdate: async () => {

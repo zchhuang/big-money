@@ -12,6 +12,7 @@ export function Backups() {
 
   return (
     <SettingsRow
+      anchor="backups"
       title={t('Backups')}
       description={
         <Trans values={{ appName: APP_NAME }}>

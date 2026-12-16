@@ -446,6 +446,7 @@ export function PhoneNotifications() {
 
   return (
     <SettingsGroup
+      anchor="phone-notifications"
       title={t('Phone notifications')}
       description={t(
         'Alerts reach your iPhone through the Bark app, encrypted end to end. Bank connection alerts always come; the rest follow the alert settings.',

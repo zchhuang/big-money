@@ -96,6 +96,9 @@ test.describe('Mobile Schedules', () => {
       expect(scheduleCount).toBeGreaterThan(0);
     }).toPass();
 
+    // The pointer still rests where More was clicked; take it off the page.
+    await page.mouse.move(0, 0);
+
     // Search for a specific schedule
     await schedulesPage.searchFor('Dominion Power');
 

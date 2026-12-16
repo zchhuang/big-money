@@ -27,6 +27,13 @@ For any UI design, restyle, or review, follow
 - Use absolute imports within this package.
 - JSX: prefer `condition && <Component />`, and skip unnecessary curly braces.
 
+## App search and links
+
+A new page or setting needs its name and other words for it in
+`components/appSearch/useSearchDestinations.ts`; a setting also needs an
+`anchor` (`components/settings/settingsAnchors.ts`). `bigmoney://` links are in
+[APP_LINKS.md](../../docs/big-money/APP_LINKS.md).
+
 ## Text and numbers
 
 - User-facing text goes through `Trans` (preferred) or `t()`. Regenerate

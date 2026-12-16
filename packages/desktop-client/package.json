@@ -47,6 +47,7 @@
     "#components/alerts/useUnreadAttention": "./src/components/alerts/useUnreadAttention.ts",
     "#components/banksync/useBankSyncAccountSettings": "./src/components/banksync/useBankSyncAccountSettings.ts",
     "#components/review/reviewQueueModel": "./src/components/review/reviewQueueModel.ts",
+    "#components/settings/settingsAnchors": "./src/components/settings/settingsAnchors.ts",
     "#components/sidebar/redesign/useSidebarAccountTree": "./src/components/sidebar/redesign/useSidebarAccountTree.ts",
     "#components/budget": "./src/components/budget/index.tsx",
     "#components/budget/goals/actions": "./src/components/budget/goals/actions.ts",

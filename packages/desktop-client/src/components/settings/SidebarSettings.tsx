@@ -70,7 +70,7 @@ export function SidebarSettings() {
   });
 
   return (
-    <SettingsGroup title={t('Navigation')}>
+    <SettingsGroup anchor="navigation" title={t('Navigation')}>
       <SettingsRow
         title={t('Pages')}
         description={t(

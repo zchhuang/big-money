@@ -25,6 +25,7 @@ export function AuthSettings() {
 
   return (
     <SettingsRow
+      anchor="authentication"
       title={t('Authentication method')}
       description={t(
         'Enable OpenID to let users log in through an OpenID provider instead of the server password. OpenID is required for multi-user mode.',

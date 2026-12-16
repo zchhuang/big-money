@@ -56,6 +56,14 @@
       "enableNodeCliInspectArguments": false
     },
     "mac": {
+      "protocols": [
+        {
+          "name": "Big Money",
+          "schemes": [
+            "bigmoney"
+          ]
+        }
+      ],
       "category": "public.app-category.finance",
       "icon": "icons/icon.icns",
       "hardenedRuntime": true,
