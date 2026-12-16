@@ -193,7 +193,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
   }
 
   /** What to ask about next, after the owner's rules had their say. */
-  async function nextForAi(settings: AiSettings) {
+  async function nextForAi(settings: AiSettings, only?: readonly string[]) {
     const { engine, ledger, scope } = await open();
     const categories = await ledger.categories();
     const askedWith = sha256Hex(
@@ -230,7 +230,9 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
     let hasMore = false;
     const candidates = await engine.openForAi(
       askedWith,
-      row => bankTransactionId(row.importedId) !== null,
+      row =>
+        bankTransactionId(row.importedId) !== null &&
+        (!only || only.includes(row.id)),
     );
     for (const item of candidates) {
       const bankId = bankTransactionId(item.importedId);
@@ -277,9 +279,10 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
      * Asks the AI about uncategorized bank transactions, if the person turned
      * it on, and keeps the answers as suggestions. The queue never waits for
      * this: only the two ends hold it, not the question in between. Any
-     * trouble leaves the queue as it was.
+     * trouble leaves the queue as it was. With `only`, no other transaction is
+     * asked about.
      */
-    async askAi(): Promise<ReviewAiPass> {
+    async askAi(only?: readonly string[]): Promise<ReviewAiPass> {
       const none = (stopped: AiFailure | null, changed = 0): ReviewAiPass => ({
         changed,
         hasMore: false,
@@ -309,7 +312,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         hasMore,
         names,
         askedWith,
-      } = await serialize(() => nextForAi(settings.data));
+      } = await serialize(() => nextForAi(settings.data, only));
       if (rows.length === 0 || names.size === 0) return none(null, before);
       if (names.size > AI_CATEGORIES) {
         return none(

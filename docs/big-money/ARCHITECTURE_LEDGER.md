@@ -1484,6 +1484,20 @@ and link to the replacement entry with the next `L` number. Routine implementati
 changes belong in Git history. Review is complete when affected ledger entries
 match the implemented code and remaining limitations are explicit.
 
+### L040 — Categorize applies suggestions the owner has not seen
+
+- **Decision (2026-12-15, owner):** Review has Categorize on a row and
+  Categorize all for the list. A press is the owner's acceptance of whatever
+  is suggested for those rows, by a correction, a rule or the AI. It amends
+  the earlier rule that nothing is applied before it was shown.
+- **Still true:** nothing is applied without a press, what may be sent is
+  decided as before (L036), a category already set is never replaced, and the
+  whole press is one batch that Undo takes back.
+- **Contract:** `categorization-ask-ai` takes an optional `only`, the
+  transaction IDs to ask about. Applying goes through `categorization-approve`,
+  with the suggestion each row has at that moment.
+- **Rejected:** categorizing as transactions arrive, with no press.
+
 ### L032 — Wealth is home, computed from the ledger in the client
 
 - **Decision (2026-12-15, owner):** a budget opens on `/wealth`. A start page

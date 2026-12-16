@@ -773,6 +773,19 @@ describe('asking the AI', () => {
     expect(await review.askAi()).toMatchObject({ changed: 23, hasMore: false });
   });
 
+  it('asks about the named transactions only', async () => {
+    const review = aiService();
+    expect(await review.askAi(['t2', 'gone'])).toEqual({
+      changed: 1,
+      hasMore: false,
+      stopped: null,
+    });
+    expect(asked.map(a => a.transactions)).toEqual([['bank-t2']]);
+    const items = await itemsById(review);
+    expect(items.get('t2')?.suggestion?.category).toBe('food');
+    expect(items.get('t1')?.suggestion).toBeUndefined();
+  });
+
   it('asks nothing when AI is off, and takes its suggestions along', async () => {
     const review = aiService();
     await review.askAi();

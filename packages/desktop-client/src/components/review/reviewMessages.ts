@@ -69,6 +69,8 @@ export function describeReviewOutcome(
       return outcome.count === 1
         ? t('Categorized 1 transaction.')
         : t('Categorized {{count}} transactions.', { count: outcome.count });
+    case 'auto':
+      return describeAuto(t, outcome);
     case 'dismissed':
       return outcome.count === 1
         ? t('Dismissed 1 suggestion.')
@@ -84,15 +86,49 @@ export function describeReviewOutcome(
   }
 }
 
+function describeAuto(
+  t: TFunction,
+  { count, left, isAiStopped }: Extract<ReviewOutcome, { kind: 'auto' }>,
+): string {
+  const done =
+    count === 0
+      ? ''
+      : count === 1
+        ? t('Categorized 1 transaction.')
+        : t('Categorized {{count}} transactions.', { count });
+  if (left === 0) return done;
+  // When the AI stopped, the line about that gives the reason.
+  const rest = isAiStopped
+    ? left === 1
+      ? t('1 still needs a category.')
+      : t('{{count}} still need a category.', { count: left })
+    : left === 1
+      ? t(
+          '1 has no suggestion, so choose its category yourself. AI skips transfers, payments to people, unrecognized businesses and anything it is unsure about.',
+        )
+      : t(
+          '{{count}} have no suggestion, so choose those yourself. AI skips transfers, payments to people, unrecognized businesses and anything it is unsure about.',
+          { count: left },
+        );
+  return done ? `${done} ${rest}` : rest;
+}
+
 /**
  * Why AI suggestions are not arriving, and whether Settings can mend it. Null
  * when there is nothing to tell: AI is off, or the server is out of reach,
- * which the app shows elsewhere.
+ * which the app shows elsewhere. Someone who just asked for AI is told both.
  */
 export function describeAiProblem(
   t: TFunction,
   stopped: { reason: string; problem: string | null },
+  hasAsked = false,
 ): { text: string; isFixedInSettings: boolean } | null {
+  if (hasAsked && stopped.reason === 'off') {
+    return {
+      text: t('AI suggestions are off, so only your corrections were used.'),
+      isFixedInSettings: true,
+    };
+  }
   switch (stopped.problem) {
     case 'consent-needed':
       return {
@@ -137,7 +173,8 @@ export function describeAiProblem(
         isFixedInSettings: true,
       };
     default:
-      return stopped.reason === 'rate-limited' ||
+      return hasAsked ||
+        stopped.reason === 'rate-limited' ||
         stopped.reason === 'unavailable'
         ? {
             text: t(

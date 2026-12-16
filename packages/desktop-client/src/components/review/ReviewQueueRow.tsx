@@ -28,6 +28,12 @@ type ReviewQueueRowProps = {
   onFocus: () => void;
   onToggleSelect: () => void;
   onChooseCategory: () => void;
+  /** Whether Categorize is working on this row. */
+  isCategorizing: boolean;
+  /** False while Categorize works, on this row or another. */
+  canCategorize: boolean;
+  /** Asks the AI about this row and applies its answer. */
+  onCategorize: () => void;
   onAccept: () => void;
   onDismiss: () => void;
   onSplit: () => void;
@@ -59,6 +65,9 @@ export function ReviewQueueRow({
   onFocus,
   onToggleSelect,
   onChooseCategory,
+  isCategorizing,
+  canCategorize,
+  onCategorize,
   onAccept,
   onDismiss,
   onSplit,
@@ -142,17 +151,42 @@ export function ReviewQueueRow({
       </View>
     </View>
   ) : (
-    <Button
-      variant="bare"
-      size={size}
-      isDisabled={isBusy}
-      onPress={onChooseCategory}
-      style={{ justifyContent: 'flex-start', alignSelf: 'flex-start' }}
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        flexShrink: 0,
+      }}
     >
-      <Text style={{ ...styles.tnum, color: theme.brand, fontSize: 13 }}>
-        <Trans>? needs category</Trans>
-      </Text>
-    </Button>
+      <Button
+        variant="bare"
+        size={size}
+        isDisabled={isBusy}
+        onPress={onChooseCategory}
+        style={{ justifyContent: 'flex-start' }}
+      >
+        <Text style={{ ...styles.tnum, color: theme.brand, fontSize: 13 }}>
+          <Trans>? needs category</Trans>
+        </Text>
+      </Button>
+      <Button
+        variant="normal"
+        size={size}
+        isDisabled={isBusy || !canCategorize}
+        onPress={onCategorize}
+        aria-label={t('Categorize {{payee}}', {
+          payee,
+          interpolation: { escapeValue: false },
+        })}
+      >
+        {isCategorizing ? (
+          <Trans>Categorizing…</Trans>
+        ) : (
+          <Trans>Categorize</Trans>
+        )}
+      </Button>
+    </View>
   );
 
   const paysBackButton = onPaysBack && (
