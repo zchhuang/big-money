@@ -24,10 +24,16 @@ export const themeOptions = Object.entries(themes).map(
   ([key, { name }]) => [key, name] as [Theme, string],
 );
 
+/** The theme to show for a stored one: a retired or unknown one is Normal. */
+export function toShownTheme(stored: string | undefined): Theme {
+  return themeOptions.find(([key]) => key === stored)?.[0] ?? 'dark';
+}
+
 export function useTheme() {
-  const [theme = 'dark', setThemePref] = useGlobalPref('theme');
-  // loadGlobalPrefs already maps a stored 'light' or 'auto' to 'dark'.
-  return [theme, setThemePref] as const;
+  const [theme, setThemePref] = useGlobalPref('theme');
+  // loadGlobalPrefs maps a stored 'light' or 'auto' to 'dark' too, but only
+  // when it next runs. Until then a menu of themes would be blank.
+  return [toShownTheme(theme), setThemePref] as const;
 }
 
 /**
