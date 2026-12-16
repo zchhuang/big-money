@@ -444,8 +444,10 @@ test.describe('Schedules', () => {
       const row = page.getByText('upcoming').first();
       if (width === 375) {
         await row.click();
-        await expect(page.getByText('January 05, 2017')).toBeVisible();
-        await page
+        // The list behind it has the same date, as the day's heading.
+        const menu = page.getByTestId('scheduled-transaction-menu-modal');
+        await expect(menu.getByText('January 05, 2017')).toBeVisible();
+        await menu
           .getByRole('button', { name: 'Post transaction today' })
           .click();
       } else {
