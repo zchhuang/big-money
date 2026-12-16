@@ -31,6 +31,18 @@ test.describe('Rules', () => {
     await expect(page).toMatchThemeScreenshots();
   });
 
+  test('selects every rule with the keyboard, and clears with Escape', async () => {
+    const deleteSelected = page.getByRole('button', {
+      name: /^Delete \d+ rule/,
+    });
+    await page.getByRole('button', { name: 'Create new rule' }).waitFor();
+    await page.keyboard.press('ControlOrMeta+a');
+    await expect(deleteSelected).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(deleteSelected).toBeHidden();
+  });
+
   test('creates a rule and makes sure it is applied when creating a transaction', async () => {
     await rulesPage.searchFor('Fast Internet');
     const editRuleModal = await rulesPage.createNewRule();
