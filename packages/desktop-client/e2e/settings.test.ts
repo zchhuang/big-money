@@ -78,19 +78,25 @@ test.describe('Settings', () => {
     await expect(async () => {
       expect(await tabs.count()).toBeLessThan(5);
     }).toPass();
-    const shown = await tabs.allTextContents();
 
     const more = await navigation.openMorePages();
-    const all = [...shown, ...(await more.getByRole('link').allTextContents())];
-    for (const name of [
-      'Wealth',
-      'Budget',
-      'Accounts',
-      'Portfolio',
-      'Review',
-    ]) {
-      expect(all.filter(label => label === name)).toHaveLength(1);
-    }
+    // The open menu hides the bar from roles, and a resize settles in steps.
+    const shown = bar.locator('a').filter({ visible: true });
+    await expect(async () => {
+      const all = [
+        ...(await shown.allTextContents()),
+        ...(await more.getByRole('link').allTextContents()),
+      ];
+      for (const name of [
+        'Wealth',
+        'Budget',
+        'Accounts',
+        'Portfolio',
+        'Review',
+      ]) {
+        expect(all.filter(label => label === name)).toHaveLength(1);
+      }
+    }).toPass();
     await more.getByRole('link', { name: 'Review' }).click();
     await expect(page).toHaveURL(/\/review$/);
     await expect(

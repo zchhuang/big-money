@@ -1,8 +1,6 @@
 import { useTranslation } from 'react-i18next';
 
-import * as monthUtils from '@actual-app/core/shared/months';
-
-import { useExpectedPayments } from './useExpectedPayments';
+import { useOverdueCount } from './useOverdueCount';
 import { useScheduleSuggestionCount } from './useScheduleSuggestionCount';
 
 /**
@@ -11,9 +9,7 @@ import { useScheduleSuggestionCount } from './useScheduleSuggestionCount';
  */
 export function useScheduleAttention() {
   const { t } = useTranslation();
-  const payments = useExpectedPayments(monthUtils.currentDay());
-  const overdue =
-    payments.kind === 'ready' ? payments.figures.overdue.count : 0;
+  const overdue = useOverdueCount();
   const found = useScheduleSuggestionCount();
 
   const overdueLabel =

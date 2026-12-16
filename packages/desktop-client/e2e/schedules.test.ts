@@ -329,6 +329,23 @@ test.describe('Schedules', () => {
     await expect(form.getByLabel('Kind')).toHaveCount(0);
   });
 
+  test('counts overdue payments in the navigation as the page does', async () => {
+    const more = page
+      .getByTestId('app-navigation')
+      .getByRole('button', { name: /more pages/i });
+    const overdue = page.getByTestId('row').filter({ hasText: 'overdue' });
+    await expect(overdue).toHaveCount(1);
+    await expect(more).toHaveAccessibleName(/, 1 overdue payment$/);
+
+    await overdue.getByRole('button', { name: /^Post/ }).click();
+    await expect(overdue).toHaveCount(0);
+    await expect(more).toHaveAccessibleName(/More pages$/);
+
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(overdue).toHaveCount(1);
+    await expect(more).toHaveAccessibleName(/, 1 overdue payment$/);
+  });
+
   test('right clicking a schedule opens context menu', async () => {
     const scheduleEditModal = await schedulesPage.addNewSchedule();
     await scheduleEditModal.fill({
