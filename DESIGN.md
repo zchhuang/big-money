@@ -97,11 +97,10 @@ Where the code differs from this document, this document is the target:
 - **App icon.** It is still the open K of an earlier name. The owner is choosing
   a new one; do not design around the K.
 - **Stat Strip** (section 5) is built (`components/portfolio/StatStrip.tsx`)
-  and used on the Portfolio overview (`/portfolio`), whose cells are value,
-  unrealized gain and cash, all in Chalk: there is no net worth cell yet, so
-  no Bullion value. Its accounts table gives each account's status in Source
-  Health's words and tones (`StatusTone`): "needs attention" is
-  `theme.warningText`, which is Bullion until a warning color is chosen.
+  and used on What it's made of. **Portfolio** (section 5) is built
+  (`components/portfolio/`, route `/portfolio`); so are its account page
+  (`/portfolio/accounts/:id`) and the holding page (`/portfolio/holdings/:id`). "Needs attention" there is `theme.warningText`, which is Bullion
+  until a warning color is chosen.
   **The Review Queue** is built
   (`components/review/`, route `/review`). **Source Health** is built for bank
   connections on Connections (`components/banksync/BankConnections.tsx`); the
@@ -389,7 +388,8 @@ worth as a Chalk line with a dot a month, dashed while an account was still to b
 added. The table under it has every figure and is the key to the colors. It marks
 those months "partial", and puts a * on a figure that counts today's balance
 because that month's is unknown. Long
-histories show a bar a quarter or a year, and say so.
+histories show a bar a quarter or a year, and say so. Investments in the table
+opens the Portfolio, whose Accounts panel links back here.
 
 **What moved it** (`/wealth/moved`): one month, from its first balance to its
 last, with arrows to the months before it.
@@ -441,6 +441,47 @@ its own, under one chart of everything.
 - **Colors:** by the budget's own order, so a group keeps its color whatever it
   spends. Past six groups, the sixth color is "Everything else".
 - **This month** is drawn hollow, or dim when stacked: it is not over yet.
+
+### Portfolio
+
+The owner chose "holdings table first" on 2026-12-15: every holding in one table
+with its full detail, under a short summary. `components/portfolio/`.
+
+- **Summary:** no card. The value in the Display size, then day change (with the
+  day it is for), unrealized gain and cash. All Chalk, with signed changes in
+  the money tokens; none is Bullion, which stays net worth's. Under each, what it
+  leaves out ("3 not priced yet"). A price that moved by about the size of a
+  split marks the value "uncertain" and says why.
+- **Why it changed:** "From the market", "You added" (or "You took out"), then
+  the range tabs. The chart is a solid Chalk line for value over a dashed dim
+  line for the money put in, each named under it. No area fill, no series color.
+  Both cover only the days that can be compared, and the dates beside the figures
+  say which: "since Dec 4", or "Dec 4 to Dec 9" while the last days are unsettled.
+- **Accounts panel:** value, share, status and the day it was read. Beside the
+  chart from 730px; after the holdings on a phone. It ends with the accounts net
+  worth leaves out, because they are not in the budget, and what they are worth.
+- **Every holding:** a real table, sortable by its headings, searched and filtered
+  above, and combined, by account or by type. The names stay in place while the
+  figures scroll. On a phone, two lines a holding, and one choice of the second
+  figure (Day, Gain, Cost, Share) for all of them.
+- **An account:** the same summary (with its share of the portfolio), chart and
+  table for one account. Tabs switch accounts. Beside the chart, "Does it add
+  up?" sets what is held against the broker's own total, in
+  `theme.numberPositive` when it does and `theme.warningText` when not, and "How
+  fresh is it?" dates each part. Then recent activity. On a phone the two panels
+  come after the chart.
+- **A holding:** its figures at every account together, its value over time
+  against what those shares cost (dashed), where it is held, its tax lots, then
+  its buys, sells and dividends with their account. With under ten days read, the
+  line has dots and a note says since when. On a phone a holding's whole line in
+  the list opens its page.
+- **Names that open a page** are underlined, in the color of the text around them.
+- **Not known:** "unknown", dim; "not yet" for a price that is a day behind.
+  Never 0.00. A sum that leaves something out carries `*` and a note under the
+  table says what. Cash has no price, cost or gain: "—".
+- **Days apart:** day change is for one day. A coin priced after it keeps its own
+  change on its row, and the total counts it as "priced later".
+- **Privacy mode** blurs money, quantities and differences here, on phones too.
 
 ### Stat Strip
 

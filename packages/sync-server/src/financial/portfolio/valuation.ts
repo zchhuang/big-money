@@ -78,12 +78,25 @@ function brokerValue(position: Position, currency: Currency) {
   return position.side === 'short' ? -magnitude : minor;
 }
 
+/** What a position is worth: its own price first, then the broker's value. */
+export function positionValue(
+  position: Position,
+  currency: Currency,
+): { value: bigint | null; valueFrom: PortfolioHolding['valueFrom'] } {
+  const fromPrice =
+    position.price &&
+    holdingValue(position.quantity, position.price, position.side, currency);
+  if (fromPrice) return { value: BigInt(fromPrice.minor), valueFrom: 'price' };
+  const reported = brokerValue(position, currency);
+  return { value: reported, valueFrom: reported === null ? null : 'broker' };
+}
+
 function isCashSecurity(security: Security | undefined) {
   return security?.type === 'cash' || security?.isCashEquivalent === true;
 }
 
 /** `numerator` / `denominator`, rounded half away from zero. */
-function divideHalfAwayFromZero(numerator: bigint, denominator: bigint) {
+export function divideHalfAwayFromZero(numerator: bigint, denominator: bigint) {
   const negative = numerator < 0n !== denominator < 0n;
   const n = numerator < 0n ? -numerator : numerator;
   const d = denominator < 0n ? -denominator : denominator;
@@ -101,7 +114,7 @@ function weightOf(value: bigint, total: bigint) {
 /** A holding's own figures, before it is compared with anything else. */
 export type ValuedHolding = Omit<
   PortfolioHolding,
-  'holdingId' | 'pricedOn' | 'dayChange'
+  'holdingId' | 'pricedOn' | 'dayChange' | 'isSplitSuspected'
 >;
 
 export type SnapshotValuation = {
@@ -150,19 +163,8 @@ export function valueSnapshot(
   const rows = positions.map(position => {
     const security = securities.get(position.securityId);
     const isCash = isCashSecurity(security);
-    const fromPrice =
-      position.price &&
-      holdingValue(position.quantity, position.price, position.side, currency);
     const reported = brokerValue(position, currency);
-    let value: bigint | null = null;
-    let valueFrom: PortfolioHolding['valueFrom'] = null;
-    if (fromPrice) {
-      value = BigInt(fromPrice.minor);
-      valueFrom = 'price';
-    } else if (reported !== null) {
-      value = reported;
-      valueFrom = 'broker';
-    }
+    const { value, valueFrom } = positionValue(position, currency);
     let valueBreak: bigint | null = null;
     if (valueFrom === 'price' && value !== null && reported !== null) {
       const difference = value - reported;

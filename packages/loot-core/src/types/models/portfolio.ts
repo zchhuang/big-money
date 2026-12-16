@@ -72,6 +72,12 @@ export type PortfolioHolding = {
    * was. Null too for cash, which has none.
    */
   dayChange: PortfolioDayChange | null;
+  /**
+   * The price moved by about the size of a split since the close before, and
+   * no broker reports one. The share count may be still to come, so the value
+   * can be wrong until the next trading day. The day change is then null.
+   */
+  isSplitSuspected: boolean;
   /** Percent of the account's total, to 2 decimals; null when unknown. */
   weight: number | null;
   /**
@@ -251,9 +257,79 @@ export type PortfolioHoldings = PortfolioOverview & {
   history: PortfolioHistory[];
 };
 
-/** One account's holdings and value history. */
+/** One thing that happened in an account: a trade, a deposit, a dividend. */
+export type PortfolioActivity = {
+  id: string;
+  accountId: string;
+  /** Calendar day, as the broker reports it. */
+  date: string;
+  type: 'buy' | 'sell' | 'cancel' | 'cash' | 'fee' | 'transfer' | 'other';
+  /** The broker's own finer word for it. */
+  subtype: string | null;
+  /** As a holding's; null when it is about cash alone. */
+  holdingId: string | null;
+  ticker: string | null;
+  name: string | null;
+  /** It is about cash or a sweep fund, not an investment. */
+  isCash: boolean;
+  /** Signed: positive adds units, negative removes them, 0 neither. */
+  quantity: PortfolioQuantity;
+  price: PortfolioPrice | null;
+  /** What it did to the account's cash: in is positive. */
+  amount: PortfolioMoney;
+};
+
+/** One account's holdings, value history and activity. */
 export type PortfolioAccountDetail = {
   account: PortfolioAccountSummary;
   holdings: PortfolioHolding[];
   history: PortfolioAccountPoint[];
+  /** The newest first; without what its source no longer reports. */
+  activity: PortfolioActivity[];
+  /** The last day activity was read for; null when it never was. */
+  activityThrough: string | null;
+};
+
+/** Shares bought together, at what they are worth now. */
+export type PortfolioLot = {
+  accountId: string;
+  side: 'long' | 'short';
+  /**
+   * False when the broker sends no lots: this is then the whole position,
+   * with no purchase date.
+   */
+  isReported: boolean;
+  purchasedOn: string | null;
+  quantity: PortfolioQuantity;
+  /** Each null is unknown, never zero. */
+  cost: PortfolioMoney | null;
+  value: PortfolioMoney | null;
+  unrealizedGain: PortfolioMoney | null;
+};
+
+/** What the shares held of one security were worth and cost, by day. */
+export type PortfolioHoldingHistory = {
+  currency: { code: string; scale: number };
+  points: Array<{
+    date: string;
+    /** Null when any part of it is not known. */
+    value: PortfolioMoney | null;
+    cost: PortfolioMoney | null;
+  }>;
+};
+
+/** One security at every investment account that holds it, or did. */
+export type PortfolioHoldingDetail = {
+  holdingId: string;
+  name: string | null;
+  ticker: string | null;
+  /** Every investment account, and their totals: for names and shares. */
+  accounts: PortfolioAccountSummary[];
+  totals: PortfolioTotals[];
+  /** Empty when it is no longer held. */
+  positions: PortfolioHoldings['positions'];
+  lots: PortfolioLot[];
+  history: PortfolioHoldingHistory[];
+  /** The newest first. */
+  activity: PortfolioActivity[];
 };

@@ -75,6 +75,8 @@ function parseDecimal(decimal: string, maxScale: number) {
 // The same number at its smallest scale, so 1.0 and 1 compare equal.
 function smallest<T extends { units: string; scale: number }>(value: T): T {
   let { units, scale } = value;
+  // Every digit of a zero is a trailing one.
+  if (units === '0') return { ...value, scale: 0 };
   while (scale > 0 && units.endsWith('0')) {
     units = units.slice(0, -1);
     scale--;

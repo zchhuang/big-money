@@ -1,0 +1,162 @@
+import { useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
+
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
+import { theme } from '@actual-app/components/theme';
+import { View } from '@actual-app/components/view';
+import * as monthUtils from '@actual-app/core/shared/months';
+import type { PortfolioHistoryPoint } from '@actual-app/core/types/models';
+
+import { RangePicker } from '#components/wealth/RangePicker';
+import { useLocale } from '#hooks/useLocale';
+import { usePrivacyMode } from '#hooks/usePrivacyMode';
+
+import { Amount } from './Amount';
+import { ChartKey } from './ChartKey';
+import type { MoneyFormat } from './usePortfolioMoney';
+import { ValueChart } from './ValueChart';
+import {
+  pointsInRange,
+  PORTFOLIO_RANGES,
+  splitChange,
+  valuePoints,
+} from './valueSplit';
+import type { PortfolioRange } from './valueSplit';
+
+type ValueHistoryProps = {
+  points: readonly PortfolioHistoryPoint[];
+  money: MoneyFormat;
+};
+
+/** The value over time, with how much of its change was put in. */
+export function ValueHistory({ points, money }: ValueHistoryProps) {
+  const { t } = useTranslation();
+  const { isNarrowWidth } = useResponsive();
+  const locale = useLocale();
+  const isPrivate = usePrivacyMode();
+  const [range, setRange] = useState<PortfolioRange>('All');
+
+  const first = points.at(0);
+  const last = points.at(-1);
+  if (!first || !last) return null;
+  const day = (date: string) =>
+    monthUtils.format(
+      date,
+      date.slice(0, 4) === last.date.slice(0, 4) ? 'MMM d' : 'MMM d, yyyy',
+      locale,
+    );
+  if (points.length < 2) {
+    return (
+      <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+        {t(
+          'First read on {{date}}. The chart starts with the next day that has a new price.',
+          { date: day(first.date) },
+        )}
+      </span>
+    );
+  }
+
+  const shown = pointsInRange(points, range);
+  const split = splitChange(shown);
+  const picker = (
+    <RangePicker ranges={PORTFOLIO_RANGES} range={range} onChange={setRange} />
+  );
+  const value = last.value === null ? null : BigInt(last.value.minor);
+
+  return (
+    <View style={{ gap: 10 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'baseline',
+          gap: '4px 18px',
+        }}
+      >
+        {split?.parts && (
+          <>
+            <span>
+              <Trans>From the market</Trans>{' '}
+              <Amount
+                sum={{ value: split.parts.market, missing: 0 }}
+                money={money}
+                isChange
+              />
+            </span>
+            <span>
+              {split.parts.added < 0n ? (
+                <Trans>You took out</Trans>
+              ) : (
+                <Trans>You added</Trans>
+              )}{' '}
+              <Amount
+                sum={{
+                  value:
+                    split.parts.added < 0n
+                      ? -split.parts.added
+                      : split.parts.added,
+                  missing: 0,
+                }}
+                money={money}
+              />
+            </span>
+            {split.parts.started !== 0n && (
+              <span>
+                <Trans>Accounts connected</Trans>{' '}
+                <Amount
+                  sum={{ value: split.parts.started, missing: 0 }}
+                  money={money}
+                />
+              </span>
+            )}
+          </>
+        )}
+        {split && (
+          <span style={{ color: theme.pageTextSubdued }}>
+            {!split.parts && t('How much of the change you added is unknown')}{' '}
+            {split.to === last.date
+              ? t('since {{date}}', { date: day(split.from) })
+              : t('{{from}} to {{to}}', {
+                  from: day(split.from),
+                  to: day(split.to),
+                })}
+          </span>
+        )}
+        {!isNarrowWidth && <View style={{ marginLeft: 'auto' }}>{picker}</View>}
+      </View>
+      <ValueChart
+        points={valuePoints(shown)}
+        money={money}
+        putInLabel={t('What you put in')}
+        isPutInJoined
+        label={
+          isPrivate || value === null
+            ? t('Value since {{date}}', { date: day(shown[0].date) })
+            : t('Value since {{date}}, now {{amount}}', {
+                date: day(shown[0].date),
+                amount: money(value),
+              })
+        }
+      />
+      {isNarrowWidth && picker}
+      <View
+        style={{
+          flexDirection: isNarrowWidth ? 'column' : 'row',
+          gap: isNarrowWidth ? 4 : 20,
+          fontSize: 12,
+          color: theme.pageTextSubdued,
+        }}
+      >
+        <ChartKey>
+          <Trans>Value</Trans>
+        </ChartKey>
+        <ChartKey isDashed>
+          <Trans>
+            What you put in: the starting value plus money added, less money
+            taken out
+          </Trans>
+        </ChartKey>
+      </View>
+    </View>
+  );
+}

@@ -47,6 +47,15 @@ export const Tooltip = ({
     }, triggerProps.closeDelay ?? 0);
   }, [triggerProps.closeDelay]);
 
+  // A timer left running would set state on a tooltip that is gone.
+  useEffect(
+    () => () => {
+      if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+      if (closeTimeoutRef.current) clearTimeout(closeTimeoutRef.current);
+    },
+    [],
+  );
+
   // Force closing the tooltip whenever the disablement state changes
   useEffect(() => {
     setIsHover(false);

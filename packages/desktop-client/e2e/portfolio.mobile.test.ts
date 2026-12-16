@@ -22,15 +22,48 @@ test.describe('Mobile Portfolio', () => {
     await page?.close();
   });
 
-  test('opens from More and shows each account with its status', async () => {
-    await expect(portfolioPage.cell('Value')).toContainText('7,838.11');
-    await expect(
-      await portfolioPage.column('Fixture Brokerage IRA', 'Status'),
-    ).toHaveText('! prices out of date');
-    await expect(
-      await portfolioPage.column('Fixture Brokerage IRA', 'Value'),
-    ).toHaveText('4,562.34');
-
+  test('opens from More and shows every holding, then each account', async () => {
+    await expect(portfolioPage.cell('Portfolio value')).toContainText(
+      '197,879.76',
+    );
+    await expect(portfolioPage.holding('HTMX')).toContainText(
+      '202.712 × 284.16',
+    );
+    await expect(portfolioPage.account('Roth IRA')).toContainText('27,329.91');
     await expect(page).toMatchThemeScreenshots();
+
+    await portfolioPage.holdings.getByRole('button', { name: 'Day' }).click();
+    await expect(portfolioPage.holding('MT50')).toContainText('not yet');
+    await portfolioPage.holding('HTMX').scrollIntoViewIfNeeded();
+    await expect(portfolioPage.holdings).toMatchThemeScreenshots();
+  });
+
+  test('opens an account and goes back', async () => {
+    await portfolioPage.accounts
+      .getByRole('link', { name: 'Brokerage' })
+      .click();
+    await expect(
+      page.getByRole('region', { name: 'How fresh is it?' }),
+    ).toBeVisible();
+    // Off the range picker, which lights up under the pointer.
+    await page.mouse.move(300, 130);
+    await expect(page).toMatchThemeScreenshots();
+
+    await page.getByRole('button', { name: 'Back' }).click();
+    await portfolioPage.waitFor();
+  });
+
+  test('opens a holding from anywhere on its line', async () => {
+    // Its value, at the other end from its name.
+    const line = portfolioPage.holding('HTMX');
+    const box = await line.boundingBox();
+    await line.click({ position: { x: (box?.width ?? 0) - 10, y: 12 } });
+    await expect(
+      page.getByRole('region', { name: 'Where you hold it' }),
+    ).toContainText('57,602.64');
+    await expect(page).toMatchThemeScreenshots();
+
+    await page.getByRole('button', { name: 'Back' }).click();
+    await portfolioPage.waitFor();
   });
 });
