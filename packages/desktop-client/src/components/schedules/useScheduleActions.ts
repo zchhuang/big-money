@@ -61,13 +61,25 @@ export function useScheduleActions({ id }: Pick<ScheduleEntity, 'id'>) {
       }
     },
     post: (date: string) =>
-      run(() => send('schedule/post-transaction', { id, date })),
+      run(
+        () => send('schedule/post-transaction', { id, date }),
+        t('Transaction posted.'),
+      ),
     postToday: (date: string) =>
-      run(() => send('schedule/post-transaction', { id, date, today: true })),
+      run(
+        () => send('schedule/post-transaction', { id, date, today: true }),
+        t('Transaction posted.'),
+      ),
     skip: (date: string) =>
-      run(() => send('schedule/skip-next-date', { id, date })),
+      run(
+        () => send('schedule/skip-next-date', { id, date }),
+        t('Date skipped.'),
+      ),
     complete: () =>
-      run(() => send('schedule/update', { schedule: { id, completed: true } })),
+      run(
+        () => send('schedule/update', { schedule: { id, completed: true } }),
+        t('Schedule completed.'),
+      ),
     restart: () =>
       run(() =>
         send('schedule/update', {

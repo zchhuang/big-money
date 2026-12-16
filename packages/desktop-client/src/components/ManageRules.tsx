@@ -9,8 +9,9 @@ import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import { send } from '@actual-app/core/platform/client/connection';
+import { listen, send } from '@actual-app/core/platform/client/connection';
 import * as undo from '@actual-app/core/platform/client/undo';
+import type { UndoState } from '@actual-app/core/server/undo';
 import { getNormalisedString } from '@actual-app/core/shared/normalisation';
 import { q } from '@actual-app/core/shared/query';
 import type {
@@ -25,6 +26,7 @@ import { usePayees } from '#hooks/usePayees';
 import { useSchedules } from '#hooks/useSchedules';
 import { SelectedProvider, useSelected } from '#hooks/useSelected';
 import { useSelectionKeys } from '#hooks/useSelectionKeys';
+import { useUndo } from '#hooks/useUndo';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 import { friendlyOp, mapField } from '#util/rule';
@@ -126,6 +128,7 @@ export function ManageRules({
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState('');
   const dispatch = useDispatch();
+  const { showUndoNotification } = useUndo();
 
   const { schedules = [] } = useSchedules({
     query: useMemo(() => q('schedules').select('*'), []),
@@ -208,6 +211,27 @@ export function ManageRules({
     return init();
   }, []);
 
+  const reloadAfterUndo = useEffectEvent(({ tables }: UndoState) => {
+    if (tables.includes('rules')) {
+      void loadRules().then(() => setLoading(false));
+    }
+  });
+  useEffect(() => listen('undo-event', state => reloadAfterUndo(state)), []);
+
+  async function reloadAfterDelete() {
+    const left = await loadRules();
+    // Rules that belong to a schedule stay.
+    const count = allRules.length - left.length;
+    if (count > 0) {
+      showUndoNotification({
+        message: t('{{count}} rules deleted.', {
+          count,
+          defaultValue_one: '{{count}} rule deleted.',
+        }),
+      });
+    }
+  }
+
   function loadMore() {
     setPage(page => page + 1);
   }
@@ -225,7 +249,7 @@ export function ManageRules({
       );
     }
 
-    await loadRules();
+    await reloadAfterDelete();
     selectedInst.dispatch({ type: 'select-none' });
     setLoading(false);
   };
@@ -233,7 +257,7 @@ export function ManageRules({
   async function onDeleteRule(id: string) {
     setLoading(true);
     await send('rule-delete', id);
-    await loadRules();
+    await reloadAfterDelete();
     setLoading(false);
   }
 

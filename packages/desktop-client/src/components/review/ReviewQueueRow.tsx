@@ -28,7 +28,8 @@ type ReviewQueueRowProps = {
   /** The pointer went down on the row, before anything takes focus. */
   onPointAt: () => void;
   onFocus: () => void;
-  onToggleSelect: () => void;
+  /** `isRange` when Shift was held: every row from the last one selected. */
+  onToggleSelect: (isRange: boolean) => void;
   onChooseCategory: () => void;
   /** Whether Categorize is working on this row. */
   isCategorizing: boolean;
@@ -254,6 +255,10 @@ export function ReviewQueueRow({
 
   const checkbox = (
     <View
+      onMouseDown={event => {
+        // Shift would also mark the text between the two clicks.
+        if (event.shiftKey) event.preventDefault();
+      }}
       style={{
         alignItems: 'center',
         justifyContent: 'center',
@@ -264,7 +269,11 @@ export function ReviewQueueRow({
     >
       <Checkbox
         checked={isSelected}
-        onChange={onToggleSelect}
+        onChange={({ nativeEvent }) =>
+          onToggleSelect(
+            nativeEvent instanceof MouseEvent && nativeEvent.shiftKey,
+          )
+        }
         aria-label={t('Select {{payee}}', { payee })}
         style={{ marginRight: 0 }}
       />

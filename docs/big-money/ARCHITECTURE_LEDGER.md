@@ -1515,6 +1515,25 @@ Migration `1798300000000-inference-names`. Contract:
 - **Own transfers matched by the server stay out:** they are no spending. One it
   did not match is asked about, and the prompt asks for no category.
 
+### L042 — One standard set of categories, applied by the owner
+
+**Status:** implemented on `claude/w11-standard-categories` (2026-12-16, W11).
+Contract: [CATEGORIZATION.md](CATEGORIZATION.md#the-standard-set).
+
+- **Decision (2026-12-16, owner):** categories should be a stable set to build
+  on, which the owner oversees, rather than a growing list.
+- **They are ordinary categories.** The set is a list in code
+  (`shared/categorization/standard-set.ts`) that fills the budget's own
+  categories. Their IDs already survive a rename, so there is no second store,
+  no marker on a category and no schema change.
+- **Nothing is applied by itself.** The app suggests a destination by name; the
+  owner changes it, leaves entries out, and applies. AI plays no part, and still
+  picks only from the budget's categories.
+- **A category is taken over or merged, never copied,** so history, rules and
+  budgeted amounts follow, in one change with one undo. Spending and income are
+  never mixed, and Starting Balances is never offered.
+- **Not chosen:** locking the list. Adding a category in Budget still works.
+
 ### L045 — A merchant is its payee; the bank's names live in its rename rule
 
 **Status:** renames and merges implemented on `claude/payee-names-last`, and
