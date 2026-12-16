@@ -8,6 +8,7 @@ import * as db from './db';
 import { loadMappings } from './db/mappings';
 import { handlers } from './main';
 import { runHandler } from './mutators';
+import { app as schedulesApp } from './schedules/app';
 import * as sheet from './sheet';
 import { loadRules } from './transactions/transaction-rules';
 
@@ -129,6 +130,8 @@ function dataOf<T>(answer: Answer) {
 }
 
 let checking: string;
+
+afterEach(() => schedulesApp.stopServices());
 
 beforeEach(async () => {
   await global.emptyDatabase()();
@@ -308,6 +311,76 @@ describe('the figures an assistant gets', () => {
     });
     expect(offline.freshness.banks).toBe('unknown');
     expect(offline.leftOut.join()).toContain('could not give all bank data');
+  });
+
+  it('finds a subscription that went up, and looks ahead to the next pay', async () => {
+    // Keeps each schedule's amount, as when a budget is open.
+    schedulesApp.startServices();
+    const monthly = async (name: string, amount: number, start: string) =>
+      engine('schedule/create', {
+        schedule: { name },
+        conditions: [
+          { field: 'account', op: 'is', value: checking },
+          { field: 'amount', op: 'is', value: amount },
+          {
+            field: 'date',
+            op: 'isapprox',
+            value: { start, frequency: 'monthly', patterns: [] },
+          },
+        ],
+      });
+    const streaming = await monthly('Fixture streaming', -1299, '2017-01-10');
+    const gym = await monthly('Fixture gym', -3000, '2017-01-12');
+    await monthly('Fixture pay', 250000, '2017-01-13');
+    for (const [schedule, date, amount] of [
+      [streaming, '2016-10-10', -999],
+      [streaming, '2016-11-10', -1299],
+      [streaming, '2016-12-10', -1299],
+      [gym, '2016-11-12', -3000],
+      [gym, '2016-12-12', -3000],
+    ] as const) {
+      await db.insertTransaction({ account: checking, date, amount, schedule });
+    }
+
+    const prices = await ask(engine, {
+      question: 'price_changes',
+      privacy: TOTALS,
+    });
+    expect(prices.data).toEqual({
+      unchanged: 1,
+      changed: [
+        {
+          name: 'Fixture streaming',
+          before: 9.99,
+          now: 12.99,
+          difference: 3,
+          percent: 30,
+          changedOn: '2016-11-10',
+        },
+      ],
+    });
+
+    const { period, data } = await ask(engine, {
+      question: 'upcoming',
+      args: { untilPayday: true },
+      privacy: TOTALS,
+    });
+    expect(period).toEqual({ from: '2017-01-01', to: '2017-01-13' });
+    expect(data).toMatchObject({
+      nextPayday: '2017-01-13',
+      income: { amount: 2500, count: 1 },
+    });
+    expect(
+      dataOf<{ items: { name: string }[] }>({ data } as Answer).items.map(
+        ({ name }) => name,
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        'Fixture streaming',
+        'Fixture gym',
+        'Fixture pay',
+      ]),
+    );
   });
 
   it('gives investments per currency, with the last value of each month', async () => {
