@@ -1,5 +1,5 @@
 // @ts-strict-ignore
-import { memo, useMemo, useRef } from 'react';
+import { memo, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -107,11 +107,8 @@ export const PayeeTableRow = memo(
     const { id } = payee;
     const dispatchSelected = useSelectedDispatch();
     const selectedItems = useSelectedItems();
-    const selectedIds = useMemo(() => {
-      const ids =
-        selectedItems && selectedItems.size > 0 ? selectedItems : [payee.id];
-      return Array.from(new Set(ids));
-    }, [payee, selectedItems]);
+    // The menu acts on the ticked payees only when opened on one of them.
+    const menuIds = selectedItems?.has(id) ? [...selectedItems] : [id];
 
     const borderColor = selected
       ? theme.tableBorderSelected
@@ -129,16 +126,14 @@ export const PayeeTableRow = memo(
         {
           name: 'delete',
           text: t('Delete'),
-          onClick: () => onDelete(selectedIds),
+          onClick: () => onDelete(menuIds),
           hidden: payee.transfer_acct != null,
         },
         {
           name: 'favorite',
           text: payee.favorite ? t('Unfavorite') : t('Favorite'),
           onClick: () =>
-            selectedIds.forEach(id =>
-              onUpdate(id, 'favorite', !payee.favorite),
-            ),
+            menuIds.forEach(id => onUpdate(id, 'favorite', !payee.favorite)),
           hidden: payee.transfer_acct != null,
         },
         {
@@ -151,7 +146,7 @@ export const PayeeTableRow = memo(
           name: 'create-rule',
           text: t('Create rule'),
           onClick: () => onCreateRule(id),
-          hidden: selectedIds.length !== 1,
+          hidden: menuIds.length !== 1,
         },
         {
           name: 'learn',
@@ -159,7 +154,7 @@ export const PayeeTableRow = memo(
             ? t('Disable learning')
             : t('Enable learning'),
           onClick: () =>
-            selectedIds.forEach(id =>
+            menuIds.forEach(id =>
               onUpdate(id, 'learn_categories', !payee.learn_categories),
             ),
           hidden: !isLearnCategoriesEnabled,
