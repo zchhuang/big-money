@@ -1536,9 +1536,9 @@ Contract: [CATEGORIZATION.md](CATEGORIZATION.md#the-standard-set).
 
 ### L045 — A merchant is its payee; the bank's names live in its rename rule
 
-**Status:** renames and merges implemented on `claude/payee-names-last`
-(2026-12-16). Aliases that ignore store numbers, search by the bank's name and
-suggested names are not built.
+**Status:** renames and merges implemented on `claude/payee-names-last`, and
+store numbers and search on `claude/tidy-bank-names` (both 2026-12-16).
+Suggested names are not built.
 
 - **Decision:** a merchant's identity is its payee ID, resolved through
   `payee_mapping` after a merge. The payee's name is the alias. There is no
@@ -1556,6 +1556,26 @@ suggested names are not built.
   Plaid's merchant name; the statement text stays in the server's records.
 - **Rejected:** a table of aliases. It would need its own sync, undo and screen,
   and would disagree with rules people already have.
+
+### L046 — New payees get a tidied name, unless turned off
+
+- **Decision (2026-12-16, owner):** a new payee's name is tidied as it arrives,
+  with a setting to turn that off. The setting is the synced preference
+  `tidy-bank-names` (on unless it is `'false'`), on the Payees page.
+- **What is cut** (`shared/bank-names.ts`): a card reader's mark ("SQ *"), store
+  and phone numbers, and order codes. Cities stay, and so does any name where
+  the number may be all that tells two payees apart: checks, transfers,
+  accounts, loans and payment apps.
+- **Existing payees keep their names.** `imported_payee` keeps the bank's.
+- **Finding the payee** (`server/payees/bank-names.ts`), first match wins: the
+  very name in a rename rule; a payee called that; a rename rule whose name is
+  the same once tidied, unless two payees claim it; a payee called the tidied
+  name. The third holds with the setting off too, so a payee the owner renamed
+  covers stores not seen before. Other rules still run afterwards.
+- **Scope:** bank syncs, imported files and wallet rows. Rows added through the
+  API are not tidied, but do find a renamed payee.
+- **Category rules:** after a merge one automatic "payee is X, set the category"
+  rule is left: that of the payee merged into, else the first of the others.
 
 ### L032 — Wealth is home, computed from the ledger in the client
 

@@ -27,11 +27,17 @@ Actual defaults with Category Learning enabled. You can find this setting in the
 ## Editing a Payee
 
 1. Open the **Payees** page
-2. To **rename** a payee, click the name and type in a new one. If the old name came from your bank, a [rule](../budgeting/rules/index.md) is added so future imports use the new name too.
+2. To **rename** a payee, click the name and type in a new one. If the old name came from your bank, a [rule](../budgeting/rules/index.md) is added so future imports use the new name too, also when only a store number differs.
 3. To **delete** a payee, select it and press the **1 payee** button at the top-left, just under "Payees" and select **Delete**.
 4. To mark a payee as a **favorite**, select it and press the **1 payee** button in the top-left and select **Favorite**. This will make it appear at the top of the suggestions box when entering a payee in the account ledger.
 5. Edit the rules by clicking on the "associated rules" button and a box will appear with the list of rules to match this payee with.
 6. Create a new rule by clicking on the "Create rule" button and the [Rule](../budgeting/rules/index.md) creation box will appear.
+
+### Names From Your Bank
+
+A new payee gets a tidier name than the one your bank sent: "SQ *BLUE BTL 0423" becomes "Blue Btl". Payees you already have keep their names. To keep the bank's wording for new payees, turn off **Tidy names of new payees** at the bottom of the **Payees** page.
+
+The bank's own name stays on the transaction. Searching an account for it finds the transaction, also after you rename the payee.
 
 ## Merging Payees
 
@@ -55,7 +61,7 @@ A powerful feature is merging payees. You may already have months worth of data 
 
    <img width="638" alt="A single Morrisons payee left after merging" src="/img/transactions/payees-merged@2x.webp" />
 
-Names that came from your bank are remembered in a [rule](../budgeting/rules/index.md), so future imports go to the merged payee.
+Names that came from your bank are remembered in a [rule](../budgeting/rules/index.md), so future imports go to the merged payee. If the payees had different automatic category rules, the one of the payee that is kept stays.
 
 You can individually select payees and merge them if you like, but filtering & merging is a powerful way to quickly clean up your payees.
 

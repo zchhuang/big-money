@@ -79,6 +79,8 @@ export type SyncedPrefs = Partial<
     | `flip-amount-${string}-${'csv' | 'qif'}`
     | `flags.${FeatureFlag}`
     | `learn-categories`
+    // Big Money: 'false' keeps a new payee's name as the bank wrote it.
+    | 'tidy-bank-names'
     | `show-hidden-tags`
     | 'dismissed-schedule-candidates'
     // Big Money: 'true' while a recurring suggestion is dismissed.

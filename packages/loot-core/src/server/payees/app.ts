@@ -15,6 +15,8 @@ import type {
   RuleEntity,
 } from '#types/models';
 
+import { getForgettableBankNames } from './bank-names';
+
 export type PayeesHandlers = {
   'payee-create': typeof createPayee;
   'common-payees-get': typeof getCommonPayees;
@@ -90,34 +92,6 @@ async function getPayeeRuleCounts() {
   return payeeCounts;
 }
 
-/**
- * The texts the bank sent that an import turns into each of these payees by
- * name. Once a payee is renamed or merged its old name finds nothing, so the
- * next import would make it again. A name no bank sent needs no rule, and one
- * a rename rule already covers is not this payee's to take.
- */
-async function getBankNames(
-  payees: Array<Pick<db.DbPayee, 'id' | 'name'>>,
-): Promise<Map<PayeeEntity['id'], string[]>> {
-  const bankNames = new Map<PayeeEntity['id'], string[]>();
-  if (payees.length === 0) return bankNames;
-
-  const imported = await db.all<{ name: string }>(
-    `SELECT DISTINCT UNICODE_LOWER(TRIM(imported_description)) AS name
-       FROM transactions
-      WHERE tombstone = 0 AND imported_description IS NOT NULL`,
-  );
-  const sent = new Set(imported.map(row => row.name));
-  const renamed = rules.getRenamedBankNames();
-  for (const payee of payees) {
-    const name = payee.name.trim().toLowerCase();
-    if (name !== '' && sent.has(name) && !renamed.has(name)) {
-      bankNames.set(payee.id, [name]);
-    }
-  }
-  return bankNames;
-}
-
 async function getOrdinaryPayees(ids: Array<PayeeEntity['id']>) {
   const payees = await Promise.all(ids.map(id => db.getPayee(id)));
   // A transfer payee takes its name from its account.
@@ -138,16 +112,16 @@ async function mergePayees({
   keepBankNames?: boolean;
 }) {
   const [target] = await getOrdinaryPayees([targetId]);
-  const bankNames =
-    keepBankNames && target
-      ? await getBankNames(
-          (await getOrdinaryPayees(mergeIds)).filter(
-            payee =>
-              payee.id !== targetId &&
-              payee.name.toLowerCase() !== target.name.toLowerCase(),
-          ),
-        )
-      : new Map<PayeeEntity['id'], string[]>();
+  if (!target) return;
+  const merged = (await getOrdinaryPayees(mergeIds)).filter(
+    payee => payee.id !== targetId,
+  );
+  const bankNames = keepBankNames
+    ? await getForgettableBankNames(merged.map(payee => payee.id))
+    : new Map<PayeeEntity['id'], string[]>();
+  const targetRuleIds = new Set(
+    rules.getRulesForPayee(targetId).flatMap(rule => rule.getId() ?? []),
+  );
 
   await db.mergePayees(targetId, mergeIds);
 
@@ -155,6 +129,7 @@ async function mergePayees({
   if (names.length > 0) {
     await rules.updatePayeeRenameRule(names, targetId);
   }
+  await rules.keepOneCategoryRule(targetId, targetRuleIds);
 }
 
 async function batchChangePayees({
@@ -167,11 +142,13 @@ async function batchChangePayees({
       id && name ? [[id, name] as const] : [],
     ),
   );
-  const bankNames = await getBankNames(
-    (await getOrdinaryPayees([...newNames.keys()])).filter(
-      payee =>
-        payee.name.toLowerCase() !== newNames.get(payee.id)?.toLowerCase(),
-    ),
+  const bankNames = await getForgettableBankNames(
+    (await getOrdinaryPayees([...newNames.keys()]))
+      .filter(
+        payee =>
+          payee.name.toLowerCase() !== newNames.get(payee.id)?.toLowerCase(),
+      )
+      .map(payee => payee.id),
   );
 
   await batchMessages(async () => {
