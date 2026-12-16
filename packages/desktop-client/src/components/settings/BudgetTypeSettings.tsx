@@ -31,6 +31,7 @@ export function BudgetTypeSettings() {
 
   return (
     <SettingsRow
+      anchor="budget-type"
       title={t('Budget type')}
       description={
         <>

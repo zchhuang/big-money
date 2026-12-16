@@ -173,7 +173,7 @@ export function KeyboardShortcutModal() {
           {
             id: 'command-palette',
             shortcut: 'K',
-            description: t('Open the Command Palette'),
+            description: t('Search the app'),
             meta: ctrl,
           },
           // Browsers keep these keys for their own tabs.

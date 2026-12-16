@@ -47,6 +47,10 @@ type Actual = {
     event: string,
     listener: (...args: unknown[]) => void,
   ) => void;
+  /** The last `bigmoney://` link opened and not yet taken. Desktop app only. */
+  takeAppLink: () => Promise<string | null>;
+  /** Calls back when a link is ready to take; returns the unsubscribe. */
+  onAppLink: (listener: () => void) => () => void;
   isUpdateReadyForDownload: () => boolean;
   waitForUpdateReadyForDownload: () => Promise<void>;
   startSyncServer: () => Promise<void>;

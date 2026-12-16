@@ -50,6 +50,7 @@ export function FormatSettings() {
 
   return (
     <SettingsGroup
+      anchor="formatting"
       title={t('Formatting')}
       description={
         <Trans>

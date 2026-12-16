@@ -189,6 +189,7 @@ export function ExperimentalFeatures() {
 
   return (
     <SettingsGroup
+      anchor="experimental"
       title={t('Experimental features')}
       description={t(
         'These features are not fully tested and may not work as expected. THEY MAY CAUSE IRRECOVERABLE DATA LOSS. They may do nothing at all. Only enable them if you know what you are doing.',

@@ -1580,6 +1580,14 @@ Names suggested by AI are on `claude/suggest-payee-names`.
 - **Category rules:** after a merge one automatic "payee is X, set the category"
   rule is left: that of the payee merged into, else the first of the others.
 
+### L047 — A link from outside the app only shows something
+
+- **Decision (2026-12-16, owner chose links):** `bigmoney://` links open the Mac
+  app at a page, a setting, an account or a filled-in search.
+- **Contract:** any program or web page can call one, so a link never changes
+  data, and a name that is not on the list in `appSearch/appLinks.ts` is
+  ignored. [APP_LINKS.md](APP_LINKS.md) has the list.
+
 ### L032 — Wealth is home, computed from the ledger in the client
 
 - **Decision (2026-12-15, owner):** a budget opens on `/wealth`. A start page

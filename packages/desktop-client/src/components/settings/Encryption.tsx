@@ -47,6 +47,7 @@ export function EncryptionSettings() {
 
   return (
     <SettingsRow
+      anchor="encryption"
       title={t('End-to-end encryption')}
       description={
         <>

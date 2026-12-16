@@ -38,7 +38,7 @@ export function LanguageSettings() {
   const isEnabled = !!availableLanguages.length;
 
   return (
-    <SettingsGroup title={t('Language')}>
+    <SettingsGroup anchor="language" title={t('Language')}>
       <SettingsRow
         title={t('Display language')}
         description={

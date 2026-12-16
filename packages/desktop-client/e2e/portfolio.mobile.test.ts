@@ -30,6 +30,8 @@ test.describe('Mobile Portfolio', () => {
       '202.712 × 284.16',
     );
     await expect(portfolioPage.account('Roth IRA')).toContainText('27,329.91');
+    // The pointer still rests where More was clicked; take it off the page.
+    await page.mouse.move(0, 0);
     await expect(page).toMatchThemeScreenshots();
 
     await portfolioPage.holdings.getByRole('button', { name: 'Day' }).click();

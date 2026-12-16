@@ -9,6 +9,7 @@ import { css } from '@emotion/css';
 
 import { lastViewOf } from '#util/lastViews';
 
+import { AppSearchButton } from './appSearch/AppSearchButton';
 import { LinkCount } from './navigation/LinkCount';
 import { MoreMenu } from './navigation/MoreMenu';
 import { findCurrentLink } from './navigation/navigationModel';
@@ -98,9 +99,11 @@ export function AppNavigation() {
             />
           )}
         </nav>
+        <View style={{ marginLeft: 'auto', flexShrink: 0 }}>
+          <AppSearchButton />
+        </View>
         <View
           style={{
-            marginLeft: 'auto',
             maxWidth: 190,
             minWidth: 0,
             WebkitAppRegion: 'no-drag',

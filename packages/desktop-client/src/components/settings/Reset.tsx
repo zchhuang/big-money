@@ -22,6 +22,7 @@ export function ResetCache() {
 
   return (
     <SettingsRow
+      anchor="budget-cache"
       title={t('Budget cache')}
       description={
         <Trans>
@@ -60,6 +61,7 @@ export function ResetSync() {
 
   return (
     <SettingsRow
+      anchor="reset-sync"
       title={t('Sync')}
       description={
         <Trans>

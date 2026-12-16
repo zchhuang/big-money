@@ -36,6 +36,7 @@ export function AiAllNamesRow({
 
   return (
     <SettingsRow
+      anchor="ai-all-names"
       title={t('Ask about every bank transaction')}
       description={t(
         "Also sends names your bank connection does not recognize, people's names, and the bank's own wording when there is no name, such as for Venmo, Zelle, checks and bill payments. Transfers matched between your own accounts are still left out. This covers categories and Suggest names on the Payees page.",
