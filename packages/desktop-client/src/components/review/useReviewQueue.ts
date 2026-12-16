@@ -25,6 +25,9 @@ export type ReviewProblem = {
   count: number;
 };
 
+/** What came of Categorize on one row: why the AI stopped, if it did. */
+export type ReviewRowOutcome = { id: string; stopped: ReviewAiPass['stopped'] };
+
 /**
  * The review queue and its actions. Every action runs in the budget's
  * engine (loot-core categorization), then the queue reloads, so what is
@@ -44,6 +47,8 @@ export function useReviewQueue() {
   // What Categorize is working on: one transaction's ID, or everything.
   const [autoTarget, setAutoTarget] = useState<string | 'all' | null>(null);
   const isAuto = useRef(false);
+  // The row Categorize was last pressed on, until the next action.
+  const [rowOutcome, setRowOutcome] = useState<ReviewRowOutcome | null>(null);
   // Off is worth mentioning only to someone who pressed Categorize.
   const [hasAskedForAi, setHasAskedForAi] = useState(false);
   const ai = useRef({ isRunning: false, isWanted: false, isGone: false });
@@ -113,6 +118,7 @@ export function useReviewQueue() {
     setIsBusy(true);
     setProblem(null);
     setOutcome(null);
+    setRowOutcome(null);
     try {
       const result = await action();
       setOutcome(result.outcome);
@@ -140,6 +146,8 @@ export function useReviewQueue() {
     isBusy,
     problem,
     outcome,
+    /** The row Categorize last worked on, to say there what came of it. */
+    rowOutcome,
     isAskingAi,
     /** Why the AI could not answer, or null when it could. */
     aiStopped,
@@ -174,6 +182,7 @@ export function useReviewQueue() {
       setHasAskedForAi(true);
       setProblem(null);
       setOutcome(null);
+      setRowOutcome(null);
       let stopped: ReviewAiPass['stopped'] = null;
       try {
         let hasMore = true;
@@ -217,6 +226,7 @@ export function useReviewQueue() {
             failed: result?.failed ?? [],
           };
         });
+        if (target !== 'all') setRowOutcome({ id: target, stopped });
       } finally {
         isAuto.current = false;
         setAutoTarget(null);

@@ -25,6 +25,8 @@ type ReviewQueueRowProps = {
   isNarrow: boolean;
   isBusy: boolean;
   format: (value: number) => string;
+  /** The pointer went down on the row, before anything takes focus. */
+  onPointAt: () => void;
   onFocus: () => void;
   onToggleSelect: () => void;
   onChooseCategory: () => void;
@@ -43,7 +45,7 @@ type ReviewQueueRowProps = {
    * server).
    */
   onPaysBack?: () => void;
-  /** The inline split editor or purchase picker, when one is open. */
+  /** Under the row: what Categorize did, a split editor or purchase picker. */
   children?: ReactNode;
 };
 
@@ -62,6 +64,7 @@ export function ReviewQueueRow({
   isNarrow,
   isBusy,
   format,
+  onPointAt,
   onFocus,
   onToggleSelect,
   onChooseCategory,
@@ -274,6 +277,7 @@ export function ReviewQueueRow({
       role="option"
       aria-selected={isSelected}
       data-focused={isFocused || undefined}
+      onPointerDownCapture={onPointAt}
       onClick={onFocus}
       style={{
         borderBottom: `1px solid ${theme.tableBorder}`,

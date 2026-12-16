@@ -1,3 +1,4 @@
+import type { ReviewQueueItem } from '@actual-app/core/server/categorization/app';
 import type { TFunction } from 'i18next';
 
 import type { ReviewOutcome, ReviewProblem } from './useReviewQueue';
@@ -111,6 +112,39 @@ function describeAuto(
           { count: left },
         );
   return done ? `${done} ${rest}` : rest;
+}
+
+/** A derived row (an opening, a fee) has a second colon: AI never sees it. */
+const LINKED_BANK_ROW = /^big-money:[^:]+$/;
+
+/** Why Categorize left this row as it was, when the AI itself was working. */
+export function describeNoSuggestion(
+  t: TFunction,
+  { importedId, state }: Pick<ReviewQueueItem, 'importedId' | 'state'>,
+): string {
+  if (!LINKED_BANK_ROW.test(importedId ?? '')) {
+    return t(
+      'Not categorized: AI only looks at transactions from a linked bank. Choose a category yourself.',
+    );
+  }
+  switch (state) {
+    case 'abstained':
+      return t(
+        'Not categorized: AI was not sure about this one. Choose a category yourself.',
+      );
+    case 'rejected':
+      return t(
+        'Not categorized: you dismissed the suggestion for this one. Choose a category yourself.',
+      );
+    case 'retry':
+      return t(
+        'Not categorized: AI gave no usable answer. Try again later, or choose a category yourself.',
+      );
+    default:
+      return t(
+        'Not categorized: AI skips transfers, payments to people and unrecognized businesses. Choose a category yourself.',
+      );
+  }
 }
 
 /**
