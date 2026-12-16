@@ -10,6 +10,7 @@ export function ToReview({ count }: { count: number | undefined }) {
     <span
       style={{
         display: 'block',
+        flexShrink: 0,
         fontSize: 11,
         color: theme.formInputTextHighlight,
       }}

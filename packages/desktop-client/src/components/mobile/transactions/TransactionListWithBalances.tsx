@@ -1,14 +1,11 @@
 import React, { useState } from 'react';
-import type { ComponentProps, ReactNode } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
+import type { ComponentProps } from 'react';
+import { useTranslation } from 'react-i18next';
 
-import { SvgFilter } from '@actual-app/components/icons/v1';
 import { Label } from '@actual-app/components/label';
 import { styles } from '@actual-app/components/styles';
-import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import type { IntegerAmount } from '@actual-app/core/shared/util';
 import type { TransactionEntity } from '@actual-app/core/types/models';
 
 import { Search } from '#components/common/Search';
@@ -22,17 +19,15 @@ import type { Binding, SheetFields, SheetNames } from '#spreadsheet';
 import { TransactionList } from './TransactionList';
 
 type TransactionSearchInputProps = {
-  initialText?: string;
   placeholder: string;
   onSearch: TransactionListWithBalancesProps['onSearch'];
 };
 
 function TransactionSearchInput({
-  initialText = '',
   placeholder,
   onSearch,
 }: TransactionSearchInputProps) {
-  const [text, setText] = useState(initialText);
+  const [text, setText] = useState('');
 
   return (
     <View
@@ -79,22 +74,12 @@ type TransactionListWithBalancesProps = {
   balanceUncleared?:
     | Binding<'category', 'balanceUncleared'>
     | Binding<'account', 'balanceUncleared'>;
-  showRunningBalances?: boolean;
-  runningBalances?: Map<TransactionEntity['id'], IntegerAmount>;
   searchPlaceholder: string;
-  /** What the search field starts with, when app search opens the list. */
-  initialSearchText?: string;
   onSearch: (searchText: string) => void;
   isLoadingMore: boolean;
   onLoadMore: () => void;
   onOpenTransaction: (transaction: TransactionEntity) => void;
-  onRefresh?: () => void;
   showMakeTransfer?: boolean;
-  isReconciling?: boolean;
-  onToggleTransactionCleared?: (transaction: TransactionEntity) => void;
-  filtered?: boolean;
-  /** Shown under the balances, above the search field. */
-  belowBalances?: ReactNode;
 };
 
 export function TransactionListWithBalances({
@@ -103,20 +88,12 @@ export function TransactionListWithBalances({
   balance,
   balanceCleared,
   balanceUncleared,
-  showRunningBalances,
-  runningBalances,
   searchPlaceholder = 'Search...',
-  initialSearchText,
   onSearch,
   isLoadingMore,
   onLoadMore,
   onOpenTransaction,
-  onRefresh,
   showMakeTransfer = false,
-  isReconciling = false,
-  onToggleTransactionCleared,
-  filtered = false,
-  belowBalances,
 }: TransactionListWithBalancesProps) {
   const selectedInst = useSelected('transactions', [...transactions], []);
 
@@ -140,34 +117,23 @@ export function TransactionListWithBalances({
                 balance={balance}
                 balanceCleared={balanceCleared}
                 balanceUncleared={balanceUncleared}
-                alwaysShowCleared={isReconciling}
               />
             ) : (
               <>
                 <View style={{ flexBasis: '33%' }} />
                 <Balance balance={balance} />
-                <View
-                  style={{
-                    flexBasis: '33%',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  {filtered && <AppliedFiltersChip />}
-                </View>
+                <View style={{ flexBasis: '33%' }} />
               </>
             )}
           </View>
-          {belowBalances}
           <TransactionSearchInput
             placeholder={searchPlaceholder}
-            initialText={initialSearchText}
             onSearch={onSearch}
           />
         </View>
         <PullToRefresh
-          isPullable={!isLoading && !!onRefresh}
-          onRefresh={async () => onRefresh?.()}
+          isPullable={false}
+          onRefresh={async () => undefined}
           style={{
             '& .ptr__children': {
               display: 'flex',
@@ -177,39 +143,14 @@ export function TransactionListWithBalances({
           <TransactionList
             isLoading={isLoading}
             transactions={transactions}
-            showRunningBalances={showRunningBalances}
-            runningBalances={runningBalances}
             isLoadingMore={isLoadingMore}
             onLoadMore={onLoadMore}
             onOpenTransaction={onOpenTransaction}
             showMakeTransfer={showMakeTransfer}
-            isReconciling={isReconciling}
-            onToggleTransactionCleared={onToggleTransactionCleared}
           />
         </PullToRefresh>
       </SelectedProvider>
     </DisplayPayeeProvider>
-  );
-}
-
-function AppliedFiltersChip() {
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        backgroundColor: theme.pillBackgroundSelected,
-        color: theme.pillTextSelected,
-        borderRadius: 15,
-        padding: '4px 10px',
-      }}
-    >
-      <SvgFilter width={12} height={12} style={{ flexShrink: 0 }} />
-      <Text size="small" style={{ fontWeight: 500 }}>
-        <Trans>Filters applied</Trans>
-      </Text>
-    </View>
   );
 }
 
@@ -234,21 +175,19 @@ type BalanceWithClearedProps = {
     TransactionListWithBalancesProps['balanceCleared']
   >;
   balance: TransactionListWithBalancesProps['balance'];
-  alwaysShowCleared?: boolean;
 };
 
 function BalanceWithCleared({
   balanceUncleared,
   balanceCleared,
   balance,
-  alwaysShowCleared = false,
 }: BalanceWithClearedProps) {
   const { t } = useTranslation();
   const unclearedAmount = useSheetValue<
     'account' | 'category',
     'balanceUncleared'
   >(balanceUncleared);
-  const showCleared = !!unclearedAmount || alwaysShowCleared;
+  const showCleared = !!unclearedAmount;
 
   return (
     <>

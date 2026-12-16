@@ -1,5 +1,5 @@
 import React from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { mergeProps } from 'react-aria';
 import type { ListBoxItemRenderProps } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +16,7 @@ import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { TextOneLine } from '@actual-app/components/text-one-line';
 import { theme } from '@actual-app/components/theme';
+import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
 import { isPreviewId } from '@actual-app/core/shared/transactions';
 import { integerToCurrency } from '@actual-app/core/shared/util';
@@ -30,12 +31,16 @@ import {
   usePress,
 } from '@react-aria/interactions';
 
-import { makeAmountFullStyle } from '#components/budget/util';
 import { TransferDirectionIcon } from '#components/common/TransferDirectionIcon';
+import { CategoryToCheck } from '#components/transactions/table/CategoryToCheck';
+import { ClearedMark } from '#components/transactions/table/ClearedMark';
+import { shortDay } from '#components/transactions/table/dayLabel';
+import { useSuggestedCategory } from '#components/transactions/table/SuggestedCategories';
 import { useAccount } from '#hooks/useAccount';
 import { useCachedSchedules } from '#hooks/useCachedSchedules';
 import { useCategories } from '#hooks/useCategories';
 import { useDisplayPayee } from '#hooks/useDisplayPayee';
+import { useLocale } from '#hooks/useLocale';
 import { usePayee } from '#hooks/usePayee';
 import { NotesTagFormatter } from '#notes/NotesTagFormatter';
 import { useSelector } from '#redux';
@@ -45,30 +50,20 @@ import { lookupName, Status } from './TransactionEdit';
 
 export const ROW_HEIGHT = 60;
 
-const getTextStyle = ({
-  isPreview,
-}: {
-  isPreview: boolean;
-}): CSSProperties => ({
-  ...styles.text,
-  fontSize: 14,
-  ...(isPreview
-    ? {
-        fontStyle: 'italic',
-        color: theme.pageTextLight,
-      }
-    : {}),
-});
-
-const getScheduleIconStyle = ({ isPreview }: { isPreview: boolean }) => ({
+const iconStyle: CSSProperties = {
+  flexShrink: 0,
   width: 12,
   height: 12,
   marginRight: 5,
-  color: isPreview ? theme.pageTextLight : theme.menuItemText,
-});
+  color: theme.pageTextSubdued,
+};
 
 type TransactionListItemProps = ListBoxItemRenderProps & {
   transaction?: TransactionEntity;
+  /** Says whose it is. */
+  showAccount?: boolean;
+  /** Says when, for a row that is under no day. */
+  showDate?: boolean;
   showRunningBalance?: boolean;
   runningBalance?: IntegerAmount;
   isReconciling?: boolean;
@@ -78,6 +73,8 @@ type TransactionListItemProps = ListBoxItemRenderProps & {
 };
 
 export function TransactionListItem({
+  showAccount = false,
+  showDate = false,
   showRunningBalance,
   runningBalance,
   isReconciling = false,
@@ -97,6 +94,8 @@ export function TransactionListItem({
   const transferAccount = useAccount(payee?.transfer_acct || '');
   const isPreview = isPreviewId(transaction?.id || '');
   const { schedules = [] } = useCachedSchedules();
+  const locale = useLocale();
+  const suggestedCategory = useSuggestedCategory(transaction?.id ?? '');
 
   const newTransactions = useSelector(
     state => state.transactions.newTransactions,
@@ -129,6 +128,7 @@ export function TransactionListItem({
     category: categoryId,
     cleared: isCleared,
     reconciled: isReconciled,
+    pending: isPending,
     is_parent: isParent,
     is_child: isChild,
     notes,
@@ -153,8 +153,33 @@ export function TransactionListItem({
         ? t('Split')
         : null;
 
-  const prettyCategory = specialCategory || categoryName;
-  const textStyle = getTextStyle({ isPreview });
+  const isMoved = !!transferAccount;
+  const details: ReactNode[] = [];
+  if (showDate) details.push(shortDay(transaction.date, locale));
+  if (isPreview) {
+    details.push(
+      <Status status={previewStatus} isSplit={isParent || isChild} />,
+    );
+  } else if (specialCategory || categoryName) {
+    details.push(specialCategory || categoryName);
+  } else if (suggestedCategory) {
+    details.push(
+      <span style={{ color: theme.formInputTextHighlight }}>
+        <CategoryToCheck name={suggestedCategory} />
+      </span>,
+    );
+  } else {
+    details.push(
+      <span style={{ color: theme.formInputTextHighlight }}>
+        {t('? needs category')}
+      </span>,
+    );
+  }
+  if (showAccount && account) details.push(account.name);
+  if (isPending) details.push(<em>{t('pending')}</em>);
+  if (displayedNotes) {
+    details.push(<NotesTagFormatter notes={displayedNotes} />);
+  }
 
   return (
     <View
@@ -164,17 +189,7 @@ export function TransactionListItem({
         width: '100%',
         height: ROW_HEIGHT,
         overflow: 'hidden',
-        ...(itemProps.isSelected
-          ? {
-              borderWidth: '0 0 0 4px',
-              borderColor: theme.mobileTransactionSelected,
-              borderStyle: 'solid',
-            }
-          : {
-              borderWidth: '0 0 1px 0',
-              borderColor: theme.tableBorder,
-              borderStyle: 'solid',
-            }),
+        borderBottom: `1px solid ${theme.tableBorder}`,
         ...(isPreview
           ? {
               backgroundColor: theme.tableRowHeaderBackground,
@@ -184,6 +199,19 @@ export function TransactionListItem({
             }),
       }}
     >
+      {itemProps.isSelected && (
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            bottom: 0,
+            left: 0,
+            zIndex: 1,
+            width: 3,
+            backgroundColor: theme.brand,
+          }}
+        />
+      )}
       <PressResponder {...mergeProps(pressProps, longPressProps)}>
         <Button
           {...itemProps}
@@ -209,135 +237,95 @@ export function TransactionListItem({
               flex: 1,
               alignItems: 'center',
               justifyContent: 'space-between',
-              padding: isReconciling ? '0 0 0 4px' : '0 4px',
+              padding: `0 ${isReconciling ? 0 : 6}px 0 6px`,
             }}
           >
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <PayeeIcons
                   transaction={transaction}
                   transferAccount={transferAccount}
                 />
+                {(isParent || isChild) && <SvgSplit style={iconStyle} />}
                 <TextOneLine
                   style={{
-                    ...textStyle,
+                    fontSize: 15,
                     fontWeight: isAdded ? '600' : '400',
-                    ...(!displayPayee && !isPreview
-                      ? {
-                          color: theme.pageTextLight,
-                          fontStyle: 'italic',
-                        }
-                      : {}),
+                    color:
+                      isPreview || !displayPayee
+                        ? theme.pageTextSubdued
+                        : theme.pageText,
+                    ...(!displayPayee && { fontStyle: 'italic' }),
                   }}
                 >
                   {displayPayee || t('(No payee)')}
                 </TextOneLine>
               </View>
-              {isPreview ? (
-                <Status status={previewStatus} isSplit={isParent || isChild} />
-              ) : (
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    marginTop: 3,
-                  }}
-                >
-                  {!isReconciling &&
-                    (isReconciled ? (
-                      <SvgLockClosed
-                        style={{
-                          width: 11,
-                          height: 11,
-                          color: theme.noticeTextLight,
-                          marginRight: 5,
-                        }}
-                      />
-                    ) : (
-                      <SvgCheckCircle1
-                        style={{
-                          width: 11,
-                          height: 11,
-                          color: isCleared
-                            ? theme.noticeTextLight
-                            : theme.pageTextSubdued,
-                          marginRight: 5,
-                        }}
-                      />
-                    ))}
-                  {(isParent || isChild) && (
-                    <SvgSplit
-                      style={{
-                        width: 12,
-                        height: 12,
-                        marginRight: 5,
-                      }}
-                    />
-                  )}
-                  <TextOneLine
-                    style={{
-                      fontSize: 11,
-                      marginTop: 1,
-                      fontWeight: '400',
-                      color: prettyCategory
-                        ? theme.tableText
-                        : theme.menuItemTextSelected,
-                      fontStyle:
-                        specialCategory || !prettyCategory
-                          ? 'italic'
-                          : undefined,
-                      textAlign: 'left',
-                    }}
-                  >
-                    {prettyCategory || t('Uncategorized')}
-                  </TextOneLine>
-                </View>
-              )}
-              {displayedNotes && (
-                <TextOneLine
-                  style={{
-                    fontSize: 11,
-                    marginTop: 4,
-                    fontWeight: '400',
-                    color: theme.tableText,
-                    textAlign: 'left',
-                    opacity: 0.85,
-                  }}
-                >
-                  <NotesTagFormatter notes={displayedNotes} />
-                </TextOneLine>
-              )}
+              <TextOneLine
+                style={{
+                  fontSize: 12,
+                  textAlign: 'left',
+                  color: theme.pageTextSubdued,
+                }}
+              >
+                {details.map((detail, index) => (
+                  <span key={index} style={{ marginRight: spacing.sm }}>
+                    {detail}
+                  </span>
+                ))}
+              </TextOneLine>
             </View>
-            <View style={{ justifyContent: 'center', alignItems: 'flex-end' }}>
+            <View
+              style={{ gap: 3, alignItems: 'flex-end', marginLeft: spacing.sm }}
+            >
               <Text
                 style={{
                   ...styles.tnum,
-                  ...makeAmountFullStyle(amount, {
-                    positiveColor: theme.numberPositive,
-                    negativeColor: theme.numberNegative,
-                    zeroColor: theme.numberNeutral,
-                  }),
-                  ...textStyle,
+                  fontSize: 15,
+                  color: isPreview
+                    ? theme.pageTextSubdued
+                    : isMoved || amount === 0
+                      ? theme.pageText
+                      : amount < 0
+                        ? theme.numberNegative
+                        : theme.numberPositive,
                 }}
               >
                 {formatSignedAmount(amount)}
               </Text>
-              {showRunningBalance && runningBalance !== undefined && (
-                <Text
-                  style={{
-                    fontSize: 11,
-                    fontWeight: '400',
-                    ...styles.tnum,
-                    ...makeAmountFullStyle(runningBalance, {
-                      positiveColor: theme.numberPositive,
-                      negativeColor: theme.numberNegative,
-                      zeroColor: theme.numberNeutral,
-                    }),
-                  }}
-                >
-                  {integerToCurrency(runningBalance)}
-                </Text>
-              )}
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: spacing.xs,
+                  minHeight: 15,
+                }}
+              >
+                {showRunningBalance && runningBalance !== undefined && (
+                  <Text
+                    style={{
+                      ...styles.tnum,
+                      fontSize: 12,
+                      color: theme.pageTextSubdued,
+                    }}
+                  >
+                    {integerToCurrency(runningBalance)}
+                  </Text>
+                )}
+                {!isReconciling && !isPreview && (
+                  <ClearedMark
+                    status={
+                      isReconciled
+                        ? 'reconciled'
+                        : isPending
+                          ? 'bank-pending'
+                          : isCleared
+                            ? 'cleared'
+                            : null
+                    }
+                  />
+                )}
+              </View>
             </View>
           </View>
         </Button>
@@ -420,10 +408,9 @@ type PayeeIconsProps = {
 };
 
 function PayeeIcons({ transaction, transferAccount }: PayeeIconsProps) {
-  const { id, schedule: scheduleId } = transaction;
+  const { schedule: scheduleId } = transaction;
   const { isLoading: isSchedulesLoading, schedules = [] } =
     useCachedSchedules();
-  const isPreview = isPreviewId(id);
   const schedule = schedules.find(s => s.id === scheduleId);
   const isScheduleRecurring =
     schedule &&
@@ -439,14 +426,14 @@ function PayeeIcons({ transaction, transferAccount }: PayeeIconsProps) {
     <>
       {schedule &&
         (isScheduleRecurring ? (
-          <SvgArrowsSynchronize style={getScheduleIconStyle({ isPreview })} />
+          <SvgArrowsSynchronize style={iconStyle} />
         ) : (
-          <SvgCalendar3 style={getScheduleIconStyle({ isPreview })} />
+          <SvgCalendar3 style={iconStyle} />
         ))}
       {transferAccount && (
         <TransferDirectionIcon
           isDeposit={transaction.amount > 0}
-          style={{ width: 12, height: 12, marginRight: 5 }}
+          style={iconStyle}
         />
       )}
     </>

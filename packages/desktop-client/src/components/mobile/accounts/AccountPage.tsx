@@ -1,284 +1,54 @@
-import React, { Fragment, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
-import { useParams, useSearchParams } from 'react-router';
+import { Fragment } from 'react';
+import { Trans } from 'react-i18next';
+import { useParams } from 'react-router';
 
-import { Button } from '@actual-app/components/button';
-import { styles } from '@actual-app/components/styles';
-import type { CSSProperties } from '@actual-app/components/styles';
-import { Text } from '@actual-app/components/text';
-import { theme } from '@actual-app/components/theme';
+import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
-import { send } from '@actual-app/core/platform/client/connection';
-import type { AccountEntity } from '@actual-app/core/types/models';
 
-import { useReopenAccountMutation, useUpdateAccountMutation } from '#accounts';
-import { isAccountFailedSync } from '#accounts/syncStatus';
-import { MobileBackButton } from '#components/mobile/MobileBackButton';
-import { AddTransactionButton } from '#components/mobile/transactions/AddTransactionButton';
-import { MobilePageHeader, Page } from '#components/Page';
-import { useAccount } from '#hooks/useAccount';
+import { useAccountsWealth } from '#components/accounts/list/accountsWealth';
+import { WealthAlert } from '#components/wealth/WealthAlert';
+import { isWealthClass } from '#components/wealth/wealthModel';
+import { SchedulesProvider } from '#hooks/useCachedSchedules';
+import { getSchedulesQuery } from '#hooks/useSchedules';
 import { useSyncedPref } from '#hooks/useSyncedPref';
-import {
-  collapseModals,
-  openAccountCloseModal,
-  pushModal,
-} from '#modals/modalsSlice';
-import { useDispatch, useSelector } from '#redux';
 
 import { AccountTransactions } from './AccountTransactions';
-import { AllAccountTransactions } from './AllAccountTransactions';
-import { OffBudgetAccountTransactions } from './OffBudgetAccountTransactions';
-import { OnBudgetAccountTransactions } from './OnBudgetAccountTransactions';
+import { ALL_ACCOUNTS_ID } from './allAccountsId';
 
+/** The Transactions tab: of every account, of one type or side, or of one. */
 export function AccountPage() {
-  const { t } = useTranslation();
-  const [_numberFormat] = useSyncedPref('numberFormat');
-  const numberFormat = _numberFormat || 'comma-dot';
+  const { id } = useParams();
+  const view = id === ALL_ACCOUNTS_ID ? undefined : id;
+  const wealth = useAccountsWealth();
+  const [numberFormat] = useSyncedPref('numberFormat');
   const [hideFraction] = useSyncedPref('hideFraction');
 
-  const { id: accountIdParam } = useParams();
-
-  const account = useAccount(accountIdParam || '');
-
-  const nameFromId = useCallback(
-    (id: string | undefined) => {
-      switch (id) {
-        case 'onbudget':
-          return t('On Budget Accounts');
-        case 'offbudget':
-          return t('Off Budget Accounts');
-        case 'uncategorized':
-          return t('Uncategorized');
-        case 'closed':
-          return t('Closed Accounts');
-        default:
-          return t('All Accounts');
-      }
-    },
-    [t],
-  );
-
-  return (
-    <Page
-      header={
-        <MobilePageHeader
-          title={
-            account ? (
-              <AccountHeader account={account} />
-            ) : accountIdParam === 'all' ? (
-              <AllAccountsHeader />
-            ) : (
-              <NameOnlyHeader name={nameFromId(accountIdParam)} />
-            )
-          }
-          leftContent={<MobileBackButton />}
-          rightContent={<AddTransactionButton accountId={account?.id} />}
-        />
-      }
-      padding={0}
-    >
-      {/* This key forces the whole table rerender when the number format changes */}
-      <Fragment key={numberFormat + hideFraction}>
-        {account ? (
-          <AccountTransactions account={account} />
-        ) : accountIdParam === 'onbudget' ? (
-          <OnBudgetAccountTransactions />
-        ) : accountIdParam === 'offbudget' ? (
-          <OffBudgetAccountTransactions />
-        ) : (
-          <AllAccountTransactions />
-        )}
-      </Fragment>
-    </Page>
-  );
-}
-
-function AccountHeader({ account }: { readonly account: AccountEntity }) {
-  const { t } = useTranslation();
-  const syncingAccountIds = useSelector(state => state.account.accountsSyncing);
-  const pending = syncingAccountIds.includes(account.id);
-  const failed = isAccountFailedSync(account);
-
-  const dispatch = useDispatch();
-  const { mutate: updateAccount } = useUpdateAccountMutation();
-
-  const onSave = useCallback(
-    (account: AccountEntity) => {
-      updateAccount({ account });
-    },
-    [updateAccount],
-  );
-
-  const onSaveNotes = useCallback(async (id: string, notes: string) => {
-    await send('notes-save', { id, note: notes });
-  }, []);
-
-  const onEditNotes = useCallback(
-    (id: string) => {
-      dispatch(
-        pushModal({
-          modal: {
-            name: 'notes',
-            options: {
-              id: `account-${id}`,
-              name: account.name,
-              onSave: onSaveNotes,
-            },
-          },
-        }),
+  let typeAccountIds: string[] | undefined;
+  if (isWealthClass(view)) {
+    if (wealth?.kind === 'failed') {
+      return (
+        <View style={{ padding: spacing.lg }}>
+          <WealthAlert onRetry={wealth.retry}>
+            <Trans>Your accounts could not be loaded.</Trans>
+          </WealthAlert>
+        </View>
       );
-    },
-    [account.name, dispatch, onSaveNotes],
-  );
-
-  const onCloseAccount = useCallback(() => {
-    void dispatch(openAccountCloseModal({ accountId: account.id }));
-  }, [account.id, dispatch]);
-
-  const { mutate: reopenAccount } = useReopenAccountMutation();
-
-  const onReopenAccount = useCallback(() => {
-    reopenAccount({ id: account.id });
-  }, [account.id, reopenAccount]);
-
-  const [, setSearchParams] = useSearchParams();
-
-  const onReconcile = useCallback(() => {
-    dispatch(
-      pushModal({
-        modal: {
-          name: 'account-reconcile',
-          options: {
-            accountId: account.id,
-            onReconcile: (amount: number) => {
-              setSearchParams(
-                prev => {
-                  prev.set('reconcile', String(amount));
-                  return prev;
-                },
-                { replace: true },
-              );
-              dispatch(
-                collapseModals({
-                  rootModalName: 'account-menu',
-                }),
-              );
-            },
-          },
-        },
-      }),
-    );
-  }, [account.id, dispatch, setSearchParams]);
-
-  const onClick = useCallback(() => {
-    dispatch(
-      pushModal({
-        modal: {
-          name: 'account-menu',
-          options: {
-            accountId: account.id,
-            onSave,
-            onEditNotes,
-            onCloseAccount,
-            onReopenAccount,
-            onReconcile,
-          },
-        },
-      }),
-    );
-  }, [
-    account.id,
-    dispatch,
-    onCloseAccount,
-    onEditNotes,
-    onReconcile,
-    onReopenAccount,
-    onSave,
-  ]);
+    }
+    // Which accounts a type holds is Wealth's to say.
+    if (wealth?.kind !== 'ready') return null;
+    typeAccountIds = wealth.accounts
+      .filter(account => account.class === view)
+      .map(account => account.id);
+  }
 
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-      }}
-    >
-      {account.bank && (
-        <View
-          style={{
-            margin: 'auto',
-            marginRight: 5,
-            width: 8,
-            height: 8,
-            borderRadius: 8,
-            flexShrink: 0,
-            backgroundColor: pending
-              ? theme.sidebarItemBackgroundPending
-              : failed
-                ? theme.sidebarItemBackgroundFailed
-                : theme.sidebarItemBackgroundPositive,
-            transition: 'transform .3s',
-          }}
-        />
-      )}
-      <Button variant="bare" onPress={onClick}>
-        <Text
-          size="extra-large"
-          style={{
-            fontWeight: 500,
-            ...styles.underlinedText,
-            ...(styles.lineClamp(2) as CSSProperties),
-          }}
-        >
-          {account.closed
-            ? t('Closed: {{accountName}}', { accountName: account.name })
-            : account.name}
-        </Text>
-      </Button>
-    </View>
-  );
-}
-
-function AllAccountsHeader() {
-  const { t } = useTranslation();
-  const dispatch = useDispatch();
-
-  const onClick = useCallback(() => {
-    dispatch(
-      pushModal({
-        modal: {
-          name: 'all-accounts-menu',
-          options: {},
-        },
-      }),
-    );
-  }, [dispatch]);
-
-  return (
-    <View style={{ flexDirection: 'row' }}>
-      <Button variant="bare" onPress={onClick}>
-        <Text
-          size="extra-large"
-          style={{
-            fontWeight: 500,
-            ...styles.underlinedText,
-            ...(styles.lineClamp(2) as CSSProperties),
-          }}
-        >
-          {t('All Accounts')}
-        </Text>
-      </Button>
-    </View>
-  );
-}
-
-function NameOnlyHeader({ name }: { readonly name: string }) {
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-      }}
-    >
-      <Text style={{ ...(styles.lineClamp(2) as CSSProperties) }}>{name}</Text>
-    </View>
+    <SchedulesProvider query={getSchedulesQuery(typeAccountIds ?? view)}>
+      {/* Another view starts over; another number format writes all again. */}
+      <Fragment
+        key={[view, typeAccountIds?.join(), numberFormat, hideFraction].join()}
+      >
+        <AccountTransactions view={view} typeAccountIds={typeAccountIds} />
+      </Fragment>
+    </SchedulesProvider>
   );
 }

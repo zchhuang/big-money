@@ -12,7 +12,7 @@ export class MobileTransactionEntryPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.header = page.getByRole('heading');
+    this.header = page.getByRole('heading', { level: 1 });
     this.transactionForm = page.getByTestId('transaction-form');
     this.amountField = this.transactionForm.getByTestId('amount-input');
     this.footer = page.getByTestId('transaction-form-footer');

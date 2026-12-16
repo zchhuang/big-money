@@ -1,6 +1,8 @@
 import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
+import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
@@ -62,6 +64,7 @@ export function FilterBar({
   onDeleteFilter,
 }: FilterBarProps) {
   const { t } = useTranslation();
+  const { isNarrowWidth } = useResponsive();
   const { filterConditions, filterConditionsOp, check, search } = filters;
   const { quick } = splitConditions(filterConditions, filterConditionsOp);
   const counts = useCheckCounts(uncheckedQuery, suggestedIds);
@@ -90,19 +93,14 @@ export function FilterBar({
     );
   }
 
-  return (
-    <View
-      role="group"
-      aria-label={t('Filters')}
-      data-testid="filter-bar"
-      style={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: spacing.sm,
-        marginTop: spacing.md,
-      }}
-    >
+  const checks = (
+    <>
+      {renderCheck('category', t('Needs category'))}
+      {renderCheck('review', t('To review'))}
+    </>
+  );
+  const buttons = (
+    <>
       <AccountFilter view={view} name={accountName} filters={filters} />
       <DateFilter
         condition={quick.date}
@@ -117,14 +115,61 @@ export function FilterBar({
         condition={quick.amount}
         onChange={next => change('amount', next)}
       />
-      {renderCheck('category', t('Needs category'))}
-      {renderCheck('review', t('To review'))}
-      <FilterButton
-        label={t('More filters')}
-        onApply={
-          onApplyFilter as ComponentProps<typeof FilterButton>['onApply']
-        }
-      />
+    </>
+  );
+  const more = (
+    <FilterButton
+      label={t('More filters')}
+      onApply={onApplyFilter as ComponentProps<typeof FilterButton>['onApply']}
+    />
+  );
+
+  if (isNarrowWidth) {
+    return (
+      <View role="group" aria-label={t('Filters')} data-testid="filter-bar">
+        <View style={{ padding: `${spacing.xs}px ${spacing.lg}px 0` }}>
+          <Search
+            placeholder={t('Search payee, note or amount')}
+            value={search}
+            onChange={onSearch}
+            width="100%"
+            height={styles.mobileMinHeight}
+            style={{ borderColor: theme.tableBorder }}
+          />
+        </View>
+        <View
+          style={{
+            flexDirection: 'row',
+            gap: spacing.sm,
+            overflowX: 'auto',
+            padding: `${spacing.md}px ${spacing.lg}px 0`,
+            scrollbarWidth: 'none',
+          }}
+        >
+          {checks}
+          {buttons}
+          <View style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{more}</View>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View
+      role="group"
+      aria-label={t('Filters')}
+      data-testid="filter-bar"
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: spacing.sm,
+        marginTop: spacing.md,
+      }}
+    >
+      {buttons}
+      {checks}
+      {more}
       <Search
         placeholder={t('Search')}
         value={search}

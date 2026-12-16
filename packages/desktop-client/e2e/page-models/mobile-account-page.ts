@@ -12,6 +12,8 @@ export class MobileAccountPage {
   readonly transactions: Locator;
   readonly createTransactionButton: Locator;
   readonly accountMenuButton: Locator;
+  readonly filters: Locator;
+  readonly figures: Locator;
   readonly reconcilingBanner: Locator;
   readonly reconcilingBannerAllReconciled: Locator;
   readonly reconcilingBannerDifference: Locator;
@@ -19,16 +21,18 @@ export class MobileAccountPage {
   constructor(page: Page) {
     this.page = page;
 
-    this.heading = page.getByRole('heading');
+    this.heading = page.getByTestId('account-heading');
     this.balance = page.getByTestId('transactions-balance');
     this.noTransactionsMessage = page.getByText('No transactions');
     this.searchBox = page.getByPlaceholder(/^Search/);
     this.transactionList = page.getByLabel('Transaction list');
-    this.transactions = this.transactionList.getByRole('button');
+    this.transactions = this.transactionList.getByTestId('transaction-row');
     this.createTransactionButton = page.getByRole('button', {
       name: 'Add Transaction',
     });
     this.accountMenuButton = this.heading.getByRole('button');
+    this.filters = page.getByTestId('filter-bar');
+    this.figures = page.getByTestId('transaction-figures');
     this.reconcilingBanner = page.getByTestId('reconciling-banner');
     this.reconcilingBannerAllReconciled =
       this.reconcilingBanner.getByText('All reconciled!');

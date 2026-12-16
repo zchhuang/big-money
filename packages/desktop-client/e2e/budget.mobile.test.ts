@@ -486,7 +486,9 @@ budgetTypes.forEach(budgetType => {
       const categoryName = await budgetPage.getCategoryNameForRow(0);
       const accountPage = await budgetPage.openSpentPage(categoryName);
 
-      await expect(accountPage.heading).toContainText(categoryName);
+      await expect(page.getByRole('heading', { level: 1 })).toContainText(
+        categoryName,
+      );
       await expect(accountPage.transactionList).toBeVisible();
       await expect(page).toMatchThemeScreenshots();
     });

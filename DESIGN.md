@@ -461,9 +461,7 @@ last, with arrows to the months before it.
 
 ### Accounts
 
-Layout B, decided by the owner on 2026-12-15, comes in parts (W9.1). Built so
-far: the account list, the totals line, the table and the filters. The phone
-follows.
+Layout B, decided by the owner on 2026-12-15 (W9.1).
 
 - **Account list:** 300px on the left of every account page from 1100px. All
   accounts, then On budget and Off budget, then each type in the balance
@@ -505,6 +503,15 @@ follows.
 - **Expected:** the scheduled payments are one dashed line at the top with how
   many, what is missed or due, and their total. Show opens them, each with the
   day it is expected; they can be posted or skipped from there.
+- **Phone:** two tabs under the header, Accounts and Transactions, over the app's
+  tab bar. Accounts is the list at full width: types as headings with their
+  totals, 52px rows, "2 to review" beside the balance, and dates only when
+  something is wrong. Transactions is the rest in one column: the name and
+  balance (a tap on the name opens the account's menu), the search, the filter
+  buttons in one row that scrolls sideways, the totals on the left, then the
+  days. These stay put and the list scrolls under them. A row is 60px with two
+  lines: payee and amount, then category, account, "pending", note and the state
+  mark. A selected row has a Bullion bar on its left edge. Buttons are 44px high.
 - **Selection bar:** floats over the foot of the table while rows are selected:
   how many, Category, Edit, More, Select all, Clear. Expected rows get Post and
   Skip instead.

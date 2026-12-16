@@ -60,18 +60,16 @@ import { SuggestedCategoriesContext } from '#components/transactions/table/Sugge
 import { TransactionList } from '#components/transactions/TransactionList';
 import { validateAccountName } from '#components/util/accountValidation';
 import { WealthAlert } from '#components/wealth/WealthAlert';
-import { classLabel } from '#components/wealth/wealthLabels';
 import { isWealthClass } from '#components/wealth/wealthModel';
 import type { WealthClass } from '#components/wealth/wealthModel';
 import { useAccountPreviewTransactions } from '#hooks/useAccountPreviewTransactions';
 import { useAccounts } from '#hooks/useAccounts';
 import { SchedulesProvider } from '#hooks/useCachedSchedules';
-import { useCategories, useCategoriesById } from '#hooks/useCategories';
+import { useCategories } from '#hooks/useCategories';
 import { useCategorizeTransactions } from '#hooks/useCategorizeTransactions';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { usePayees } from '#hooks/usePayees';
-import { useReviewSummary } from '#hooks/useReviewSummary';
 import { getSchedulesQuery } from '#hooks/useSchedules';
 import { SelectedProviderWithItems } from '#hooks/useSelected';
 import type { Actions } from '#hooks/useSelected';
@@ -79,6 +77,7 @@ import {
   SplitsExpandedProvider,
   useSplitsExpanded,
 } from '#hooks/useSplitsExpanded';
+import { useSuggestedCategories } from '#hooks/useSuggestedCategories';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 import { useTransactionBatchActions } from '#hooks/useTransactionBatchActions';
 import { useTransactionFilters } from '#hooks/useTransactionFilters';
@@ -104,22 +103,21 @@ import type { AppDispatch } from '#redux/store';
 import { updateNewTransactions } from '#transactions/transactionsSlice';
 
 import { AccountEmptyMessage } from './AccountEmptyMessage';
+import { accountTitle } from './accountTitle';
 import { FiguresOf } from './FiguresOf';
 import { checkFilter } from './filters/checks';
 import type { Check } from './filters/checks';
+import {
+  conditionsFilter,
+  isTransactionFilterEntity,
+} from './filters/conditionsFilter';
+import type { ConditionEntity } from './filters/conditionsFilter';
 import { NoMatches } from './filters/NoMatches';
 import { AccountHeader } from './Header';
+import { importFile } from './importFile';
 import { useAccountsWealth } from './list/accountsWealth';
 
 const NONE: string[] = [];
-
-type ConditionEntity = Partial<RuleConditionEntity> | TransactionFilterEntity;
-
-function isTransactionFilterEntity(
-  filter: ConditionEntity,
-): filter is TransactionFilterEntity {
-  return 'id' in filter;
-}
 
 type AllTransactionsProps = {
   account?: AccountEntity | undefined;
@@ -713,39 +711,13 @@ class AccountInternal extends PureComponent<
   };
 
   onImport = async () => {
-    const accountId = this.props.accountId;
-    const account = this.props.accounts.find(acct => acct.id === accountId);
-
+    const account = this.props.accounts.find(
+      ({ id }) => id === this.props.accountId,
+    );
     if (account) {
-      const res = await window.Actual.openFileDialog({
-        filters: [
-          {
-            name: t('Financial files'),
-            extensions: ['qif', 'ofx', 'qfx', 'csv', 'tsv', 'xml'],
-          },
-        ],
-      });
-
-      if (res) {
-        if (accountId && res?.length > 0) {
-          this.props.dispatch(
-            pushModal({
-              modal: {
-                name: 'import-transactions',
-                options: {
-                  accountId,
-                  filename: res[0],
-                  onImported: (didChange: boolean) => {
-                    if (didChange) {
-                      this.fetchTransactions();
-                    }
-                  },
-                },
-              },
-            }),
-          );
-        }
-      }
+      await importFile(account.id, this.props.dispatch, () =>
+        this.fetchTransactions(),
+      );
     }
   };
 
@@ -1109,28 +1081,8 @@ class AccountInternal extends PureComponent<
   };
 
   getAccountTitle(account?: AccountEntity, id?: string) {
-    const { filterName } = this.props.location.state || {};
-
-    if (filterName) {
-      return filterName;
-    }
-
-    if (!account) {
-      if (id === 'onbudget') {
-        return t('On Budget Accounts');
-      } else if (id === 'offbudget') {
-        return t('Off Budget Accounts');
-      } else if (id === 'uncategorized') {
-        return t('Uncategorized');
-      } else if (isWealthClass(id)) {
-        return classLabel(t, id);
-      } else if (!id) {
-        return t('All Accounts');
-      }
-      return null;
-    }
-
-    return account.name;
+    const { filterName } = this.props.location.state ?? {};
+    return accountTitle(t, id, account, filterName) ?? '';
   }
 
   getBalanceQuery(id?: string) {
@@ -1630,25 +1582,11 @@ class AccountInternal extends PureComponent<
   };
 
   filterRootQuery = async (conditions: ConditionEntity[]) => {
-    if (conditions.length === 0) return this.rootQuery;
-    const customQueryFilters = conditions.flatMap(condition =>
-      !isTransactionFilterEntity(condition) && condition.queryFilter
-        ? [condition.queryFilter]
-        : [],
+    const filter = await conditionsFilter(
+      conditions,
+      this.state.filterConditionsOp,
     );
-    const { filters: queryFilters } = await send(
-      'make-filters-from-conditions',
-      {
-        conditions: conditions.filter(
-          cond => isTransactionFilterEntity(cond) || !cond.customName,
-        ),
-      },
-    );
-    const conditionsOpKey =
-      this.state.filterConditionsOp === 'or' ? '$or' : '$and';
-    return this.rootQuery.filter({
-      [conditionsOpKey]: [...queryFilters, ...customQueryFilters],
-    });
+    return filter ? this.rootQuery.filter(filter) : this.rootQuery;
   };
 
   /** What the page would list without one of its filters. */
@@ -2204,22 +2142,7 @@ function AccountView({ typeAccounts }: { typeAccounts?: string }) {
 
   const savedFiters = useTransactionFilters();
 
-  const { data: categories } = useCategoriesById();
-  const suggestions = useReviewSummary()?.suggestions;
-  const suggestedIds = useMemo(
-    () => suggestions && Object.keys(suggestions),
-    [suggestions],
-  );
-  const suggestedNames = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(suggestions ?? {}).flatMap(([id, category]) => {
-          const name = categories?.list[category]?.name;
-          return name ? [[id, name]] : [];
-        }),
-      ),
-    [suggestions, categories],
-  );
+  const { ids: suggestedIds, names: suggestedNames } = useSuggestedCategories();
 
   const typeAccountIds = useMemo(
     () => typeAccounts?.split(','),

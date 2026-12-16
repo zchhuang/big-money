@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
 import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
@@ -14,6 +15,7 @@ import { addUpDays } from './transactionFigures';
  */
 export function FiguresLine({ figures }: { figures?: DayFigures[] }) {
   const { t } = useTranslation();
+  const { isNarrowWidth } = useResponsive();
   const total = figures && addUpDays(figures);
   const has = (key: 'transfers' | 'starting' | 'revalued') =>
     figures?.some(day => day[key] !== 0);
@@ -27,7 +29,7 @@ export function FiguresLine({ figures }: { figures?: DayFigures[] }) {
         flexGrow: 1,
         flexDirection: 'row',
         flexWrap: 'wrap',
-        justifyContent: 'flex-end',
+        justifyContent: isNarrowWidth ? 'flex-start' : 'flex-end',
         columnGap: spacing.lg,
         minHeight: 18,
         marginTop: spacing.sm,

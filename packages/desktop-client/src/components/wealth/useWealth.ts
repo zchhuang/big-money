@@ -46,21 +46,25 @@ function buildOnce(input: Built['input']): WealthAccount[] {
 }
 
 // Long enough for the rows of an account page to be asked for, and read.
-const AFTER_ROWS = 400;
+export const AFTER_ROWS = 400;
 
 /**
  * Every account of the budget with its class, balance and history.
  *
  * Adding up a long history keeps the budget's engine busy. With `isSecondary`
- * the last figures stay a moment while the page reads what it is about.
+ * the last figures stay a moment while the page reads what it is about. Without
+ * `isAsked` nothing is added up yet.
  */
-export function useWealth({ isSecondary = false } = {}): WealthState {
+export function useWealth({
+  isSecondary = false,
+  isAsked = true,
+} = {}): WealthState {
   const queryClient = useQueryClient();
   const accounts = useQuery(accountQueries.list());
   const ids = (accounts.data ?? []).map(account => account.id);
   const ledger = useQuery({
     ...wealthQueries.ledger(ids),
-    enabled: !accounts.isPlaceholderData && !accounts.isPending,
+    enabled: isAsked && !accounts.isPlaceholderData && !accounts.isPending,
     // A new account changes the key; the last figures stay meanwhile.
     placeholderData: previous => previous,
     refetchOnMount: !isSecondary,

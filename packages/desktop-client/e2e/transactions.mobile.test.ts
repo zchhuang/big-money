@@ -165,7 +165,7 @@ test.describe('Mobile Transactions', () => {
     await transactionEntryPage.createTransaction();
 
     await expect(uncategorizedPage.transactions.nth(0)).toHaveText(
-      'KrogerUncategorized−12.34',
+      'Kroger? needs category−12.34',
     );
     await expect(page).toMatchThemeScreenshots();
   });
@@ -202,7 +202,7 @@ test.describe('Mobile Transactions', () => {
     await transactionEntryPage.createTransaction();
 
     await expect(uncategorizedPage.transactions.nth(0)).toHaveText(
-      '(No payee)Uncategorized−12.35',
+      '(No payee)? needs category−12.35',
     );
     await expect(page).toMatchThemeScreenshots();
   });
