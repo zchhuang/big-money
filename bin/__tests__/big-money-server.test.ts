@@ -205,7 +205,7 @@ describe('updating the server', () => {
     ).rejects.toThrow('no copy');
   });
 
-  it('keeps today\'s data when the old version it went back to fails', async () => {
+  it("keeps today's data when the old version it went back to fails", async () => {
     const server = setUp();
     server.commit('two', '2.sql');
     await server.deployMain();
@@ -340,7 +340,7 @@ describe('a switch that was cut off', () => {
     expect(server.ledger()).toBe('mine,one');
   });
 
-  it('puts today\'s data back when it was cut off while going back', async () => {
+  it("puts today's data back when it was cut off while going back", async () => {
     const server = setUp();
     server.commit('two', '2.sql');
     await server.deployMain();

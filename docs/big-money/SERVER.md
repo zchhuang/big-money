@@ -45,10 +45,10 @@ port 3001 as well, so one checkout runs it at a time.
 3. Stops the server, copies the data, and starts the new version. This is the
    only time it is offline: seconds, or longer when the server makes a backup
    before a migration ([BACKUP.md](BACKUP.md)).
-4. If the new version does not answer, puts the old version **and the data
+4. Once the new version answers, keeps that copy for `undo`
+   ([Going back](#going-back)). If it does not answer, puts the old version **and the data
    from before** back. What the failed version wrote is kept in
    `~/BigMoney/data.failed-update` until the next failure.
-
 5. Rebuilds the Mac app from the same version and replaces
    `/Applications/Big Money.app`, if it is there. This takes about 90 seconds.
    If the app is open, it quits and opens again. If this step fails, the server
@@ -92,8 +92,11 @@ file in `packages/loot-core/migrations`), a device that opened the budget since
 cannot open its own copy in the old version, so its changes do not come back.
 Remove the budget from that device and download it again.
 
-The update that first brings this in runs with the tool it replaces, which
-keeps no copy. To have one from that update too, run it once with the new tool:
+### The first update that has this
+
+An update runs with the tool of the version it replaces, and a tool from before
+2026-12-16 keeps no copy. To have one from that update too, run it with the new
+tool:
 
 ```bash
 git clone --depth 1 https://github.com/zchhuang/big-money ~/big-money-tool
@@ -102,6 +105,9 @@ git clone --depth 1 https://github.com/zchhuang/big-money ~/big-money-tool
 ```bash
 node ~/big-money-tool/bin/big-money-server/cli.mts deploy
 ```
+
+Back on a version from before then, `~/BigMoney/big-money` is the old tool
+again: it ignores `--old-data`, and its updates keep no copy. Run the same file with `undo --old-data` or `deploy` instead.
 
 ## Staying online
 
