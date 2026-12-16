@@ -34,7 +34,7 @@ export function BudgetOverTimePage() {
     >[0]);
     // Shown on phones, which have no keyboard to undo with. What fills a
     // whole month says its own.
-    if (args !== undefined) {
+    if (isNarrowWidth && args !== undefined) {
       showUndoNotification({ message: t('Budget changed.') });
     }
   }
