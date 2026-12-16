@@ -137,7 +137,7 @@ export function SelectedBalance({
 }
 
 type FilteredBalanceProps = {
-  filteredAmount?: number | null;
+  filteredAmount: number;
 };
 
 function FilteredBalance({ filteredAmount }: FilteredBalanceProps) {
@@ -146,7 +146,7 @@ function FilteredBalance({ filteredAmount }: FilteredBalanceProps) {
   return (
     <DetailedBalance
       name={t('Filtered balance:')}
-      balance={filteredAmount ?? 0}
+      balance={filteredAmount}
       isExactBalance
     />
   );
@@ -187,7 +187,7 @@ type BalancesProps = {
   accountId?: string;
   account?: AccountEntity;
   isFiltered: boolean;
-  filteredAmount?: number | null;
+  filteredAmount?: number;
 };
 
 export function Balances({
@@ -286,7 +286,9 @@ export function Balances({
       {selectedItems.size > 0 && (
         <SelectedBalance selectedItems={selectedItems} account={account} />
       )}
-      {isFiltered && <FilteredBalance filteredAmount={filteredAmount} />}
+      {isFiltered && filteredAmount !== undefined && (
+        <FilteredBalance filteredAmount={filteredAmount} />
+      )}
     </View>
   );
 }
