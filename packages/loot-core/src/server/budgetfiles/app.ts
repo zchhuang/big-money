@@ -18,6 +18,7 @@ import type { ImportableBudgetType } from '#server/importers';
 import { app as mainApp } from '#server/main-app';
 import { mutator } from '#server/mutators';
 import * as prefs from '#server/prefs';
+import { isReadOnlySession } from '#server/read-only';
 import { getServer } from '#server/server-config';
 import * as sheet from '#server/sheet';
 import {
@@ -688,7 +689,11 @@ async function _loadBudget(id: Budget['id']): Promise<{
     await prefs.savePrefs({ resetClock: false });
   }
 
-  if (!Platform.isBrowser && process.env.NODE_ENV !== 'test') {
+  if (
+    !Platform.isBrowser &&
+    process.env.NODE_ENV !== 'test' &&
+    !isReadOnlySession()
+  ) {
     startBackupService(id);
   }
 

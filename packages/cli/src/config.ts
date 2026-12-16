@@ -25,6 +25,7 @@ export type CliGlobalOpts = {
   email?: string;
   password?: string;
   sessionToken?: string;
+  readKey?: string;
   syncId?: string;
   dataDir?: string;
   encryptionPassword?: string;
@@ -44,6 +45,7 @@ const stringKeys = [
   'email',
   'password',
   'sessionToken',
+  'readKey',
   'syncId',
   'dataDir',
   'encryptionPassword',
@@ -57,6 +59,7 @@ type ConfigFileContent = {
   email?: string;
   password?: string;
   sessionToken?: string;
+  readKey?: string;
   syncId?: string;
   dataDir?: string;
   encryptionPassword?: string;
@@ -179,15 +182,33 @@ export async function resolveConfig(
     fileConfig.serverUrl ??
     '';
 
-  const email = cliOpts.email ?? process.env.ACTUAL_EMAIL ?? fileConfig.email;
+  // A read-only key is enough on its own, and wins: a login set up for other
+  // commands must not quietly give a reader the right to change things.
+  const readKey =
+    cliOpts.readKey ??
+    readFileEnv('ACTUAL_READ_KEY_FILE') ??
+    process.env.ACTUAL_READ_KEY ??
+    fileConfig.readKey;
 
-  const password =
-    cliOpts.password ??
-    readFileEnv('ACTUAL_PASSWORD_FILE') ??
-    process.env.ACTUAL_PASSWORD ??
-    fileConfig.password;
+  if (readKey && !readKey.startsWith('bmread_')) {
+    throw new Error(
+      'That is not a read-only key. Make one in Settings, under Assistant access; it starts with "bmread_".',
+    );
+  }
+
+  const email = readKey
+    ? undefined
+    : (cliOpts.email ?? process.env.ACTUAL_EMAIL ?? fileConfig.email);
+
+  const password = readKey
+    ? undefined
+    : (cliOpts.password ??
+      readFileEnv('ACTUAL_PASSWORD_FILE') ??
+      process.env.ACTUAL_PASSWORD ??
+      fileConfig.password);
 
   const sessionToken =
+    readKey ??
     cliOpts.sessionToken ??
     readFileEnv('ACTUAL_SESSION_TOKEN_FILE') ??
     process.env.ACTUAL_SESSION_TOKEN ??
@@ -200,7 +221,9 @@ export async function resolveConfig(
     cliOpts.dataDir ??
     process.env.ACTUAL_DATA_DIR ??
     fileConfig.dataDir ??
-    join(homedir(), '.actual-cli', 'data');
+    // Its own copy: one that holds unsent changes would never match the
+    // server's again, as a read-only key cannot send them.
+    join(homedir(), '.actual-cli', readKey ? 'read-only' : 'data');
 
   const encryptionPassword =
     cliOpts.encryptionPassword ??
@@ -216,7 +239,7 @@ export async function resolveConfig(
 
   if (!password && !sessionToken) {
     throw new Error(
-      'Authentication required. Set --email and --password, or --session-token (env: ACTUAL_EMAIL/ACTUAL_PASSWORD or ACTUAL_SESSION_TOKEN; or the same keys in the config file).',
+      'Authentication required. Set --email and --password, --session-token, or --read-key (env: ACTUAL_EMAIL/ACTUAL_PASSWORD, ACTUAL_SESSION_TOKEN or ACTUAL_READ_KEY; or the same keys in the config file).',
     );
   }
 

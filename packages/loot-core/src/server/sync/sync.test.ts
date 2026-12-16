@@ -4,7 +4,10 @@ import { getClock, Timestamp } from '@actual-app/crdt';
 import { aqlQuery } from '#server/aql';
 import * as db from '#server/db';
 import { loadMappings } from '#server/db/mappings';
+import { PostError } from '#server/errors';
+import * as postModule from '#server/post';
 import * as prefs from '#server/prefs';
+import { setReadOnlySession } from '#server/read-only';
 import { createSchedule, updateSchedule } from '#server/schedules/app';
 import * as sheet from '#server/sheet';
 import * as mockSyncServer from '#server/tests/mockSyncServer';
@@ -16,6 +19,7 @@ import { isError } from './utils';
 
 import {
   applyMessages,
+  clearFullSyncTimeout,
   fullSync,
   receiveMessages,
   sendMessages,
@@ -29,8 +33,41 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setReadOnlySession(false);
   global.resetTime();
   setSyncingMode('disabled');
+});
+
+describe('when the server cannot be reached', () => {
+  it('tries again by itself, less and less often, until it answers', async () => {
+    void prefs.loadPrefs();
+    void prefs.savePrefs({ groupId: 'group' });
+    const post = vi
+      .spyOn(postModule, 'postBinary')
+      .mockRejectedValue(new PostError('network-failure'));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      clearFullSyncTimeout();
+      vi.useRealTimers();
+      post.mockRestore();
+    });
+
+    await fullSync();
+    expect(post).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(post).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(post).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(post).toHaveBeenCalledTimes(3);
+
+    post.mockImplementation(mockSyncServer.handleRequestBinary);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(post).toHaveBeenCalledTimes(4);
+    // It answered: no more attempts.
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(post).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe('Sync', () => {
@@ -109,6 +146,30 @@ describe('Sync', () => {
     if (isError(result)) throw result.error;
     expect(result.messages.length).toBe(0);
     expect(mockSyncServer.getMessages().length).toBe(2);
+  });
+
+  it('neither makes nor sends changes with a read-only key', async () => {
+    void prefs.loadPrefs();
+    void prefs.savePrefs({ groupId: 'group' });
+    await applyMessages([
+      {
+        dataset: 'transactions',
+        row: 'foo',
+        column: 'amount',
+        value: 3200,
+        timestamp: Timestamp.send(),
+      },
+    ]);
+    setReadOnlySession(true);
+
+    await expect(db.insertAccount({ name: 'New' })).rejects.toThrow(
+      'read-only key',
+    );
+    expect(await db.all('SELECT * FROM accounts')).toEqual([]);
+
+    // Out of step with the server, so the sync asks again from further back.
+    await fullSync();
+    expect(mockSyncServer.getMessages()).toEqual([]);
   });
 
   it('should sync multiple clients', async () => {

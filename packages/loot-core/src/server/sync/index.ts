@@ -21,6 +21,7 @@ import { app } from '#server/main-app';
 import { runMutator } from '#server/mutators';
 import { postBinary } from '#server/post';
 import * as prefs from '#server/prefs';
+import { assertCanChange, isReadOnlySession } from '#server/read-only';
 import { getServer } from '#server/server-config';
 import * as sheet from '#server/sheet';
 import { resolveName } from '#server/spreadsheet/util';
@@ -46,6 +47,8 @@ export { resetSync } from './reset';
 export { repairSync } from './repair';
 
 const FULL_SYNC_DELAY = 1000;
+const FIRST_RETRY_DELAY = 5_000;
+const MAX_RETRY_DELAY = 60_000;
 let SYNCING_MODE = 'enabled';
 type SyncingMode = 'enabled' | 'offline' | 'disabled' | 'import';
 
@@ -729,6 +732,7 @@ export async function batchMessages(func: () => Promise<void>): Promise<void> {
 }
 
 export async function sendMessages(messages: Message[]) {
+  assertCanChange();
   if (IS_BATCHING) {
     _BATCHED = _BATCHED.concat(messages);
   } else {
@@ -769,6 +773,19 @@ export function scheduleFullSync(): Promise<
       syncTimeout = setTimeout(fullSync, FULL_SYNC_DELAY);
     }
   }
+}
+
+let retryDelay = FIRST_RETRY_DELAY;
+
+/**
+ * Tries again while the server cannot be reached, less often the longer it is
+ * gone. Shares the timeout, so an edit's own sync takes its place.
+ */
+function scheduleRetry() {
+  clearFullSyncTimeout();
+  if (!prefs.getPrefs()?.id) return;
+  syncTimeout = setTimeout(fullSync, retryDelay);
+  retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY);
 }
 
 function getTablesFromMessages(messages: Message[]): string[] {
@@ -853,6 +870,7 @@ export const fullSync = once(async function (): Promise<
         void asyncStorage.setItem('readOnly', 'true');
       } else if (e.reason === 'network-failure') {
         app.events.emit('sync', { type: 'error', subtype: 'network' });
+        scheduleRetry();
       } else {
         app.events.emit('sync', { type: 'error', subtype: e.reason });
       }
@@ -865,6 +883,7 @@ export const fullSync = once(async function (): Promise<
     return { error: { message: e.message, reason: e.reason, meta: e.meta } };
   }
 
+  retryDelay = FIRST_RETRY_DELAY;
   const tables = getTablesFromMessages(messages);
 
   app.events.emit('sync', {
@@ -906,7 +925,9 @@ async function _fullSync(
     // Default to 5 minutes ago
     new Timestamp(Date.now() - 5 * 60 * 1000, 0, '0').toString();
 
-  const messages = getMessagesSince(since);
+  // A retry asks from further back, which would send the server its own
+  // messages again. It refuses any from a read-only key.
+  const messages = isReadOnlySession() ? [] : getMessagesSince(since);
 
   const userToken = await asyncStorage.getItem('user-token');
 

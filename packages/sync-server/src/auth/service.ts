@@ -1,6 +1,7 @@
 import { getAccountDb } from '#account-db';
 import { hashPassword, verifyPassword } from '#accounts/password';
 import { createProfileService } from '#profiles/service';
+import { createReadKeyRepository } from '#read-keys/repository';
 
 import type { AccountStatus, AuthResult, Invite } from './models';
 import {
@@ -156,8 +157,8 @@ export function logOut(token: string) {
   createAuthRepository().deleteSession(token);
 }
 
-// Ends every session of the user, including the caller's, and returns a new
-// one for the caller.
+// Ends every session of the user, including the caller's, and every read-only
+// key, and returns a new session for the caller.
 export async function changePassword(
   userId: string,
   currentPassword: unknown,
@@ -182,12 +183,13 @@ export async function changePassword(
       return { error: 'invalid-current-password' };
     }
     repository.deleteUserSessions(userId);
+    createReadKeyRepository().removeAll(userId);
     return { token: repository.createSession(userId) };
   });
 }
 
 // For the server operator: sets a new password without the old one and ends
-// every session of the account.
+// every session and read-only key of the account.
 export async function resetPassword(
   emailInput: unknown,
   password: unknown,
@@ -209,6 +211,7 @@ export async function resetPassword(
       return { error: 'account-not-found' };
     }
     repository.deleteUserSessions(credential.userId);
+    createReadKeyRepository().removeAll(credential.userId);
     return {};
   });
 }

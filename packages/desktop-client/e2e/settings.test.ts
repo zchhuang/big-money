@@ -40,6 +40,25 @@ test.describe('Settings', () => {
     expect(download.suggestedFilename()).toMatch(/^\d{4}-\d{2}-\d{2}-.*.zip$/);
   });
 
+  test('makes a read-only key that works until it is removed', async () => {
+    const { settings } = settingsPage;
+    await settings.getByLabel('Key name').fill('Assistant');
+    await settings.getByRole('button', { name: 'Create key' }).click();
+    const key = await settings
+      .getByRole('region', { name: 'New read-only key' })
+      .getByText(/^bmread_/)
+      .textContent();
+    const validate = () =>
+      page.request.get('/account/validate', {
+        headers: { 'X-Actual-Token': key ?? '' },
+      });
+    expect((await (await validate()).json()).data.readOnly).toBe(true);
+
+    await settings.getByRole('button', { name: 'Remove Assistant' }).click();
+    await expect(settings.getByText('Never used')).toHaveCount(0);
+    expect((await validate()).status()).toBe(401);
+  });
+
   test('moves pages between the tabs and the … menu', async () => {
     // The pages chosen in settings are the desktop tabs.
     const bar = page.getByTestId('app-navigation');

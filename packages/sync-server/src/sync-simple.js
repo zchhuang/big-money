@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs';
-
 import {
   create,
   merkle,
@@ -12,14 +10,10 @@ import messagesSql from './sql/messages.sql?raw';
 import { getPathForGroupFile } from './util/paths';
 
 function getGroupDb(groupId) {
-  const path = getPathForGroupFile(groupId);
-  const needsInit = !existsSync(path);
-
-  const db = openDatabase(path);
-
-  if (needsInit) {
-    db.exec(messagesSql);
-  }
+  const db = openDatabase(getPathForGroupFile(groupId));
+  // Every time, not only for a new file: a crash or power cut while one is
+  // made can leave it empty.
+  db.exec(messagesSql);
 
   return db;
 }

@@ -8,6 +8,7 @@ import {
   setServerPrefs,
 } from './account-db';
 import { createAuthRouter } from './auth/router';
+import { createReadKeysRouter } from './read-keys/router';
 import { errorMiddleware, requestLoggerMiddleware } from './util/middlewares';
 import { areAuthAttemptsLimited } from './util/rate-limit';
 import { validateSession } from './util/validate-user';
@@ -60,6 +61,7 @@ export { app as handlers, resetAuthRateLimits };
 // accounts (src/auth). Actual's shared-password, header and OpenID logins are
 // not offered.
 app.use(createAuthRouter(authRateLimiters));
+app.use('/read-keys', createReadKeysRouter());
 
 app.post('/server-prefs', (req, res) => {
   const session = validateSession(req, res);
@@ -88,6 +90,20 @@ app.post('/server-prefs', (req, res) => {
 
 app.get('/validate', (req, res) => {
   const session = validateSession(req, res);
+  // A read-only key learns whose budgets it opens, and nothing about the
+  // account's sign-in or the server's settings.
+  if (session?.read_only) {
+    res.send({
+      status: 'ok',
+      data: {
+        validated: true,
+        readOnly: true,
+        userId: session.user_id,
+        loginMethod: session.auth_method,
+      },
+    });
+    return;
+  }
   if (session) {
     const user = getUserInfo(session.user_id);
     if (!user) {

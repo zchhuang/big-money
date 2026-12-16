@@ -20,6 +20,7 @@ import {
 import { runMutator } from './mutators';
 import { getServerErrorReason, post } from './post';
 import * as prefs from './prefs';
+import { isReadOnlySession } from './read-only';
 import { getServer } from './server-config';
 import {
   exceedsSafeUnzipLimits,
@@ -403,6 +404,8 @@ export async function upload() {
 }
 
 export async function possiblyUpload() {
+  if (isReadOnlySession()) return;
+
   const { cloudFileId, groupId, lastUploaded } = prefs.getPrefs();
 
   const threshold =

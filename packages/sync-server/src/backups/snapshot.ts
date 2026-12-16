@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 import Database from 'better-sqlite3';
 
+import { parseMigrationRecord } from '#migration-record';
+
 import { isMissing } from './local-target';
 import {
   ARCHIVE_ACCOUNT_DB,
@@ -138,7 +140,7 @@ export async function appliedMigrations(stateFile: string): Promise<string[]> {
     if (isMissing(error)) return [];
     throw error;
   }
-  const state: unknown = JSON.parse(text);
+  const state: unknown = parseMigrationRecord(stateFile, text);
   if (
     typeof state !== 'object' ||
     state === null ||
