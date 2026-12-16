@@ -85,6 +85,7 @@ import { TransferModal } from './modals/TransferModal';
 import { TransferOwnership } from './modals/TransferOwnership';
 import { UnmigrateBudgetAutomationsModal } from './modals/UnmigrateBudgetAutomationsModal';
 import { CategoryLearning } from './payees/CategoryLearning';
+import { SuggestNamesModal } from './payees/SuggestNamesModal';
 import { DiscoverSchedules } from './schedules/DiscoverSchedules';
 import { PostsOfflineNotification } from './schedules/PostsOfflineNotification';
 import { ScheduleEditModal } from './schedules/ScheduleEditModal';
@@ -245,6 +246,9 @@ export function Modals() {
 
         case 'payee-category-learning':
           return <CategoryLearning key={key} />;
+
+        case 'suggest-payee-names':
+          return <SuggestNamesModal key={key} />;
 
         case 'new-category':
           return <NewCategoryModal key={key} {...modal.options} />;
