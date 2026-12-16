@@ -70,10 +70,19 @@ export class ScheduleEditModal {
 
   async save() {
     await this.saveButton.click();
+    await this.#waitToClose();
   }
 
   async add() {
     await this.addButton.click();
+    await this.#waitToClose();
+  }
+
+  // The dialog covers the page until it has saved. Playwright retries a click
+  // it blocks by scrolling the target to the page's edges, and the page then
+  // stays scrolled in screenshots.
+  async #waitToClose() {
+    await this.locator.waitFor({ state: 'detached' });
   }
 
   async cancel() {
