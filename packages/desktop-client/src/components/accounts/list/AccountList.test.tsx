@@ -87,6 +87,12 @@ beforeEach(() => {
   });
 });
 
+const { innerWidth } = window;
+afterEach(() => {
+  window.innerWidth = innerWidth;
+  vi.unstubAllGlobals();
+});
+
 function renderList() {
   render(
     <TestProviders

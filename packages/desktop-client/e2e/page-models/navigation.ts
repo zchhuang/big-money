@@ -88,16 +88,17 @@ export class Navigation {
     const panel = this.page.getByRole('dialog', {
       name: 'Account navigation',
     });
-    await expect(list.or(toggle)).toBeVisible();
-    if (await list.isVisible()) return list;
     // One press must open it. Callers that navigate wait for the new route
     // first (see goToAccountPage), because the panel closes on every route
     // change and would swallow a press made while one is still pending.
-    if (!(await panel.isVisible())) {
-      await toggle.click();
-    }
-    await expect(panel).toBeVisible();
-    return panel;
+    // The button can also go away under the press, when the page that opens
+    // has the list; then there is nothing left to press.
+    await expect(async () => {
+      if ((await list.isVisible()) || (await panel.isVisible())) return;
+      await toggle.click({ timeout: 2_000 });
+      await expect(panel).toBeVisible({ timeout: 2_000 });
+    }).toPass();
+    return (await list.isVisible()) ? list : panel;
   }
 
   async closeAccountNavigation() {

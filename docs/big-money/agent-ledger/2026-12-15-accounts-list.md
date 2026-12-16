@@ -16,6 +16,12 @@
   the sum of the rows. Rows dated after today no longer count in it, and an
   account with no known balance says "unknown". Cleared, uncleared, filtered
   and selected totals still add up rows, and so does Reconcile.
+- **Speed:** Wealth adds up every row, and doing that while the page asks for
+  its own rows cost 120 ms on the way back from Budget with 50,000
+  transactions. `useWealth({ isSecondary: true })` keeps the last figures and
+  reads them again 400 ms later.
+- **Gotcha:** the Account navigation button can go away under a test's press,
+  when the page that opens has the list. `openAccountNavigation` tries again.
 - **Left out:** the number to review per account (with the filters, PR 5). The
   account navigation panel on other pages keeps its list and its sums of rows,
   so its totals can differ from these by rows dated after today.
