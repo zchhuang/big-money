@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import * as monthUtils from '#shared/months';
+import { getNextDateAfter } from '#shared/schedules';
 import type { RecurConfig } from '#types/models';
 
 import { getScheduleDates } from './occurrences';
@@ -269,6 +271,65 @@ describe('getScheduleDates', () => {
           { start: '2024-06-01', count: 1 },
         ),
       ).toEqual(['2024-06-01']);
+    });
+  });
+
+  describe('a whole window at once', () => {
+    const monthly = { frequency: 'monthly', start: '2023-11-30' } as const;
+    it.each<[string, RecurConfig]>([
+      ['daily', { frequency: 'daily', start: '2024-01-03', interval: 3 }],
+      ['weekly', { frequency: 'weekly', start: '2024-01-03', interval: 2 }],
+      ['the 30th', monthly],
+      ['every second month', { ...monthly, interval: 2 }],
+      ['leap days', { frequency: 'yearly', start: '2024-02-29' }],
+      [
+        'patterns that meet on a day',
+        {
+          ...monthly,
+          patterns: [
+            { type: 'day', value: -1 },
+            { type: 'day', value: 15 },
+            { type: 'FR', value: -1 },
+          ],
+        },
+      ],
+      [
+        'a number of times',
+        {
+          ...monthly,
+          endMode: 'after_n_occurrences',
+          endOccurrences: 5,
+        },
+      ],
+      ['an end', { ...monthly, endMode: 'on_date', endDate: '2024-05-30' }],
+      [
+        'daily, weekends after',
+        {
+          frequency: 'daily',
+          start: '2024-01-03',
+          skipWeekend: true,
+          weekendSolveMode: 'after',
+        },
+      ],
+      [
+        'monthly, weekends before',
+        { ...monthly, skipWeekend: true, weekendSolveMode: 'before' },
+      ],
+    ])('is what the app steps through, %s', (_name, date) => {
+      for (const [start, end] of [
+        ['2023-10-01', '2027-03-31'],
+        ['2024-06-29', '2024-07-01'],
+        ['2024-03-31', '2024-04-01'],
+      ]) {
+        const stepped: string[] = [];
+        const condition = { op: 'is', field: 'date', value: date };
+        let next = getNextDateAfter(condition, monthUtils.subDays(start, 1));
+        while (next != null && next <= end) {
+          stepped.push(next);
+          next = getNextDateAfter(condition, next);
+        }
+        expect(getScheduleDates(date, { start, end })).toEqual(stepped);
+      }
     });
   });
 
