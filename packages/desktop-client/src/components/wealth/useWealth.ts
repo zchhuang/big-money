@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 
 import { listen } from '@actual-app/core/platform/client/connection';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { isEqual } from 'es-toolkit/compat';
 
 import { accountQueries } from '#accounts';
 import { useSelector } from '#redux';
@@ -21,6 +22,28 @@ export type WealthState =
       sources: WealthSources;
       retry: () => void;
     };
+
+type Built = {
+  input: Parameters<typeof buildAccounts>[0];
+  accounts: WealthAccount[];
+};
+let lastBuilt: Built | null = null;
+
+// A long history takes a while to go through, so a page that opens again on
+// the same readings takes what the last one built.
+function buildOnce(input: Built['input']): WealthAccount[] {
+  const last = lastBuilt?.input;
+  if (
+    lastBuilt === null ||
+    last?.accounts !== input.accounts ||
+    last.ledger !== input.ledger ||
+    last.sources !== input.sources ||
+    !isEqual(last.choices, input.choices)
+  ) {
+    lastBuilt = { input, accounts: buildAccounts(input) };
+  }
+  return lastBuilt.accounts;
+}
 
 // Long enough for the rows of an account page to be asked for, and read.
 const AFTER_ROWS = 400;
@@ -78,7 +101,7 @@ export function useWealth({ isSecondary = false } = {}): WealthState {
   }
   return {
     kind: 'ready',
-    accounts: buildAccounts({
+    accounts: buildOnce({
       accounts: accounts.data,
       ledger: ledger.data,
       sources: sources.data,

@@ -299,6 +299,45 @@ describe('ReviewQueuePage', () => {
     );
   });
 
+  it('selects from one row to another with Shift, and every row with Cmd+A', async () => {
+    serve({ items: [market, airline, refund], undo: null });
+    renderPage();
+    const list = await focusList();
+    const isSelected = () =>
+      screen
+        .getAllByRole('option')
+        .map(row => row.getAttribute('aria-selected') === 'true');
+    const box = (payee: string) =>
+      screen.getByRole('checkbox', { name: `Select ${payee}` });
+
+    const user = userEvent.setup();
+    await user.click(box('Corner market'));
+    await user.keyboard('{Shift>}');
+    await user.click(box('Fixture refund'));
+    expect(isSelected()).toEqual([true, true, true]);
+    // Shift-clicking nearer shortens the range.
+    await user.click(box('Fixture Air'));
+    await user.keyboard('{/Shift}');
+    expect(isSelected()).toEqual([true, true, false]);
+
+    expect(list).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(isSelected()).toEqual([false, false, false]);
+    await user.keyboard('{Meta>}a{/Meta}');
+    expect(isSelected()).toEqual([true, true, true]);
+  });
+
+  it('leaves Cmd+A to a field that has focus', async () => {
+    serve({ items: [market, airline], undo: null });
+    renderPage();
+    await focusList();
+    await userEvent.keyboard('s');
+    const [field] = await screen.findAllByRole('textbox');
+    await userEvent.click(field);
+    await userEvent.keyboard('{Meta>}a{/Meta}');
+    expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+  });
+
   it('undoes only changes made on this visit, with the button and Cmd+Z', async () => {
     const calls = serve({
       items: [market, airline],
@@ -609,7 +648,7 @@ describe('ReviewQueuePage', () => {
   it.each([
     [{}, /only looks at transactions from a linked bank/],
     [{ importedId: 'big-money:fee:1' }, /from a linked bank/],
-    [{ importedId: 'big-money:1' }, /AI skips transfers/],
+    [{ importedId: 'big-money:1' }, /AI was not asked.*Open Settings/],
     [{ importedId: 'big-money:1', state: 'abstained' }, /was not sure/],
     [{ importedId: 'big-money:1', state: 'rejected' }, /you dismissed/],
     [{ importedId: 'big-money:1', state: 'retry' }, /no usable answer/],

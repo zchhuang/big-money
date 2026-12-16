@@ -36,7 +36,7 @@ export function AiCategoriesRow({
     <SettingsRow
       title={t('What category suggestions send')}
       description={t(
-        'For a bank transaction without a category: the name of the business, whether money went out or came in, and the names of your categories. Never amounts, dates, balances, account names or notes. Transfers and payments between people, such as Venmo or Zelle, are left out.',
+        'For a bank transaction without a category: the name of the business, whether money went out or came in, and the names of your categories. Never amounts, dates, balances, account names or notes.',
       )}
       control={
         isFree &&
@@ -58,13 +58,18 @@ export function AiCategoriesRow({
           color: theme.settingsCardTextSubdued,
         }}
       >
-        {settings.provider === 'gemini'
-          ? t(
-              'Only businesses your bank connection recognizes are sent. Any other name gets no suggestion, and neither do transactions you add by hand or import from a file. A suggestion you dismiss stays away on this device only.',
-            )
-          : t(
-              'Transactions you add by hand or import from a file get no suggestion. A suggestion you dismiss stays away on this device only.',
-            )}
+        {settings.sendAllNames
+          ? t('You chose below to have every bank transaction asked about.')
+          : settings.provider === 'gemini'
+            ? t(
+                'Only businesses your bank connection recognizes are sent. Transfers and payments between people, such as Venmo or Zelle, are left out.',
+              )
+            : t(
+                'Transfers and payments between people, such as Venmo or Zelle, are left out.',
+              )}{' '}
+        {t(
+          'Transactions you add by hand or import from a file get no suggestion. A suggestion you dismiss stays away on this device only.',
+        )}
       </Text>
       {isFree && (
         <Text

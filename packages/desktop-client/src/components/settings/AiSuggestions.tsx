@@ -16,6 +16,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { Link } from '#components/common/Link';
 
+import { AiAllNamesRow } from './AiAllNamesRow';
 import { AiCategoriesRow } from './AiCategoriesRow';
 import { aiRefusalText, aiTestFailureText } from './aiReasons';
 import { AiTextSetting } from './AiTextSetting';
@@ -346,6 +347,15 @@ export function AiSuggestions() {
           >
             {refused('freeMerchantConsent')}
           </AiCategoriesRow>
+          <AiAllNamesRow
+            settings={settings}
+            isSaving={isSaving}
+            onChange={sendAllNames =>
+              void change('sendAllNames', { sendAllNames })
+            }
+          >
+            {refused('sendAllNames')}
+          </AiAllNamesRow>
           <SettingsRow
             title={t('Daily limit')}
             htmlFor="settings-ai-cap"

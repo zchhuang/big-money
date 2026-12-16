@@ -37,12 +37,16 @@ import {
 import { inLane } from './queue';
 import type { InferenceRepository } from './repository';
 import { readInferenceSettings } from './settings-service';
-import { categorize } from './tasks/categorize';
+import { categorize, categorizeNames } from './tasks/categorize';
 import { connectionTest } from './tasks/connection-test';
 import { postJson } from './transport';
 import type { TransportResult } from './transport';
 
-const TASKS = { 'connection-test': connectionTest, categorize };
+const TASKS = {
+  'connection-test': connectionTest,
+  categorize,
+  'categorize-names': categorizeNames,
+};
 
 /** A model on the owner's machine may have to load first. */
 const TIMEOUT_MS = { gemini: 30_000, local: 60_000 };

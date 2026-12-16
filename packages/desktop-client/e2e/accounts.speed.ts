@@ -140,13 +140,16 @@ test('times the account pages on a large budget', async ({ page }) => {
       const scrolled = Date.now() - scrolling;
       const { frames, tasks } = await takeRecorded(page);
       frames.sort((a, b) => a - b);
-      const reached = await rows.first().evaluate(row => {
-        let element = row.parentElement;
-        while (element && element.scrollTop === 0) {
-          element = element.parentElement;
-        }
-        return Math.round(element?.scrollTop ?? 0);
-      });
+      // Read off the table: a row can be recycled while it is asked.
+      const reached = await page
+        .getByTestId('transaction-table')
+        .evaluate(table =>
+          Math.round(
+            Math.max(
+              ...[...table.querySelectorAll('*')].map(node => node.scrollTop),
+            ),
+          ),
+        );
       lines.push(
         `${rate}x | ${name} | scroll to ${reached} px (frames: median ${median(frames)}, 95% ${frames[Math.floor(frames.length * 0.95)]}) | ${scrolled} | ${Math.max(0, ...tasks)} | ${tasks.reduce((sum, task) => sum + task, 0)}`,
       );
