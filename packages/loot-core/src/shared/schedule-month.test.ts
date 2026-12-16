@@ -334,6 +334,20 @@ describe('which date a payment is for', () => {
     expect(states(month)).toEqual(['2026-11-10 overdue', '2026-12-10 paid']);
   });
 
+  it('is the coming one when the one before was skipped', () => {
+    const month = monthOf(
+      [bill(monthly('2026-08-20'), '2026-12-20')],
+      [
+        paid('2026-08-20'),
+        paid('2026-09-20'),
+        paid('2026-10-20'),
+        paid('2026-12-12'),
+      ],
+    );
+    expect(states(month)).toEqual(['2026-12-20 paid']);
+    expect(month.left.amount).toBe(0);
+  });
+
   it('is this week when every week is paid days early', () => {
     const weekly: RecurConfig = { frequency: 'weekly', start: '2026-11-18' };
     const month = monthOf(
