@@ -367,9 +367,9 @@ repetition. Every color routes through the semantic token layer.
 
 Set on 2026-12-15, after the owner found the pages bad in full screen. `Page`
 takes a `width`, and that is the one place the rule lives
-(`components/Page.tsx`, `hooks/useWideLayout.ts`). Wealth, Budget over time,
-Portfolio and the pages under it, Schedules and Review follow it. New pages do
-too, Accounts next.
+(`components/PageFrame.tsx`, `hooks/useWideLayout.ts`). Wealth, Budget over time,
+Portfolio and the pages under it, the account pages, Schedules and Review
+follow it. New pages do too.
 
 - **One frame:** title, tabs and content share the left and right edges. Above
   1440px the frame is centered; no page is pinned left beside a void. At 1440px
@@ -447,6 +447,26 @@ last, with arrows to the months before it.
   and end, on phones too. Start, changes, additions and the unexplained reach the
   end exactly.
 - **Month:** in the address (`?month=2026-11`); this month has none.
+
+### Accounts
+
+Layout B, decided by the owner on 2026-12-15, comes in parts (W9.1). Built so
+far: the account list.
+
+- **Account list:** 300px on the left of every account page from 1100px. All
+  accounts, then On budget and Off budget, then each type in the balance
+  sheet's order, with its total over its accounts. Types, sides and accounts
+  all open. Below 1100px the accounts stay in the account navigation panel.
+- **One set of figures:** types, balances and totals are Wealth's own, today's,
+  in the list and in the header of the page beside it. An unknown balance says
+  "unknown", and every total above it says how many it leaves out.
+- **Second line:** the age of a connected account's reading or its problem in
+  Outflow, "by hand" for one kept by hand.
+- **Account groups** are subheadings within a type, after the accounts in none.
+  An account moves by dragging, within its type. A type can hold accounts on
+  and off the budget; each side keeps an order of its own.
+- **Closed accounts** fold away at the end. One that still holds money is
+  listed in its type, marked closed, because the total counts it.
 
 ### Budget Over Time
 

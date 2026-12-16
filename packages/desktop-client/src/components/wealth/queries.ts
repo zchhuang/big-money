@@ -93,9 +93,10 @@ async function readChanges(
 
 export const wealthQueries = {
   all: () => ['wealth'],
+  ledgers: () => [...wealthQueries.all(), 'ledger'],
   ledger: (accountIds: ReadonlyArray<AccountEntity['id']>) =>
     queryOptions<WealthLedger>({
-      queryKey: [...wealthQueries.all(), 'ledger', accountIds],
+      queryKey: [...wealthQueries.ledgers(), accountIds],
       queryFn: async () => {
         const today = monthUtils.currentDay();
         const upToToday = { date: { $lte: today } };

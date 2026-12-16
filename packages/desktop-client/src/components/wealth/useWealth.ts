@@ -22,8 +22,16 @@ export type WealthState =
       retry: () => void;
     };
 
-/** Every account of the budget with its class, balance and history. */
-export function useWealth(): WealthState {
+// Long enough for the rows of an account page to be asked for, and read.
+const AFTER_ROWS = 400;
+
+/**
+ * Every account of the budget with its class, balance and history.
+ *
+ * Adding up a long history keeps the budget's engine busy. With `isSecondary`
+ * the last figures stay a moment while the page reads what it is about.
+ */
+export function useWealth({ isSecondary = false } = {}): WealthState {
   const queryClient = useQueryClient();
   const accounts = useQuery(accountQueries.list());
   const ids = (accounts.data ?? []).map(account => account.id);
@@ -32,6 +40,7 @@ export function useWealth(): WealthState {
     enabled: !accounts.isPlaceholderData && !accounts.isPending,
     // A new account changes the key; the last figures stay meanwhile.
     placeholderData: previous => previous,
+    refetchOnMount: !isSecondary,
   });
   const sources = useQuery(wealthQueries.sources());
   const prefs = useSelector(state => state.prefs.synced);
@@ -45,6 +54,18 @@ export function useWealth(): WealthState {
       }),
     [queryClient],
   );
+
+  useEffect(() => {
+    if (!isSecondary) return;
+    const timer = setTimeout(() => {
+      void queryClient.invalidateQueries({
+        queryKey: wealthQueries.ledgers(),
+        // One that is being read for the first time is as new.
+        predicate: query => query.state.fetchStatus === 'idle',
+      });
+    }, AFTER_ROWS);
+    return () => clearTimeout(timer);
+  }, [isSecondary, queryClient]);
 
   const retry = () => {
     void queryClient.invalidateQueries({ queryKey: wealthQueries.all() });

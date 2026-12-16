@@ -4,7 +4,7 @@ import { Navigate, useLocation } from 'react-router';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 
 import { Page } from '#components/Page';
-import type { PageWidth } from '#components/Page';
+import type { PageWidth } from '#components/PageFrame';
 import { useSidebarMenu } from '#hooks/useSidebarMenu';
 
 import { getSidebarMenuItemPath, isSettingsSection } from './sidebarMenu';

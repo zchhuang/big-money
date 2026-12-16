@@ -23,6 +23,7 @@ import { ScrollProvider } from '#hooks/useScrollListener';
 import { addNotification } from '#notifications/notificationsSlice';
 import { useDispatch, useSelector } from '#redux';
 
+import { AccountsLayout } from './accounts/list/AccountsLayout';
 import { UserAccessPage } from './admin/UserAccess/UserAccessPage';
 import { UserDirectoryPage } from './admin/UserDirectory/UserDirectoryPage';
 import { AlertsPage } from './alerts/AlertsPage';
@@ -579,29 +580,31 @@ export function FinancesApp() {
                       element={<EnableBankingCallback />}
                     />
 
-                    <Route
-                      path="/accounts"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <NarrowAlternate name="Accounts" />
-                        </ErrorBoundary>
-                      }
-                    />
+                    <Route element={<AccountsLayout />}>
+                      <Route
+                        path="/accounts"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <NarrowAlternate name="Accounts" />
+                          </ErrorBoundary>
+                        }
+                      />
 
-                    <Route
-                      path="/accounts/:id"
-                      element={
-                        <ErrorBoundary
-                          FallbackComponent={FeatureErrorFallback}
-                          resetKeys={[location.pathname]}
-                        >
-                          <NarrowAlternate name="Account" />
-                        </ErrorBoundary>
-                      }
-                    />
+                      <Route
+                        path="/accounts/:id"
+                        element={
+                          <ErrorBoundary
+                            FallbackComponent={FeatureErrorFallback}
+                            resetKeys={[location.pathname]}
+                          >
+                            <NarrowAlternate name="Account" />
+                          </ErrorBoundary>
+                        }
+                      />
+                    </Route>
 
                     <Route
                       path="/transactions/:transactionId"

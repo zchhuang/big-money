@@ -76,10 +76,12 @@ export class Navigation {
   }
 
   /**
-   * Accounts live in a floating panel that the top bar's "Account navigation"
-   * button opens; the top nav itself only holds the page links.
+   * On an account page of a wide window the accounts are listed beside it.
+   * Elsewhere they live in a floating panel that the top bar's "Account
+   * navigation" button opens.
    */
   async openAccountNavigation() {
+    const list = this.page.getByTestId('account-list');
     const toggle = this.page.getByRole('button', {
       name: 'Account navigation',
     });
@@ -89,11 +91,14 @@ export class Navigation {
     // One press must open it. Callers that navigate wait for the new route
     // first (see goToAccountPage), because the panel closes on every route
     // change and would swallow a press made while one is still pending.
-    if (!(await panel.isVisible())) {
-      await toggle.click();
-    }
-    await expect(panel).toBeVisible();
-    return panel;
+    // The button can also go away under the press, when the page that opens
+    // has the list; then there is nothing left to press.
+    await expect(async () => {
+      if ((await list.isVisible()) || (await panel.isVisible())) return;
+      await toggle.click({ timeout: 2_000 });
+      await expect(panel).toBeVisible({ timeout: 2_000 });
+    }).toPass();
+    return (await list.isVisible()) ? list : panel;
   }
 
   async closeAccountNavigation() {
@@ -108,11 +113,15 @@ export class Navigation {
 
   async goToAccountPage(accountName: string) {
     const panel = await this.openAccountNavigation();
-    const link = panel.getByRole('link', {
-      name: new RegExp(`^${accountName}`),
-    });
+    const name = new RegExp(`^${accountName}`);
+    // In the list an account is a row that can be dragged.
+    const link = panel
+      .getByRole('link', { name })
+      .or(panel.getByRole('row', { name }));
     await expect(link).toBeVisible();
-    const href = await link.getAttribute('href');
+    const href =
+      (await link.getAttribute('href')) ??
+      (await link.getAttribute('data-href'));
     // Click in the browser: the account rows re-render while balances load,
     // so Playwright's stability check can keep retrying a normal click.
     await link.evaluate((el: HTMLElement) => el.click());

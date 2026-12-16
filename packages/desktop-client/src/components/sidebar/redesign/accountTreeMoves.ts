@@ -20,6 +20,26 @@ export type AccountDropTarget =
   | { kind: 'account'; accountId: string; position: 'before' | 'after' }
   | { kind: 'group'; groupId: string; position: 'on' | 'before' | 'after' };
 
+/**
+ * A type can hold accounts of both sides of the budget, and closed ones. Each
+ * of those is ordered on its own, so one can only move among its own kind.
+ */
+export function canSitBeside(
+  accounts: readonly AccountEntity[],
+  movingId: AccountEntity['id'],
+  targetId: AccountEntity['id'],
+): boolean {
+  const [moving, target] = [movingId, targetId].map(id =>
+    accounts.find(account => account.id === id),
+  );
+  return (
+    moving !== undefined &&
+    target !== undefined &&
+    moving.offbudget === target.offbudget &&
+    !moving.closed === !target.closed
+  );
+}
+
 export function computeAccountMove({
   accounts,
   liveGroupIds,

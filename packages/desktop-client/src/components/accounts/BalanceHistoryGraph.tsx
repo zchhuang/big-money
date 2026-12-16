@@ -22,7 +22,7 @@ import { liveQuery } from '#queries/liveQuery';
 const LABEL_WIDTH = 70;
 
 type BalanceHistoryGraphProps = {
-  accountId?: string;
+  accountId?: query.AccountView;
   style?: CSSProperties;
   ref?: Ref<HTMLDivElement>;
 };

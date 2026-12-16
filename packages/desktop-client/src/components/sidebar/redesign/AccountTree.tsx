@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Tree } from 'react-aria-components';
 import type { Key } from 'react-aria-components';
 
+import type { AccountEntity } from '@actual-app/core/types/models';
 import { css } from '@emotion/css';
 
 import { AccountGroupHeader } from './AccountGroupHeader';
@@ -20,6 +22,10 @@ type AccountTreeProps = {
   isDragDisabled: boolean;
   isBucketOpen?: (bucket: GroupBucket) => boolean;
   onToggleBucket?: (bucket: GroupBucket) => void;
+  /** The balance to show for these accounts; the sum of their rows without it. */
+  renderFigure?: (accounts: AccountEntity[]) => ReactNode;
+  /** A second line under an account's name. */
+  renderDetail?: (account: AccountEntity) => ReactNode;
 };
 
 export function AccountTree({
@@ -30,6 +36,8 @@ export function AccountTree({
   isDragDisabled,
   isBucketOpen,
   onToggleBucket,
+  renderFigure,
+  renderDetail,
 }: AccountTreeProps) {
   const { dragAndDropHooks, isGroupDropZoneActive, isDraggingGroup } =
     useAccountTreeDragAndDrop({ side, buckets, isDisabled: isDragDisabled });
@@ -72,6 +80,8 @@ export function AccountTree({
                 account={account}
                 isClosed={side === 'closed'}
                 showSyncDot={showSyncDot}
+                figure={renderFigure?.([account])}
+                detail={renderDetail?.(account)}
               />
             ))
           ) : (
@@ -83,6 +93,8 @@ export function AccountTree({
               failedCount={bucket.failedCount}
               showSyncDot={showSyncDot}
               isDropZoneActive={isGroupDropZoneActive(bucket.group.id)}
+              renderFigure={renderFigure}
+              renderDetail={renderDetail}
             />
           ),
         )}

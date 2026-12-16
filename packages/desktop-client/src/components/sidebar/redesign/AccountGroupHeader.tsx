@@ -1,4 +1,5 @@
 import { useContext, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   Button,
   TreeItem,
@@ -46,6 +47,8 @@ type AccountGroupHeaderProps = {
   failedCount: number;
   showSyncDot: boolean;
   isDropZoneActive: boolean;
+  renderFigure?: (accounts: AccountEntity[]) => ReactNode;
+  renderDetail?: (account: AccountEntity) => ReactNode;
 };
 
 export function AccountGroupHeader({
@@ -55,6 +58,8 @@ export function AccountGroupHeader({
   failedCount,
   showSyncDot,
   isDropZoneActive,
+  renderFigure,
+  renderDetail,
 }: AccountGroupHeaderProps) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
@@ -174,13 +179,26 @@ export function AccountGroupHeader({
                 {!isExpanded && <CountPill count={accounts.length} />}
                 <SyncErrorRollup count={failedCount} />
                 <View style={{ flex: 1 }} />
-                <SidebarBalance
-                  binding={bindings.accountGroupBalance(
-                    group.id,
-                    side === 'off',
-                  )}
-                  style={{ fontSize: 11, color: groupLabelStyle.color }}
-                />
+                {renderFigure ? (
+                  <span
+                    style={{
+                      ...styles.tnum,
+                      fontSize: 12,
+                      color: groupLabelStyle.color,
+                      textAlign: 'right',
+                    }}
+                  >
+                    {renderFigure(accounts)}
+                  </span>
+                ) : (
+                  <SidebarBalance
+                    binding={bindings.accountGroupBalance(
+                      group.id,
+                      side === 'off',
+                    )}
+                    style={{ fontSize: 11, color: groupLabelStyle.color }}
+                  />
+                )}
               </>
             )}
             <DragHandle />
@@ -192,6 +210,8 @@ export function AccountGroupHeader({
           key={treeKeys.account(account.id)}
           account={account}
           showSyncDot={showSyncDot}
+          figure={renderFigure?.([account])}
+          detail={renderDetail?.(account)}
         />
       ))}
     </TreeItem>

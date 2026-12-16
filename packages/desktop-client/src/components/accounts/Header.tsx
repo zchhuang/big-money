@@ -66,6 +66,7 @@ type AccountHeaderProps = {
   workingHard: boolean;
   accountName: string;
   accountId?: string;
+  typeAccountIds?: ReadonlyArray<AccountEntity['id']>;
   account?: AccountEntity;
   filterId?: SavedFilter;
   savedFilters: TransactionFilterEntity[];
@@ -138,6 +139,7 @@ export function AccountHeader({
   workingHard,
   accountName,
   accountId,
+  typeAccountIds,
   account,
   filterId,
   savedFilters,
@@ -326,6 +328,7 @@ export function AccountHeader({
               balanceQuery={balanceQuery}
               showExtraBalances={showExtraBalances}
               onToggleExtraBalances={onToggleExtraBalances}
+              accountId={accountId}
               account={account}
               isFiltered={isFiltered}
               filteredAmount={filteredAmount}
@@ -334,7 +337,7 @@ export function AccountHeader({
 
           <BalanceHistoryGraph
             ref={graphRef}
-            accountId={accountId}
+            accountId={typeAccountIds ?? accountId}
             style={{
               height: 'calc(5vh + 5vw)',
               margin: 0,

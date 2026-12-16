@@ -16,16 +16,20 @@ import type { SyncedPrefs } from '@actual-app/core/types/prefs';
 // @ts-strict-ignore
 import { isValid as isDateValid, parse as parseDate } from 'date-fns';
 
-export function accountFilter(
-  accountId?:
-    | AccountEntity['id']
-    | 'onbudget'
-    | 'offbudget'
-    | 'closed'
-    | 'uncategorized',
-  field = 'account',
-) {
+/** Whose rows: an account, several, or a named view of the budget. */
+export type AccountView =
+  | AccountEntity['id']
+  | ReadonlyArray<AccountEntity['id']>
+  | 'onbudget'
+  | 'offbudget'
+  | 'closed'
+  | 'uncategorized';
+
+export function accountFilter(accountId?: AccountView, field = 'account') {
   if (accountId) {
+    if (typeof accountId !== 'string') {
+      return { [field]: { $oneof: [...accountId] } };
+    }
     if (accountId === 'onbudget') {
       return {
         $and: [
@@ -62,14 +66,7 @@ export function accountFilter(
   return null;
 }
 
-export function transactions(
-  accountId?:
-    | AccountEntity['id']
-    | 'onbudget'
-    | 'offbudget'
-    | 'closed'
-    | 'uncategorized',
-) {
+export function transactions(accountId?: AccountView) {
   let query = q('transactions').options({ splits: 'grouped' });
 
   const filter = accountFilter(accountId);

@@ -57,6 +57,10 @@ import type {
 } from '#components/transactions/table/columns';
 import { TransactionList } from '#components/transactions/TransactionList';
 import { validateAccountName } from '#components/util/accountValidation';
+import { WealthAlert } from '#components/wealth/WealthAlert';
+import { classLabel } from '#components/wealth/wealthLabels';
+import { isWealthClass } from '#components/wealth/wealthModel';
+import type { WealthClass } from '#components/wealth/wealthModel';
 import { useAccountPreviewTransactions } from '#hooks/useAccountPreviewTransactions';
 import { useAccounts } from '#hooks/useAccounts';
 import { SchedulesProvider } from '#hooks/useCachedSchedules';
@@ -97,6 +101,7 @@ import { updateNewTransactions } from '#transactions/transactionsSlice';
 
 import { AccountEmptyMessage } from './AccountEmptyMessage';
 import { AccountHeader } from './Header';
+import { useAccountsWealth } from './list/accountsWealth';
 
 type ConditionEntity = Partial<RuleConditionEntity> | TransactionFilterEntity;
 
@@ -220,6 +225,8 @@ type AccountInternalProps = {
     | 'offbudget'
     | 'uncategorized'
     | undefined;
+  /** The accounts of a type's view, whose rows no filter can name. */
+  typeAccountIds?: ReadonlyArray<AccountEntity['id']>;
   filterConditions: RuleConditionEntity[];
   showBalances?: boolean;
   showNetWorthChart: boolean;
@@ -470,9 +477,9 @@ class AccountInternal extends PureComponent<
   };
 
   makeRootTransactionsQuery = () => {
-    const accountId = this.props.accountId;
+    const { accountId, typeAccountIds } = this.props;
 
-    return queries.transactions(accountId);
+    return queries.transactions(typeAccountIds ?? accountId);
   };
 
   updateQuery(query: Query, isFiltered: boolean = false) {
@@ -614,7 +621,11 @@ class AccountInternal extends PureComponent<
     const accountId = this.props.accountId;
     const account = this.props.accounts.find(acct => acct.id === accountId);
 
-    this.props.onSyncAndDownload(account ? account.id : accountId);
+    // The server refreshes every connected account at once, so a type's
+    // view asks for all of them.
+    this.props.onSyncAndDownload(
+      account ? account.id : isWealthClass(accountId) ? undefined : accountId,
+    );
   };
 
   onImport = async () => {
@@ -1030,6 +1041,8 @@ class AccountInternal extends PureComponent<
         return t('Off Budget Accounts');
       } else if (id === 'uncategorized') {
         return t('Uncategorized');
+      } else if (isWealthClass(id)) {
+        return classLabel(t, id);
       } else if (!id) {
         return t('All Accounts');
       }
@@ -1789,11 +1802,7 @@ class AccountInternal extends PureComponent<
 
     const showEmptyMessage = !loading && !accountId && accounts.length === 0;
 
-    const isNameEditable = accountId
-      ? accountId !== 'onbudget' &&
-        accountId !== 'offbudget' &&
-        accountId !== 'uncategorized'
-      : false;
+    const isNameEditable = !!accountId && !SPECIAL_VIEW_IDS.includes(accountId);
 
     const balanceQuery = this.getBalanceQuery(accountId);
 
@@ -1836,6 +1845,7 @@ class AccountInternal extends PureComponent<
                 isNameEditable={isNameEditable ?? false}
                 workingHard={workingHard ?? false}
                 accountId={accountId}
+                typeAccountIds={this.props.typeAccountIds}
                 account={account}
                 filterId={filterId}
                 savedFilters={this.props.savedFilters}
@@ -1912,10 +1922,7 @@ class AccountInternal extends PureComponent<
                   showAccount={this.showAccountColumn()}
                   columnOrder={this.props.columnOrder}
                   allowReorder={
-                    !!accountId &&
-                    accountId !== 'offbudget' &&
-                    accountId !== 'onbudget' &&
-                    accountId !== 'uncategorized'
+                    !!accountId && !SPECIAL_VIEW_IDS.includes(accountId)
                   }
                   isAdding={this.state.isAdding}
                   isNew={this.isNew}
@@ -2016,6 +2023,32 @@ function AccountHack(props: AccountHackProps) {
 }
 
 export function Account() {
+  const { id } = useParams();
+  return isWealthClass(id) ? <AccountTypePage type={id} /> : <AccountView />;
+}
+
+function AccountTypePage({ type }: { type: WealthClass }) {
+  const wealth = useAccountsWealth();
+  if (wealth?.kind === 'failed') {
+    return (
+      <View style={{ ...styles.page, ...styles.pageContent }}>
+        <WealthAlert onRetry={wealth.retry}>
+          <Trans>Your accounts could not be loaded.</Trans>
+        </WealthAlert>
+      </View>
+    );
+  }
+  // Which accounts a type holds is Wealth's to say.
+  if (wealth?.kind !== 'ready') return null;
+  const ids = wealth.accounts
+    .filter(account => account.class === type)
+    .map(account => account.id)
+    .join();
+  return <AccountView key={ids} typeAccounts={ids} />;
+}
+
+/** `typeAccounts`: the IDs a type's view covers, as one string to compare. */
+function AccountView({ typeAccounts }: { typeAccounts?: string }) {
   const params = useParams();
   const location = useLocation();
 
@@ -2056,9 +2089,13 @@ export function Account() {
 
   const savedFiters = useTransactionFilters();
 
+  const typeAccountIds = useMemo(
+    () => typeAccounts?.split(','),
+    [typeAccounts],
+  );
   const schedulesQuery = useMemo(
-    () => getSchedulesQuery(params.id),
-    [params.id],
+    () => getSchedulesQuery(typeAccountIds ?? params.id),
+    [params.id, typeAccountIds],
   );
 
   const { mutate: reopenAccount } = useReopenAccountMutation();
@@ -2112,6 +2149,7 @@ export function Account() {
             filterConditions={filterConditions}
             categoryGroups={categoryGroups}
             accountId={params.id}
+            typeAccountIds={typeAccountIds}
             categoryId={location?.state?.categoryId}
             location={location}
             savedFilters={savedFiters}
