@@ -119,6 +119,8 @@ export function ManagePayeesWithData({
           payeeQueries.listOrphaned().queryKey,
           existing => applyChanges(changes, existing ?? []),
         );
+        // A new name can come with a rename rule.
+        await refetchRuleCounts();
       }}
       onMerge={async ([targetId, ...mergeIds]) => {
         await send('payees-merge', { targetId, mergeIds });

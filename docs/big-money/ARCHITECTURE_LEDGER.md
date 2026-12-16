@@ -1515,6 +1515,29 @@ Migration `1798300000000-inference-names`. Contract:
 - **Own transfers matched by the server stay out:** they are no spending. One it
   did not match is asked about, and the prompt asks for no category.
 
+### L045 — A merchant is its payee; the bank's names live in its rename rule
+
+**Status:** renames and merges implemented on `claude/payee-names-last`
+(2026-12-16). Aliases that ignore store numbers, search by the bank's name and
+suggested names are not built.
+
+- **Decision:** a merchant's identity is its payee ID, resolved through
+  `payee_mapping` after a merge. The payee's name is the alias. There is no
+  second store of merchants; a saved category for a merchant hangs off the
+  payee too.
+- **The bank's names** are the `imported_payee` values of the payee's rename
+  rule (stage `pre`, `oneOf`, one action that sets the payee). Rules sync, work
+  offline, can be read and edited under Rules, and undo with the change.
+- **Contract:** renaming a payee (`payees-batch-change`) or merging it
+  (`payees-merge`) adds its old name to that rule, in the same Undo. Only a name
+  found as a transaction's `imported_payee` is added, and not one that another
+  rename rule already has. `payees-merge` takes `keepBankNames: false` where the
+  person is asked instead.
+- **`imported_payee` is never changed.** For a business Plaid recognized it is
+  Plaid's merchant name; the statement text stays in the server's records.
+- **Rejected:** a table of aliases. It would need its own sync, undo and screen,
+  and would disagree with rules people already have.
+
 ### L032 — Wealth is home, computed from the ledger in the client
 
 - **Decision (2026-12-15, owner):** a budget opens on `/wealth`. A start page
