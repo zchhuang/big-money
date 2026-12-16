@@ -1345,12 +1345,20 @@ Code: `packages/loot-core/src/shared/schedule-month.ts` and
 - **Paid means a linked transaction.** A schedule stores only its next date, so
   the rest of the month comes from its recurrence, and what was paid from the
   transactions linked to it.
-- **Each payment is for exactly one date, decided over the whole history.** In
-  order, a payment goes to the date it is nearest, a day early counting as two
-  days late, so a monthly payment can be about ten days early or twenty late.
-  Two share a date only when no free one is about as near. The month is cut out
-  afterwards, so a date gives the same answer from every month. All linked
-  transactions are read for this (`getLinkedTransactionsQuery`).
+- **Each payment is for exactly one date, decided over the whole history.** Of
+  every way to match the payments to the dates, in order, the likeliest is
+  taken: payments near their dates, allowing for a habit of paying some days
+  early or late, few dates passed over, few paid twice. Two whole payments on
+  one date pay the one before it too when that is unpaid, or else the oldest
+  still owed; parts that come to about the expected amount stay together. The
+  month is cut out afterwards, so a date gives the same answer from every
+  month. All linked transactions are read for this
+  (`getLinkedTransactionsQuery`).
+- **Some histories cannot be told apart.** Paid five days early every week and
+  two days late every week are the same days. They are told apart when the
+  payments go back to the schedule's first date; otherwise the nearer reading
+  is taken, and a week paid early can show as due. In the same way, a date
+  skipped just before one paid twice reads as missed and paid late.
 - **A payment counts in the month of the date it is for**, not the month it was
   made: January's rent paid on December 30 is January's. A late bill leaves
   "left" when it is paid and counts in the month it was due. The current month
@@ -1378,7 +1386,7 @@ Rejected:
   empty for every month before it.
 - Matching inside one month, with a few dates around it: later payments piled
   onto its last date, and two months could both count a payment.
-- Giving a payment to the oldest date still owed: the answer would change once
+- Giving every payment to the oldest date still owed: the answer would change once
   the app moved the schedule on.
 
 ### L038 — The owner says what kind a schedule is; the app guesses only for loans
@@ -1408,6 +1416,26 @@ Rejected:
   outlive the schedule, and undo would miss it.
 - Guessing from merchant names or a model: it would put a guess in the totals
   of each kind.
+
+### L039 — Only a schedule's first owed date can be posted or skipped
+
+**Status:** implemented on `claude/w4-schedule-list` (2026-12-15, W4.3 M3).
+Code: `getNextOwed` in `packages/loot-core/src/shared/schedule-month.ts`, and
+`packages/loot-core/src/server/schedules/app.ts`.
+
+- **The engine keeps one place per schedule** (`next_date`), so dates are dealt
+  with in order. The first date from there that nothing paid yet (L037) is the
+  one that can be acted on; it is later than `next_date` from a payment until
+  the app's daily run.
+- **The page names the date, and the engine checks it.**
+  `schedule/post-transaction` and `schedule/skip-next-date` take an optional
+  `date`. The engine works out the first owed date itself and changes nothing
+  when it is another one (`date-changed`), so a page that is behind, or a second
+  click, cannot act on the wrong date. Skipping moves past the date named.
+- **A payment is offered only where it would count.** One dated today is refused
+  when it would be read as paying a different date.
+- **Without a `date` they act on `next_date`, as before.** The account pages
+  and the app's own posting still call them so.
 
 ## Boundaries still to decide
 

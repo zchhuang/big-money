@@ -8,6 +8,8 @@
   years, the chosen day in full, and what is due next; the totals, "Found for
   you" and filters are shared with the list. `buildCalendarMonth` in
   `expectedRows.ts` makes a row of every date.
+- **After review:** the earlier dates with no payment linked are listed under the
+  calendar too, and its rows follow L039 for posting and skipping.
 - **Checks:** see the PR's Testing section.
 - **Limits:** an overdue date is on its own day, so each has its own row there,
   where the list joins them. Only the earliest can be posted or skipped.

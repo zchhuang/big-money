@@ -73,6 +73,8 @@ export function ContextMenu() {
           onMenuSelect={handleMenuSelect}
           items={items as MenuItem[]}
           style={{ backgroundColor: theme.menuBackground }}
+          // Text too long for one line starts where the others do.
+          getItemStyle={() => ({ textAlign: 'left' })}
         />
       </Popover>
     </>

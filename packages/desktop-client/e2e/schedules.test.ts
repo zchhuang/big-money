@@ -258,7 +258,7 @@ test.describe('Schedules', () => {
     const today = page.getByRole('region', { name: /^Today/ });
     await schedulesPage.performAction(
       today.getByTestId('row').filter({ hasText: 'Phone bills' }),
-      'Post transaction',
+      'Post transaction today',
     );
     await expect(
       page.getByRole('grid').getByRole('button', {
@@ -341,5 +341,51 @@ test.describe('Schedules', () => {
     const menu = page.getByRole('menu');
     await expect(menu).toBeVisible();
     await expect(menu.getByRole('button', { name: 'Complete' })).toBeVisible();
+  });
+
+  test('posts and skips the date a row shows, oldest first', async () => {
+    await page.evaluate(async () => {
+      const { $send: send } = window as unknown as {
+        $send: (name: string, args?: object) => Promise<unknown>;
+      };
+      const account = await send('account-create', { name: 'Fixture Card' });
+      await send('schedule/create', {
+        schedule: { name: 'Fixture Lessons' },
+        conditions: [
+          { field: 'account', op: 'is', value: account },
+          { field: 'amount', op: 'is', value: -2000 },
+          {
+            field: 'date',
+            op: 'is',
+            value: { frequency: 'weekly', start: '2017-01-01' },
+          },
+        ],
+      });
+    });
+    const on = (day: string) =>
+      schedulesPage.getSchedule('Fixture Lessons').filter({
+        hasText: new RegExp(`${day}(?!\\d)`),
+      });
+
+    await schedulesPage.performAction(on('Jan 1'), 'Post transaction today');
+    await schedulesPage.openMenu(on('Jan 15'));
+    await expect(page.getByRole('menu')).toContainText(
+      'Post or skip Jan 8 first',
+    );
+    await expect(page.getByRole('menu')).not.toContainText('Post transaction');
+    await page.keyboard.press('Escape');
+
+    await schedulesPage.performAction(
+      on('Jan 8'),
+      'Post transaction for Jan 8',
+    );
+    await schedulesPage.performAction(on('Jan 15'), 'Skip Jan 15');
+    await schedulesPage.openMenu(on('Jan 22'));
+    await expect(page.getByRole('menu')).toContainText('Skip Jan 22');
+    await page.keyboard.press('Escape');
+
+    await schedulesPage.showPaid();
+    await expect(on('Jan 1').filter({ hasText: 'paid' })).toHaveCount(1);
+    await expect(on('Jan 8').filter({ hasText: 'paid' })).toHaveCount(1);
   });
 });

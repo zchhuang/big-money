@@ -1,3 +1,4 @@
+import * as monthUtils from '@actual-app/core/shared/months';
 import type { ScheduleTransaction } from '@actual-app/core/shared/schedule-month';
 import type { ScheduleEntity } from '@actual-app/core/types/models';
 import { describe, expect, it } from 'vitest';
@@ -118,19 +119,16 @@ describe('where a schedule is listed', () => {
       ]),
     ).toEqual([
       ['paid', '2026-12-12', -950, false],
-      ['after', '2027-01-12', -1000, false],
+      ['after', '2027-01-12', -1000, true],
     ]);
   });
 
   it('still lists a schedule with no date, and keeps completed ones apart', () => {
     const payments = build([
-      schedule('dateless', null),
+      schedule('dateless', null, { _date: undefined }),
       schedule('over', '2026-12-20', { completed: true }),
     ]);
-    expect(groupsOf(payments)).toEqual([
-      'dateless unmatched 2026-12-05',
-      'dateless after ',
-    ]);
+    expect(groupsOf(payments)).toEqual(['dateless after ']);
     expect(payments.completed.map(({ key }) => key)).toEqual(['over']);
   });
 });
@@ -212,6 +210,111 @@ describe('a month on the calendar', () => {
       -1000,
     );
   });
+});
+
+describe('the one date that can be posted or skipped', () => {
+  const owedBy = (payments: ReturnType<typeof build>) =>
+    payments.rows.map(({ date, isNext, owed }) => [date, isNext, owed?.date]);
+
+  it('is the next one, once the one the app waits on is paid', () => {
+    // December was posted; the app still waits on it until its daily run.
+    expect(
+      owedBy(
+        build([schedule('a', '2026-12-10')], {
+          transactions: [payment('2026-12-10')],
+        }),
+      ),
+    ).toEqual([
+      ['2026-12-10', false, '2027-01-10'],
+      ['2027-01-10', true, '2027-01-10'],
+    ]);
+  });
+
+  it('is the oldest one still owed', () => {
+    const { rows } = build([schedule('a', '2026-10-10')], {
+      today: '2026-12-01',
+      transactions: [payment('2026-10-10')],
+    });
+    expect(
+      rows
+        .filter(({ group }) => group !== 'earlier')
+        .map(({ date, isNext }) => [date, isNext]),
+    ).toEqual([
+      ['2026-11-10', true],
+      ['2026-12-10', false],
+    ]);
+  });
+
+  it.each([
+    // Too far ahead for a payment today to be for it.
+    ['2027-03-05', { canPost: true, canPostToday: false, canSkip: true }],
+    ['2026-12-17', { canPost: true, canPostToday: true, canSkip: true }],
+  ])('can be paid today only when that would be for it (%s)', (date, can) => {
+    expect(build([schedule('a', date)]).rows[0].owed).toEqual({ date, ...can });
+  });
+
+  it('cannot be skipped when it is the last', () => {
+    const { rows } = build([
+      schedule('once', '2026-12-20', { _date: '2026-12-20' }),
+    ]);
+    expect(rows[0].owed).toMatchObject({ date: '2026-12-20', canSkip: false });
+  });
+});
+
+it('lists earlier dates the app moved past, for a year back', () => {
+  // October and November were owed, and one payment came on December 3. Then
+  // the daily run moved on to the first date from today.
+  const { rows, figures } = build(
+    [
+      schedule('a', '2027-01-10', {
+        _date: { frequency: 'monthly', start: '2026-10-10' },
+      }),
+      schedule('old', '2026-12-20', {
+        _date: { frequency: 'monthly', start: '2024-01-20' },
+      }),
+    ],
+    { transactions: [payment('2026-12-03')] },
+  );
+  const earlier = rows.filter(({ group }) => group === 'earlier');
+  expect(
+    earlier.filter(row => row.schedule.id === 'a').map(({ date }) => date),
+  ).toEqual(['2026-10-10']);
+  expect(
+    earlier.filter(row => row.schedule.id === 'old').map(({ date }) => date),
+  ).toEqual(
+    Array.from({ length: 12 }, (_, index) =>
+      monthUtils.addMonths('2025-12', index).concat('-20'),
+    ),
+  );
+  // They are said, not added up.
+  expect(figures.left).toMatchObject({ amount: -1000, count: 1 });
+});
+
+it('still has a next date when payments were made months ahead', () => {
+  const { rows } = build([schedule('a', '2026-12-10')], {
+    transactions: [12, 1, 2, 3, 4].map(month =>
+      payment(
+        `${month === 12 ? 2026 : 2027}-${String(month).padStart(2, '0')}-10`,
+      ),
+    ),
+  });
+  expect(rows.at(-1)).toMatchObject({ group: 'after', date: '2027-05-10' });
+});
+
+it('keeps a schedule with no dates left apart from what is due next', () => {
+  const over = schedule('a', '2026-11-05', {
+    _date: {
+      frequency: 'monthly',
+      start: '2026-10-05',
+      endMode: 'after_n_occurrences',
+      endOccurrences: 2,
+    },
+  });
+  const { rows, completed } = build([over], {
+    transactions: [payment('2026-10-05'), payment('2026-11-05')],
+  });
+  expect(rows).toEqual([]);
+  expect(completed.map(({ key }) => key)).toEqual(['a']);
 });
 
 describe('filters', () => {
