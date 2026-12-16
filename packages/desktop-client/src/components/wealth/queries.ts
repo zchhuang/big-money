@@ -7,6 +7,7 @@ import {
   readWealthLedger,
 } from '@actual-app/core/shared/wealth/readLedger';
 import type { LedgerReader } from '@actual-app/core/shared/wealth/readLedger';
+import { isNotServed } from '@actual-app/core/shared/wealth/wealthSources';
 import type {
   WealthLedger,
   WealthSources,
@@ -15,17 +16,6 @@ import type { AccountEntity } from '@actual-app/core/types/models';
 import { queryOptions } from '@tanstack/react-query';
 
 import { aqlQuery } from '#queries/aqlQuery';
-
-// As the portfolio and the inbox: no server behind this budget, or no bank
-// connections on it, is not a failure. The page works from the budget alone.
-// A session that ended is one: the accounts are there, and cannot be read.
-const NOT_SERVED = new Set([
-  'budget-not-synced',
-  'no-server',
-  'financial-not-configured',
-  'financial-invalid-configuration',
-  'plaid-not-configured',
-]);
 
 /**
  * One of the server's answers: what it said, `none` when nothing serves it,
@@ -40,7 +30,7 @@ async function readPart<T, None>(
   try {
     const result = await request;
     if (!('error' in result)) return { data: result.data, failure: null };
-    if (NOT_SERVED.has(result.error)) return { data: none, failure: null };
+    if (isNotServed(result.error)) return { data: none, failure: null };
     failure = result.error;
   } catch {
     failure = 'internal';

@@ -3,7 +3,11 @@
 // this budget; the session still names the budget so the server can check it.
 import { getCurrentAccountUserId } from '#server/budgetfiles/ownership';
 import { del, getJSON, post } from '#server/post';
-import type { BankConnectionEntity, BankConnectionLink } from '#types/models';
+import type {
+  BankConnectionEntity,
+  BankConnectionFreshness,
+  BankConnectionLink,
+} from '#types/models';
 
 import { session, settle } from './session';
 import type { FinancialResult } from './session';
@@ -45,6 +49,13 @@ export async function getBankConnectionLinkScope(): Promise<
 export async function getBankConnections() {
   return plaid<BankConnectionEntity[]>((url, headers) =>
     getJSON(url + '/connections', headers),
+  );
+}
+
+/** How fresh each connection is: all that a read-only key may ask. */
+export async function getBankFreshness() {
+  return plaid<BankConnectionFreshness[]>((url, headers) =>
+    getJSON(url + '/freshness', headers),
   );
 }
 

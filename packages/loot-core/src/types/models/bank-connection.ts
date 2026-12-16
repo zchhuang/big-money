@@ -46,6 +46,14 @@ export type BankConnectionEntity = {
   investments: 'collected' | 'can_add' | null;
 };
 
+/** How fresh a connection is, and no more: what a read-only key may learn. */
+export type BankConnectionFreshness = {
+  provider: BankConnectionEntity['provider'];
+  connectionId: string;
+  institution: { name: string | null };
+  health: Pick<BankConnectionHealth, 'state' | 'lastSuccessAt'>;
+};
+
 /** How far back a connection's investment activity reaches. */
 export type BankConnectionHistory = {
   /** The earliest date the activity covers; null before any read. */

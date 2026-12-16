@@ -36,6 +36,19 @@ changing it.
 anything that only reads: with a login, even `accounts list` can post a
 scheduled payment that is due.
 
+## Big Money: questions for an assistant
+
+`actual ask` and `actual mcp` answer the questions in loot-core's `shared/ask/`
+with a read-only key ([ASSISTANT_ACCESS.md](../../docs/big-money/ASSISTANT_ACCESS.md)).
+
+- **Work figures out in `shared/ask/`, with the app's own calculation.** This
+  package only carries questions and answers.
+- **Nothing but the protocol goes to standard output** in `mcp`.
+- **The person sets what is shared** (`--rows`, `--hide-accounts`); never make it
+  an argument of a question.
+- **Use the engine `withConnection` passes on.** `api.internal` is always null in
+  the built CLI.
+
 ## Commands
 
 Run from the repository root.

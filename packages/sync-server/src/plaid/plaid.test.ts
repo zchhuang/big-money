@@ -1801,6 +1801,27 @@ describe('connection health and refresh routes', () => {
     return result.body.data;
   }
 
+  it('tells a read-only key how fresh a connection is, and nothing else', async () => {
+    applyJobsSchema(db);
+    seedWithInstitution();
+    const system = createJobs({
+      db,
+      definitions: [connector(async () => undefined)],
+    });
+    const result = await request(server(system))
+      .get('/freshness')
+      .set('x-actual-token', 'valid-token')
+      .expect(200);
+    expect(result.body.data).toEqual([
+      {
+        provider: 'plaid',
+        connectionId: itemId,
+        institution: { name: 'First Platypus Bank' },
+        health: { state: 'pending', lastSuccessAt: null },
+      },
+    ]);
+  });
+
   it('lists each connection with its institution and health, from pending to healthy to action needed', async () => {
     applyJobsSchema(db);
     let fail = false;

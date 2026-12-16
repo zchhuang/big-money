@@ -1641,7 +1641,15 @@ Names suggested by AI are on `claude/suggest-payee-names`.
 - **Not limited to totals:** budgets are files, and the server cannot open an
   encrypted one, so a key opens whole budgets. Sending less is for the tools
   built on it.
-- **Out of reach:** bank connections and records, AI, alerts, backups, settings,
+- **Figures no budget holds** come from four reads on the list: the bank
+  accounts, the portfolio overview and holdings, and `/plaid/freshness`, made for
+  this, which gives a connection's name, state and last refresh only.
+- **Assistants ask questions, not queries** (`shared/ask/`). The CLI offers them
+  as `actual ask` and over stdio to Claude (`actual mcp`). Totals by default;
+  single transactions only when the person starts it with `--rows`. The protocol
+  is written out in `packages/cli/src/ask/mcp.ts` rather than taken from the MCP
+  SDK, which brings a web server for the few messages needed.
+- **Out of reach:** bank sign-ins and records, AI, alerts, backups, settings,
   and the account's email.
 
 ### L052 — A figure the app shows is worked out where a reader can reach it

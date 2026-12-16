@@ -1,4 +1,7 @@
-import { q } from '@actual-app/core/shared/query';
+import {
+  readOwedAccounts,
+  toScheduleAccounts,
+} from '@actual-app/core/shared/schedule-accounts';
 import type { ScheduleAccounts } from '@actual-app/core/shared/schedule-kind';
 import { useQuery } from '@tanstack/react-query';
 
@@ -7,8 +10,6 @@ import { useSelector } from '#redux';
 
 import { useAccounts } from './useAccounts';
 import { usePayees } from './usePayees';
-
-type AccountDay = { account: string; date: string; amount: number };
 
 /**
  * What tells one kind of schedule from another: the accounts behind transfer
@@ -26,7 +27,7 @@ export function useScheduleAccounts(): ScheduleAccounts | null {
     .map(account => account.id);
   const { data: owed } = useQuery({
     queryKey: ['schedules', 'owed-accounts', offBudget],
-    queryFn: () => readOwedAccounts(offBudget),
+    queryFn: () => readOwedAccounts(aqlQuery, offBudget),
     enabled: accounts != null,
     placeholderData: previous => previous,
   });
@@ -34,39 +35,10 @@ export function useScheduleAccounts(): ScheduleAccounts | null {
   if (accounts == null || payees == null || owed == null) {
     return null;
   }
-  return {
-    transferAccounts: new Map(
-      payees.flatMap(payee =>
-        payee.transfer_acct ? [[payee.id, payee.transfer_acct]] : [],
-      ),
-    ),
-    // What the owner said on the Wealth page comes first.
-    loanAccounts: new Set(
-      accounts
-        .filter(({ id }) => {
-          const chosen = prefs[`wealth-class-${id}`];
-          return chosen ? chosen === 'loan' : owed.includes(id);
-        })
-        .map(({ id }) => id),
-    ),
-  };
-}
-
-/** Off-budget accounts whose first balance was below zero, as a loan's is. */
-async function readOwedAccounts(accountIds: string[]): Promise<string[]> {
-  if (accountIds.length === 0) {
-    return [];
-  }
-  const { data }: { data: AccountDay[] } = await aqlQuery(
-    q('transactions')
-      .filter({ account: { $oneof: accountIds } })
-      .groupBy(['account', 'date'])
-      .orderBy({ date: 'asc' })
-      .select(['account', 'date', { amount: { $sum: '$amount' } }]),
-  );
-  return accountIds.filter(
-    id =>
-      (data.find(day => day.account === id && day.amount !== 0)?.amount ?? 0) <
-      0,
-  );
+  return toScheduleAccounts({
+    accounts,
+    payees,
+    owed,
+    choiceOf: id => prefs[`wealth-class-${id}`],
+  });
 }

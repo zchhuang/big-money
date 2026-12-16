@@ -146,7 +146,7 @@ export function AssistantAccess() {
       <SettingsRow
         title={t('Read-only keys')}
         description={t(
-          'A key can read everything in your budgets, including payees and notes. It cannot change anything or reach your bank connections and settings. Changing your password ends every key.',
+          'A key can read everything in your budgets, including payees and notes, and what your connected accounts and investments are worth. It cannot change anything, or reach your bank sign-ins and settings. Changing your password ends every key.',
         )}
       >
         {newKey && <NewKey value={newKey} onClose={() => setNewKey(null)} />}

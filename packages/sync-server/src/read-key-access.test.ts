@@ -179,6 +179,10 @@ const OPENED = new Set([
   'GET /sync/download-user-file',
   'POST /sync/user-get-key',
   'POST /sync/sync',
+  'POST /financial/accounts',
+  'POST /financial/portfolio/overview',
+  'POST /financial/portfolio/holdings',
+  'GET /plaid/freshness',
 ]);
 
 beforeEach(() => {
@@ -340,6 +344,7 @@ describe('what a read key opens', () => {
       'POST /account/read-keys',
       'DELETE /account/read-keys/some-id',
       'GET /plaid/status',
+      'GET /plaid/connections',
       'POST /financial/accounts/some-id/map',
       'PATCH /inference/settings',
       'POST /backups/key',

@@ -3,6 +3,7 @@ import { collectionThrough } from '#shared/account-collections';
 import type {
   AccountEntity,
   BankConnectionEntity,
+  BankConnectionFreshness,
   FinancialAccountListEntity,
   PortfolioOverview,
 } from '#types/models';
@@ -45,11 +46,21 @@ export type WealthLedger = {
   today: string;
 };
 
+/** What has to be known of a connection to count its accounts. */
+export type ConnectionReading = Pick<
+  BankConnectionFreshness,
+  'connectionId'
+> & {
+  health: Pick<BankConnectionFreshness['health'], 'state'>;
+};
+
 /** What the server knows about where the accounts come from. */
-export type WealthSources = {
+export type WealthSources<
+  Connection extends ConnectionReading = BankConnectionEntity,
+> = {
   /** Null when it could not be read: not the same as having none. */
   accounts: FinancialAccountListEntity[] | null;
-  connections: BankConnectionEntity[] | null;
+  connections: Connection[] | null;
   portfolio: PortfolioOverview | null;
   /** What could not be read now, and why. */
   failures: Array<{
@@ -58,10 +69,25 @@ export type WealthSources = {
   }>;
 };
 
+// No server behind this budget, or no bank connections on it, is not a
+// failure: the figures come from the budget alone.
+const NOT_SERVED = new Set([
+  'budget-not-synced',
+  'no-server',
+  'financial-not-configured',
+  'financial-invalid-configuration',
+  'plaid-not-configured',
+]);
+
+/** Whether a refusal says there is nothing to read, not that it failed. */
+export function isNotServed(reason: string) {
+  return NOT_SERVED.has(reason);
+}
+
 /** The bank accounts that fill each budget account. */
-export function linksByAccount(sources: WealthSources) {
+export function linksByAccount({ accounts }: Pick<WealthSources, 'accounts'>) {
   const links = new Map<AccountEntity['id'], FinancialAccountListEntity[]>();
-  for (const account of sources.accounts ?? []) {
+  for (const account of accounts ?? []) {
     const id = account.actualAccountId;
     if (id) links.set(id, [...(links.get(id) ?? []), account]);
   }
@@ -75,7 +101,7 @@ export function linksByAccount(sources: WealthSources) {
  */
 export function isConnected(
   account: FinancialAccountListEntity,
-  connections: readonly BankConnectionEntity[] | null,
+  connections: readonly ConnectionReading[] | null,
 ): boolean {
   return account.connections.some(
     ({ provider, connectionId }) =>
@@ -92,7 +118,7 @@ export function isConnected(
  */
 export function isReporting(
   account: FinancialAccountListEntity,
-  connections: readonly BankConnectionEntity[] | null,
+  connections: readonly ConnectionReading[] | null,
 ): boolean {
   return account.connections.some(({ provider, connectionId }) => {
     if (collectionThrough(account, provider, connectionId)?.missing) {

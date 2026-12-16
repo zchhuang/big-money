@@ -85,6 +85,7 @@ import {
   completeBankConnectionLink,
   getBankConnectionLinkScope,
   getBankConnections,
+  getBankFreshness,
   loadBankConnectionHistory,
   refreshBankConnection,
   removeBankConnection,
@@ -136,6 +137,7 @@ export type FinancialHandlers = {
   'alerts-channel-test': typeof testAlertChannel;
   'alerts-channel-remove': typeof removeAlertChannel;
   'bank-connections-get': typeof getBankConnections;
+  'bank-freshness-get': typeof getBankFreshness;
   'bank-connection-link-scope': typeof getBankConnectionLinkScope;
   'bank-connection-link': typeof startBankConnectionLink;
   'bank-connection-link-complete': typeof completeBankConnectionLink;
@@ -1272,6 +1274,7 @@ app.method('alerts-channel-key', replaceAlertChannelKey);
 app.method('alerts-channel-test', testAlertChannel);
 app.method('alerts-channel-remove', removeAlertChannel);
 app.method('bank-connections-get', getBankConnections);
+app.method('bank-freshness-get', getBankFreshness);
 app.method('bank-connection-link-scope', getBankConnectionLinkScope);
 app.method('bank-connection-link', startBankConnectionLink);
 app.method('bank-connection-link-complete', completeBankConnectionLink);

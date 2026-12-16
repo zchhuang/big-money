@@ -19,7 +19,7 @@ import {
 import { cancelBackfill, enqueueBackfill } from './backfill';
 import { createPlaidClient } from './client';
 import { readPlaidConfig } from './config';
-import { plaidConnections } from './connections';
+import { connectionFreshness, plaidConnections } from './connections';
 import { createPlaidService, plaidErrorCode } from './service';
 import { createPlaidIngestion } from './source';
 import { createPlaidStore } from './store';
@@ -232,6 +232,12 @@ export function createPlaidRouter(
       profileId,
       id => service.activityHistory(profileId, id),
       id => service.investmentsState(profileId, id),
+    ),
+  );
+  // The same list for a read-only key: how fresh each one is, and no more.
+  route('get', '/freshness', (_req, service, profileId) =>
+    plaidConnections(service.list(profileId), resolveJobs(), profileId).map(
+      connectionFreshness,
     ),
   );
   // "Refresh now": queues the same job the schedule runs, or joins it.
