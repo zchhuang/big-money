@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   decimalToPrice,
   decimalToQuantity,
+  normalizeQuantity,
   validatePrice,
   validateQuantity,
 } from './numbers';
@@ -98,5 +99,12 @@ describe('exact quantities and prices', () => {
     expect(() =>
       validatePrice({ code: 'USD', units: '1', scale: 18 }),
     ).not.toThrow();
+  });
+});
+
+it('keeps a zero written with decimals a zero', () => {
+  expect(normalizeQuantity({ units: '0', scale: 3 })).toEqual({
+    units: '0',
+    scale: 0,
   });
 });

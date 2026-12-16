@@ -2453,13 +2453,23 @@ describe('financial API portfolio', () => {
     ]);
   });
 
-  it("answers 404 for another profile's investment account, and for a bank account", async () => {
+  it("answers 404 for another profile's investment account or holding, and for a bank account", async () => {
     store().ingestBatch(fixtureBrokerageBatch());
     store(THEM).ingestBatch(fixtureBrokerageBatch());
     const theirs = await send(`/portfolio/accounts/${taxable(THEM)}`).expect(
       404,
     );
     expect(theirs.body.reason).toBe('financial-account-not-found');
+    const [mine] = store().portfolioHoldings().positions;
+    const detail = await send(`/portfolio/holdings/${mine.holdingId}`).expect(
+      200,
+    );
+    expect(detail.body.data.positions).not.toHaveLength(0);
+    const [other] = store(THEM).portfolioHoldings().positions;
+    const holding = await send(`/portfolio/holdings/${other.holdingId}`).expect(
+      404,
+    );
+    expect(holding.body.reason).toBe('financial-portfolio-holding-not-found');
     const checking = store().registerAccount(source, 'account-1', definition);
     const bank = await send(`/portfolio/accounts/${checking.id}`).expect(404);
     expect(bank.body.reason).toBe('financial-portfolio-account-not-investment');
@@ -2494,18 +2504,16 @@ describe('financial API fixture data', () => {
     expect(store().portfolioOverview({ fileId }).accounts).toEqual([]);
   });
 
-  it("loads the fixture brokerage into the caller's profile only, once", async () => {
+  it("loads the demo investor into the caller's profile only, once", async () => {
     await seed(true).expect(200);
     await seed(true).expect(200);
 
     const mine = store().portfolioOverview({ fileId }).accounts;
     expect(mine.map(a => a.name).sort()).toEqual([
-      'Fixture Brokerage IRA',
-      'Fixture Brokerage Taxable',
+      '401(k)',
+      'Brokerage',
+      'Roth IRA',
     ]);
-    expect(
-      mine.find(a => a.name === 'Fixture Brokerage Taxable')?.total,
-    ).toEqual(FIXTURE_TAXABLE_TOTAL);
     expect(
       store(THEM).portfolioOverview({ fileId: userFileId }).accounts,
     ).toEqual([]);

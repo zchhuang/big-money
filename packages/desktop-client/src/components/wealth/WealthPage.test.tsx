@@ -376,6 +376,17 @@ describe('WealthPage', () => {
     expect(screen.getByRole('note')).toHaveTextContent('balance unknown');
   });
 
+  it('opens the portfolio from its investments, and from nothing else', async () => {
+    renderPage({}, '/wealth/made-of');
+    const table = await screen.findByRole('table', {
+      name: 'Balances by month',
+    });
+    const links = within(table).getAllByRole('link');
+    expect(
+      links.map(link => [link.textContent, link.getAttribute('href')]),
+    ).toEqual([['Investments', '/portfolio']]);
+  });
+
   it('explains a month, and calls unknown what it cannot', async () => {
     renderPage({}, '/wealth/moved');
     expect(

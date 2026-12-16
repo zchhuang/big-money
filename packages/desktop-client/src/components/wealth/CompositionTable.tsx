@@ -6,6 +6,7 @@ import { theme } from '@actual-app/components/theme';
 import { css } from '@emotion/css';
 
 import { Swatch } from '#components/charts/Swatch';
+import { PortfolioLink } from '#components/portfolio/PortfolioLink';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useFormat } from '#hooks/useFormat';
 
@@ -131,7 +132,14 @@ export function CompositionTable({ months, classes }: CompositionTableProps) {
               <th scope="row">
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <Swatch color={CLASS_COLORS[entry]} />
-                  {classLabel(t, entry)}
+                  {entry === 'investment' ? (
+                    // Its accounts and holdings are the Portfolio page's.
+                    <PortfolioLink to="/portfolio">
+                      {classLabel(t, entry)}
+                    </PortfolioLink>
+                  ) : (
+                    classLabel(t, entry)
+                  )}
                 </span>
               </th>
               {figures(
