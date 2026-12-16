@@ -102,8 +102,9 @@ is sent, not even the direction of money. Which names may go follows the rules
 above: task `suggest-names`, class `merchant`, for recognized businesses, and
 `suggest-any-names`, class `names`, once every name may be sent.
 
-- Nothing is asked until the owner presses the button, and nothing is renamed
-  until they accept. The list can be changed or dismissed, and one undo takes
+- The button first says what goes and to whom. Nothing is asked until the owner
+  presses Ask AI there, never in the background, and nothing is renamed until
+  they accept. The list can be changed or dismissed, and one undo takes
   all of it back.
 - A payee with a rename rule was named by the owner and is neither asked about
   nor changed (`server/payees/suggest-names.ts` in `loot-core`). A dismissed one

@@ -11,6 +11,7 @@ import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
 import type { PayeeNameSuggestions } from '@actual-app/core/server/payees/suggest-names';
+import type { AiFailure, AiSettings } from '@actual-app/core/types/models';
 import { useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -28,6 +29,17 @@ import { undo } from '#undo';
 import { describeNamesStopped } from './describeNamesStopped';
 import { SuggestedNameRow } from './SuggestedNameRow';
 import type { NameChoice } from './SuggestedNameRow';
+import { WhatNamesAreSent } from './WhatNamesAreSent';
+
+/** What stands in the way of asking, as the server would say it. */
+function whyNotAsk(settings: AiSettings): AiFailure | null {
+  if (!settings.enabled) return { reason: 'off', problem: null };
+  return settings.provider === 'gemini' &&
+    settings.geminiTier === 'free' &&
+    !settings.freeMerchantConsent
+    ? { reason: 'not-allowed', problem: 'consent-needed' }
+    : null;
+}
 
 /** Names the AI suggests for payees that still go by the bank's wording. */
 export function SuggestNamesModal() {
@@ -35,6 +47,9 @@ export function SuggestNamesModal() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [settings, setSettings] = useState<AiSettings | null>(null);
+  const [blocked, setBlocked] = useState<AiFailure | null>(null);
+  const [isAsking, setIsAsking] = useState(false);
   const [result, setResult] = useState<PayeeNameSuggestions | null>(null);
   const [choices, setChoices] = useState<NameChoice[]>([]);
   const [isSaving, setIsSaving] = useState(false);
@@ -42,18 +57,15 @@ export function SuggestNamesModal() {
 
   useEffect(() => {
     let isCurrent = true;
-    send('payees-suggest-names').then(
+    send('inference-settings-get').then(
       found => {
         if (!isCurrent) return;
-        setResult(found);
-        setChoices(
-          found.suggestions.map(suggestion => ({
-            suggestion,
-            name: suggestion.name,
-            isUsed: true,
-            isDismissed: false,
-          })),
-        );
+        if ('error' in found) {
+          setBlocked({ reason: 'no-server', problem: found.error });
+        } else {
+          setSettings(found.data);
+          setBlocked(whyNotAsk(found.data));
+        }
       },
       () => isCurrent && setHasFailed(true),
     );
@@ -61,6 +73,26 @@ export function SuggestNamesModal() {
       isCurrent = false;
     };
   }, []);
+
+  async function ask() {
+    setIsAsking(true);
+    setHasFailed(false);
+    try {
+      const found = await send('payees-suggest-names');
+      setResult(found);
+      setChoices(
+        found.suggestions.map(suggestion => ({
+          suggestion,
+          name: suggestion.name,
+          isUsed: true,
+          isDismissed: false,
+        })),
+      );
+    } catch {
+      setHasFailed(true);
+    }
+    setIsAsking(false);
+  }
 
   function change(index: number, changes: Partial<NameChoice>) {
     setChoices(current =>
@@ -123,8 +155,9 @@ export function SuggestNamesModal() {
     }
   }
 
-  const stopped = result?.stopped && describeNamesStopped(t, result.stopped);
-  const isLoading = !result && !hasFailed;
+  const failure = result?.stopped ?? blocked;
+  const stopped = failure && describeNamesStopped(t, failure);
+  const canAsk = settings !== null && !blocked && !result;
 
   return (
     <Modal
@@ -137,7 +170,8 @@ export function SuggestNamesModal() {
             title={t('Suggest names')}
             rightContent={<ModalCloseButton onPress={() => state.close()} />}
           />
-          {isLoading && (
+          {canAsk && !isAsking && <WhatNamesAreSent settings={settings} />}
+          {isAsking && (
             <View
               role="status"
               style={{
@@ -234,6 +268,11 @@ export function SuggestNamesModal() {
                 }}
               >
                 <Trans>Open Settings</Trans>
+              </Button>
+            )}
+            {canAsk && (
+              <Button variant="primary" isDisabled={isAsking} onPress={ask}>
+                <Trans>Ask AI</Trans>
               </Button>
             )}
             {choices.length > 0 && (
