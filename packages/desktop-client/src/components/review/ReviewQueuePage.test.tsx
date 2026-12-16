@@ -88,6 +88,7 @@ function serve(
           batch: 'b-new',
           applied: (args as { items: { id: string }[] }).items.map(i => i.id),
           failed: [],
+          saved: [],
         };
       case 'categorization-reject':
         return { failed: [] };
@@ -161,7 +162,7 @@ describe('ReviewQueuePage', () => {
       expect(calls).toContainEqual({
         name: 'categorization-approve',
         // With what is on screen, so that nothing else can be applied.
-        args: { items: [{ id: 't-market', shown: 'food' }] },
+        args: { items: [{ id: 't-market', shown: 'food' }], seen: true },
       }),
     );
     await userEvent.keyboard('d');
@@ -171,6 +172,37 @@ describe('ReviewQueuePage', () => {
         args: { items: [{ id: 't-market', shown: 'food' }] },
       }),
     );
+  });
+
+  it.each([
+    [
+      [{ payee: 'Fixture Market', category: 'Groceries' }],
+      'Categorized 1 transaction. Fixture Market goes to Groceries from now on. You can change this in Rules.',
+    ],
+    [
+      [
+        { payee: 'Fixture Market', category: 'Groceries' },
+        { payee: 'Fixture Air', category: 'Travel' },
+      ],
+      'Categorized 1 transaction. Saved the category of 2 payees for next time. You can change these in Rules.',
+    ],
+  ])('says what was saved for next time', async (saved, text) => {
+    serve(
+      { items: [market], undo: null },
+      {
+        'categorization-approve': async () => ({
+          batch: 'b',
+          applied: ['t-market'],
+          failed: [],
+          saved,
+        }),
+      },
+    );
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Accept 1 suggestion' }),
+    );
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it('accepts every suggestion as shown, and says when one had changed', async () => {
@@ -202,6 +234,7 @@ describe('ReviewQueuePage', () => {
           batch: 'b',
           applied: ['t-market'],
           failed: [{ id: 't-air', error: 'suggestion-changed' }],
+          saved: [],
         };
       },
     });
@@ -216,6 +249,7 @@ describe('ReviewQueuePage', () => {
           { id: 't-market', shown: 'food' },
           { id: 't-air', shown: 'travel' },
         ],
+        seen: true,
       },
     });
     expect(
@@ -231,7 +265,8 @@ describe('ReviewQueuePage', () => {
       {
         'categorization-approve': () =>
           new Promise(resolve => {
-            finish = () => resolve({ batch: 'b', applied: [], failed: [] });
+            finish = () =>
+              resolve({ batch: 'b', applied: [], failed: [], saved: [] });
           }),
       },
     );
@@ -294,6 +329,7 @@ describe('ReviewQueuePage', () => {
             { id: 't-market', category: 'travel' },
             { id: 't-refund', category: 'travel' },
           ],
+          seen: true,
         },
       }),
     );

@@ -1037,46 +1037,82 @@ export async function updateCategoryRules(transactions) {
 
   await batchMessages(async () => {
     for (const [payeeId, category] of categoriesToSet.entries()) {
-      const ruleSetters = [
-        ...getIsSetterRules(null, 'payee', 'category', {
-          condValue: payeeId,
-        }),
-      ];
-
-      if (ruleSetters.length > 0) {
-        // If there are existing rules, change all of them to the new
-        // category (if they aren't already using it). We set all of
-        // them because it's possible that multiple rules exist
-        // because 2 clients made them independently. Not really a big
-        // deal, but to make sure our update gets applied set it to
-        // all of them
-        for (const rule of ruleSetters) {
-          const action = rule.actions[0];
-          if (action.value !== category) {
-            await updateRule({
-              ...rule,
-              actions: [{ ...action, value: category }],
-            });
-          }
-        }
-      } else if (
-        !getOneOfSetterRules(null, 'payee', 'category', {
-          condValue: payeeId,
-          actionValue: category,
-        }).next().value
-      ) {
-        // No existing rules (and no "one of" rule that already sets this
-        // category for the payee), so create one
-        const newRule = new Rule({
-          stage: null,
-          conditionsOp: 'and',
-          conditions: [{ op: 'is', field: 'payee', value: payeeId }],
-          actions: [{ op: 'set', field: 'category', value: category }],
-        });
-        await insertRule(newRule.serialize());
-      }
+      await setCategoryRule(payeeId, category);
     }
   });
+}
+
+/** A rule that was made (`previous` is null) or given another category. */
+export type CategoryRuleChange = { ruleId: string; previous: string | null };
+
+/**
+ * Makes the payee's automatic "payee is X, set the category" rule set this
+ * category. Returns what that took: nothing when a rule already does.
+ */
+export async function setCategoryRule(
+  payeeId: string,
+  category: string,
+): Promise<CategoryRuleChange[]> {
+  const changes: CategoryRuleChange[] = [];
+  const ruleSetters = [
+    ...getIsSetterRules(null, 'payee', 'category', { condValue: payeeId }),
+  ].filter(rule => rule.conditions[0].op === 'is');
+
+  if (ruleSetters.length > 0) {
+    // Change all of them: two clients may each have made one, and any of them
+    // could be the one that applies.
+    for (const rule of ruleSetters) {
+      const action = rule.actions[0];
+      if (action.value !== category) {
+        await updateRule({
+          ...rule,
+          actions: [{ ...action, value: category }],
+        });
+        changes.push({ ruleId: rule.id, previous: action.value });
+      }
+    }
+  } else if (
+    !getOneOfSetterRules(null, 'payee', 'category', {
+      condValue: payeeId,
+      actionValue: category,
+    }).next().value
+  ) {
+    // No existing rules (and no "one of" rule that already sets this
+    // category for the payee), so create one
+    const newRule = new Rule({
+      stage: null,
+      conditionsOp: 'and',
+      conditions: [{ op: 'is', field: 'payee', value: payeeId }],
+      actions: [{ op: 'set', field: 'category', value: category }],
+    });
+    const ruleId = await insertRule(newRule.serialize());
+    changes.push({ ruleId, previous: null });
+  }
+  return changes;
+}
+
+/**
+ * Takes back a change `setCategoryRule` made, unless the rule was edited or
+ * deleted since.
+ */
+export async function undoCategoryRule(
+  { ruleId, previous }: CategoryRuleChange,
+  category: string,
+) {
+  const rule = [...getIsSetterRules(null, 'payee', 'category', {})].find(
+    rule => rule.id === ruleId,
+  );
+  if (rule?.conditions[0].op !== 'is' || rule.actions[0].value !== category) {
+    return;
+  }
+  if (previous === null) {
+    await deleteRule(ruleId);
+  } else {
+    await updateRule({
+      ...rule,
+      actions: [{ ...rule.actions[0], value: previous }],
+    });
+  }
 }
 
 export type TransactionForRules = TransactionEntity & {

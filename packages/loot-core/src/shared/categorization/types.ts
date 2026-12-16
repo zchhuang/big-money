@@ -99,6 +99,17 @@ export type Decision = {
   batch?: string;
   /** Set when the review split this parent to make the decision. */
   splitParent?: string;
+  /** Accepted by a person who had the suggestion on screen. */
+  seen?: true;
+};
+
+/** A category rule a batch of decisions made or changed, for its undo. */
+export type SavedRule = {
+  batch: string;
+  ruleId: string;
+  category: string;
+  /** The category the rule set before, or null when it is new. */
+  previous: string | null;
 };
 
 export type ReviewState = {
@@ -106,6 +117,8 @@ export type ReviewState = {
   scope: string;
   entries: ReviewEntry[];
   decisions: Decision[];
+  /** The app's only: the CLI makes no rules. */
+  savedRules?: SavedRule[];
 };
 
 export type ReviewLedger<T extends ReviewTransaction = ReviewTransaction> = {

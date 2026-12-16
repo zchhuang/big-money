@@ -68,6 +68,8 @@ export type ApproveOptions = {
    * one may have taken its place since, and is then not applied.
    */
   shown?: string;
+  /** The person saw the suggestion and accepted it, not just pressed go. */
+  seen?: boolean;
 };
 
 /**
@@ -557,6 +559,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         ...(options?.splitParent !== undefined && {
           splitParent: options.splitParent,
         }),
+        ...(options?.seen && { seen: true }),
       };
       // Write-ahead journal survives a crash between the ledger update and
       // recording its success. A repair command resumes only guarded writes.

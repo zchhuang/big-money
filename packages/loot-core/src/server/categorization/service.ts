@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 
+import { logger } from '#platform/server/log';
 import { aqlQuery } from '#server/aql';
 import { batchUpdateTransactions } from '#server/transactions';
 import { createCategorizationReview } from '#shared/categorization/review';
@@ -21,6 +22,8 @@ import type {
 import { createAppReviewLedger } from './ledger';
 import type { AppReviewTransaction } from './ledger';
 import { createOwnerRules } from './owner-rules';
+import { forgetCategories, saveCategories } from './saved-categories';
+import type { SavedCategory } from './saved-categories';
 import { openAppReviewState } from './storage';
 
 /** Why a review action was refused, for the client to explain. */
@@ -52,6 +55,8 @@ export type ReviewBatchResult = {
   batch: string;
   applied: string[];
   failed: { id: string; error: ReviewErrorCode }[];
+  /** Merchants whose next transactions are categorized without asking. */
+  saved: SavedCategory[];
 };
 
 export type ReviewSplitLine = { amount: number; category: string };
@@ -398,12 +403,24 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       });
     },
 
-    /** Categorizes each item, as one batch: explicit category or suggestion. */
-    approve(items: ReviewApproval[]): Promise<ReviewBatchResult> {
+    /**
+     * Categorizes each item, as one batch: explicit category or suggestion.
+     * `seen`: the suggestions were on screen and accepted there, which makes
+     * them the person's own choices.
+     */
+    approve(
+      items: ReviewApproval[],
+      { seen = false } = {},
+    ): Promise<ReviewBatchResult> {
       return serialize(async () => {
-        const { engine } = await open(items.map(item => item.id));
+        const { engine, persistence } = await open(items.map(item => item.id));
         const batch = uuidv4();
-        const result: ReviewBatchResult = { batch, applied: [], failed: [] };
+        const result: ReviewBatchResult = {
+          batch,
+          applied: [],
+          failed: [],
+          saved: [],
+        };
         for (const item of items) {
           try {
             if ('category' in item) {
@@ -412,12 +429,25 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
               await engine.approve(item.id, undefined, {
                 batch,
                 shown: item.shown,
+                seen,
               });
             }
             result.applied.push(item.id);
           } catch (error) {
             result.failed.push({ id: item.id, error: reviewErrorCode(error) });
           }
+        }
+        try {
+          const { state } = persistence;
+          const { rules, saved } = await saveCategories(state.decisions, batch);
+          if (rules.length > 0) {
+            state.savedRules = [...(state.savedRules ?? []), ...rules];
+            await persistence.save();
+          }
+          result.saved = saved;
+        } catch (error) {
+          // The transactions are categorized all the same.
+          logger.error('Could not save a category for a payee', error);
         }
         return result;
       });
@@ -464,6 +494,13 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           );
           if (!children) return { undone, error: 'changed' };
           await joinSplit(parentId, children);
+        }
+        const { state } = persistence;
+        const rules = state.savedRules?.filter(r => r.batch === batch) ?? [];
+        if (rules.length > 0) {
+          await forgetCategories(rules);
+          state.savedRules = state.savedRules?.filter(r => r.batch !== batch);
+          await persistence.save();
         }
         return { undone };
       });
@@ -521,7 +558,12 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         await batchUpdateTransactions(diff);
 
         const batch = uuidv4();
-        const result: ReviewBatchResult = { batch, applied: [], failed: [] };
+        const result: ReviewBatchResult = {
+          batch,
+          applied: [],
+          failed: [],
+          saved: [],
+        };
         for (const [index, line] of lines.entries()) {
           try {
             await engine.approve(childIds[index], line.category, {

@@ -1365,6 +1365,33 @@ describe('Learning categories', () => {
     expectCategoryRule(getRules()[1], 'food', 'foo');
   });
 
+  test('leaves a "payee is not" rule alone', async () => {
+    await loadData();
+    await insertRule({
+      stage: null,
+      conditionsOp: 'and',
+      conditions: [{ op: 'isNot', field: 'payee', value: 'foo' }],
+      actions: [{ op: 'set', field: 'category', value: 'beer' }],
+    });
+
+    const trans = {
+      date: '2016-12-01',
+      account: 'acct',
+      payee: 'foo',
+      category: 'food',
+    };
+    await db.insertTransaction({ ...trans, id: 'one' });
+    await db.insertTransaction({ ...trans, id: 'two' });
+    await db.insertTransaction({ ...trans, id: 'three' });
+    await updateCategoryRules([{ ...trans, id: 'three' }]);
+
+    const rules = getRules().map(rule => rule.serialize());
+    expect(rules).toHaveLength(2);
+    expect(
+      rules.find(r => r.conditions[0].op === 'isNot')?.actions[0].value,
+    ).toBe('beer');
+  });
+
   test('updates rules correctly even if multiple rules exist', async () => {
     await loadData();
 

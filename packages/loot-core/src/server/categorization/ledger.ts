@@ -106,8 +106,8 @@ export function createAppReviewLedger(
       }));
     },
     async setCategory(id, category) {
-      // A plain field write: no rule learning (the review never creates
-      // rules on its own), and null clears the category on undo.
+      // A plain field write: no rule learning here (the service saves a
+      // category for the payee), and null clears the category on undo.
       await db.updateTransaction({ id, category });
     },
   };

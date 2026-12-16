@@ -67,9 +67,7 @@ export function describeReviewOutcome(
 ): string {
   switch (outcome.kind) {
     case 'categorized':
-      return outcome.count === 1
-        ? t('Categorized 1 transaction.')
-        : t('Categorized {{count}} transactions.', { count: outcome.count });
+      return describeCategorized(t, outcome);
     case 'auto':
       return describeAuto(t, outcome);
     case 'dismissed':
@@ -85,6 +83,32 @@ export function describeReviewOutcome(
     default:
       return '';
   }
+}
+
+function describeCategorized(
+  t: TFunction,
+  { count, saved }: Extract<ReviewOutcome, { kind: 'categorized' }>,
+): string {
+  const done =
+    count === 1
+      ? t('Categorized 1 transaction.')
+      : t('Categorized {{count}} transactions.', { count });
+  if (saved.length === 0) return done;
+  // What was saved is an ordinary rule, so this says where to change it.
+  const rule =
+    saved.length === 1
+      ? t(
+          '{{payee}} goes to {{category}} from now on. You can change this in Rules.',
+          {
+            payee: saved[0].payee,
+            category: saved[0].category,
+          },
+        )
+      : t(
+          'Saved the category of {{count}} payees for next time. You can change these in Rules.',
+          { count: saved.length },
+        );
+  return `${done} ${rule}`;
 }
 
 function describeAuto(
