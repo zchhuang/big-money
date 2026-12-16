@@ -1,8 +1,12 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 
-import { Menu } from '@actual-app/components/menu';
+import { Button } from '@actual-app/components/button';
+import { styles } from '@actual-app/components/styles';
+import { theme } from '@actual-app/components/theme';
+import { radius, spacing } from '@actual-app/components/tokens';
+import { View } from '@actual-app/components/view';
 import { validForMerge } from '@actual-app/core/shared/merge';
 import { q } from '@actual-app/core/shared/query';
 import {
@@ -13,13 +17,19 @@ import { isPreviewId } from '@actual-app/core/shared/transactions';
 import { validForTransfer } from '@actual-app/core/shared/transfer';
 import type { TransactionEntity } from '@actual-app/core/types/models';
 
-import { SelectedItemsButton } from '#components/table';
 import { useSchedules } from '#hooks/useSchedules';
-import { useSelectedItems } from '#hooks/useSelected';
+import { useSelectedDispatch, useSelectedItems } from '#hooks/useSelected';
 import { pushModal } from '#modals/modalsSlice';
+import { setNotificationInset } from '#notifications/notificationsSlice';
 import { useDispatch } from '#redux';
 
-type SelectedTransactionsButtonProps = {
+import { SelectionBarMenu } from './SelectionBarMenu';
+
+/** Keeps messages, such as the one with Undo, above the bar. */
+const MESSAGE_INSET = 64;
+
+type SelectionBarProps = {
+  onSelectAll: () => void;
   getTransaction: (id: string) => TransactionEntity | undefined;
   onShow: (selectedIds: string[]) => void;
   onDuplicate: (selectedIds: string[]) => void;
@@ -50,7 +60,12 @@ type SelectedTransactionsButtonProps = {
   onMergeTransactions: (selectedIds: string[]) => void;
 };
 
-export function SelectedTransactionsButton({
+/**
+ * What can be done with the selected rows, floating over the end of the table.
+ * Nothing while none are selected.
+ */
+export function SelectionBar({
+  onSelectAll,
   getTransaction,
   onShow,
   onDuplicate,
@@ -66,11 +81,21 @@ export function SelectedTransactionsButton({
   onMakeAsSplitTransaction,
   onMakeAsNonSplitTransactions,
   onMergeTransactions,
-}: SelectedTransactionsButtonProps) {
+}: SelectionBarProps) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const selectedItems = useSelectedItems();
+  const dispatchSelected = useSelectedDispatch();
   const selectedIds = useMemo(() => [...selectedItems], [selectedItems]);
+
+  const isShown = selectedIds.length > 0;
+  useEffect(() => {
+    if (!isShown) return;
+    dispatch(setNotificationInset({ inset: { bottom: MESSAGE_INSET } }));
+    return () => {
+      dispatch(setNotificationInset(null));
+    };
+  }, [dispatch, isShown]);
 
   const scheduleIds = useMemo(() => {
     return selectedIds
@@ -294,170 +319,191 @@ export function SelectedTransactionsButton({
     [onSetTransfer, selectedIds, showMakeTransfer, canBeTransfer],
   );
 
+  const moreActions = {
+    show: onShow,
+    duplicate: onDuplicate,
+    delete: onDelete,
+    'view-schedule': onViewSchedule,
+    'link-schedule': onLinkSchedule,
+    'unlink-schedule': onUnlinkSchedule,
+    'create-rule': onCreateRule,
+    'run-rules': onRunRules,
+    'set-transfer': onSetTransfer,
+    'make-as-split-transaction': onMakeAsSplitTransaction,
+    'unsplit-transactions': onMakeAsNonSplitTransactions,
+    'merge-transactions': onMergeTransactions,
+  };
+
+  if (!isShown) return null;
+
+  const count = selectedIds.length;
+
   return (
-    <SelectedItemsButton
-      id="transactions"
-      name={count => t('{{count}} transactions', { count })}
-      // @ts-expect-error fix me
-      items={[
-        ...(!types.trans
-          ? [
-              {
-                name: 'view-schedule',
-                text: t('View schedule'),
-                key: 'S',
-              } as const,
-              {
-                name: 'post-transaction',
-                text: t('Post transaction'),
-              } as const,
-              {
-                name: 'post-transaction-today',
-                text: t('Post transaction today'),
-              } as const,
-              canBeSkipped &&
-                ({
-                  name: 'skip',
-                  text: t('Skip next scheduled date'),
-                } as const),
-              canBeCompleted &&
-                ({ name: 'complete', text: t('Mark as completed') } as const),
-            ]
-          : [
-              { name: 'show', text: t('Show'), key: 'F' } as const,
+    <View
+      role="toolbar"
+      aria-label={t('Selected transactions')}
+      data-testid="selection-bar"
+      style={{
+        position: 'absolute',
+        bottom: spacing.lg,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        zIndex: 300,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        alignItems: 'center',
+        gap: spacing.xs,
+        width: 'max-content',
+        maxWidth: `calc(100% - ${2 * spacing.lg}px)`,
+        padding: `${spacing.xs}px ${spacing.sm}px`,
+        border: `1px solid ${theme.tableBorder}`,
+        borderRadius: radius.sm,
+        backgroundColor: theme.menuBackground,
+        boxShadow: styles.popoverShadow,
+        color: theme.pageText,
+      }}
+    >
+      <span
+        data-testid="selection-count"
+        style={{ ...styles.tnum, fontWeight: 600, padding: '0 6px' }}
+      >
+        {t('{{count}} selected', { count })}
+      </span>
+      {types.trans ? (
+        <>
+          <Button
+            variant="bare"
+            onPress={() => onEdit('category', selectedIds)}
+          >
+            <Trans>Category</Trans>
+          </Button>
+          <SelectionBarMenu
+            label={t('Edit')}
+            onSelect={field => onEdit(field, selectedIds)}
+            items={[
+              { name: 'date', text: t('Date'), key: 'E' },
+              { name: 'account', text: t('Account'), key: 'A' },
+              { name: 'payee', text: t('Payee'), key: 'P' },
+              { name: 'notes', text: t('Notes'), key: 'N' },
+              { name: 'category', text: t('Category'), key: 'C' },
+              { name: 'amount', text: t('Amount'), key: 'M' },
+              { name: 'cleared', text: t('Cleared'), key: 'L' },
+            ]}
+          />
+          <SelectionBarMenu
+            label={t('More')}
+            onSelect={action => moreActions[action](selectedIds)}
+            items={[
+              { name: 'show', text: t('Show'), key: 'F' },
               {
                 name: 'duplicate',
                 text: t('Duplicate'),
                 key: 'U',
                 disabled: ambiguousDuplication,
-              } as const,
-              { name: 'delete', text: t('Delete'), key: 'D' } as const,
+              },
+              { name: 'delete', text: t('Delete'), key: 'D' },
               ...(linked
-                ? [
+                ? ([
                     {
                       name: 'view-schedule',
                       text: t('View schedule'),
                       key: 'S',
-                      disabled: selectedIds.length > 1,
-                    } as const,
-                    {
-                      name: 'unlink-schedule',
-                      text: t('Unlink schedule'),
-                    } as const,
-                  ]
-                : [
+                      disabled: count > 1,
+                    },
+                    { name: 'unlink-schedule', text: t('Unlink schedule') },
+                  ] as const)
+                : ([
                     {
                       name: 'link-schedule',
                       text: t('Link schedule'),
                       key: 'S',
-                    } as const,
-                    {
-                      name: 'create-rule',
-                      text: t('Create rule'),
-                    } as const,
-                    {
-                      name: 'run-rules',
-                      text: t('Run Rules'),
-                    } as const,
-                  ]),
-
+                    },
+                    { name: 'create-rule', text: t('Create rule') },
+                    { name: 'run-rules', text: t('Run Rules') },
+                  ] as const)),
               ...(showMakeTransfer
-                ? [
+                ? ([
                     {
                       name: 'set-transfer',
                       text: t('Make transfer'),
                       key: 'R',
                       disabled: !canBeTransfer,
-                    } as const,
-                  ]
+                    },
+                  ] as const)
                 : []),
               ...(canMakeAsSplitTransaction
-                ? [
+                ? ([
                     {
                       name: 'make-as-split-transaction',
                       text: t('Make as split transaction'),
-                    } as const,
-                  ]
+                    },
+                  ] as const)
                 : []),
               ...(canUnsplitTransactions
-                ? [
+                ? ([
                     {
                       name: 'unsplit-transactions',
-                      text: t('Unsplit {{count}} transactions', {
-                        count: selectedIds.length,
-                      }),
-                    } as const,
-                  ]
+                      text: t('Unsplit {{count}} transactions', { count }),
+                    },
+                  ] as const)
                 : []),
               ...(canMerge
-                ? [
-                    {
-                      name: 'merge-transactions',
-                      text: t('Merge'),
-                      key: 'G',
-                    } as const,
-                  ]
+                ? ([
+                    { name: 'merge-transactions', text: t('Merge'), key: 'G' },
+                  ] as const)
                 : []),
-              Menu.line,
-              { type: Menu.label, name: t('Edit field'), text: '' } as const,
-              { name: 'date', text: t('Date'), key: 'E' } as const,
-              { name: 'account', text: t('Account'), key: 'A' } as const,
-              { name: 'payee', text: t('Payee'), key: 'P' } as const,
-              { name: 'notes', text: t('Notes'), key: 'N' } as const,
-              { name: 'category', text: t('Category'), key: 'C' } as const,
-              { name: 'amount', text: t('Amount'), key: 'M' } as const,
-              { name: 'cleared', text: t('Cleared'), key: 'L' } as const,
-            ]),
-      ]}
-      onSelect={name => {
-        switch (name) {
-          case 'show':
-            onShow(selectedIds);
-            break;
-          case 'duplicate':
-            onDuplicate(selectedIds);
-            break;
-          case 'delete':
-            onDelete(selectedIds);
-            break;
-          case 'make-as-split-transaction':
-            onMakeAsSplitTransaction(selectedIds);
-            break;
-          case 'unsplit-transactions':
-            onMakeAsNonSplitTransactions(selectedIds);
-            break;
-          case 'merge-transactions':
-            onMergeTransactions(selectedIds);
-            break;
-          case 'post-transaction':
-          case 'post-transaction-today':
-          case 'skip':
-          case 'complete':
-            onScheduleAction(name, selectedIds);
-            break;
-          case 'view-schedule':
-            onViewSchedule();
-            break;
-          case 'link-schedule':
-            onLinkSchedule(selectedIds);
-            break;
-          case 'unlink-schedule':
-            onUnlinkSchedule(selectedIds);
-            break;
-          case 'create-rule':
-            onCreateRule(selectedIds);
-            break;
-          case 'run-rules':
-            onRunRules(selectedIds);
-            break;
-          case 'set-transfer':
-            onSetTransfer(selectedIds);
-            break;
-          default:
-            // @ts-expect-error fix me
-            onEdit(name, selectedIds);
-        }
-      }}
-    />
+            ]}
+          />
+        </>
+      ) : (
+        <>
+          <Button
+            variant="bare"
+            onPress={() => onScheduleAction('post-transaction', selectedIds)}
+          >
+            <Trans>Post transaction</Trans>
+          </Button>
+          <Button
+            variant="bare"
+            onPress={() =>
+              onScheduleAction('post-transaction-today', selectedIds)
+            }
+          >
+            <Trans>Post transaction today</Trans>
+          </Button>
+          {canBeSkipped && (
+            <Button
+              variant="bare"
+              onPress={() => onScheduleAction('skip', selectedIds)}
+            >
+              <Trans>Skip next scheduled date</Trans>
+            </Button>
+          )}
+          {canBeCompleted && (
+            <Button
+              variant="bare"
+              onPress={() => onScheduleAction('complete', selectedIds)}
+            >
+              <Trans>Mark as completed</Trans>
+            </Button>
+          )}
+          <Button variant="bare" onPress={onViewSchedule}>
+            <Trans>View schedule</Trans>
+          </Button>
+        </>
+      )}
+      {types.trans && (
+        <Button variant="bare" onPress={onSelectAll}>
+          <Trans>Select all</Trans>
+        </Button>
+      )}
+      <Button
+        variant="bare"
+        onPress={() => dispatchSelected({ type: 'select-none' })}
+      >
+        <Trans>Clear</Trans>
+      </Button>
+    </View>
   );
 }

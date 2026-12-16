@@ -61,9 +61,8 @@ test.describe('Schedules', () => {
     const accountPage = await navigation.goToAccountPage('HSBC');
     const transaction = accountPage.getNthTransaction(0);
     await expect(transaction.payee).toHaveText('Home Depot');
-    await expect(transaction.category).toHaveText('Categorize');
+    await expect(transaction.category).toHaveText('? needs category');
     await expect(transaction.debit).toHaveText('−25.00');
-    await expect(transaction.credit).toHaveText('');
     // Balances are worked out after the list; the picture needs both.
     await expect(accountPage.accountBalance).toHaveText('7,785.00');
 
@@ -179,6 +178,7 @@ test.describe('Schedules', () => {
 
     const destinationAccountPage =
       await navigation.goToAccountPage('Ally Savings');
+    await destinationAccountPage.showExpected();
     const previewTransfer = destinationAccountPage.transactionTableRow.filter({
       has: page.getByTestId('schedule-icon'),
       hasText: 'Bank of America',
@@ -186,7 +186,6 @@ test.describe('Schedules', () => {
 
     await expect(previewTransfer).toHaveCount(1);
     await expect(previewTransfer.getByTestId('category')).toContainText('Due');
-    await expect(previewTransfer.getByTestId('debit')).toHaveText('');
     await expect(previewTransfer.getByTestId('credit')).toHaveText('+50.00');
   });
 
@@ -233,16 +232,14 @@ test.describe('Schedules', () => {
     const accountPage = await navigation.goToAccountPage('HSBC');
     const transaction = accountPage.getNthTransaction(0);
     await expect(transaction.payee).toHaveText('Apple');
-    await expect(transaction.category).toHaveText('Categorize');
+    await expect(transaction.category).toHaveText('? needs category');
     await expect(transaction.debit).toHaveText('−5.00');
-    await expect(transaction.credit).toHaveText('');
 
     // Go to transactions page
     const transaction2 = accountPage.getNthTransaction(1);
     await expect(transaction2.payee).toHaveText('Apple');
-    await expect(transaction2.category).toHaveText('Categorize');
+    await expect(transaction2.category).toHaveText('? needs category');
     await expect(transaction2.debit).toHaveText('−5.00');
-    await expect(transaction2.credit).toHaveText('');
     // Balances are worked out after the list; the picture needs both.
     await expect(accountPage.accountBalance).toHaveText('7,800.00');
 
@@ -447,7 +444,8 @@ test.describe('Schedules', () => {
         await new MobileNavigation(page).goToAccountsPage();
         await page.getByRole('button', { name: /^Fixture Card/ }).click();
       } else {
-        await navigation.goToAccountPage('Fixture Card');
+        const accountPage = await navigation.goToAccountPage('Fixture Card');
+        await accountPage.showExpected();
       }
       const row = page.getByText('upcoming').first();
       if (width === 375) {

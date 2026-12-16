@@ -51,6 +51,7 @@ import { FeatureErrorFallback } from '#components/FeatureErrorFallback';
 import type { SavedFilter } from '#components/filters/SavedFilterMenuButton';
 import { actOnPreviews } from '#components/schedules/actOnPreviews';
 import type { PreviewAction } from '#components/schedules/actOnPreviews';
+import { SelectionBar } from '#components/transactions/SelectionBar';
 import type {
   TransactionTableColumn,
   TransactionTableColumnId,
@@ -100,6 +101,7 @@ import type { AppDispatch } from '#redux/store';
 import { updateNewTransactions } from '#transactions/transactionsSlice';
 
 import { AccountEmptyMessage } from './AccountEmptyMessage';
+import { FiguresOf } from './FiguresOf';
 import { AccountHeader } from './Header';
 import { useAccountsWealth } from './list/accountsWealth';
 
@@ -462,6 +464,13 @@ class AccountInternal extends PureComponent<
       t.subtransactions?.forEach(sub => arr.push(sub.id));
       return arr;
     }, []);
+  };
+
+  onSelectAll = async () => {
+    this.dispatchSelected?.({
+      type: 'select-all',
+      ids: await this.fetchAllIds(),
+    });
   };
 
   refetchTransactions = async () => {
@@ -1833,143 +1842,161 @@ class AccountInternal extends PureComponent<
             registerDispatch={dispatch => (this.dispatchSelected = dispatch)}
             selectAllFilter={selectAllFilter}
           >
-            <View style={styles.page}>
-              <AccountHeader
-                tableRef={this.table}
-                isNameEditable={isNameEditable ?? false}
-                workingHard={workingHard ?? false}
-                accountId={accountId}
-                typeAccountIds={this.props.typeAccountIds}
-                account={account}
-                filterId={filterId}
-                savedFilters={this.props.savedFilters}
-                accountName={accountName}
-                accountsSyncing={accountsSyncing}
-                accounts={accounts}
-                transactions={transactions}
-                showExtraBalances={showExtraBalances ?? false}
-                showReconciled={showReconciled ?? false}
-                showEmptyMessage={showEmptyMessage ?? false}
-                balanceQuery={balanceQuery}
-                shownQuery={shownQuery}
-                isFiltered={transactionsFiltered ?? false}
-                isSorted={this.state.sort !== null}
-                reconcileAmount={reconcileAmount}
-                search={this.state.search}
-                // @ts-expect-error fix me
-                filterConditions={this.state.filterConditions}
-                filterConditionsOp={this.state.filterConditionsOp}
-                onSearch={this.onSearch}
-                onShowTransactions={this.onShowTransactions}
-                onMenuSelect={this.onMenuSelect}
-                onAddTransaction={this.onAddTransaction}
-                onToggleExtraBalances={this.onToggleExtraBalances}
-                onSaveName={this.onSaveName}
-                saveNameError={this.state.nameError}
-                onReconcile={this.onReconcile}
-                onDoneReconciling={this.onDoneReconciling}
-                onCreateReconciliationTransaction={
-                  this.onCreateReconciliationTransaction
-                }
-                onSync={this.onSync}
-                onImport={this.onImport}
-                onBatchDelete={this.onBatchDelete}
-                onBatchDuplicate={this.onBatchDuplicate}
-                onRunRules={this.onRunRules}
-                onBatchEdit={this.onBatchEdit}
-                onBatchLinkSchedule={this.onBatchLinkSchedule}
-                onBatchUnlinkSchedule={this.onBatchUnlinkSchedule}
-                onCreateRule={this.onCreateRule}
-                onUpdateFilter={this.onUpdateFilter}
-                onClearFilters={this.onClearFilters}
-                onReloadSavedFilter={this.onReloadSavedFilter}
-                onConditionsOpChange={this.onConditionsOpChange}
-                onDeleteFilter={this.onDeleteFilter}
-                onApplyFilter={this.onApplyFilter}
-                onScheduleAction={this.onScheduleAction}
-                onSetTransfer={this.onSetTransfer}
-                onMakeAsSplitTransaction={this.onMakeAsSplitTransaction}
-                onMakeAsNonSplitTransactions={this.onMakeAsNonSplitTransactions}
-                onMergeTransactions={this.onMergeTransactions}
-              />
+            <FiguresOf query={shownQuery}>
+              {figures => (
+                <View style={styles.page}>
+                  <AccountHeader
+                    tableRef={this.table}
+                    isNameEditable={isNameEditable ?? false}
+                    workingHard={workingHard ?? false}
+                    accountId={accountId}
+                    typeAccountIds={this.props.typeAccountIds}
+                    account={account}
+                    filterId={filterId}
+                    savedFilters={this.props.savedFilters}
+                    accountName={accountName}
+                    accountsSyncing={accountsSyncing}
+                    accounts={accounts}
+                    showExtraBalances={showExtraBalances ?? false}
+                    showReconciled={showReconciled ?? false}
+                    showEmptyMessage={showEmptyMessage ?? false}
+                    balanceQuery={balanceQuery}
+                    figures={figures}
+                    isFiltered={transactionsFiltered ?? false}
+                    sort={this.state.sort}
+                    onSort={this.onSort}
+                    reconcileAmount={reconcileAmount}
+                    search={this.state.search}
+                    // @ts-expect-error fix me
+                    filterConditions={this.state.filterConditions}
+                    filterConditionsOp={this.state.filterConditionsOp}
+                    onSearch={this.onSearch}
+                    onMenuSelect={this.onMenuSelect}
+                    onAddTransaction={this.onAddTransaction}
+                    onToggleExtraBalances={this.onToggleExtraBalances}
+                    onSaveName={this.onSaveName}
+                    saveNameError={this.state.nameError}
+                    onReconcile={this.onReconcile}
+                    onDoneReconciling={this.onDoneReconciling}
+                    onCreateReconciliationTransaction={
+                      this.onCreateReconciliationTransaction
+                    }
+                    onSync={this.onSync}
+                    onImport={this.onImport}
+                    onUpdateFilter={this.onUpdateFilter}
+                    onClearFilters={this.onClearFilters}
+                    onReloadSavedFilter={this.onReloadSavedFilter}
+                    onConditionsOpChange={this.onConditionsOpChange}
+                    onDeleteFilter={this.onDeleteFilter}
+                    onApplyFilter={this.onApplyFilter}
+                  />
 
-              <View style={{ flex: 1 }}>
-                <TransactionList
-                  headerContent={undefined}
-                  // @ts-expect-error - fix me
-                  tableRef={this.table}
-                  account={account}
-                  transactions={transactions}
-                  allTransactions={allTransactions}
-                  loadMoreTransactions={() =>
-                    this.paged && this.paged.fetchNext()
-                  }
-                  accounts={accounts}
-                  category={category}
-                  categoryGroups={categoryGroups}
-                  payees={payees}
-                  balances={allBalances}
-                  showBalances={!!allBalances}
-                  showReconciled={showReconciled}
-                  showCleared={!!showCleared}
-                  showGroup={this.props.showGroup}
-                  showAccount={this.showAccountColumn()}
-                  columnOrder={this.props.columnOrder}
-                  allowReorder={
-                    !!accountId && !SPECIAL_VIEW_IDS.includes(accountId)
-                  }
-                  isAdding={this.state.isAdding}
-                  isNew={this.isNew}
-                  isMatched={this.isMatched}
-                  isFiltered={transactionsFiltered}
-                  dateFormat={dateFormat}
-                  hideFraction={hideFraction}
-                  renderEmpty={() =>
-                    showEmptyMessage ? (
-                      <AccountEmptyMessage
-                        onAdd={() =>
-                          this.props.dispatch(
-                            replaceModal({
-                              modal: { name: 'add-account' },
-                            }),
-                          )
+                  <View style={{ ...styles.pageContent, flex: 1 }}>
+                    <TransactionList
+                      layout="register"
+                      dayFigures={figures}
+                      headerContent={undefined}
+                      // @ts-expect-error - fix me
+                      tableRef={this.table}
+                      account={account}
+                      transactions={transactions}
+                      allTransactions={allTransactions}
+                      loadMoreTransactions={() =>
+                        this.paged && this.paged.fetchNext()
+                      }
+                      accounts={accounts}
+                      category={category}
+                      categoryGroups={categoryGroups}
+                      payees={payees}
+                      balances={allBalances}
+                      showBalances={!!allBalances}
+                      showReconciled={showReconciled}
+                      showCleared={!!showCleared}
+                      showGroup={this.props.showGroup}
+                      showAccount={this.showAccountColumn()}
+                      columnOrder={this.props.columnOrder}
+                      allowReorder={
+                        !!accountId && !SPECIAL_VIEW_IDS.includes(accountId)
+                      }
+                      isAdding={this.state.isAdding}
+                      isNew={this.isNew}
+                      isMatched={this.isMatched}
+                      isFiltered={transactionsFiltered}
+                      dateFormat={dateFormat}
+                      hideFraction={hideFraction}
+                      renderEmpty={() =>
+                        showEmptyMessage ? (
+                          <AccountEmptyMessage
+                            onAdd={() =>
+                              this.props.dispatch(
+                                replaceModal({
+                                  modal: { name: 'add-account' },
+                                }),
+                              )
+                            }
+                          />
+                        ) : !loading ? (
+                          <View
+                            style={{
+                              color: theme.tableText,
+                              marginTop: 20,
+                              textAlign: 'center',
+                              fontStyle: 'italic',
+                            }}
+                          >
+                            <Trans>No transactions</Trans>
+                          </View>
+                        ) : null
+                      }
+                      onSort={this.onSort}
+                      sortField={this.state.sort?.field ?? ''}
+                      ascDesc={this.state.sort?.ascDesc ?? 'asc'}
+                      onChange={this.onTransactionsChange}
+                      onBatchDelete={this.onBatchDelete}
+                      onBatchDuplicate={this.onBatchDuplicate}
+                      onBatchLinkSchedule={this.onBatchLinkSchedule}
+                      onBatchUnlinkSchedule={this.onBatchUnlinkSchedule}
+                      onCreateRule={this.onCreateRule}
+                      onScheduleAction={this.onScheduleAction}
+                      onMakeAsNonSplitTransactions={
+                        this.onMakeAsNonSplitTransactions
+                      }
+                      onRefetch={this.refetchTransactions}
+                      onCloseAddTransaction={() =>
+                        this.setState({ isAdding: false })
+                      }
+                      onCreatePayee={this.onCreatePayee}
+                      onApplyFilter={this.onApplyFilter}
+                    />
+                    {!workingHard && (
+                      <SelectionBar
+                        getTransaction={id =>
+                          transactions.find(t => t.id === id)
                         }
+                        onSelectAll={this.onSelectAll}
+                        onShow={this.onShowTransactions}
+                        onDuplicate={this.onBatchDuplicate}
+                        onDelete={this.onBatchDelete}
+                        onEdit={this.onBatchEdit}
+                        onRunRules={this.onRunRules}
+                        onLinkSchedule={this.onBatchLinkSchedule}
+                        onUnlinkSchedule={this.onBatchUnlinkSchedule}
+                        onCreateRule={this.onCreateRule}
+                        onSetTransfer={this.onSetTransfer}
+                        onScheduleAction={this.onScheduleAction}
+                        // Only views of several accounts can link two rows.
+                        showMakeTransfer={!account}
+                        onMakeAsSplitTransaction={this.onMakeAsSplitTransaction}
+                        onMakeAsNonSplitTransactions={
+                          this.onMakeAsNonSplitTransactions
+                        }
+                        onMergeTransactions={this.onMergeTransactions}
                       />
-                    ) : !loading ? (
-                      <View
-                        style={{
-                          color: theme.tableText,
-                          marginTop: 20,
-                          textAlign: 'center',
-                          fontStyle: 'italic',
-                        }}
-                      >
-                        <Trans>No transactions</Trans>
-                      </View>
-                    ) : null
-                  }
-                  onSort={this.onSort}
-                  sortField={this.state.sort?.field ?? ''}
-                  ascDesc={this.state.sort?.ascDesc ?? 'asc'}
-                  onChange={this.onTransactionsChange}
-                  onBatchDelete={this.onBatchDelete}
-                  onBatchDuplicate={this.onBatchDuplicate}
-                  onBatchLinkSchedule={this.onBatchLinkSchedule}
-                  onBatchUnlinkSchedule={this.onBatchUnlinkSchedule}
-                  onCreateRule={this.onCreateRule}
-                  onScheduleAction={this.onScheduleAction}
-                  onMakeAsNonSplitTransactions={
-                    this.onMakeAsNonSplitTransactions
-                  }
-                  onRefetch={this.refetchTransactions}
-                  onCloseAddTransaction={() =>
-                    this.setState({ isAdding: false })
-                  }
-                  onCreatePayee={this.onCreatePayee}
-                  onApplyFilter={this.onApplyFilter}
-                />
-              </View>
-            </View>
+                    )}
+                  </View>
+                </View>
+              )}
+            </FiguresOf>
           </SelectedProviderWithItems>
         )}
       </AllTransactions>

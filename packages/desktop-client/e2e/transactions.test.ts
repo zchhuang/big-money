@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import type { AccountPage } from './page-models/account-page';
@@ -131,8 +131,8 @@ test.describe('Transactions', () => {
       await page.getByTestId('Kroger-payee-item').click();
       await filterTooltip.applyButton.click();
 
-      // Assert that all Payees are Kroger
-      for (let i = 0; i < 10; i++) {
+      // Assert that all Payees are Kroger, as far as the screen shows
+      for (let i = 0; i < 5; i++) {
         await expect(accountPage.getNthTransaction(i).payee).toHaveText(
           'Kroger',
         );
@@ -148,7 +148,7 @@ test.describe('Transactions', () => {
       await textInput.fill('De');
       await filterTooltip.applyButton.click();
       // Assert that all Payees are Deposit
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < 5; i++) {
         await expect(accountPage.getNthTransaction(i).payee).toHaveText(
           'Deposit',
         );
@@ -178,7 +178,7 @@ test.describe('Transactions', () => {
       await textInput.fill('l');
       await filterTooltip.applyButton.click();
       // Assert that all Payees DO NOT contain the letter 'l'
-      for (let i = 0; i < 19; i++) {
+      for (let i = 0; i < 5; i++) {
         await expect(accountPage.getNthTransaction(i).payee).not.toHaveText(
           /l/,
         );
@@ -201,7 +201,6 @@ test.describe('Transactions', () => {
     await expect(transaction.notes).toHaveText('Notes field');
     await expect(transaction.category).toHaveText('Food');
     await expect(transaction.debit).toHaveText('−12.34');
-    await expect(transaction.credit).toHaveText('');
     await expect(page).toMatchThemeScreenshots();
   });
 
@@ -241,23 +240,20 @@ test.describe('Transactions', () => {
     const firstTransaction = accountPage.getNthTransaction(0);
     await expect(firstTransaction.payee).toHaveText('Krogger');
     await expect(firstTransaction.notes).toHaveText('Notes');
-    await expect(firstTransaction.category).toHaveText('Split');
+    await expect(firstTransaction.category).toHaveText('Split in 2');
     await expect(firstTransaction.debit).toHaveText('−333.33');
-    await expect(firstTransaction.credit).toHaveText('');
 
     const secondTransaction = accountPage.getNthTransaction(1);
     await expect(secondTransaction.payee).toHaveText('Krogger');
     await expect(secondTransaction.notes).toHaveText('');
     await expect(secondTransaction.category).toHaveText('General');
     await expect(secondTransaction.debit).toHaveText('−222.22');
-    await expect(secondTransaction.credit).toHaveText('');
 
     const thirdTransaction = accountPage.getNthTransaction(2);
     await expect(thirdTransaction.payee).toHaveText('Krogger');
     await expect(thirdTransaction.notes).toHaveText('');
-    await expect(thirdTransaction.category).toHaveText('Categorize');
+    await expect(thirdTransaction.category).toHaveText('? needs category');
     await expect(thirdTransaction.debit).toHaveText('−111.11');
-    await expect(thirdTransaction.credit).toHaveText('');
     await expect(page).toMatchThemeScreenshots();
   });
 
@@ -289,7 +285,6 @@ test.describe('Transactions', () => {
     await expect(transaction.notes).toHaveText('Notes field');
     await expect(transaction.category).toHaveText('Transfer');
     await expect(transaction.debit).toHaveText('−12.34');
-    await expect(transaction.credit).toHaveText('');
 
     // Wait for balance to update after adding transaction
     await expect(async () => {
@@ -352,10 +347,52 @@ test.describe('Transactions', () => {
     });
   });
 
+  test('keeps an amount being typed when switching it to money in', async () => {
+    // The second row is money out in Ally Savings
+    const row = accountPage.getNthTransaction(1);
+    await expect(row.debit).toHaveText('−28.00');
+    await row.debit.click();
+    await page.getByRole('textbox', { name: 'Money out' }).fill('70+5');
+    await page.getByRole('button', { name: 'Make this money in' }).click();
+    await expect(page.getByRole('textbox', { name: 'Money in' })).toHaveValue(
+      '75.00',
+    );
+    await page.keyboard.press('Enter');
+    await expect(row.credit).toHaveText('+75.00');
+    await expect(row.debit).toHaveCount(0);
+  });
+
+  test('sorts from the menu, with day headings only by date', async () => {
+    const headings = page.getByTestId('day-heading');
+    await expect(headings.first()).toBeVisible();
+
+    const sortBy = async (order: string) => {
+      await accountPage.accountMenuButton.click();
+      await page.getByRole('button', { name: 'Sort by…' }).click();
+      await page.getByRole('button', { name: order }).click();
+      await expect(page.locator('[data-popover]')).toHaveCount(0);
+    };
+    await sortBy('Largest money in first');
+    await expect(headings).toHaveCount(0);
+    const { credit } = accountPage.getNthTransaction(0);
+    await expect(credit).toBeVisible();
+
+    await sortBy('Newest first');
+    await expect(headings.first()).toBeVisible();
+  });
+
   test.describe('column manager', () => {
+    const cells = (row: Locator) =>
+      row
+        .locator('[data-testid]')
+        .evaluateAll(all => all.map(cell => cell.getAttribute('data-testid')));
+
     test('hides and reorders columns', async () => {
-      const header = page.getByTestId('transaction-table-header');
-      await expect(header).toContainText('Notes');
+      const row = accountPage.transactionTableRow.first();
+      await expect(row).toBeVisible();
+      expect(await cells(row)).toEqual(
+        expect.arrayContaining(['payee', 'notes', 'category']),
+      );
 
       const modal = await accountPage.openTransactionColumnsModal();
       await expect(modal).toBeVisible();
@@ -364,14 +401,14 @@ test.describe('Transactions', () => {
       // Hide the notes column
       await modal.locator('label[for="toggle-column-notes"]').click();
 
-      // Reorder the category column with the keyboard-accessible drag handle.
-      // Two steps up moves it above the (hidden) notes row and then above
-      // payee, so the saved order visibly changes in the table header.
+      // Reorder the category column with the keyboard-accessible drag handle:
+      // up past the hidden group and notes, and then past the payee.
       const dragHandle = modal.getByRole('button', {
         name: 'Reorder Category column',
       });
       await dragHandle.focus();
       await page.keyboard.press('Enter');
+      await page.keyboard.press('ArrowUp');
       await page.keyboard.press('ArrowUp');
       await page.keyboard.press('ArrowUp');
       await page.keyboard.press('Enter');
@@ -380,7 +417,9 @@ test.describe('Transactions', () => {
       await expect(modal).not.toBeVisible();
 
       // The saved layout has notes hidden and category moved before payee
-      await expect(header).toHaveText('DateCategoryPayeePaymentDeposit✓');
+      await expect(row.getByTestId('notes')).toHaveCount(0);
+      const moved = await cells(row);
+      expect(moved.indexOf('category')).toBeLessThan(moved.indexOf('payee'));
       await expect(page).toMatchThemeScreenshots();
 
       // Reopen: the saved configuration should be reflected in the modal
@@ -394,11 +433,14 @@ test.describe('Transactions', () => {
       await modal.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(modal).not.toBeVisible();
 
-      await expect(header).toHaveText('DatePayeeNotesCategoryPaymentDeposit✓');
+      await expect(row.getByTestId('notes')).toHaveCount(1);
+      const reset = await cells(row);
+      expect(reset.indexOf('payee')).toBeLessThan(reset.indexOf('category'));
     });
 
     test('applies columns to all transaction tables when enabled', async () => {
-      const header = page.getByTestId('transaction-table-header');
+      const row = accountPage.transactionTableRow.first();
+      await expect(row.getByTestId('notes')).toHaveCount(1);
 
       // Hide the notes column for every transaction table
       const modal = await accountPage.openTransactionColumnsModal();
@@ -406,11 +448,12 @@ test.describe('Transactions', () => {
       await modal.getByText('Apply to all transaction tables').click();
       await modal.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(modal).not.toBeVisible();
-      await expect(header).not.toContainText('Notes');
+      await expect(row.getByTestId('notes')).toHaveCount(0);
 
       // Another account follows the shared layout
       accountPage = await navigation.goToAccountPage('Bank of America');
-      await expect(header).not.toContainText('Notes');
+      await expect(row).toBeVisible();
+      await expect(row.getByTestId('notes')).toHaveCount(0);
     });
   });
 });

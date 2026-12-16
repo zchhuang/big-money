@@ -66,4 +66,38 @@ test.describe('Undo', () => {
     await expect(rule).toHaveCount(1);
     await expect(notice).toHaveCount(0);
   });
+
+  test('takes back a change made to the selected transactions', async () => {
+    const accountPage = await new Navigation(page).goToAccountPage(
+      'Ally Savings',
+    );
+    await accountPage.waitFor();
+    const marks = [0, 1].map(
+      index => accountPage.getNthTransaction(index).notes,
+    );
+    const before = await Promise.all(marks.map(mark => mark.innerText()));
+
+    await accountPage.selectNthTransaction(0);
+    await accountPage.selectNthTransaction(1);
+    await accountPage.clickSelectAction('Edit', 'Notes');
+    const notes = page.getByRole('dialog').getByRole('textbox');
+    await notes.fill('Changed together');
+    await notes.press('Enter');
+    for (const mark of marks) await expect(mark).toHaveText('Changed together');
+
+    const notice = page
+      .getByRole('alert')
+      .filter({ hasText: '2 transactions changed.' });
+    // The message is above the bar, not over its buttons
+    await accountPage.selectionBar
+      .getByRole('button', { name: 'Clear' })
+      .click({ trial: true });
+    const messageBox = await notice.boundingBox();
+    const barBox = await accountPage.selectionBar.boundingBox();
+    expect(messageBox!.y + messageBox!.height).toBeLessThanOrEqual(barBox!.y);
+    await notice.getByRole('button', { name: 'Undo' }).click();
+    for (const [index, mark] of marks.entries()) {
+      await expect(mark).toHaveText(before[index]);
+    }
+  });
 });

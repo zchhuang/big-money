@@ -49,6 +49,7 @@ import { theme } from '@actual-app/components/theme';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
+import type { DayFigures } from '@actual-app/core/server/transactions/figures';
 import { memoizeOne } from '@actual-app/core/shared/memoize';
 import * as monthUtils from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
@@ -99,6 +100,7 @@ import {
   Field,
   InputCell,
   Row,
+  ROW_HEIGHT,
   SelectCell,
   Table,
   UnexposedCellContent,
@@ -125,6 +127,7 @@ import type {
   OnDragChangeCallback,
   OnDropCallback,
 } from '#hooks/useDragDrop';
+import { useLocale } from '#hooks/useLocale';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { useMergedRefs } from '#hooks/useMergedRefs';
 import { usePrevious } from '#hooks/usePrevious';
@@ -149,13 +152,22 @@ import {
   isFutureTransaction,
 } from '#util/schedule-actions';
 
+import { AmountCell } from './table/AmountCell';
+import { ClearedMark } from './table/ClearedMark';
 import {
+  getEntryColumns,
   isTransactionTableColumnAvailableInChildRows,
   isTransactionTableColumnDisplayOnly,
   TRANSACTION_TABLE_COLUMN_IDS,
   useTransactionTableColumnLabels,
 } from './table/columns';
 import type { TransactionTableColumnId } from './table/columns';
+import { DayHeading } from './table/DayHeading';
+import { shortDay } from './table/dayLabel';
+import { ExpectedHeading } from './table/ExpectedHeading';
+import { expectedSummary } from './table/expectedSummary';
+import { plainRows, registerRows } from './table/registerRows';
+import type { RegisterRow } from './table/registerRows';
 import {
   deserializeTransaction,
   isLastChild,
@@ -176,6 +188,13 @@ type AmountColumnWidths = {
   amount: number; // Applies to both debit and credit columns
   balance: number;
 };
+
+// An account page's rows are taller than the plain table's.
+const REGISTER_ROW_HEIGHT = 44;
+// Room for the word in front of an amount being edited.
+const REGISTER_AMOUNT_EXTRA = 24;
+const CLEARED_COLUMN_WIDTH = 38;
+const END_CELL_WIDTH = 5;
 
 export const DEFAULT_AMOUNT_COLUMN_WIDTHS: AmountColumnWidths = {
   amount: 100,
@@ -229,7 +248,8 @@ type TransactionHeaderProps = {
   columns: TransactionTableColumnId[];
   scrollWidth: number;
   showSelection: boolean;
-  onSort: (field: string, ascDesc: 'asc' | 'desc') => void;
+  /** Without it the columns are named but cannot be sorted by. */
+  onSort?: (field: string, ascDesc: 'asc' | 'desc') => void;
   ascDesc: 'asc' | 'desc';
   field: string;
   amountColumnWidths: AmountColumnWidths;
@@ -249,16 +269,6 @@ const TransactionHeader = memo(
     const dispatchSelected = useSelectedDispatch();
     const { t } = useTranslation();
     const columnLabels = useTransactionTableColumnLabels();
-
-    useHotkeys(
-      'ctrl+a, cmd+a, meta+a',
-      () => dispatchSelected({ type: 'select-all' }),
-      {
-        preventDefault: true,
-        scopes: ['app'],
-      },
-      [dispatchSelected],
-    );
 
     // Per-column header cell config. `sortDirection` is the direction used
     // when the column is first clicked; columns without one aren't sortable.
@@ -329,9 +339,15 @@ const TransactionHeader = memo(
         alignItems: 'flex-end',
         marginRight: -5,
       },
+      amount: {
+        value: columnLabels.amount,
+        width: amountColumnWidths.amount,
+        alignItems: 'flex-end',
+        marginRight: -5,
+      },
       cleared: {
         value: '✓',
-        width: 38,
+        width: CLEARED_COLUMN_WIDTH,
         alignItems: 'center',
         tooltip: <ClearedColumnLegend />,
         sortDirection: 'asc',
@@ -380,7 +396,9 @@ const TransactionHeader = memo(
           />
         )}
         {columns.map(columnId => {
-          const { sortDirection, ...cellProps } = headerConfig[columnId];
+          const { sortDirection: firstDirection, ...cellProps } =
+            headerConfig[columnId];
+          const sortDirection = onSort && firstDirection;
           return (
             <HeaderCell
               key={columnId}
@@ -396,7 +414,7 @@ const TransactionHeader = memo(
               onClick={
                 sortDirection
                   ? () =>
-                      onSort(
+                      onSort?.(
                         columnId,
                         selectAscDesc(field, ascDesc, columnId, sortDirection),
                       )
@@ -481,6 +499,7 @@ type StatusCellProps = {
   selected?: boolean;
   isChild?: boolean;
   isPreview?: boolean;
+  isRegister?: boolean;
   onEdit: TransactionEditFunction;
   onUpdate: TransactionUpdateFunction;
 };
@@ -492,6 +511,7 @@ function StatusCell({
   status,
   isChild,
   isPreview,
+  isRegister,
   onEdit,
   onUpdate,
 }: StatusCellProps) {
@@ -521,7 +541,7 @@ function StatusCell({
   return (
     <Cell
       name="cleared"
-      width={38}
+      width={CLEARED_COLUMN_WIDTH}
       alignItems="center"
       focused={focused}
       style={{ padding: 1 }}
@@ -550,14 +570,26 @@ function StatusCell({
         onEdit={() => onEdit(id, 'cleared')}
         onSelect={onSelect}
       >
-        {createElement(statusProps.Icon, {
-          style: {
-            width: 13,
-            height: 13,
-            color: statusColor,
-            marginTop: status === 'due' ? -1 : 0,
-          },
-        })}
+        {isRegister && (isClearedField || status === 'bank-pending') ? (
+          <ClearedMark
+            status={
+              status === 'cleared' ||
+              status === 'reconciled' ||
+              status === 'bank-pending'
+                ? status
+                : null
+            }
+          />
+        ) : (
+          createElement(statusProps.Icon, {
+            style: {
+              width: 13,
+              height: 13,
+              color: statusColor,
+              marginTop: status === 'due' ? -1 : 0,
+            },
+          })
+        )}
       </CellButton>
     </Cell>
   );
@@ -1049,6 +1081,8 @@ type TransactionProps = {
   onDrop?: OnDropCallback;
   index: number;
   amountColumnWidths: AmountColumnWidths;
+  /** Drawn for an account page: see `layout` of the table. */
+  isRegister?: boolean;
 };
 
 const Transaction = memo(function Transaction({
@@ -1108,8 +1142,10 @@ const Transaction = memo(function Transaction({
   onDrop,
   index,
   amountColumnWidths,
+  isRegister = false,
 }: TransactionProps) {
   const { t } = useTranslation();
+  const locale = useLocale();
 
   const dispatch = useDispatch();
   const dispatchSelected = useSelectedDispatch();
@@ -1380,6 +1416,11 @@ const Transaction = memo(function Transaction({
   const valueStyle = added
     ? { fontWeight: 600, color: theme.tableTextItemAdded }
     : null;
+  // The payee and the amount lead in an account page's row.
+  const quietStyle: CSSProperties | null =
+    isRegister && !selected && !isPreview
+      ? { color: theme.pageTextSubdued, ...valueStyle }
+      : valueStyle;
   const backgroundFocus = focusedField === 'select';
   const amountStyle = hideFraction ? { letterSpacing: -0.5 } : null;
 
@@ -1589,7 +1630,8 @@ const Transaction = memo(function Transaction({
       /* Checkmark field for non-child transaction */
       exposed
       buttonProps={{
-        className: selected || editing ? undefined : 'hover-visible',
+        className:
+          selected || editing || isRegister ? undefined : 'hover-visible',
       }}
       focused={focusedField === 'select'}
       onSelect={(e: KeyboardEvent<HTMLDivElement>) => {
@@ -1704,7 +1746,7 @@ const Transaction = memo(function Transaction({
               }
               return '';
             }}
-            valueStyle={valueStyle}
+            valueStyle={quietStyle}
             exposed={focusedField === 'account'}
             onExpose={name => !isPreview && onEdit(id, name)}
             onUpdate={async value => {
@@ -1881,12 +1923,18 @@ const Transaction = memo(function Transaction({
                 {!isPreview && (
                   <Text
                     style={{
-                      fontStyle: 'italic',
-                      fontWeight: 300,
+                      ...(!isRegister && {
+                        fontStyle: 'italic',
+                        fontWeight: 300,
+                      }),
                       userSelect: 'none',
                     }}
                   >
-                    <Trans>Split</Trans>
+                    {isRegister && subtransactions
+                      ? t('Split in {{count}}', {
+                          count: subtransactions.length,
+                        })
+                      : t('Split')}
                   </Text>
                 )}
               </View>
@@ -1913,9 +1961,8 @@ const Transaction = memo(function Transaction({
             }
             valueStyle={valueStyle}
             style={{
-              fontStyle: 'italic',
               color: theme.pageTextSubdued,
-              fontWeight: 300,
+              ...(!isRegister && { fontStyle: 'italic', fontWeight: 300 }),
             }}
             inputProps={{
               readOnly: true,
@@ -1934,7 +1981,9 @@ const Transaction = memo(function Transaction({
               value
                 ? (getCategoriesById(categoryGroups)[value]?.name ?? '')
                 : transaction.id
-                  ? t('Categorize')
+                  ? isRegister
+                    ? t('? needs category')
+                    : t('Categorize')
                   : ''
             }
             exposed={focusedField === 'category'}
@@ -1943,11 +1992,13 @@ const Transaction = memo(function Transaction({
               !categoryId
                 ? {
                     // uncategorized transaction
-                    fontStyle: 'italic',
-                    fontWeight: 300,
+                    ...(!isRegister && {
+                      fontStyle: 'italic',
+                      fontWeight: 300,
+                    }),
                     color: theme.formInputTextHighlight,
                   }
-                : valueStyle
+                : quietStyle
             }
             onUpdate={async value => {
               if (value === 'split') {
@@ -2022,6 +2073,28 @@ const Transaction = memo(function Transaction({
             }}
           />
         );
+      case 'amount':
+        return (
+          <AmountCell
+            key={columnId}
+            debit={debit}
+            credit={credit}
+            focusedField={focusedField}
+            width={amountColumnWidths.amount}
+            // The kinds that the totals count as neither out nor in.
+            isNeutral={
+              !!transferAcct ||
+              !!transaction.starting_balance_flag ||
+              !!transaction.imported_id?.startsWith('big-money:valuation:')
+            }
+            isParent={!!isParent}
+            isPreview={isPreview}
+            valueStyle={valueStyle}
+            style={amountStyle}
+            onEdit={name => onEdit(id, name)}
+            onUpdate={(name, value) => onUpdate(name, value)}
+          />
+        );
       case 'deposit':
         return (
           <InputCell
@@ -2092,6 +2165,7 @@ const Transaction = memo(function Transaction({
             focused={focusedField === 'cleared'}
             selected={selected}
             isPreview={isPreview}
+            isRegister={isRegister}
             status={
               isPreview
                 ? (previewStatus as StatusTypes)
@@ -2113,6 +2187,58 @@ const Transaction = memo(function Transaction({
     }
   };
 
+  // In an account page's row the note follows the payee, as far as the two
+  // columns are next to each other.
+  const isNoteWithPayee =
+    isRegister &&
+    columns.includes('payee') &&
+    columns[columns.indexOf('payee') + 1] === 'notes';
+  const expectedDate = isRegister && isPreview && !columns.includes('date') && (
+    <Cell
+      name="expected-date"
+      width={84}
+      value={isChild || !date ? '' : shortDay(date, locale)}
+    />
+  );
+  const renderColumnCells = (cellColumns: TransactionTableColumnId[]) => {
+    const payeeIndex = cellColumns.indexOf('payee');
+    if (!isNoteWithPayee || payeeIndex === -1) {
+      return cellColumns.map(renderColumnCell);
+    }
+    return [
+      ...cellColumns.slice(0, payeeIndex).map(renderColumnCell),
+      <View
+        key="payee-and-notes"
+        style={{
+          flex: '2.4 1 0',
+          minWidth: 0,
+          flexDirection: 'row',
+          '& > [data-testid=payee]': {
+            flex: focusedField === 'payee' ? '2 1 0' : '0 1 auto',
+            minWidth: 60,
+            ...(!isParent && { fontWeight: 500 }),
+          },
+          '& > [data-testid=notes]': {
+            minWidth: 60,
+            ...(!selected && { color: theme.pageTextSubdued }),
+          },
+        }}
+      >
+        {expectedDate}
+        {renderColumnCell('payee')}
+        {pending && (
+          <Cell
+            name="pending"
+            value={t('pending')}
+            valueStyle={{ fontStyle: 'italic', color: theme.pageTextSubdued }}
+          />
+        )}
+        {renderColumnCell('notes')}
+      </View>,
+      ...cellColumns.slice(payeeIndex + 2).map(renderColumnCell),
+    ];
+  };
+
   return (
     <View
       innerRef={dropRef}
@@ -2125,12 +2251,13 @@ const Transaction = memo(function Transaction({
       <Row
         ref={rowRef}
         {...dragProps}
+        height={isRegister ? REGISTER_ROW_HEIGHT : undefined}
         style={{
           backgroundColor: selected
             ? theme.tableRowBackgroundHighlight
             : backgroundFocus
               ? theme.tableRowBackgroundHover
-              : index % 2 === 0
+              : isRegister || index % 2 === 0
                 ? theme.tableBackground
                 : theme.tableRowBackgroundAlternate,
           ':hover': !(backgroundFocus || selected) && {
@@ -2174,11 +2301,12 @@ const Transaction = memo(function Transaction({
           </Popover>
         )}
 
-        {columns.slice(0, selectionCellIndex).map(renderColumnCell)}
+        {renderColumnCells(columns.slice(0, selectionCellIndex))}
         {selectionCell}
-        {columns.slice(selectionCellIndex).map(renderColumnCell)}
+        {!isNoteWithPayee && expectedDate}
+        {renderColumnCells(columns.slice(selectionCellIndex))}
 
-        <Cell width={5} />
+        <Cell width={END_CELL_WIDTH} />
       </Row>
       <DragPreview ref={previewRef}>
         {() => (
@@ -2687,7 +2815,11 @@ type TransactionTableInnerProps = {
   draggedDate?: string | null;
   onDragChange?: OnDragChangeCallback<TransactionEntity>;
   onDrop?: OnDropCallback;
-};
+  entryColumns: TransactionTableColumnId[];
+  expected: TransactionEntity[];
+  isExpectedOpen: boolean;
+  onToggleExpected: () => void;
+} & Pick<TransactionTableProps, 'layout' | 'dayFigures'>;
 
 function TransactionTableInner({
   tableNavigator,
@@ -2700,6 +2832,16 @@ function TransactionTableInner({
   ...props
 }: TransactionTableInnerProps) {
   const containerRef = createRef<HTMLDivElement>();
+  const dispatchSelected = useSelectedDispatch();
+  useHotkeys(
+    'ctrl+a, cmd+a, meta+a',
+    () => dispatchSelected({ type: 'select-all' }),
+    {
+      preventDefault: true,
+      scopes: ['app'],
+    },
+    [dispatchSelected],
+  );
   const isAddingPrev = usePrevious(props.isAdding);
   const [scrollWidth, setScrollWidth] = useState(0);
 
@@ -2755,16 +2897,89 @@ function TransactionTableInner({
     [props.transactions, props.showReconciled],
   );
 
-  const amountColumnWidths = useAmountColumnWidths(
+  const isRegister = props.layout === 'register';
+  const rowHeight = isRegister ? REGISTER_ROW_HEIGHT : ROW_HEIGHT;
+  const isInDateOrder = !props.sortField || props.sortField === 'date';
+  const hasExpected = isRegister && props.expected.length > 0;
+  const rows = useMemo(
+    () =>
+      isRegister
+        ? registerRows({
+            transactions: transactionsToRender,
+            hasDayHeadings: isInDateOrder,
+            hasExpected,
+          })
+        : plainRows(transactionsToRender),
+    [isRegister, transactionsToRender, isInDateOrder, hasExpected],
+  );
+  const figuresByDay = useMemo(
+    () => new Map(props.dayFigures?.map(day => [day.date, day])),
+    [props.dayFigures],
+  );
+
+  const measuredWidths = useAmountColumnWidths(
     transactionsToRender,
     props.balances,
   );
+  const registerWidths = {
+    ...measuredWidths,
+    amount: measuredWidths.amount + REGISTER_AMOUNT_EXTRA,
+  };
+  const amountColumnWidths = isRegister ? registerWidths : measuredWidths;
 
-  const renderRow: TableProps<TransactionEntity>['renderItem'] = ({
+  // Where the amounts end, so that the day totals end there too.
+  const afterAmount = props.columns.slice(props.columns.indexOf('amount') + 1);
+  const amountInset = afterAmount.reduce(
+    (width, columnId) =>
+      width +
+      (columnId === 'cleared'
+        ? CLEARED_COLUMN_WIDTH
+        : columnId === 'balance'
+          ? amountColumnWidths.balance
+          : 0),
+    END_CELL_WIDTH * 2,
+  );
+
+  const renderRow: TableProps<RegisterRow>['renderItem'] = ({
     item,
-    index,
     editing,
   }) => {
+    switch (item.kind) {
+      case 'day':
+        return (
+          <DayHeading
+            date={item.date}
+            height={rowHeight}
+            figures={figuresByDay.get(item.date)}
+            insetRight={amountInset}
+          />
+        );
+      case 'expected':
+        return (
+          <ExpectedHeading
+            summary={expectedSummary(
+              props.expected,
+              id => !!props.transferAccountsByTransaction[id],
+            )}
+            height={rowHeight}
+            isOpen={props.isExpectedOpen}
+            onToggle={props.onToggleExpected}
+          />
+        );
+      case 'end':
+        return <View style={{ height: rowHeight }} />;
+      default:
+        return renderTransaction(item, editing);
+    }
+  };
+
+  const renderTransaction = (
+    {
+      transaction: trans,
+      index,
+    }: Extract<RegisterRow, { kind: 'transaction' }>,
+    editing: boolean,
+  ) => {
     const {
       transactions,
       selectedItems,
@@ -2781,7 +2996,6 @@ function TransactionTableInner({
       allowSplitTransaction,
     } = props;
 
-    const trans = item;
     const selected = selectedItems.has(trans.id);
 
     const parent = trans.parent_id && props.transactionMap.get(trans.parent_id);
@@ -2910,6 +3124,7 @@ function TransactionTableInner({
         onDragChange={props.onDragChange}
         onDrop={props.onDrop}
         index={index}
+        isRegister={isRegister}
       />
     );
   };
@@ -2924,16 +3139,19 @@ function TransactionTableInner({
       }}
     >
       <View>
-        <TransactionHeader
-          hasSelected={props.selectedItems.size > 0}
-          columns={props.columns}
-          scrollWidth={scrollWidth}
-          onSort={props.onSort}
-          ascDesc={props.ascDesc}
-          field={props.sortField}
-          showSelection={props.showSelection}
-          amountColumnWidths={amountColumnWidths}
-        />
+        {/* An account page names the columns only over a new transaction. */}
+        {(!isRegister || props.isAdding) && (
+          <TransactionHeader
+            hasSelected={props.selectedItems.size > 0}
+            columns={props.entryColumns}
+            scrollWidth={isRegister ? 0 : scrollWidth}
+            onSort={isRegister ? undefined : props.onSort}
+            ascDesc={props.ascDesc}
+            field={props.sortField}
+            showSelection={props.showSelection && !isRegister}
+            amountColumnWidths={measuredWidths}
+          />
+        )}
 
         {props.isAdding && (
           <View
@@ -2943,7 +3161,7 @@ function TransactionTableInner({
           >
             <NewTransaction
               transactions={props.newTransactions}
-              amountColumnWidths={amountColumnWidths}
+              amountColumnWidths={measuredWidths}
               transferAccountsByTransaction={
                 props.transferAccountsByTransaction
               }
@@ -2952,7 +3170,7 @@ function TransactionTableInner({
               accounts={props.accounts}
               categoryGroups={props.categoryGroups}
               payees={props.payees || []}
-              columns={props.columns}
+              columns={props.entryColumns}
               dateFormat={dateFormat}
               hideFraction={props.hideFraction}
               onClose={props.onCloseAddTransaction}
@@ -2984,10 +3202,14 @@ function TransactionTableInner({
         data-testid="transaction-table"
       >
         <Table
-          navigator={tableNavigator}
-          ref={tableRef}
+          // Both only know the rows by their id, and headings have none to edit.
+          navigator={tableNavigator as unknown as TableNavigator<RegisterRow>}
+          ref={tableRef as unknown as Ref<TableHandleRef<RegisterRow>>}
           listContainerRef={listContainerRef}
-          items={transactionsToRender}
+          items={rows}
+          rowHeight={rowHeight}
+          {...(isRegister && { backgroundColor: theme.pageBackground })}
+          isHeading={row => row.kind !== 'transaction'}
           renderItem={renderRow}
           renderEmpty={renderEmpty}
           loadMore={props.loadMoreTransactions}
@@ -3024,6 +3246,13 @@ type TableState = {
 
 export type TransactionTableProps = {
   transactions: readonly TransactionEntity[];
+  /**
+   * `register` is an account page's table: day headings, the scheduled
+   * payments folded into one line, one signed amount, and no column names.
+   */
+  layout?: 'register';
+  /** What each day moved, for the day headings of a register. */
+  dayFigures?: DayFigures[];
   loadMoreTransactions: () => void;
   accounts: AccountEntity[];
   categoryGroups: CategoryGroupEntity[];
@@ -3117,9 +3346,16 @@ export const TransactionTable = forwardRef(
       showBalances,
       showCleared,
     } = props;
-    const visibleColumns = useMemo(
-      () =>
-        (columnOrder ?? TRANSACTION_TABLE_COLUMN_IDS).filter(columnId => {
+    const isRegister = props.layout === 'register';
+    // Without day headings the rows have to say their date themselves.
+    const needsDate =
+      isRegister &&
+      !!props.sortField &&
+      props.sortField !== 'date' &&
+      !columnOrder?.includes('date');
+    const visibleColumns = useMemo(() => {
+      const columns = (columnOrder ?? TRANSACTION_TABLE_COLUMN_IDS).filter(
+        columnId => {
           switch (columnId) {
             case 'account':
               return showAccount;
@@ -3134,16 +3370,41 @@ export const TransactionTable = forwardRef(
             default:
               return true;
           }
-        }),
-      [
-        columnOrder,
-        showAccount,
-        showCategory,
-        showGroup,
-        showBalances,
-        showCleared,
-      ],
+        },
+      );
+      return needsDate ? ['date' as const, ...columns] : columns;
+    }, [
+      needsDate,
+      columnOrder,
+      showAccount,
+      showCategory,
+      showGroup,
+      showBalances,
+      showCleared,
+    ]);
+    const entryColumns = isRegister
+      ? getEntryColumns(visibleColumns)
+      : visibleColumns;
+
+    // The scheduled payments of a register are folded away until asked for,
+    // and then neither shown, selected nor reached from the keyboard.
+    const [showExpected, setShowExpected] = useLocalPref(
+      'accounts.showExpected',
     );
+    const isExpectedOpen = showExpected === true;
+    const expected = useMemo(
+      () =>
+        isRegister ? props.transactions.filter(t => isPreviewId(t.id)) : [],
+      [isRegister, props.transactions],
+    );
+    const listedTransactions = useMemo(
+      () =>
+        isRegister && !isExpectedOpen
+          ? props.transactions.filter(t => !isPreviewId(t.id))
+          : props.transactions,
+      [isRegister, isExpectedOpen, props.transactions],
+    );
+    const dispatchSelected = useSelectedDispatch();
     const [prevIsAdding, setPrevIsAdding] = useState(false);
     const splitsExpanded = useSplitsExpanded();
     const splitsExpandedDispatch = splitsExpanded.dispatch;
@@ -3207,10 +3468,10 @@ export const TransactionTable = forwardRef(
       let result: TransactionEntity[];
 
       if (splitsExpanded.state.transitionId != null) {
-        const index = props.transactions.findIndex(
+        const index = listedTransactions.findIndex(
           t => t.id === splitsExpanded.state.transitionId,
         );
-        result = props.transactions.filter((t, idx) => {
+        result = listedTransactions.filter((t, idx) => {
           if (t.parent_id) {
             if (idx >= index) {
               return splitsExpanded.isExpanded(t.parent_id);
@@ -3230,7 +3491,7 @@ export const TransactionTable = forwardRef(
         }
         prevSplitsExpanded.current = splitsExpanded;
 
-        result = props.transactions.filter(t => {
+        result = listedTransactions.filter(t => {
           if (t.parent_id) {
             return splitsExpanded.isExpanded(t.parent_id);
           }
@@ -3240,7 +3501,7 @@ export const TransactionTable = forwardRef(
 
       prevSplitsExpanded.current = splitsExpanded;
       return result;
-    }, [prevSplitsExpanded, props.transactions, splitsExpanded]);
+    }, [prevSplitsExpanded, listedTransactions, splitsExpanded]);
 
     const transactionMap = useMemo(() => {
       return new Map(
@@ -3320,6 +3581,12 @@ export const TransactionTable = forwardRef(
     const afterSaveFunc = useRef<null | (() => void)>(null);
     const [_, forceRerender] = useState({});
     const selectedItems = useSelectedItems();
+    function onToggleExpected() {
+      if (isExpectedOpen && [...selectedItems].some(isPreviewId)) {
+        dispatchSelected({ type: 'select-none' });
+      }
+      setShowExpected(!isExpectedOpen);
+    }
     // Fields the user explicitly emptied while entering the new transaction,
     // tracked per row id so a clear on one split row doesn't affect its
     // siblings. Rules re-run on every field commit, and they may not re-fill
@@ -3486,19 +3753,25 @@ export const TransactionTable = forwardRef(
       }
     }, [newTransactions, props, props.transactions]);
 
-    function columnToField(columnId: TransactionTableColumnId) {
-      // The payment/deposit columns map to the debit/credit fields
-      return columnId === 'payment'
-        ? 'debit'
-        : columnId === 'deposit'
-          ? 'credit'
-          : columnId;
+    function columnToFields(columnId: TransactionTableColumnId): string[] {
+      // The payment/deposit columns map to the debit/credit fields, and an
+      // amount is one of the two at a time
+      switch (columnId) {
+        case 'amount':
+          return ['debit', 'credit'];
+        case 'payment':
+          return ['debit'];
+        case 'deposit':
+          return ['credit'];
+        default:
+          return [columnId];
+      }
     }
 
-    function getFocusableFields() {
-      return visibleColumns
+    function getFocusableFields(columns: TransactionTableColumnId[]) {
+      return columns
         .filter(columnId => !isTransactionTableColumnDisplayOnly(columnId))
-        .map(columnToField);
+        .flatMap(columnToFields);
     }
 
     function getFieldsNewTransaction(item?: TransactionEntity) {
@@ -3508,7 +3781,7 @@ export const TransactionTable = forwardRef(
         item?.is_parent === true && rows.some(row => row.parent_id === item.id);
       const fields = [
         'select',
-        ...getFocusableFields(),
+        ...getFocusableFields(entryColumns),
         ...(hasSplitChildren ? [] : ['cancel', 'schedule', 'add']),
       ];
 
@@ -3533,7 +3806,7 @@ export const TransactionTable = forwardRef(
     }
 
     function getFieldsTableTransaction(item?: TransactionEntity) {
-      const fields = ['select', ...getFocusableFields()];
+      const fields = ['select', ...getFocusableFields(visibleColumns)];
 
       return getFields(item, fields);
     }
@@ -3542,13 +3815,11 @@ export const TransactionTable = forwardRef(
       fields = item?.is_child
         ? [
             'select',
-            ...visibleColumns
-              .filter(
-                columnId =>
-                  isTransactionTableColumnAvailableInChildRows(columnId) &&
-                  !isTransactionTableColumnDisplayOnly(columnId),
-              )
-              .map(columnToField),
+            ...getFocusableFields(
+              visibleColumns.filter(
+                isTransactionTableColumnAvailableInChildRows,
+              ),
+            ),
           ]
         : fields;
 
@@ -4042,6 +4313,10 @@ export const TransactionTable = forwardRef(
             listContainerRef={listContainerRef}
             {...props}
             columns={visibleColumns}
+            entryColumns={entryColumns}
+            expected={expected}
+            isExpectedOpen={isExpectedOpen}
+            onToggleExpected={onToggleExpected}
             transactions={transactionsWithExpandedSplits}
             transactionMap={transactionMap}
             transactionsByParent={transactionsByParent}

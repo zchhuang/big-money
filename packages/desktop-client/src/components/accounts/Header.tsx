@@ -1,15 +1,11 @@
 import React, { useRef, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
-import { Dialog, DialogTrigger } from 'react-aria-components';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
 import { AnimatedLoading } from '@actual-app/components/icons/AnimatedLoading';
-import {
-  SvgAdd,
-  SvgDotsHorizontalTriple,
-} from '@actual-app/components/icons/v1';
+import { SvgAdd } from '@actual-app/components/icons/v1';
 import {
   SvgArrowsExpand3,
   SvgArrowsShrink3,
@@ -27,12 +23,11 @@ import { theme } from '@actual-app/components/theme';
 import { spacing } from '@actual-app/components/tokens';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
-import type { Query } from '@actual-app/core/shared/query';
+import type { DayFigures } from '@actual-app/core/server/transactions/figures';
 import { tsToRelativeTime } from '@actual-app/core/shared/util';
 import type {
   AccountEntity,
   RuleConditionEntity,
-  TransactionEntity,
   TransactionFilterEntity,
 } from '@actual-app/core/types/models';
 import { useQuery } from '@tanstack/react-query';
@@ -46,7 +41,6 @@ import { FilterButton } from '#components/filters/FiltersMenu';
 import { FiltersStack } from '#components/filters/FiltersStack';
 import type { SavedFilter } from '#components/filters/SavedFilterMenuButton';
 import { NotesButton } from '#components/NotesButton';
-import { SelectedTransactionsButton } from '#components/transactions/SelectedTransactionsButton';
 import { financialQueries, mappedAccountIds } from '#financial/queries';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
@@ -55,14 +49,16 @@ import { useLocalPref } from '#hooks/useLocalPref';
 import { useSplitsExpanded } from '#hooks/useSplitsExpanded';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 import { useSyncServerStatus } from '#hooks/useSyncServerStatus';
-import { useTransactionFigures } from '#hooks/useTransactionFigures';
 
 import type { TableRef } from './Account';
 import { Balances } from './Balance';
 import { BalanceHistoryGraph } from './BalanceHistoryGraph';
 import { BankBalanceCheck } from './BankBalanceCheck';
 import { FiguresLine } from './FiguresLine';
+import { PageMenu } from './PageMenu';
 import { ReconcileMenu, ReconcilingMessage } from './Reconcile';
+import { SortMenu } from './SortMenu';
+import type { Sort } from './SortMenu';
 import { changeOf } from './transactionFigures';
 
 type AccountHeaderProps = {
@@ -77,23 +73,19 @@ type AccountHeaderProps = {
   savedFilters: TransactionFilterEntity[];
   accountsSyncing: string[];
   accounts: AccountEntity[];
-  transactions: TransactionEntity[];
   showExtraBalances: boolean;
   showReconciled: boolean;
   showEmptyMessage: boolean;
   balanceQuery: ComponentProps<typeof ReconcilingMessage>['balanceQuery'];
   reconcileAmount?: number | null;
   isFiltered: boolean;
-  shownQuery: Query | null;
-  isSorted: boolean;
+  figures: DayFigures[] | undefined;
+  sort: Sort | null;
   search: string;
   filterConditions: RuleConditionEntity[];
   filterConditionsOp: 'and' | 'or';
   onSearch: (newSearch: string) => void;
   onAddTransaction: () => void;
-  onShowTransactions: ComponentProps<
-    typeof SelectedTransactionsButton
-  >['onShow'];
   onDoneReconciling: ComponentProps<typeof ReconcilingMessage>['onDone'];
   onCreateReconciliationTransaction: ComponentProps<
     typeof ReconcilingMessage
@@ -105,38 +97,18 @@ type AccountHeaderProps = {
   saveNameError: AccountNameFieldProps['saveNameError'];
   onSync: () => void;
   onImport: () => void;
-  onMenuSelect: AccountMenuProps['onMenuSelect'];
+  onMenuSelect: (item: AccountMenuItem) => void;
   onReconcile: ComponentProps<typeof ReconcileMenu>['onReconcile'];
-  onBatchEdit: ComponentProps<typeof SelectedTransactionsButton>['onEdit'];
-  onRunRules: ComponentProps<typeof SelectedTransactionsButton>['onRunRules'];
-  onBatchDelete: ComponentProps<typeof SelectedTransactionsButton>['onDelete'];
-  onBatchDuplicate: ComponentProps<
-    typeof SelectedTransactionsButton
-  >['onDuplicate'];
-  onBatchLinkSchedule: ComponentProps<
-    typeof SelectedTransactionsButton
-  >['onLinkSchedule'];
-  onBatchUnlinkSchedule: ComponentProps<
-    typeof SelectedTransactionsButton
-  >['onUnlinkSchedule'];
+  onSort: ComponentProps<typeof SortMenu>['onSort'];
   onApplyFilter: (filter: RuleConditionEntity) => void;
 } & Pick<
-  ComponentProps<typeof SelectedTransactionsButton>,
-  | 'onCreateRule'
-  | 'onScheduleAction'
-  | 'onSetTransfer'
-  | 'onMakeAsSplitTransaction'
-  | 'onMakeAsNonSplitTransactions'
-  | 'onMergeTransactions'
-> &
-  Pick<
-    ComponentProps<typeof FiltersStack>,
-    | 'onUpdateFilter'
-    | 'onDeleteFilter'
-    | 'onConditionsOpChange'
-    | 'onClearFilters'
-    | 'onReloadSavedFilter'
-  >;
+  ComponentProps<typeof FiltersStack>,
+  | 'onUpdateFilter'
+  | 'onDeleteFilter'
+  | 'onConditionsOpChange'
+  | 'onClearFilters'
+  | 'onReloadSavedFilter'
+>;
 
 export function AccountHeader({
   tableRef,
@@ -150,21 +122,19 @@ export function AccountHeader({
   savedFilters,
   accountsSyncing,
   accounts,
-  transactions,
   showExtraBalances,
   showReconciled,
   showEmptyMessage,
   balanceQuery,
   reconcileAmount,
   isFiltered,
-  shownQuery,
-  isSorted,
+  figures,
+  sort,
   search,
   filterConditions,
   filterConditionsOp,
   onSearch,
   onAddTransaction,
-  onShowTransactions,
   onDoneReconciling,
   onCreateReconciliationTransaction,
   onToggleExtraBalances,
@@ -174,29 +144,17 @@ export function AccountHeader({
   onImport,
   onMenuSelect,
   onReconcile,
-  onBatchDelete,
-  onBatchDuplicate,
-  onBatchEdit,
-  onBatchLinkSchedule,
-  onBatchUnlinkSchedule,
-  onCreateRule,
+  onSort,
   onApplyFilter,
   onUpdateFilter,
   onClearFilters,
   onReloadSavedFilter,
   onConditionsOpChange,
   onDeleteFilter,
-  onScheduleAction,
-  onSetTransfer,
-  onRunRules,
-  onMakeAsSplitTransaction,
-  onMakeAsNonSplitTransactions,
-  onMergeTransactions,
 }: AccountHeaderProps) {
   const { t } = useTranslation();
 
   const [reconcileOpen, setReconcileOpen] = useState(false);
-  const figures = useTransactionFigures(shownQuery);
   const reconcileRef = useRef(null);
   const splitsExpanded = useSplitsExpanded();
   const isServerOffline = useSyncServerStatus() === 'offline';
@@ -224,9 +182,6 @@ export function AccountHeader({
     // All accounts - check for any syncable account
     canSync = accounts.some(isSyncable);
   }
-
-  // Only show the ability to make linked transfers on multi-account views.
-  const showMakeTransfer = !account;
 
   function onToggleSplits() {
     if (tableRef.current) {
@@ -385,28 +340,10 @@ export function AccountHeader({
             value={search}
             onChange={onSearch}
           />
-          {workingHard ? (
+          {workingHard && (
             <View>
               <AnimatedLoading style={{ width: 16, height: 16 }} />
             </View>
-          ) : (
-            <SelectedTransactionsButton
-              getTransaction={id => transactions.find(t => t.id === id)}
-              onShow={onShowTransactions}
-              onDuplicate={onBatchDuplicate}
-              onDelete={onBatchDelete}
-              onEdit={onBatchEdit}
-              onRunRules={onRunRules}
-              onLinkSchedule={onBatchLinkSchedule}
-              onUnlinkSchedule={onBatchUnlinkSchedule}
-              onCreateRule={onCreateRule}
-              onSetTransfer={onSetTransfer}
-              onScheduleAction={onScheduleAction}
-              showMakeTransfer={showMakeTransfer}
-              onMakeAsSplitTransaction={onMakeAsSplitTransaction}
-              onMakeAsNonSplitTransactions={onMakeAsNonSplitTransactions}
-              onMergeTransactions={onMergeTransactions}
-            />
           )}
           <View style={{ flex: '0 0 auto' }}>
             {account && (
@@ -493,79 +430,64 @@ export function AccountHeader({
               )}
             </View>
           </Button>
-          {account ? (
-            <View style={{ flex: '0 0 auto' }}>
-              <DialogTrigger>
-                <Button variant="bare" aria-label={t('Account menu')}>
-                  <SvgDotsHorizontalTriple
-                    width={15}
-                    height={15}
-                    style={{ transform: 'rotateZ(90deg)' }}
-                  />
-                </Button>
-
-                <Popover style={{ minWidth: 275 }}>
-                  <Dialog>
-                    <AccountMenu
-                      account={account}
-                      showNetWorthChart={showNetWorthChart}
-                      isSorted={isSorted}
-                      showReconciled={showReconciled}
-                      onMenuSelect={onMenuSelect}
-                    />
-                  </Dialog>
-                </Popover>
-              </DialogTrigger>
-            </View>
-          ) : (
-            <View style={{ flex: '0 0 auto' }}>
-              <DialogTrigger>
-                <Button variant="bare" aria-label={t('Account menu')}>
-                  <SvgDotsHorizontalTriple
-                    width={15}
-                    height={15}
-                    style={{ transform: 'rotateZ(90deg)' }}
-                  />
-                </Button>
-
-                <Popover>
-                  <Dialog>
-                    <Menu
-                      slot="close"
-                      onMenuSelect={onMenuSelect}
-                      items={[
-                        ...(isSorted
-                          ? [
-                              {
-                                name: 'remove-sorting',
-                                text: t('Remove all sorting'),
-                              } as const,
-                            ]
-                          : []),
-                        { name: 'export', text: t('Export') },
-                        {
-                          name: 'toggle-net-worth-chart',
-                          text: showNetWorthChart
-                            ? t('Hide balance chart')
-                            : t('Show balance chart'),
-                        },
-                        {
-                          name: 'toggle-reconciled',
-                          text: showReconciled
-                            ? t('Hide reconciled transactions')
-                            : t('Show reconciled transactions'),
-                        },
-                        {
-                          name: 'manage-columns',
-                          text: t('Manage table columns'),
-                        },
-                      ]}
-                    />
-                  </Dialog>
-                </Popover>
-              </DialogTrigger>
-            </View>
-          )}
+          <PageMenu
+            sortMenu={close => (
+              <SortMenu
+                sort={sort}
+                onSort={(field, ascDesc) => {
+                  close();
+                  onSort(field, ascDesc);
+                }}
+                onReset={() => {
+                  close();
+                  onMenuSelect('remove-sorting');
+                }}
+              />
+            )}
+          >
+            {({ close, openSort }) => {
+              const onSelect = (item: AccountMenuItem | 'sort') => {
+                if (item === 'sort') {
+                  openSort();
+                } else {
+                  close();
+                  onMenuSelect(item);
+                }
+              };
+              return account ? (
+                <AccountMenu
+                  account={account}
+                  showNetWorthChart={showNetWorthChart}
+                  showReconciled={showReconciled}
+                  onMenuSelect={onSelect}
+                />
+              ) : (
+                <Menu
+                  onMenuSelect={onSelect}
+                  items={[
+                    { name: 'sort', text: t('Sort by…') },
+                    { name: 'export', text: t('Export') },
+                    {
+                      name: 'toggle-net-worth-chart',
+                      text: showNetWorthChart
+                        ? t('Hide balance chart')
+                        : t('Show balance chart'),
+                    },
+                    {
+                      name: 'toggle-reconciled',
+                      text: showReconciled
+                        ? t('Hide reconciled transactions')
+                        : t('Show reconciled transactions'),
+                    },
+                    {
+                      name: 'manage-columns',
+                      text: t('Manage table columns'),
+                    },
+                  ]}
+                />
+              );
+            }}
+          </PageMenu>
         </SpaceBetween>
         <View
           style={{
@@ -738,30 +660,28 @@ function AccountNameField({
   );
 }
 
+type AccountMenuItem =
+  | 'unlink'
+  | 'close'
+  | 'reopen'
+  | 'export'
+  | 'remove-sorting'
+  | 'toggle-reconciled'
+  | 'toggle-net-worth-chart'
+  | 'manage-columns'
+  | 'account-group';
+
 type AccountMenuProps = {
   account: AccountEntity;
   showNetWorthChart: boolean;
   showReconciled: boolean;
-  isSorted: boolean;
-  onMenuSelect: (
-    item:
-      | 'unlink'
-      | 'close'
-      | 'reopen'
-      | 'export'
-      | 'remove-sorting'
-      | 'toggle-reconciled'
-      | 'toggle-net-worth-chart'
-      | 'manage-columns'
-      | 'account-group',
-  ) => void;
+  onMenuSelect: (item: AccountMenuItem | 'sort') => void;
 };
 
 export function AccountMenu({
   account,
   showNetWorthChart,
   showReconciled,
-  isSorted,
   onMenuSelect,
 }: AccountMenuProps) {
   const { t } = useTranslation();
@@ -769,19 +689,11 @@ export function AccountMenu({
 
   return (
     <Menu
-      slot="close"
       onMenuSelect={item => {
         onMenuSelect(item);
       }}
       items={[
-        ...(isSorted
-          ? [
-              {
-                name: 'remove-sorting',
-                text: t('Remove all sorting'),
-              } as const,
-            ]
-          : []),
+        { name: 'sort', text: t('Sort by…') },
         {
           name: 'toggle-net-worth-chart',
           text: showNetWorthChart

@@ -109,5 +109,12 @@ test.describe('Command bar', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByPlaceholder('Search')).toHaveValue('zzz nothing');
     await expect(page.getByText('payee is Kroger')).not.toBeVisible();
+
+    // A category's transactions, in the table grouped by day
+    await page.keyboard.press('ControlOrMeta+k');
+    await search.fill('clothing');
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('category is Clothing')).toBeVisible();
+    await expect(page.getByPlaceholder('Search')).toHaveValue('');
   });
 });
