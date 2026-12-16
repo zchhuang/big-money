@@ -131,7 +131,7 @@ export function FilterBar({
         onChange={onSearch}
         height={30}
         style={{
-          flex: '1 1 160px',
+          flex: '1 1 100px',
           maxWidth: 360,
           marginLeft: 'auto',
           borderColor: theme.tableBorder,

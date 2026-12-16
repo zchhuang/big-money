@@ -47,7 +47,7 @@ export function FilterChip({
   const isSet = value !== null;
 
   return (
-    <View style={{ flexDirection: 'row', maxWidth: 260 }}>
+    <View style={{ flexDirection: 'row', maxWidth: 180 }}>
       <Button
         ref={triggerRef}
         aria-haspopup="dialog"
