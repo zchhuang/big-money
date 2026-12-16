@@ -1652,6 +1652,22 @@ Names suggested by AI are on `claude/suggest-payee-names`.
   data, and a name that is not on the list in `appSearch/appLinks.ts` is
   ignored. [APP_LINKS.md](APP_LINKS.md) has the list.
 
+### L048 — An update keeps the data from before it, for a week
+
+- **Decision (2026-12-16, owner):** every update keeps its pre-update copy of
+  the data folder in `data.kept/<time>-<commit>`, and `undo --old-data` puts it
+  back. Plain `undo` keeps today's data, and still refuses where the old version
+  lacks a migration.
+- **Contract:** replacing data is never the default, and never deletes: today's
+  data becomes a copy in its turn. The rename of `data.before-update` is still
+  the one moment that decides whether a cut-off switch goes on or back.
+- **Consequence:** devices send their budget changes again after going back, as
+  the sync log is compared, not trusted. What only the server held stays in the
+  copy.
+- **Rejected:** running down-migrations. Several have none, and one that drops a
+  column loses what was in it. Also rejected: keeping each old build, since it
+  can be built again from its commit.
+
 ### L032 — Wealth is home, computed from the ledger in the client
 
 - **Decision (2026-12-15, owner):** a budget opens on `/wealth`. A start page

@@ -96,6 +96,7 @@ function setUp() {
     home,
     isUp: () => isUp,
     ledger: () => readFileSync(ledger, 'utf8'),
+    write: (text: string) => writeFileSync(ledger, text),
     releases,
     service,
     version,
@@ -157,11 +158,83 @@ describe('updating the server', () => {
     expect(server.version()).toBe('three');
   });
 
-  it('refuses to go back past a change to how data is stored', async () => {
+  it('goes back past a change to how data is stored, with the data from before it', async () => {
+    const server = setUp();
+    const one = server.releases.currentCommit();
+    server.commit('two', '2.sql');
+    await server.deployMain();
+    server.write('mine,two,entered since');
+
+    // It would drop what was entered since, so it has to be asked for.
+    await expect(server.releases.undo()).rejects.toThrow('--old-data');
+    expect(server.version()).toBe('two');
+    expect(server.ledger()).toBe('mine,two,entered since');
+
+    expect(await server.releases.undo({ withOldData: true })).toEqual({
+      outcome: 'updated',
+      commit: one,
+    });
+    expect(server.version()).toBe('one');
+    expect(server.ledger()).toBe('mine,one');
+
+    // What was entered since is kept, and the same command brings it back.
+    await server.releases.undo({ withOldData: true });
+    expect(server.version()).toBe('two');
+    expect(server.ledger()).toBe('mine,two,entered since,two');
+  });
+
+  it('goes back past several updates', async () => {
+    const server = setUp();
+    const one = server.releases.currentCommit() ?? '';
+    server.commit('two', '2.sql');
+    await server.deployMain();
+    server.commit('three');
+    await server.deployMain();
+    expect(server.releases.keptCopies().map(copy => copy.commit)).toContain(
+      one,
+    );
+    await server.releases.undo({
+      version: one.slice(0, 9),
+      withOldData: true,
+    });
+    expect(server.version()).toBe('one');
+    expect(server.ledger()).toBe('mine,one');
+    expect(readdirSync(path.join(server.home, 'releases'))).toHaveLength(2);
+    await expect(
+      server.releases.undo({ version: 'abcdef123', withOldData: true }),
+    ).rejects.toThrow('no copy');
+  });
+
+  it("keeps today's data when the old version it went back to fails", async () => {
     const server = setUp();
     server.commit('two', '2.sql');
     await server.deployMain();
-    await expect(server.releases.undo()).rejects.toThrow('Restore the backup');
+    server.service.waitUntilHealthy.mockResolvedValueOnce(false);
+    const result = await server.releases.undo({ withOldData: true });
+    expect(result.outcome).toBe('rolled-back');
+    expect(server.version()).toBe('two');
+    expect(server.ledger()).toBe('mine,two,two');
+    expect(server.releases.keptCopies()).toHaveLength(1);
+  });
+
+  it('keeps the copies for a week', async () => {
+    const server = setUp();
+    server.commit('two', '2.sql');
+    await server.deployMain();
+    const day = 24 * 60 * 60 * 1000;
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 6 * day });
+    try {
+      server.releases.recoverBeforeStart();
+      expect(server.releases.keptCopies()).toHaveLength(1);
+      vi.setSystemTime(Date.now() + 2 * day);
+      server.releases.recoverBeforeStart();
+      expect(server.releases.keptCopies()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+    await expect(server.releases.undo({ withOldData: true })).rejects.toThrow(
+      'BACKUP.md',
+    );
     expect(server.version()).toBe('two');
   });
 
@@ -261,8 +334,30 @@ describe('a switch that was cut off', () => {
     expect(server.version()).toBe('two');
     expect(server.ledger()).toBe('mine,two');
     expect(existsSync(at(server, 'data.replaced'))).toBe(false);
-    expect((await server.releases.undo()).outcome).toBe('updated');
+    // The copy from before it is still there to go back to.
+    await server.releases.undo({ withOldData: true });
     expect(server.version()).toBe('one');
+    expect(server.ledger()).toBe('mine,one');
+  });
+
+  it("puts today's data back when it was cut off while going back", async () => {
+    const server = setUp();
+    server.commit('two', '2.sql');
+    await server.deployMain();
+    const snapshot = path.join(path.dirname(server.home), 'snapshot');
+    server.service.waitUntilHealthy.mockImplementationOnce(async () => {
+      execFileSync('cp', ['-a', server.home, snapshot]);
+      return true;
+    });
+    await server.releases.undo({ withOldData: true });
+    rmSync(server.home, { recursive: true });
+    execFileSync('mv', [snapshot, server.home]);
+    rmSync(at(server, 'update.lock'));
+    // The worst moment: today's data moved away, the old not yet in place.
+    rmSync(at(server, 'data'), { recursive: true });
+    expect(server.releases.recoverBeforeStart()).toBe('restored');
+    expect(server.version()).toBe('two');
+    expect(server.ledger()).toBe('mine,two');
   });
 
   it('is finished by the next update', async () => {
