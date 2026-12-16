@@ -13,6 +13,8 @@ import * as Platform from '@actual-app/core/shared/platform';
 
 import { Modal, ModalCloseButton, ModalHeader } from '#components/common/Modal';
 import { Search } from '#components/common/Search';
+import { TAB_KEY_COUNT } from '#components/GlobalKeys';
+import { useNavigationModel } from '#components/navigation/useNavigationModel';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
 
 type KeyIconProps = {
@@ -153,6 +155,7 @@ export function KeyboardShortcutModal() {
     null,
   );
   const isGoalTemplatesEnabled = useFeatureFlag('goalTemplatesEnabled');
+  const { desktopTabs } = useNavigationModel();
 
   // In future, we may move this to state and pull overrides from config/db
   // This would allow us to drive our shortcuts from state instead of hardcoding them
@@ -173,6 +176,15 @@ export function KeyboardShortcutModal() {
             description: t('Open the Command Palette'),
             meta: ctrl,
           },
+          // Browsers keep these keys for their own tabs.
+          ...(!Platform.isBrowser && Platform.OS === 'mac'
+            ? desktopTabs.slice(0, TAB_KEY_COUNT).map(({ path, label }, i) => ({
+                id: `open-${path}`,
+                shortcut: String(i + 1),
+                description: t('Open {{page}}', { page: label }),
+                meta: ctrl,
+              }))
+            : []),
           {
             id: 'close-budget',
             shortcut: 'O',
@@ -436,7 +448,7 @@ export function KeyboardShortcutModal() {
         ],
       },
     ],
-    [t, ctrl, isGoalTemplatesEnabled],
+    [t, ctrl, isGoalTemplatesEnabled, desktopTabs],
   );
 
   const { isSearching, isInCategory, currentCategory, itemsToShow } =
