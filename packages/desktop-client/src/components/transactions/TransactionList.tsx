@@ -95,6 +95,8 @@ type TransactionListProps = Pick<
   | 'isAdding'
   | 'isMatched'
   | 'isNew'
+  | 'layout'
+  | 'dayFigures'
   | 'loadMoreTransactions'
   | 'onBatchDelete'
   | 'onBatchDuplicate'
@@ -135,6 +137,8 @@ type TransactionListProps = Pick<
 };
 
 export function TransactionList({
+  layout,
+  dayFigures,
   tableRef,
   transactions,
   allTransactions,
@@ -494,6 +498,8 @@ export function TransactionList({
     <ErrorBoundary FallbackComponent={FeatureErrorFallback}>
       <TransactionTable
         ref={tableRef}
+        layout={layout}
+        dayFigures={dayFigures}
         transactions={allTransactions}
         loadMoreTransactions={loadMoreTransactions}
         accounts={accounts}
@@ -523,7 +529,12 @@ export function TransactionList({
         onAddSplit={onAddSplit}
         onManagePayees={onManagePayees}
         onCreatePayee={onCreatePayee}
-        style={{ backgroundColor: theme.tableBackground }}
+        style={{
+          backgroundColor:
+            layout === 'register'
+              ? theme.pageBackground
+              : theme.tableBackground,
+        }}
         onNavigateToTransferAccount={onNavigateToTransferAccount}
         onNavigateToSchedule={onNavigateToSchedule}
         onNotesTagClick={onNotesTagClick}

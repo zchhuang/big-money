@@ -47,7 +47,6 @@ function renderMenu(target: AccountEntity) {
         account={target}
         showNetWorthChart={false}
         showReconciled
-        isSorted={false}
         onMenuSelect={onMenuSelect}
       />
     </TestProviders>,

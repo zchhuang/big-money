@@ -6,6 +6,7 @@ import {
   generateTransaction,
 } from '@actual-app/core/mocks';
 import { initServer } from '@actual-app/core/platform/client/connection';
+import type { DayFigures } from '@actual-app/core/server/transactions/figures';
 import {
   addSplitTransaction,
   realizeTempTransactions,
@@ -45,6 +46,7 @@ import * as modalsSlice from '#modals/modalsSlice';
 import { payeeQueries } from '#payees';
 import { tagQueries } from '#tags/queries';
 
+import type { TransactionTableColumnId } from './table/columns';
 import {
   DEFAULT_AMOUNT_COLUMN_WIDTHS,
   TransactionTable,
@@ -168,6 +170,9 @@ type LiveTransactionTableProps = {
   balances?: Record<TransactionEntity['id'], number>;
   onReorder?: () => void;
   isAdding: boolean;
+  layout?: 'register';
+  columnOrder?: TransactionTableColumnId[];
+  dayFigures?: DayFigures[];
   onTransactionsChange?: (newTrans: TransactionEntity[]) => void;
   onCloseAddTransaction?: () => void;
   onApplyRules?: (
@@ -1998,5 +2003,108 @@ describe('useAmountColumnWidths', () => {
     expect(result.current.amount).toBeGreaterThan(
       DEFAULT_AMOUNT_COLUMN_WIDTHS.amount,
     );
+  });
+});
+
+describe("An account page's table", () => {
+  const row = (
+    id: string,
+    date: string,
+    amount: number,
+    fields: Partial<TransactionEntity> = {},
+  ): TransactionEntity => ({
+    id,
+    date,
+    amount,
+    account: accounts[0].id,
+    payee: 'alice-id',
+    category: usualGroup.categories?.[0].id,
+    notes: 'lunch',
+    cleared: true,
+    ...fields,
+  });
+  const figures = (date: string, out: number): DayFigures => ({
+    date,
+    count: 1,
+    out,
+    in: 0,
+    transfers: 0,
+    starting: 0,
+    revalued: 0,
+  });
+  const twoDays = [
+    row('a', '2016-12-15', -2777),
+    row('b', '2016-12-15', 5000),
+    row('c', '2016-12-13', -100),
+  ];
+  const renderRegister = (
+    transactions = twoDays,
+    props: Partial<LiveTransactionTableProps> = {},
+  ) =>
+    renderTransactions({
+      layout: 'register',
+      columnOrder: ['payee', 'notes', 'category', 'amount', 'cleared'],
+      transactions,
+      dayFigures: [],
+      ...props,
+    });
+
+  test('heads each day with what the filters match, loaded or not', () => {
+    renderRegister(twoDays, {
+      dayFigures: [figures('2016-12-15', -9999), figures('2016-12-13', -100)],
+    });
+    const headings = screen.getAllByTestId('day-heading');
+    expect(headings).toHaveLength(2);
+    expect(headings[0]).toHaveTextContent('Thu Dec 15');
+    expect(headings[0]).toHaveTextContent('−99.99');
+  });
+
+  test('shows one signed amount, and no column names', () => {
+    const { container } = renderRegister();
+    expect(queryField(container, 'debit', '', 0)).toHaveTextContent('−27.77');
+    expect(queryField(container, 'credit', '', 0)).toHaveTextContent('+50.00');
+    expect(screen.getAllByTestId('debit')).toHaveLength(2);
+    expect(screen.queryByTestId('transaction-table-header')).toBeNull();
+  });
+
+  test('turns money out into money in from the word beside the amount', async () => {
+    const { container, getTransactions } = renderRegister();
+    await editField(container, 'debit', 0);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Make this money in' }),
+    );
+    await userEvent.keyboard('[Enter]');
+    expect(getTransactions()[0].amount).toBe(2777);
+  });
+
+  test('moves down past a day heading with Enter', async () => {
+    const { container } = renderRegister();
+    await editField(container, 'notes', 1);
+    await userEvent.keyboard('[Enter]');
+    expectToBeEditingField(container, 'notes', 2);
+  });
+
+  test('asks for a category in words', () => {
+    const { container } = renderRegister([
+      row('a', '2016-12-15', -2777, { category: undefined }),
+    ]);
+    expect(queryField(container, 'category', '', 0)).toHaveTextContent(
+      '? needs category',
+    );
+  });
+
+  test('keeps expected payments folded until asked for', async () => {
+    renderRegister([
+      row('preview/rent/2017-01-03', '2017-01-03', -1000, { category: 'due' }),
+      ...twoDays,
+    ]);
+    const heading = screen.getByTestId('expected-heading');
+    expect(heading).toHaveTextContent('1 scheduled');
+    expect(heading).toHaveTextContent('1 due');
+    expect(heading).toHaveTextContent('−10.00');
+    expect(screen.getAllByTestId('row')).toHaveLength(3);
+    await userEvent.click(heading);
+    expect(screen.getAllByTestId('row')).toHaveLength(4);
+    expect(screen.getByTestId('expected-date')).toHaveTextContent('Tue Jan 3');
   });
 });

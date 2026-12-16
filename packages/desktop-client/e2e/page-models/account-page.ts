@@ -1,3 +1,4 @@
+import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 import { CloseAccountModal } from './close-account-modal';
@@ -24,8 +25,8 @@ export class AccountPage {
   readonly transactionTableRow: Locator;
   readonly filterButton: Locator;
   readonly filterSelectTooltip: Locator;
-  readonly selectButton: Locator;
-  readonly selectTooltip: Locator;
+  readonly selectionBar: Locator;
+  readonly expectedHeading: Locator;
   readonly sidebarAllAccountsBalance: Locator;
   readonly sidebarOnBudgetBalance: Locator;
   readonly sidebarOffBudgetBalance: Locator;
@@ -55,8 +56,8 @@ export class AccountPage {
     this.filterButton = this.page.getByRole('button', { name: 'Filter' });
     this.filterSelectTooltip = this.page.getByTestId('filters-select-tooltip');
 
-    this.selectButton = this.page.getByTestId('transactions-select-button');
-    this.selectTooltip = this.page.getByTestId('transactions-select-tooltip');
+    this.selectionBar = this.page.getByTestId('selection-bar');
+    this.expectedHeading = this.page.getByTestId('expected-heading');
 
     this.sidebarAllAccountsBalance = this.page.getByTestId(
       'sidebar-all-accounts-balance',
@@ -157,15 +158,26 @@ export class AccountPage {
       payee: row.getByTestId('payee'),
       notes: row.getByTestId('notes'),
       category: row.getByTestId('category'),
+      // Only one of these is there: the table shows one signed amount.
       debit: row.getByTestId('debit'),
       credit: row.getByTestId('credit'),
       balance: row.getByTestId('balance'),
     };
   }
 
-  async clickSelectAction(action: string | RegExp) {
-    await this.selectButton.click();
-    await this.selectTooltip.getByRole('button', { name: action }).click();
+  /** Pick an action for the selected rows from one of the bar's menus. */
+  async clickSelectAction(menu: 'Edit' | 'More', action: string) {
+    await this.selectionBar.getByRole('button', { name: menu }).click();
+    await this.page
+      .getByRole('dialog', { name: menu })
+      .getByRole('button', { name: action })
+      .click();
+  }
+
+  /** Unfold the scheduled payments above the transactions. */
+  async showExpected() {
+    await this.expectedHeading.click();
+    await expect(this.expectedHeading).toHaveAttribute('aria-expanded', 'true');
   }
 
   /**

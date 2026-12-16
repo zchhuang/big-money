@@ -451,7 +451,7 @@ last, with arrows to the months before it.
 ### Accounts
 
 Layout B, decided by the owner on 2026-12-15, comes in parts (W9.1). Built so
-far: the account list and the totals line.
+far: the account list, the totals line and the table. Filters and phone follow.
 
 - **Account list:** 300px on the left of every account page from 1100px. All
   accounts, then On budget and Off budget, then each type in the balance
@@ -467,6 +467,27 @@ far: the account list and the totals line.
   has its own figure, shown only when there is one, so the line adds up to the
   change in balance. Only in is green. A split is one transaction and counts
   by its parts.
+- **Table:** 44px rows on the panel under a heading for each day, which stands
+  on the page color: "Today, Tue Dec 15" and what the day moved, in Chalk Dim
+  under the amounts. The day's figures cover everything the filters match and
+  leave out transfers. There is no row of column names, except over the form
+  for a new transaction. Sorting by anything but the date puts the date in the
+  row instead of the headings.
+- **Row:** payee in Chalk with its note beside it, category, account, one signed
+  amount, then the state: a filled dot is cleared, a hollow one is not, a lock is
+  reconciled. Money out is Outflow and money in is Inflow; transfers, starting
+  balances and value changes are Chalk. Words say what is open: "? needs
+  category" in Bullion, "Split in 2", "pending". Date, group and running balance
+  are columns that can be turned on.
+- **Amount:** "out" or "in" beside the amount being edited swaps its direction.
+- **Expected:** the scheduled payments are one dashed line at the top with how
+  many, what is missed or due, and their total. Show opens them, each with the
+  day it is expected; they can be posted or skipped from there.
+- **Selection bar:** floats over the foot of the table while rows are selected:
+  how many, Category, Edit, More, Select all, Clear. Expected rows get Post and
+  Skip instead.
+- **"…" menu:** sorting, columns, balance chart, reconciled rows, export, and
+  group, close or reopen for one account.
 - **Second line:** the age of a connected account's reading or its problem in
   Outflow, "by hand" for one kept by hand.
 - **Account groups** are subheadings within a type, after the accounts in none.

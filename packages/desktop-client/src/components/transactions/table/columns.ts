@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 
-// The set of columns in the transaction table, in their default order.
+// The columns of the plain table, in their order.
 export const TRANSACTION_TABLE_COLUMN_IDS = [
   'date',
   'account',
@@ -14,21 +14,44 @@ export const TRANSACTION_TABLE_COLUMN_IDS = [
   'cleared',
 ] as const;
 
+// The columns of an account page's table, in their default order. It has day
+// headings, so the date is optional, and one amount with its sign.
+const ACCOUNT_COLUMN_IDS = [
+  'date',
+  'payee',
+  'notes',
+  'group',
+  'category',
+  'account',
+  'amount',
+  'balance',
+  'cleared',
+] as const;
+
 export type TransactionTableColumnId =
-  (typeof TRANSACTION_TABLE_COLUMN_IDS)[number];
+  | (typeof TRANSACTION_TABLE_COLUMN_IDS)[number]
+  | (typeof ACCOUNT_COLUMN_IDS)[number];
 
 export type TransactionTableColumn = {
   id: TransactionTableColumnId;
   hidden: boolean;
 };
 
-// The date column can be reordered but never hidden: it drives keyboard
-// navigation (new transactions start editing on the date field) so it must
-// always be visible.
+// The amount can be moved but never hidden.
 export function isTransactionTableColumnLocked(
   id: TransactionTableColumnId,
 ): boolean {
-  return id === 'date';
+  return id === 'amount';
+}
+
+/** The columns that a new transaction is entered in, for a table's columns. */
+export function getEntryColumns(
+  columns: readonly TransactionTableColumnId[],
+): TransactionTableColumnId[] {
+  const entry = columns.flatMap((id): TransactionTableColumnId[] =>
+    id === 'amount' ? ['payment', 'deposit'] : [id],
+  );
+  return entry.includes('date') ? entry : ['date', ...entry];
 }
 
 // Display-only columns render plain values with no editing, so they are
@@ -64,19 +87,19 @@ export function useTransactionTableColumnLabels(): Record<
     category: t('Category'),
     payment: t('Payment'),
     deposit: t('Deposit'),
+    amount: t('Amount'),
     balance: t('Running balance'),
     cleared: t('Cleared'),
   };
 }
 
 function isColumnHiddenByDefault(id: TransactionTableColumnId): boolean {
-  // The running balance and category group columns are opt-in, matching the
-  // app's historical default of not showing them
-  return id === 'balance' || id === 'group';
+  // The day headings say the date, until the table is sorted by something else
+  return id === 'date' || id === 'balance' || id === 'group';
 }
 
 export function getDefaultTransactionTableColumns(): TransactionTableColumn[] {
-  return TRANSACTION_TABLE_COLUMN_IDS.map(id => ({
+  return ACCOUNT_COLUMN_IDS.map(id => ({
     id,
     hidden: isColumnHiddenByDefault(id),
   }));
@@ -85,8 +108,27 @@ export function getDefaultTransactionTableColumns(): TransactionTableColumn[] {
 function isKnownColumnId(id: unknown): id is TransactionTableColumnId {
   return (
     typeof id === 'string' &&
-    (TRANSACTION_TABLE_COLUMN_IDS as readonly string[]).includes(id)
+    (ACCOUNT_COLUMN_IDS as readonly string[]).includes(id)
   );
+}
+
+/**
+ * A layout saved while the table had a payment and a deposit column, as one
+ * with an amount where the first of them was. The date could not be hidden
+ * then, so having it says nothing about wanting it next to the day headings.
+ */
+function withOneAmount(entries: unknown[]): unknown[] {
+  const idOf = (entry: unknown) =>
+    entry && typeof entry === 'object' && 'id' in entry ? entry.id : undefined;
+  const isOldAmount = (entry: unknown) =>
+    idOf(entry) === 'payment' || idOf(entry) === 'deposit';
+  const first = entries.findIndex(isOldAmount);
+  if (first === -1) return entries;
+  return entries.flatMap((entry, index) => {
+    if (index === first) return [{ id: 'amount', hidden: false }];
+    if (idOf(entry) === 'date') return [{ id: 'date', hidden: true }];
+    return isOldAmount(entry) ? [] : [entry];
+  });
 }
 
 /**
@@ -104,7 +146,8 @@ export function parseTransactionTableColumns(
     try {
       const parsed: unknown = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        for (const entry of parsed) {
+        const entries = withOneAmount(parsed);
+        for (const entry of entries) {
           if (
             entry &&
             typeof entry === 'object' &&
@@ -126,23 +169,14 @@ export function parseTransactionTableColumns(
     }
   }
 
-  // At least one amount column must stay visible — new transactions need an
-  // amount input. Restore both when a saved config hides the whole pair.
-  const payment = saved.find(c => c.id === 'payment');
-  const deposit = saved.find(c => c.id === 'deposit');
-  if (payment?.hidden && deposit?.hidden) {
-    payment.hidden = false;
-    deposit.hidden = false;
-  }
-
   // Insert any missing columns at their default relative position
-  for (const id of TRANSACTION_TABLE_COLUMN_IDS) {
+  for (const id of ACCOUNT_COLUMN_IDS) {
     if (saved.some(c => c.id === id)) {
       continue;
     }
-    const defaultIdx = TRANSACTION_TABLE_COLUMN_IDS.indexOf(id);
+    const defaultIdx = ACCOUNT_COLUMN_IDS.indexOf(id);
     const insertAt = saved.findIndex(
-      c => TRANSACTION_TABLE_COLUMN_IDS.indexOf(c.id) > defaultIdx,
+      c => ACCOUNT_COLUMN_IDS.findIndex(known => known === c.id) > defaultIdx,
     );
     const column = { id, hidden: isColumnHiddenByDefault(id) };
     if (insertAt === -1) {

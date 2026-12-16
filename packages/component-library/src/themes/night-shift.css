@@ -42,7 +42,7 @@
   --color-tableBorderHover: var(--night-accent);
   --color-tableBorderSeparator: var(--night-line);
   --color-tableRowBackgroundHighlight: var(--night-selection);
-  --color-tableRowBackgroundHighlightText: var(--night-selection);
+  --color-tableRowBackgroundHighlightText: var(--night-text);
   --color-tableRowHeaderBackground: var(--night-panel);
   --color-tableRowHeaderText: var(--night-dim);
   --color-numberPositive: var(--night-inflow);

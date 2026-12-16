@@ -37,7 +37,6 @@ test.describe('Accounts', () => {
     await expect(transaction.payee).toHaveText('Starting Balance');
     await expect(transaction.notes).toHaveText('');
     await expect(transaction.category).toHaveText('Starting Balances');
-    await expect(transaction.debit).toHaveText('');
     await expect(transaction.credit).toHaveText('+100.00');
     await expect(page).toMatchThemeScreenshots();
   });
@@ -233,7 +232,7 @@ test.describe('Accounts', () => {
     await accountPage.waitFor();
 
     await accountPage.selectNthTransaction(0);
-    await accountPage.clickSelectAction('Date');
+    await accountPage.clickSelectAction('Edit', 'Date');
 
     const dialog = page.getByRole('dialog');
     const calendarGrid = dialog.locator('.react-aria-CalendarGrid');
@@ -336,7 +335,7 @@ test.describe('Accounts', () => {
 
     // Only the two visible transactions should be selected — not the
     // hidden reconciled one in between.
-    await expect(accountPage.selectButton).toHaveText('2 transactions');
+    await expect(accountPage.selectionBar).toContainText('2 selected');
   });
 
   test.describe('On Budget Accounts', () => {
@@ -380,7 +379,7 @@ test.describe('Accounts', () => {
 
       await accountPage.selectNthTransaction(0);
       await accountPage.selectNthTransaction(1);
-      await accountPage.clickSelectAction('Make transfer');
+      await accountPage.clickSelectAction('More', 'Make transfer');
 
       let transaction = accountPage.getNthTransaction(0);
       await expect(transaction.payee).toHaveText('Ally Savings');

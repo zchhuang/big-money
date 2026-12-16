@@ -954,6 +954,8 @@ export type TableProps<T extends TableItem = TableItem> = {
   onScroll?: () => void;
   onKeyDown?: (e: KeyboardEvent) => void;
   isSelected?: (id: T['id']) => boolean;
+  /** Lines between the items, which cannot be scrolled to or anchored on. */
+  isHeading?: (item: T) => boolean;
   saveScrollWidth?: (parent, child) => void;
 };
 
@@ -975,6 +977,7 @@ export const Table = forwardRef(
       navigator,
       onScroll,
       isSelected,
+      isHeading,
       saveScrollWidth,
       listContainerRef,
       ...props
@@ -1020,7 +1023,10 @@ export const Table = forwardRef(
         if (scrollContainer.current) {
           const offset = scrollContainer.current.scrollTop;
           const index = list.current.getStartIndexForOffset(offset);
-          return items[index].id;
+          const item = isHeading
+            ? items.slice(index).find(item => !isHeading(item))
+            : items[index];
+          return item?.id ?? 0;
         }
         return 0;
       },
