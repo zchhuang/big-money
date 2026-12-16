@@ -251,7 +251,10 @@ export class Navigation {
       .getByRole('heading', { name: 'Create Local Account' })
       .waitFor({ state: 'visible' });
 
-    await fillReactInput(this.page.getByLabel('Name'), data.name);
+    await fillReactInput(
+      this.page.getByRole('textbox', { name: 'Name' }),
+      data.name,
+    );
     await fillReactInput(this.page.getByLabel('Balance'), String(data.balance));
 
     if (data.offBudget) {
