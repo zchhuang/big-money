@@ -8,6 +8,7 @@ import type { Currency } from '#financial/models';
 
 import { addsUp, heldIn, isSameCount, listsCash } from './checkpoints';
 import type { Books } from './checkpoints';
+import { isAlwaysOpen } from './day-change';
 import { coversPeriod, datedBetween, moneyAdded, recordsOf } from './flows';
 import type {
   Activity,
@@ -15,6 +16,7 @@ import type {
   HoldingSnapshot,
   Security,
 } from './models';
+import { isSplitRecord, isSplitSizedPrice } from './split-size';
 import { addDays } from './trading-days';
 import { valueDays } from './valuation';
 
@@ -105,21 +107,55 @@ export function accountHistory(
     };
   });
 
+  const idOf = (id: string) => holdingIds.get(id) ?? id;
+  /**
+   * Whether a holding shows the new price of a split without its record, or
+   * the record without the price. Its value is wrong by the split
+   * then, so the day is no checkpoint. A real move of that size looks the
+   * same; the day after compares with the checkpoint before both.
+   */
+  function isSplitPending(index: number) {
+    const before = days[index - 1];
+    const now = days[index];
+    if (!before) return false;
+    const prices = new Map(
+      before.snapshot.positions.map(({ securityId, price }) => [
+        idOf(securityId),
+        price,
+      ]),
+    );
+    const split = new Set(
+      datedBetween(now.records, before.date, now.date)
+        .filter(isSplitRecord)
+        .map(({ securityId }) => securityId && idOf(securityId)),
+    );
+    return now.snapshot.positions.some(({ securityId, price }) => {
+      const id = idOf(securityId);
+      const last = prices.get(id);
+      if (!price || !last || isAlwaysOpen(securities.get(securityId))) {
+        return false;
+      }
+      return split.has(id) !== isSplitSizedPrice(last, price);
+    });
+  }
   function isQuiet(index: number) {
     const { date, records, covered, snapshot } = days[index];
     const after = addDays(date, -SETTLES_IN);
     return (
+      !isSplitPending(index) &&
       coversPeriod(
         covered,
         { from: addDays(after, 1), to: date },
         snapshot.observedAt,
-      ) && datedBetween(records, after, date).length === 0
+      ) &&
+      datedBetween(records, after, date).length === 0
     );
   }
   function between(from: number, to: number) {
     const before = days[from];
     const now = days[to];
     if (
+      isSplitPending(to) ||
       !coversPeriod(
         now.covered,
         { from: addDays(before.date, 1), to: now.date },
@@ -144,7 +180,6 @@ export function accountHistory(
     before: (typeof days)[number],
     now: (typeof days)[number],
   ) {
-    const idOf = (id: string) => holdingIds.get(id) ?? id;
     const ids = now.unvalued.map(idOf);
     return (
       before.unvalued.map(idOf).join() === ids.join() &&

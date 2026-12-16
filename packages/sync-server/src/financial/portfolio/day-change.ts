@@ -13,6 +13,7 @@ import type {
   Position,
   Security,
 } from './models';
+import { isSplitRecord, isSplitSizedPrice } from './split-size';
 import { dayBefore, previousTradingDay, tradingDayOf } from './trading-days';
 import { holdingValue } from './valuation';
 
@@ -25,8 +26,6 @@ export type DayChangeInputs = {
   /** The days each holding's share count was changed by its issuer. */
   splits: ReadonlyMap<string, readonly string[]>;
 };
-
-const SPLITS = new Set(['split', 'stock distribution', 'spin off', 'merger']);
 
 export function closesBySecurity(
   closes: readonly DailyClose[],
@@ -47,15 +46,15 @@ export function splitsByHolding(
 ): DayChangeInputs['splits'] {
   const splits = new Map<string, string[]>();
   for (const { securityId, subtype, date } of activity) {
-    if (!securityId || !subtype || !SPLITS.has(subtype)) continue;
+    if (!securityId || !isSplitRecord({ subtype })) continue;
     const id = holdingIds.get(securityId) ?? securityId;
     splits.set(id, [...(splits.get(id) ?? []), date]);
   }
   return splits;
 }
 
-// Crypto trades every day.
-function isAlwaysOpen(security: Security | undefined) {
+// Crypto trades every day, and does not split.
+export function isAlwaysOpen(security: Security | undefined) {
   return security?.type === 'cryptocurrency';
 }
 
@@ -144,6 +143,61 @@ function isCountKnown(
 }
 
 /**
+ * The two days a position's change is between, and the close kept for the
+ * earlier one. Null with no dated price, or no such close.
+ */
+function closeBefore(
+  position: Position,
+  security: Security | undefined,
+  closes: DayChangeInputs['closes'],
+) {
+  const { price } = position;
+  const kept = closes.get(position.securityId) ?? [];
+  const dated = priceDate(position, kept.at(-1));
+  const on = pricedOn(position, security, closes);
+  if (!price || !dated || !on) return null;
+  const tradedOn = (day: string) =>
+    isAlwaysOpen(security) ? day : tradingDayOf(day, price.code);
+  const since = isAlwaysOpen(security)
+    ? dayBefore(on)
+    : previousTradingDay(on, price.code);
+  const before = kept.filter(({ day }) => tradedOn(day) === since).at(-1);
+  return before ? { price, dated, on, since, before: before.price } : null;
+}
+
+// One dated the day of the earlier close can be in the later price only,
+// and a broker may date one after the price that already shows it.
+function isSplitSince(
+  since: string,
+  { securityId }: Position,
+  { holdingIds, splits }: DayChangeInputs,
+) {
+  return (splits.get(holdingIds.get(securityId) ?? securityId) ?? []).some(
+    date => date >= since,
+  );
+}
+
+/**
+ * Whether the price moved by about the size of a split that no broker has
+ * reported. The new share count may still be to come, so the value can be
+ * wrong.
+ */
+export function isSplitSuspected(
+  position: Position,
+  securities: ReadonlyMap<string, Security>,
+  inputs: DayChangeInputs,
+): boolean {
+  const security = securities.get(position.securityId);
+  const found = closeBefore(position, security, inputs.closes);
+  return (
+    found !== null &&
+    !isAlwaysOpen(security) &&
+    !isSplitSince(found.since, position, inputs) &&
+    isSplitSizedPrice(found.before, found.price)
+  );
+}
+
+/**
  * The position at its price less the same shares at the close before. Null
  * is unknown, never zero: no dated price, no close kept for the trading day
  * before (the first day, or a day the server was off), a split since, after
@@ -151,32 +205,24 @@ function isCountKnown(
  * say there was none. `coverage` is the position's connection's, and
  * `reads` its account's snapshots from there, oldest first and ending with the
  * one that holds the position. A share count that changed must add up too
- * (`isCountKnown`).
+ * (`isCountKnown`). A price that moved by the size of a split may be one whose
+ * shares and record are still to come.
  */
 export function dayChange(
   position: Position,
   securities: ReadonlyMap<string, Security>,
   currency: Currency,
-  { closes, holdingIds, splits }: DayChangeInputs,
+  inputs: DayChangeInputs,
   coverage: ActivityCoverage | undefined,
   reads: readonly HoldingSnapshot[],
   activity: readonly Activity[],
 ): PortfolioDayChange | null {
-  const { price } = position;
+  const { closes, holdingIds } = inputs;
   const security = securities.get(position.securityId);
   const held = reads.at(-1);
-  if (!price || !held) return null;
-  const kept = closes.get(position.securityId) ?? [];
-  const dated = priceDate(position, kept.at(-1));
-  const on = pricedOn(position, security, closes);
-  if (!dated || !on) return null;
-  const tradedOn = (day: string) =>
-    isAlwaysOpen(security) ? day : tradingDayOf(day, price.code);
-  const since = isAlwaysOpen(security)
-    ? dayBefore(on)
-    : previousTradingDay(on, price.code);
-  const before = kept.filter(({ day }) => tradedOn(day) === since).at(-1);
-  if (!before) return null;
+  const found = closeBefore(position, security, closes);
+  if (!held || !found) return null;
+  const { price, dated, on, since, before } = found;
   if (!coversPeriod(coverage, { from: since, to: dated }, held.observedAt)) {
     return null;
   }
@@ -195,19 +241,14 @@ export function dayChange(
   ) {
     return null;
   }
-  // One dated the day of the earlier close can be in the later price only,
-  // and a broker may date one after the price that already shows it.
-  const isSplit = splits
-    .get(holdingIds.get(position.securityId) ?? position.securityId)
-    ?.some(date => date >= since);
-  if (isSplit) return null;
+  if (
+    isSplitSince(since, position, inputs) ||
+    isSplitSuspected(position, securities, inputs)
+  ) {
+    return null;
+  }
   const now = holdingValue(position.quantity, price, position.side, currency);
-  const then = holdingValue(
-    position.quantity,
-    before.price,
-    position.side,
-    currency,
-  );
+  const then = holdingValue(position.quantity, before, position.side, currency);
   if (!now || !then) return null;
   return {
     on,

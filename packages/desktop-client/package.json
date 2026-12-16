@@ -62,6 +62,7 @@
     "#components/codemirror/autocompleteTabAccept": "./src/components/codemirror/autocompleteTabAccept.ts",
     "#components/formula/queryTimeFrame": "./src/components/formula/queryTimeFrame.ts",
     "#components/wealth/wealthLabels": "./src/components/wealth/wealthLabels.ts",
+    "#components/wealth/wealthModel": "./src/components/wealth/wealthModel.ts",
     "#components/manager/accountHomeChoice": "./src/components/manager/accountHomeChoice.ts",
     "#components/mobile/utils": "./src/components/mobile/utils.ts",
     "#components/modals/BudgetAutomationsModal/migrateTemplatesToAutomations": "./src/components/modals/BudgetAutomationsModal/migrateTemplatesToAutomations.ts",

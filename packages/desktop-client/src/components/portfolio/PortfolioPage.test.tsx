@@ -3,9 +3,11 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { send } from '@actual-app/core/platform/client/connection';
 import type {
   PortfolioAccountSummary,
+  PortfolioHoldings,
   PortfolioOverview,
   PortfolioTotals,
 } from '@actual-app/core/types/models';
+import type { SyncedPrefs } from '@actual-app/core/types/prefs';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
@@ -15,6 +17,7 @@ import {
   createTestQueryClient,
   TestProviders,
 } from '#mocks';
+import { mergeSyncedPrefs } from '#prefs/prefsSlice';
 
 import { PortfolioPage } from './PortfolioPage';
 
@@ -77,18 +80,24 @@ function totals(patch: Partial<PortfolioTotals> = {}): PortfolioTotals {
   };
 }
 
-type Reply = { data: PortfolioOverview } | { error: string };
+// A read with no positions or history in it sends them empty.
+type Reply =
+  | { data: PortfolioOverview & Partial<PortfolioHoldings> }
+  | { error: string };
 let replies: Reply[];
 
 beforeEach(() => {
   vi.mocked(send).mockReset();
   replies = [];
   vi.mocked(send).mockImplementation((async (name: string) => {
-    if (name !== 'portfolio-overview-get') {
+    if (name !== 'portfolio-holdings-get') {
       throw new Error(`unexpected ${name}`);
     }
     // The last reply repeats once the list runs out.
-    return replies.length > 1 ? replies.shift() : replies[0];
+    const reply = replies.length > 1 ? replies.shift() : replies[0];
+    return reply && 'data' in reply
+      ? { data: { positions: [], history: [], ...reply.data } }
+      : reply;
   }) as unknown as typeof send);
 });
 
@@ -97,10 +106,12 @@ function Landed() {
   return <p data-testid="landed">{pathname}</p>;
 }
 
-function renderPage() {
+function renderPage(prefs: SyncedPrefs = {}) {
   const queryClient = createTestQueryClient();
+  const store = createTestAppStore();
+  store.dispatch(mergeSyncedPrefs(prefs));
   render(
-    <TestProviders store={createTestAppStore()} queryClient={queryClient}>
+    <TestProviders store={store} queryClient={queryClient}>
       <MemoryRouter initialEntries={['/portfolio']}>
         <Routes>
           <Route path="/portfolio" element={<PortfolioPage />} />
@@ -117,24 +128,71 @@ async function cell(group: string) {
   return within(strip).getByRole('group', { name: group });
 }
 
-async function row(name: string) {
-  const table = await screen.findByRole('table', {
-    name: 'Investment accounts',
-  });
-  return within(table).getByRole('row', { name });
+/** One account's line in the Accounts panel. */
+function accountLine(name: string) {
+  return screen.findByRole('listitem', { name });
 }
 
-/** The text of one account's cell, found by its column header. */
-async function shown(account: string, column: string) {
-  const table = await screen.findByRole('table', {
-    name: 'Investment accounts',
-  });
+const usdEach = { code: 'USD', scale: 2 };
+
+function position(
+  ticker: string,
+  accountId: string,
+  patch: Partial<PortfolioHoldings['positions'][number]> = {},
+): PortfolioHoldings['positions'][number] {
+  return {
+    accountId,
+    securityId: `${ticker}-${accountId}`,
+    holdingId: ticker,
+    name: `${ticker} Company`,
+    ticker,
+    type: 'equity',
+    subtype: null,
+    isCash: false,
+    side: 'long',
+    quantity: { units: '10', scale: 0 },
+    price: { ...usdEach, units: '10000' },
+    priceAsOf: '2026-12-10',
+    pricedOn: '2026-12-10',
+    value: usd('100000'),
+    valueFrom: 'price',
+    costBasis: usd('80000'),
+    unrealizedGain: usd('20000'),
+    dayChange: {
+      on: '2026-12-10',
+      since: '2026-12-09',
+      amount: usd('1000'),
+      previousValue: usd('99000'),
+    },
+    weight: null,
+    valueBreak: null,
+    isSplitSuspected: false,
+    ...patch,
+  };
+}
+
+async function holdings() {
+  return screen.findByRole('table', { name: 'Every holding' });
+}
+
+async function tickers() {
+  return within(await holdings())
+    .getAllByRole('rowheader')
+    .map(header => header.textContent?.split(' ')[0]);
+}
+
+/** One holding's cell, found by its column header. */
+async function shown(ticker: string, column: string) {
+  const table = await holdings();
   const headers = within(table)
     .getAllByRole('columnheader')
-    .map(header => header.textContent);
+    .map(header => header.textContent?.replace(/ [↑↓]$/, ''));
   expect(headers).toContain(column);
-  const cells = within(await row(account)).getAllByRole('cell');
-  return cells[headers.indexOf(column)].textContent;
+  const line = within(table)
+    .getAllByRole('rowheader')
+    .find(header => header.textContent?.startsWith(ticker))
+    ?.closest('tr');
+  return line?.children[headers.indexOf(column)].textContent;
 }
 
 describe('PortfolioPage', () => {
@@ -161,27 +219,22 @@ describe('PortfolioPage', () => {
     ];
     renderPage();
 
-    expect((await cell('Value')).textContent).toContain('7,838.11');
-    expect((await cell('Value')).textContent).toContain('2 accounts');
+    expect((await cell('Portfolio value')).textContent).toContain('7,838.11');
     expect((await cell('Unrealized gain')).textContent).toContain('+');
     expect((await cell('Unrealized gain')).textContent).toContain('401.01');
     expect((await cell('Cash')).textContent).toContain('125.00');
 
-    // By name, whatever order the server sends.
-    const table = screen.getByRole('table', { name: 'Investment accounts' });
+    // The largest first, whatever order the server sends.
+    const panel = screen.getByRole('region', { name: 'Accounts' });
     expect(
-      within(table)
-        .getAllByRole('row')
-        .map(r => r.getAttribute('aria-label'))
-        .filter(Boolean),
+      within(panel)
+        .getAllByRole('listitem')
+        .map(line => line.getAttribute('aria-label')),
     ).toEqual(['Fixture IRA', 'Fixture Taxable']);
-    expect(await shown('Fixture IRA', 'Value')).toBe('4,562.34');
-    expect(await shown('Fixture IRA', 'Unrealized gain')).toBe('-19.99');
-    expect(await shown('Fixture IRA', 'Status')).toBe('ok · matches broker');
-    // A cell is named by what it shows, not by its column.
-    expect(
-      within(await row('Fixture IRA')).getByRole('cell', { name: '4,562.34' }),
-    ).toBeTruthy();
+    const ira = await accountLine('Fixture IRA');
+    expect(ira.textContent).toContain('4,562.34');
+    expect(ira.textContent).toContain('58.2%');
+    expect(ira.textContent).toContain('ok · matches broker');
     expect(screen.queryByText(/^! /)).toBeNull();
   });
 
@@ -220,18 +273,15 @@ describe('PortfolioPage', () => {
     ];
     renderPage();
 
-    const found = await row('Fixture Unpriced');
-    expect(await shown('Fixture Unpriced', 'Value')).toBe('unknown');
-    expect(await shown('Fixture Unpriced', 'Unrealized gain')).toBe('unknown');
-    expect(await shown('Fixture Unpriced', 'Status')).toBe(
-      'unknown · 2 unpriced',
-    );
+    const found = await accountLine('Fixture Unpriced');
+    expect(found.textContent).toContain('unknown');
+    expect(found.textContent).toContain('unknown · 2 unpriced');
     expect(
       within(found).getByText(
         'No holding has a price, so the value is unknown.',
       ),
     ).toBeTruthy();
-    const value = await cell('Value');
+    const value = await cell('Portfolio value');
     expect(value.textContent).toContain('unknown');
     expect(value.textContent).toContain('no holding has a price');
     expect((await cell('Cash')).textContent).toContain('unknown');
@@ -253,11 +303,88 @@ describe('PortfolioPage', () => {
     ];
     renderPage();
 
-    const value = await cell('Value');
+    const value = await cell('Portfolio value');
     expect(value.textContent).toContain('3,275.77');
     expect(value.textContent).toContain('partial · 2 holdings unpriced');
-    expect(await shown('Fixture Taxable', 'Value')).toBe('3,275.77');
-    expect(await shown('Fixture Unpriced', 'Value')).toBe('unknown');
+    expect((await accountLine('Fixture Taxable')).textContent).toContain(
+      '3,275.77',
+    );
+    expect((await accountLine('Fixture Unpriced')).textContent).toContain(
+      'unknown',
+    );
+  });
+
+  it('marks the value partial while an account has not been read', async () => {
+    replies = [
+      {
+        data: {
+          accounts: [
+            account('Taxable'),
+            account('New', { state: 'no-holdings', total: null, cash: null }),
+          ],
+          totals: [totals()],
+        },
+      },
+    ];
+    renderPage();
+    const value = await cell('Portfolio value');
+    expect(value.textContent).toContain('3,275.77*');
+    expect(value.textContent).toContain('partial · 1 account not read yet');
+    const unread = await accountLine('Fixture New');
+    expect(unread.textContent).toContain('unknown');
+    expect(unread.textContent).not.toContain('—');
+  });
+
+  it('gives a portfolio of only cash no gain, rather than an unknown one', async () => {
+    replies = [
+      {
+        data: {
+          accounts: [account('Cash', { unrealizedGain: null, knownBasis: 0 })],
+          totals: [totals({ unrealizedGain: null, knownBasis: 0 })],
+          positions: [
+            position('USD', 'Cash', {
+              isCash: true,
+              dayChange: null,
+              unrealizedGain: null,
+            }),
+          ],
+        },
+      },
+    ];
+    renderPage();
+    for (const name of ['Day change', 'Unrealized gain']) {
+      const found = await cell(name);
+      expect(found.textContent).toContain('—');
+      expect(found.textContent).not.toMatch(/unknown|waiting|no cost/);
+    }
+  });
+
+  it('says what net worth leaves out, where accounts are not in the budget', async () => {
+    const inBudget = account('Mapped', { actualAccountId: 'budget-account' });
+    const outside = account('Outside', { total: usd('1250') });
+    const unread = account('Unread', { total: null, unknownValues: 1 });
+    replies = [
+      { data: { accounts: [inBudget, outside, unread], totals: [totals()] } },
+    ];
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'Accounts' });
+    expect(panel.textContent).toContain(
+      'Net worth leaves out 2 of these accounts, 12.50*: not in this budget.',
+    );
+  });
+
+  it('says nothing of net worth when every account is in the budget', async () => {
+    replies = [
+      {
+        data: {
+          accounts: [account('Mapped', { actualAccountId: 'budget-account' })],
+          totals: [totals()],
+        },
+      },
+    ];
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'Accounts' });
+    expect(panel.textContent).not.toContain('Net worth');
   });
 
   it('marks a partial gain as partial', async () => {
@@ -272,7 +399,7 @@ describe('PortfolioPage', () => {
     renderPage();
 
     expect((await cell('Unrealized gain')).textContent).toContain(
-      'partial · basis unknown for 1 holding',
+      '1 cost unknown',
     );
   });
 
@@ -287,7 +414,7 @@ describe('PortfolioPage', () => {
         },
       },
       totals: { unreconciled: 1 },
-      status: '! differs from broker',
+      status: '! 1.00 short of the broker',
       line: '! 1 account differs from the broker',
     },
     {
@@ -324,7 +451,9 @@ describe('PortfolioPage', () => {
     ];
     renderPage();
 
-    expect(await shown('Fixture Flagged', 'Status')).toBe(c.status);
+    expect((await accountLine('Fixture Flagged')).textContent).toContain(
+      c.status,
+    );
     expect(screen.getByText(c.line)).toBeTruthy();
   });
 
@@ -347,8 +476,8 @@ describe('PortfolioPage', () => {
     ];
     renderPage();
 
-    const later = await row('Fixture Later');
-    expect(await shown('Fixture Later', 'Status')).toBe('not checked');
+    const later = await accountLine('Fixture Later');
+    expect(later.textContent).toContain('not checked');
     expect(
       within(later).getByText(
         "The broker's total was not read with these holdings, so it is not compared.",
@@ -356,7 +485,7 @@ describe('PortfolioPage', () => {
     ).toBeTruthy();
   });
 
-  it('shows one strip per currency, labelled with its code', async () => {
+  it('shows each currency apart, labelled with its code', async () => {
     replies = [
       {
         data: {
@@ -385,11 +514,16 @@ describe('PortfolioPage', () => {
       name: 'Portfolio in EUR',
     });
     expect(
-      within(euros).getByRole('group', { name: 'Value (EUR)' }).textContent,
+      within(euros).getByRole('group', { name: 'Portfolio value (EUR)' })
+        .textContent,
     ).toContain('1,000.50 EUR');
     // Two currencies in a budget with none set: each figure says which.
-    expect(await shown('Fixture Dollars', 'Value')).toBe('3,275.77 USD');
-    expect(await shown('Fixture Euros', 'Value')).toBe('1,000.50 EUR');
+    expect((await accountLine('Fixture Dollars')).textContent).toContain(
+      '3,275.77 USD',
+    );
+    expect((await accountLine('Fixture Euros')).textContent).toContain(
+      '1,000.50 EUR',
+    );
   });
 
   it('sends a person with no investment accounts to Connections', async () => {
@@ -426,7 +560,7 @@ describe('PortfolioPage', () => {
     expect(alert.textContent).toContain('The portfolio could not be loaded.');
     expect(alert.textContent).toContain('Could not reach the server.');
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await row('Fixture Taxable')).toBeTruthy();
+    expect(await accountLine('Fixture Taxable')).toBeTruthy();
   });
 
   it('keeps the last figures when a refresh fails', async () => {
@@ -435,7 +569,7 @@ describe('PortfolioPage', () => {
       { error: 'network-failure' },
     ];
     const queryClient = renderPage();
-    await row('Fixture Taxable');
+    await accountLine('Fixture Taxable');
 
     await queryClient
       .refetchQueries({ queryKey: ['portfolio'] })
@@ -444,9 +578,9 @@ describe('PortfolioPage', () => {
     expect((await screen.findByRole('alert')).textContent).toContain(
       'Could not refresh. These are the last figures read.',
     );
-    expect((await cell('Value')).textContent).toContain('3,275.77');
+    expect((await cell('Portfolio value')).textContent).toContain('3,275.77');
 
-    // Retry reads again; a good read clears the failure.
+    // Trying again reads again; a good read clears the failure.
     replies = [
       {
         data: {
@@ -455,8 +589,352 @@ describe('PortfolioPage', () => {
         },
       },
     ];
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await shown('Fixture Taxable', 'Value')).toBe('4,000.00');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findAllByText('4,000.00')).not.toHaveLength(0);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  describe('the holdings', () => {
+    const late = {
+      on: '2026-12-09',
+      since: '2026-12-08',
+      amount: usd('99900'),
+      previousValue: usd('1000'),
+    };
+    const unpricedHolding = {
+      price: null,
+      priceAsOf: null,
+      pricedOn: null,
+      value: null,
+      unrealizedGain: null,
+      costBasis: null,
+      dayChange: null,
+    };
+    function reply(positions: PortfolioHoldings['positions']) {
+      replies = [
+        {
+          data: {
+            accounts: [account('Taxable'), account('IRA')],
+            totals: [totals({ accounts: 2, total: usd('500000') })],
+            positions,
+          },
+        },
+      ];
+    }
+
+    it('shows one security held at two brokers as one, then by account', async () => {
+      reply([
+        position('HTMX', 'Taxable'),
+        position('HTMX', 'IRA'),
+        position('ALDR', 'IRA', { value: usd('50000') }),
+      ]);
+      renderPage();
+
+      expect(await tickers()).toEqual(['HTMX', 'ALDR', 'Total']);
+      expect(await shown('HTMX', 'Quantity')).toBe('20');
+      expect(await shown('HTMX', 'Value')).toBe('2,000.00');
+      expect(await shown('HTMX', 'Share')).toBe('40.0%');
+      expect(await shown('HTMX', 'Avg cost')).toBe('80.00');
+      expect(await shown('HTMX', 'Day change')).toBe('+20.00');
+      expect(await shown('HTMX', 'Held in')).toBe(
+        'Fixture Taxable, Fixture IRA',
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'By account' }));
+      expect(await tickers()).toEqual([
+        // The same value, so by name: IRA, then Taxable.
+        'Fixture',
+        'HTMX',
+        'ALDR',
+        'Fixture',
+        'HTMX',
+        'Total',
+      ]);
+    });
+
+    it('names each total for what it really leaves out', async () => {
+      const one = [account('Taxable')];
+      const none = { value: null, unrealizedGain: null };
+      replies = [
+        {
+          data: {
+            accounts: one,
+            totals: [totals()],
+            positions: [
+              position('ALDR', 'Taxable'),
+              position('NOPRICE', 'Taxable', {
+                ...none,
+                price: null,
+                costBasis: usd('50000'),
+              }),
+              position('NOCOST', 'Taxable', {
+                costBasis: null,
+                unrealizedGain: null,
+              }),
+              position('SHORT', 'Taxable', {
+                side: 'short',
+                value: usd('-90000'),
+                costBasis: usd('70000'),
+                unrealizedGain: null,
+              }),
+            ],
+          },
+        },
+      ];
+      renderPage();
+      // 800 and 500: the one with no price has a cost.
+      expect(await shown('Total', 'Total cost')).toContain('1,300.00*');
+      expect(await shown('SHORT', 'Total cost')).toBe('700.00');
+      for (const note of [
+        '* Cost leaves out 1 holding with unknown cost.',
+        '* Gain leaves out 2 holdings with no price or unknown cost.',
+        '* Cost and gain leave out 1 short holding.',
+      ]) {
+        expect(screen.getByText(note)).toBeTruthy();
+      }
+    });
+
+    it('says when a price moved like a split, and marks the value', async () => {
+      const one = [account('Taxable')];
+      replies = [
+        {
+          data: {
+            accounts: one,
+            totals: [totals()],
+            positions: [
+              position('ALDR', 'Taxable'),
+              position('HALF', 'Taxable', {
+                dayChange: null,
+                isSplitSuspected: true,
+              }),
+            ],
+          },
+        },
+      ];
+      renderPage();
+      expect(await shown('HALF', 'Day change')).toBe('unknown');
+      const value = await cell('Portfolio value');
+      expect(value.textContent).toContain('3,275.77*');
+      expect(value.textContent).toContain(
+        'uncertain · 1 price moved by about the size of a split',
+      );
+      expect(
+        screen.getByText(
+          'Day change is unknown for 1 holding, and its value may be wrong: its price moved by about the size of a split.',
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/prices and activity/)).toBeNull();
+    });
+
+    it('reads what is not known as unknown, and says what totals leave out', async () => {
+      reply([
+        position('HTMX', 'Taxable'),
+        position('MT50', 'Taxable', { dayChange: late, pricedOn: late.on }),
+        position('NONE', 'Taxable', unpricedHolding),
+      ]);
+      renderPage();
+
+      for (const column of [
+        'Price',
+        'Priced',
+        'Day change',
+        'Value',
+        'Share',
+        'Total cost',
+      ]) {
+        expect(await shown('NONE', column)).toBe('unknown');
+      }
+      expect(await shown('MT50', 'Day change')).toBe('not yet');
+      expect(await shown('Total', 'Day change')).toBe('+10.00*');
+      expect(await shown('Total', 'Value')).toBe('2,000.00*');
+      const day = await cell('Day change, Dec 10');
+      expect(day.textContent).toContain('1 not priced yet, 1 unknown');
+      expect(
+        screen.getByText(
+          '* Day change leaves out 1 holding with no Dec 10 price yet.',
+        ),
+      ).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/(?<![\d,])0\.00/);
+    });
+
+    it('shows the change of a holding priced on a later day, and not in the total', async () => {
+      reply([
+        position('HTMX', 'Taxable'),
+        position('BTC', 'Taxable', {
+          type: 'cryptocurrency',
+          pricedOn: '2026-12-13',
+          dayChange: {
+            on: '2026-12-13',
+            since: '2026-12-12',
+            amount: usd('-5000'),
+            previousValue: usd('105000'),
+          },
+        }),
+      ]);
+      renderPage();
+
+      expect(await shown('BTC', 'Day change')).toBe('−50.00');
+      expect(await shown('Total', 'Day change')).toBe('+10.00*');
+      const day = await cell('Day change, Dec 10');
+      expect(day.textContent).toContain('+10.00');
+      expect(day.textContent).toContain('1 priced later');
+      expect(
+        screen.getByText(
+          '* Day change leaves out 1 holding priced after Dec 10.',
+        ),
+      ).toBeTruthy();
+    });
+
+    it('gives cash no day change, cost or gain, rather than unknown ones', async () => {
+      reply([
+        position('HTMX', 'Taxable'),
+        position('USD', 'IRA', {
+          isCash: true,
+          type: 'cash',
+          name: 'US Dollar',
+          dayChange: null,
+          unrealizedGain: null,
+        }),
+      ]);
+      renderPage();
+
+      expect(await shown('Cash', 'Priced')).toBe('—');
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'By type' }),
+      );
+      await userEvent.type(
+        screen.getByPlaceholderText('Search ticker or name'),
+        'cash',
+      );
+      for (const column of ['Day change', 'Total cost', 'Gain']) {
+        expect(await shown('Total', column)).toBe('—');
+      }
+    });
+
+    it("names the currency of a price that is not in the account's", async () => {
+      reply([
+        position('HTMX', 'Taxable', {
+          price: { code: 'CAD', scale: 2, units: '13500' },
+        }),
+      ]);
+      renderPage();
+      expect(await shown('HTMX', 'Price')).toBe('135.00 CAD');
+      expect(await shown('HTMX', 'Avg cost')).toBe('80.00');
+    });
+
+    it('sorts by a column, filters, and clears a search with no match', async () => {
+      reply([
+        position('HTMX', 'Taxable'),
+        position('ALDR', 'IRA', { value: usd('50000') }),
+      ]);
+      renderPage();
+
+      const sort = await screen.findByRole('button', { name: 'Holding' });
+      await userEvent.click(sort);
+      expect(await tickers()).toEqual(['ALDR', 'HTMX', 'Total']);
+      expect(
+        within(await holdings())
+          .getByRole('columnheader', { name: /^Holding/ })
+          .getAttribute('aria-sort'),
+      ).toBe('ascending');
+
+      const search = screen.getByPlaceholderText('Search ticker or name');
+      await userEvent.type(search, 'htm');
+      expect(await tickers()).toEqual(['HTMX', 'Total']);
+      expect(screen.getByText('1 of 2 holdings')).toBeTruthy();
+
+      await userEvent.type(search, 'zzz');
+      expect(screen.getByText('No holding matches.')).toBeTruthy();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Clear search and filters' }),
+      );
+      expect(await tickers()).toEqual(['ALDR', 'HTMX', 'Total']);
+    });
+  });
+
+  describe('in privacy mode', () => {
+    const width = window.innerWidth;
+    afterEach(() => {
+      window.innerWidth = width;
+    });
+
+    // A hidden figure has a copy with its signs as stars, drawn over it.
+    it.each([
+      ['on a phone', 375, '10 × 100.00', '10***100*00'],
+      ['on a desktop', 1280, '10', '10'],
+    ])(
+      'hides the figures, quantities and the broker gap %s',
+      async (_case, innerWidth, quantity, redacted) => {
+        window.innerWidth = innerWidth;
+        replies = [
+          {
+            data: {
+              accounts: [
+                account('Short', {
+                  reconciliation: {
+                    status: 'unreconciled',
+                    brokerTotal: usd('327677'),
+                    difference: usd('-100'),
+                  },
+                } as Partial<PortfolioAccountSummary>),
+              ],
+              totals: [totals({ unreconciled: 1 })],
+              positions: [position('HTMX', 'Short')],
+            },
+          },
+        ];
+        renderPage({ isPrivacyEnabled: 'true' });
+
+        const line = await accountLine('Fixture Short');
+        expect(line.textContent).toContain('! differs from broker');
+        expect(line.textContent).not.toContain('1.00 short');
+        expect(
+          within(await cell('Portfolio value')).getByText('3*275*77'),
+        ).toBeTruthy();
+        expect(screen.getAllByText(quantity)[0]).toBeTruthy();
+        expect(
+          screen
+            .getAllByText(redacted)
+            .some(found => found.closest('[aria-hidden="true"]')),
+        ).toBe(true);
+      },
+    );
+  });
+
+  it('says what the market did and what was added, or that it is unknown', async () => {
+    const point = (date: string, value: string, added: string | null) => ({
+      date,
+      value: usd(value),
+      unknownValues: 0,
+      added: added === null ? null : usd(added),
+      addedSince: added === null ? null : '2026-12-01',
+      started: usd('0'),
+    });
+    const data = (added: string | null) => ({
+      accounts: [account('Taxable')],
+      totals: [totals()],
+      history: [
+        {
+          currency: usdEach,
+          points: [
+            point('2026-12-01', '300000', null),
+            point('2026-12-10', '327577', added),
+          ],
+        },
+      ],
+    });
+    replies = [{ data: data('20000') }];
+    const queryClient = renderPage();
+    expect((await screen.findByText(/From the market/)).textContent).toContain(
+      '+75.77',
+    );
+    expect(screen.getByText(/You added/).textContent).toContain('200.00');
+
+    replies = [{ data: data(null) }];
+    await queryClient.refetchQueries({ queryKey: ['portfolio'] });
+    expect(
+      await screen.findByText(/How much of the change you added is unknown/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/From the market/)).toBeNull();
   });
 });

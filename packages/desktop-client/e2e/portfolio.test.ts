@@ -6,9 +6,9 @@ import { Navigation } from './page-models/navigation';
 import type { PortfolioPage } from './page-models/portfolio-page';
 
 // The portfolio project's server has the financial store on, and
-// `/dev/demo?portfolio=1` loads the invented fixture brokerage. Its prices
-// are dated 2026-12-10, so both accounts read as out of date on any later
-// day, and the screenshots stay the same.
+// `/dev/demo?portfolio=1` loads an invented investor. The last prices are
+// from 2026-12-10, so the accounts read as out of date on any later day, and
+// the screenshots stay the same.
 test.describe('Portfolio', () => {
   let page: Page;
   let portfolioPage: PortfolioPage;
@@ -25,34 +25,112 @@ test.describe('Portfolio', () => {
     await page?.close();
   });
 
-  test('shows the fixture brokerage, valued and flagged', async () => {
-    await expect(portfolioPage.cell('Value')).toContainText('7,838.11');
-    await expect(portfolioPage.cell('Value')).toContainText('2 accounts');
-    await expect(portfolioPage.cell('Unrealized gain')).toContainText(
-      '+855.64',
+  test('shows what the portfolio is worth, each account and every holding', async () => {
+    await expect(portfolioPage.cell('Portfolio value')).toContainText(
+      '197,879.76',
+    );
+    await expect(portfolioPage.cell('Day change, Dec 10')).toContainText(
+      '3 not priced yet',
     );
     await expect(portfolioPage.cell('Unrealized gain')).toContainText(
-      'partial · basis unknown for 1 holding',
+      '1 cost unknown',
     );
-    await expect(portfolioPage.cell('Cash')).toContainText('1,852.46');
-    await expect(page.getByText('! 2 accounts are out of date')).toBeVisible();
-
-    for (const name of ['Fixture Brokerage Taxable', 'Fixture Brokerage IRA']) {
-      await expect(await portfolioPage.column(name, 'Status')).toHaveText(
-        '! prices out of date',
-      );
-    }
-    await expect(
-      await portfolioPage.column('Fixture Brokerage Taxable', 'Value'),
-    ).toHaveText('3,275.77');
+    await expect(portfolioPage.account('401(k)')).toContainText(
+      '! 212.40 short of the broker',
+    );
+    // One fund at two brokers is one row.
+    await expect(portfolioPage.holding('HTMX')).toHaveCount(1);
+    await expect(portfolioPage.holding('HTMX')).toContainText(
+      'Brokerage, Roth IRA',
+    );
+    await expect(portfolioPage.holding('KSTL')).toContainText('unknown');
 
     await expect(page).toMatchThemeScreenshots();
+  });
+
+  test('filters the holdings to one account, and groups them', async () => {
+    const { holdings } = portfolioPage;
+    await holdings.getByRole('button', { name: 'All accounts' }).click();
+    await page.getByRole('button', { name: 'Roth IRA', exact: true }).click();
+    await expect(holdings.getByRole('status')).toHaveText('4 of 15 holdings');
+    await holdings.getByRole('button', { name: 'By type' }).click();
+    await expect(holdings.getByRole('row', { name: /^ETFs/ })).toBeVisible();
+
+    await expect(holdings).toMatchThemeScreenshots();
+  });
+
+  test('opens an account, and the next one from its tabs', async () => {
+    await portfolioPage.accounts
+      .getByRole('link', { name: 'Brokerage' })
+      .click();
+    const addsUp = page.getByRole('region', { name: 'Does it add up?' });
+    await expect(addsUp).toContainText('Adds up');
+    await expect(
+      page.getByRole('row', { name: 'Dec 9 Buy FERN' }),
+    ).toContainText('−521.50');
+    await expect(page).toMatchThemeScreenshots();
+
+    await page
+      .getByRole('navigation', { name: 'Investment accounts' })
+      .getByRole('link', { name: '401(k)' })
+      .click();
+    await expect(addsUp).toContainText('Short of the broker');
+    await expect(page).toHaveURL(/\/portfolio\/accounts\/[\w-]+$/);
+
+    await page
+      .getByRole('navigation', { name: 'Up' })
+      .getByRole('link', { name: 'Portfolio' })
+      .click();
+    await portfolioPage.waitFor();
+  });
+
+  test('opens a holding, and from there an account that has it', async () => {
+    await portfolioPage.holdings
+      .getByRole('link', { name: 'HTMX', exact: true })
+      .click();
+    const where = page.getByRole('region', { name: 'Where you hold it' });
+    await expect(where).toContainText('57,602.64');
+    // Seven purchases at two brokers, and their total.
+    await expect(
+      page.getByRole('region', { name: 'Tax lots' }).getByRole('row'),
+    ).toHaveCount(9);
+    await expect(page).toMatchThemeScreenshots();
+
+    await where.getByRole('link', { name: 'Roth IRA' }).click();
+    await expect(
+      page.getByRole('region', { name: 'Does it add up?' }),
+    ).toBeVisible();
+
+    // A holding whose broker sends no cost, and no lots.
+    await page
+      .getByRole('navigation', { name: 'Up' })
+      .getByRole('link', { name: 'Portfolio' })
+      .click();
+    await portfolioPage.holdings
+      .getByRole('link', { name: 'KSTL', exact: true })
+      .click();
+    await expect(
+      page.getByRole('group', { name: 'Unrealized gain' }),
+    ).toContainText('unknown');
+    await expect(page.getByRole('region', { name: 'Tax lots' })).toContainText(
+      'Dates not reported',
+    );
+  });
+
+  test('goes to what net worth is made of', async () => {
+    await portfolioPage.accounts
+      .getByRole('link', { name: "What it's made of" })
+      .click();
+    await page.waitForURL('**/wealth/made-of');
+    await expect(
+      page.getByRole('link', { name: "What it's made of" }),
+    ).toHaveAttribute('aria-current', 'page');
   });
 
   test('Wealth says it leaves the brokerage out until it is in the budget', async () => {
     await new Navigation(page).goToWealthPage();
     await expect(page.getByRole('note')).toContainText(
-      'Not counting 2 connected accounts that are not in this budget.',
+      'Not counting 3 connected accounts that are not in this budget.',
     );
   });
 
