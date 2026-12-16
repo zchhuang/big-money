@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 
+import { send } from '@actual-app/core/platform/client/connection';
 import { q } from '@actual-app/core/shared/query';
 import type { ScheduleTransaction } from '@actual-app/core/shared/schedule-month';
 import { getLinkedTransactionsQuery } from '@actual-app/core/shared/schedules';
+import { useQuery as useBackendQuery } from '@tanstack/react-query';
 
 import { useAccounts } from '#hooks/useAccounts';
 import { usePayees } from '#hooks/usePayees';
@@ -29,6 +31,13 @@ export function useExpectedPayments(today: string): ExpectedPaymentsResult {
   const accounts = useScheduleAccounts();
   const { data: accountList } = useAccounts();
   const { data: payeeList } = usePayees();
+  const { data: createdDates, isError: isCreatedUnknown } = useBackendQuery({
+    queryKey: ['schedules', 'created', schedules.map(({ id }) => id).sort()],
+    queryFn: () => send('schedule/get-created-dates'),
+    // It only asks this device, so it works offline too.
+    networkMode: 'always',
+    placeholderData: previous => previous,
+  });
 
   if (error || transactionsError) {
     return { kind: 'failed' };
@@ -38,7 +47,8 @@ export function useExpectedPayments(today: string): ExpectedPaymentsResult {
     transactions == null ||
     accounts == null ||
     accountList == null ||
-    payeeList == null
+    payeeList == null ||
+    (createdDates == null && !isCreatedUnknown)
   ) {
     return { kind: 'loading' };
   }
@@ -48,6 +58,7 @@ export function useExpectedPayments(today: string): ExpectedPaymentsResult {
     accounts,
     accountNames: new Map(accountList.map(({ id, name }) => [id, name])),
     payeeNames: new Map(payeeList.map(({ id, name }) => [id, name])),
+    createdDates: createdDates ?? {},
   };
   return {
     kind: 'ready',

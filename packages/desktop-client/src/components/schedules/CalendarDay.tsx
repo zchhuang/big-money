@@ -8,6 +8,8 @@ import { theme } from '@actual-app/components/theme';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { css } from '@emotion/css';
 
+import { usePrivacyMode } from '#hooks/usePrivacyMode';
+
 import { CalendarDots } from './CalendarDots';
 import { CalendarEntry } from './CalendarEntry';
 import type { ExpectedRow } from './expectedRows';
@@ -70,6 +72,8 @@ export function CalendarDay({
 }: CalendarDayProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
+  // The same as `PrivacyFilter`, which hides them in the cells.
+  const isPrivate = usePrivacyMode() && !isNarrowWidth;
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -81,7 +85,7 @@ export function CalendarDay({
   const entries = rows.map(row =>
     [
       text.name(row),
-      text.amount(row.amount, row.isAbout),
+      isPrivate ? t('amount hidden') : text.amount(row.amount, row.isAbout),
       text.state(row),
     ].join(', '),
   );

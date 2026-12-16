@@ -85,6 +85,8 @@ export type ScheduleSource = {
   accounts: ScheduleAccounts;
   accountNames: ReadonlyMap<string, string>;
   payeeNames: ReadonlyMap<string, string>;
+  /** The day each schedule was made, where known. */
+  createdDates: Readonly<Record<string, string>>;
 };
 
 type ExpectedPaymentsInput = ScheduleSource & {
@@ -141,9 +143,7 @@ export function buildExpectedPayments(
     }
     const next = getNextExpected({
       schedule,
-      transactions: transactions.filter(
-        transaction => transaction.schedule === schedule.id,
-      ),
+      transactions,
       accounts,
       after: lastDay,
     });
@@ -174,6 +174,7 @@ export function buildExpectedPayments(
     schedules,
     transactions,
     accounts,
+    createdDates: input.createdDates,
     start: monthUtils.firstDayOfMonth(
       monthUtils.subMonths(month, EARLIER_MONTHS),
     ),
@@ -198,13 +199,10 @@ export function buildExpectedPayments(
 export function buildCalendarMonth({
   month,
   ...input
-}: ExpectedPaymentsInput & { month: string }): {
-  figures: ScheduleMonth;
-  rows: ExpectedRow[];
-} {
+}: ExpectedPaymentsInput & { month: string }): ExpectedRow[] {
   const { schedules, transactions, accounts, today } = input;
   const soonEnd = monthUtils.addDays(today, SOON_DAYS);
-  const figures = getScheduleMonth({
+  const { occurrences } = getScheduleMonth({
     schedules,
     transactions,
     accounts,
@@ -212,15 +210,12 @@ export function buildCalendarMonth({
     today,
   });
   const abouts = describeAll(input);
-  return {
-    figures,
-    rows: figures.occurrences.flatMap(occurrence => {
-      const about = abouts.get(occurrence.scheduleId);
-      return about
-        ? [toRow(about, getGroup(occurrence, soonEnd), [occurrence])]
-        : [];
-    }),
-  };
+  return occurrences.flatMap(occurrence => {
+    const about = abouts.get(occurrence.scheduleId);
+    return about
+      ? [toRow(about, getGroup(occurrence, soonEnd), [occurrence])]
+      : [];
+  });
 }
 
 function getGroup(
@@ -303,9 +298,7 @@ function describe(
     kind: getScheduleKind(schedule, accounts),
     owed: getNextOwed({
       schedule,
-      transactions: transactions.filter(
-        transaction => transaction.schedule === schedule.id,
-      ),
+      transactions,
       today,
     }),
   };

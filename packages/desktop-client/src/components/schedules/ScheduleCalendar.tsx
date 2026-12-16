@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
@@ -12,7 +13,11 @@ import { PrivacyFilter } from '#components/PrivacyFilter';
 import { moveToMonth } from './calendarDays';
 import { CalendarGrid } from './CalendarGrid';
 import { ExpectedGroup } from './ExpectedGroup';
-import { buildCalendarMonth } from './expectedRows';
+import {
+  buildCalendarMonth,
+  getGroupTotals,
+  isStillToCome,
+} from './expectedRows';
 import type { ExpectedRow, ScheduleSource } from './expectedRows';
 import type { ScheduleText } from './useScheduleText';
 
@@ -25,6 +30,8 @@ type ScheduleCalendarProps = {
   /** The list's rows, for what is due next and what comes later. */
   rows: ExpectedRow[];
   isMatch: (row: ExpectedRow) => boolean;
+  /** Shown in place of nothing, when the month has no match either. */
+  noMatches: ReactNode;
   text: ScheduleText;
 };
 
@@ -34,6 +41,7 @@ export function ScheduleCalendar({
   today,
   rows,
   isMatch,
+  noMatches,
   text,
 }: ScheduleCalendarProps) {
   const { t } = useTranslation();
@@ -46,17 +54,19 @@ export function ScheduleCalendar({
     end: monthUtils.addMonths(current, MONTHS_AROUND),
   };
 
-  const { figures, rows: allRows } = buildCalendarMonth({
-    ...source,
-    month,
-    today,
-  });
-  const monthRows = allRows.filter(isMatch);
+  const monthRows = buildCalendarMonth({ ...source, month, today }).filter(
+    isMatch,
+  );
   const dayRows = monthRows.filter(row => row.date === day);
   const next = rows.filter(({ group }) => group === 'now' || group === 'soon');
   const later = rows.filter(({ group }) => group === 'after');
 
-  const { paid, left, unmatched } = figures;
+  // Of what the filters leave, like the days.
+  const total = (isIncluded: (row: ExpectedRow) => boolean) =>
+    getGroupTotals(monthRows.filter(isIncluded)).payments;
+  const paid = total(({ group }) => group === 'paid');
+  const left = total(isStillToCome);
+  const unmatched = total(({ group }) => group === 'unmatched');
   const monthText = [
     paid.count > 0 &&
       t('{{amount}} paid', { amount: text.total(paid, { isSigned: false }) }),
@@ -80,105 +90,108 @@ export function ScheduleCalendar({
 
   const gap = isNarrowWidth ? 14 : 18;
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: isWideWidth
-          ? 'minmax(0, 1fr) 320px'
-          : 'minmax(0, 1fr)',
-        alignItems: 'start',
-        gap,
-        flexShrink: 0,
-      }}
-    >
+    <>
+      {monthRows.length === 0 && noMatches}
       <div
         style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 12,
-          padding: isNarrowWidth ? '0 8px' : undefined,
+          display: 'grid',
+          gridTemplateColumns: isWideWidth
+            ? 'minmax(0, 1fr) 320px'
+            : 'minmax(0, 1fr)',
+          alignItems: 'start',
+          gap,
+          flexShrink: 0,
         }}
       >
         <div
           style={{
             display: 'flex',
-            flexDirection: isNarrowWidth ? 'column' : 'row',
-            justifyContent: 'space-between',
-            gap: isNarrowWidth ? 2 : 18,
+            flexDirection: 'column',
+            gap: 12,
+            padding: isNarrowWidth ? '0 8px' : undefined,
           }}
         >
-          <MonthStepper
-            month={month}
-            bounds={bounds}
-            today={today}
-            onSelect={nextMonth =>
-              setDay(
-                nextMonth === current ? today : moveToMonth(day, nextMonth),
-              )
-            }
-          />
-          <FinancialText
-            data-testid="calendar-total"
+          <div
             style={{
-              paddingTop: isNarrowWidth ? 0 : 4,
-              textAlign: isNarrowWidth ? 'center' : 'right',
-              color: theme.pageTextSubdued,
+              display: 'flex',
+              flexDirection: isNarrowWidth ? 'column' : 'row',
+              justifyContent: 'space-between',
+              gap: isNarrowWidth ? 2 : 18,
             }}
           >
-            {monthText && <PrivacyFilter>{monthText}</PrivacyFilter>}
-          </FinancialText>
+            <MonthStepper
+              month={month}
+              bounds={bounds}
+              today={today}
+              onSelect={nextMonth =>
+                setDay(
+                  nextMonth === current ? today : moveToMonth(day, nextMonth),
+                )
+              }
+            />
+            <FinancialText
+              data-testid="calendar-total"
+              style={{
+                paddingTop: isNarrowWidth ? 0 : 4,
+                textAlign: isNarrowWidth ? 'center' : 'right',
+                color: theme.pageTextSubdued,
+              }}
+            >
+              {monthText && <PrivacyFilter>{monthText}</PrivacyFilter>}
+            </FinancialText>
+          </div>
+          <CalendarGrid
+            month={month}
+            day={day}
+            today={today}
+            rows={monthRows}
+            text={text}
+            onSelect={select}
+          />
         </div>
-        <CalendarGrid
-          month={month}
-          day={day}
-          today={today}
-          rows={monthRows}
-          text={text}
-          onSelect={select}
-        />
-      </div>
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap,
-          gridRow: isWideWidth ? 'span 2' : undefined,
-        }}
-      >
-        <ExpectedGroup
-          title={
-            day === today
-              ? t('Today, {{day}}', { day: text.shortDay(day) })
-              : text.shortDay(day)
-          }
-          rows={dayRows}
-          text={text}
-          hasTotal={false}
-          note={dayRows.length === 0 && t('Nothing expected')}
-          isCompact
-          isWhole
-        />
-        {next.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap,
+            gridRow: isWideWidth ? 'span 2' : undefined,
+          }}
+        >
           <ExpectedGroup
-            title={t('Overdue and next 7 days')}
-            rows={next}
+            title={
+              day === today
+                ? t('Today, {{day}}', { day: text.shortDay(day) })
+                : text.shortDay(day)
+            }
+            rows={dayRows}
+            text={text}
+            hasTotal={false}
+            note={dayRows.length === 0 && t('Nothing expected')}
+            isCompact
+            isWhole
+          />
+          {next.length > 0 && (
+            <ExpectedGroup
+              title={t('Overdue and next 7 days')}
+              rows={next}
+              text={text}
+              hasTotal={false}
+              isCompact
+            />
+          )}
+        </div>
+        {later.length > 0 && (
+          <ExpectedGroup
+            title={t('Next due in {{month}} or later', {
+              month: text.monthName(monthUtils.addMonths(current, 1)),
+            })}
+            rows={later}
             text={text}
             hasTotal={false}
             isCompact
           />
         )}
       </div>
-      {later.length > 0 && (
-        <ExpectedGroup
-          title={t('Next due in {{month}} or later', {
-            month: text.monthName(monthUtils.addMonths(current, 1)),
-          })}
-          rows={later}
-          text={text}
-          hasTotal={false}
-          isCompact
-        />
-      )}
-    </div>
+    </>
   );
 }

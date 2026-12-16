@@ -128,12 +128,6 @@ export function getScheduleMonth({
   const first = monthUtils.firstDayOfMonth(month);
   const last = monthUtils.lastDayOfMonth(month);
   const isCurrentMonth = today >= first && today <= last;
-  const bySchedule = new Map<string, ScheduleTransaction[]>();
-  for (const transaction of transactions) {
-    const others = bySchedule.get(transaction.schedule) ?? [];
-    bySchedule.set(transaction.schedule, [...others, transaction]);
-  }
-
   // The current month takes on what is still owed from before it.
   const isInMonth = ({ date, state }: ScheduleOccurrence) =>
     date >= first ? date <= last : isCurrentMonth && state === 'overdue';
@@ -142,7 +136,7 @@ export function getScheduleMonth({
     .flatMap(schedule =>
       getOccurrences({
         schedule,
-        transactions: bySchedule.get(schedule.id) ?? [],
+        transactions,
         flow: getFlow(schedule, accounts),
         start: first,
         end: last,
@@ -183,7 +177,7 @@ export function getNextExpected({
   after,
 }: {
   schedule: MonthSchedule;
-  /** The schedule's own linked transactions, all of them. */
+  /** All that are linked to it; others are passed over. */
   transactions: readonly ScheduleTransaction[];
   accounts: ScheduleAccounts;
   after: string;
@@ -210,12 +204,10 @@ function getEndOfSearch(
   transactions: readonly ScheduleTransaction[],
   from: string,
 ) {
-  const lastDay = transactions.reduce(
-    (last, { date }) => (date > last ? date : last),
-    schedule.next_date != null && schedule.next_date > from
-      ? schedule.next_date
-      : from,
-  );
+  const { payments } = readPayments(schedule, transactions);
+  const lastDay = [from, schedule.next_date, ...payments.map(p => p.date)]
+    .filter(date => date != null)
+    .reduce((last, date) => (date > last ? date : last));
   return monthUtils.addDays(
     lastDay,
     Math.max(62, Math.ceil(getPeriodDays(schedule) * 2)),
@@ -237,16 +229,27 @@ export type NextOwed = {
  * place per schedule, so dates are dealt with in order. The page offers what
  * this says, and the server asks it again before it changes anything.
  */
-export function getNextOwed({
+export function getNextOwed(options: NextOwedOptions): NextOwed | null {
+  const { schedule, transactions, today } = options;
+  const known = readPayments(schedule, transactions);
+  if (known.owed?.today !== today) {
+    known.owed = { today, next: findNextOwed(options) };
+  }
+  return known.owed.next;
+}
+
+type NextOwedOptions = {
+  schedule: MonthSchedule;
+  /** All that are linked to it; others are passed over. */
+  transactions: readonly ScheduleTransaction[];
+  today: string;
+};
+
+function findNextOwed({
   schedule,
   transactions,
   today,
-}: {
-  schedule: MonthSchedule;
-  /** The schedule's own linked transactions, all of them. */
-  transactions: readonly ScheduleTransaction[];
-  today: string;
-}): NextOwed | null {
+}: NextOwedOptions): NextOwed | null {
   const { next_date } = schedule;
   if (next_date == null || schedule.completed) {
     return null;
@@ -268,6 +271,7 @@ export function getNextOwed({
   if (owed == null) {
     return null;
   }
+  const { payments } = readPayments(schedule, transactions);
   const isPaidOn = (date: string) => {
     const payment: ScheduleTransaction = {
       id: 'the-payment-to-post',
@@ -276,7 +280,7 @@ export function getNextOwed({
       date,
       amount: getExpectedAmount(schedule).amount ?? 0,
     };
-    return read([...transactions, payment]).some(
+    return read([...payments, payment]).some(
       occurrence =>
         occurrence.date === owed.date &&
         occurrence.transactions.includes(payment),
@@ -290,33 +294,47 @@ export function getNextOwed({
   };
 }
 
-/** Dates the schedules moved past with no payment linked, in any month. */
+/**
+ * Dates the schedules moved past with no payment linked, in any month. Only
+ * from the day a schedule was made, as nothing was expected before it; or, where
+ * that is not known, from the first date paid.
+ */
 export function getUnmatched({
   schedules,
   transactions,
   accounts,
+  createdDates,
   start,
   end,
   today,
 }: Omit<ScheduleMonthOptions, 'month'> & {
+  /** By schedule id. */
+  createdDates: Readonly<Record<ScheduleEntity['id'], string>>;
   start: string;
   end: string;
 }): ScheduleOccurrence[] {
-  return schedules.flatMap(schedule =>
-    getOccurrences({
-      schedule,
-      transactions: transactions.filter(
-        transaction => transaction.schedule === schedule.id,
-      ),
-      flow: getFlow(schedule, accounts),
-      start,
-      end,
-      today,
-    }).filter(
-      ({ date, state }) =>
-        state === 'unmatched' && date >= start && date <= end,
-    ),
-  );
+  return schedules.flatMap(schedule => {
+    const { byDate, others } = readPayments(schedule, transactions);
+    const began =
+      createdDates[schedule.id] ??
+      [...byDate.keys(), ...others.map(({ date }) => date)].sort()[0];
+    return began == null
+      ? []
+      : getOccurrences({
+          schedule,
+          transactions,
+          flow: getFlow(schedule, accounts),
+          start,
+          end,
+          today,
+        }).filter(
+          ({ date, state }) =>
+            state === 'unmatched' &&
+            date >= began &&
+            date >= start &&
+            date <= end,
+        );
+  });
 }
 
 export function sumOccurrences(
@@ -342,6 +360,79 @@ function getFlow(
   return kind === 'income' || kind === 'transfer' ? kind : 'payment';
 }
 
+type SchedulePayments = {
+  payments: ScheduleTransaction[];
+  byDate: Map<string, ScheduleTransaction[]>;
+  others: ScheduleTransaction[];
+  /** See `getNextOwed`, as it was asked last. */
+  owed?: { today: string; next: NextOwed | null };
+};
+
+/**
+ * What was worked out for a list of transactions, for as long as the list is in
+ * use: every month and view asks the same of it. Like everything read from a
+ * query, the list and the schedules are replaced when they change, not edited.
+ */
+const readLists = new WeakMap<
+  readonly ScheduleTransaction[],
+  {
+    bySchedule: Map<string, ScheduleTransaction[]>;
+    read: WeakMap<MonthSchedule, SchedulePayments>;
+  }
+>();
+
+/** A schedule's payments and the date each is for, over its whole history. */
+function readPayments(
+  schedule: MonthSchedule,
+  transactions: readonly ScheduleTransaction[],
+): SchedulePayments {
+  let list = readLists.get(transactions);
+  if (list == null) {
+    const bySchedule = new Map<string, ScheduleTransaction[]>();
+    for (const transaction of transactions) {
+      const others = bySchedule.get(transaction.schedule);
+      if (others) {
+        others.push(transaction);
+      } else {
+        bySchedule.set(transaction.schedule, [transaction]);
+      }
+    }
+    list = { bySchedule, read: new WeakMap() };
+    readLists.set(transactions, list);
+  }
+  const known = list.read.get(schedule);
+  if (known) {
+    return known;
+  }
+
+  const { next_date } = schedule;
+  const payments = getPayments(
+    schedule,
+    list.bySchedule.get(schedule.id) ?? [],
+  );
+  const periodDays = getPeriodDays(schedule);
+  const range = getMatchingRange(payments, periodDays);
+  const ends = [next_date, range?.start, range?.end]
+    .filter(date => date != null)
+    .sort();
+  const result = {
+    payments,
+    ...matchPayments({
+      payments,
+      dates: range ? getDates(schedule, ends[0], ends[ends.length - 1]) : [],
+      periodDays,
+      waitingDate: next_date,
+      firstDate:
+        typeof schedule._date === 'object'
+          ? (schedule._date?.start ?? null)
+          : null,
+      expectedAmount: getExpectedAmount(schedule).amount,
+    }),
+  };
+  list.read.set(schedule, result);
+  return result;
+}
+
 /** A schedule's dates from `start` to `end`, and what is owed from before. */
 function getOccurrences({
   schedule,
@@ -359,24 +450,12 @@ function getOccurrences({
   today: string;
 }): ScheduleOccurrence[] {
   const { next_date } = schedule;
-  const payments = getPayments(schedule, transactions);
-  const periodDays = getPeriodDays(schedule);
-  const range = getMatchingRange(payments, periodDays);
-  const ends = [start, end, next_date, range?.start, range?.end]
-    .filter(date => date != null)
-    .sort();
-  const dates = getDates(schedule, ends[0], ends[ends.length - 1]);
-  const { byDate, others } = matchPayments({
-    payments,
-    dates,
-    periodDays,
-    waitingDate: next_date,
-    firstDate:
-      typeof schedule._date === 'object'
-        ? (schedule._date?.start ?? null)
-        : null,
-    expectedAmount: getExpectedAmount(schedule).amount,
-  });
+  const { payments, byDate, others } = readPayments(schedule, transactions);
+  const dates = getDates(
+    schedule,
+    next_date != null && next_date < start ? next_date : start,
+    next_date != null && next_date > end ? next_date : end,
+  );
 
   // Nothing says which way a schedule without an amount goes until money moves.
   const latest = payments.reduce<ScheduleTransaction | null>(
@@ -459,8 +538,12 @@ export function getExpectedAmount({
 
 type Expanded = { start: string; end: string; dates: string[] };
 
-/** Dates worked out so far, as every month shown needs the whole history. */
-const expandedDates = new WeakMap<RecurConfig, Expanded>();
+/**
+ * Dates worked out so far, as every month shown needs the whole history. By what
+ * the recurrence says, as each change reads the schedules anew.
+ */
+const expandedDates = new Map<string, Expanded>();
+const MOST_EXPANDED = 1000;
 
 function expandDates(date: RecurConfig | string, start: string, end: string) {
   if (typeof date === 'string') {
@@ -469,7 +552,8 @@ function expandDates(date: RecurConfig | string, start: string, end: string) {
   const config = date.skipWeekend
     ? { ...date, weekendSolveMode: date.weekendSolveMode ?? 'after' }
     : date;
-  const known = expandedDates.get(date);
+  const key = JSON.stringify(config);
+  const known = expandedDates.get(key);
   const expanded: Expanded = known
     ? {
         start: start < known.start ? start : known.start,
@@ -491,7 +575,10 @@ function expandDates(date: RecurConfig | string, start: string, end: string) {
         ],
       }
     : { start, end, dates: getScheduleDates(config, { start, end }) };
-  expandedDates.set(date, expanded);
+  if (expandedDates.size >= MOST_EXPANDED) {
+    expandedDates.clear();
+  }
+  expandedDates.set(key, expanded);
   return expanded.dates.filter(day => day >= start && day <= end);
 }
 

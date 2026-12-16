@@ -142,6 +142,13 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
       ]);
     const rows = payments.rows.filter(isMatch);
     const completed = payments.completed.filter(isMatch);
+    const noMatches = rows.length + completed.length === 0 && (
+      <ScheduleNotice title={t('No schedules match these filters')}>
+        <Button onPress={() => setFilters(NO_FILTERS)}>
+          <Trans>Clear all filters</Trans>
+        </Button>
+      </ScheduleNotice>
+    );
     const { month } = payments.figures;
     const titles: Record<RowGroup, string> = {
       now: t('Overdue and due today'),
@@ -179,19 +186,14 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
             .map(([id, name]) => ({ id, name }))
             .sort((a, b) => a.name.localeCompare(b.name))}
         />
-        {rows.length + completed.length === 0 && (
-          <ScheduleNotice title={t('No schedules match these filters')}>
-            <Button onPress={() => setFilters(NO_FILTERS)}>
-              <Trans>Clear all filters</Trans>
-            </Button>
-          </ScheduleNotice>
-        )}
+        {view === 'list' && noMatches}
         {view === 'calendar' && (
           <ScheduleCalendar
             source={payments.source}
             today={today}
             rows={rows}
             isMatch={isMatch}
+            noMatches={noMatches}
             text={text}
           />
         )}

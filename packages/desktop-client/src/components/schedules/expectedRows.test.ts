@@ -51,9 +51,19 @@ const NAMES = {
 
 function build(
   schedules: ScheduleEntity[],
-  { today = '2026-12-15', transactions = [] as ScheduleTransaction[] } = {},
+  {
+    today = '2026-12-15',
+    transactions = [] as ScheduleTransaction[],
+    createdDates = {} as Record<string, string>,
+  } = {},
 ) {
-  return buildExpectedPayments({ ...NAMES, schedules, transactions, today });
+  return buildExpectedPayments({
+    ...NAMES,
+    schedules,
+    transactions,
+    createdDates,
+    today,
+  });
 }
 
 const groupsOf = (payments: ReturnType<typeof build>) =>
@@ -174,6 +184,7 @@ describe('a month on the calendar', () => {
     buildCalendarMonth({
       ...NAMES,
       schedules: [schedule('a', '2026-11-12')],
+      createdDates: {},
       transactions,
       month,
       today: '2026-12-15',
@@ -181,10 +192,10 @@ describe('a month on the calendar', () => {
 
   it('has each overdue date on its own day, and only the first can be posted', () => {
     expect(
-      monthOf('2026-11').rows.map(({ date, isNext }) => [date, isNext]),
+      monthOf('2026-11').map(({ date, isNext }) => [date, isNext]),
     ).toEqual([['2026-11-12', true]]);
     expect(
-      monthOf('2026-12').rows.map(({ date, isNext, group }) => [
+      monthOf('2026-12').map(({ date, isNext, group }) => [
         date,
         isNext,
         group,
@@ -193,13 +204,13 @@ describe('a month on the calendar', () => {
       ['2026-11-12', true, 'now'],
       ['2026-12-12', false, 'now'],
     ]);
-    expect(
-      monthOf('2027-02').rows.map(({ date, group }) => [date, group]),
-    ).toEqual([['2027-02-12', 'later']]);
+    expect(monthOf('2027-02').map(({ date, group }) => [date, group])).toEqual([
+      ['2027-02-12', 'later'],
+    ]);
   });
 
   it('keeps two payments made on one day apart', () => {
-    const { rows } = monthOf('2026-09', [
+    const rows = monthOf('2026-09', [
       { ...payment('2026-09-20', -400), id: 'first' },
       { ...payment('2026-09-20', -600), id: 'second' },
     ]);
@@ -273,12 +284,15 @@ it('lists earlier dates the app moved past, for a year back', () => {
         _date: { frequency: 'monthly', start: '2024-01-20' },
       }),
     ],
-    { transactions: [payment('2026-12-03')] },
+    {
+      transactions: [payment('2026-12-03')],
+      createdDates: { a: '2026-10-01', old: '2024-01-20' },
+    },
   );
   const earlier = rows.filter(({ group }) => group === 'earlier');
   expect(
     earlier.filter(row => row.schedule.id === 'a').map(({ date }) => date),
-  ).toEqual(['2026-10-10']);
+  ).toEqual(['2026-10-10', '2026-11-10']);
   expect(
     earlier.filter(row => row.schedule.id === 'old').map(({ date }) => date),
   ).toEqual(
@@ -288,6 +302,32 @@ it('lists earlier dates the app moved past, for a year back', () => {
   );
   // They are said, not added up.
   expect(figures.left).toMatchObject({ amount: -1000, count: 1 });
+});
+
+it('lists no earlier dates from before a schedule was made', () => {
+  // Made today, with a start two years back.
+  const made = schedule('a', '2026-12-20', {
+    _date: { frequency: 'monthly', start: '2024-12-20' },
+  });
+  const earlier = (options: Parameters<typeof build>[1]) =>
+    build([made], options)
+      .rows.filter(({ group }) => group === 'earlier')
+      .map(({ date }) => date);
+
+  expect(earlier({ createdDates: { a: '2026-12-15' } })).toEqual([]);
+  // Not known when it was made: from the first date paid, if any was.
+  expect(earlier({})).toEqual([]);
+  expect(earlier({ transactions: [payment('2026-09-20')] })).toEqual([
+    '2026-10-20',
+    '2026-11-20',
+  ]);
+  // Known, and older payments were linked to it: still from that day.
+  expect(
+    earlier({
+      transactions: [payment('2026-02-20')],
+      createdDates: { a: '2026-11-01' },
+    }),
+  ).toEqual(['2026-11-20']);
 });
 
 it('still has a next date when payments were made months ahead', () => {

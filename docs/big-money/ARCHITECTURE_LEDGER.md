@@ -1354,11 +1354,16 @@ Code: `packages/loot-core/src/shared/schedule-month.ts` and
   month is cut out afterwards, so a date gives the same answer from every
   month. All linked transactions are read for this
   (`getLinkedTransactionsQuery`).
-- **Some histories cannot be told apart.** Paid five days early every week and
-  two days late every week are the same days. They are told apart when the
-  payments go back to the schedule's first date; otherwise the nearer reading
-  is taken, and a week paid early can show as due. In the same way, a date
-  skipped just before one paid twice reads as missed and paid late.
+- **Some histories cannot be told apart, and then a date can read wrong either
+  way.** Paid five days early every week and two days late every week are the
+  same days. They are told apart when the payments go back to the schedule's
+  first date; otherwise the nearer reading is taken. Where payments are far from
+  their dates by a different number of days each time (up to 5 for a weekly
+  bill, 15 for a monthly one), about 1 or 2 histories in 100 made at random have
+  a date read wrong. In those a paid date reads as unpaid, and in most of them
+  an unpaid date also reads as paid, so "left" can be one payment too high or
+  too low. A date skipped just before one paid twice reads as missed and paid
+  late.
 - **A payment counts in the month of the date it is for**, not the month it was
   made: January's rent paid on December 30 is January's. A late bill leaves
   "left" when it is paid and counts in the month it was due. The current month
@@ -1434,6 +1439,10 @@ Code: `getNextOwed` in `packages/loot-core/src/shared/schedule-month.ts`, and
   click, cannot act on the wrong date. Skipping moves past the date named.
 - **A payment is offered only where it would count.** One dated today is refused
   when it would be read as paying a different date.
+- **Dates passed with no payment are listed from the day a schedule was made**,
+  as it may start years before. Nothing stores that day, so it is read from the
+  log of changes (`schedule/get-created-dates`). Where the log was cleared, as
+  by a sync reset, the list starts at the first date paid.
 - **Without a `date` they act on `next_date`, as before.** The account pages
   and the app's own posting still call them so.
 

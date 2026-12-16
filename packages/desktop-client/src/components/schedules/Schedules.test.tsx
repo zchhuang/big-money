@@ -17,6 +17,7 @@ import {
   TestProviders,
 } from '#mocks';
 import { installFakeBackend } from '#mocks/fakeBackend';
+import { mergeSyncedPrefs } from '#prefs/prefsSlice';
 
 import { Schedules } from './index';
 
@@ -81,6 +82,7 @@ beforeEach(() => {
       { id: 'checking', name: 'Fixture Checking', offbudget: 0, closed: 0 },
     ],
     'payees-get': () => [{ id: 'payee-found', name: 'Fixture Music' }],
+    'schedule/get-created-dates': () => ({}),
     'schedule/suggestions': () => suggestions,
     'schedule/create': args => {
       created.push(args);
@@ -123,8 +125,11 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
-function renderPage() {
+function renderPage({ isPrivate = false } = {}) {
   const store = createTestAppStore();
+  if (isPrivate) {
+    store.dispatch(mergeSyncedPrefs({ isPrivacyEnabled: 'true' }));
+  }
   render(
     <TestProviders store={store} queryClient={createTestQueryClient()}>
       <MemoryRouter>
@@ -297,5 +302,71 @@ it('acts on the date a row shows, and says when that was refused', async () => {
         .getState()
         .notifications.notifications.map(({ message }) => message),
     ).toEqual([expect.stringContaining('nothing was done')]),
+  );
+});
+
+it('adds up only what the filters leave on the calendar', async () => {
+  schedules = [
+    schedule('Rent', '2017-01-05', -50_000),
+    { ...schedule('Gym', '2017-01-09', -1000), _account: 'card' },
+  ];
+  renderPage();
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Calendar' }),
+  );
+  const total = await screen.findByTestId('calendar-total');
+  expect(total).toHaveTextContent(/^510\.00 to pay$/);
+
+  await userEvent.type(
+    screen.getByPlaceholderText('Search name, account or amount'),
+    'gym',
+  );
+  expect(total).toHaveTextContent(/^10\.00 to pay$/);
+});
+
+it('says nothing matches only when the month shown has no match either', async () => {
+  // One payment, made last month: the list has nothing of it any more.
+  schedules = [
+    schedule('Rent', '2017-01-05', -50_000),
+    { ...schedule('Gift', '2016-12-20', -1000), _date: '2016-12-20' },
+  ];
+  transactions = [
+    {
+      id: 'gift',
+      schedule: 'Gift',
+      account: 'checking',
+      date: '2016-12-20',
+      amount: -1000,
+      parent_id: null,
+      transfer_id: null,
+    },
+  ];
+  renderPage();
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Calendar' }),
+  );
+  await userEvent.type(
+    screen.getByPlaceholderText('Search name, account or amount'),
+    '12/20/2016',
+  );
+  expect(
+    screen.getByText('No schedules match these filters'),
+  ).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Previous month' }));
+  expect(
+    await screen.findByRole('button', { name: /December 20.*Fixture Gift/ }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText('No schedules match these filters')).toBeNull();
+});
+
+it('keeps amounts out of what a day is read as, in privacy mode', async () => {
+  renderPage({ isPrivate: true });
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Calendar' }),
+  );
+  expect(
+    await screen.findByRole('button', { name: /^Thursday, January 5\./ }),
+  ).toHaveAccessibleName(
+    'Thursday, January 5. Fixture Rent, amount hidden, in 4 days',
   );
 });

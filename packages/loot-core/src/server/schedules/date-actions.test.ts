@@ -3,14 +3,17 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { aqlQuery } from '#server/aql';
 import * as db from '#server/db';
 import { loadMappings } from '#server/db/mappings';
+import { setSyncingMode } from '#server/sync';
 import { loadRules } from '#server/transactions/transaction-rules';
 import { q } from '#shared/query';
 
 import {
   app,
   createSchedule,
+  getCreatedDates,
   postTransactionForSchedule,
   skipNextDate,
+  updateSchedule,
 } from './app';
 
 // The day the tests run on is 2017-01-01. Every figure is invented.
@@ -23,7 +26,10 @@ beforeEach(async () => {
   app.startServices();
 });
 
-afterEach(() => app.stopServices());
+afterEach(() => {
+  setSyncingMode('disabled');
+  return app.stopServices();
+});
 
 /** A bill due on the 10th, waited on since `start`. */
 async function makeBill(start: string, recurs = true) {
@@ -124,4 +130,24 @@ it('does not pay today what is far ahead', async () => {
     await postTransactionForSchedule({ id, date: '2017-06-10', today: true }),
   ).toEqual({ error: 'date-changed' });
   expect((await read()).paid).toEqual([]);
+});
+
+it('knows the day a schedule was made, until the log is cleared', async () => {
+  // Changes are only logged outside of tests, or when one asks.
+  setSyncingMode('offline');
+  await makeBill('2016-10-10');
+  const [made] = await db.all<{ timestamp: string }>(
+    "SELECT timestamp FROM messages_crdt WHERE dataset = 'schedules'",
+  );
+  // As if another device had made it in March.
+  await db.run(
+    "UPDATE messages_crdt SET timestamp = '2016-03-05T12' || substr(timestamp, 14) WHERE dataset = 'schedules'",
+  );
+  expect(made.timestamp).not.toContain('2016-03-05');
+  await updateSchedule({ schedule: { id, name: 'Renamed' } });
+  expect(await getCreatedDates()).toEqual({ [id]: '2016-03-05' });
+
+  await db.run('DELETE FROM messages_crdt');
+  await updateSchedule({ schedule: { id, name: 'Renamed again' } });
+  expect(await getCreatedDates()).toEqual({});
 });
