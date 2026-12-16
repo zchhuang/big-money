@@ -30,6 +30,23 @@ test.describe('Budget over time', () => {
     await expect(page).toMatchThemeScreenshots();
   });
 
+  test('is centered on a window wider than it needs', async () => {
+    await page.setViewportSize({ width: 3440, height: 1000 });
+    const content = page.getByTestId('budget-over-time');
+    const title = page
+      .getByRole('main')
+      .locator('xpath=preceding-sibling::*[1]')
+      .getByText('Budget', { exact: true });
+
+    await expect(async () => {
+      const box = (await content.boundingBox())!;
+      expect(box.x).toBeGreaterThan(400);
+      expect(Math.abs(3440 - box.width - 2 * box.x)).toBeLessThanOrEqual(1);
+      expect((await title.boundingBox())!.x).toBe(box.x);
+    }).toPass();
+    await expect(page).toMatchThemeScreenshots();
+  });
+
   test('changes the month from the chart, the arrows and back', async () => {
     await budgetPage.months
       .getByRole('button', { name: /^November 2016/ })

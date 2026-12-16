@@ -4,6 +4,7 @@ import { Navigate, useLocation } from 'react-router';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 
 import { Page } from '#components/Page';
+import type { PageWidth } from '#components/Page';
 import { useSidebarMenu } from '#hooks/useSidebarMenu';
 
 import { getSidebarMenuItemPath, isSettingsSection } from './sidebarMenu';
@@ -15,6 +16,7 @@ type SidebarMenuRouteProps = {
   isInSettings?: boolean;
   /** When the page is called something other than its place in the menu. */
   title?: string;
+  width?: PageWidth;
   children: ReactNode;
 };
 
@@ -22,6 +24,7 @@ export function SidebarMenuRoute({
   id,
   isInSettings = false,
   title,
+  width,
   children,
 }: SidebarMenuRouteProps) {
   const { isNarrowWidth } = useResponsive();
@@ -52,5 +55,9 @@ export function SidebarMenuRoute({
     return children;
   }
 
-  return <Page header={title ?? itemDetails[id].title}>{children}</Page>;
+  return (
+    <Page width={width} header={title ?? itemDetails[id].title}>
+      {children}
+    </Page>
+  );
 }

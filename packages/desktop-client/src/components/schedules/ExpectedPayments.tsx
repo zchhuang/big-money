@@ -13,6 +13,7 @@ import * as monthUtils from '@actual-app/core/shared/months';
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 import { WealthAlert } from '#components/wealth/WealthAlert';
 import { useLocalPref } from '#hooks/useLocalPref';
+import { useWideLayout } from '#hooks/useWideLayout';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 
@@ -34,6 +35,7 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const { isNarrowWidth } = useResponsive();
+  const { isCentered, isExtraWide } = useWideLayout();
   const today = monthUtils.currentDay();
   const payments = useExpectedPayments(today);
   const text = useScheduleText(today);
@@ -171,6 +173,43 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
       ),
     );
 
+    const shownGroups = ROW_GROUPS.filter(
+      group =>
+        // On the calendar everything else has its day.
+        (view === 'list' || group === 'earlier') &&
+        rows.some(row => row.group === group),
+    );
+    const isSoon = (group: RowGroup) => group === 'now' || group === 'soon';
+    const soonGroups = shownGroups.filter(isSoon);
+    const laterGroups = shownGroups.filter(group => !isSoon(group));
+    // What to act on beside the rest, when there is some of each.
+    const isSplit =
+      isExtraWide && soonGroups.length > 0 && laterGroups.length > 0;
+
+    const renderGroup = (group: RowGroup) => {
+      const groupRows = rows.filter(row => row.group === group);
+      return (
+        <ExpectedGroup
+          // A search opens what it found; folding starts over after.
+          key={`${group}/${isLookingFor}`}
+          title={titles[group]}
+          rows={groupRows}
+          text={text}
+          hasTotal={group !== 'after' && !isMissing(group)}
+          isFolded={(group === 'paid' || isMissing(group)) && !isLookingFor}
+          note={
+            isMissing(group) && (
+              <Trans>
+                The app moved past these dates and no payment is linked to them.
+                They were skipped, or paid without being linked, so they are in
+                no total.
+              </Trans>
+            )
+          }
+        />
+      );
+    };
+
     body = (
       <>
         <MonthSummary
@@ -197,36 +236,21 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
             text={text}
           />
         )}
-        {ROW_GROUPS.filter(
-          // On the calendar everything else has its day.
-          group => view === 'list' || group === 'earlier',
-        ).map(group => {
-          const groupRows = rows.filter(row => row.group === group);
-          return (
-            groupRows.length > 0 && (
-              <ExpectedGroup
-                // A search opens what it found; folding starts over after.
-                key={`${group}/${isLookingFor}`}
-                title={titles[group]}
-                rows={groupRows}
-                text={text}
-                hasTotal={group !== 'after' && !isMissing(group)}
-                isFolded={
-                  (group === 'paid' || isMissing(group)) && !isLookingFor
-                }
-                note={
-                  isMissing(group) && (
-                    <Trans>
-                      The app moved past these dates and no payment is linked to
-                      them. They were skipped, or paid without being linked, so
-                      they are in no total.
-                    </Trans>
-                  )
-                }
-              />
-            )
-          );
-        })}
+        {isSplit ? (
+          <View
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              alignItems: 'start',
+              gap: 32,
+            }}
+          >
+            <View style={{ gap: 18 }}>{soonGroups.map(renderGroup)}</View>
+            <View style={{ gap: 18 }}>{laterGroups.map(renderGroup)}</View>
+          </View>
+        ) : (
+          shownGroups.map(renderGroup)
+        )}
         <CompletedSchedules rows={completed} text={text} />
       </>
     );
@@ -238,8 +262,7 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
         flexShrink: 0,
         gap: isNarrowWidth ? 14 : 18,
         width: '100%',
-        maxWidth: 1180,
-
+        maxWidth: isCentered ? undefined : 1180,
         paddingBottom: isNarrowWidth ? MOBILE_NAV_HEIGHT + 20 : 32,
       }}
     >

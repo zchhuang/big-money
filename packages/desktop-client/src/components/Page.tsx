@@ -8,6 +8,8 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
+import { useWideLayout } from '#hooks/useWideLayout';
+
 const HEADER_HEIGHT = 50;
 
 type PageHeaderProps = {
@@ -158,16 +160,41 @@ export function MobilePageHeaderSlot({ style }: MobilePageHeaderSlotProps) {
   );
 }
 
+/**
+ * How a page uses a wide window (DESIGN.md, Wide windows). Its title, tabs
+ * and content share the edges.
+ * - `columns`: opens into more columns from 1800px.
+ * - `lists`: full rows, which need more room to sit side by side.
+ * - `reading`: one column to read and answer, however wide the window.
+ */
+export type PageWidth = 'columns' | 'lists' | 'reading';
+
+// With the page's 20px sides.
+const OPEN_WIDTH = 2560;
+const CLOSED_WIDTH = 1440;
+const READING_WIDTH = 1140;
+
 type PageProps = {
   header: ReactNode;
   style?: CSSProperties;
+  /** Keeps the page to a width, centered. Unset, it fills the window. */
+  width?: PageWidth;
   padding?: number;
   children: ReactNode;
   footer?: ReactNode;
 };
 
-export function Page({ header, style, padding, children, footer }: PageProps) {
+export function Page({
+  header,
+  style,
+  width,
+  padding,
+  children,
+  footer,
+}: PageProps) {
   const { isNarrowWidth } = useResponsive();
+  const { isCentered, isWide, isExtraWide } = useWideLayout();
+  const isOpen = width === 'lists' ? isExtraWide : isWide;
   const mobileHeaderSlot = useContext(MobilePageHeaderSlotContext);
   const childrenPadding = padding != null ? padding : isNarrowWidth ? 10 : 20;
 
@@ -222,8 +249,29 @@ export function Page({ header, style, padding, children, footer }: PageProps) {
         ...style,
       }}
     >
-      {headerToRender}
-      {main}
+      {width ? (
+        <View
+          style={{
+            flex: 1,
+            width: '100%',
+            maxWidth:
+              width === 'reading'
+                ? READING_WIDTH
+                : isOpen
+                  ? OPEN_WIDTH
+                  : CLOSED_WIDTH,
+            alignSelf: isCentered ? 'center' : 'flex-start',
+          }}
+        >
+          {headerToRender}
+          {main}
+        </View>
+      ) : (
+        <>
+          {headerToRender}
+          {main}
+        </>
+      )}
       {footer}
     </View>
   );

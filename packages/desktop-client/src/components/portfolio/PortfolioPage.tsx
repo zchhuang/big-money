@@ -97,6 +97,7 @@ export function PortfolioPage() {
 
   return (
     <Page
+      width="columns"
       header={
         isNarrowWidth ? (
           <MobilePageHeader title={t('Portfolio')} />
@@ -110,7 +111,6 @@ export function PortfolioPage() {
           marginTop: 10,
           flexShrink: 0,
           gap: 16,
-          maxWidth: 1400,
           paddingBottom: MOBILE_NAV_HEIGHT,
         }}
       >

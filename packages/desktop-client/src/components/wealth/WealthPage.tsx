@@ -120,6 +120,7 @@ export function WealthPage({
 
   return (
     <Page
+      width="columns"
       header={
         isNarrowWidth ? <MobilePageHeader title={t('Wealth')} /> : t('Wealth')
       }
@@ -129,7 +130,6 @@ export function WealthPage({
           marginTop: 10,
           flexShrink: 0,
           gap: 14,
-          maxWidth: 1400,
           paddingBottom: isNarrowWidth ? MOBILE_NAV_HEIGHT + 20 : 24,
         }}
       >

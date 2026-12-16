@@ -369,6 +369,7 @@ export function FinancesApp() {
                         <SidebarMenuRoute
                           id="schedules"
                           title={t('Expected payments')}
+                          width="lists"
                         >
                           <ErrorBoundary
                             FallbackComponent={FeatureErrorFallback}

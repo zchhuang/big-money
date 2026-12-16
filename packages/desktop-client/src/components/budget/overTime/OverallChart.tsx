@@ -11,6 +11,7 @@ import { PrivacyFilter } from '#components/PrivacyFilter';
 import { withMinus } from '#components/wealth/wealthLabels';
 import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
+import { useWideLayout } from '#hooks/useWideLayout';
 
 import { MonthColumns } from './MonthColumns';
 import { MonthDetails } from './MonthDetails';
@@ -33,6 +34,7 @@ export function OverallChart({
 }: OverallChartProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
+  const { isWide } = useWideLayout();
   const format = useFormat();
   const locale = useLocale();
   const describe = useMonthTitle();
@@ -124,7 +126,7 @@ export function OverallChart({
       </View>
       <MonthColumns
         label={t('All spending, month by month')}
-        height={isNarrowWidth ? 120 : 200}
+        height={isNarrowWidth ? 120 : isWide ? 280 : 200}
         selected={month}
         onSelect={onSelectMonth}
         months={budget.months.map(entry => {

@@ -23,6 +23,7 @@ import { Container } from '#components/reports/Container';
 import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
+import { useWideLayout } from '#hooks/useWideLayout';
 
 import { withMinus } from './wealthLabels';
 import type { WealthPoint, WealthSeries } from './wealthModel';
@@ -83,6 +84,7 @@ type NetWorthChartProps = {
 export function NetWorthChart({ series, label }: NetWorthChartProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
+  const { isWide } = useWideLayout();
   const format = useFormat();
   const locale = useLocale();
   const isPrivate = usePrivacyMode();
@@ -109,7 +111,7 @@ export function NetWorthChart({ series, label }: NetWorthChartProps) {
     >
       <Container
         style={{
-          height: isNarrowWidth ? 180 : 230,
+          height: isNarrowWidth ? 180 : isWide ? 340 : 230,
         }}
       >
         {(width, height) => (

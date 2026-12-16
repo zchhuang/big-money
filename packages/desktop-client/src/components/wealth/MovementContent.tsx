@@ -10,6 +10,7 @@ import { MonthStepper } from '#components/common/MonthStepper';
 import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
+import { useWideLayout } from '#hooks/useWideLayout';
 
 import { ChangeBars } from './ChangeBars';
 import { ChangeFigure } from './ChangeFigure';
@@ -34,6 +35,7 @@ export function MovementContent({
 }: Extract<WealthState, { kind: 'ready' }>) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
+  const { isWide } = useWideLayout();
   const format = useFormat();
   const locale = useLocale();
   const isPrivate = usePrivacyMode();
@@ -126,6 +128,11 @@ export function MovementContent({
     );
   }
 
+  const byAccount = (
+    <WealthPanel title={t('By account')}>
+      <MovementTable movement={movement} today={today} />
+    </WealthPanel>
+  );
   const hasMoved = allSteps.some(step => step.change !== 0);
   return (
     <>
@@ -175,7 +182,9 @@ export function MovementContent({
           display: 'grid',
           gridTemplateColumns: isNarrowWidth
             ? 'minmax(0, 1fr)'
-            : 'minmax(0, 1fr) minmax(260px, 340px)',
+            : isWide
+              ? 'minmax(0, 7fr) minmax(0, 6fr) minmax(300px, 3fr)'
+              : 'minmax(0, 1fr) minmax(260px, 340px)',
           alignItems: 'start',
           gap: isNarrowWidth ? 10 : 16,
         }}
@@ -216,11 +225,10 @@ export function MovementContent({
             </>
           )}
         </WealthPanel>
+        {isWide && byAccount}
         <LargestChanges accounts={accounts} from={from} to={to} />
       </View>
-      <WealthPanel title={t('By account')}>
-        <MovementTable movement={movement} today={today} />
-      </WealthPanel>
+      {!isWide && byAccount}
       <WealthNotes notes={notes} />
     </>
   );

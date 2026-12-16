@@ -21,6 +21,7 @@ import { useRechartsAnimation } from '#components/reports/chart-theme';
 import { Container } from '#components/reports/Container';
 import { useLocale } from '#hooks/useLocale';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
+import { useWideLayout } from '#hooks/useWideLayout';
 
 import type { MoneyFormat } from './usePortfolioMoney';
 import type { ValuePoint } from './valueSplit';
@@ -65,6 +66,7 @@ export function ValueChart({
 }: ValueChartProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
+  const { isWide } = useWideLayout();
   const locale = useLocale();
   const isPrivate = usePrivacyMode();
   const animationProps = useRechartsAnimation({ animationDuration: 300 });
@@ -98,7 +100,7 @@ export function ValueChart({
         borderBottom: `1px solid ${theme.tableBorder}`,
       }}
     >
-      <Container style={{ height: isNarrowWidth ? 180 : 230 }}>
+      <Container style={{ height: isNarrowWidth ? 180 : isWide ? 340 : 230 }}>
         {(width, height) => (
           <LineChart
             width={width}
