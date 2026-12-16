@@ -110,8 +110,16 @@ test.describe('Reports', () => {
 
   test.describe('balance forecast', () => {
     test.beforeEach(async () => {
-      const settingsPage = await navigation.goToSettingsPage();
-      await settingsPage.enableExperimentalFeature('Balance Forecast Report');
+      // Its switch is hidden with Reports, so turn it on underneath.
+      await page.evaluate(async () => {
+        const { $send: send } = window as unknown as {
+          $send: (name: string, args: unknown) => Promise<unknown>;
+        };
+        await send('preferences/save', {
+          id: 'flags.balanceForecastReport',
+          value: 'true',
+        });
+      });
 
       reportsPage = await navigation.goToReportsPage();
       await reportsPage.waitToLoad();

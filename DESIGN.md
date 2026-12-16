@@ -347,8 +347,10 @@ repetition. Every color routes through the semantic token layer.
   tab is Chalk 600 with a 2px Bullion underline; inactive tabs are Chalk Dim.
   Sync freshness sits at the right in 12px
 - **Phone:** Bottom tab bar with four text tabs: Wealth, Budget, Review and
-  More. The active tab carries a 2px Bullion line on its top edge. Accounts and
-  Reports are links on More, and each account opens from Wealth
+  More. The active tab carries a 2px Bullion line on its top edge. Accounts is a
+  link on More, and each account opens from Wealth
+- **Reports:** In no menu since 2026-12-15 (owner's decision), until the owner
+  picks a new design
 - **Mobile sheets (_inherited_):** Menus open as bottom sheets with a grab
   handle and hairline row dividers. Rows are full-width bare buttons,
   destructive rows in the error color. Dismiss by swipe down, tap outside or

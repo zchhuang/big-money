@@ -128,8 +128,11 @@ export class Navigation {
     return new AccountPage(this.page);
   }
 
+  /** By address: no menu links to Reports while it is hidden. */
   async goToReportsPage() {
-    await this.page.getByRole('link', { name: 'Reports' }).click();
+    await this.page.goto('/reports');
+    // Off the cards: the pointer is still where it last clicked.
+    await this.page.mouse.move(0, 0);
 
     return new ReportsPage(this.page);
   }

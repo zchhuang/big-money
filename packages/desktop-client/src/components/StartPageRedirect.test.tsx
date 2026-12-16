@@ -44,6 +44,10 @@ describe('StartPageRedirect', () => {
     expect(land(width, 'budget')).toBe('/budget');
   });
 
+  it('opens Wealth while the saved start page, Reports, is hidden', () => {
+    expect(land(1280, 'reports')).toBe('/wealth');
+  });
+
   it.each([375, 1280])('opens Wealth at %i wide when none is saved', width => {
     expect(land(width)).toBe('/wealth');
   });

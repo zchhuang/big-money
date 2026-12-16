@@ -16,6 +16,7 @@ import { css } from '@emotion/css';
 import { Command } from 'cmdk';
 
 import { APP_NAME } from '#appName';
+import { areReportsShown } from '#components/reports/areReportsShown';
 import { getSidebarMenuItemPath } from '#components/sidebar/sidebarMenu';
 import { useSidebarMenuItemDetails } from '#components/sidebar/useSidebarMenuItemDetails';
 import { useAccounts } from '#hooks/useAccounts';
@@ -163,6 +164,29 @@ export function CommandBar() {
     [navigate],
   );
 
+  const reportSections: SearchSection[] = areReportsShown
+    ? [
+        {
+          key: 'reports',
+          heading: t('Reports'),
+          items: dashboardPages.map(dashboardPage => ({
+            ...dashboardPage,
+            Icon: SvgReports,
+          })),
+          onSelect: ({ id }) => handleNavigate(`/reports/${id}`),
+        },
+        {
+          key: 'reports-custom',
+          heading: t('Custom Reports'),
+          items: customReports.map(report => ({
+            ...report,
+            Icon: SvgNotesPaperText,
+          })),
+          onSelect: ({ id }) => handleNavigate(`/reports/custom/${id}`),
+        },
+      ]
+    : [];
+
   const sections: SearchSection[] = [
     {
       key: 'navigation',
@@ -212,24 +236,7 @@ export function CommandBar() {
       ],
       onSelect: ({ id }) => handleNavigate(`/accounts/${id}`),
     },
-    {
-      key: 'reports',
-      heading: t('Reports'),
-      items: dashboardPages.map(dashboardPage => ({
-        ...dashboardPage,
-        Icon: SvgReports,
-      })),
-      onSelect: ({ id }) => handleNavigate(`/reports/${id}`),
-    },
-    {
-      key: 'reports-custom',
-      heading: t('Custom Reports'),
-      items: customReports.map(report => ({
-        ...report,
-        Icon: SvgNotesPaperText,
-      })),
-      onSelect: ({ id }) => handleNavigate(`/reports/custom/${id}`),
-    },
+    ...reportSections,
     {
       key: 'help',
       heading: t('Help'),

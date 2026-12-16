@@ -5,6 +5,7 @@ import * as monthUtils from '@actual-app/core/shared/months';
 
 import { APP_NAME } from '#appName';
 import { Link } from '#components/common/Link';
+import { areReportsShown } from '#components/reports/areReportsShown';
 
 import type { TourId } from './TourProvider';
 
@@ -199,10 +200,17 @@ function getBudgetTourSteps({
       target: '[data-testid="app-navigation"]',
       placement: 'bottom-start',
       title: <Trans>Getting Around</Trans>,
-      content: (
+      content: areReportsShown ? (
         <Trans>
           Commonly used pages live along the top, like your budget, reports, and
           scheduled transactions. Other less common ones are in{' '}
+          <strong>Settings</strong>, such as the payees, rules and tags pages.
+          You can also change these defaults in <strong>Settings</strong>.
+        </Trans>
+      ) : (
+        <Trans>
+          Commonly used pages live along the top, like your net worth, budget,
+          and scheduled transactions. Other less common ones are in{' '}
           <strong>Settings</strong>, such as the payees, rules and tags pages.
           You can also change these defaults in <strong>Settings</strong>.
         </Trans>

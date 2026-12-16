@@ -20,7 +20,6 @@ const PAGES = {
   Budget: { route: '/budget', tab: 'Budget' },
   Wealth: { route: '/wealth', tab: 'Wealth' },
   Accounts: { route: '/accounts', moreLink: 'Accounts' },
-  Reports: { route: '/reports', moreLink: 'Reports' },
   Transaction: { route: '/transactions/new', moreLink: 'Add transaction' },
   Schedules: { route: '/schedules', moreLink: 'Schedules' },
   Portfolio: { route: '/portfolio', moreLink: 'Portfolio' },
@@ -118,11 +117,12 @@ export class MobileNavigation {
     );
   }
 
+  /** By address: no menu links to Reports while it is hidden. */
   async goToReportsPage() {
-    return await this.navigateToPage(
-      'Reports',
-      () => new MobileReportsPage(this.page),
-    );
+    await this.page.goto('/reports');
+    const reportsPage = new MobileReportsPage(this.page);
+    await reportsPage.waitFor();
+    return reportsPage;
   }
 
   async goToPayeesPage() {

@@ -11,6 +11,7 @@ import { useAuth } from '#auth/AuthProvider';
 import { Permissions } from '#auth/types';
 import { Link } from '#components/common/Link';
 import { Checkbox } from '#components/forms';
+import { areReportsShown } from '#components/reports/areReportsShown';
 import { useLoginMethod, useMultiuserEnabled } from '#components/ServerContext';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
 import { useServerPref } from '#hooks/useServerPref';
@@ -246,30 +247,34 @@ export function ExperimentalFeatures() {
       >
         <Trans>Redesigned sidebar</Trans>
       </FeatureToggle>
-      <FeatureToggle
-        flag="sankeyReport"
-        feedbackLink="https://github.com/zchhuang/big-money/issues"
-      >
-        <Trans>Sankey report</Trans>
-      </FeatureToggle>
-      <FeatureToggle
-        flag="balanceForecastReport"
-        feedbackLink="https://github.com/zchhuang/big-money/issues"
-      >
-        <Trans>Balance Forecast Report</Trans>
-      </FeatureToggle>
-      <FeatureToggle
-        flag="budgetAnalysisReport"
-        feedbackLink="https://github.com/zchhuang/big-money/issues"
-      >
-        <Trans>Budget Analysis Report</Trans>
-      </FeatureToggle>
-      <FeatureToggle
-        flag="monteCarloReport"
-        feedbackLink="https://github.com/zchhuang/big-money/issues"
-      >
-        <Trans>Monte Carlo Analysis Report</Trans>
-      </FeatureToggle>
+      {areReportsShown && (
+        <>
+          <FeatureToggle
+            flag="sankeyReport"
+            feedbackLink="https://github.com/zchhuang/big-money/issues"
+          >
+            <Trans>Sankey report</Trans>
+          </FeatureToggle>
+          <FeatureToggle
+            flag="balanceForecastReport"
+            feedbackLink="https://github.com/zchhuang/big-money/issues"
+          >
+            <Trans>Balance Forecast Report</Trans>
+          </FeatureToggle>
+          <FeatureToggle
+            flag="budgetAnalysisReport"
+            feedbackLink="https://github.com/zchhuang/big-money/issues"
+          >
+            <Trans>Budget Analysis Report</Trans>
+          </FeatureToggle>
+          <FeatureToggle
+            flag="monteCarloReport"
+            feedbackLink="https://github.com/zchhuang/big-money/issues"
+          >
+            <Trans>Monte Carlo Analysis Report</Trans>
+          </FeatureToggle>
+        </>
+      )}
       {showServerPrefs && (
         <ServerFeatureToggle
           prefName="flags.plugins"

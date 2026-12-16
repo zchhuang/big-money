@@ -271,7 +271,7 @@ test.describe('Schedules', () => {
       page.getByRole('grid', { name: 'Payments in February 2017' }),
     ).toBeVisible();
 
-    await navigation.goToReportsPage();
+    await navigation.goToWealthPage();
     await navigation.goToSchedulesPage();
     await expect(page.getByRole('grid')).toBeVisible();
     await page.getByRole('button', { name: 'List', exact: true }).click();
