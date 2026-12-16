@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -25,7 +26,7 @@ import {
   removeAgent,
 } from './launchd.mts';
 import { createReleases, paths } from './releases.mts';
-import type { DeployResult } from './releases.mts';
+import type { DeployResult, ServiceControl } from './releases.mts';
 
 const REPOSITORY = 'zchhuang/big-money';
 const MAX_LOG_BYTES = 20_000_000;
@@ -39,15 +40,31 @@ const nightlyLabel = `${label}.nightly`;
 const logFile = path.join(home, 'server.log');
 const nightlyLog = path.join(home, 'nightly.log');
 const lastUpdateFile = path.join(home, 'last-update.txt');
-const nodePath = `${path.dirname(process.execPath)}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`;
+// Homebrew deletes its versioned folders on upgrade; its bin folder stays.
+const nodeFolder = path.dirname(process.execPath);
+const nodePath = [
+  ...(nodeFolder.includes('/Cellar/') ? [] : [nodeFolder]),
+  '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
+].join(':');
 const environment = {
   BIG_MONEY_HOME: home,
   BIG_MONEY_LABEL: label,
   PATH: nodePath,
 };
 
+/** Reads the port, and refuses settings that keep data where updates miss it. */
 function readPort() {
   const env = parseEnv(readFileSync(path.join(home, 'server.env'), 'utf8'));
+  const { data } = paths(home);
+  const isOwnFolder = !existsSync(data) || lstatSync(data).isDirectory();
+  if (env.ACTUAL_DATA_DIR !== data || !isOwnFolder) {
+    throw new Error(`ACTUAL_DATA_DIR in server.env must be the folder ${data}`);
+  }
+  if (env.ACTUAL_SERVER_FILES || env.ACTUAL_USER_FILES) {
+    throw new Error(
+      'Remove ACTUAL_SERVER_FILES and ACTUAL_USER_FILES from server.env: an update could not protect data kept elsewhere.',
+    );
+  }
   return Number(env.ACTUAL_PORT ?? 5006);
 }
 
@@ -130,30 +147,36 @@ function notify(message: string) {
 
 async function install(checkout: string | undefined) {
   if (process.platform !== 'darwin') throw new Error('This needs a Mac.');
-  if (!checkout) throw new Error('Give the folder of a built checkout.');
-  readPort();
   const { releases, service } = openReleases();
-  await service.stop();
-  releases.adopt(path.resolve(checkout));
-  await installAgent({
-    label,
-    program: ['/bin/sh', `${home}/current/bin/big-money-server/run.sh`],
-    environment,
-    logFile,
-    when: 'always',
-  });
+  if (!releases.isInstalled()) {
+    if (!checkout) throw new Error('Give the folder of a built checkout.');
+    releases.adopt(path.resolve(checkout));
+  }
   const command = path.join(home, 'big-money');
   const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
   writeFileSync(
     command,
-    `#!/bin/sh\nexport BIG_MONEY_HOME=${quote(home)} BIG_MONEY_LABEL=${quote(label)}\nexec ${quote(process.execPath)} ${quote(`${home}/current/bin/big-money-server/cli.mts`)} "$@"\n`,
+    `#!/bin/sh\nexport BIG_MONEY_HOME=${quote(home)} BIG_MONEY_LABEL=${quote(label)} PATH=${quote(nodePath)}\nexec node ${quote(`${home}/current/bin/big-money-server/cli.mts`)} "$@"\n`,
   );
   chmodSync(command, 0o700);
+  await releases.exclusively(async () => {
+    await installAgent({
+      label,
+      program: ['/bin/sh', `${home}/current/bin/big-money-server/run.sh`],
+      environment,
+      logFile,
+      when: 'always',
+    });
+    await startServer(service);
+  });
+  console.log(`Running. Manage it with ${command}`);
+}
+
+async function startServer(service: ServiceControl) {
   await service.start();
   if (!(await service.waitUntilHealthy())) {
     throw new Error(`The server did not start. See ${logFile}.`);
   }
-  console.log(`Running. Manage it with ${command}`);
 }
 
 async function deploy(args: string[], isNightly: boolean) {
@@ -216,7 +239,7 @@ async function status() {
   const { releases } = openReleases();
   const running = releases.currentCommit();
   console.log(
-    (await isHealthy(port))
+    (await isHealthy(label, port))
       ? `Server:   running at http://localhost:${port}`
       : `Server:   NOT answering. See ${logFile}`,
   );
@@ -235,9 +258,9 @@ async function status() {
   if (existsSync(lastUpdateFile)) {
     console.log(`Last:     ${readFileSync(lastUpdateFile, 'utf8').trim()}`);
   }
-  if (existsSync(paths(home).dataBefore)) {
+  if (existsSync(paths(home).switching)) {
     console.log(
-      `Warning:  an update stopped halfway; see docs/big-money/SERVER.md`,
+      'Warning:  an update is running, or was cut off. Run "restart" to finish one that was cut off.',
     );
   }
 }
@@ -264,17 +287,24 @@ async function main([command, ...args]: string[]) {
       return report(await openReleases().releases.undo());
     case 'status':
       return status();
-    case 'stop':
-      await openReleases().service.stop();
-      return console.log('Stopped until you start it or restart the Mac.');
+    case 'recover': {
+      // run.sh, before each start.
+      const outcome = openReleases().releases.recoverBeforeStart();
+      if (outcome !== 'nothing') console.log(`Cut-off update: ${outcome}.`);
+      return;
+    }
+    case 'stop': {
+      const { releases, service } = openReleases();
+      await releases.exclusively(service.stop);
+      return console.log('Stopped until you start it or log in again.');
+    }
     case 'start':
     case 'restart': {
-      const { service } = openReleases();
-      await service.stop();
-      await service.start();
-      if (!(await service.waitUntilHealthy())) {
-        throw new Error(`The server did not start. See ${logFile}.`);
-      }
+      const { releases, service } = openReleases();
+      await releases.exclusively(async () => {
+        await service.stop();
+        await startServer(service);
+      });
       return console.log('Running.');
     }
     case 'logs':

@@ -3,6 +3,9 @@
 # server.env, data/ and current (a link to the release in use).
 set -eu
 : "${BIG_MONEY_HOME:?}"
+# An update cut off by a power cut may have left a version that never proved
+# itself: this puts the old one back, so it runs before entering the folder.
+node "$BIG_MONEY_HOME/current/bin/big-money-server/cli.mts" recover
 cd -P "$BIG_MONEY_HOME/current"
 
 # A new Node version (a Homebrew upgrade) cannot load the old native modules.

@@ -15,7 +15,16 @@ updates only by hand or at night.
   Nightly is off until the owner turns it on, and never retries a version that
   failed or was undone.
 
-Checks: 10 tests in `bin/__tests__/big-money-server.test.ts`. On the owner's
+Review (an independent agent) found eight problems, all fixed here: a cut-off
+switch left the unproven version in place and could restore a half copy (now a
+record on disk and `recover`, which `run.sh` runs before each start); `main` had
+no test run to require (`check.yml` pushed on `master`; now `main`); a failed
+stop left the server down; another server on the port passed the health check;
+data outside `data/` was unprotected; a Homebrew upgrade broke the command;
+`install` twice, and `restart` during an update, were unsafe; `deploy` could go
+back past a migration.
+
+Checks: 17 tests in `bin/__tests__/big-money-server.test.ts`. On the owner's
 Mac, with a trial home, label and port and no real data: install, restart after
 `kill -9`, a good update (38 s, about 2 s offline), an update that crashes at
 start (old version and data back), undo, and a nightly run started by launchd.

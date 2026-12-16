@@ -1,8 +1,12 @@
+// From .github/workflows/check.yml, which runs on every commit to main.
+const REQUIRED = ['lint', 'test', 'typecheck', 'validate-cli'];
+
 type CheckRun = { status: string; conclusion: string | null; name: string };
 
 /** Why this commit should not be put in service yet, or null when it is fine. */
 export function checksProblem(runs: CheckRun[]): string | null {
-  if (runs.length === 0) return 'GitHub has no check results for it yet';
+  const missing = REQUIRED.find(name => !runs.some(run => run.name === name));
+  if (missing) return `GitHub has no result for "${missing}" yet`;
   const unfinished = runs.find(run => run.status !== 'completed');
   if (unfinished) return `GitHub is still checking it (${unfinished.name})`;
   const failed = runs.find(

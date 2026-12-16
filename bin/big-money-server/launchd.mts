@@ -1,6 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
-import { createConnection } from 'node:net';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -78,26 +77,43 @@ function describeAgent(label: string) {
   return result.status === 0 ? result.stdout : null;
 }
 
-export function isLoaded(label: string) {
+function isLoaded(label: string) {
   return describeAgent(label) !== null;
+}
+
+function agentPid(label: string) {
+  const pid = /^\s*pid = (\d+)/m.exec(describeAgent(label) ?? '')?.[1];
+  return pid ? Number(pid) : null;
+}
+
+function isAlive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function unloadAgent(label: string) {
   if (!isLoaded(label)) return;
+  const pid = agentPid(label);
   spawnSync('launchctl', ['bootout', `${domain()}/${label}`]);
   const deadline = Date.now() + STOP_TIMEOUT_MS;
-  while (isLoaded(label)) {
+  while (isLoaded(label) || (pid !== null && isAlive(pid))) {
     if (Date.now() > deadline) throw new Error(`${label} did not stop.`);
     await sleep(250);
   }
 }
 
 export async function loadAgent(label: string) {
+  if (isLoaded(label)) return;
   execFileSync('launchctl', ['bootstrap', domain(), agentFile(label)]);
 }
 
 export async function installAgent(options: AgentOptions) {
   await unloadAgent(options.label);
+  mkdirSync(path.dirname(agentFile(options.label)), { recursive: true });
   writeFileSync(agentFile(options.label), agentPlist(options), { mode: 0o600 });
 }
 
@@ -110,19 +126,16 @@ export function hasAgent(label: string) {
   return existsSync(agentFile(label));
 }
 
-function isPortOpen(port: number) {
-  return new Promise<boolean>(resolve => {
-    const socket = createConnection({ port, host: '127.0.0.1' });
-    const done = (open: boolean) => {
-      socket.destroy();
-      resolve(open);
-    };
-    socket.once('connect', () => done(true));
-    socket.once('error', () => done(false));
-  });
-}
-
-export async function isHealthy(port: number) {
+/** Whether our own server answers, not another one on the same port. */
+export async function isHealthy(label: string, port: number) {
+  const pid = agentPid(label);
+  if (pid === null) return false;
+  const listeners = spawnSync(
+    'lsof',
+    ['-nP', '-a', '-p', String(pid), `-iTCP:${port}`, '-sTCP:LISTEN', '-t'],
+    { encoding: 'utf8' },
+  );
+  if (listeners.stdout.trim() !== String(pid)) return false;
   try {
     const signal = AbortSignal.timeout(5000);
     const base = `http://127.0.0.1:${port}`;
@@ -140,21 +153,12 @@ export function createLaunchdService(
   port: number,
 ): ServiceControl {
   return {
-    async stop() {
-      await unloadAgent(label);
-      const deadline = Date.now() + STOP_TIMEOUT_MS;
-      while (await isPortOpen(port)) {
-        if (Date.now() > deadline) {
-          throw new Error(`Another program is using port ${port}.`);
-        }
-        await sleep(250);
-      }
-    },
+    stop: () => unloadAgent(label),
     start: () => loadAgent(label),
     async waitUntilHealthy() {
       const deadline = Date.now() + START_TIMEOUT_MS;
       while (Date.now() < deadline) {
-        if (await isHealthy(port)) return true;
+        if (await isHealthy(label, port)) return true;
         const starts = /\bruns = (\d+)/.exec(describeAgent(label) ?? '')?.[1];
         if (Number(starts ?? 0) >= MAX_STARTS) return false;
         await sleep(500);

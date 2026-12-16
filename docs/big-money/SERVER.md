@@ -34,9 +34,11 @@ port 3001 as well, so one checkout runs it at a time.
 
 ## What a deploy does
 
-1. Finds the newest `main` and refuses it unless every GitHub check on that
-   commit finished and passed. `deploy <branch>` takes another branch;
-   `--skip-checks` skips the question.
+1. Finds the newest `main` and refuses it unless the checks in `check.yml`
+   (tests, types, lint and a server build) ran on that commit and nothing on it
+   failed. The browser and screenshot tests run on the pull request only.
+   `deploy <branch>` takes another branch; `--skip-checks` skips the question.
+   It also refuses a version that lacks a migration the running one has.
 2. Copies the running version, checks out the new one in the copy, and builds
    it. The server keeps running, and a failed build changes nothing.
 3. Stops the server, copies the data, and starts the new version. This is the
@@ -46,7 +48,7 @@ port 3001 as well, so one checkout runs it at a time.
    from before** back. What the failed version wrote is kept in
    `~/BigMoney/data.failed-update` until the next failure.
 
-The version before is kept for `undo`. `undo` keeps today's data, so it refuses
+The version before is kept for `undo`; a second `undo` returns to the newer one. `undo` keeps today's data, so it refuses
 when the last update changed how data is stored; restore a backup then.
 
 **Nightly** runs the same deploy at the time you choose. It skips a commit
@@ -69,19 +71,19 @@ Only this Mac can reach the server: `server.env` sets
 ## Setting it up
 
 `~/BigMoney` needs `server.env` (readable only by you, with the settings in
-`.env.plaid.example`, `ACTUAL_PORT` and an absolute `ACTUAL_DATA_DIR` of
-`~/BigMoney/data`) and a built clone, which the install moves into place:
+`.env.plaid.example`, `ACTUAL_PORT` and `ACTUAL_DATA_DIR` set to the full
+path of `~/BigMoney/data`) and a built clone, which the install moves into place:
 
 ```bash
 node bin/big-money-server/cli.mts install ~/BigMoney/app
 ```
 
-Keep the clone outside `Documents`, `Desktop` and `Downloads`: macOS blocks
+Run `install` again, without a folder, to repair the service files. Keep the
+clone outside `Documents`, `Desktop` and `Downloads`: macOS blocks
 background services from those.
 
-## If an update stopped halfway
+## If an update is cut off
 
-A power cut between steps 3 and 4 leaves `~/BigMoney/data.before-update`, and
-the next deploy refuses to run. If the server works and your latest changes are
-there, delete that folder. If not, run `stop`, move `data` aside, rename
-`data.before-update` to `data`, and run `start`.
+A power cut or a killed process during step 3 or 4 heals itself at the next
+start: unless the new version had already answered, the old version and the data
+from before it go back. `status` warns until then; `restart` does it now.

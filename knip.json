@@ -12,6 +12,7 @@
     ".": {
       "entry": [
         "bin/*.mts",
+        "bin/big-money-server/cli.mts",
         "bin/generate-brand-assets.mjs",
         "bin/setup-plaid.mjs"
       ],

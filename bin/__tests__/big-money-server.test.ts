@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -65,6 +66,16 @@ function setUp() {
   const version = () =>
     readFileSync(path.join(home, 'current', 'version'), 'utf8');
   let isUp = false;
+  const service = {
+    stop: vi.fn(async () => {
+      isUp = false;
+    }),
+    start: vi.fn(async () => {
+      isUp = true;
+      writeFileSync(ledger, `${readFileSync(ledger, 'utf8')},${version()}`);
+    }),
+    waitUntilHealthy: vi.fn(async () => version() !== 'broken'),
+  };
   const releases = createReleases({
     home,
     log: vi.fn(),
@@ -73,16 +84,7 @@ function setUp() {
         throw new Error('build failed');
       }
     },
-    service: {
-      async stop() {
-        isUp = false;
-      },
-      async start() {
-        isUp = true;
-        writeFileSync(ledger, `${readFileSync(ledger, 'utf8')},${version()}`);
-      },
-      waitUntilHealthy: async () => version() !== 'broken',
-    },
+    service,
   });
   releases.adopt(checkout);
   writeFileSync(ledger, 'mine');
@@ -94,6 +96,7 @@ function setUp() {
     isUp: () => isUp,
     ledger: () => readFileSync(ledger, 'utf8'),
     releases,
+    service,
     version,
   };
 }
@@ -149,6 +152,8 @@ describe('updating the server', () => {
     expect((await server.releases.undo()).outcome).toBe('updated');
     expect(server.version()).toBe('two');
     expect(server.releases.skippedCommit()).toBe(three);
+    expect((await server.releases.undo()).outcome).toBe('updated');
+    expect(server.version()).toBe('three');
   });
 
   it('refuses to go back past a change to how data is stored', async () => {
@@ -159,41 +164,137 @@ describe('updating the server', () => {
     expect(server.version()).toBe('two');
   });
 
-  it('refuses to run over an update that stopped halfway', async () => {
+  it('refuses an older version that lacks a migration', async () => {
     const server = setUp();
-    mkdirSync(path.join(server.home, 'data.before-update'));
+    const old = server.releases.currentCommit() ?? '';
+    server.commit('two', '2.sql');
+    await server.deployMain();
+    await expect(server.releases.deploy(old)).rejects.toThrow('lacks a change');
+    expect(server.version()).toBe('two');
+  });
+
+  it('starts the old version again when it cannot be stopped cleanly', async () => {
+    const server = setUp();
     server.commit('two');
-    await expect(server.deployMain()).rejects.toThrow('stopped halfway');
+    server.service.stop.mockRejectedValueOnce(new Error('did not stop'));
+    await expect(server.deployMain()).rejects.toThrow('did not stop');
+    expect(server.isUp()).toBe(true);
     expect(server.version()).toBe('one');
   });
 
   it('runs one update at a time, and ignores a lock left by a crash', async () => {
     const server = setUp();
     server.commit('two');
-    const lock = path.join(server.home, 'update.lock');
-    writeFileSync(lock, String(process.pid));
-    await expect(server.deployMain()).rejects.toThrow('Another update');
-    writeFileSync(lock, '99999999');
+    const commit = server.releases.resolveCommit('main');
+    const results = await Promise.allSettled([
+      server.releases.deploy(commit),
+      server.releases.deploy(commit),
+    ]);
+    expect(results.map(result => result.status)).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    server.commit('three');
+    // This process's number, but not its start time: a reused number.
+    writeFileSync(
+      path.join(server.home, 'update.lock'),
+      `${process.pid} some other time`,
+    );
     expect((await server.deployMain()).outcome).toBe('updated');
   });
 });
 
+describe('a switch that was cut off', () => {
+  /** Leaves the folders as they are at the moment the new version starts. */
+  async function cutOff() {
+    const server = setUp();
+    server.commit('two');
+    const snapshot = path.join(path.dirname(server.home), 'snapshot');
+    server.service.waitUntilHealthy.mockImplementationOnce(async () => {
+      execFileSync('cp', ['-a', server.home, snapshot]);
+      return true;
+    });
+    await server.deployMain();
+    rmSync(server.home, { recursive: true });
+    execFileSync('mv', [snapshot, server.home]);
+    rmSync(path.join(server.home, 'update.lock'));
+    return server;
+  }
+  const at = (server: { home: string }, name: string) =>
+    path.join(server.home, name);
+
+  it('goes back to the old version and data when the new one had not proved itself', async () => {
+    const server = await cutOff();
+    expect(server.version()).toBe('two');
+    expect(server.releases.recoverBeforeStart()).toBe('restored');
+    expect(server.version()).toBe('one');
+    expect(server.ledger()).toBe('mine');
+    expect(readFileSync(at(server, 'data.failed-update/ledger'), 'utf8')).toBe(
+      'mine,two',
+    );
+    expect(server.releases.recoverBeforeStart()).toBe('nothing');
+  });
+
+  it('recovers when it was cut off while putting the data back', async () => {
+    const server = await cutOff();
+    renameSync(at(server, 'data'), at(server, 'data.failed-update'));
+    expect(server.releases.recoverBeforeStart()).toBe('restored');
+    expect(server.version()).toBe('one');
+    expect(server.ledger()).toBe('mine');
+  });
+
+  it('never uses a half-made copy of the data', async () => {
+    const server = await cutOff();
+    rmSync(at(server, 'data.before-update'), { recursive: true });
+    mkdirSync(at(server, 'data.copying'));
+    const whole = server.ledger();
+    expect(server.releases.recoverBeforeStart()).toBe('restored');
+    expect(server.ledger()).toBe(whole);
+    expect(existsSync(at(server, 'data.copying'))).toBe(false);
+  });
+
+  it('keeps the new version when it had proved itself', async () => {
+    const server = await cutOff();
+    renameSync(at(server, 'data.before-update'), at(server, 'data.replaced'));
+    expect(server.releases.recoverBeforeStart()).toBe('finished');
+    expect(server.version()).toBe('two');
+    expect(server.ledger()).toBe('mine,two');
+    expect(existsSync(at(server, 'data.replaced'))).toBe(false);
+    expect((await server.releases.undo()).outcome).toBe('updated');
+    expect(server.version()).toBe('one');
+  });
+
+  it('is finished by the next update', async () => {
+    const server = await cutOff();
+    server.commit('three');
+    expect((await server.deployMain()).outcome).toBe('updated');
+    expect(server.version()).toBe('three');
+    expect(server.ledger()).toBe('mine,one,three');
+  });
+});
+
 describe('deciding whether to update', () => {
-  const run = (status: string, conclusion: string | null) => ({
-    name: 'test',
+  const run = (status: string, conclusion: string | null, name = 'extra') => ({
+    name,
     status,
     conclusion,
   });
+  const required = ['lint', 'test', 'typecheck', 'validate-cli'].map(name =>
+    run('completed', 'success', name),
+  );
 
   it('takes only a commit whose checks all finished and passed', () => {
     expect(
-      checksProblem([run('completed', 'success'), run('completed', 'skipped')]),
+      checksProblem([...required, run('completed', 'skipped')]),
     ).toBeNull();
-    expect(checksProblem([])).toContain('no check results');
-    expect(checksProblem([run('in_progress', null)])).toContain('still');
-    expect(
-      checksProblem([run('completed', 'success'), run('completed', 'failure')]),
-    ).toContain('failed');
+    // One quick check that passed is not the whole test run.
+    expect(checksProblem([run('completed', 'success')])).toContain('no result');
+    expect(checksProblem([...required, run('in_progress', null)])).toContain(
+      'still',
+    );
+    expect(checksProblem([...required, run('completed', 'failure')])).toContain(
+      'failed',
+    );
   });
 });
 
