@@ -21,6 +21,7 @@ a skill, and new product or architecture detail in `docs/big-money/`.
 | What previous agents changed and verified            | [docs/big-money/agent-ledger/](docs/big-money/agent-ledger/README.md)          |
 | Plaid setup, flows, and limitations                  | [docs/big-money/PLAID.md](docs/big-money/PLAID.md)                             |
 | Canonical financial model and ledger projection      | [docs/big-money/FINANCIAL_DATA.md](docs/big-money/FINANCIAL_DATA.md)           |
+| The owner's real server: updates, undo, test server  | [docs/big-money/SERVER.md](docs/big-money/SERVER.md)                           |
 | `actual categorize`; any AI model (`INFERENCE.md`)   | [docs/big-money/CATEGORIZATION.md](docs/big-money/CATEGORIZATION.md)           |
 | Any UI design, restyle, or review                    | [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md)                               |
 | Sync server, Plaid module, financial module          | [packages/sync-server/AGENTS.md](packages/sync-server/AGENTS.md)               |
