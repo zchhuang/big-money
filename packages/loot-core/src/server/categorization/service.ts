@@ -453,6 +453,36 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       });
     },
 
+    /**
+     * Accepts whatever is suggested for these transactions now, unseen, as one
+     * batch. Returns how many it categorized and how many had no suggestion.
+     */
+    applySuggestions(ids: string[]): Promise<{ count: number; left: number }> {
+      return serialize(async () => {
+        const { engine } = await open(ids);
+        await engine.recover();
+        // Corrections are suggested a hundred at a time.
+        let made: number;
+        do {
+          const results = await engine.suggest({ limit: 100 });
+          made = results.filter(r => r.state === 'suggested').length;
+        } while (made >= 100);
+        const wanted = new Set(ids);
+        const waiting = (await engine.queue()).filter(t => wanted.has(t.id));
+        const batch = uuidv4();
+        let count = 0;
+        for (const { id, state, suggestion } of waiting) {
+          if (state !== 'suggested' || !suggestion) continue;
+          await engine.approve(id, undefined, {
+            batch,
+            shown: suggestion.category,
+          });
+          count++;
+        }
+        return { count, left: waiting.length - count };
+      });
+    },
+
     reject(items: ReviewShown[]) {
       return serialize(async () => {
         const { engine } = await open();

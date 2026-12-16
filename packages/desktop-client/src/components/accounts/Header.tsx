@@ -24,6 +24,7 @@ import { spacing } from '@actual-app/components/tokens';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
 import type { DayFigures } from '@actual-app/core/server/transactions/figures';
+import type { Query } from '@actual-app/core/shared/query';
 import { tsToRelativeTime } from '@actual-app/core/shared/util';
 import type {
   AccountEntity,
@@ -54,6 +55,7 @@ import type { TableRef } from './Account';
 import { Balances } from './Balance';
 import { BalanceHistoryGraph } from './BalanceHistoryGraph';
 import { BankBalanceCheck } from './BankBalanceCheck';
+import { CategorizeAllButton } from './CategorizeAllButton';
 import { FiguresLine } from './FiguresLine';
 import { PageMenu } from './PageMenu';
 import { ReconcileMenu, ReconcilingMessage } from './Reconcile';
@@ -96,6 +98,9 @@ type AccountHeaderProps = {
   onSaveName: AccountNameFieldProps['onSaveName'];
   saveNameError: AccountNameFieldProps['saveNameError'];
   onSync: () => void;
+  shownQuery: Query | null;
+  isCategorizing: boolean;
+  onCategorizeAll: () => void;
   onImport: () => void;
   onMenuSelect: (item: AccountMenuItem) => void;
   onReconcile: ComponentProps<typeof ReconcileMenu>['onReconcile'];
@@ -141,6 +146,9 @@ export function AccountHeader({
   onSaveName,
   saveNameError,
   onSync,
+  shownQuery,
+  isCategorizing,
+  onCategorizeAll,
   onImport,
   onMenuSelect,
   onReconcile,
@@ -329,6 +337,11 @@ export function AccountHeader({
               <Trans>Add New</Trans>
             </Button>
           )}
+          <CategorizeAllButton
+            query={shownQuery}
+            isCategorizing={isCategorizing}
+            onPress={onCategorizeAll}
+          />
           <View style={{ flexShrink: 0 }}>
             {/* @ts-expect-error fix me */}
             <FilterButton onApply={onApplyFilter} />

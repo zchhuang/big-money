@@ -1496,6 +1496,9 @@ match the implemented code and remaining limitations are explicit.
 - **Contract:** `categorization-ask-ai` takes an optional `only`, the
   transaction IDs to ask about. Applying goes through `categorization-approve`,
   with the suggestion each row has at that moment.
+- **In Accounts too (2026-12-16, owner):** the same two buttons there apply
+  through `categorization-apply-suggestions`, which the app's undo covers, since
+  Review's reaches only what Review did.
 - **Rejected:** categorizing as transactions arrive, with no press.
 
 ### L041 — The owner may let AI be told any name

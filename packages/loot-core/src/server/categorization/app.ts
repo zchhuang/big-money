@@ -47,6 +47,9 @@ function approve({
 }) {
   return service.approve(items, { seen });
 }
+function applySuggestions({ ids }: { ids: string[] }) {
+  return service.applySuggestions(ids);
+}
 function reject({ items }: { items: ReviewShown[] }) {
   return service.reject(items);
 }
@@ -64,6 +67,7 @@ function askAi({ only }: { only?: string[] } = {}) {
 export type CategorizationHandlers = {
   'categorization-queue': typeof getQueue;
   'categorization-approve': typeof approve;
+  'categorization-apply-suggestions': typeof applySuggestions;
   'categorization-reject': typeof reject;
   'categorization-undo': typeof undo;
   'categorization-split': typeof split;
@@ -82,6 +86,12 @@ app.method('categorization-split', mutator(split));
 // Not a mutator: it changes no transaction, and a mutator would hold up every
 // change in the app while a model thinks.
 app.method('categorization-ask-ai', askAi);
+// For pages whose Undo is the app's own, such as an account: Review's reaches
+// only what Review did.
+app.method(
+  'categorization-apply-suggestions',
+  mutator(undoable(applySuggestions)),
+);
 // Unlike the rest, a change to the budget's categories: the app's undo.
 app.method(
   'categorization-apply-standard-set',

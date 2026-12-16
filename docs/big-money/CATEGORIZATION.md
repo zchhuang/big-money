@@ -67,6 +67,22 @@ before the answer comes changes nothing.
 - **Interrupted changes** are finished or marked as conflicts (as `recover`
   does in the CLI) each time the queue loads.
 
+### Categorize in Accounts
+
+An account page does the same for its own list, without opening Review (on a
+computer; a phone has Review). **Categorize all**, beside Add New, takes
+everything the page's filters and search show, loaded or not, and is there only
+while some of it needs a category. **Categorize**, in the bar for selected rows,
+takes those; a split transaction stands for its parts.
+
+- The rules are Review's: transfers and whatever has a category are left alone,
+  and what is applied counts as unseen (below, Saved Categories).
+- A message says how many were categorized and how many are left and why.
+- **Undo is the app's own here,** in the message and with Cmd/Ctrl+Z
+  (`categorization-apply-suggestions`). As in Review, a suggestion undone is not
+  made again for that transaction.
+- Leaving Accounts before the answer comes changes nothing.
+
 ### Suggestions From AI
 
 Off by default, in Settings > General > AI suggestions. What is sent, to whom

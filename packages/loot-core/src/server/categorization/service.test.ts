@@ -912,6 +912,25 @@ describe('asking the AI', () => {
     expect(await review.askAi()).toMatchObject({ changed: 23, hasMore: false });
   });
 
+  it('applies what is suggested for the named transactions, unseen', async () => {
+    await db.updateTransaction({ id: 'done', category: 'food' });
+    const review = aiService();
+    await review.askAi();
+    expect(await review.applySuggestions(['t1', 't2', 'done', 'zero'])).toEqual(
+      { count: 2, left: 0 },
+    );
+    expect(await categoryOf('t1')).toBe('food');
+    expect(await categoryOf('t3')).toBeNull();
+    // Not the person's own choice, so no rule comes of it.
+    expect(getRules()).toEqual([]);
+
+    await review.reject([{ id: 't3', shown: 'food' }]);
+    expect(await review.applySuggestions(['t3'])).toEqual({
+      count: 0,
+      left: 1,
+    });
+  });
+
   it('asks about the named transactions only', async () => {
     const review = aiService();
     expect(await review.askAi(['t2', 'gone'])).toEqual({
