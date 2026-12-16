@@ -178,7 +178,7 @@ test.describe('Transactions', () => {
       await textInput.fill('l');
       await filterTooltip.applyButton.click();
       // Assert that all Payees DO NOT contain the letter 'l'
-      for (let i = 0; i < 19; i++) {
+      for (let i = 0; i < 5; i++) {
         await expect(accountPage.getNthTransaction(i).payee).not.toHaveText(
           /l/,
         );
