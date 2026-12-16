@@ -52,6 +52,7 @@ import { ReviewQueuePage } from './review/ReviewQueuePage';
 import { useMultiuserEnabled } from './ServerContext';
 import {
   AdvancedSettings,
+  CategorySettings,
   ExperimentalSettings,
   GeneralSettings,
   Settings,
@@ -493,6 +494,7 @@ export function FinancesApp() {
                     <Route path="/settings" element={<Settings />}>
                       <Route index element={<SettingsIndex />} />
                       <Route path="general" element={<GeneralSettings />} />
+                      <Route path="categories" element={<CategorySettings />} />
                       <Route
                         path="schedules"
                         element={
