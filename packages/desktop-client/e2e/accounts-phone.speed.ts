@@ -22,12 +22,22 @@ test('times the account pages on a phone, on a large budget', async ({
 
   const list = page.getByLabel('Transaction list');
   const rows = list.getByRole('option');
+  // Playwright's own waiting looks again only after half a second; this looks at
+  // every frame.
+  const shown = (selector: string) =>
+    page.waitForFunction(
+      wanted => document.querySelector(wanted) !== null,
+      selector,
+    );
+  const ROW = '[aria-label="Transaction list"] [role="option"][data-key]';
   const cdp = await page.context().newCDPSession(page);
   const places = [
     {
       name: 'One account',
       url: `/accounts/${budget.account}`,
-      opener: page.getByTestId('account-list-item').first(),
+      opener: page
+        .getByTestId('account-list-item')
+        .filter({ hasText: budget.accountName }),
     },
     {
       name: 'All accounts',
@@ -44,7 +54,7 @@ test('times the account pages on a phone, on a large budget', async ({
     for (let i = 0; i < OPENS; i++) {
       const from = Date.now();
       await page.goto('/accounts');
-      await page.getByTestId('account-balance').first().waitFor();
+      await shown('[data-testid="account-balance"]');
       lists.push(Date.now() - from);
       await settle();
     }
@@ -65,7 +75,7 @@ test('times the account pages on a phone, on a large budget', async ({
       for (let i = 0; i < OPENS; i++) {
         const from = Date.now();
         await page.goto(url);
-        await rows.first().waitFor();
+        await shown(ROW);
         opens.push(Date.now() - from);
         await settle();
       }
@@ -78,7 +88,7 @@ test('times the account pages on a phone, on a large budget', async ({
         await settle();
         const from = Date.now();
         await opener.click();
-        await rows.first().waitFor();
+        await shown(ROW);
         fromList.push(Date.now() - from);
         await settle();
       }

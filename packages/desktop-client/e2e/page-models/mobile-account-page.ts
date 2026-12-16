@@ -26,7 +26,7 @@ export class MobileAccountPage {
     this.noTransactionsMessage = page.getByText('No transactions');
     this.searchBox = page.getByPlaceholder(/^Search/);
     this.transactionList = page.getByLabel('Transaction list');
-    this.transactions = this.transactionList.getByRole('option');
+    this.transactions = this.transactionList.getByTestId('transaction-row');
     this.createTransactionButton = page.getByRole('button', {
       name: 'Add Transaction',
     });

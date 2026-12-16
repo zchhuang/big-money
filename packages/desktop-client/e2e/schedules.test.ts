@@ -442,7 +442,8 @@ test.describe('Schedules', () => {
       await page.setViewportSize({ width, height: 800 });
       if (width === 375) {
         await new MobileNavigation(page).goToAccountsPage();
-        await page.getByRole('button', { name: /^Fixture Card/ }).click();
+        await page.getByRole('button', { name: /Fixture Card/ }).click();
+        await page.getByTestId('expected-heading').click();
       } else {
         const accountPage = await navigation.goToAccountPage('Fixture Card');
         await accountPage.showExpected();

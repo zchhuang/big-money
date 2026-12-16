@@ -11,6 +11,7 @@ const NEEDLE_EVERY = 1000;
 export type LargeBudget = {
   /** The account with a third of the new rows. */
   account: string;
+  accountName: string;
   /** Rows added, with both sides of a transfer and every part of a split. */
   added: number;
 };
@@ -27,7 +28,9 @@ export async function fillLargeBudget(
       type Row = { id: string; [field: string]: unknown };
 
       const accounts = (
-        await send<Array<{ id: string; closed: 0 | 1 }>>('accounts-get')
+        await send<Array<{ id: string; name: string; closed: 0 | 1 }>>(
+          'accounts-get',
+        )
       ).filter(account => !account.closed);
       const payees =
         await send<Array<{ id: string; transfer_acct?: string }>>('payees-get');
@@ -121,7 +124,11 @@ export async function fillLargeBudget(
         if (rows.length >= 2000) await flush();
       }
       await flush();
-      return { account: accounts[0].id, added };
+      return {
+        account: accounts[0].id,
+        accountName: accounts[0].name,
+        added,
+      };
     },
     { count, needle: LARGE_BUDGET_NEEDLE, needleEvery: NEEDLE_EVERY },
   );

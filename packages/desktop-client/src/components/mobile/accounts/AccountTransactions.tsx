@@ -142,7 +142,9 @@ export function AccountTransactions({
     },
   });
   const rows = phoneRows(loaded);
-  const figures = useTransactionFigures(query);
+  // The rows first: the database answers one question at a time.
+  const isLoading = isPending || isPlaceholderData;
+  const figures = useTransactionFigures(isLoading ? null : query);
 
   const previews = useAccountPreviewTransactions({ accountId });
   const expected =
@@ -210,7 +212,6 @@ export function AccountTransactions({
     );
   }
 
-  const isLoading = isPending || isPlaceholderData;
   let empty = (
     <View style={{ padding: spacing.xl, alignItems: 'center' }}>
       <Trans>No transactions</Trans>
@@ -284,7 +285,7 @@ export function AccountTransactions({
           view={view}
           accountName={title}
           filters={filters}
-          uncheckedQuery={uncheckedQuery}
+          uncheckedQuery={isLoading ? null : uncheckedQuery}
           suggestedIds={suggested.ids ?? NO_IDS}
           getQueryWithout={getQueryWithout}
           onSearch={onSearch}
@@ -298,7 +299,7 @@ export function AccountTransactions({
             padding: `${spacing.xxs}px ${spacing.lg}px ${spacing.sm}px`,
           }}
         >
-          <FiguresLine figures={figures} />
+          {(isFiltered || !isReconciling) && <FiguresLine figures={figures} />}
           {isFiltered && (
             <ListedFilters
               conditions={filters.filterConditions}

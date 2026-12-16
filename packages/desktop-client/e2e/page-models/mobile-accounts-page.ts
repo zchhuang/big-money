@@ -38,4 +38,13 @@ export class MobileAccountsPage {
 
     return new MobileAccountPage(this.page);
   }
+
+  /** Opens the Transactions tab, on every account. */
+  async openAllTransactions() {
+    await this.page
+      .getByRole('link', { name: 'Transactions', exact: true })
+      .click();
+
+    return new MobileAccountPage(this.page);
+  }
 }

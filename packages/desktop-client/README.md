@@ -34,7 +34,7 @@ E2E_START_URL=http://127.0.0.1:5106 yarn e2e
 
 ### Speed on a large budget
 
-`e2e/accounts.speed.ts` fills a demo budget with 50,000 invented transactions (`e2e/large-budget.ts`) and prints how long the account pages take to open, scroll, edit and search, at normal speed and with the CPU slowed four times. It checks no limit and is not part of the suite: `E2E_SPEED` turns it on. Build first, as above, and compare two builds on the same machine with nothing else running. It takes about ten minutes; `E2E_SPEED_TRANSACTIONS` changes the number.
+`e2e/accounts.speed.ts` fills a demo budget with 50,000 invented transactions (`e2e/large-budget.ts`) and prints how long the account pages take to open, scroll, edit and search, at normal speed and with the CPU slowed four times. It checks no limit and is not part of the suite: `E2E_SPEED` turns it on. Build first, as above, and compare two builds on the same machine with nothing else running. It takes about ten minutes; `E2E_SPEED_TRANSACTIONS` changes the number. `e2e/accounts-phone.speed.ts` does the same for the phone pages; add `accounts.speed` or `accounts-phone` to the command to run one of them.
 
 ```sh
 E2E_SPEED=1 E2E_USE_BUILD=1 yarn workspace @actual-app/web run playwright test --project speed --reporter list

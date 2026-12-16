@@ -307,6 +307,7 @@ export function TransactionList({
                     <ListBoxItem textValue={transaction.id} value={transaction}>
                       {itemProps => (
                         <TransactionListItem
+                          data-testid="transaction-row"
                           {...itemProps}
                           showRunningBalance={showRunningBalances}
                           runningBalance={runningBalances?.get(transaction.id)}

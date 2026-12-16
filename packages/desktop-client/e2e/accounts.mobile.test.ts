@@ -67,6 +67,65 @@ test.describe('Mobile Accounts', () => {
     await expect(page).toMatchThemeScreenshots();
   });
 
+  test('filters transactions across accounts, and keeps the filters on Back', async () => {
+    const entryPage = await navigation.goToTransactionEntryPage();
+    await entryPage.fillAmount('12.34');
+    // Click anywhere to cancel active edit.
+    await entryPage.header.click();
+    await entryPage.fillField(page.getByTestId('account-field'), 'HSBC');
+    await entryPage.createTransaction();
+
+    const accountsPage = await navigation.goToAccountsPage();
+    await accountsPage.waitFor();
+
+    const accountPage = await accountsPage.openAllTransactions();
+    await accountPage.waitFor();
+    await expect(page).toMatchThemeScreenshots();
+
+    await accountPage.filters
+      .getByRole('button', { name: 'Needs category' })
+      .click();
+    await expect(
+      accountPage.transactions.filter({ hasNotText: '? needs category' }),
+    ).toHaveCount(0);
+    await expect(accountPage.transactions).not.toHaveCount(0);
+    await expect(accountPage.figures).toContainText('transaction');
+    const figures = (await accountPage.figures.textContent()) ?? '';
+    await expect(page).toMatchThemeScreenshots();
+
+    await accountPage.transactions.first().click();
+    await page.getByTestId('transaction-form').waitFor();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await accountPage.waitFor();
+    await expect(accountPage.figures).toHaveText(figures);
+
+    await page.getByRole('button', { name: 'Clear all filters' }).click();
+    await expect(accountPage.figures).not.toHaveText(figures);
+  });
+
+  test('undoes a deletion from its message', async () => {
+    const accountsPage = await navigation.goToAccountsPage();
+    await accountsPage.waitFor();
+    const accountPage = await accountsPage.openNthAccount(0);
+    await accountPage.waitFor();
+    await expect(accountPage.figures).toContainText('156 transactions');
+    const figures = (await accountPage.figures.textContent()) ?? '';
+
+    const row = accountPage.transactions.first();
+    await row.click({ delay: 1000 });
+    await page.getByRole('button', { name: 'More options' }).click();
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Delete' })
+      .click();
+    await expect(accountPage.figures).not.toHaveText(figures);
+
+    await page.getByRole('alert').getByRole('button', { name: 'Undo' }).click();
+    await expect(accountPage.figures).toHaveText(figures);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
   test('reconciles an account', async () => {
     const accountsPage = await navigation.goToAccountsPage();
     await accountsPage.waitFor();
@@ -82,6 +141,7 @@ test.describe('Mobile Accounts', () => {
     await expect(accountPage.reconcilingBannerAllReconciled).toBeVisible();
     await expect(page).toMatchThemeScreenshots();
 
+    await expect(accountPage.transactions.first()).toContainText('+10.00');
     await accountPage.unclearFirstTransaction();
     await expect(accountPage.reconcilingBannerDifference).toBeVisible();
 
