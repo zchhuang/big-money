@@ -10,8 +10,12 @@ import type {
   ReviewSplitLine,
 } from '@actual-app/core/server/categorization/app';
 
+import { hasSuggestion } from './reviewQueueModel';
+
 export type ReviewOutcome =
   | { kind: 'categorized'; count: number }
+  /** After Categorize: how many it categorized, and how many it could not. */
+  | { kind: 'auto'; count: number; left: number; isAiStopped: boolean }
   | { kind: 'dismissed'; count: number }
   | { kind: 'split' }
   | { kind: 'undone'; count: number };
@@ -37,6 +41,11 @@ export function useReviewQueue() {
   const generation = useRef(0);
   const [isAskingAi, setIsAskingAi] = useState(false);
   const [aiStopped, setAiStopped] = useState<ReviewAiPass['stopped']>(null);
+  // What Categorize is working on: one transaction's ID, or everything.
+  const [autoTarget, setAutoTarget] = useState<string | 'all' | null>(null);
+  const isAuto = useRef(false);
+  // Off is worth mentioning only to someone who pressed Categorize.
+  const [hasAskedForAi, setHasAskedForAi] = useState(false);
   const ai = useRef({ isRunning: false, isWanted: false, isGone: false });
 
   async function reload() {
@@ -134,6 +143,8 @@ export function useReviewQueue() {
     isAskingAi,
     /** Why the AI could not answer, or null when it could. */
     aiStopped,
+    hasAskedForAi,
+    autoTarget,
     reload,
     categorize(items: ReviewApproval[]) {
       return run(async () => {
@@ -149,6 +160,67 @@ export function useReviewQueue() {
           failed: result.failed,
         };
       });
+    },
+    /**
+     * Categorizes these transactions without showing the suggestions first:
+     * asks the AI about the ones that have none, then accepts what there is,
+     * as one change that Undo takes back. The queue stays usable while the AI
+     * thinks, and a choice made meanwhile stands.
+     */
+    async categorizeAutomatically(target: string | 'all', ids: string[]) {
+      if (isAuto.current || ids.length === 0) return;
+      isAuto.current = true;
+      setAutoTarget(target);
+      setHasAskedForAi(true);
+      setProblem(null);
+      setOutcome(null);
+      let stopped: ReviewAiPass['stopped'] = null;
+      try {
+        let hasMore = true;
+        while (hasMore && !ai.current.isGone) {
+          const pass = await send('categorization-ask-ai', { only: ids });
+          stopped = pass.stopped;
+          hasMore = pass.hasMore;
+        }
+      } catch {
+        // What is already suggested can still be accepted.
+        stopped = { reason: 'unavailable', problem: null };
+      }
+      try {
+        // Leaving the page before the answer came means nothing is changed.
+        if (ai.current.isGone) return;
+        setAiStopped(stopped);
+        await run(async () => {
+          const wanted = new Set(ids);
+          const open = (await send('categorization-queue')).items.filter(item =>
+            wanted.has(item.id),
+          );
+          const items = open.flatMap(item =>
+            hasSuggestion(item) && item.suggestion
+              ? [{ id: item.id, shown: item.suggestion.category }]
+              : [],
+          );
+          const result =
+            items.length > 0
+              ? await send('categorization-approve', { items })
+              : null;
+          if (result && result.applied.length > 0) {
+            setMadeBatches(batches => [...batches, result.batch]);
+          }
+          return {
+            outcome: {
+              kind: 'auto',
+              count: result?.applied.length ?? 0,
+              left: open.length - items.length,
+              isAiStopped: stopped !== null,
+            },
+            failed: result?.failed ?? [],
+          };
+        });
+      } finally {
+        isAuto.current = false;
+        setAutoTarget(null);
+      }
     },
     dismiss(items: ReviewShown[]) {
       return run(async () => {

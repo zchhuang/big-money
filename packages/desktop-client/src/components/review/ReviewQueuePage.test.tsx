@@ -146,7 +146,6 @@ describe('ReviewQueuePage', () => {
     expect(screen.getByText('−12.50')).toBeInTheDocument();
     expect(screen.getByText('+15.00')).toBeInTheDocument();
     expect(await screen.findAllByText('Fixture checking')).toHaveLength(2);
-    // The one primary action accepts every suggestion.
     expect(
       screen.getByRole('button', { name: 'Accept 1 suggestion' }),
     ).toBeInTheDocument();
@@ -494,6 +493,106 @@ describe('ReviewQueuePage', () => {
     });
     renderPage();
     expect(await screen.findByText('matches your rule')).toBeInTheDocument();
+  });
+
+  const flight = {
+    ...airline,
+    state: 'suggested' as const,
+    suggestion: {
+      category: 'travel',
+      explanation: 'Suggested by fixture-model.',
+      source: 'ai' as const,
+    },
+  };
+
+  it('categorizes everything it can in one press, and says what is left', async () => {
+    const queue: ReviewQueue = { items: [market, airline, refund], undo: null };
+    const calls = serve(queue);
+    renderPage();
+    const button = await screen.findByRole('button', {
+      name: 'Categorize all',
+    });
+    // Two rounds, as for a long queue; the answer comes with the second.
+    let round = 0;
+    const answer = vi.mocked(send).getMockImplementation()!;
+    vi.mocked(send).mockImplementation((async (
+      name: string,
+      args?: unknown,
+    ) => {
+      if (name !== 'categorization-ask-ai') {
+        return answer(name as never, args as never);
+      }
+      calls.push({ name, args });
+      round++;
+      if (round === 2) queue.items = [market, flight, refund];
+      return { changed: round - 1, hasMore: round < 2, stopped: null };
+    }) as typeof send);
+
+    await userEvent.click(button);
+    expect(
+      await screen.findByText(
+        /^Categorized 2 transactions. 1 has no suggestion/,
+      ),
+    ).toBeInTheDocument();
+    const only = ['t-market', 't-air', 't-refund'];
+    expect(
+      calls.filter(c => c.name === 'categorization-ask-ai' && c.args),
+    ).toEqual([
+      { name: 'categorization-ask-ai', args: { only } },
+      { name: 'categorization-ask-ai', args: { only } },
+    ]);
+    // One change, so that one Undo takes it back.
+    expect(calls.filter(c => c.name === 'categorization-approve')).toEqual([
+      {
+        name: 'categorization-approve',
+        args: {
+          items: [
+            { id: 't-market', shown: 'food' },
+            { id: 't-air', shown: 'travel' },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it('categorizes one row, and leaves the others alone', async () => {
+    serve({ items: [market, airline, refund], undo: null });
+    renderPage();
+    const button = await screen.findByRole('button', {
+      name: 'Categorize Fixture Air',
+    });
+    // What the queue holds once the AI has answered.
+    const after = serve({ items: [market, flight, refund], undo: null });
+    await userEvent.click(button);
+    expect(
+      await screen.findByText('Categorized 1 transaction.'),
+    ).toBeInTheDocument();
+    expect(after).toContainEqual({
+      name: 'categorization-ask-ai',
+      args: { only: ['t-air'] },
+    });
+    expect(after.filter(c => c.name === 'categorization-approve')).toEqual([
+      {
+        name: 'categorization-approve',
+        args: { items: [{ id: 't-air', shown: 'travel' }] },
+      },
+    ]);
+  });
+
+  it('changes nothing when the AI is off, and says where to turn it on', async () => {
+    const calls = serve({ items: [airline], undo: null });
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Categorize all' }),
+    );
+    expect(
+      await screen.findByText(/AI suggestions are off/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('1 still needs a category.')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Open Settings' }),
+    ).toBeInTheDocument();
+    expect(calls.some(c => c.name === 'categorization-approve')).toBe(false);
   });
 
   it('says so when there is nothing to review', async () => {

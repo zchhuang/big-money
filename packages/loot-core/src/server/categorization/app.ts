@@ -48,8 +48,8 @@ function split({ id, lines }: { id: string; lines: ReviewSplitLine[] }) {
   return service.split(id, lines);
 }
 
-function askAi() {
-  return service.askAi();
+function askAi({ only }: { only?: string[] } = {}) {
+  return service.askAi(only);
 }
 
 export type CategorizationHandlers = {

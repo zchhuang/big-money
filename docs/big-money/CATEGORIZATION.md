@@ -28,8 +28,16 @@ the CLI. It works with the keyboard alone:
 The keys act while the list has focus; once Tab moves focus to a row's
 button or into the split editor, keys belong to that control. The same
 actions are buttons on each row and in the selection bar, which sits above
-the tab bar on a phone. The header's one primary button accepts every
-current suggestion.
+the tab bar on a phone. "Accept N suggestions" accepts what is on screen.
+
+**Categorize** (on a row with no suggestion) and **Categorize all** (the
+header's primary button) go one step further: they ask the AI about the rows
+that have no suggestion, then apply every suggestion at once, without showing
+it first (L040). What they change is one batch, so one Undo takes it back.
+Only rows on screen at the press are touched, the queue works meanwhile, and a
+choice made by hand meanwhile stands. The message says how many are left and
+why. With AI off, only suggestions from corrections are applied. Leaving Review
+before the answer comes changes nothing.
 
 - **Suggestions** are the CLI's correction suggestions: two consistent
   approved corrections for the same payee, account and direction of money
@@ -77,7 +85,7 @@ and after which question: [INFERENCE.md](INFERENCE.md) (W11.2, L036).
 - **No answer:** a row the model was unsure about, or gave five unusable answers
   for, is asked about again when the model or the list of categories changes.
 - **Shown as** "suggested by AI", with the same Accept and Dismiss. Nothing is
-  applied without Accept. The answer must be one of the categories sent, or it
+  applied without Accept, Categorize or Categorize all. The answer must be one of the categories sent, or it
   is thrown away; merchant text can at worst cause a wrong suggestion.
 - **Dismissed** stays dismissed, also when the bank changes the transaction:
   the same category is not suggested for it again, by AI or by a rule.

@@ -1098,7 +1098,7 @@ limits and the usage record. W3 and W4 own what is done with the answers.
 
 **Done when:** everything works with AI off, which is the default; no data
 reaches a provider its class does not allow; and no suggestion is applied
-without the owner accepting it.
+without the owner accepting it, or pressing Categorize (L040).
 
 **Dependencies:** W6.1 profiles (implemented). W11.2 follows W3.1.
 

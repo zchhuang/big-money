@@ -549,7 +549,9 @@ category in Chalk with its source in Label Chalk Dim and Normal "Accept" and
 Bare "Dismiss" buttons, so Bullion stays on the rows still needing a choice.
 One from a model says "suggested by AI", and one from a rule "matches your
 rule", in the same style: no icon, color or
-badge of its own. When AI has stopped, one Chalk Dim line above the list says why.
+badge of its own. A row with no suggestion has a Normal "Categorize" button
+beside its prompt, and the header's primary button is "Categorize all"; while
+either works, its label is "Categorizing…". When AI has stopped, one Chalk Dim line above the list says why.
 A split opens inline under its row, not in a modal, and so does "Pays
 back…", the purchase picker on money in. Transfers and Refunds and
 repayments sit above the queue as their own lists, in the same row

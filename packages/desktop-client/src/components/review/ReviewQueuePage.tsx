@@ -278,7 +278,14 @@ export function ReviewQueuePage() {
           {review.isAskingAi && ` · ${t('asking AI…')}`}
         </Text>
       </View>
-      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          gap: 8,
+          alignItems: 'center',
+        }}
+      >
         {undo && (
           <Button
             variant="normal"
@@ -295,12 +302,31 @@ export function ReviewQueuePage() {
         )}
         {suggestions.length > 0 && (
           <Button
-            variant="primary"
+            variant="normal"
             size={size}
             isDisabled={review.isBusy}
             onPress={() => accept(suggestions)}
           >
             {acceptLabel(suggestions.length)}
+          </Button>
+        )}
+        {items.length > 0 && (
+          <Button
+            variant="primary"
+            size={size}
+            isDisabled={review.isBusy || review.autoTarget !== null}
+            onPress={() =>
+              void review.categorizeAutomatically(
+                'all',
+                items.map(item => item.id),
+              )
+            }
+          >
+            {review.autoTarget === 'all' ? (
+              <Trans>Categorizing…</Trans>
+            ) : (
+              <Trans>Categorize all</Trans>
+            )}
           </Button>
         )}
       </View>
@@ -341,7 +367,7 @@ export function ReviewQueuePage() {
         isDisabled={review.isBusy}
         onPress={() => categorize(selectedItems)}
       >
-        <Trans>Categorize</Trans>
+        <Trans>Choose category</Trans>
       </Button>
       {selectedSuggestions.length > 0 && (
         <Button
@@ -415,7 +441,12 @@ export function ReviewQueuePage() {
         >
           {statusText}
         </Text>
-        {items.length > 0 && <ReviewAiNotice stopped={review.aiStopped} />}
+        {items.length > 0 && (
+          <ReviewAiNotice
+            stopped={review.aiStopped}
+            hasAsked={review.hasAskedForAi}
+          />
+        )}
 
         {review.queue && items.length === 0 ? (
           <View
@@ -482,6 +513,11 @@ export function ReviewQueuePage() {
                 }}
                 onToggleSelect={() => toggle(item.id)}
                 onChooseCategory={() => categorize([item])}
+                isCategorizing={review.autoTarget === item.id}
+                canCategorize={review.autoTarget === null}
+                onCategorize={() =>
+                  void review.categorizeAutomatically(item.id, [item.id])
+                }
                 onAccept={() => accept([item])}
                 onDismiss={() => dismiss([item])}
                 onSplit={() => {
