@@ -8,7 +8,9 @@ export type DataClass =
   | 'none'
   /** Business names, money in or out, category names. */
   | 'merchant'
-  /** Amounts, dates, balances, anything about people. */
+  /** As `merchant`, but any name on a transaction, a person's included. */
+  | 'names'
+  /** Amounts, dates, balances, anything else about people. */
   | 'financial';
 
 export const PROVIDERS = ['gemini', 'local'] as const;
@@ -135,6 +137,11 @@ export type InferenceSettings = {
    * about one key, so another key, tier or provider takes it back.
    */
   freeMerchantConsent: boolean;
+  /**
+   * The owner agreed that every bank transaction's name may be sent, also one
+   * that can be a person's. Taken back with, and as, the one above.
+   */
+  sendAllNames: boolean;
 };
 
 /** What the app is told: never the key, only whether there is one. */

@@ -42,11 +42,12 @@ With AI off, nothing. Otherwise each task declares a data class, checked in
 task and its input, never a provider, a class or a prompt, so it has no way
 around the check. Adapters are not exported.
 
-| Class       | Contains                                     | Gemini free | Gemini paid | Local |
-| ----------- | -------------------------------------------- | ----------- | ----------- | ----- |
-| `none`      | Nothing from the owner                       | yes         | yes         | yes   |
-| `merchant`  | Business names, money in or out, categories  | if allowed  | yes         | yes   |
-| `financial` | Amounts, dates, balances, anything on people | never       | not yet     | yes   |
+| Class       | Contains                                          | Gemini free                            | Gemini paid    | Local          |
+| ----------- | ------------------------------------------------- | -------------------------------------- | -------------- | -------------- |
+| `none`      | Nothing from the owner                            | yes                                    | yes            | yes            |
+| `merchant`  | Business names, money in or out, categories       | if allowed                             | yes            | yes            |
+| `names`     | As `merchant`, but any name on a transaction      | if switched on, and `merchant` allowed | if switched on | if switched on |
+| `financial` | Amounts, dates, balances, anything else on people | never                                  | not yet        | yes            |
 
 **"If allowed"** is the owner's answer to a question in Settings, beside the
 words that Google may use what is sent to improve its products and that people
@@ -83,6 +84,13 @@ Only this reaches the provider, besides the fixed prompt: the business name,
   pay. A recognized business may say bill pay itself ("ATT*BILL PAYMENT"); it is
   left out only if another name follows. A shop paid through PayPal is left out too, because it cannot be told
   from a person.
+- **"Ask about every bank transaction"** (`send_all_names`, off by default,
+  L041) lifts all of the above but this: transfers matched between the owner's
+  accounts and removed and zero rows stay out, and only bank records are read.
+  The task is then `categorize-names`, class `names`. It sends the stored
+  counterparty, a person included, or else the bank's wording, which can name
+  anyone. A new or removed key, another provider or tier turns it off, and so
+  does taking back the free tier's permission.
 - Email addresses, dates, amounts, card and other long numbers, and order codes
   are cut out of the name.
 

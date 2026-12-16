@@ -14,6 +14,7 @@ import type { FakeProvider } from './fake-provider';
 import type { DataClass, TaskDefinition } from './models';
 import { createInferenceRepository } from './repository';
 import {
+  addInferenceNames,
   addInferenceSuggestions,
   addInferenceTables,
   dropInferenceSuggestions,
@@ -49,6 +50,7 @@ beforeEach(async () => {
   createProfileSecretsSchema(db);
   addInferenceTables(db);
   addInferenceSuggestions(db);
+  addInferenceNames(db);
   provider = await startFakeProvider();
   provider.answerJson(200, geminiReply('{"answer":"ready"}'));
 });
@@ -64,6 +66,7 @@ function taskCarrying(dataClass: DataClass): TaskDefinition<null, 'ready'> {
 const tasks = {
   none: taskCarrying('none'),
   merchant: taskCarrying('merchant'),
+  names: taskCarrying('names'),
   financial: taskCarrying('financial'),
   categorize,
 };
@@ -191,12 +194,29 @@ describe('with AI off', () => {
 describe('what each provider may be sent', () => {
   const gemini = (geminiTier: string) => () => onGemini({ geminiTier });
   it.each([
-    ['Gemini, free', gemini('free'), { none: 1, merchant: 0, financial: 0 }],
-    ['Gemini, paid', gemini('paid'), { none: 1, merchant: 1, financial: 0 }],
-    ['a local server', onLocal, { none: 1, merchant: 1, financial: 1 }],
+    [
+      'Gemini, free',
+      gemini('free'),
+      { none: 1, merchant: 0, names: 0, financial: 0 },
+    ],
+    [
+      'Gemini, paid',
+      gemini('paid'),
+      { none: 1, merchant: 1, names: 0, financial: 0 },
+    ],
+    [
+      'a local server',
+      onLocal,
+      { none: 1, merchant: 1, names: 0, financial: 1 },
+    ],
   ] as const)('%s', async (_name, setUp, allowed) => {
     const layer = setUp();
-    for (const dataClass of ['none', 'merchant', 'financial'] as const) {
+    for (const dataClass of [
+      'none',
+      'merchant',
+      'names',
+      'financial',
+    ] as const) {
       provider.received.length = 0;
       const result = await layer.runTask(dataClass, null);
       expect([dataClass, provider.received.length]).toEqual([
@@ -210,6 +230,17 @@ describe('what each provider may be sent', () => {
         });
       }
     }
+  });
+
+  it('is sent names that can be a person only once the owner turned it on', async () => {
+    const layer = onGemini({ geminiTier: 'paid' });
+    layer.settings.change({ sendAllNames: true });
+    expect(await layer.runTask('names', null)).toMatchObject({ status: 'ok' });
+    layer.settings.change({ sendAllNames: false });
+    expect(await layer.runTask('names', null)).toMatchObject({
+      problem: 'consent-needed',
+    });
+    expect(provider.received).toHaveLength(1);
   });
 
   it('counts a new key as free, so merchants stop until the owner says paid again', async () => {
@@ -393,6 +424,7 @@ describe("the owner's agreement for Google's free tier", () => {
     onGemini();
     dropInferenceSuggestions(db);
     addInferenceSuggestions(db);
+    addInferenceNames(db);
     expect(inference().settings.read()).toMatchObject({
       enabled: false,
       freeMerchantConsent: false,
@@ -401,6 +433,7 @@ describe("the owner's agreement for Google's free tier", () => {
     // Running it again changes nothing the owner chose since.
     inference().settings.change({ enabled: true });
     addInferenceSuggestions(db);
+    addInferenceNames(db);
     expect(inference().settings.read().enabled).toBe(true);
   });
 });
@@ -801,6 +834,7 @@ describe('the settings', () => {
     dropInferenceTables(db);
     addInferenceTables(db);
     addInferenceSuggestions(db);
+    addInferenceNames(db);
     expect(inference().settings.read()).toMatchObject({
       enabled: false,
       hasGeminiKey: false,

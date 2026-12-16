@@ -1,12 +1,18 @@
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { ReviewQueueItem } from '@actual-app/core/server/categorization/app';
 
+import { Link } from '#components/common/Link';
+
 import { ReviewAiNotice } from './ReviewAiNotice';
-import { describeNoSuggestion, describeReviewProblem } from './reviewMessages';
+import {
+  describeNoSuggestion,
+  describeReviewProblem,
+  isWithheldFromAi,
+} from './reviewMessages';
 import type { ReviewProblem, ReviewRowOutcome } from './useReviewQueue';
 
 type ReviewRowResultProps = {
@@ -45,6 +51,18 @@ export function ReviewRowResult({
       ) : (
         <Text style={{ fontSize: 13, color: theme.tableText }}>
           {describeNoSuggestion(t, item)}
+          {isWithheldFromAi(item) && (
+            <>
+              {' '}
+              <Link
+                variant="internal"
+                to="/settings/general"
+                style={{ whiteSpace: 'nowrap' }}
+              >
+                <Trans>Open Settings</Trans>
+              </Link>
+            </>
+          )}
         </Text>
       )}
     </View>

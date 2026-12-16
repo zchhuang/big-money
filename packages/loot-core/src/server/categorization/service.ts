@@ -111,10 +111,13 @@ type ReviewServiceDeps = {
  */
 export function createReviewService({ location, ai }: ReviewServiceDeps) {
   const ownerRules = createOwnerRules();
-  // Versions of rows the server will not ask this provider about (a person,
+  // Versions of rows the server will not ask this provider about, with what
+  // the owner lets it send (a person,
   // a transfer, a name Google may not be sent),
   // so that they do not stand in the way of the rest. Until the next start.
   const skippedByServer = new Set<string>();
+  const skipKey = (settings: AiSettings, fingerprint: string) =>
+    `${settings.provider} ${settings.sendAllNames ? 'all' : 'some'} ${fingerprint}`;
   let tail: Promise<unknown> = Promise.resolve();
   function serialize<R>(work: () => Promise<R>): Promise<R> {
     const run = tail.then(work, work);
@@ -203,6 +206,8 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           ? settings.localModel
           : settings.geminiModel,
         categories.map(({ id, name }) => `${id} ${name}`).sort(),
+        // Another name may be sent then, so what got no answer is open again.
+        ...(settings.sendAllNames ? ['all-names'] : []),
       ]),
     );
     await ownerRules.refresh();
@@ -238,7 +243,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       const bankId = bankTransactionId(item.importedId);
       if (
         bankId === null ||
-        skippedByServer.has(`${settings.provider} ${item.fingerprint}`)
+        skippedByServer.has(skipKey(settings, item.fingerprint))
       ) {
         continue;
       }
@@ -304,7 +309,6 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         return none(off, changed);
       }
 
-      const { provider } = settings.data;
       const {
         scope,
         changed: before,
@@ -338,7 +342,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           const answer = answers[bankId];
           if (!answer) continue;
           if (answer.kind === 'skipped') {
-            skippedByServer.add(`${provider} ${fingerprint}`);
+            skippedByServer.add(skipKey(settings.data, fingerprint));
             continue;
           }
           const category =

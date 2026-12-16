@@ -270,6 +270,7 @@ describe('asking the AI', () => {
         localModel: null,
         dailyCap: 100,
         freeMerchantConsent: false,
+        sendAllNames: false,
         hasGeminiKey: true,
         canUseLocal: false,
         usage: { today: 0, month: 0 },
@@ -784,6 +785,26 @@ describe('asking the AI', () => {
     const items = await itemsById(review);
     expect(items.get('t2')?.suggestion?.category).toBe('food');
     expect(items.get('t1')?.suggestion).toBeUndefined();
+  });
+
+  it('asks again about what the server skipped or the model left, once every name may be sent', async () => {
+    const review = aiService();
+    answerAbout = id =>
+      id === 'bank-t1'
+        ? { kind: 'skipped' }
+        : id === 'bank-t2'
+          ? { kind: 'abstained' }
+          : isCalled('Groceries');
+    await review.askAi();
+    await review.askAi();
+    expect(asked).toHaveLength(1);
+
+    if ('data' in settings) settings.data.sendAllNames = true;
+    answerAbout = () => isCalled('Groceries');
+    await review.askAi();
+    expect(asked.slice(1).map(a => a.transactions.sort())).toEqual([
+      ['bank-t1', 'bank-t2'],
+    ]);
   });
 
   it('asks nothing when AI is off, and takes its suggestions along', async () => {

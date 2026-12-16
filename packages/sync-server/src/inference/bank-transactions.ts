@@ -28,6 +28,7 @@ export function readBankTransactions(
     minor: value.amount.minor,
     isRemoved: value.status === 'removed',
     counterparty: value.counterparty,
+    description: value.description,
     transferHint: value.transferHint,
     isMatchedTransfer: transfers.has(value.id),
     sourceTexts: [
