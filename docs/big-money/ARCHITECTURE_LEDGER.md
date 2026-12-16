@@ -1345,12 +1345,20 @@ Code: `packages/loot-core/src/shared/schedule-month.ts` and
 - **Paid means a linked transaction.** A schedule stores only its next date, so
   the rest of the month comes from its recurrence, and what was paid from the
   transactions linked to it.
-- **Each payment is for exactly one date, decided over the whole history.** In
-  order, a payment goes to the date it is nearest, a day early counting as two
-  days late, so a monthly payment can be about ten days early or twenty late.
-  Two share a date only when no free one is about as near. The month is cut out
-  afterwards, so a date gives the same answer from every month. All linked
-  transactions are read for this (`getLinkedTransactionsQuery`).
+- **Each payment is for exactly one date, decided over the whole history.** Of
+  every way to match the payments to the dates, in order, the likeliest is
+  taken: payments near their dates, allowing for a habit of paying some days
+  early or late, few dates passed over, few paid twice. Two whole payments on
+  one date pay the one before it too when that is unpaid, or else the oldest
+  still owed; parts that come to about the expected amount stay together. The
+  month is cut out afterwards, so a date gives the same answer from every
+  month. All linked transactions are read for this
+  (`getLinkedTransactionsQuery`).
+- **Some histories cannot be told apart.** Paid five days early every week and
+  two days late every week are the same days. They are told apart when the
+  payments go back to the schedule's first date; otherwise the nearer reading
+  is taken, and a week paid early can show as due. In the same way, a date
+  skipped just before one paid twice reads as missed and paid late.
 - **A payment counts in the month of the date it is for**, not the month it was
   made: January's rent paid on December 30 is January's. A late bill leaves
   "left" when it is paid and counts in the month it was due. The current month

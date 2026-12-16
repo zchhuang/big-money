@@ -256,6 +256,11 @@ function getOccurrences({
     dates,
     periodDays,
     waitingDate: next_date,
+    firstDate:
+      typeof schedule._date === 'object'
+        ? (schedule._date?.start ?? null)
+        : null,
+    expectedAmount: getExpectedAmount(schedule).amount,
   });
 
   // Nothing says which way a schedule without an amount goes until money moves.
@@ -337,26 +342,42 @@ export function getExpectedAmount({
   };
 }
 
-/** Dates by range, as every month shown asks for the same history again. */
-const expandedDates = new WeakMap<RecurConfig, Map<string, string[]>>();
+type Expanded = { start: string; end: string; dates: string[] };
+
+/** Dates worked out so far, as every month shown needs the whole history. */
+const expandedDates = new WeakMap<RecurConfig, Expanded>();
 
 function expandDates(date: RecurConfig | string, start: string, end: string) {
   if (typeof date === 'string') {
     return getScheduleDates(date, { start, end });
   }
-  const ranges = expandedDates.get(date) ?? new Map<string, string[]>();
-  expandedDates.set(date, ranges);
-  const range = `${start}/${end}`;
-  const dates =
-    ranges.get(range) ??
-    getScheduleDates(
-      date.skipWeekend
-        ? { ...date, weekendSolveMode: date.weekendSolveMode ?? 'after' }
-        : date,
-      { start, end },
-    );
-  ranges.set(range, dates);
-  return dates;
+  const config = date.skipWeekend
+    ? { ...date, weekendSolveMode: date.weekendSolveMode ?? 'after' }
+    : date;
+  const known = expandedDates.get(date);
+  const expanded: Expanded = known
+    ? {
+        start: start < known.start ? start : known.start,
+        end: end > known.end ? end : known.end,
+        dates: [
+          ...(start < known.start
+            ? getScheduleDates(config, {
+                start,
+                end: monthUtils.subDays(known.start, 1),
+              })
+            : []),
+          ...known.dates,
+          ...(end > known.end
+            ? getScheduleDates(config, {
+                start: monthUtils.addDays(known.end, 1),
+                end,
+              })
+            : []),
+        ],
+      }
+    : { start, end, dates: getScheduleDates(config, { start, end }) };
+  expandedDates.set(date, expanded);
+  return expanded.dates.filter(day => day >= start && day <= end);
 }
 
 function getDates(
