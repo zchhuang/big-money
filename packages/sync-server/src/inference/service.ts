@@ -39,6 +39,7 @@ import type { InferenceRepository } from './repository';
 import { readInferenceSettings } from './settings-service';
 import { categorize, categorizeNames } from './tasks/categorize';
 import { connectionTest } from './tasks/connection-test';
+import { suggestAnyNames, suggestNames } from './tasks/suggest-names';
 import { postJson } from './transport';
 import type { TransportResult } from './transport';
 
@@ -46,6 +47,8 @@ const TASKS = {
   'connection-test': connectionTest,
   categorize,
   'categorize-names': categorizeNames,
+  'suggest-names': suggestNames,
+  'suggest-any-names': suggestAnyNames,
 };
 
 /** A model on the owner's machine may have to load first. */

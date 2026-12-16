@@ -510,3 +510,25 @@ describe('/inference/categorize', () => {
     expect(response.body.reason).toBe('invalid-categorize-request');
   });
 });
+
+describe('/inference/suggest-names', () => {
+  it('answers a request, and refuses what is not one', async () => {
+    const post = (body: object) =>
+      request(app)
+        .post('/suggest-names')
+        .set('x-actual-token', OWNER)
+        .send(body);
+    const answered = await post({ transactions: ['someone-elses'] });
+    expect(answered.body).toEqual({
+      status: 'ok',
+      data: {
+        answers: {},
+        stopped: { reason: 'off', problem: null },
+        provenance: null,
+      },
+    });
+    const refused = await post({ transactions: 'all' });
+    expect(refused.status).toBe(400);
+    expect(refused.body.reason).toBe('invalid-suggest-names-request');
+  });
+});
