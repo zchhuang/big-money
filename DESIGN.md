@@ -388,7 +388,8 @@ worth as a Chalk line with a dot a month, dashed while an account was still to b
 added. The table under it has every figure and is the key to the colors. It marks
 those months "partial", and puts a * on a figure that counts today's balance
 because that month's is unknown. Long
-histories show a bar a quarter or a year, and say so.
+histories show a bar a quarter or a year, and say so. Investments in the table
+opens the Portfolio, whose Accounts panel links back here.
 
 **What moved it** (`/wealth/moved`): one month, from its first balance to its
 last, with arrows to the months before it.
@@ -457,7 +458,8 @@ with its full detail, under a short summary. `components/portfolio/`.
   Both cover only the days that can be compared, and the dates beside the figures
   say which: "since Dec 4", or "Dec 4 to Dec 9" while the last days are unsettled.
 - **Accounts panel:** value, share, status and the day it was read. Beside the
-  chart from 730px; after the holdings on a phone.
+  chart from 730px; after the holdings on a phone. It ends with the accounts net
+  worth leaves out, because they are not in the budget, and what they are worth.
 - **Every holding:** a real table, sortable by its headings, searched and filtered
   above, and combined, by account or by type. The names stay in place while the
   figures scroll. On a phone, two lines a holding, and one choice of the second

@@ -843,8 +843,8 @@ two, L three or more.
     time against the money put in; each account; then every holding in one
     table to search, filter, group and sort (`holdingRows.test.ts`,
     `valueSplit.test.ts`, `PortfolioPage.test.tsx`, e2e `portfolio.test.ts`).
-    No sector: no source sends one. The link with What it's made of comes
-    next.
+    No sector: no source sends one. The Accounts panel and Wealth's What it's
+    made of link to each other.
   - _Account page (2026-12-15):_ `/portfolio/accounts/:id`: one account's
     figures, value over time, holdings, the check against the broker's total,
     how old each part is, and recent activity (`AccountPage.test.tsx`,

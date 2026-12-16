@@ -45,6 +45,8 @@ test.describe('Mobile Portfolio', () => {
     await expect(
       page.getByRole('region', { name: 'How fresh is it?' }),
     ).toBeVisible();
+    // Off the range picker, which lights up under the pointer.
+    await page.mouse.move(300, 130);
     await expect(page).toMatchThemeScreenshots();
 
     await page.getByRole('button', { name: 'Back' }).click();
