@@ -15,6 +15,7 @@ import { getNormalisedString } from '@actual-app/core/shared/normalisation';
 import { Search } from '#components/common/Search';
 import { useTableNavigator } from '#components/table';
 import { SelectedProvider, useSelected } from '#hooks/useSelected';
+import { useSessionState } from '#hooks/useSessionState';
 import { useTags } from '#hooks/useTags';
 
 import { SelectedTagsButton } from './SelectedTagsButton';
@@ -26,7 +27,7 @@ import { TagsMenuButton } from './TagsMenuButton';
 export function ManageTags() {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useSessionState('tags.search', '');
   const [hoveredTag, setHoveredTag] = useState<string>();
   const [create, setCreate] = useState(false);
   const { data: tags = [], refetch } = useTags();

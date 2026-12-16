@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
@@ -13,6 +12,7 @@ import * as monthUtils from '@actual-app/core/shared/months';
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 import { WealthAlert } from '#components/wealth/WealthAlert';
 import { useLocalPref } from '#hooks/useLocalPref';
+import { useSessionState } from '#hooks/useSessionState';
 import { useWideLayout } from '#hooks/useWideLayout';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
@@ -39,7 +39,10 @@ export function ExpectedPayments({ onRetry }: { onRetry: () => void }) {
   const today = monthUtils.currentDay();
   const payments = useExpectedPayments(today);
   const text = useScheduleText(today);
-  const [filters, setFilters] = useState(NO_FILTERS);
+  const [filters, setFilters] = useSessionState(
+    'schedules.filters',
+    NO_FILTERS,
+  );
   const [view = 'list', setView] = useLocalPref('schedules.view');
   const viewSwitch = <ScheduleViewSwitch view={view} onChange={setView} />;
 
