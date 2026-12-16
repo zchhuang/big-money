@@ -67,6 +67,7 @@ import { useAccountPreviewTransactions } from '#hooks/useAccountPreviewTransacti
 import { useAccounts } from '#hooks/useAccounts';
 import { SchedulesProvider } from '#hooks/useCachedSchedules';
 import { useCategories, useCategoriesById } from '#hooks/useCategories';
+import { useCategorizeTransactions } from '#hooks/useCategorizeTransactions';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { usePayees } from '#hooks/usePayees';
@@ -258,6 +259,8 @@ type AccountInternalProps = {
   savedFilters: TransactionFilterEntity[];
   /** Transactions with a suggested category. Undefined until known. */
   suggestedIds: string[] | undefined;
+  onCategorize: ReturnType<typeof useCategorizeTransactions>['categorize'];
+  isCategorizing: boolean;
   onBatchEdit: ReturnType<typeof useTransactionBatchActions>['onBatchEdit'];
   onBatchDuplicate: ReturnType<
     typeof useTransactionBatchActions
@@ -493,6 +496,28 @@ class AccountInternal extends PureComponent<
       t.subtransactions?.forEach(sub => arr.push(sub.id));
       return arr;
     }, []);
+  };
+
+  onCategorize = (ids: string[]) => {
+    void this.props.onCategorize({
+      ids,
+      onSuccess: () => void this.refetchTransactions(),
+    });
+  };
+
+  onCategorizeAll = async () => {
+    // Not `paged`: it also loads reconciled rows that the page hides.
+    const { shownQuery } = this.state;
+    if (!shownQuery) return;
+    const { data } = await aqlQuery(shownQuery.select('id'));
+    // A filter can match one part of a split and not the others.
+    this.onCategorize(
+      data.flatMap((t: TransactionEntity) =>
+        t.subtransactions?.length
+          ? t.subtransactions.filter(s => !s._unmatched).map(s => s.id)
+          : [t.id],
+      ),
+    );
   };
 
   onSelectAll = async () => {
@@ -1938,6 +1963,9 @@ class AccountInternal extends PureComponent<
                       this.onCreateReconciliationTransaction
                     }
                     onSync={this.onSync}
+                    shownQuery={shownQuery}
+                    isCategorizing={this.props.isCategorizing}
+                    onCategorizeAll={this.onCategorizeAll}
                     onImport={this.onImport}
                     onUpdateFilter={this.onUpdateFilter}
                     onClearFilters={this.onClearFilters}
@@ -2036,6 +2064,9 @@ class AccountInternal extends PureComponent<
                         onDuplicate={this.onBatchDuplicate}
                         onDelete={this.onBatchDelete}
                         onEdit={this.onBatchEdit}
+                        showCategorize={!account?.offbudget}
+                        onCategorize={this.onCategorize}
+                        isCategorizing={this.props.isCategorizing}
                         onRunRules={this.onRunRules}
                         onLinkSchedule={this.onBatchLinkSchedule}
                         onUnlinkSchedule={this.onBatchUnlinkSchedule}
@@ -2072,6 +2103,8 @@ type AccountHackProps = Omit<
   | 'onBatchUnlinkSchedule'
   | 'onBatchDelete'
   | 'onSetTransfer'
+  | 'onCategorize'
+  | 'isCategorizing'
 >;
 
 function AccountHack(props: AccountHackProps) {
@@ -2085,6 +2118,7 @@ function AccountHack(props: AccountHackProps) {
     onBatchDelete,
     onSetTransfer,
   } = useTransactionBatchActions();
+  const { categorize, isCategorizing } = useCategorizeTransactions();
 
   return (
     <AccountInternal
@@ -2096,6 +2130,8 @@ function AccountHack(props: AccountHackProps) {
       onBatchUnlinkSchedule={onBatchUnlinkSchedule}
       onBatchDelete={onBatchDelete}
       onSetTransfer={onSetTransfer}
+      onCategorize={categorize}
+      isCategorizing={isCategorizing}
       {...props}
     />
   );

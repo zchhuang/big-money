@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { Trans, useTranslation } from 'react-i18next';
 
-import { Button } from '@actual-app/components/button';
+import { Button, ButtonWithLoading } from '@actual-app/components/button';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { radius, spacing } from '@actual-app/components/tokens';
@@ -45,6 +45,10 @@ type SelectionBarProps = {
       | 'cleared',
     selectedIds: string[],
   ) => void;
+  /** Not for an account outside the budget, which has no categories. */
+  showCategorize: boolean;
+  onCategorize: (selectedIds: string[]) => void;
+  isCategorizing: boolean;
   onLinkSchedule: (selectedIds: string[]) => void;
   onUnlinkSchedule: (selectedIds: string[]) => void;
   onCreateRule: (selectedIds: string[]) => void;
@@ -71,6 +75,9 @@ export function SelectionBar({
   onDuplicate,
   onDelete,
   onEdit,
+  showCategorize,
+  onCategorize,
+  isCategorizing,
   onLinkSchedule,
   onUnlinkSchedule,
   onCreateRule,
@@ -183,6 +190,19 @@ export function SelectionBar({
 
     return singleSchedules.length === selectedSchedules.length;
   }, [selectedSchedules]);
+
+  const canCategorize = useMemo(
+    () =>
+      selectedIds.some(id => {
+        if (isPreviewId(id)) return false;
+        const transaction = getTransaction(id);
+        // One that is not loaded may need a category too.
+        return (
+          !transaction || (!transaction.category && !transaction.transfer_id)
+        );
+      }),
+    [selectedIds, getTransaction],
+  );
 
   const canMakeAsSplitTransaction = useMemo(() => {
     if (selectedIds.length <= 1 || types.preview) {
@@ -378,6 +398,15 @@ export function SelectionBar({
           >
             <Trans>Category</Trans>
           </Button>
+          {showCategorize && (canCategorize || isCategorizing) && (
+            <ButtonWithLoading
+              variant="bare"
+              isLoading={isCategorizing}
+              onPress={() => onCategorize(selectedIds)}
+            >
+              <Trans>Categorize</Trans>
+            </ButtonWithLoading>
+          )}
           <SelectionBarMenu
             label={t('Edit')}
             onSelect={field => onEdit(field, selectedIds)}

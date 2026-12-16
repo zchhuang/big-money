@@ -50,6 +50,7 @@
     "#components/alerts/useAlerts": "./src/components/alerts/useAlerts.ts",
     "#components/alerts/useUnreadAttention": "./src/components/alerts/useUnreadAttention.ts",
     "#components/banksync/useBankSyncAccountSettings": "./src/components/banksync/useBankSyncAccountSettings.ts",
+    "#components/review/reviewMessages": "./src/components/review/reviewMessages.ts",
     "#components/review/reviewQueueModel": "./src/components/review/reviewQueueModel.ts",
     "#components/settings/settingsAnchors": "./src/components/settings/settingsAnchors.ts",
     "#components/sidebar/redesign/useSidebarAccountTree": "./src/components/sidebar/redesign/useSidebarAccountTree.ts",
