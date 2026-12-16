@@ -25,6 +25,7 @@ export type OpenFinancialStore = (profileId: string) => FinancialService | null;
 const statusByReason: Readonly<Record<string, number>> = {
   'financial-account-not-found': 404,
   'financial-portfolio-account-not-investment': 404,
+  'financial-portfolio-holding-not-found': 404,
   'financial-budget-not-active': 404,
   'financial-account-already-mapped': 409,
   'financial-preview-changed': 409,
@@ -481,8 +482,11 @@ export function createFinancialRouter(
   route('/portfolio/accounts/:id', (req, store, fileId) =>
     store.portfolioAccount(String(req.params.id), { fileId }),
   );
+  route('/portfolio/holdings/:id', (req, store, fileId) =>
+    store.portfolioHolding(String(req.params.id), { fileId }),
+  );
   // Dev and e2e servers only (`allowsFixtureData`): loads the invented
-  // fixture brokerage into the request's profile, for `/dev/demo?portfolio`
+  // demo investor into the request's profile, for `/dev/demo?portfolio`
   // in the app. Repeatable: a second load changes nothing. A deployment has
   // no such route.
   // The fixture is imported here, behind the gate, so a deployment never
@@ -492,8 +496,8 @@ export function createFinancialRouter(
       const store = open(openStore, res.locals.profileId, res);
       if (!store) return;
       try {
-        const { fixtureBrokerageBatch } = await import('./portfolio/testing');
-        store.ingestBatch(fixtureBrokerageBatch());
+        const { demoPortfolioBatches } = await import('./portfolio/demo');
+        for (const batch of demoPortfolioBatches()) store.ingestBatch(batch);
         res.send({ status: 'ok', data: null });
       } catch (error) {
         failure(error, res);

@@ -42,6 +42,8 @@ import { TransactionEdit } from './mobile/transactions/TransactionEdit';
 import { NotificationsPage } from './news/NotificationsPage';
 import { Notifications } from './Notifications';
 import { MobilePageHeaderProvider, MobilePageHeaderSlot } from './Page';
+import { AccountPage } from './portfolio/AccountPage';
+import { HoldingPage } from './portfolio/HoldingPage';
 import { PortfolioPage } from './portfolio/PortfolioPage';
 import { Reports } from './reports';
 import { NarrowAlternate, WideComponent } from './responsive';
@@ -475,6 +477,14 @@ export function FinancesApp() {
                     {/* The server's alert routes are /alerts. */}
                     <Route path="/inbox" element={<AlertsPage />} />
                     <Route path="/portfolio" element={<PortfolioPage />} />
+                    <Route
+                      path="/portfolio/accounts/:accountId"
+                      element={<AccountPage />}
+                    />
+                    <Route
+                      path="/portfolio/holdings/:holdingId"
+                      element={<HoldingPage />}
+                    />
                     <Route path="/settings" element={<Settings />}>
                       <Route index element={<SettingsIndex />} />
                       <Route path="general" element={<GeneralSettings />} />
@@ -657,7 +667,7 @@ export function FinancesApp() {
                   />
                   <Route path="/schedules" element={<MobileNavTabs />} />
                   <Route path="/review" element={<MobileNavTabs />} />
-                  <Route path="/portfolio" element={<MobileNavTabs />} />
+                  <Route path="/portfolio/*" element={<MobileNavTabs />} />
                   <Route path="*" element={null} />
                 </Routes>
               </MobilePageHeaderProvider>

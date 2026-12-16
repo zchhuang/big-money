@@ -682,6 +682,15 @@ first, so it is the difference between two figures a person could check.
   otherwise the change can be a split the broker has shown but not posted. The
   same count needs no record. A difference under a hundred-thousandth of the
   position is rounding.
+- **A price that moved by the size of a split** (`portfolio/split-size.ts`)
+  leaves the change unknown: 3:2, 2:1, 3:1, 4:1, 5:1, 10:1, 20:1 or the reverse,
+  each within 10% for the market's own move. A broker can show the new price
+  before the new share count and the record, and 10 shares going from $100 to
+  $50 would read as $500 lost. The cost: a real move of that size, such as a
+  fall of 50%, is unknown that day too, and options make such moves more often.
+  The next day's change is known again. Crypto does not split and is left out.
+  `isSplitSuspected` on the holding says so, unless a broker has reported the
+  split, and the screens mark the portfolio's value as uncertain that day.
 - Shares bought that day count as if held since the close before.
 - Cash has none.
 
@@ -720,6 +729,11 @@ change is the market's (prices, dividends, interest, fees and taxes).
   an account looks like.
 - **Every account together:** `added` counts from the latest day that every
   account has a checkpoint with, so one unsettled account makes a longer period.
+- **A split shown in two parts:** a day with a split's price and no record of
+  it, or the record without the price, is no checkpoint, since its value is
+  wrong by the split. The next day counts from the checkpoint before. A real
+  move of that size is then in the next day's period. A broker that takes longer
+  than one day to show the other part still gives a wrong figure.
 - **What no read can tell apart:** a record that never comes and another of
   exactly the same size, still waiting, in one period. `random-histories.test.ts`
   plays invented accounts with late, lost and unsettled records, and requires
@@ -868,24 +882,45 @@ again over another connection's (a relink read again).
   histories added up per currency (`PortfolioHoldings`). In that history an
   account's first value is `started`: neither added that day nor the market's.
 - `/financial/portfolio/accounts/:id`: one account's summary, holdings
-  (largest value first, unknown last) and value history with the money added
-  (`PortfolioAccountDetail`). Another profile's account answers 404
+  (largest value first, unknown last), value history with the money added, and
+  its activity, the newest first, with the last day that was read for
+  (`PortfolioAccountDetail`). Activity its source no longer reports is left out. Another profile's account answers 404
   `financial-account-not-found`; an account that is not an investment
   account answers 404 `financial-portfolio-account-not-investment`.
+- `/financial/portfolio/holdings/:id`: one security at every investment
+  account that holds it, or did (`PortfolioHoldingDetail`); `:id` is the
+  `holdingId` of `/financial/portfolio/holdings`, or the ID of any security in
+  it, so a link still works after that ID changes. It has the positions, the tax
+  lots (the oldest first in each account), what the shares held were worth and
+  cost by day, and its activity. A position whose broker sends no lots is one
+  lot with `isReported` false and no date. A lot's value is its part, by
+  shares, of the position's value (from its price, or the broker's value with no
+  price), rounded so that lots for every share add up to it. A day with any part unknown has a
+  null value or cost. Another profile's holding answers 404
+  `financial-portfolio-holding-not-found`.
 
 The app reads them through the loot-core handlers `portfolio-overview-get`,
-`portfolio-holdings-get` and `portfolio-account-get` (`server/financial/portfolio.ts`).
+`portfolio-holdings-get`, `portfolio-account-get` and `portfolio-holding-get` (`server/financial/portfolio.ts`).
 
 - `/financial/dev/portfolio-fixture`, on a dev or e2e server only
   (`NODE_ENV` `development` or `test`, `allowsFixtureData`; a deployment has
-  no such route and answers 404): loads the invented fixture brokerage
-  (`portfolio/testing.ts`) into the request's profile; a second load changes
-  nothing. Its one caller is `portfolio-fixture-load`, from `/dev/demo?portfolio=1`
+  no such route and answers 404): loads an invented investor
+  (`portfolio/demo.ts`: three brokers, nine months of reads, ending on a fixed
+  day) into the request's profile; a second load changes nothing. Its one caller is `portfolio-fixture-load`, from `/dev/demo?portfolio=1`
   in a dev or e2e build. The e2e portfolio tests run it on a server of their
   own (`packages/desktop-client/README.md`).
 
-The Portfolio overview screen (`/portfolio`, W5.1 M3a) shows these figures:
-`components/portfolio/` in the app.
+The Portfolio page (`/portfolio`, `components/portfolio/` in the app) reads
+`/financial/portfolio/holdings` and adds up on the client what it filters
+(`holdingRows.ts`), in exact minor units:
+
+- Positions with one `holdingId` and side are one row. A row's average cost is
+  unknown when any part's cost is; its sums leave the part out and say so.
+- The day change is for the latest day any holding other than crypto has a price
+  for. A holding priced before that day is "not yet" and is left out.
+- The split of the change (`valueSplit.ts`) is the last value less the first,
+  less `added` and `started`: the rest is the market's. It ends on the last day
+  `added` is known for, and is unknown when a day before that is not.
 
 ### Tracking accounts
 

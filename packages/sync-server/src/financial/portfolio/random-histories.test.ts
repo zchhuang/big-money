@@ -63,7 +63,8 @@ function randomOf(seed: number) {
 
 /**
  * `complete`: every record and settlement comes the same day. `settling`: the
- * shares or the cash of some trades and deposits come days later. `messy`:
+ * shares or the cash of some trades and deposits come days later, and the new
+ * price and new share count of some splits a day apart. `messy`:
  * records also come late, early, or never.
  */
 type Broker = 'complete' | 'settling' | 'messy';
@@ -74,7 +75,12 @@ type Broker = 'complete' | 'settling' | 'messy';
 type Cash = 'listed' | 'unlisted' | 'invested';
 type World = { seed: number; broker: Broker; cash: Cash };
 
-type Day = { date: string; prices: Record<Fund, number>; splits: Set<Fund> };
+type Day = {
+  date: string;
+  prices: Record<Fund, number>;
+  shownPrices: Record<Fund, number>;
+  splits: Set<Fund>;
+};
 type Ledger = { shares: Record<Fund, number>; cash: number };
 const emptyLedger = (): Ledger => ({ shares: { alder: 0, birch: 0 }, cash: 0 });
 
@@ -106,6 +112,8 @@ function play({ seed, broker, cash: cashIs }: World) {
     if (index > 0) date = addDays(date, 1);
     while ([0, 6].includes(new Date(date).getUTCDay())) date = addDays(date, 1);
     const splits = new Set<Fund>();
+    /** What the broker still shows for a price that has changed. */
+    const oldPrices = new Map<Fund, number>();
     for (const fund of FUNDS) {
       // Even, so that a split halves it exactly.
       prices[fund] =
@@ -178,7 +186,12 @@ function play({ seed, broker, cash: cashIs }: World) {
           subtype = 'transfer';
           break;
         case 'split':
-          if (shown.shares[fund] !== real.shares[fund] || splits.has(fund)) {
+          // No issuer splits a fund twice in a week.
+          if (
+            shown.shares[fund] !== real.shares[fund] ||
+            splits.has(fund) ||
+            days.slice(-5).some(day => day.splits.has(fund))
+          ) {
             continue;
           }
           [shares, type] = [real.shares[fund], 'transfer'];
@@ -192,9 +205,11 @@ function play({ seed, broker, cash: cashIs }: World) {
         // Nothing the broker lists shows this one: no read could tell.
         (!hasCash && shares === 0)
           ? 'none'
-          : broker === 'settling'
-            ? 'settles late'
-            : random.pick(['settles late', 'late', 'late', 'never'] as const);
+          : kind === 'split' && random.chance(0.7)
+            ? random.pick(['price first', 'count first'] as const)
+            : broker === 'settling'
+              ? 'settles late'
+              : random.pick(['settles late', 'late', 'late', 'never'] as const);
       // Two of one size at once, one not posted and one not settled, show the
       // same reads as one posted late: nothing could tell them apart.
       const sizes = [shares && `${fund} ${Math.abs(shares)}`, Math.abs(cash)];
@@ -215,7 +230,10 @@ function play({ seed, broker, cash: cashIs }: World) {
       real.cash += cash;
       put += external;
 
-      const later = index + random.within(1, 2);
+      // A split whose new price and new count come a day apart.
+      if (trouble === 'count first') oldPrices.set(fund, price);
+      const later =
+        index + (trouble === 'price first' ? 1 : random.within(1, 2));
       const isSharesLate = shares !== 0 && (cash === 0 || random.chance(0.5));
       const show = (part: 'shares' | 'cash') => () => {
         if (part === 'shares') shown.shares[fund] += shares;
@@ -223,13 +241,19 @@ function play({ seed, broker, cash: cashIs }: World) {
       };
       for (const part of ['shares', 'cash'] as const) {
         const isLate =
-          trouble === 'settles late' && (part === 'shares') === isSharesLate;
+          trouble === 'price first' ||
+          (trouble === 'settles late' && (part === 'shares') === isSharesLate);
         if (isLate) waiting.push({ on: later, settle: show(part) });
         else show(part)();
       }
       if (trouble === 'never') continue;
       records.push({
-        postedOn: trouble === 'late' ? index + random.within(1, 3) : index,
+        postedOn:
+          trouble === 'late'
+            ? index + random.within(1, 3)
+            : trouble === 'price first'
+              ? later
+              : index,
         record: {
           id: `${index}-${event}`,
           accountId: 'account',
@@ -253,7 +277,11 @@ function play({ seed, broker, cash: cashIs }: World) {
       FUNDS.reduce((sum, fund) => sum + shares[fund] * prices[fund], cash);
     market.push(valueOf(real) - put);
     putIn.push(put);
-    days.push({ date, prices: { ...prices }, splits });
+    const shownPrices = {
+      alder: oldPrices.get('alder') ?? prices.alder,
+      birch: oldPrices.get('birch') ?? prices.birch,
+    };
+    days.push({ date, prices: { ...prices }, shownPrices, splits });
     const position = (
       securityId: string,
       units: number,
@@ -284,7 +312,7 @@ function play({ seed, broker, cash: cashIs }: World) {
             confirmedAt: at,
             positions: [
               ...FUNDS.map(fund =>
-                position(fund, shown.shares[fund], 0, prices[fund]),
+                position(fund, shown.shares[fund], 0, shownPrices[fund]),
               ),
               ...(hasCash ? [position('usd', shown.cash, 2, 100)] : []),
             ],
@@ -324,7 +352,7 @@ function readOn({ days, snapshots, records }: Played, today: number) {
         day: read.observedAt.slice(0, 10),
         price: {
           code: 'USD',
-          units: String(days[Number(read.id)].prices[fund]),
+          units: String(days[Number(read.id)].shownPrices[fund]),
           scale: 2,
         },
       })),
@@ -416,8 +444,10 @@ function shareKnown(
 }
 
 const HISTORIES = 250;
+/** Under three seconds each on a laptop; a CI machine took over five. */
+const TIME_LIMIT = 60_000;
 
-describe('random account histories', () => {
+describe('random account histories', { timeout: TIME_LIMIT }, () => {
   it.each<[Broker, Cash, number]>([
     ['complete', 'listed', 0.99],
     ['settling', 'listed', 0.9],

@@ -45,7 +45,7 @@ export class ConfigurationPage {
   }
 
   /**
-   * As `createTestFile`, and loads the invented fixture brokerage into the
+   * As `createTestFile`, and loads an invented investor into the
    * owner's profile (`/dev/demo?portfolio=1`). Only the portfolio project's
    * server has the financial store on.
    */

@@ -1,12 +1,8 @@
 import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
-import { Button } from '@actual-app/components/button';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
-import { AnimatedLoading } from '@actual-app/components/icons/AnimatedLoading';
-import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
-import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { useQuery } from '@tanstack/react-query';
 
@@ -14,64 +10,27 @@ import { describeError } from '#components/banksync/connectionStatus';
 import { Link } from '#components/common/Link';
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 import { MobilePageHeader, Page } from '#components/Page';
-import { useFormat } from '#hooks/useFormat';
+import { WealthAlert } from '#components/wealth/WealthAlert';
 
-import { PortfolioAccountsTable } from './PortfolioAccountsTable';
-import {
-  attentionLine,
-  bareCurrency,
-  formatMoney,
-  gainContext,
-  valueContext,
-} from './portfolioFigures';
+import { CurrencyPortfolio } from './CurrencyPortfolio';
+import { PortfolioLoading } from './PortfolioLoading';
+import { PortfolioNote } from './PortfolioNote';
+import { PortfolioUnavailable } from './PortfolioUnavailable';
 import { PortfolioError, portfolioQueries } from './queries';
-import { StatStrip } from './StatStrip';
-
-function Note({ children }: { children: ReactNode }) {
-  return (
-    <View
-      role="status"
-      style={{
-        gap: 12,
-        padding: '12px 16px',
-        border: `1px solid ${theme.tableBorder}`,
-        borderRadius: 6,
-        backgroundColor: theme.tableBackground,
-        color: theme.pageTextSubdued,
-      }}
-    >
-      {children}
-    </View>
-  );
-}
 
 /**
- * The portfolio overview (W5.1): every investment account's value, gain and
- * cash, in one Stat Strip per currency, then each account with when it was
- * read and whether it matches the broker. A figure the server does not know
- * reads "unknown", never zero.
+ * The portfolio (W5.1): what it is worth and why that changed, each account,
+ * then every holding in one table. A figure the server does not know reads
+ * "unknown", never zero.
  */
 export function PortfolioPage() {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
-  const format = useFormat();
-  const portfolio = useQuery(portfolioQueries.overview());
+  const portfolio = useQuery(portfolioQueries.holdings());
 
   let body: ReactNode;
   if (portfolio.isPending) {
-    body = (
-      <View style={{ alignItems: 'center', padding: 30 }}>
-        <AnimatedLoading
-          aria-label={t('Loading portfolio')}
-          style={{
-            width: 20,
-            height: 20,
-            color: theme.pageTextDark,
-            ...styles.delayedFadeIn,
-          }}
-        />
-      </View>
-    );
+    body = <PortfolioLoading />;
   } else if (portfolio.data === undefined) {
     // A failed refresh keeps the last figures; this is a first load that
     // failed.
@@ -80,43 +39,16 @@ export function PortfolioPage() {
         ? portfolio.error.reason
         : 'internal';
     body = (
-      <View
-        role="alert"
-        style={{
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          gap: 10,
-          padding: '12px 16px',
-          border: `1px solid ${theme.tableBorder}`,
-          borderRadius: 6,
-          backgroundColor: theme.tableBackground,
-        }}
-      >
-        <Text style={{ flex: '1 1 240px', color: theme.errorText }}>
-          <Trans>The portfolio could not be loaded.</Trans>{' '}
-          {describeError(t, reason)}
-        </Text>
-        <Button variant="normal" onPress={() => void portfolio.refetch()}>
-          <Trans>Try again</Trans>
-        </Button>
-      </View>
+      <WealthAlert onRetry={() => void portfolio.refetch()}>
+        <Trans>The portfolio could not be loaded.</Trans>{' '}
+        {describeError(t, reason)}
+      </WealthAlert>
     );
   } else if (portfolio.data.kind === 'unavailable') {
+    body = <PortfolioUnavailable />;
+  } else if (portfolio.data.portfolio.accounts.length === 0) {
     body = (
-      <Note>
-        <Text>
-          <Trans>
-            Investments come from your server. They show here once you are
-            signed in, this budget syncs with it, and the server has bank
-            connections set up.
-          </Trans>
-        </Text>
-      </Note>
-    );
-  } else if (portfolio.data.overview.accounts.length === 0) {
-    body = (
-      <Note>
+      <PortfolioNote>
         <Text>
           <Trans>
             No investment accounts yet. Connect a brokerage in Connections and
@@ -131,92 +63,34 @@ export function PortfolioPage() {
         >
           <Trans>Open Connections</Trans>
         </Link>
-      </Note>
+      </PortfolioNote>
     );
   } else {
-    const { overview } = portfolio.data;
-    const unknown = t('unknown');
-    const bareCode = bareCurrency(overview.totals);
+    const { portfolio: data } = portfolio.data;
+    const currencies = new Map(
+      data.accounts.map(({ currency }) => [
+        `${currency.code}:${currency.scale}`,
+        currency,
+      ]),
+    );
     body = (
       <>
         {/* A previous read's figures stay; the failure shows above them. */}
         {portfolio.isRefetchError && (
-          <View
-            role="alert"
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              gap: 10,
-            }}
-          >
-            <Text style={{ flex: '1 1 240px', color: theme.errorText }}>
-              <Trans>Could not refresh. These are the last figures read.</Trans>
-            </Text>
-            <Button variant="normal" onPress={() => void portfolio.refetch()}>
-              <Trans>Retry</Trans>
-            </Button>
-          </View>
+          <WealthAlert onRetry={() => void portfolio.refetch()}>
+            <Trans>Could not refresh. These are the last figures read.</Trans>
+          </WealthAlert>
         )}
-        {overview.totals.map(totals => {
-          const attention = attentionLine(t, totals);
-          const several = overview.totals.length > 1;
-          return (
-            <View key={totals.currency.code} style={{ gap: 8 }}>
-              <StatStrip
-                label={
-                  several
-                    ? t('Portfolio in {{code}}', { code: totals.currency.code })
-                    : t('Portfolio')
-                }
-                cells={[
-                  {
-                    label: several
-                      ? t('Value ({{code}})', { code: totals.currency.code })
-                      : t('Value'),
-                    value: totals.total
-                      ? formatMoney(totals.total, format, { bareCode })
-                      : unknown,
-                    context: valueContext(t, totals),
-                  },
-                  {
-                    label: t('Unrealized gain'),
-                    value: totals.unrealizedGain
-                      ? formatMoney(totals.unrealizedGain, format, {
-                          signed: true,
-                          bareCode,
-                        })
-                      : unknown,
-                    context: gainContext(t, totals),
-                  },
-                  {
-                    label: t('Cash'),
-                    value: totals.cash
-                      ? formatMoney(totals.cash, format, { bareCode })
-                      : unknown,
-                    context: t('cash and sweep'),
-                  },
-                ]}
-              />
-              {attention && (
-                <Text
-                  role="status"
-                  style={{
-                    ...styles.tnum,
-                    fontSize: 12,
-                    color: theme.warningText,
-                  }}
-                >
-                  {attention}
-                </Text>
-              )}
-            </View>
-          );
-        })}
-        <PortfolioAccountsTable
-          accounts={overview.accounts}
-          bareCode={bareCode}
-        />
+        {[...currencies]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([key, currency]) => (
+            <CurrencyPortfolio
+              key={key}
+              portfolio={data}
+              currency={currency}
+              isOneOfSeveral={currencies.size > 1}
+            />
+          ))}
       </>
     );
   }
@@ -236,7 +110,7 @@ export function PortfolioPage() {
           marginTop: 10,
           flexShrink: 0,
           gap: 16,
-          maxWidth: 1000,
+          maxWidth: 1400,
           paddingBottom: MOBILE_NAV_HEIGHT,
         }}
       >

@@ -1,6 +1,7 @@
 import { post } from '#server/post';
 import type {
   PortfolioAccountDetail,
+  PortfolioHoldingDetail,
   PortfolioHoldings,
   PortfolioOverview,
 } from '#types/models';
@@ -36,8 +37,15 @@ export async function getPortfolioAccount({ id }: { id: string }) {
   );
 }
 
+/** One security at every investment account that holds it. */
+export async function getPortfolioHolding({ id }: { id: string }) {
+  return request<PortfolioHoldingDetail>(
+    `/portfolio/holdings/${encodeURIComponent(id)}`,
+  );
+}
+
 /**
- * Loads the invented fixture brokerage into the profile, for screenshots
+ * Loads an invented investor into the profile, for screenshots
  * and tests of the portfolio screens. Its one caller is `/dev/demo`, which
  * only dev and e2e builds have; only a dev or e2e server has the route
  * (`allowsFixtureData`), and any other answers not found. (The worker cannot
