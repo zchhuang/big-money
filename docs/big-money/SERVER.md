@@ -24,6 +24,7 @@ port 3001 as well, so one checkout runs it at a time.
 ~/BigMoney/big-money status
 ~/BigMoney/big-money deploy
 ~/BigMoney/big-money undo
+~/BigMoney/big-money undo --old-data
 ~/BigMoney/big-money nightly on 04:00
 ~/BigMoney/big-money nightly off
 ~/BigMoney/big-money restart
@@ -44,23 +45,69 @@ port 3001 as well, so one checkout runs it at a time.
 3. Stops the server, copies the data, and starts the new version. This is the
    only time it is offline: seconds, or longer when the server makes a backup
    before a migration ([BACKUP.md](BACKUP.md)).
-4. If the new version does not answer, puts the old version **and the data
+4. Once the new version answers, keeps that copy for `undo`
+   ([Going back](#going-back)). If it does not answer, puts the old version **and the data
    from before** back. What the failed version wrote is kept in
    `~/BigMoney/data.failed-update` until the next failure.
-
 5. Rebuilds the Mac app from the same version and replaces
    `/Applications/Big Money.app`, if it is there. This takes about 90 seconds.
    If the app is open, it quits and opens again. If this step fails, the server
    stays on the new version, the old app stays, and `status` says so; `deploy`
    tries again.
 
-The version before is kept for `undo`; a second `undo` returns to the newer one. `undo` keeps today's data, so it refuses
-when the last update changed how data is stored; restore a backup then.
-
 **Nightly** runs the same deploy at the time you choose. It skips a commit
 whose checks are unfinished or failed, and one that failed here or that you
 undid. A failure shows a macOS notification and stays in `status`. Pick a time
 after the 03:00 backup. A failed start is caught; a screen that is wrong is not.
+
+## Going back
+
+Each update leaves a copy of the data from just before it in
+`~/BigMoney/data.kept`, for a week. `status` lists the copies. They share disk
+space with the live data, so they cost only what has changed since. They are on
+the same disk: they are no backup.
+
+- **`undo`** goes back to the version before and keeps today's data. It refuses
+  when an update since changed how data is stored, because the old version
+  cannot read that.
+- **`undo --old-data`** also puts the data back as it was just before the
+  update, so it works after any update. Today's data becomes a copy in its turn:
+  `undo --old-data` again returns to the newer version with that data.
+- **`undo <version> --old-data`** goes further back, to any version in
+  `status`. It builds that version first, which takes about a minute.
+
+If the version it goes back to does not answer, the newer one and today's data
+return, as in a deploy.
+
+**What `--old-data` does to things entered since the update:**
+
+| Entered since                                                                           | After going back                                                                               |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Budget changes: transactions, categories, amounts, rules, schedules                     | Come back when a device that has them next syncs. Open the app on each device you used.        |
+| Bank connections, sign-ins, alerts, AI answers, and review decisions kept on the server | Gone from the server, and only in the copy. Connect the bank, sign in, or decide again.        |
+| Bank transactions fetched since                                                         | Already in the budget as above; the next bank sync fetches them again without adding a second. |
+
+There is one exception. If the update also changed the budget file itself (a new
+file in `packages/loot-core/migrations`), a device that opened the budget since
+cannot open its own copy in the old version, so its changes do not come back.
+Remove the budget from that device and download it again.
+
+### The first update that has this
+
+An update runs with the tool of the version it replaces, and a tool from before
+2026-12-16 keeps no copy. To have one from that update too, run it with the new
+tool:
+
+```bash
+git clone --depth 1 https://github.com/zchhuang/big-money ~/big-money-tool
+```
+
+```bash
+node ~/big-money-tool/bin/big-money-server/cli.mts deploy
+```
+
+Back on a version from before then, `~/BigMoney/big-money` is the old tool
+again: it ignores `--old-data`, and its updates keep no copy. Run the same file with `undo --old-data` or `deploy` instead.
 
 ## Staying online
 

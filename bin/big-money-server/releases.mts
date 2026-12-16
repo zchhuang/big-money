@@ -35,6 +35,11 @@ export type DeployResult =
 
 type SwitchRecord = { from: string; to: string };
 
+/** The data as it was when the server moved away from version `commit`. */
+export type KeptCopy = { commit: string; at: Date; folder: string };
+
+const KEEP_COPIES_MS = 7 * 24 * 60 * 60 * 1000;
+
 const MIGRATION_FOLDERS = [
   'packages/sync-server/migrations',
   'packages/loot-core/migrations',
@@ -49,6 +54,7 @@ export function paths(home: string) {
     dataBefore: path.join(home, 'data.before-update'),
     dataPartial: path.join(home, 'data.copying'),
     dataDone: path.join(home, 'data.replaced'),
+    dataKept: path.join(home, 'data.kept'),
     dataFailed: path.join(home, 'data.failed-update'),
     lock: path.join(home, 'update.lock'),
     switching: path.join(home, 'switching.json'),
@@ -201,6 +207,41 @@ export function createReleases({
     return release;
   }
 
+  function allCopies(): KeptCopy[] {
+    if (!existsSync(at.dataKept)) return [];
+    return readdirSync(at.dataKept).flatMap(name => {
+      const [, time, commit] = /^(\d+)-([0-9a-f]{40})$/.exec(name) ?? [];
+      if (!time || !commit) return [];
+      const folder = path.join(at.dataKept, name);
+      return [{ commit, at: new Date(Number(time)), folder }];
+    });
+  }
+
+  const isOld = (copy: KeptCopy) =>
+    Date.now() - copy.at.getTime() > KEEP_COPIES_MS;
+
+  /** The copies `undo` can put back, newest first. */
+  function keptCopies() {
+    return allCopies()
+      .filter(copy => !isOld(copy))
+      .sort((a, b) => b.at.getTime() - a.at.getTime());
+  }
+
+  function dropOldCopies() {
+    for (const { folder } of allCopies().filter(isOld)) {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }
+
+  /** Files the replaced data under the version that wrote it: `previous`. */
+  function keepReplacedData() {
+    const previous = readLink(at.previous);
+    if (!existsSync(at.dataDone) || !previous) return;
+    const commit = git(previous, 'rev-parse', 'HEAD');
+    mkdirSync(at.dataKept, { recursive: true, mode: 0o700 });
+    renameSync(at.dataDone, path.join(at.dataKept, `${Date.now()}-${commit}`));
+  }
+
   function prune() {
     const keep = new Set([readLink(at.current), readLink(at.previous)]);
     for (const name of readdirSync(at.releases)) {
@@ -218,7 +259,7 @@ export function createReleases({
   function recover(): 'nothing' | 'finished' | 'restored' {
     rmSync(at.dataPartial, { recursive: true, force: true });
     if (!existsSync(at.switching)) {
-      rmSync(at.dataDone, { recursive: true, force: true });
+      keepReplacedData();
       return 'nothing';
     }
     const { from, to }: SwitchRecord = JSON.parse(
@@ -241,13 +282,16 @@ export function createReleases({
       writeFileSync(at.skipped, git(to, 'rev-parse', 'HEAD'));
     }
     rmSync(at.switching);
-    rmSync(at.dataDone, { recursive: true, force: true });
+    keepReplacedData();
     return isKept ? 'finished' : 'restored';
   }
 
   /** `recover`, unless an update is running now and will finish by itself. */
   function recoverBeforeStart() {
-    return isLocked(at.lock) ? 'nothing' : recover();
+    if (isLocked(at.lock)) return 'nothing';
+    const outcome = recover();
+    dropOldCopies();
+    return outcome;
   }
 
   async function startAndWait() {
@@ -255,12 +299,15 @@ export function createReleases({
     return service.waitUntilHealthy();
   }
 
-  /** Puts `to` in service; on failure puts the old one and its data back. */
-  async function switchTo(to: string): Promise<boolean> {
+  /**
+   * Puts `to` in service, on a copy of `oldData` if given; on failure puts the
+   * old version and its data back.
+   */
+  async function switchTo(to: string, oldData?: string): Promise<boolean> {
     const from = readLink(at.current);
     if (!from) throw new Error('Big Money is not installed here yet.');
 
-    rmSync(at.dataDone, { recursive: true, force: true });
+    keepReplacedData();
     rmSync(at.dataPartial, { recursive: true, force: true });
     try {
       await service.stop();
@@ -277,6 +324,12 @@ export function createReleases({
 
     let isHealthy = false;
     try {
+      if (oldData) {
+        // Today's data is whole in `dataBefore`, where `recover` finds it.
+        copyFolder(oldData, at.dataPartial);
+        rmSync(at.data, { recursive: true });
+        renameSync(at.dataPartial, at.data);
+      }
       pointTo(at.current, to);
       isHealthy = await startAndWait();
     } catch (error) {
@@ -319,6 +372,7 @@ export function createReleases({
       if (!current || !before) {
         throw new Error('Big Money is not installed here yet.');
       }
+      dropOldCopies();
       if (before === commit) return { outcome: 'unchanged', commit };
       // Each release has its own history, and `current` may have changed since
       // the commit was looked up.
@@ -346,31 +400,66 @@ export function createReleases({
     });
   }
 
-  /** Goes back one version, unless that version cannot read today's data. */
-  async function undo(): Promise<DeployResult> {
+  /**
+   * Goes back to the version before, or to `version`, one with a kept copy.
+   * Today's data stays, unless `withOldData` puts back the copy from when that
+   * version last ran; today's data is then kept as a copy in its turn.
+   */
+  async function undo({
+    version,
+    withOldData = false,
+  }: { version?: string; withOldData?: boolean } = {}): Promise<DeployResult> {
     return exclusively(async () => {
-      const previous = readLink(at.previous);
       const current = readLink(at.current);
+      const previous = readLink(at.previous);
       const undone = currentCommit();
-      if (!current || !undone || !previous || !existsSync(previous)) {
-        throw new Error('There is no earlier version to go back to.');
+      const copies = keptCopies();
+      const commit = version
+        ? copies.find(copy => copy.commit.startsWith(version))?.commit
+        : previous &&
+          existsSync(previous) &&
+          git(previous, 'rev-parse', 'HEAD');
+      if (!current || !undone || !commit || commit === undone) {
+        throw new Error(
+          version
+            ? `There is no copy of the data from version ${version}. "status" lists them.`
+            : 'There is no earlier version to go back to.',
+        );
       }
-      const commit = git(previous, 'rev-parse', 'HEAD');
+      const copy = copies.find(one => one.commit === commit);
+      if (withOldData && !copy) {
+        throw new Error(
+          'There is no copy of the data from before the last update: copies are kept for a week. Restore a backup instead: see docs/big-money/BACKUP.md.',
+        );
+      }
+      const isPrevious =
+        previous !== null &&
+        existsSync(previous) &&
+        git(previous, 'rev-parse', 'HEAD') === commit;
+      if (!isPrevious) git(current, 'fetch', '--quiet', 'origin', commit);
       if (
+        !withOldData &&
         dropsMigrations(
           { repository: current, commit: undone },
-          { repository: previous, commit },
+          { repository: isPrevious ? previous : current, commit },
         )
       ) {
         throw new Error(
-          'The last update changed how data is stored, so the version before it cannot read it. Restore the backup made before the update instead: see docs/big-money/BACKUP.md.',
+          copy
+            ? `${commit.slice(0, 9)} cannot read today's data: an update since changed how it is stored. To go back to the data as it was on ${copy.at.toLocaleString()} too, run "undo${version ? ` ${version}` : ''} --old-data". What the server saved since is set aside for a week, and "undo --old-data" then brings it back.`
+            : "The last update changed how data is stored, so the version before it cannot read today's data, and there is no copy from before it. Restore a backup instead: see docs/big-money/BACKUP.md.",
         );
       }
-      if (await switchTo(previous)) {
-        writeFileSync(at.skipped, undone);
-        return { outcome: 'updated', commit };
-      }
-      return { outcome: 'rolled-back', commit: undone, failed: commit };
+      const release = isPrevious ? previous : prepare(commit);
+      const isDone = await switchTo(
+        release,
+        withOldData ? copy?.folder : undefined,
+      );
+      if (isDone) writeFileSync(at.skipped, undone);
+      prune();
+      return isDone
+        ? { outcome: 'updated', commit }
+        : { outcome: 'rolled-back', commit: undone, failed: commit };
     });
   }
 
@@ -390,6 +479,7 @@ export function createReleases({
     currentCommit,
     deploy,
     exclusively,
+    keptCopies,
     currentRelease: () => readLink(at.current),
     recoverBeforeStart,
     resolveCommit,
