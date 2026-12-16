@@ -25,6 +25,8 @@ import {
   ungroupTransactions,
 } from '@actual-app/core/shared/transactions';
 import type { IntegerAmount } from '@actual-app/core/shared/util';
+import { isWealthClass } from '@actual-app/core/shared/wealth/wealthModel';
+import type { WealthClass } from '@actual-app/core/shared/wealth/wealthModel';
 import type {
   AccountEntity,
   CategoryGroupEntity,
@@ -60,8 +62,6 @@ import { SuggestedCategoriesContext } from '#components/transactions/table/Sugge
 import { TransactionList } from '#components/transactions/TransactionList';
 import { validateAccountName } from '#components/util/accountValidation';
 import { WealthAlert } from '#components/wealth/WealthAlert';
-import { isWealthClass } from '#components/wealth/wealthModel';
-import type { WealthClass } from '#components/wealth/wealthModel';
 import { useAccountPreviewTransactions } from '#hooks/useAccountPreviewTransactions';
 import { useAccounts } from '#hooks/useAccounts';
 import { SchedulesProvider } from '#hooks/useCachedSchedules';

@@ -1,3 +1,13 @@
+import {
+  addUp,
+  isWealthClass,
+  WEALTH_CLASSES,
+} from '@actual-app/core/shared/wealth/wealthModel';
+import type {
+  Total,
+  WealthAccount,
+  WealthClass,
+} from '@actual-app/core/shared/wealth/wealthModel';
 import type {
   AccountEntity,
   AccountGroupEntity,
@@ -5,16 +15,6 @@ import type {
 
 import { buildAccountSide } from '#components/sidebar/redesign/useSidebarAccountTree';
 import type { GroupBucket } from '#components/sidebar/redesign/useSidebarAccountTree';
-import {
-  addUp,
-  isWealthClass,
-  WEALTH_CLASSES,
-} from '#components/wealth/wealthModel';
-import type {
-  Total,
-  WealthAccount,
-  WealthClass,
-} from '#components/wealth/wealthModel';
 
 export type AccountType = {
   class: WealthClass;

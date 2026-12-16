@@ -1,4 +1,4 @@
-import * as monthUtils from '@actual-app/core/shared/months';
+import * as monthUtils from '#shared/months';
 
 import { balanceOn } from './composition';
 import { addUp, earliestDay, WEALTH_CLASSES } from './wealthModel';

@@ -5,6 +5,9 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
+import { countUnmapped } from '@actual-app/core/shared/wealth/buildAccounts';
+import type { WealthAccount } from '@actual-app/core/shared/wealth/wealthModel';
+import type { WealthSources } from '@actual-app/core/shared/wealth/wealthSources';
 import { useQuery } from '@tanstack/react-query';
 
 import {
@@ -17,12 +20,9 @@ import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
 
-import { countUnmapped } from './buildAccounts';
 import { wealthQueries } from './queries';
 import { needsAction, withMinus } from './wealthLabels';
-import type { WealthAccount } from './wealthModel';
 import { WealthPanel } from './WealthPanel';
-import type { WealthSources } from './wealthSources';
 
 /** A value kept by hand this long without a change is worth another look. */
 const OLD_VALUE_DAYS = 60;

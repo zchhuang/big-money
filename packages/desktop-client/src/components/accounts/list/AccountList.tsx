@@ -4,6 +4,7 @@ import { Button } from '@actual-app/components/button';
 import { theme } from '@actual-app/components/theme';
 import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
+import type { WealthClass } from '@actual-app/core/shared/wealth/wealthModel';
 import type { AccountEntity } from '@actual-app/core/types/models';
 
 import { AccountTree } from '#components/sidebar/redesign/AccountTree';
@@ -15,7 +16,6 @@ import type { WealthState } from '#components/wealth/useWealth';
 import { WealthAlert } from '#components/wealth/WealthAlert';
 import { WealthFailures } from '#components/wealth/WealthFailures';
 import { classLabel } from '#components/wealth/wealthLabels';
-import type { WealthClass } from '#components/wealth/wealthModel';
 import { useAccountGroups } from '#hooks/useAccountGroups';
 import { useAccounts } from '#hooks/useAccounts';
 import { useLocalPref } from '#hooks/useLocalPref';

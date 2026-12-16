@@ -1,5 +1,6 @@
-import type { FinancialAccountListEntity } from '@actual-app/core/types/models';
 import { describe, expect, it } from 'vitest';
+
+import type { FinancialAccountListEntity } from '#types/models';
 
 import { joinRelinked } from './joinRelinked';
 import { buildMovement, movementBounds } from './movement';

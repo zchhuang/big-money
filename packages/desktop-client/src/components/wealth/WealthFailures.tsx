@@ -1,9 +1,10 @@
 import { useTranslation } from 'react-i18next';
 
+import type { WealthSources } from '@actual-app/core/shared/wealth/wealthSources';
+
 import { describeError } from '#components/banksync/connectionStatus';
 
 import { WealthAlert } from './WealthAlert';
-import type { WealthSources } from './wealthSources';
 
 /** What the server could not be asked, and what that leaves out. */
 export function WealthFailures({

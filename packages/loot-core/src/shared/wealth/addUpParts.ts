@@ -1,4 +1,16 @@
-import type { RecentChange } from './queries';
+import type { AccountEntity } from '#types/models';
+
+/** A change to what the person owns or owes, not a move between accounts. */
+export type RecentChange = {
+  id: string;
+  date: string;
+  amount: number;
+  payee: string | null;
+  notes: string | null;
+  account: AccountEntity['id'];
+  /** Marked as a starting balance. */
+  start: boolean;
+};
 
 /** A row of the ledger, where a split payment is a parent and its parts. */
 export type ChangeRow = RecentChange & {

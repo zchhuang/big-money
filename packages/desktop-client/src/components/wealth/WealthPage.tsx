@@ -6,12 +6,12 @@ import { AnimatedLoading } from '@actual-app/components/icons/AnimatedLoading';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import { countUnmapped } from '@actual-app/core/shared/wealth/buildAccounts';
 
 import { Link } from '#components/common/Link';
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 import { MobilePageHeader, Page } from '#components/Page';
 
-import { countUnmapped } from './buildAccounts';
 import { CompositionContent } from './CompositionContent';
 import { MovementContent } from './MovementContent';
 import { useWealth } from './useWealth';

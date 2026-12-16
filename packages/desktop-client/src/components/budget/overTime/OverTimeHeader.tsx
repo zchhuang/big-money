@@ -4,6 +4,10 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import type {
+  BudgetOverTime,
+  BudgetType,
+} from '@actual-app/core/shared/budget-over-time';
 import * as monthUtils from '@actual-app/core/shared/months';
 
 import { MonthStepper } from '#components/common/MonthStepper';
@@ -12,7 +16,6 @@ import { Amount } from './Amount';
 import { AvailableFigure } from './AvailableFigure';
 import { CoverButton } from './CoverButton';
 import { FillMonthButton } from './FillMonthButton';
-import type { BudgetOverTime, BudgetType } from './overTimeModel';
 
 type OverTimeHeaderProps = {
   budgetType: BudgetType;

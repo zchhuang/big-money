@@ -3,6 +3,8 @@ import { Trans, useTranslation } from 'react-i18next';
 
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
+import type { CompositionMonth } from '@actual-app/core/shared/wealth/composition';
+import type { WealthClass } from '@actual-app/core/shared/wealth/wealthModel';
 import { css } from '@emotion/css';
 
 import { Swatch } from '#components/charts/Swatch';
@@ -11,9 +13,7 @@ import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useFormat } from '#hooks/useFormat';
 
 import { CLASS_COLORS } from './classColors';
-import type { CompositionMonth } from './composition';
 import { classLabel, withMinus } from './wealthLabels';
-import type { WealthClass } from './wealthModel';
 
 const tableClass = css({
   width: '100%',

@@ -1,13 +1,13 @@
 import { Trans, useTranslation } from 'react-i18next';
 
 import { theme } from '@actual-app/components/theme';
+import type { WealthAccount } from '@actual-app/core/shared/wealth/wealthModel';
 import { useQuery } from '@tanstack/react-query';
 
 import { ChangeList } from './ChangeList';
 import { pickRecent } from './pickRecent';
 import { wealthQueries } from './queries';
 import { WealthAlert } from './WealthAlert';
-import type { WealthAccount } from './wealthModel';
 import { WealthPanel } from './WealthPanel';
 
 type LargestChangesProps = {

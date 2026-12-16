@@ -9,6 +9,7 @@ import type {
 
 import { theme } from '@actual-app/components/theme';
 import { spacing } from '@actual-app/components/tokens';
+import type { WealthClass } from '@actual-app/core/shared/wealth/wealthModel';
 import type {
   AccountEntity,
   AccountGroupEntity,
@@ -17,7 +18,6 @@ import { css } from '@emotion/css';
 
 import { useMoveAccountGroupMutation } from '#account-groups';
 import { useMoveAccountMutation } from '#accounts';
-import type { WealthClass } from '#components/wealth/wealthModel';
 import { useAccountGroups } from '#hooks/useAccountGroups';
 import { useAccounts } from '#hooks/useAccounts';
 

@@ -1,5 +1,5 @@
-import type { RecentChange } from './queries';
-import type { WealthAccount } from './wealthModel';
+import type { RecentChange } from '@actual-app/core/shared/wealth/addUpParts';
+import type { WealthAccount } from '@actual-app/core/shared/wealth/wealthModel';
 
 const RECENT_COUNT = 5;
 

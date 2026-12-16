@@ -1,12 +1,11 @@
 import { useTranslation } from 'react-i18next';
 
+import type { Spending } from '@actual-app/core/shared/budget-over-time';
 import * as monthUtils from '@actual-app/core/shared/months';
 
 import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
-
-import type { Spending } from './overTimeModel';
 
 /** A month and its figures in a sentence; only the month in privacy mode. */
 export function useMonthTitle() {

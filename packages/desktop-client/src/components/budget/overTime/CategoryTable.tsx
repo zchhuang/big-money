@@ -4,12 +4,15 @@ import { Button } from '@actual-app/components/button';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
+import type {
+  BudgetType,
+  OverTimeGroup,
+} from '@actual-app/core/shared/budget-over-time';
 import { css } from '@emotion/css';
 
 import { Amount } from './Amount';
 import { AssignCell } from './AssignCell';
 import { LeftCell } from './LeftCell';
-import type { BudgetType, OverTimeGroup } from './overTimeModel';
 import { useFigureLabel } from './useFigureLabel';
 
 const tableClass = css({

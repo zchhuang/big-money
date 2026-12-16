@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 
+import { WEALTH_CLASSES } from '@actual-app/core/shared/wealth/wealthModel';
 import type { SyncedPrefs } from '@actual-app/core/types/prefs';
 
 import { parseTransactionTableColumns } from '#components/transactions/table/columns';
 import type { TransactionTableColumn } from '#components/transactions/table/columns';
-import { WEALTH_CLASSES } from '#components/wealth/wealthModel';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 import { saveSyncedPrefs } from '#prefs/prefsSlice';
 import { useDispatch, useSelector } from '#redux';

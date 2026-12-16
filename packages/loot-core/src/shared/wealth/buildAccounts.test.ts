@@ -1,9 +1,10 @@
+import { describe, expect, it } from 'vitest';
+
 import type {
   AccountEntity,
   BankConnectionEntity,
   FinancialAccountListEntity,
-} from '@actual-app/core/types/models';
-import { describe, expect, it } from 'vitest';
+} from '#types/models';
 
 import { buildAccounts, countUnmapped } from './buildAccounts';
 import { buildSeries, summarizeClasses, summarizeTotal } from './wealthModel';

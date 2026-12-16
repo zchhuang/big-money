@@ -1644,6 +1644,17 @@ Names suggested by AI are on `claude/suggest-payee-names`.
 - **Out of reach:** bank connections and records, AI, alerts, backups, settings,
   and the account's email.
 
+### L052 — A figure the app shows is worked out where a reader can reach it
+
+- **Decision (2026-12-16):** net worth, its movement and make-up, and the budget
+  over time are calculated in loot-core (`shared/wealth/`,
+  `shared/budget-over-time.ts`), not in the app's screens. An assistant or the
+  command line then gives the app's figures by running the app's code, not a
+  copy of it.
+- **Contract:** these modules are pure. Which rows count is decided beside them
+  in `shared/wealth/readLedger.ts`, which is handed a way to ask the open
+  budget. Labels, colors and caching stay in the app.
+
 ### L047 — A link from outside the app only shows something
 
 - **Decision (2026-12-16, owner chose links):** `bigmoney://` links open the Mac
@@ -1672,7 +1683,8 @@ Names suggested by AI are on `claude/suggest-payee-names`.
 
 - **Decision (2026-12-15, owner):** a budget opens on `/wealth`. A start page
   someone chose is kept. The phone tabs are Wealth, Budget, Review and More.
-- **Contract:** Wealth is a read model in `components/wealth/`: ledger totals by
+- **Contract:** Wealth is a read model in loot-core's `shared/wealth/`, with its
+  screens in `components/wealth/` (moved by L052): ledger totals by
   account and day, joined with the server's account list, connection health and
   portfolio overview. It stores nothing but the synced preference
   `wealth-class-<account id>`, the class chosen for an account kept by hand.

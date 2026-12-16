@@ -5,13 +5,13 @@ import { Button } from '@actual-app/components/button';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { spacing } from '@actual-app/components/tokens';
+import type { WealthAccount } from '@actual-app/core/shared/wealth/wealthModel';
+import type { WealthSources } from '@actual-app/core/shared/wealth/wealthSources';
 import type { AccountEntity } from '@actual-app/core/types/models';
 
 import { AccountDetail } from '#components/accounts/list/AccountDetail';
 import { ToReview } from '#components/accounts/list/ToReview';
 import { TotalFigure } from '#components/wealth/TotalFigure';
-import type { WealthAccount } from '#components/wealth/wealthModel';
-import type { WealthSources } from '#components/wealth/wealthSources';
 import { useNavigate } from '#hooks/useNavigate';
 
 import { SyncingLabel } from './SyncingLabel';

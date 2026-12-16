@@ -1,5 +1,5 @@
-import * as monthUtils from '@actual-app/core/shared/months';
-import type { AccountEntity } from '@actual-app/core/types/models';
+import * as monthUtils from '#shared/months';
+import type { AccountEntity } from '#types/models';
 
 import { joinRelinked } from './joinRelinked';
 import { alignTransfers, classifyAccount } from './wealthModel';

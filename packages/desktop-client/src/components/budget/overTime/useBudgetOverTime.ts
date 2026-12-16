@@ -1,14 +1,21 @@
 import { useEffect, useState } from 'react';
 
 import { listen, send } from '@actual-app/core/platform/client/connection';
+import {
+  buildOverTime,
+  monthWindow,
+  toMonthCells,
+} from '@actual-app/core/shared/budget-over-time';
+import type {
+  BudgetOverTime,
+  BudgetType,
+  MonthCells,
+} from '@actual-app/core/shared/budget-over-time';
 import * as monthUtils from '@actual-app/core/shared/months';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useCategories } from '#hooks/useCategories';
 import { useSyncedPref } from '#hooks/useSyncedPref';
-
-import { buildOverTime, monthWindow } from './overTimeModel';
-import type { BudgetOverTime, BudgetType, MonthCells } from './overTimeModel';
 
 const SHEETS = ['budget-over-time', 'sheets'] as const;
 
@@ -23,15 +30,7 @@ async function readMonth(
   const cells = await (budgetType === 'tracking'
     ? send('tracking-budget-month', { month })
     : send('envelope-budget-month', { month }));
-  return {
-    month,
-    cells: Object.fromEntries(
-      cells.map(({ name, value }) => [
-        name.slice(name.indexOf('!') + 1),
-        Number(value) || 0,
-      ]),
-    ),
-  };
+  return toMonthCells(month, cells);
 }
 
 export type OverTimeState =

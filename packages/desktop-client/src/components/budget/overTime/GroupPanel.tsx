@@ -10,6 +10,10 @@ import {
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import type {
+  BudgetType,
+  OverTimeGroup,
+} from '@actual-app/core/shared/budget-over-time';
 import * as monthUtils from '@actual-app/core/shared/months';
 
 import { Swatch } from '#components/charts/Swatch';
@@ -23,7 +27,6 @@ import { CategoryTable } from './CategoryTable';
 import { layOutColumns } from './layOutColumns';
 import { MonthColumns } from './MonthColumns';
 import { MonthDetails } from './MonthDetails';
-import type { BudgetType, OverTimeGroup } from './overTimeModel';
 import { SERIES_COLORS } from './seriesColors';
 import { useMonthTitle } from './useMonthTitle';
 
