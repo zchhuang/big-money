@@ -8,20 +8,32 @@ const RULES: Record<
   'gemini-free' | 'gemini-paid' | 'local',
   Record<DataClass, Rule>
 > = {
-  'gemini-free': { none: 'yes', merchant: 'ask', financial: 'never' },
-  'gemini-paid': { none: 'yes', merchant: 'yes', financial: 'ask' },
-  local: { none: 'yes', merchant: 'yes', financial: 'yes' },
+  'gemini-free': {
+    none: 'yes',
+    merchant: 'ask',
+    names: 'ask',
+    financial: 'never',
+  },
+  'gemini-paid': {
+    none: 'yes',
+    merchant: 'yes',
+    names: 'ask',
+    financial: 'ask',
+  },
+  // Names stay on the owner's network, but the switch means one thing.
+  local: { none: 'yes', merchant: 'yes', names: 'ask', financial: 'yes' },
 };
 
 /**
  * Why the chosen provider may not be sent `dataClass`, or null when it may.
- * Only business names on the free tier have a question to agree to. Nothing
+ * Business names on the free tier have a question to agree to, and so do all
+ * names anywhere; on the free tier those need both. Nothing
  * asks about `financial` yet, so there `ask` is refused.
  */
 export function refusalFor(
   settings: Pick<
     InferenceSettings,
-    'provider' | 'geminiTier' | 'freeMerchantConsent'
+    'provider' | 'geminiTier' | 'freeMerchantConsent' | 'sendAllNames'
   >,
   dataClass: DataClass,
 ): Failure | null {
@@ -32,8 +44,12 @@ export function refusalFor(
         ? 'gemini-paid'
         : 'gemini-free';
   if (RULES[to][dataClass] === 'yes') return null;
-  if (to === 'gemini-free' && dataClass === 'merchant') {
-    return settings.freeMerchantConsent
+  const isNames = dataClass === 'names';
+  if (dataClass === 'merchant' || isNames) {
+    const isAllowed =
+      (to !== 'gemini-free' || settings.freeMerchantConsent) &&
+      (!isNames || settings.sendAllNames);
+    return isAllowed
       ? null
       : { reason: 'not-allowed', problem: 'consent-needed' };
   }

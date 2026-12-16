@@ -1,4 +1,4 @@
-import { businessOf, cleanName, textsIn } from './merchants';
+import { businessOf, cleanName, nameOf, textsIn } from './merchants';
 import type { BankTransaction } from './merchants';
 
 const shop: BankTransaction = {
@@ -6,6 +6,7 @@ const shop: BankTransaction = {
   minor: '-1250',
   isRemoved: false,
   counterparty: merchant('Fixture Market'),
+  description: 'FIXTURE MARKET 0042 SPRINGFIELD',
   transferHint: false,
   isMatchedTransfer: false,
   sourceTexts: ['FIXTURE MARKET 0042 SPRINGFIELD'],
@@ -144,6 +145,46 @@ describe('which transactions may be asked about', () => {
 function merchant(name: string) {
   return { name, kind: 'merchant' as const, entityId: `entity-${name}` };
 }
+
+describe('once every name may be sent', () => {
+  it.each<[string, Partial<BankTransaction>, string]>([
+    ['a recognized business', {}, 'Fixture Market'],
+    [
+      'a person',
+      { counterparty: { name: 'Ana Fixture', kind: 'person' } },
+      'Ana Fixture',
+    ],
+    [
+      'the wording when no one is named, without its numbers',
+      {
+        counterparty: undefined,
+        transferHint: true,
+        description: 'Zelle payment to Ana Fixture 12/05 #4471882',
+      },
+      'Zelle payment to Ana Fixture',
+    ],
+    [
+      'the wording when the name has no word in it',
+      { counterparty: merchant('#4471 12/05') },
+      'FIXTURE MARKET 0042 SPRINGFIELD',
+    ],
+  ])('asks about %s', (_name, change, business) => {
+    const item = nameOf({ ...shop, ...change });
+    expect(item?.money).toBe('out');
+    expect(item?.business.replace(/ 0042/, '')).toBe(
+      business.replace(/ 0042/, ''),
+    );
+  });
+
+  it.each<[string, Partial<BankTransaction>]>([
+    ["one side of the person's own transfer", { isMatchedTransfer: true }],
+    ['one the bank took back', { isRemoved: true }],
+    ['no money', { minor: '0' }],
+    ['no word anywhere', { counterparty: undefined, description: '#4471' }],
+  ])('still leaves out %s', (_name, change) => {
+    expect(nameOf({ ...shop, ...change })).toBeNull();
+  });
+});
 
 describe('the name that is sent', () => {
   it.each([

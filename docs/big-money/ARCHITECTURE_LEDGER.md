@@ -1498,6 +1498,23 @@ match the implemented code and remaining limitations are explicit.
   with the suggestion each row has at that moment.
 - **Rejected:** categorizing as transactions arrive, with no press.
 
+### L041 — The owner may let AI be told any name
+
+**Status:** implemented on `claude/w11-send-all-names` (2026-12-16, W11).
+Migration `1798300000000-inference-names`. Contract:
+[INFERENCE.md](INFERENCE.md).
+
+- **Decision (2026-12-16, owner):** L036 left out people and unrecognized
+  businesses. The owner, told that names on the free tier may be used and read
+  by Google, chose to have them asked about.
+- **A switch, off by default,** per profile and taken back like the free tier's
+  permission, which it needs there. It is a data class of its own (`names`), so
+  the policy is checked again before every batch.
+- **The server still decides the name** from its own bank records. Amounts,
+  dates and notes stay out.
+- **Own transfers matched by the server stay out:** they are no spending. One it
+  did not match is asked about, and the prompt asks for no category.
+
 ### L032 — Wealth is home, computed from the ledger in the client
 
 - **Decision (2026-12-15, owner):** a budget opens on `/wealth`. A start page

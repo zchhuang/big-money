@@ -19,6 +19,8 @@ export type BankTransaction = {
     kind: 'merchant' | 'person';
     entityId?: string;
   };
+  /** The bank's own wording. */
+  description: string;
   /** Whether the source calls it a transfer; absent when it does not say. */
   transferHint?: boolean;
   /** One side of a transfer between the person's own accounts. */
@@ -136,6 +138,26 @@ export function businessOf(
   return business === null
     ? null
     : { business, money: minor.startsWith('-') ? 'out' : 'in' };
+}
+
+/**
+ * What may be asked about the transaction once the owner let every name be
+ * sent: who the source says it was, or else the bank's wording. Only what is
+ * no spending or income at all is left out.
+ */
+export function nameOf(transaction: BankTransaction): CategorizeItem | null {
+  const { counterparty, description, minor } = transaction;
+  if (
+    transaction.isMatchedTransfer ||
+    transaction.isRemoved ||
+    /^-?0*$/.test(minor)
+  ) {
+    return null;
+  }
+  const name = cleanName(counterparty?.name ?? '') ?? cleanName(description);
+  return name === null
+    ? null
+    : { business: name, money: minor.startsWith('-') ? 'out' : 'in' };
 }
 
 /**

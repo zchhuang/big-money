@@ -34,6 +34,7 @@ beforeEach(() => {
     localModel: null,
     dailyCap: 100,
     freeMerchantConsent: false,
+    sendAllNames: false,
     hasGeminiKey: false,
     canUseLocal: true,
     usage: { today: 0, month: 0 },
@@ -117,7 +118,7 @@ describe('AiSuggestions', () => {
     ).toBeVisible();
     expect(
       screen.getByText(
-        /Only businesses your bank connection recognizes.*by hand or import.*on this device only/,
+        /Only businesses your bank connection recognizes.*Venmo or Zelle, are left out.*by hand or import.*on this device only/,
       ),
     ).toBeVisible();
 
@@ -137,6 +138,33 @@ describe('AiSuggestions', () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull(),
     );
+  });
+
+  it('asks about names that can be a person only once told to, and after business names', async () => {
+    server = { ...server, enabled: true, hasGeminiKey: true };
+    const user = open();
+    expect(
+      await screen.findByText('Ask about every bank transaction'),
+    ).toBeVisible();
+    const allNames = () =>
+      screen.getAllByRole('button', { name: /^Turn o/ })[1];
+    expect(allNames()).toBeDisabled();
+    expect(screen.getByText(/people's names.*Venmo, Zelle/)).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Allow' }));
+    expect(
+      await screen.findByText(/may use these names.*people may read them/),
+    ).toBeVisible();
+    await user.click(allNames());
+    expect(
+      await screen.findByText(/have every bank transaction asked about/),
+    ).toBeVisible();
+    await user.click(allNames());
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent.slice(1)).toEqual([
+      ['inference-settings-set', { sendAllNames: true }],
+      ['inference-settings-set', { sendAllNames: false }],
+    ]);
   });
 
   it('tells a working test from a refused key and a limit, and drops the result once something changes', async () => {

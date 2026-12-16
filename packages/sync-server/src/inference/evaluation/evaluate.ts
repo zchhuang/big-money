@@ -8,7 +8,11 @@ import Database from 'better-sqlite3';
 import { createInference } from '#inference/index';
 import { cleanName } from '#inference/merchants';
 import type { Failure, ItemAnswer } from '#inference/models';
-import { addInferenceSuggestions, addInferenceTables } from '#inference/schema';
+import {
+  addInferenceNames,
+  addInferenceSuggestions,
+  addInferenceTables,
+} from '#inference/schema';
 import { createProfileSecretsSchema } from '#profiles/secrets';
 
 import { score } from './score';
@@ -36,6 +40,7 @@ export async function evaluate(
     createProfileSecretsSchema(db);
     addInferenceTables(db);
     addInferenceSuggestions(db);
+    addInferenceNames(db);
     const { settings, tasks } = createInference(
       db,
       randomBytes(32),
