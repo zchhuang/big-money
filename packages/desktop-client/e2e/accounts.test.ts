@@ -190,6 +190,11 @@ test.describe('Accounts', () => {
       });
     }
 
+    // A row is added after "Add" returns, and moves the ones under it: a click
+    // begun before then would miss its cell.
+    const rows = accountPage.transactionTableRow;
+    await expect(rows).toHaveCount(3);
+
     // Mark the middle transaction as cleared and lock it via
     // reconciliation so it becomes reconciled.
     await accountPage.transactionTableRow
@@ -214,9 +219,9 @@ test.describe('Accounts', () => {
       .getByRole('button', { name: 'Hide reconciled transactions' })
       .click();
 
-    await expect(
-      accountPage.transactionTableRow.filter({ hasText: 'range-two' }),
-    ).not.toBeVisible();
+    // Counted, because the table is empty while it loads.
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: 'range-two' })).toHaveCount(0);
 
     // Shift-click from the first to the last visible transaction.
     await accountPage.transactionTableRow

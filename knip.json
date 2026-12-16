@@ -51,7 +51,8 @@
         "bin/*.mjs",
         "globals.ts",
         "src/globals.ts",
-        "src/build-shims.js"
+        "src/build-shims.js",
+        "e2e/*.speed.ts"
       ],
       "ignore": ["playwright.config.d.ts"],
       "ignoreDependencies": ["plugins-service"]
