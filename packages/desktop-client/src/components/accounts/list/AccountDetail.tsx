@@ -1,0 +1,45 @@
+import { useTranslation } from 'react-i18next';
+
+import { theme } from '@actual-app/components/theme';
+
+import { accountFreshness } from '#components/wealth/wealthLabels';
+import type { WealthAccount } from '#components/wealth/wealthModel';
+import type { WealthSources } from '#components/wealth/wealthSources';
+
+type AccountDetailProps = {
+  account: WealthAccount;
+  sources: WealthSources;
+  now: number;
+};
+
+/** Where an account's balance comes from, and how old it is. */
+export function AccountDetail({ account, sources, now }: AccountDetailProps) {
+  const { t } = useTranslation();
+  const freshness = account.isLinked
+    ? accountFreshness(t, account.id, sources, now)
+    : null;
+
+  let label = freshness?.label ?? null;
+  if (account.closed) {
+    label = t('closed');
+  } else if (account.continuedBy) {
+    label = t('counts as {{account}}', { account: account.continuedBy.name });
+  } else if (account.isLinked === false) {
+    label = t('by hand');
+  }
+
+  return (
+    <>
+      <span
+        style={{
+          color: freshness?.isProblem
+            ? theme.errorText
+            : theme.sidebarTextSubdued,
+        }}
+      >
+        {label}
+      </span>
+      {account.isPartial && ` · ${t('partial')}`}
+    </>
+  );
+}

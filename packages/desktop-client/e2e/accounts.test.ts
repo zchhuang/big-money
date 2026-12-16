@@ -3,7 +3,7 @@ import { join } from 'path';
 import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import type { AccountPage } from './page-models/account-page';
+import { AccountPage } from './page-models/account-page';
 import { ConfigurationPage } from './page-models/configuration-page';
 import { Navigation } from './page-models/navigation';
 
@@ -70,6 +70,67 @@ test.describe('Accounts', () => {
 
     await expect(accountPage.accountName).toHaveText('Closed: Roth IRA');
     await expect(page).toMatchThemeScreenshots();
+  });
+
+  test('lists accounts by type, with the same totals as Wealth', async () => {
+    const wealthPage = await navigation.goToWealthPage();
+    const figureOf = async (name: string) =>
+      (await wealthPage
+        .row(name)
+        .first()
+        .getByRole('cell')
+        .last()
+        .textContent())!;
+    const cash = await figureOf('Cash');
+    const netWorth = (await wealthPage.netWorth.textContent())!;
+
+    await page.goto('/accounts');
+    const list = page.getByTestId('account-list');
+    accountPage = new AccountPage(page);
+    await expect(
+      list.getByRole('link', { name: 'All accounts' }),
+    ).toContainText(netWorth);
+    await expect(accountPage.accountBalance).toHaveText(netWorth);
+
+    const type = list.getByRole('link', { name: /^Cash/ });
+    await expect(type).toContainText(cash);
+    await type.click();
+    await expect(accountPage.accountName).toHaveText('Cash');
+    await expect(accountPage.accountBalance).toHaveText(cash);
+    await expect(accountPage.transactionTableRow.first()).toBeVisible();
+    // The mortgage and the house have rows on the first page of everything.
+    await expect(
+      accountPage.transactionTableRow.filter({
+        hasText: /Mortgage|House Asset/,
+      }),
+    ).toHaveCount(0);
+    await expect(page).toMatchThemeScreenshots();
+
+    // The address holds on a reload, and so do the older ones.
+    await page.reload();
+    await expect(accountPage.accountName).toHaveText('Cash');
+    await page.goto('/accounts/onbudget');
+    await expect(accountPage.accountName).toHaveText('On Budget Accounts');
+    await list.getByRole('row', { name: /^HSBC/ }).click();
+    await expect(accountPage.accountName).toHaveText('HSBC');
+  });
+
+  test('moves an account within its type with the keyboard', async () => {
+    await page.goto('/accounts');
+    const names = () =>
+      page
+        .getByTestId('account-list')
+        .getByRole('treegrid', { name: 'Cash' })
+        .getByRole('row')
+        .evaluateAll(rows => rows.map(row => row.getAttribute('aria-label')));
+    await expect.poll(names).toHaveLength(4);
+    const [first, second, ...rest] = await names();
+
+    await page.getByRole('button', { name: `Drag ${first}` }).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect.poll(names).toEqual([second, first, ...rest]);
   });
 
   test('right clicking an account in sidebar opens context menu', async () => {
@@ -307,7 +368,9 @@ test.describe('Accounts', () => {
 
     async function importCsv(screenshot = false) {
       const fileChooserPromise = page.waitForEvent('filechooser');
-      await accountPage.page.getByRole('button', { name: 'Import' }).click();
+      await accountPage.page
+        .getByRole('button', { name: 'Import', exact: true })
+        .click();
 
       const fileChooser = await fileChooserPromise;
       await fileChooser.setFiles(join(__dirname, 'data/test.csv'));
@@ -331,7 +394,9 @@ test.describe('Accounts', () => {
 
     test('preserves QIF categories in preview and imported transactions', async () => {
       const fileChooserPromise = page.waitForEvent('filechooser');
-      await accountPage.page.getByRole('button', { name: 'Import' }).click();
+      await accountPage.page
+        .getByRole('button', { name: 'Import', exact: true })
+        .click();
 
       const fileChooser = await fileChooserPromise;
       await fileChooser.setFiles(join(__dirname, 'data/qif-categories.qif'));
@@ -358,7 +423,9 @@ test.describe('Accounts', () => {
       await importCsv(false);
 
       const fileChooserPromise = page.waitForEvent('filechooser');
-      await accountPage.page.getByRole('button', { name: 'Import' }).click();
+      await accountPage.page
+        .getByRole('button', { name: 'Import', exact: true })
+        .click();
 
       const fileChooser = await fileChooserPromise;
       await fileChooser.setFiles(join(__dirname, 'data/test.csv'));
@@ -382,7 +449,9 @@ test.describe('Accounts', () => {
     test('imports a new transaction when an unchecked match has the same amount', async () => {
       async function openCsv(content: string) {
         const fileChooserPromise = page.waitForEvent('filechooser');
-        await accountPage.page.getByRole('button', { name: 'Import' }).click();
+        await accountPage.page
+          .getByRole('button', { name: 'Import', exact: true })
+          .click();
         const fileChooser = await fileChooserPromise;
         await fileChooser.setFiles({
           name: 'same-amount.csv',
@@ -430,7 +499,9 @@ test.describe('Accounts', () => {
 
     test('import notes checkbox is not shown for CSV files', async () => {
       const fileChooserPromise = page.waitForEvent('filechooser');
-      await accountPage.page.getByRole('button', { name: 'Import' }).click();
+      await accountPage.page
+        .getByRole('button', { name: 'Import', exact: true })
+        .click();
 
       const fileChooser = await fileChooserPromise;
       await fileChooser.setFiles(join(__dirname, 'data/test.csv'));

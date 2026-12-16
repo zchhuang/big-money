@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { TreeItem, TreeItemContent } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
@@ -34,12 +35,16 @@ type AccountRowProps = {
   account: AccountEntity;
   isClosed?: boolean;
   showSyncDot?: boolean;
+  figure?: ReactNode;
+  detail?: ReactNode;
 };
 
 export function AccountRow({
   account,
   isClosed,
   showSyncDot,
+  figure,
+  detail,
 }: AccountRowProps) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
@@ -158,20 +163,24 @@ export function AccountRow({
                 gap: spacing.xs,
                 paddingBlock: spacing.xs,
                 paddingRight: spacing.sm,
-                paddingLeft: level > 1 ? spacing.xs + spacing.sm : spacing.xs,
+                paddingLeft:
+                  (level > 1 ? spacing.xs + spacing.sm : spacing.xs) +
+                  (detail ? spacing.xs : 0),
                 fontSize: 13,
                 textDecoration: isClosed ? 'line-through' : 'none',
               }}
             >
-              <View
-                style={{
-                  width: spacing.lg,
-                  flexShrink: 0,
-                  alignItems: 'center',
-                }}
-              >
-                {showSyncDot && <SyncDot status={status} />}
-              </View>
+              {!detail && (
+                <View
+                  style={{
+                    width: spacing.lg,
+                    flexShrink: 0,
+                    alignItems: 'center',
+                  }}
+                >
+                  {showSyncDot && <SyncDot status={status} />}
+                </View>
+              )}
               {isEditing ? (
                 <InitialFocus>
                   <Input
@@ -192,19 +201,42 @@ export function AccountRow({
                   />
                 </InitialFocus>
               ) : (
-                <Text style={{ flex: 1, ...styles.ellipsisText }}>
-                  {account.name}
-                </Text>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.ellipsisText}>{account.name}</Text>
+                  {detail && (
+                    <span
+                      style={{ fontSize: 11, color: theme.sidebarTextSubdued }}
+                    >
+                      {detail}
+                    </span>
+                  )}
+                </View>
               )}
-              <Text style={styles.visuallyHidden}>{statusLabel}</Text>
-              <SidebarBalance
-                binding={bindings.accountBalance(account.id)}
-                style={{
-                  fontSize: 12,
-                  color: 'inherit',
-                  marginLeft: spacing.xs,
-                }}
-              />
+              {!detail && (
+                <Text style={styles.visuallyHidden}>{statusLabel}</Text>
+              )}
+              {figure ? (
+                <span
+                  style={{
+                    ...styles.tnum,
+                    alignSelf: 'flex-start',
+                    flexShrink: 0,
+                    marginLeft: spacing.xs,
+                    textAlign: 'right',
+                  }}
+                >
+                  {figure}
+                </span>
+              ) : (
+                <SidebarBalance
+                  binding={bindings.accountBalance(account.id)}
+                  style={{
+                    fontSize: 12,
+                    color: 'inherit',
+                    marginLeft: spacing.xs,
+                  }}
+                />
+              )}
               <DragHandle />
             </View>
           </AccountHoverCard>

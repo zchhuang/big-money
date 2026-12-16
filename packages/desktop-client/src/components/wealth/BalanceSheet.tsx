@@ -9,13 +9,12 @@ import { View } from '@actual-app/components/view';
 import { css } from '@emotion/css';
 
 import { Link } from '#components/common/Link';
-import { PrivacyFilter } from '#components/PrivacyFilter';
-import { useFormat } from '#hooks/useFormat';
 
 import { ChangeFigure } from './ChangeFigure';
 import { ClassPicker } from './ClassPicker';
+import { TotalFigure } from './TotalFigure';
 import { UnknownCount } from './UnknownCount';
-import { accountFreshness, classLabel, withMinus } from './wealthLabels';
+import { accountFreshness, classLabel } from './wealthLabels';
 import { addUp } from './wealthModel';
 import type { ClassSummary, Total, WealthClass } from './wealthModel';
 import type { WealthSources } from './wealthSources';
@@ -56,27 +55,12 @@ export function BalanceSheet({
 }: BalanceSheetProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
-  const format = useFormat();
   const [open, setOpen] = useState<WealthClass[]>([]);
   const balances = classes.map(entry => entry.balance);
   const total: Total = {
     value: addUp(balances.map(entry => entry.value)).value,
     unknown: balances.reduce((count, entry) => count + entry.unknown, 0),
   };
-
-  // Something left out always shows beside the figure it is missing from.
-  function figure({ value, unknown }: Total) {
-    return (
-      <>
-        {value === null ? (
-          t('unknown')
-        ) : (
-          <PrivacyFilter>{withMinus(format(value, 'financial'))}</PrivacyFilter>
-        )}
-        <UnknownCount total={{ value, unknown }} />
-      </>
-    );
-  }
 
   return (
     <table className={tableClass} aria-label={title}>
@@ -88,7 +72,9 @@ export function BalanceSheet({
           <td style={{ fontSize: 12, color: theme.pageTextSubdued }}>
             {t('this month')}
           </td>
-          <td style={{ ...figureStyle, fontWeight: 600 }}>{figure(total)}</td>
+          <td style={{ ...figureStyle, fontWeight: 600 }}>
+            <TotalFigure total={total} />
+          </td>
         </tr>
       </thead>
       {classes.map(entry => {
@@ -140,7 +126,7 @@ export function BalanceSheet({
                 )}
               </td>
               <td style={{ ...figureStyle, fontWeight: 500 }}>
-                {figure(entry.balance)}
+                <TotalFigure total={entry.balance} />
               </td>
             </tr>
             {isOpen &&
@@ -199,7 +185,9 @@ export function BalanceSheet({
                       </View>
                     </th>
                     <td style={figureStyle}>
-                      {figure({ value: account.balance, unknown: 0 })}
+                      <TotalFigure
+                        total={{ value: account.balance, unknown: 0 }}
+                      />
                       {account.isPartial && (
                         <div style={{ fontSize: 11 }}>{t('partial')}</div>
                       )}

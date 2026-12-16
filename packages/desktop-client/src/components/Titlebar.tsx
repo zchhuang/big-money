@@ -25,6 +25,7 @@ import { css } from '@emotion/css';
 import { sync } from '#app/appSlice';
 import { SharedArrayBufferWarning } from '#components/SharedArrayBufferWarning';
 import { useGlobalPref } from '#hooks/useGlobalPref';
+import { useHasAccountList } from '#hooks/useHasAccountList';
 import { useIsTestEnv } from '#hooks/useIsTestEnv';
 import { useNavigate } from '#hooks/useNavigate';
 import { useSheetValue } from '#hooks/useSheetValue';
@@ -271,6 +272,7 @@ export function Titlebar({ style }: TitlebarProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const sidebar = useSidebar();
+  const hasAccountList = useHasAccountList();
   const { isNarrowWidth } = useResponsive();
   const serverURL = useServerURL();
   const isTestEnv = useIsTestEnv();
@@ -289,19 +291,21 @@ export function Titlebar({ style }: TitlebarProps) {
         ...style,
       }}
     >
-      <Button
-        id="account-navigation-trigger"
-        aria-label={t('Account navigation')}
-        aria-expanded={!sidebar.hidden}
-        variant="bare"
-        style={{ marginRight: 8 }}
-        onPress={() => sidebar.setHidden(!sidebar.hidden)}
-      >
-        <SvgNavigationMenu
-          className="menu"
-          style={{ width: 15, height: 15, left: 0 }}
-        />
-      </Button>
+      {!hasAccountList && (
+        <Button
+          id="account-navigation-trigger"
+          aria-label={t('Account navigation')}
+          aria-expanded={!sidebar.hidden}
+          variant="bare"
+          style={{ marginRight: 8 }}
+          onPress={() => sidebar.setHidden(!sidebar.hidden)}
+        >
+          <SvgNavigationMenu
+            className="menu"
+            style={{ width: 15, height: 15, left: 0 }}
+          />
+        </Button>
+      )}
 
       <Routes>
         <Route

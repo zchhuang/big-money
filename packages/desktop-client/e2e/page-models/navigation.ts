@@ -76,16 +76,20 @@ export class Navigation {
   }
 
   /**
-   * Accounts live in a floating panel that the top bar's "Account navigation"
-   * button opens; the top nav itself only holds the page links.
+   * On an account page of a wide window the accounts are listed beside it.
+   * Elsewhere they live in a floating panel that the top bar's "Account
+   * navigation" button opens.
    */
   async openAccountNavigation() {
+    const list = this.page.getByTestId('account-list');
     const toggle = this.page.getByRole('button', {
       name: 'Account navigation',
     });
     const panel = this.page.getByRole('dialog', {
       name: 'Account navigation',
     });
+    await expect(list.or(toggle)).toBeVisible();
+    if (await list.isVisible()) return list;
     // One press must open it. Callers that navigate wait for the new route
     // first (see goToAccountPage), because the panel closes on every route
     // change and would swallow a press made while one is still pending.
@@ -108,11 +112,15 @@ export class Navigation {
 
   async goToAccountPage(accountName: string) {
     const panel = await this.openAccountNavigation();
-    const link = panel.getByRole('link', {
-      name: new RegExp(`^${accountName}`),
-    });
+    const name = new RegExp(`^${accountName}`);
+    // In the list an account is a row that can be dragged.
+    const link = panel
+      .getByRole('link', { name })
+      .or(panel.getByRole('row', { name }));
     await expect(link).toBeVisible();
-    const href = await link.getAttribute('href');
+    const href =
+      (await link.getAttribute('href')) ??
+      (await link.getAttribute('data-href'));
     // Click in the browser: the account rows re-render while balances load,
     // so Playwright's stability check can keep retrying a normal click.
     await link.evaluate((el: HTMLElement) => el.click());

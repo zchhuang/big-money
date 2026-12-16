@@ -17,16 +17,22 @@ import { css } from '@emotion/css';
 
 import { useMoveAccountGroupMutation } from '#account-groups';
 import { useMoveAccountMutation } from '#accounts';
+import type { WealthClass } from '#components/wealth/wealthModel';
 import { useAccountGroups } from '#hooks/useAccountGroups';
 import { useAccounts } from '#hooks/useAccounts';
 
-import { computeAccountMove, computeGroupMove } from './accountTreeMoves';
+import {
+  canSitBeside,
+  computeAccountMove,
+  computeGroupMove,
+} from './accountTreeMoves';
 import { parseTreeKey } from './treeKeys';
 import type { SidebarTreeNode } from './treeKeys';
 import { getEffectiveGroupId } from './useSidebarAccountTree';
 import type { GroupBucket } from './useSidebarAccountTree';
 
-export type AccountTreeSide = 'on' | 'off' | 'closed';
+/** One list accounts move within: a side of the budget, or a type. */
+export type AccountTreeSide = 'on' | 'off' | 'closed' | WealthClass;
 
 type DraggedNode =
   | {
@@ -92,7 +98,11 @@ export function useAccountTreeDragAndDrop({
       return false;
     }
     if (node.kind === 'account') {
-      return target.dropPosition !== 'on';
+      return (
+        target.dropPosition !== 'on' &&
+        (dragged?.kind !== 'account' ||
+          canSitBeside(accounts, dragged.accountId, node.accountId))
+      );
     }
     if (target.dropPosition === 'on') {
       return true;

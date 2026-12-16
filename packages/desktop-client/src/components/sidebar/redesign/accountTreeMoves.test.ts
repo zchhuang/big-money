@@ -5,7 +5,11 @@ import type {
 } from '@actual-app/core/types/models';
 import { describe, expect, it } from 'vitest';
 
-import { computeAccountMove, computeGroupMove } from './accountTreeMoves';
+import {
+  canSitBeside,
+  computeAccountMove,
+  computeGroupMove,
+} from './accountTreeMoves';
 import type { AccountDropTarget } from './accountTreeMoves';
 import { parseTreeKey, treeKeys } from './treeKeys';
 
@@ -36,6 +40,15 @@ const accounts = [
 function move(draggedId: string, target: AccountDropTarget) {
   return computeAccountMove({ accounts, liveGroupIds, draggedId, target });
 }
+
+describe('canSitBeside', () => {
+  it('keeps the two sides of the budget, and closed accounts, apart', () => {
+    expect(canSitBeside(accounts, 'a', 'c')).toBe(true);
+    expect(canSitBeside(accounts, 'a', 'off1')).toBe(false);
+    expect(canSitBeside(accounts, 'a', 'closed1')).toBe(false);
+    expect(canSitBeside(accounts, 'a', 'gone')).toBe(false);
+  });
+});
 
 const before = (accountId: string): AccountDropTarget => ({
   kind: 'account',

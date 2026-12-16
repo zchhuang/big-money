@@ -17,11 +17,16 @@ import { useHover } from 'usehooks-ts';
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { CellValue, CellValueText } from '#components/spreadsheet/CellValue';
+import { TotalFigure } from '#components/wealth/TotalFigure';
+import { useAccounts } from '#hooks/useAccounts';
 import { useCachedSchedules } from '#hooks/useCachedSchedules';
 import { useFormat } from '#hooks/useFormat';
 import { useSelectedItems } from '#hooks/useSelected';
 import { useSheetValue } from '#hooks/useSheetValue';
 import type { Binding } from '#spreadsheet';
+
+import { accountsInView, totalOf } from './list/accountListModel';
+import { useAccountsWealth } from './list/accountsWealth';
 
 type DetailedBalanceProps = {
   name: string;
@@ -179,6 +184,7 @@ type BalancesProps = {
   balanceQuery: { name: `balance-query-${string}`; query: Query };
   showExtraBalances: boolean;
   onToggleExtraBalances: () => void;
+  accountId?: string;
   account?: AccountEntity;
   isFiltered: boolean;
   filteredAmount?: number | null;
@@ -188,11 +194,15 @@ export function Balances({
   balanceQuery,
   showExtraBalances,
   onToggleExtraBalances,
+  accountId,
   account,
   isFiltered,
   filteredAmount,
 }: BalancesProps) {
   const selectedItems = useSelectedItems();
+  const { data: accounts = [] } = useAccounts();
+  // The same figure as the list beside it and Wealth.
+  const wealth = useAccountsWealth();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const isButtonHovered = useHover(buttonRef as RefObject<HTMLButtonElement>);
 
@@ -217,31 +227,44 @@ export function Balances({
           paddingBottom: 1,
         }}
       >
-        <CellValue
-          binding={
-            { ...balanceQuery, value: 0 } as Binding<
-              'balance',
-              `balance-query-${string}`
-            >
-          }
-          type="financial"
-        >
-          {props => (
-            <CellValueText
-              {...props}
-              style={{
-                fontSize: 22,
-                fontWeight: 400,
-                color:
-                  props.value < 0
-                    ? theme.numberNegative
-                    : props.value > 0
-                      ? theme.numberPositive
-                      : theme.pageTextSubdued,
-              }}
+        {wealth?.kind === 'ready' ? (
+          <span style={{ fontSize: 22, textAlign: 'left' }}>
+            <TotalFigure
+              total={totalOf(
+                accountsInView(accountId, accounts, wealth.accounts),
+              )}
             />
-          )}
-        </CellValue>
+          </span>
+        ) : wealth?.kind === 'loading' ? (
+          // Never a figure that changes once the bank's readings are in.
+          <span style={{ fontSize: 22 }}>&nbsp;</span>
+        ) : (
+          <CellValue
+            binding={
+              { ...balanceQuery, value: 0 } as Binding<
+                'balance',
+                `balance-query-${string}`
+              >
+            }
+            type="financial"
+          >
+            {props => (
+              <CellValueText
+                {...props}
+                style={{
+                  fontSize: 22,
+                  fontWeight: 400,
+                  color:
+                    props.value < 0
+                      ? theme.numberNegative
+                      : props.value > 0
+                        ? theme.numberPositive
+                        : theme.pageTextSubdued,
+                }}
+              />
+            )}
+          </CellValue>
+        )}
 
         <SvgArrowButtonRight1
           style={{

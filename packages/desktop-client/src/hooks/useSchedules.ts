@@ -8,12 +8,12 @@ import {
 } from '@actual-app/core/shared/schedules';
 import type { ScheduleStatuses } from '@actual-app/core/shared/schedules';
 import type {
-  AccountEntity,
   ScheduleEntity,
   TransactionEntity,
 } from '@actual-app/core/types/models';
 
 import { accountFilter } from '#queries';
+import type { AccountView } from '#queries';
 import { liveQuery } from '#queries/liveQuery';
 import type { LiveQuery } from '#queries/liveQuery';
 import { getStatusLabel } from '#util/schedule';
@@ -148,9 +148,7 @@ export function useSchedules({
   };
 }
 
-export function getSchedulesQuery(
-  view?: AccountEntity['id'] | 'onbudget' | 'offbudget' | 'uncategorized',
-) {
+export function getSchedulesQuery(view?: AccountView) {
   const filterByAccount = accountFilter(view, '_account');
   const filterByPayee = accountFilter(view, '_payee.transfer_acct');
 
