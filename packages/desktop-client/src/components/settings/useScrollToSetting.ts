@@ -9,8 +9,10 @@ const GIVE_UP_AFTER_MS = 5000;
 
 /** A setting that another one hides, and what to show in its place. */
 const SHOWN_INSTEAD: Partial<Record<SettingsAnchor, SettingsAnchor>> = {
-  // Its row is there only once AI is on or set up, which is done in this group.
+  // Their rows are there only once AI is on or set up, which is done in this
+  // group.
   'ai-all-names': 'ai-suggestions',
+  'ai-automatic': 'ai-suggestions',
 };
 
 function findSetting(anchor: SettingsAnchor) {

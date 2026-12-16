@@ -90,11 +90,16 @@ while AI is on; off until turned on, for the whole budget) does what Categorize
 does to each transaction bank sync adds, right after the sync and with no press
 (L044):
 
-- Only rows that sync added, and only then. Older ones, rows typed or imported
+- Only rows that sync added, and only then. Rows already here, rows typed or imported
   from a file, and rows that arrive as part of a decision in Review are left
   alone. With AI off, nothing is categorized.
-- What gets no suggestion, and everything when the AI cannot answer or the daily
-  limit is reached, waits in Review. It is not tried again by itself.
+- What gets no suggestion waits in Review. So does what the AI was not asked
+  about because it stopped answering or the daily limit was reached; what it had
+  answered by then is applied. Nothing is tried again by itself.
+- A bank's first sync, and one after older history is loaded, add many rows at
+  once. With this on, they all count as new, however old: the whole history is
+  categorized until the daily limit, and the rest waits in Review, where
+  Categorize all takes it on.
 - A message says how many, with **See them**. Review lists them under
   **Categorized automatically** for 30 days, a sync at a time, on every device,
   with **Undo** for one and for a whole sync. One given another category since
