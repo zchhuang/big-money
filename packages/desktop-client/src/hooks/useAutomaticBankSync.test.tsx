@@ -114,6 +114,7 @@ describe('useAutomaticBankSync', () => {
         refresh: { configured: true, refreshed: 1, failed: [] },
         ledger: {
           added: 0,
+          addedIds: [],
           merged: 0,
           updated: 0,
           removed: 0,

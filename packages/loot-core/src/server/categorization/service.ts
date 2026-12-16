@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { logger } from '#platform/server/log';
 import { aqlQuery } from '#server/aql';
+import { runMutator } from '#server/mutators';
 import { batchUpdateTransactions } from '#server/transactions';
 import { createCategorizationReview } from '#shared/categorization/review';
 import { sha256Hex } from '#shared/categorization/sha256';
@@ -19,6 +20,7 @@ import type {
   TransactionEntity,
 } from '#types/models';
 
+import { isAutomaticOn, recordRun } from './automatic';
 import { createAppReviewLedger } from './ledger';
 import type { AppReviewTransaction } from './ledger';
 import { createOwnerRules } from './owner-rules';
@@ -284,7 +286,30 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
     return { scope, changed, rows, hasMore, names, askedWith };
   }
 
-  return {
+  /** Corrections are suggested a hundred at a time. */
+  async function suggestCorrections(
+    engine: Awaited<ReturnType<typeof open>>['engine'],
+  ) {
+    let made: number;
+    do {
+      const results = await engine.suggest({ limit: 100 });
+      made = results.filter(r => r.state === 'suggested').length;
+    } while (made >= 100);
+  }
+
+  /** What is uncategorized of these; a split transaction stands for its parts. */
+  async function uncategorized(ids: readonly string[]) {
+    const { engine, scope } = await open();
+    const wanted = new Set(ids);
+    const items = (await engine.queue()).filter(
+      item =>
+        wanted.has(item.id) ||
+        (item.parentId !== null && wanted.has(item.parentId)),
+    );
+    return { ids: items.map(item => item.id), scope };
+  }
+
+  const service = {
     /**
      * Asks the AI about uncategorized bank transactions, if the person turned
      * it on, and keeps the answers as suggestions. The queue never waits for
@@ -461,12 +486,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       return serialize(async () => {
         const { engine } = await open(ids);
         await engine.recover();
-        // Corrections are suggested a hundred at a time.
-        let made: number;
-        do {
-          const results = await engine.suggest({ limit: 100 });
-          made = results.filter(r => r.state === 'suggested').length;
-        } while (made >= 100);
+        await suggestCorrections(engine);
         const wanted = new Set(ids);
         const waiting = (await engine.queue()).filter(t => wanted.has(t.id));
         const batch = uuidv4();
@@ -481,6 +501,61 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         }
         return { count, left: waiting.length - count };
       });
+    },
+
+    /**
+     * Categorizes what bank sync just added, if the person turned that on:
+     * asks the AI, then applies what is suggested. Only arrivals, and only
+     * this once, so that what they undo stays undone on every device. Returns
+     * how many it categorized. What is left waits in Review.
+     */
+    async categorizeArrivals(arrived: string[]): Promise<{ count: number }> {
+      if (arrived.length === 0 || !(await isAutomaticOn())) return { count: 0 };
+      const { ids, scope } = await serialize(() => uncategorized(arrived));
+      if (ids.length === 0) return { count: 0 };
+      let pass: ReviewAiPass;
+      do {
+        pass = await service.askAi(ids);
+      } while (pass.hasMore);
+      if (pass.stopped?.reason === 'off') return { count: 0 };
+
+      // The mutation first, then the queue's turn, as in every handler here:
+      // the other way round, two of them could wait for each other.
+      return runMutator(() =>
+        serialize(async () => {
+          const { engine, scope: current } = await open(ids);
+          // Another budget or person since, or turned off while it thought.
+          if (current !== scope || !(await isAutomaticOn())) {
+            return { count: 0 };
+          }
+          await suggestCorrections(engine);
+          const wanted = new Set(ids);
+          const planned = (await engine.queue()).flatMap(
+            ({ id, state, suggestion }) =>
+              wanted.has(id) && state === 'suggested' && suggestion
+                ? [{ id, category: suggestion.category }]
+                : [],
+          );
+          if (planned.length === 0) return { count: 0 };
+          // Recorded first: a record of what was not applied lists nothing,
+          // but nothing may be applied without one.
+          const batch = uuidv4();
+          await recordRun(batch, {
+            at: new Date().toISOString(),
+            items: Object.fromEntries(planned.map(p => [p.id, p.category])),
+          });
+          let count = 0;
+          for (const { id, category } of planned) {
+            try {
+              await engine.approve(id, undefined, { batch, shown: category });
+              count++;
+            } catch (error) {
+              logger.error('Could not categorize a new transaction', error);
+            }
+          }
+          return { count };
+        }),
+      );
     },
 
     reject(items: ReviewShown[]) {
@@ -622,6 +697,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       });
     },
   };
+  return service;
 }
 
 export type ReviewService = ReturnType<typeof createReviewService>;

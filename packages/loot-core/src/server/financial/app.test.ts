@@ -2088,6 +2088,7 @@ describe('financial sync handler', () => {
         refresh: { configured: true, refreshed: 2, failed: [] },
         ledger: {
           added: 1,
+          addedIds: [expect.any(String)],
           merged: 0,
           updated: 0,
           transfers: { linked: 0, unlinked: 0, undoneByUser: 0, held: [] },

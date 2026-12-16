@@ -38,6 +38,8 @@ import type { WalletRowsResult } from './wallet-rows';
 export type LedgerSyncResult = {
   /** New rows written to the budget. */
   added: number;
+  /** Their IDs, for automatic categorizing (W11). */
+  addedIds: string[];
   /** Bank-reported rows merged into a matching hand-entered row. */
   merged: number;
   updated: number;
@@ -248,15 +250,15 @@ function countAdds(
   const live = new Map(
     rows.filter(r => !r.tombstone).map(r => [r.imported_id, r] as const),
   );
-  let added = 0;
+  const added: string[] = [];
   let merged = 0;
   for (const { transaction } of adds) {
     const row = live.get(transaction.imported_id);
     if (!row) continue;
-    if (addedIds.has(row.id)) added++;
+    if (addedIds.has(row.id)) added.push(row.id);
     else merged++;
   }
-  return { added, merged };
+  return { added: added.length, addedIds: added, merged };
 }
 
 async function writeChanges(decision: SyncDecision) {
@@ -310,6 +312,7 @@ export async function applyLedgerPlan(
   const {
     second,
     added,
+    addedIds,
     merged,
     openingsAdded,
     secondOpenings,
@@ -587,6 +590,7 @@ export async function applyLedgerPlan(
 
   return {
     added,
+    addedIds,
     merged,
     updated: second.updates.length,
     removed: second.deletes.length,
