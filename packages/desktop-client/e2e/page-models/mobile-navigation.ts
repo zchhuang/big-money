@@ -61,11 +61,12 @@ export class MobileNavigation {
         .getByRole('link', { name: target.tab, exact: true })
         .click();
     } else {
-      await this.navbar
-        .getByRole('link', { name: 'More', exact: true })
-        .click();
+      await this.navbar.getByRole('link', { name: /^More/ }).click();
       await this.morePageLinks
-        .getByRole('link', { name: target.moreLink, exact: true })
+        // A count may follow the name, as in "Schedules, 2 overdue payments".
+        .getByRole('link', {
+          name: new RegExp(`^${target.moreLink}(\\s*,|$)`),
+        })
         .click();
     }
 

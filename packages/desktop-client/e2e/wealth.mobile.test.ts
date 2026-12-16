@@ -45,12 +45,12 @@ test.describe('Mobile Wealth', () => {
 
   test('keeps Accounts one tap past More, and opens Reports by address', async () => {
     const tabs = navigation.navbar.getByRole('link');
-    await expect(tabs).toHaveText(['Wealth', 'Budget', 'Review', 'More']);
+    await expect(tabs).toHaveText(['Wealth', 'Budget', 'Review', /^More/]);
     await navigation.goToAccountsPage();
     await expect(page).toHaveURL(/\/accounts$/);
     await tabs.filter({ hasText: 'More' }).click();
     await expect(
-      navigation.morePageLinks.getByRole('link', { name: 'Schedules' }),
+      navigation.morePageLinks.getByRole('link', { name: /^Schedules/ }),
     ).toBeVisible();
     await expect(
       navigation.morePageLinks.getByRole('link', { name: 'Reports' }),

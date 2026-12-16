@@ -9,7 +9,6 @@ import { theme } from '@actual-app/components/theme';
 import { Toggle } from '@actual-app/components/toggle';
 import { css } from '@emotion/css';
 
-import { isSidebarMenuItemLocked } from '#components/sidebar/sidebarMenu';
 import type {
   SidebarMenuItem,
   SidebarMenuItemId,
@@ -93,21 +92,12 @@ export function SidebarMenuListItem({
           <Trans>Start page</Trans>
         </Text>
       )}
-      {isSidebarMenuItemLocked(item.id) ? (
-        <Text
-          size="small"
-          style={{ color: theme.pageTextSubdued, fontStyle: 'italic' }}
-        >
-          <Trans>Always shown</Trans>
-        </Text>
-      ) : (
-        <Toggle
-          id={`toggle-sidebar-item-${item.id}`}
-          aria-label={label}
-          isOn={!item.hidden}
-          onToggle={isVisible => onToggle(item.id, isVisible)}
-        />
-      )}
+      <Toggle
+        id={`toggle-sidebar-item-${item.id}`}
+        aria-label={label}
+        isOn={!item.hidden}
+        onToggle={isVisible => onToggle(item.id, isVisible)}
+      />
     </GridListItem>
   );
 }

@@ -3,75 +3,88 @@ import { describe, expect, it } from 'vitest';
 
 import type { SidebarMenuItem } from '#components/sidebar/sidebarMenu';
 
-import { getNavigationModel } from './navigationModel';
+import { findCurrentLink, getNavigationModel } from './navigationModel';
 
 const t = ((key: string) => key) as unknown as TFunction;
 const titles = {
   wealth: 'Wealth',
   budget: 'Budget',
+  accounts: 'Accounts',
+  portfolio: 'Portfolio',
   review: 'Review',
   reports: 'Reports',
   schedules: 'Schedules',
+  alerts: 'Alerts',
   payees: 'Payees',
   tags: 'Tags',
   rules: 'Rules',
   connections: 'Connections',
+  settings: 'Settings',
 };
 
-const availableItems: SidebarMenuItem[] = [
+const sidebarItems: SidebarMenuItem[] = [
   { id: 'wealth', hidden: false },
-  { id: 'budget', hidden: false },
-  { id: 'review', hidden: false },
-  { id: 'reports', hidden: false },
-  { id: 'schedules', hidden: false },
-  { id: 'payees', hidden: true },
-  { id: 'rules', hidden: true },
+  { id: 'rules', hidden: false },
+  { id: 'accounts', hidden: false },
 ];
-const sidebarItems = availableItems.filter(item => !item.hidden);
+const moreItems: SidebarMenuItem[] = [
+  { id: 'budget', hidden: true },
+  { id: 'schedules', hidden: true },
+  { id: 'payees', hidden: true },
+  { id: 'settings', hidden: true },
+];
 
 describe('getNavigationModel', () => {
-  const model = getNavigationModel({
-    availableItems,
-    sidebarItems,
-    titles,
-    t,
+  const model = getNavigationModel({ sidebarItems, moreItems, titles, t });
+  const paths = (links: { path: string }[]) => links.map(({ path }) => path);
+
+  it('puts chosen pages on the bar and the rest behind "…"', () => {
+    expect(paths(model.desktopTabs)).toEqual([
+      '/wealth',
+      '/rules',
+      '/accounts',
+    ]);
+    expect(paths(model.desktopMore)).toEqual([
+      '/budget',
+      '/schedules',
+      '/settings/payees',
+      '/settings',
+    ]);
   });
 
-  it('puts the menu items, Accounts, Portfolio and Settings in the desktop top bar', () => {
-    expect(model.desktop.map(link => link.path)).toEqual([
+  it('lists on the phone More page, in the same order, what has no tab', () => {
+    expect(paths(model.phoneTabs)).toEqual([
       '/wealth',
       '/budget',
       '/review',
-      '/reports',
-      '/schedules',
-      '/accounts',
-      '/portfolio',
-      '/inbox',
-      '/settings',
+      '/more',
     ]);
-  });
-
-  it('lists on the phone More page every page the tab bar does not reach', () => {
-    const tabPaths = model.phoneTabs.map(link => link.path);
-    expect(tabPaths).toEqual(['/wealth', '/budget', '/review', '/more']);
-    const morePaths = model.phoneMore.map(link => link.path);
-
-    expect(morePaths).toEqual([
-      '/accounts',
+    expect(paths(model.phoneMore)).toEqual([
       '/transactions/new',
-      '/reports',
+      '/rules',
+      '/accounts',
       '/schedules',
       '/settings/payees',
-      '/settings/rules',
-      '/portfolio',
-      '/inbox',
       '/settings',
       '/notifications',
     ]);
-    expect(morePaths.filter(path => tabPaths.includes(path))).toEqual([]);
-    // Every desktop destination is reachable on a phone.
-    for (const { path } of model.desktop) {
-      expect([...tabPaths, ...morePaths]).toContain(path);
-    }
+  });
+});
+
+describe('findCurrentLink', () => {
+  const links = [
+    { path: '/settings', label: 'Settings' },
+    { path: '/settings/payees', label: 'Payees' },
+    { path: '/accounts', label: 'Accounts' },
+  ];
+
+  it.each([
+    ['/settings/payees', 'Payees'],
+    ['/settings/general', 'Settings'],
+    ['/accounts/one', 'Accounts'],
+    ['/accounts-old', undefined],
+    ['/notifications', undefined],
+  ])('finds the page for %s', (pathname, label) => {
+    expect(findCurrentLink(links, pathname)?.label).toBe(label);
   });
 });

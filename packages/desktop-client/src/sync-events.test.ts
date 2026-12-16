@@ -3,7 +3,10 @@ import type { ServerEvents } from '@actual-app/core/types/server-events';
 import type { QueryClient } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { scheduleSuggestionQueries } from './components/schedules/queries';
+import {
+  overdueQueries,
+  scheduleSuggestionQueries,
+} from './components/schedules/queries';
 import type { AppStore } from './redux/store';
 import { dashboardQueries, reportQueries } from './reports';
 import { listenForSyncEvent } from './sync-events';
@@ -105,6 +108,22 @@ describe('listenForSyncEvent', () => {
       );
     },
   );
+
+  it.each([
+    'transactions',
+    'schedules',
+    'schedules_next_date',
+    'rules',
+    'payee_mapping',
+  ])('counts overdue payments again when %s sync', table => {
+    const { invalidateQueries } = setup();
+
+    publishSyncEvent(appliedEvent([table]));
+
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: overdueQueries.all(),
+    });
+  });
 
   it('leaves the dashboard and report queries alone for unrelated tables', () => {
     const { invalidateQueries } = setup();

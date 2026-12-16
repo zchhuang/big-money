@@ -5,18 +5,16 @@ import { theme } from '@actual-app/components/theme';
 import { tokens } from '@actual-app/components/tokens';
 import { css } from '@emotion/css';
 
-import { UnreadCount } from '#components/alerts/UnreadCount';
-import {
-  getPhoneTabs,
-  PHONE_TAB_PATHS,
-} from '#components/navigation/navigationModel';
+import { MoreCount } from '#components/navigation/MoreCount';
+import { PHONE_TAB_PATHS } from '#components/navigation/navigationModel';
+import { useNavigationModel } from '#components/navigation/useNavigationModel';
 
 export const MOBILE_NAV_HEIGHT = 60;
 
 export function MobileNavTabs() {
   const { t } = useTranslation();
   const { pathname } = useLocation();
-  const phoneTabs = getPhoneTabs(t);
+  const { phoneTabs, phoneMore } = useNavigationModel();
   return (
     <nav
       aria-label={t('Main navigation')}
@@ -57,8 +55,8 @@ export function MobileNavTabs() {
             })}
           >
             {label}
-            {/* Alerts is on the More page: its count shows from any tab. */}
-            {path === '/more' && <UnreadCount />}
+            {/* What needs attention on the More page shows from any tab. */}
+            {path === '/more' && <MoreCount links={phoneMore} />}
           </Link>
         );
       })}

@@ -8,18 +8,27 @@ import type { NavigationModel } from './navigationModel';
 
 export function useNavigationModel(): NavigationModel {
   const { t } = useTranslation();
-  const { items: availableItems, sidebarItems } = useSidebarMenu();
-  const itemDetails = useSidebarMenuItemDetails();
+  const { sidebarItems, settingsItems } = useSidebarMenu();
+  const details = useSidebarMenuItemDetails();
   const titles = {
-    wealth: itemDetails.wealth.title,
-    budget: itemDetails.budget.title,
-    review: itemDetails.review.title,
-    reports: itemDetails.reports.title,
-    schedules: itemDetails.schedules.title,
-    payees: itemDetails.payees.title,
-    tags: itemDetails.tags.title,
-    rules: itemDetails.rules.title,
-    connections: itemDetails.connections.title,
+    wealth: details.wealth.title,
+    budget: details.budget.title,
+    accounts: details.accounts.title,
+    portfolio: details.portfolio.title,
+    review: details.review.title,
+    reports: details.reports.title,
+    schedules: details.schedules.title,
+    alerts: details.alerts.title,
+    payees: details.payees.title,
+    tags: details.tags.title,
+    rules: details.rules.title,
+    connections: details.connections.title,
+    settings: details.settings.title,
   };
-  return getNavigationModel({ availableItems, sidebarItems, titles, t });
+  return getNavigationModel({
+    sidebarItems,
+    moreItems: settingsItems,
+    titles,
+    t,
+  });
 }

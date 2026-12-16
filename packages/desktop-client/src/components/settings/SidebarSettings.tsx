@@ -74,7 +74,7 @@ export function SidebarSettings() {
       <SettingsRow
         title={t('Pages')}
         description={t(
-          'Choose which pages appear in desktop navigation and drag them into the order you prefer. Pages you switch off can be found here in Settings.',
+          'Choose which pages are tabs on a wide screen and drag them into the order you prefer. Pages you switch off move to the … menu after the tabs.',
         )}
         control={
           <Button variant="bare" onPress={onResetToDefault}>

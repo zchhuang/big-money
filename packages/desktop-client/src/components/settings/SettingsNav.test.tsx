@@ -58,7 +58,6 @@ describe('SettingsNav', () => {
 
     expect(hrefs).toEqual([
       '/settings/general',
-      '/settings/schedules',
       '/settings/tags',
       '/settings/rules',
       '/settings/connections',

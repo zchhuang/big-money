@@ -39,8 +39,9 @@ test('reviews annual evidence, persists dismissal, restores and creates a schedu
     // The scan that runs by itself after an import; off in e2e runs.
     await page.evaluate(() => window.$send('schedule/discover'));
     const suggestionsFor = (count: number) =>
-      page.getByTestId('app-navigation').getByRole('link', {
-        name: new RegExp(`^Schedules\\s*, ${count} suggestions to review$`),
+      // Open on Schedules, the "…" menu carries its name and its counts.
+      page.getByTestId('app-navigation').getByRole('button', {
+        name: new RegExp(`^Schedules.*, ${count} suggestions to review$`),
       });
     const navigation = new Navigation(page);
     await navigation.goToSchedulesPage();

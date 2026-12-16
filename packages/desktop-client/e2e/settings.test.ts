@@ -40,35 +40,68 @@ test.describe('Settings', () => {
     expect(download.suggestedFilename()).toMatch(/^\d{4}-\d{2}-\d{2}-.*.zip$/);
   });
 
-  test('moves pages between the sidebar and settings', async () => {
-    await settingsPage.settings
-      .locator('label[for="toggle-sidebar-item-payees"]')
-      .click();
-    await settingsPage.settings
-      .locator('label[for="toggle-sidebar-item-schedules"]')
-      .click();
-
-    // The pages chosen in settings are the desktop top navigation.
-    const sidebar = page.getByRole('navigation', { name: 'Main navigation' });
-    await expect(sidebar.getByRole('link', { name: 'Payees' })).toBeVisible();
-    await expect(sidebar.getByRole('link', { name: 'Schedules' })).toHaveCount(
-      0,
-    );
+  test('moves pages between the tabs and the … menu', async () => {
+    // The pages chosen in settings are the desktop tabs.
+    const bar = page.getByTestId('app-navigation');
+    const toggle = (id: string) =>
+      settingsPage.settings
+        .locator(`label[for="toggle-sidebar-item-${id}"]`)
+        .click();
     await expect(
-      settingsPage.settingsNav.getByRole('link', { name: 'Schedules' }),
+      settingsPage.settingsNav.getByRole('link', { name: 'Payees' }),
     ).toBeVisible();
+    await toggle('payees');
+    await toggle('portfolio');
+    await expect(bar.getByRole('link', { name: 'Payees' })).toBeVisible();
+    await expect(bar.getByRole('link', { name: 'Portfolio' })).toHaveCount(0);
     await expect(
       settingsPage.settingsNav.getByRole('link', { name: 'Payees' }),
     ).toHaveCount(0);
 
-    await settingsPage.settingsNav
-      .getByRole('link', { name: 'Schedules' })
-      .click();
-    await expect(page).toHaveURL(/\/settings\/schedules$/);
-    await expect(settingsPage.settingsNav).toBeVisible();
+    const more = await navigation.openMorePages();
+    await expect(more.getByRole('link', { name: 'Payees' })).toHaveCount(0);
+    await more.getByRole('link', { name: 'Portfolio' }).click();
+    await expect(page).toHaveURL(/\/portfolio$/);
+    await expect(
+      bar.getByRole('button', { name: /^Portfolio\s*, current page/ }),
+    ).toBeVisible();
 
-    await sidebar.getByRole('link', { name: 'Payees' }).click();
+    await bar.getByRole('link', { name: 'Payees' }).click();
     await expect(page).toHaveURL(/\/payees$/);
+  });
+
+  test('moves tabs that do not fit into the … menu', async () => {
+    const bar = page.getByTestId('app-navigation');
+    const tabs = bar.getByRole('link');
+    await expect(tabs).toHaveCount(5);
+    await page.setViewportSize({ width: 520, height: 800 });
+    await expect(async () => {
+      expect(await tabs.count()).toBeLessThan(5);
+    }).toPass();
+
+    const more = await navigation.openMorePages();
+    // The open menu hides the bar from roles, and a resize settles in steps.
+    const shown = bar.locator('a').filter({ visible: true });
+    await expect(async () => {
+      const all = [
+        ...(await shown.allTextContents()),
+        ...(await more.getByRole('link').allTextContents()),
+      ];
+      for (const name of [
+        'Wealth',
+        'Budget',
+        'Accounts',
+        'Portfolio',
+        'Review',
+      ]) {
+        expect(all.filter(label => label === name)).toHaveLength(1);
+      }
+    }).toPass();
+    await more.getByRole('link', { name: 'Review' }).click();
+    await expect(page).toHaveURL(/\/review$/);
+    await expect(
+      bar.getByRole('button', { name: /^Review\s*, current page/ }),
+    ).toBeInViewport({ ratio: 1 });
   });
 
   test('keeps the global CSS override readable after switching themes', async () => {
@@ -137,7 +170,7 @@ test.describe('Settings', () => {
         await expect(
           page
             .getByRole('navigation', { name: 'Main navigation' })
-            .getByRole('link', { name: 'More', exact: true }),
+            .getByRole('link', { name: /^More/ }),
         ).toBeVisible();
         // The settings screen follows the window width 250 ms late and
         // remounts its sections when it switches to the phone layout, which

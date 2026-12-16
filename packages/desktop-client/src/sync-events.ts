@@ -13,7 +13,10 @@ import {
   closeAndDownloadBudget,
   uploadBudget,
 } from './budgetfiles/budgetfilesSlice';
-import { scheduleSuggestionQueries } from './components/schedules/queries';
+import {
+  overdueQueries,
+  scheduleSuggestionQueries,
+} from './components/schedules/queries';
 import { pushModal } from './modals/modalsSlice';
 import { addNotification } from './notifications/notificationsSlice';
 import type { Notification } from './notifications/notificationsSlice';
@@ -171,6 +174,17 @@ export function listenForSyncEvent(store: AppStore, queryClient: QueryClient) {
         tables.includes('payee_mapping')
       ) {
         void queryClient.invalidateQueries(scheduleSuggestionQueries.pending());
+      }
+
+      if (
+        tables.includes('transactions') ||
+        tables.includes('schedules') ||
+        tables.includes('schedules_next_date') ||
+        // A schedule's payee, account, amount and dates are its rule
+        tables.includes('rules') ||
+        tables.includes('payee_mapping')
+      ) {
+        void queryClient.invalidateQueries({ queryKey: overdueQueries.all() });
       }
     } else if (event.type === 'error') {
       let notif: Notification | null = null;

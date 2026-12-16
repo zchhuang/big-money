@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { NavLink } from 'react-router';
+import { Link, useLocation } from 'react-router';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
@@ -7,10 +7,12 @@ import { View } from '@actual-app/components/view';
 import * as Platform from '@actual-app/core/shared/platform';
 import { css } from '@emotion/css';
 
-import { UnreadCount } from './alerts/UnreadCount';
-import { ALERTS_PATH, SCHEDULES_PATH } from './navigation/navigationModel';
+import { LinkCount } from './navigation/LinkCount';
+import { MoreMenu } from './navigation/MoreMenu';
+import { findCurrentLink } from './navigation/navigationModel';
+import { navigationTabClassName } from './navigation/navigationTabStyle';
+import { useFittingTabs } from './navigation/useFittingTabs';
 import { useNavigationModel } from './navigation/useNavigationModel';
-import { SuggestionCount } from './schedules/SuggestionCount';
 import { EditableBudgetName } from './sidebar/BudgetName';
 import { Wordmark } from './Wordmark';
 
@@ -20,7 +22,11 @@ export const APP_NAVIGATION_HEIGHT = 52;
 export function AppNavigation() {
   const { isNarrowWidth } = useResponsive();
   const { t } = useTranslation();
-  const { desktop } = useNavigationModel();
+  const { pathname } = useLocation();
+  const { desktopTabs, desktopMore } = useNavigationModel();
+  const { rowRef, fittingCount } = useFittingTabs(desktopTabs.length);
+  const moreLinks = [...desktopTabs.slice(fittingCount), ...desktopMore];
+  const current = findCurrentLink([...desktopTabs, ...desktopMore], pathname);
   if (isNarrowWidth) return null;
 
   return (
@@ -49,39 +55,46 @@ export function AppNavigation() {
           data-testid="app-navigation"
           aria-label={t('Main navigation')}
           className={css({
+            '--tab-gap': '24px',
             display: 'flex',
-            gap: 24,
+            gap: 'var(--tab-gap)',
             alignSelf: 'stretch',
-            overflowX: 'auto',
             minWidth: 0,
             WebkitAppRegion: 'no-drag',
-            '@media (max-width: 900px)': { gap: 16 },
+            '@media (max-width: 900px)': { '--tab-gap': '16px' },
           })}
         >
-          {desktop.map(({ path, label }) => (
-            <NavLink
-              key={path}
-              to={path}
-              className={css({
-                display: 'flex',
-                alignItems: 'center',
-                borderBottom: '2px solid transparent',
-                color: theme.pageTextSubdued,
-                textDecoration: 'none',
-                whiteSpace: 'nowrap',
-                '&[aria-current="page"]': {
-                  borderBottomColor: theme.brand,
-                  color: theme.pageText,
-                  fontWeight: 600,
-                },
-                '&:hover': { color: theme.pageText },
-              })}
-            >
-              {label}
-              {path === ALERTS_PATH && <UnreadCount />}
-              {path === SCHEDULES_PATH && <SuggestionCount />}
-            </NavLink>
-          ))}
+          <div
+            ref={rowRef}
+            className={css({
+              display: 'flex',
+              gap: 'var(--tab-gap)',
+              minWidth: 0,
+              overflow: 'hidden',
+            })}
+          >
+            {desktopTabs.map(({ path, label }, index) => (
+              <Link
+                key={path}
+                to={path}
+                aria-current={path === current?.path ? 'page' : undefined}
+                className={navigationTabClassName}
+                // A tab with no room is in the "…" menu instead.
+                style={{
+                  visibility: index < fittingCount ? undefined : 'hidden',
+                }}
+              >
+                {label}
+                <LinkCount path={path} />
+              </Link>
+            ))}
+          </div>
+          {moreLinks.length > 0 && (
+            <MoreMenu
+              links={moreLinks}
+              current={moreLinks.find(link => link === current) ?? null}
+            />
+          )}
         </nav>
         <View
           style={{
