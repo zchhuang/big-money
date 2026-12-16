@@ -1,3 +1,5 @@
+import { areReportsShown } from '#components/reports/areReportsShown';
+
 export const SIDEBAR_MENU_ITEM_IDS = [
   'wealth',
   'budget',
@@ -121,6 +123,30 @@ export function parseSidebarMenuItems(
   }
 
   return saved;
+}
+
+/** The saved items the app offers; Reports may be hidden. */
+export function getOfferedMenuItems(
+  items: SidebarMenuItem[],
+): SidebarMenuItem[] {
+  return items.filter(item => item.id !== 'reports' || areReportsShown);
+}
+
+/**
+ * What to save after a change to the offered items: the ones left out stay
+ * behind the item they followed, so they come back where they were.
+ */
+export function keepUnofferedItems(
+  changed: SidebarMenuItem[],
+  saved: SidebarMenuItem[],
+): SidebarMenuItem[] {
+  const result = [...changed];
+  for (const [index, item] of saved.entries()) {
+    if (result.some(({ id }) => id === item.id)) continue;
+    const previousId = saved[index - 1]?.id;
+    result.splice(result.findIndex(({ id }) => id === previousId) + 1, 0, item);
+  }
+  return result;
 }
 
 export function parseSidebarStartPage(

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 
 import * as Platform from '@actual-app/core/shared/platform';
 
+import { areReportsShown } from '#components/reports/areReportsShown';
 import { useNavigate } from '#hooks/useNavigate';
 
 export function GlobalKeys() {
@@ -18,7 +19,7 @@ export function GlobalKeys() {
             void navigate('/budget');
             break;
           case '2':
-            void navigate('/reports');
+            if (areReportsShown) void navigate('/reports');
             break;
           case '3':
             void navigate('/accounts');

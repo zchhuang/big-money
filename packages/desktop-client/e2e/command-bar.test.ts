@@ -55,18 +55,18 @@ test.describe('Command bar', () => {
     await expect(commandBar).toBeVisible();
     await expect(commandBar).toHaveValue('');
 
-    // Search and navigate to reports
+    // Reports is hidden, so nothing matches it.
     await commandBar.fill('reports');
+    await expect(page.getByText('No results found')).toBeVisible();
+
+    // Search and navigate to Wealth
+    await commandBar.fill('wealth');
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('reports-page')).toBeVisible();
-    await expect(page.getByText('Loading reports...')).not.toBeVisible({
-      timeout: 10000, // Wait for 10 seconds max for reports to load
-    }); // wait for screen to load
+    await expect(page.getByTestId('net-worth')).toBeVisible();
 
     // Navigate to schedule page
     await page.keyboard.press('ControlOrMeta+k');
-    // Wealth, Budget, Review, Reports, then Schedules
-    await page.keyboard.press('ArrowDown');
+    // Wealth, Budget, Review, then Schedules
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');

@@ -2,6 +2,7 @@ import {
   getDefaultSidebarMenuItems,
   getSidebarMenuItemPath,
   isInMobileSettingsNav,
+  keepUnofferedItems,
   moveSidebarMenuItem,
   parseSidebarMenuItems,
   parseSidebarStartPage,
@@ -164,6 +165,37 @@ describe('moveSidebarMenuItem', () => {
     expect(moveSidebarMenuItem(items, 'budget', 'unknown', 'after')).toBe(
       items,
     );
+  });
+});
+
+describe('keepUnofferedItems', () => {
+  const pick = (...ids: string[]) =>
+    ids.map(id => {
+      const item = getDefaultSidebarMenuItems().find(entry => entry.id === id);
+      if (!item) throw new Error(`No menu item ${id}`);
+      return item;
+    });
+  const ids = (items: { id: string }[]) => items.map(item => item.id);
+
+  it.each([
+    {
+      place: 'first',
+      saved: ['reports', 'wealth', 'budget'],
+      expected: ['reports', 'budget', 'wealth'],
+    },
+    {
+      place: 'after the page it followed',
+      saved: ['wealth', 'reports', 'budget'],
+      expected: ['budget', 'wealth', 'reports'],
+    },
+  ])('keeps a hidden page $place when the rest move', ({ saved, expected }) => {
+    const changed = pick('budget', 'wealth');
+    expect(ids(keepUnofferedItems(changed, pick(...saved)))).toEqual(expected);
+  });
+
+  it('adds nothing when every page is there, as after a reset', () => {
+    const items = getDefaultSidebarMenuItems();
+    expect(keepUnofferedItems(items, [...items].reverse())).toEqual(items);
   });
 });
 

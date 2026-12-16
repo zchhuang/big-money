@@ -1025,6 +1025,9 @@ an integration accounts for both local records and provider access/billing.
   `/budget` shows spending by group over time. `/wealth/moved` explains a month's
   change. Not built: upcoming obligations and projections. The past balance
   of a connected loan is unknown until daily balances are read here.
+  **Reports is hidden (2026-12-15, owner's decision)** until the owner picks one
+  of three new designs: no menu offers it, its code and saved reports are kept,
+  and `/reports` still opens. `areReportsShown.ts` brings it back.
 - **W9.2 — Planning:** savings goals, debt-paydown scenarios, expected income,
   reimbursement follow-up, and an actionable review inbox.
 

@@ -1,7 +1,9 @@
 import type { SyncedPrefs } from '@actual-app/core/types/prefs';
 
 import {
+  getOfferedMenuItems,
   getSidebarMenuItemPath,
+  keepUnofferedItems,
   parseSidebarMenuItems,
   parseSidebarStartPage,
 } from '#components/sidebar/sidebarMenu';
@@ -18,7 +20,8 @@ export function useSidebarMenu() {
   const [itemsPref] = useSyncedPref('sidebar-menu-items');
   const [startPagePref] = useSyncedPref('sidebar-start-page');
 
-  const items = parseSidebarMenuItems(itemsPref);
+  const savedItems = parseSidebarMenuItems(itemsPref);
+  const items = getOfferedMenuItems(savedItems);
   const sidebarItems = items.filter(item => !item.hidden);
   const settingsItems = items.filter(item => item.hidden);
 
@@ -34,7 +37,11 @@ export function useSidebarMenu() {
   };
 
   const saveItems = (newItems: SidebarMenuItem[]) => {
-    savePrefs({ 'sidebar-menu-items': JSON.stringify(newItems) });
+    savePrefs({
+      'sidebar-menu-items': JSON.stringify(
+        keepUnofferedItems(newItems, savedItems),
+      ),
+    });
   };
 
   const saveStartPage = (newStartPage: SidebarMenuItemId) => {
