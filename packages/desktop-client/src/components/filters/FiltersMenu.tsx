@@ -48,6 +48,7 @@ import { CompactFiltersButton } from './CompactFiltersButton';
 import { FiltersButton } from './FiltersButton';
 import { OpButton } from './OpButton';
 import { PayeeFilter } from './PayeeFilter';
+import { shouldCloseFilter } from './shouldCloseFilter';
 import { subfieldFromFilter } from './subfieldFromFilter';
 import { subfieldToOptions } from './subfieldToOptions';
 import { updateFilterReducer } from './updateFilterReducer';
@@ -63,8 +64,6 @@ type FilterReducerAction =
 type AmountInputRef = HTMLInputElement & {
   getCurrentAmount: () => IntegerAmount;
 };
-
-let isDatepickerClick = false;
 
 const PARSE_REFERENCE_DATE = new Date(0);
 
@@ -571,8 +570,10 @@ function ConfigureField<T extends RuleConditionEntity>({
  */
 type FilterButtonProps<T extends RuleConditionEntity> = {
   onApply: (cond: T) => void;
-  compact: boolean;
-  hover: boolean;
+  compact?: boolean;
+  hover?: boolean;
+  /** What the button says, when not "Filter". */
+  label?: string;
   /** Fields hidden from the picker unless allowed by `include`. */
   exclude?: string[];
   /** If both are provided, `include` acts as the allowlist before `exclude` is applied. */
@@ -602,8 +603,9 @@ function shouldShowFilterField(
  */
 export function FilterButton<T extends RuleConditionEntity>({
   onApply,
-  compact,
-  hover,
+  compact = false,
+  hover = false,
+  label,
   exclude,
   include,
 }: FilterButtonProps<T>) {
@@ -756,7 +758,10 @@ export function FilterButton<T extends RuleConditionEntity>({
               onPress={() => dispatch({ type: 'select-field' })}
             />
           ) : (
-            <FiltersButton onPress={() => dispatch({ type: 'select-field' })} />
+            <FiltersButton
+              label={label}
+              onPress={() => dispatch({ type: 'select-field' })}
+            />
           )}
         </Tooltip>
       </View>
@@ -783,31 +788,7 @@ export function FilterButton<T extends RuleConditionEntity>({
         onOpenChange={() => {
           dispatch({ type: 'close' });
         }}
-        shouldCloseOnInteractOutside={element => {
-          // Datepicker selections for some reason register 2x clicks
-          // We want to keep the popover open after selecting a date.
-          // So we ignore the "close" event on selection + the subsequent event.
-          // @ts-expect-error - fix me
-          if (element.dataset.pikaYear) {
-            isDatepickerClick = true;
-            return false;
-          }
-          if (isDatepickerClick) {
-            isDatepickerClick = false;
-            return false;
-          }
-
-          if (
-            element instanceof HTMLElement &&
-            (element.closest('[data-testid="account-autocomplete-modal"]') ||
-              element.closest('[data-testid="payee-autocomplete-modal"]') ||
-              element.closest('[data-testid="category-autocomplete-modal"]'))
-          ) {
-            return false;
-          }
-
-          return true;
-        }}
+        shouldCloseOnInteractOutside={shouldCloseFilter}
         style={{
           width: 275,
           padding: 15,

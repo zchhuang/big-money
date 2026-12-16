@@ -47,7 +47,11 @@ type AccountGroupHeaderProps = {
   failedCount: number;
   showSyncDot: boolean;
   isDropZoneActive: boolean;
-  renderFigure?: (accounts: AccountEntity[]) => ReactNode;
+  /** `account` is given for the row of one, not for a group of one. */
+  renderFigure?: (
+    accounts: AccountEntity[],
+    account?: AccountEntity,
+  ) => ReactNode;
   renderDetail?: (account: AccountEntity) => ReactNode;
 };
 
@@ -210,7 +214,7 @@ export function AccountGroupHeader({
           key={treeKeys.account(account.id)}
           account={account}
           showSyncDot={showSyncDot}
-          figure={renderFigure?.([account])}
+          figure={renderFigure?.([account], account)}
           detail={renderDetail?.(account)}
         />
       ))}

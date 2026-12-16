@@ -462,7 +462,8 @@ last, with arrows to the months before it.
 ### Accounts
 
 Layout B, decided by the owner on 2026-12-15, comes in parts (W9.1). Built so
-far: the account list, the totals line and the table. Filters and phone follow.
+far: the account list, the totals line, the table and the filters. The phone
+follows.
 
 - **Account list:** 300px on the left of every account page from 1100px. All
   accounts, then On budget and Off budget, then each type in the balance
@@ -471,6 +472,15 @@ far: the account list, the totals line and the table. Filters and phone follow.
 - **One set of figures:** types, balances and totals are Wealth's own, today's,
   in the list and in the header of the page beside it. An unknown balance says
   "unknown", and every total above it says how many it leaves out.
+  An account with transactions in Review says "2 to review" in Bullion under
+  its balance.
+- **Filters:** a row of outlined buttons over the table: Account, Date,
+  Category, Amount, "Needs category" and "To review" with their counts, More
+  filters (every other field and the saved ones), then the search. A set one
+  has a Bullion border, says what it is set to and has its own ×. Counts follow
+  the other filters. Filters without a button, "all" or "any", and "Clear all
+  filters" are on the line below. With no match the table says so and offers
+  to clear.
 - **Totals line:** right-aligned under the filters: how many transactions, out,
   in. They cover everything the filters and search match, not only the rows
   loaded, and come from the database. Transfers between the owner's own
@@ -488,7 +498,8 @@ far: the account list, the totals line and the table. Filters and phone follow.
   amount, then the state: a filled dot is cleared, a hollow one is not, a lock is
   reconciled. Money out is Outflow and money in is Inflow; transfers, starting
   balances and value changes are Chalk. Words say what is open: "? needs
-  category" in Bullion, "Split in 2", "pending". Date, group and running balance
+  category" in Bullion, "Food ? check" for a category that is only suggested,
+  "Split in 2", "pending". Date, group and running balance
   are columns that can be turned on.
 - **Amount:** "out" or "in" beside the amount being edited swaps its direction.
 - **Expected:** the scheduled payments are one dashed line at the top with how

@@ -108,7 +108,7 @@ test('times the account pages on a large budget', async ({ page }) => {
         // rows can be expected payments, which have no fields to edit.
         const before = await rows
           .filter({ hasText: /load \d+/ })
-          .nth(2)
+          .first()
           .getByTestId('notes')
           .innerText();
         const note = rows

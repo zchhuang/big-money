@@ -5,7 +5,8 @@ import type { DayFigures } from '@actual-app/core/server/transactions/figures';
 import type { Query } from '@actual-app/core/shared/query';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
-const KEY = ['transaction-figures'];
+/** Asked again whenever a transaction changes, with what starts like it. */
+export const TRANSACTION_FIGURES_KEY = ['transaction-figures'];
 
 /**
  * What every transaction a query matches moved, per day, newest first.
@@ -18,7 +19,7 @@ export function useTransactionFigures(
   const filterExpressions = query?.serialize().filterExpressions ?? [];
 
   const { data } = useQuery({
-    queryKey: [...KEY, filterExpressions],
+    queryKey: [...TRANSACTION_FIGURES_KEY, filterExpressions],
     queryFn: () =>
       send('transactions-figures', { query: { filterExpressions } }),
     enabled: query !== null,
@@ -28,7 +29,9 @@ export function useTransactionFigures(
     () =>
       listen('sync-event', event => {
         if (event.type === 'applied') {
-          void queryClient.invalidateQueries({ queryKey: KEY });
+          void queryClient.invalidateQueries({
+            queryKey: TRANSACTION_FIGURES_KEY,
+          });
         }
       }),
     [queryClient],

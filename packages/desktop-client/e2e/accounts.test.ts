@@ -7,6 +7,40 @@ import { AccountPage } from './page-models/account-page';
 import { ConfigurationPage } from './page-models/configuration-page';
 import { Navigation } from './page-models/navigation';
 
+/**
+ * Adds four purchases to HSBC, "waiting 0" to "waiting 3". Two alike are
+ * categorized in Review, which suggests the same for the third; the last has
+ * no suggestion. Returns the account's ID.
+ */
+async function addWaiting(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const { $send: send } = window as unknown as {
+      $send: (name: string, args?: unknown) => Promise<never>;
+    };
+    type Named = { id: string; name: string; transfer_acct?: string };
+    const accounts: Named[] = await send('accounts-get');
+    const payees: Named[] = await send('payees-get');
+    const categories: { list: Named[] } = await send('get-categories');
+    const hsbc = accounts.find(({ name }) => name === 'HSBC')!.id;
+    const [known, other] = payees.filter(payee => !payee.transfer_acct);
+    const added = [known, known, known, other].map((payee, index) => ({
+      id: crypto.randomUUID(),
+      account: hsbc,
+      payee: payee.id,
+      date: `2016-12-${20 + index}`,
+      amount: -1000 - index,
+      notes: `waiting ${index}`,
+    }));
+    await send('transactions-batch-update', { added });
+    const food = categories.list.find(({ name }) => name === 'Food')!.id;
+    await send('categorization-approve', {
+      items: added.slice(0, 2).map(({ id }) => ({ id, category: food })),
+      seen: true,
+    });
+    return hsbc;
+  });
+}
+
 test.describe('Accounts', () => {
   let page: Page;
   let navigation: Navigation;
@@ -152,6 +186,120 @@ test.describe('Accounts', () => {
     await page.getByPlaceholder('Search').fill('lunch');
     await expect(figures).toHaveText('1 transactionout−15.00in0.00');
     await expect(page.getByText('Filtered balance:')).toContainText('15.00');
+  });
+
+  test('filters with a button each, and shows what waits in Review', async () => {
+    const button = (name: string | RegExp) =>
+      page.getByTestId('filter-bar').getByRole('button', { name });
+    accountPage = new AccountPage(page);
+    const rows = accountPage.transactionTableRow;
+    const figures = page.getByTestId('transaction-figures');
+    const account = await addWaiting(page);
+
+    await page.goto('/accounts');
+    const list = page.getByTestId('account-list');
+    await expect(
+      list.getByRole('row', { name: 'HSBC', exact: true }),
+    ).toContainText('2 to review');
+    await expect(button('To review')).toHaveText('To review2');
+    await expect(button('Needs category')).toHaveText('Needs category1');
+
+    await button('To review').click();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: 'waiting 2' })).toContainText(
+      'Food ? check',
+    );
+    await expect(rows.filter({ hasText: 'waiting 3' })).toContainText(
+      '? needs category',
+    );
+    await button('Needs category').click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('waiting 3');
+
+    // Another account keeps the other filters.
+    await button('Account').click();
+    await page.getByPlaceholder('Find an account').fill('hsbc');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/accounts/${account}$`));
+    await expect(accountPage.accountName).toHaveText('HSBC');
+    await expect(rows).toHaveCount(1);
+
+    await button('Amount').click();
+    await page.getByRole('button', { name: 'Money in' }).click();
+    await expect(page.getByText('No transactions match these')).toBeVisible();
+    await page
+      .getByRole('button', { name: 'Clear all filters' })
+      .first()
+      .click();
+    await expect(button('Amount')).toHaveText('Amount');
+    await expect(button('Needs category')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+
+    await button(/^Category/).click();
+    await expect(
+      page.getByRole('button', { name: /^Food/ }).last(),
+    ).toContainText(/[1-9]/);
+    await page.getByPlaceholder('Find a category').fill('foo');
+    await page.keyboard.press('Enter');
+    await expect(button(/^Category: Food/)).toBeVisible();
+    await page.getByPlaceholder('Search').fill('waiting');
+    await expect(figures).toContainText('2 transactions');
+    await button('Clear the filter: Category').click();
+    await expect(figures).toContainText('4 transactions');
+  });
+
+  test('categorizes all of what the filters show, and nothing else', async () => {
+    await addWaiting(page);
+    accountPage = new AccountPage(page);
+    const rows = accountPage.transactionTableRow;
+    const bar = page.getByTestId('filter-bar');
+
+    // Two have a suggestion; only one of them is from this month.
+    await page.evaluate(async () => {
+      const { $send: send } = window as unknown as {
+        $send: (name: string, args?: unknown) => Promise<never>;
+      };
+      type Item = { id: string; notes: string | null; account: string };
+      type Payee = { id: string; transfer_acct?: string };
+      const { items }: { items: Item[] } = await send('categorization-queue');
+      const payees: Payee[] = await send('payees-get');
+      await send('transactions-batch-update', {
+        added: [
+          {
+            id: crypto.randomUUID(),
+            account: items[0].account,
+            payee: payees.find(payee => !payee.transfer_acct)!.id,
+            date: '2017-01-01',
+            amount: -4321,
+            notes: 'waiting now',
+          },
+        ],
+      });
+    });
+    await page.goto('/accounts');
+    await bar.getByRole('button', { name: 'To review' }).click();
+    await expect(rows.filter({ hasText: '? check' })).toHaveCount(2);
+    await expect(rows).toHaveCount(3);
+    await bar.getByRole('button', { name: 'Date' }).click();
+    await page.getByRole('button', { name: 'This month' }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('waiting now');
+
+    await page.getByRole('button', { name: 'Categorize all' }).click();
+    await expect(page.getByText('No transactions match these')).toBeVisible();
+    await page
+      .getByRole('button', { name: 'Clear all filters' })
+      .first()
+      .click();
+    await page.getByPlaceholder('Search').fill('waiting');
+    await expect(rows).toHaveCount(5);
+    const category = (notes: string) =>
+      rows.filter({ hasText: notes }).getByTestId('category');
+    await expect(category('waiting now')).toHaveText('Food');
+    await expect(category('waiting 2')).toHaveText('Food ? check');
+    await expect(category('waiting 3')).toHaveText('? needs category');
   });
 
   test('moves an account within its type with the keyboard', async () => {
