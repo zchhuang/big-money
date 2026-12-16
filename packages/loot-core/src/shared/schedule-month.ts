@@ -127,12 +127,6 @@ export function getScheduleMonth({
   const first = monthUtils.firstDayOfMonth(month);
   const last = monthUtils.lastDayOfMonth(month);
   const isCurrentMonth = today >= first && today <= last;
-  const bySchedule = new Map<string, ScheduleTransaction[]>();
-  for (const transaction of transactions) {
-    const others = bySchedule.get(transaction.schedule) ?? [];
-    bySchedule.set(transaction.schedule, [...others, transaction]);
-  }
-
   // The current month takes on what is still owed from before it.
   const isInMonth = ({ date, state }: ScheduleOccurrence) =>
     date >= first ? date <= last : isCurrentMonth && state === 'overdue';
@@ -141,7 +135,7 @@ export function getScheduleMonth({
     .flatMap(schedule =>
       getOccurrences({
         schedule,
-        transactions: bySchedule.get(schedule.id) ?? [],
+        transactions,
         flow: getFlow(schedule, transferPayees),
         start: first,
         end: last,
@@ -195,6 +189,77 @@ function getFlow(
     : 'payment';
 }
 
+type SchedulePayments = {
+  payments: ScheduleTransaction[];
+  byDate: Map<string, ScheduleTransaction[]>;
+  others: ScheduleTransaction[];
+};
+
+/**
+ * What was worked out for a list of transactions, for as long as the list is in
+ * use: every month and view asks the same of it. Like everything read from a
+ * query, the list and the schedules are replaced when they change, not edited.
+ */
+const readLists = new WeakMap<
+  readonly ScheduleTransaction[],
+  {
+    bySchedule: Map<string, ScheduleTransaction[]>;
+    read: WeakMap<MonthSchedule, SchedulePayments>;
+  }
+>();
+
+/** A schedule's payments and the date each is for, over its whole history. */
+function readPayments(
+  schedule: MonthSchedule,
+  transactions: readonly ScheduleTransaction[],
+): SchedulePayments {
+  let list = readLists.get(transactions);
+  if (list == null) {
+    const bySchedule = new Map<string, ScheduleTransaction[]>();
+    for (const transaction of transactions) {
+      const others = bySchedule.get(transaction.schedule);
+      if (others) {
+        others.push(transaction);
+      } else {
+        bySchedule.set(transaction.schedule, [transaction]);
+      }
+    }
+    list = { bySchedule, read: new WeakMap() };
+    readLists.set(transactions, list);
+  }
+  const known = list.read.get(schedule);
+  if (known) {
+    return known;
+  }
+
+  const { next_date } = schedule;
+  const payments = getPayments(
+    schedule,
+    list.bySchedule.get(schedule.id) ?? [],
+  );
+  const periodDays = getPeriodDays(schedule);
+  const range = getMatchingRange(payments, periodDays);
+  const ends = [next_date, range?.start, range?.end]
+    .filter(date => date != null)
+    .sort();
+  const result = {
+    payments,
+    ...matchPayments({
+      payments,
+      dates: range ? getDates(schedule, ends[0], ends[ends.length - 1]) : [],
+      periodDays,
+      waitingDate: next_date,
+      firstDate:
+        typeof schedule._date === 'object'
+          ? (schedule._date?.start ?? null)
+          : null,
+      expectedAmount: getExpectedAmount(schedule).amount,
+    }),
+  };
+  list.read.set(schedule, result);
+  return result;
+}
+
 /** A schedule's dates from `start` to `end`, and what is owed from before. */
 function getOccurrences({
   schedule,
@@ -212,24 +277,12 @@ function getOccurrences({
   today: string;
 }): ScheduleOccurrence[] {
   const { next_date } = schedule;
-  const payments = getPayments(schedule, transactions);
-  const periodDays = getPeriodDays(schedule);
-  const range = getMatchingRange(payments, periodDays);
-  const ends = [start, end, next_date, range?.start, range?.end]
-    .filter(date => date != null)
-    .sort();
-  const dates = getDates(schedule, ends[0], ends[ends.length - 1]);
-  const { byDate, others } = matchPayments({
-    payments,
-    dates,
-    periodDays,
-    waitingDate: next_date,
-    firstDate:
-      typeof schedule._date === 'object'
-        ? (schedule._date?.start ?? null)
-        : null,
-    expectedAmount: getExpectedAmount(schedule).amount,
-  });
+  const { payments, byDate, others } = readPayments(schedule, transactions);
+  const dates = getDates(
+    schedule,
+    next_date != null && next_date < start ? next_date : start,
+    next_date != null && next_date > end ? next_date : end,
+  );
 
   // Nothing says which way a schedule without an amount goes until money moves.
   const latest = payments.reduce<ScheduleTransaction | null>(
