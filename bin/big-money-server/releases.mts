@@ -47,6 +47,7 @@ export function paths(home: string) {
     dataBefore: path.join(home, 'data.before-update'),
     dataFailed: path.join(home, 'data.failed-update'),
     lock: path.join(home, 'update.lock'),
+    skipped: path.join(home, 'skipped-version.txt'),
   };
 }
 
@@ -120,6 +121,11 @@ export function createReleases({
   function currentCommit() {
     const release = readLink(at.current);
     return release ? git(release, 'rev-parse', 'HEAD') : null;
+  }
+
+  /** The version that last failed or was undone: not one to retry unasked. */
+  function skippedCommit() {
+    return existsSync(at.skipped) ? readFileSync(at.skipped, 'utf8') : null;
   }
 
   /** The commit `ref` names on GitHub now. */
@@ -209,7 +215,12 @@ export function createReleases({
       log(`Building ${commit.slice(0, 9)} while the server keeps running`);
       const release = prepare(commit);
       log('Switching over');
-      if (await switchTo(release)) return { outcome: 'updated', commit };
+      if (await switchTo(release)) {
+        rmSync(at.skipped, { force: true });
+        return { outcome: 'updated', commit };
+      }
+      writeFileSync(at.skipped, commit);
+      prune();
       return { outcome: 'rolled-back', commit: before ?? '', failed: commit };
     });
   }
@@ -231,12 +242,12 @@ export function createReleases({
         );
       }
       const commit = git(previous, 'rev-parse', 'HEAD');
-      if (await switchTo(previous)) return { outcome: 'updated', commit };
-      return {
-        outcome: 'rolled-back',
-        commit: git(current, 'rev-parse', 'HEAD'),
-        failed: commit,
-      };
+      const undone = git(current, 'rev-parse', 'HEAD');
+      if (await switchTo(previous)) {
+        writeFileSync(at.skipped, undone);
+        return { outcome: 'updated', commit };
+      }
+      return { outcome: 'rolled-back', commit: undone, failed: commit };
     });
   }
 
@@ -252,5 +263,12 @@ export function createReleases({
     return commit;
   }
 
-  return { adopt, currentCommit, deploy, resolveCommit, undo };
+  return {
+    adopt,
+    currentCommit,
+    deploy,
+    resolveCommit,
+    skippedCommit,
+    undo,
+  };
 }

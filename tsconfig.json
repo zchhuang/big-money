@@ -30,7 +30,7 @@
     // Used for temp builds
     "outDir": "build",
     "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
     "module": "es2022",
     // Until/if we build using tsc
     "noEmit": true

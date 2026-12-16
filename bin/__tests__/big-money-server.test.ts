@@ -113,7 +113,7 @@ describe('updating the server', () => {
 
   it('puts the old version and its data back when the new one fails', async () => {
     const server = setUp();
-    server.commit('broken');
+    const broken = server.commit('broken');
     expect((await server.deployMain()).outcome).toBe('rolled-back');
     expect(server.version()).toBe('one');
     expect(server.isUp()).toBe(true);
@@ -122,6 +122,11 @@ describe('updating the server', () => {
     expect(
       readFileSync(path.join(server.home, 'data.failed-update/ledger'), 'utf8'),
     ).toBe('mine,broken');
+    expect(server.releases.skippedCommit()).toBe(broken);
+    expect(readdirSync(path.join(server.home, 'releases'))).toHaveLength(1);
+    server.commit('three');
+    await server.deployMain();
+    expect(server.releases.skippedCommit()).toBeNull();
   });
 
   it('leaves the running server alone when the build fails', async () => {
@@ -138,11 +143,12 @@ describe('updating the server', () => {
     const server = setUp();
     server.commit('two');
     await server.deployMain();
-    server.commit('three');
+    const three = server.commit('three');
     await server.deployMain();
     expect(readdirSync(path.join(server.home, 'releases'))).toHaveLength(2);
     expect((await server.releases.undo()).outcome).toBe('updated');
     expect(server.version()).toBe('two');
+    expect(server.releases.skippedCommit()).toBe(three);
   });
 
   it('refuses to go back past a change to how data is stored', async () => {

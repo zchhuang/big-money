@@ -160,6 +160,12 @@ async function deploy(args: string[], isNightly: boolean) {
   const { releases } = openReleases();
   const ref = args.find(arg => !arg.startsWith('--')) ?? 'main';
   const commit = releases.resolveCommit(ref);
+  if (isNightly && commit === releases.skippedCommit()) {
+    record(
+      `Did not update to ${commit.slice(0, 9)}: it failed or was undone before. Nightly updates go on with the next version.`,
+    );
+    return;
+  }
   if (commit !== releases.currentCommit() && !args.includes('--skip-checks')) {
     const problem = await fetchChecksProblem(REPOSITORY, commit);
     if (problem) {
