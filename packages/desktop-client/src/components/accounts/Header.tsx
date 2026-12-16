@@ -337,15 +337,15 @@ export function AccountHeader({
               <Trans>Add New</Trans>
             </Button>
           )}
-          <View style={{ flexShrink: 0 }}>
-            {/* @ts-expect-error fix me */}
-            <FilterButton onApply={onApplyFilter} />
-          </View>
           <CategorizeAllButton
             query={shownQuery}
             isCategorizing={isCategorizing}
             onPress={onCategorizeAll}
           />
+          <View style={{ flexShrink: 0 }}>
+            {/* @ts-expect-error fix me */}
+            <FilterButton onApply={onApplyFilter} />
+          </View>
           <View style={{ flex: 1 }} />
 
           <Search

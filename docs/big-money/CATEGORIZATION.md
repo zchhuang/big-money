@@ -70,7 +70,7 @@ before the answer comes changes nothing.
 ### Categorize in Accounts
 
 An account page does the same for its own list, without opening Review (on a
-computer; a phone has Review). **Categorize all**, in the toolbar, takes
+computer; a phone has Review). **Categorize all**, beside Add New, takes
 everything the page's filters and search show, loaded or not, and is there only
 while some of it needs a category. **Categorize**, in the bar for selected rows,
 takes those; a split transaction stands for its parts.
