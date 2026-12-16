@@ -18,6 +18,10 @@ opens its transactions, not where it is edited.
   the key a search made while one is open would do nothing.
 - The total was removed from the Accounts row: the demo's 43,108 there is
   41,508 on the accounts pages, which count differently.
+- A result or a link opens the page it names, never the view last open there,
+  which is what the tabs do (`lastViewOf`).
+- "Ask about every bank transaction" is hidden until AI is on or set up; until
+  then its result goes to AI suggestions.
 - **Checks:** see the pull request. Links were tried in an Electron build
   against a test server: before sign-up, while open, after closing the window,
   and a refused one. A link sent by macOS itself to an installed app was not

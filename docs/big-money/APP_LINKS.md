@@ -26,7 +26,7 @@ open "bigmoney://budget"
 In Raycast, a Quicklink to `bigmoney://search?q={Query}` searches the app from
 anywhere.
 
-Settings: `general`, `advanced`, `experimental`, and the names in
+Settings: `general`, `categories`, `advanced`, `experimental`, and the names in
 [settingsAnchors.ts](../../packages/desktop-client/src/components/settings/settingsAnchors.ts),
 such as `server-backups`, `phone-notifications` and `themes`.
 

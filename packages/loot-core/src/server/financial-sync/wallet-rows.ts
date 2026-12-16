@@ -1,5 +1,5 @@
-import { createPayee } from '#server/accounts/payees';
 import * as db from '#server/db';
+import { payeeForBankName } from '#server/payees/bank-names';
 import type {
   LedgerPlan,
   LedgerPlanTransfer,
@@ -327,7 +327,7 @@ export async function writeWalletRows(
       if (!row) {
         await db.insertTransaction({
           ...fields,
-          payee: await createPayee(transaction.imported_payee),
+          payee: await payeeForBankName(transaction.imported_payee),
         });
         added++;
         continue;
@@ -341,7 +341,7 @@ export async function writeWalletRows(
         // Deleted by the sync, or under an earlier link: the same row again.
         await db.updateTransaction({
           ...fields,
-          payee: await createPayee(transaction.imported_payee),
+          payee: await payeeForBankName(transaction.imported_payee),
           transfer_id: null,
           category: null,
           notes: null,

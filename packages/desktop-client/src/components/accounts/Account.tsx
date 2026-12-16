@@ -298,7 +298,8 @@ type AccountInternalState = {
     prevField?: string | undefined;
     prevAscDesc?: 'asc' | 'desc' | undefined;
   } | null;
-  filteredAmount: null | number;
+  /** Everything the page's filters and search match, loaded or not. */
+  shownQuery: Query | null;
 };
 
 export type TableRef = RefObject<{
@@ -343,7 +344,7 @@ class AccountInternal extends PureComponent<
       nameError: '',
       isAdding: false,
       sort: null,
-      filteredAmount: null,
+      shownQuery: null,
     };
   }
 
@@ -489,6 +490,12 @@ class AccountInternal extends PureComponent<
       this.paged.unsubscribe();
     }
 
+    this.setState({
+      shownQuery: this.state.showReconciled
+        ? query
+        : query.filter({ reconciled: { $eq: false } }),
+    });
+
     // Filter out reconciled transactions if they are hidden
     // and we're not showing balances.
     if (
@@ -504,9 +511,7 @@ class AccountInternal extends PureComponent<
         const firstLoad = prevData == null;
 
         // Fast path for optimistic updates (e.g. field edits): skip the
-        // expensive aggregate DB queries (calculateBalances, getFilteredAmount)
-        // and just update the transaction list in state directly. Balances and
-        // filteredAmount will be refreshed on the next full DB-driven onData.
+        // rest and just update the transaction list in state directly.
         if (this._isOptimisticUpdate) {
           this._isOptimisticUpdate = false;
           const transactionsSnapshot = data;
@@ -548,7 +553,6 @@ class AccountInternal extends PureComponent<
         const balances = this.state.showBalances
           ? await this.calculateBalances()
           : null;
-        const filteredAmount = await this.getFilteredAmount();
         this.setState(
           {
             transactions: data,
@@ -556,7 +560,6 @@ class AccountInternal extends PureComponent<
             loading: false,
             workingHard: false,
             balances,
-            filteredAmount,
           },
           () => {
             if (firstLoad) {
@@ -1060,17 +1063,6 @@ class AccountInternal extends PureComponent<
       query: this.makeRootTransactionsQuery().calculate({ $sum: '$amount' }),
     } as const;
   }
-
-  getFilteredAmount = async () => {
-    if (!this.paged) {
-      return 0;
-    }
-
-    const { data: amount } = await aqlQuery(
-      this.paged.query.calculate({ $sum: '$amount' }),
-    );
-    return amount;
-  };
 
   isNew = (id: TransactionEntity['id']) => {
     return this.props.newTransactions.includes(id);
@@ -1786,7 +1778,7 @@ class AccountInternal extends PureComponent<
       balances,
       showCleared,
       showReconciled,
-      filteredAmount,
+      shownQuery,
     } = this.state;
 
     const account = accounts.find(account => account.id === accountId);
@@ -1859,7 +1851,7 @@ class AccountInternal extends PureComponent<
                 showReconciled={showReconciled ?? false}
                 showEmptyMessage={showEmptyMessage ?? false}
                 balanceQuery={balanceQuery}
-                filteredAmount={filteredAmount}
+                shownQuery={shownQuery}
                 isFiltered={transactionsFiltered ?? false}
                 isSorted={this.state.sort !== null}
                 reconcileAmount={reconcileAmount}

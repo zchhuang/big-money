@@ -47,6 +47,7 @@ import { SettingsGroup } from './SettingsGroup';
 import { SettingsNav } from './SettingsNav';
 import { SettingsRow } from './SettingsRow';
 import { SidebarSettings } from './SidebarSettings';
+import { StandardCategories } from './StandardCategories';
 import { ThemeSettings } from './Themes';
 import { useScrollToSetting } from './useScrollToSetting';
 
@@ -306,6 +307,16 @@ export function GeneralSettings() {
         {isElectron() && <Backups />}
         <ExportBudget />
       </SettingsGroup>
+    </SettingsSections>
+  );
+}
+
+export function CategorySettings() {
+  const { t } = useTranslation();
+
+  return (
+    <SettingsSections title={t('Categories')}>
+      <StandardCategories />
     </SettingsSections>
   );
 }

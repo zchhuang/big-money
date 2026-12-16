@@ -7,6 +7,7 @@ const SETTINGS_PAGE_BY_ANCHOR = {
   'budget-type': 'general',
   'phone-notifications': 'general',
   'ai-suggestions': 'general',
+  'ai-all-names': 'general',
   authentication: 'general',
   encryption: 'general',
   'server-backups': 'general',

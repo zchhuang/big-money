@@ -9,6 +9,11 @@ import * as db from '#server/db';
 import { TRANSACTION_SORT_INCREMENT } from '#server/db/sort';
 import { TransactionError } from '#server/errors';
 import { runMutator } from '#server/mutators';
+import {
+  createBankNameLookup,
+  isTidyingBankNames,
+} from '#server/payees/bank-names';
+import type { BankNameLookup } from '#server/payees/bank-names';
 import { post } from '#server/post';
 import { getServer } from '#server/server-config';
 import { batchMessages } from '#server/sync';
@@ -18,6 +23,7 @@ import {
   defaultMappings,
   mappingsFromString,
 } from '#server/util/custom-sync-mapping';
+import { tidyBankName } from '#shared/bank-names';
 import * as monthUtils from '#shared/months';
 import { q } from '#shared/query';
 import {
@@ -397,10 +403,19 @@ async function downloadEnableBankingTransactions(
   };
 }
 
-async function resolvePayee(trans, payeeName, payeesToCreate) {
+async function resolvePayee(
+  trans,
+  payeeName: string,
+  payeesToCreate,
+  { tidy, find }: { tidy: boolean; find: BankNameLookup },
+) {
   if (trans.payee == null && payeeName) {
+    const owner = find(payeeName);
+    if (owner) return owner.payeeId;
+    if (tidy) payeeName = tidyBankName(payeeName);
+
     // First check our registry of new payees (to avoid a db access)
-    // then check the db for existing payees
+    // then check the db for existing payees, transfers included
     let payee = payeesToCreate.get(payeeName.toLowerCase());
     payee = payee || (await db.getPayeeByName(payeeName));
 
@@ -437,6 +452,11 @@ function normalizePayeeName(
   }
 }
 
+async function readBankNames(canTidy: boolean) {
+  const tidy = canTidy && (await isTidyingBankNames());
+  return { tidy, find: await createBankNameLookup({ tidy }) };
+}
+
 async function normalizeTransactions(
   transactions,
   acctId,
@@ -447,6 +467,9 @@ async function normalizeTransactions(
   } = {},
 ) {
   const payeesToCreate = new Map();
+  const bankNames = await readBankNames(
+    payeeNameNormalization === 'title-case',
+  );
 
   const normalized = [];
   for (let trans of transactions) {
@@ -495,7 +518,12 @@ async function normalizeTransactions(
     // when rules are run, they have the right data. Resolving payees
     // also simplifies the payee creation process
     trans.account = acctId;
-    trans.payee = await resolvePayee(trans, payee_name, payeesToCreate);
+    trans.payee = await resolvePayee(
+      trans,
+      payee_name,
+      payeesToCreate,
+      bankNames,
+    );
 
     trans.category = trans.category ?? null;
 
@@ -513,6 +541,7 @@ async function normalizeTransactions(
 
 async function normalizeBankSyncTransactions(transactions, acctId) {
   const payeesToCreate = new Map();
+  const bankNames = await readBankNames(true);
 
   const [customMappingsRaw, importPending, importNotes] = await Promise.all([
     aqlQuery(
@@ -577,7 +606,12 @@ async function normalizeBankSyncTransactions(transactions, acctId) {
     // when rules are run, they have the right data. Resolving payees
     // also simplifies the payee creation process
     trans.account = acctId;
-    trans.payee = await resolvePayee(trans, payeeName, payeesToCreate);
+    trans.payee = await resolvePayee(
+      trans,
+      payeeName,
+      payeesToCreate,
+      bankNames,
+    );
 
     normalized.push({
       payee_name: payeeName,

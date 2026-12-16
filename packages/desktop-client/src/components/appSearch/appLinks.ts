@@ -9,7 +9,7 @@ export type AppLinkTarget =
   | { kind: 'page'; path: string }
   | { kind: 'search'; text: string };
 
-const SETTINGS_PAGES = ['general', 'advanced', 'experimental'];
+const SETTINGS_PAGES = ['general', 'categories', 'advanced', 'experimental'];
 const MAX_SEARCH_LENGTH = 200;
 
 /**

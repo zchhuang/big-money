@@ -252,6 +252,26 @@ not this Node module. It keeps budget scope, fingerprint checks, the journal
 and explicit approval; calls are serialized in the worker instead of the CLI's
 file lock.
 
+## The standard set
+
+Settings > Categories shows the owner's categories beside one short standard
+list (`loot-core/src/shared/categorization/standard-set.ts`), with a suggested
+destination for each, matched by name only. The owner changes a destination,
+keeps a category as it is, or leaves a standard one out. Nothing is written
+until Apply (`categorization-apply-standard-set`), which is one change with one
+undo.
+
+- The first category meant for a standard one becomes it and keeps its ID,
+  notes and goals. The others are merged into it, as when a category is deleted
+  with a transfer: transactions, rules and budgeted amounts follow; notes and
+  goals do not. Income has no budgeted amounts moved (tracking budgets).
+- A budget has one income group, so income entries go there. Groups left empty
+  are removed. Starting Balances is never offered.
+- Once more than half of the set is present, entries that are missing are taken
+  as left out on purpose and are not ticked.
+- Corrections that Review learned for a merged category (per device) do not
+  follow it.
+
 ## Validation and Remaining Work
 
 ```sh

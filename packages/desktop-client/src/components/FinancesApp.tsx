@@ -37,6 +37,7 @@ import { CommandBar } from './CommandBar';
 import { ContextMenu } from './ContextMenu';
 import { EnableBankingCallback } from './EnableBankingCallback';
 import { FeatureErrorFallback } from './FeatureErrorFallback';
+import { Find } from './find/Find';
 import { GlobalKeys } from './GlobalKeys';
 import { MobileDashboardNavTabs } from './mobile/MobileDashboardNavTabs';
 import { MobileNavTabs } from './mobile/MobileNavTabs';
@@ -54,6 +55,7 @@ import { ReviewQueuePage } from './review/ReviewQueuePage';
 import { useMultiuserEnabled } from './ServerContext';
 import {
   AdvancedSettings,
+  CategorySettings,
   ExperimentalSettings,
   GeneralSettings,
   Settings,
@@ -239,6 +241,7 @@ export function FinancesApp() {
           <GlobalKeys />
           <CommandBar />
           <AppLinkListener />
+          <Find contentRef={scrollableRef} />
           <ContextMenu />
           <TourAutoOffer />
           <Tour />
@@ -497,6 +500,10 @@ export function FinancesApp() {
                       <Route path="/settings" element={<Settings />}>
                         <Route index element={<SettingsIndex />} />
                         <Route path="general" element={<GeneralSettings />} />
+                        <Route
+                          path="categories"
+                          element={<CategorySettings />}
+                        />
                         <Route
                           path="schedules"
                           element={

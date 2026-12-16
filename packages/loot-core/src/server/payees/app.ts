@@ -1,5 +1,6 @@
 import { createApp } from '#server/app';
 import * as db from '#server/db';
+import { askAiNames } from '#server/inference/app';
 import { payeeModel } from '#server/models';
 import { mutator } from '#server/mutators';
 import { getCompletedScheduleRuleIds } from '#server/schedules/app';
@@ -15,6 +16,9 @@ import type {
   RuleEntity,
 } from '#types/models';
 
+import { getForgettableBankNames } from './bank-names';
+import { getUnnamedPayees, suggestPayeeNames } from './suggest-names';
+
 export type PayeesHandlers = {
   'payee-create': typeof createPayee;
   'common-payees-get': typeof getCommonPayees;
@@ -23,6 +27,8 @@ export type PayeesHandlers = {
   'payees-get-rule-counts': typeof getPayeeRuleCounts;
   'payees-merge': typeof mergePayees;
   'payees-batch-change': typeof batchChangePayees;
+  'payees-suggest-names': typeof suggestNames;
+  'payees-apply-names': typeof applyPayeeNames;
   'payees-check-orphaned': typeof checkOrphanedPayees;
   'payees-get-rules': typeof getPayeeRules;
   'payee-location-create': typeof createPayeeLocation;
@@ -47,6 +53,8 @@ app.method(
   ),
 );
 app.method('payees-batch-change', mutator(undoable(batchChangePayees)));
+app.method('payees-suggest-names', suggestNames);
+app.method('payees-apply-names', mutator(undoable(applyPayeeNames)));
 app.method('payees-check-orphaned', checkOrphanedPayees);
 app.method('payees-get-rules', getPayeeRules);
 app.method('payee-location-create', mutator(createPayeeLocation));
@@ -90,14 +98,44 @@ async function getPayeeRuleCounts() {
   return payeeCounts;
 }
 
+async function getOrdinaryPayees(ids: Array<PayeeEntity['id']>) {
+  const payees = await Promise.all(ids.map(id => db.getPayee(id)));
+  // A transfer payee takes its name from its account.
+  return payees.filter(
+    (payee): payee is db.DbPayee =>
+      payee != null && payee.transfer_acct == null,
+  );
+}
+
 async function mergePayees({
   targetId,
   mergeIds,
+  keepBankNames = true,
 }: {
   targetId: PayeeEntity['id'];
   mergeIds: Array<PayeeEntity['id']>;
+  /** Send what the bank calls the merged payees to the target from now on. */
+  keepBankNames?: boolean;
 }) {
+  const [target] = await getOrdinaryPayees([targetId]);
+  if (!target) return;
+  const merged = (await getOrdinaryPayees(mergeIds)).filter(
+    payee => payee.id !== targetId,
+  );
+  const bankNames = keepBankNames
+    ? await getForgettableBankNames(merged.map(payee => payee.id))
+    : new Map<PayeeEntity['id'], string[]>();
+  const targetRuleIds = new Set(
+    rules.getRulesForPayee(targetId).flatMap(rule => rule.getId() ?? []),
+  );
+
   await db.mergePayees(targetId, mergeIds);
+
+  const names = [...bankNames.values()].flat();
+  if (names.length > 0) {
+    await rules.updatePayeeRenameRule(names, targetId);
+  }
+  await rules.keepOneCategoryRule(targetId, targetRuleIds);
 }
 
 async function batchChangePayees({
@@ -105,6 +143,20 @@ async function batchChangePayees({
   deleted,
   updated,
 }: Partial<Diff<PayeeEntity>>): Promise<void> {
+  const newNames = new Map(
+    (updated ?? []).flatMap(({ id, name }) =>
+      id && name ? [[id, name] as const] : [],
+    ),
+  );
+  const bankNames = await getForgettableBankNames(
+    (await getOrdinaryPayees([...newNames.keys()]))
+      .filter(
+        payee =>
+          payee.name.toLowerCase() !== newNames.get(payee.id)?.toLowerCase(),
+      )
+      .map(payee => payee.id),
+  );
+
   await batchMessages(async () => {
     if (deleted) {
       await Promise.all(
@@ -126,6 +178,48 @@ async function batchChangePayees({
       );
     }
   });
+
+  for (const [id, names] of bankNames) {
+    await rules.updatePayeeRenameRule(names, id);
+  }
+}
+
+async function suggestNames() {
+  return suggestPayeeNames(askAiNames);
+}
+
+/**
+ * Gives payees the names the owner chose from the suggestions, all in one
+ * undo. Payees given one name become one payee, and join the payee that has
+ * that name already. One the owner named in the meantime is left alone.
+ */
+async function applyPayeeNames({
+  names,
+}: {
+  names: Array<{ name: string; payeeIds: Array<PayeeEntity['id']> }>;
+}): Promise<{ named: number }> {
+  const unnamed = await getUnnamedPayees();
+  let named = 0;
+  for (const { name: chosen, payeeIds } of names) {
+    const name = chosen.trim();
+    if (name === '') continue;
+    const ids = payeeIds.filter(id => unnamed.delete(id));
+    if (ids.length === 0) continue;
+
+    const existing = (await db.getPayees()).find(
+      payee =>
+        payee.transfer_acct == null &&
+        payee.name?.toLowerCase() === name.toLowerCase(),
+    );
+    const targetId = existing?.id ?? ids[0];
+    if (ids.includes(targetId)) {
+      await batchChangePayees({ updated: [{ id: targetId, name }] });
+    }
+    const mergeIds = ids.filter(id => id !== targetId);
+    if (mergeIds.length > 0) await mergePayees({ targetId, mergeIds });
+    named += ids.length;
+  }
+  return { named };
 }
 
 async function checkOrphanedPayees({

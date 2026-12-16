@@ -2,6 +2,7 @@
 import React, {
   forwardRef,
   useCallback,
+  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -750,6 +751,20 @@ export function SheetCell<
     }
   });
   const format = useFormat();
+  const text = formatExpr ? formatExpr(sheetValue) : String(sheetValue ?? '');
+
+  // Enter saves, and leaving the cell saves again. A second save of the same
+  // text, or of text nobody changed, would be one more step for undo to take
+  // back without anything changing on screen.
+  const savedText = useRef<string | null>(null);
+  useEffect(() => {
+    savedText.current = null;
+  }, [props.exposed, sheetValue]);
+  function onUpdate(value: string) {
+    if (value === (savedText.current ?? text)) return;
+    savedText.current = value;
+    onSave(unformatExpr ? unformatExpr(value) : value);
+  }
 
   return (
     <Cell
@@ -776,10 +791,8 @@ export function SheetCell<
       {() => {
         return (
           <InputValue
-            value={formatExpr ? formatExpr(sheetValue) : sheetValue.toString()}
-            onUpdate={value => {
-              onSave(unformatExpr ? unformatExpr(value) : value);
-            }}
+            value={text}
+            onUpdate={onUpdate}
             {...inputProps}
             style={{ textAlign, ...(inputProps?.style || {}) }}
           />

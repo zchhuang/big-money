@@ -30,6 +30,10 @@ describe('parseAppLink', () => {
       kind: 'page',
       path: '/settings/general#server-backups',
     });
+    expect(open('bigmoney://settings/categories')).toEqual({
+      kind: 'page',
+      path: '/settings/categories',
+    });
     expect(open('bigmoney://settings/advanced')).toEqual({
       kind: 'page',
       path: '/settings/advanced',

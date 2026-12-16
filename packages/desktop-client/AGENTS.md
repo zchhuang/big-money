@@ -34,6 +34,12 @@ A new page or setting needs its name and other words for it in
 `anchor` (`components/settings/settingsAnchors.ts`). `bigmoney://` links are in
 [APP_LINKS.md](../../docs/big-money/APP_LINKS.md).
 
+## Find (⌘F)
+
+`components/find/Find.tsx` goes to the page's first `common/Search` field, so a
+page with a long list needs one: rows out of view are not on the page to be
+found. Do not bind ⌘F on a page.
+
 ## Text and numbers
 
 - User-facing text goes through `Trans` (preferred) or `t()`. Regenerate

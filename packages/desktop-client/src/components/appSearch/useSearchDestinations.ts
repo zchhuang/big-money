@@ -1,9 +1,11 @@
 import { useTranslation } from 'react-i18next';
 
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import {
   SvgCog,
   SvgInboxCheck,
   SvgNotifications,
+  SvgViewList,
 } from '@actual-app/components/icons/v1';
 import { isElectron } from '@actual-app/core/shared/environment';
 
@@ -38,6 +40,7 @@ type SearchDestinations = {
 /** Everything app search can open by name, or by another word for it. */
 export function useSearchDestinations(): SearchDestinations {
   const { t } = useTranslation();
+  const { isNarrowWidth } = useResponsive();
   const { items } = useSidebarMenu();
   const details = useSidebarMenuItemDetails();
   const serverURL = useServerURL();
@@ -85,6 +88,8 @@ export function useSearchDestinations(): SearchDestinations {
     Icon: details[item.id].Icon,
   }));
 
+  const payeesPath = pages.find(page => page.id === 'payees')?.path;
+
   const views: SearchDestination[] = [
     {
       id: 'made-of',
@@ -118,6 +123,27 @@ export function useSearchDestinations(): SearchDestinations {
       path: '/categories/uncategorized',
       Icon: SvgInboxCheck,
     },
+    // On the Payees page, which has neither on a phone.
+    ...(payeesPath && !isNarrowWidth
+      ? [
+          {
+            id: 'suggest-names',
+            name: t('Suggest names'),
+            keywords: words(
+              t('payee names, clean up names, rename payees with AI, aliases'),
+            ),
+            path: payeesPath,
+            Icon: details.payees.Icon,
+          },
+          {
+            id: 'tidy-names',
+            name: t('Tidy names of new payees'),
+            keywords: words(t('bank names, clean up names, statement text')),
+            path: payeesPath,
+            Icon: details.payees.Icon,
+          },
+        ]
+      : []),
     {
       id: 'notifications',
       name: t('Notifications'),
@@ -161,6 +187,17 @@ export function useSearchDestinations(): SearchDestinations {
       t('Budget type'),
       t('envelope budget, tracking budget'),
     ),
+    {
+      id: 'settings-categories',
+      name: t('Categories'),
+      keywords: words(
+        t(
+          'standard categories, standard set, default categories, merge categories, rename categories',
+        ),
+      ),
+      path: '/settings/categories',
+      Icon: SvgViewList,
+    },
     ...(serverURL
       ? [
           setting(
@@ -172,6 +209,11 @@ export function useSearchDestinations(): SearchDestinations {
             'ai-suggestions',
             t('AI suggestions'),
             t('model, Gemini API key, Ollama, Vertex, daily limit'),
+          ),
+          setting(
+            'ai-all-names',
+            t('Ask about every bank transaction'),
+            t('send all names to AI, Venmo, Zelle, people, privacy'),
           ),
           setting(
             'authentication',

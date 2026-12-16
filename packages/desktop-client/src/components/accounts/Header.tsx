@@ -24,8 +24,10 @@ import { Popover } from '@actual-app/components/popover';
 import { SpaceBetween } from '@actual-app/components/space-between';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
+import { spacing } from '@actual-app/components/tokens';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
+import type { Query } from '@actual-app/core/shared/query';
 import { tsToRelativeTime } from '@actual-app/core/shared/util';
 import type {
   AccountEntity,
@@ -53,12 +55,15 @@ import { useLocalPref } from '#hooks/useLocalPref';
 import { useSplitsExpanded } from '#hooks/useSplitsExpanded';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 import { useSyncServerStatus } from '#hooks/useSyncServerStatus';
+import { useTransactionFigures } from '#hooks/useTransactionFigures';
 
 import type { TableRef } from './Account';
 import { Balances } from './Balance';
 import { BalanceHistoryGraph } from './BalanceHistoryGraph';
 import { BankBalanceCheck } from './BankBalanceCheck';
+import { FiguresLine } from './FiguresLine';
 import { ReconcileMenu, ReconcilingMessage } from './Reconcile';
+import { changeOf } from './transactionFigures';
 
 type AccountHeaderProps = {
   tableRef: TableRef;
@@ -79,7 +84,7 @@ type AccountHeaderProps = {
   balanceQuery: ComponentProps<typeof ReconcilingMessage>['balanceQuery'];
   reconcileAmount?: number | null;
   isFiltered: boolean;
-  filteredAmount?: number | null;
+  shownQuery: Query | null;
   isSorted: boolean;
   search: string;
   filterConditions: RuleConditionEntity[];
@@ -152,7 +157,7 @@ export function AccountHeader({
   balanceQuery,
   reconcileAmount,
   isFiltered,
-  filteredAmount,
+  shownQuery,
   isSorted,
   search,
   filterConditions,
@@ -191,7 +196,7 @@ export function AccountHeader({
   const { t } = useTranslation();
 
   const [reconcileOpen, setReconcileOpen] = useState(false);
-  const searchInput = useRef<HTMLInputElement>(null);
+  const figures = useTransactionFigures(shownQuery);
   const reconcileRef = useRef(null);
   const splitsExpanded = useSplitsExpanded();
   const isServerOffline = useSyncServerStatus() === 'offline';
@@ -236,26 +241,6 @@ export function AccountHeader({
 
   const graphRef = useRef<HTMLDivElement>(null);
 
-  useHotkeys(
-    'ctrl+f, cmd+f, meta+f',
-    e => {
-      if (searchInput.current) {
-        // Trigger browser-native find if user pressed search twice in a row
-        if (document.activeElement === searchInput.current) {
-          searchInput.current.blur();
-        } else {
-          e.preventDefault();
-          searchInput.current.focus();
-        }
-      }
-    },
-    {
-      enableOnFormTags: true,
-      preventDefault: false,
-      scopes: ['app'],
-    },
-    [searchInput],
-  );
   useHotkeys(
     't',
     () => onAddTransaction(),
@@ -331,7 +316,7 @@ export function AccountHeader({
               accountId={accountId}
               account={account}
               isFiltered={isFiltered}
-              filteredAmount={filteredAmount}
+              filteredAmount={figures && changeOf(figures)}
             />
           </View>
 
@@ -399,7 +384,6 @@ export function AccountHeader({
             placeholder={t('Search')}
             value={search}
             onChange={onSearch}
-            ref={searchInput}
           />
           {workingHard ? (
             <View>
@@ -583,19 +567,29 @@ export function AccountHeader({
             </View>
           )}
         </SpaceBetween>
-        {filterConditions?.length > 0 && (
-          <FiltersStack
-            conditions={filterConditions}
-            conditionsOp={filterConditionsOp}
-            onUpdateFilter={onUpdateFilter}
-            onDeleteFilter={onDeleteFilter}
-            onClearFilters={onClearFilters}
-            onReloadSavedFilter={onReloadSavedFilter}
-            filterId={filterId}
-            savedFilters={savedFilters}
-            onConditionsOpChange={onConditionsOpChange}
-          />
-        )}
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            columnGap: spacing.lg,
+          }}
+        >
+          {filterConditions?.length > 0 && (
+            <FiltersStack
+              conditions={filterConditions}
+              conditionsOp={filterConditionsOp}
+              onUpdateFilter={onUpdateFilter}
+              onDeleteFilter={onDeleteFilter}
+              onClearFilters={onClearFilters}
+              onReloadSavedFilter={onReloadSavedFilter}
+              filterId={filterId}
+              savedFilters={savedFilters}
+              onConditionsOpChange={onConditionsOpChange}
+            />
+          )}
+          {!showEmptyMessage && <FiguresLine figures={figures} />}
+        </View>
       </View>
       {reconcileAmount != null && (
         <ReconcilingMessage

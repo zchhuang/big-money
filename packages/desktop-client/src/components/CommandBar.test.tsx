@@ -12,6 +12,7 @@ import {
   TestProviders,
 } from '#mocks';
 import { payeeQueries } from '#payees';
+import { rememberView } from '#util/lastViews';
 
 import { AppSearchProvider } from './appSearch/AppSearchProvider';
 import { CommandBar } from './CommandBar';
@@ -81,6 +82,23 @@ describe('CommandBar', () => {
     await user.keyboard('{Enter}');
     expect(path()).toBe('/wealth');
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('opens the page it names, not the view last open there', async () => {
+    rememberView('/wealth', '/wealth/moved');
+    const user = await openSearchWith('wealth');
+    await user.keyboard('{Enter}');
+    expect(path()).toBe('/wealth');
+  });
+
+  it.each([
+    ['standard categories', '/settings/categories'],
+    ['suggest names', '/settings/payees'],
+    ['tidy names', '/settings/payees'],
+  ])('finds "%s"', async (typed, expected) => {
+    const user = await openSearchWith(typed);
+    await user.keyboard('{Enter}');
+    expect(path()).toBe(expected);
   });
 
   it('opens a setting where it is on its page', async () => {

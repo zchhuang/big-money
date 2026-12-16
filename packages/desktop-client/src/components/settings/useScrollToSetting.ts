@@ -2,9 +2,24 @@ import { useEffect } from 'react';
 import { useLocation } from 'react-router';
 
 import { isSettingsAnchor, settingElementId } from './settingsAnchors';
+import type { SettingsAnchor } from './settingsAnchors';
 
 /** Some settings wait for the server before they appear. */
 const GIVE_UP_AFTER_MS = 5000;
+
+/** A setting that another one hides, and what to show in its place. */
+const SHOWN_INSTEAD: Partial<Record<SettingsAnchor, SettingsAnchor>> = {
+  // Its row is there only once AI is on or set up, which is done in this group.
+  'ai-all-names': 'ai-suggestions',
+};
+
+function findSetting(anchor: SettingsAnchor) {
+  const instead = SHOWN_INSTEAD[anchor];
+  return (
+    document.getElementById(settingElementId(anchor)) ??
+    (instead && document.getElementById(settingElementId(instead)))
+  );
+}
 
 /**
  * Scrolls to the setting named in the address (`#server-backups`) and focuses
@@ -18,7 +33,7 @@ export function useScrollToSetting() {
     if (!isSettingsAnchor(anchor)) return;
 
     const show = () => {
-      const element = document.getElementById(settingElementId(anchor));
+      const element = findSetting(anchor);
       if (!element) return false;
       element.scrollIntoView({ block: 'center' });
       element.focus({ preventScroll: true });
