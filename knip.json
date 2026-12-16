@@ -16,7 +16,7 @@
         "bin/generate-brand-assets.mjs",
         "bin/setup-plaid.mjs"
       ],
-      "ignoreBinaries": ["iconutil"],
+      "ignoreBinaries": ["iconutil", "osascript", "tail"],
       "ignore": ["lage.config.js", ".claude/**", ".agents/**"]
     },
     "packages/api": {
