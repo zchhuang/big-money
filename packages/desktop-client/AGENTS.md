@@ -27,6 +27,12 @@ For any UI design, restyle, or review, follow
 - Use absolute imports within this package.
 - JSX: prefer `condition && <Component />`, and skip unnecessary curly braces.
 
+## Find (⌘F)
+
+`components/find/Find.tsx` goes to the page's first `common/Search` field, so a
+page with a long list needs one: rows out of view are not on the page to be
+found. Do not bind ⌘F on a page.
+
 ## Text and numbers
 
 - User-facing text goes through `Trans` (preferred) or `t()`. Regenerate

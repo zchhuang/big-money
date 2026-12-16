@@ -174,6 +174,12 @@ export function KeyboardShortcutModal() {
             meta: ctrl,
           },
           {
+            id: 'find',
+            shortcut: 'F',
+            description: t('Find on this page'),
+            meta: ctrl,
+          },
+          {
             id: 'close-budget',
             shortcut: 'O',
             description: t('Close the current budget and open another'),
