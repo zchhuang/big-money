@@ -444,8 +444,10 @@ function shareKnown(
 }
 
 const HISTORIES = 250;
+/** Under three seconds each on a laptop; a CI machine took over five. */
+const TIME_LIMIT = 60_000;
 
-describe('random account histories', () => {
+describe('random account histories', { timeout: TIME_LIMIT }, () => {
   it.each<[Broker, Cash, number]>([
     ['complete', 'listed', 0.99],
     ['settling', 'listed', 0.9],

@@ -120,7 +120,7 @@ export function kindOf({ isCash, type }: PortfolioPosition): HoldingKind {
   }
 }
 
-function addUp(values: ReadonlyArray<bigint | null>): Sum {
+export function addUp(values: ReadonlyArray<bigint | null>): Sum {
   const known = values.filter(value => value !== null);
   return {
     value: known.length === 0 ? null : known.reduce((a, b) => a + b, 0n),
@@ -229,7 +229,8 @@ function figuresOf(
   };
 }
 
-function addQuantities(
+/** Shares added up, exactly. */
+export function addQuantities(
   quantities: readonly PortfolioQuantity[],
 ): PortfolioQuantity {
   const scale = Math.max(...quantities.map(entry => entry.scale));
@@ -248,7 +249,7 @@ const MAX_EXTRA_DECIMALS = 16;
  * and below that to the four digits that count, so a coin worth a thousandth
  * of a cent never costs "0.00".
  */
-function averageOf(
+export function averageOf(
   cost: Sum,
   quantity: PortfolioQuantity,
   { code, scale }: { code: string; scale: number },

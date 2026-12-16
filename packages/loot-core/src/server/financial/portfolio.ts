@@ -1,6 +1,7 @@
 import { post } from '#server/post';
 import type {
   PortfolioAccountDetail,
+  PortfolioHoldingDetail,
   PortfolioHoldings,
   PortfolioOverview,
 } from '#types/models';
@@ -33,6 +34,13 @@ export async function getPortfolioHoldings() {
 export async function getPortfolioAccount({ id }: { id: string }) {
   return request<PortfolioAccountDetail>(
     `/portfolio/accounts/${encodeURIComponent(id)}`,
+  );
+}
+
+/** One security at every investment account that holds it. */
+export async function getPortfolioHolding({ id }: { id: string }) {
+  return request<PortfolioHoldingDetail>(
+    `/portfolio/holdings/${encodeURIComponent(id)}`,
   );
 }
 

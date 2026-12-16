@@ -8,6 +8,7 @@ import { app } from './app';
 
 const getOverview = app.handlers['portfolio-overview-get'];
 const getAccount = app.handlers['portfolio-account-get'];
+const getHolding = app.handlers['portfolio-holding-get'];
 const loadFixture = app.handlers['portfolio-fixture-load'];
 const headers = {
   'X-ACTUAL-TOKEN': 'test-token',
@@ -24,7 +25,7 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('portfolio handlers', () => {
-  it("asks the server for the overview and one account, with the user's session and this budget", async () => {
+  it("asks the server for the overview, one account and one holding, with the user's session and this budget", async () => {
     const overview = { accounts: [], totals: [] };
     const request = vi.spyOn(requests, 'post').mockResolvedValue(overview);
     expect(await getOverview()).toEqual({ data: overview });
@@ -36,6 +37,12 @@ describe('portfolio handlers', () => {
     await getAccount({ id: 'account/1' });
     expect(request).toHaveBeenLastCalledWith(
       getServer()?.FINANCIAL_SERVER + '/portfolio/accounts/account%2F1',
+      {},
+      headers,
+    );
+    await getHolding({ id: 'holding/1' });
+    expect(request).toHaveBeenLastCalledWith(
+      getServer()?.FINANCIAL_SERVER + '/portfolio/holdings/holding%2F1',
       {},
       headers,
     );

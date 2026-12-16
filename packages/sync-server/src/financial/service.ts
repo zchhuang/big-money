@@ -8,6 +8,7 @@ import type {
   PlannedTransaction,
   PortfolioAccountDetail,
   PortfolioHolding,
+  PortfolioHoldingDetail,
   PortfolioHoldings,
   PortfolioOverview,
   RefundDecision,
@@ -41,6 +42,7 @@ import {
   splitsByHolding,
 } from './portfolio/day-change';
 import { accountHistory, portfolioHistory } from './portfolio/history';
+import { holdingHistory, positionLots } from './portfolio/holding';
 import { matchHoldings } from './portfolio/matching';
 import type { HoldingSnapshot, Security } from './portfolio/models';
 import { portfolioTotals, summarizeAccount } from './portfolio/overview';
@@ -1393,6 +1395,74 @@ export function createFinancialService(
           acct.currency,
         ),
         activityThrough: coverage?.to ?? null,
+      };
+    },
+    /**
+     * One security at every account of the profile that holds it, or did:
+     * `id` is a holding's `holdingId`, or any of its securities' IDs (W5.1).
+     */
+    portfolioHolding(
+      id: string,
+      { fileId, now = new Date() }: { fileId?: string; now?: Date } = {},
+    ): PortfolioHoldingDetail {
+      if (fileId !== undefined) activeBudget(fileId);
+      identifier(id);
+      const { securities, holdingIds } = holdingMatches();
+      // A holding ID can change (matching.ts), so a link finds the holding by
+      // any of its securities.
+      const holdingId = holdingIds.get(id);
+      const named = holdingId && securities.get(holdingId);
+      if (!named) throw new Error('financial-portfolio-holding-not-found');
+      const isThis = (securityId: string) =>
+        holdingIds.get(securityId) === holdingId;
+
+      const accounts = repository
+        .accounts(fileId ?? null)
+        .filter(acct => acct.type === 'investment');
+      const figures = portfolioFigures(accounts, now);
+      const summaries = figures.map(({ summary }) => summary);
+      return {
+        holdingId,
+        name: named.name,
+        ticker: named.ticker,
+        accounts: summaries,
+        totals: portfolioTotals(summaries),
+        positions: figures
+          .flatMap(({ summary, holdings }) =>
+            holdings
+              .filter(holding => holding.holdingId === holdingId)
+              .map(holding => ({ ...holding, accountId: summary.accountId })),
+          )
+          .sort((a, b) => largestFirst(a.value, b.value)),
+        lots: portfolioInputs(accounts).flatMap(({ account: acct, snapshot }) =>
+          (snapshot?.positions ?? [])
+            .filter(({ securityId }) => isThis(securityId))
+            .flatMap(position =>
+              positionLots(position, acct.id, acct.currency),
+            ),
+        ),
+        history: holdingHistory(
+          accounts.map(acct => ({
+            currency: acct.currency,
+            snapshots: portfolioRepository.snapshots(acct.id),
+          })),
+          isThis,
+          securities,
+        ),
+        activity: accounts
+          .flatMap(acct =>
+            activityList(
+              portfolio.reads
+                .activity(acct.id)
+                .filter(
+                  ({ securityId }) => securityId !== null && isThis(securityId),
+                ),
+              securities,
+              holdingIds,
+              acct.currency,
+            ),
+          )
+          .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
       };
     },
     // Maps a canonical account to one Actual account in one of the profile's

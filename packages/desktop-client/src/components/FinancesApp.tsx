@@ -43,6 +43,7 @@ import { NotificationsPage } from './news/NotificationsPage';
 import { Notifications } from './Notifications';
 import { MobilePageHeaderProvider, MobilePageHeaderSlot } from './Page';
 import { AccountPage } from './portfolio/AccountPage';
+import { HoldingPage } from './portfolio/HoldingPage';
 import { PortfolioPage } from './portfolio/PortfolioPage';
 import { Reports } from './reports';
 import { NarrowAlternate, WideComponent } from './responsive';
@@ -479,6 +480,10 @@ export function FinancesApp() {
                     <Route
                       path="/portfolio/accounts/:accountId"
                       element={<AccountPage />}
+                    />
+                    <Route
+                      path="/portfolio/holdings/:holdingId"
+                      element={<HoldingPage />}
                     />
                     <Route path="/settings" element={<Settings />}>
                       <Route index element={<SettingsIndex />} />

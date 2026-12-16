@@ -268,3 +268,28 @@ export function bySize(
   }
   return a.name.localeCompare(b.name) || a.accountId.localeCompare(b.accountId);
 }
+
+/**
+ * Whether a currency's total leaves something out: a holding with no value,
+ * or an account not read yet. A share of it is then of what has a value.
+ */
+export function isTotalPartial(
+  {
+    accounts,
+    totals,
+  }: {
+    accounts: readonly PortfolioAccountSummary[];
+    totals: readonly PortfolioTotals[];
+  },
+  { code, scale }: { code: string; scale: number },
+): boolean {
+  const isOurs = ({
+    currency,
+  }: {
+    currency: { code: string; scale: number };
+  }) => currency.code === code && currency.scale === scale;
+  return (
+    totals.some(entry => isOurs(entry) && entry.unknownValues > 0) ||
+    accounts.some(entry => isOurs(entry) && entry.state === 'no-holdings')
+  );
+}

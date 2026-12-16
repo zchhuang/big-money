@@ -4,6 +4,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import { css } from '@emotion/css';
 
 import { Amount, toneOf } from './Amount';
 import { HoldingName } from './HoldingName';
@@ -15,6 +16,13 @@ import { formatPercent, formatPrice, formatQuantity } from './portfolioFigures';
 import { Private } from './Private';
 
 type Second = 'day' | 'gain' | 'cost' | 'share';
+
+// All of a holding's line opens its page, not only the ticker: the link's
+// area lies over the figures too.
+const rowClass = css({
+  position: 'relative',
+  '& a::after': { content: '""', position: 'absolute', inset: 0, zIndex: 1 },
+});
 
 const rowStyle = {
   display: 'flex',
@@ -129,8 +137,8 @@ export function HoldingsList({
               </li>
             )}
             {group.rows.map(row => (
-              <li key={row.key} style={rowStyle}>
-                <View style={{ minWidth: 0, gap: 2 }}>
+              <li key={row.key} className={rowClass} style={rowStyle}>
+                <View style={{ minWidth: 0, gap: 2, position: 'static' }}>
                   <span
                     style={{
                       overflow: 'hidden',

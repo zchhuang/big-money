@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
@@ -13,6 +12,7 @@ import { useLocale } from '#hooks/useLocale';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
 
 import { Amount } from './Amount';
+import { ChartKey } from './ChartKey';
 import type { MoneyFormat } from './usePortfolioMoney';
 import { ValueChart } from './ValueChart';
 import {
@@ -22,30 +22,6 @@ import {
   valuePoints,
 } from './valueSplit';
 import type { PortfolioRange } from './valueSplit';
-
-function Key({
-  isDashed = false,
-  children,
-}: {
-  isDashed?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-      <span
-        aria-hidden
-        style={{
-          flexShrink: 0,
-          width: 18,
-          borderTop: isDashed
-            ? `2px dashed ${theme.pageTextSubdued}`
-            : `2px solid ${theme.pageText}`,
-        }}
-      />
-      {children}
-    </span>
-  );
-}
 
 type ValueHistoryProps = {
   points: readonly PortfolioHistoryPoint[];
@@ -152,6 +128,7 @@ export function ValueHistory({ points, money }: ValueHistoryProps) {
         points={valuePoints(shown)}
         money={money}
         putInLabel={t('What you put in')}
+        isPutInJoined
         label={
           isPrivate || value === null
             ? t('Value since {{date}}', { date: day(shown[0].date) })
@@ -170,15 +147,15 @@ export function ValueHistory({ points, money }: ValueHistoryProps) {
           color: theme.pageTextSubdued,
         }}
       >
-        <Key>
+        <ChartKey>
           <Trans>Value</Trans>
-        </Key>
-        <Key isDashed>
+        </ChartKey>
+        <ChartKey isDashed>
           <Trans>
             What you put in: the starting value plus money added, less money
             taken out
           </Trans>
-        </Key>
+        </ChartKey>
       </View>
     </View>
   );

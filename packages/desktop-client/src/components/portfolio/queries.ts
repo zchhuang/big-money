@@ -1,6 +1,7 @@
 import { send } from '@actual-app/core/platform/client/connection';
 import type {
   PortfolioAccountDetail,
+  PortfolioHoldingDetail,
   PortfolioHoldings,
 } from '@actual-app/core/types/models';
 import { queryOptions } from '@tanstack/react-query';
@@ -26,7 +27,14 @@ export type AccountState =
   | { kind: 'not-found' }
   | { kind: 'ready'; detail: PortfolioAccountDetail };
 
+export type HoldingState =
+  | { kind: 'unavailable' }
+  /** No such holding, or not this profile's: the server does not say which. */
+  | { kind: 'not-found' }
+  | { kind: 'ready'; detail: PortfolioHoldingDetail };
+
 const NOT_FOUND = new Set([
+  'financial-portfolio-holding-not-found',
   'financial-account-not-found',
   'financial-portfolio-account-not-investment',
 ]);
@@ -61,6 +69,21 @@ export const portfolioQueries = {
       queryKey: [...portfolioQueries.all(), 'account', id],
       queryFn: async () => {
         const result = await send('portfolio-account-get', { id });
+        if ('error' in result) {
+          if (NOT_SERVED.has(result.error)) return { kind: 'unavailable' };
+          if (NOT_FOUND.has(result.error)) return { kind: 'not-found' };
+          throw new PortfolioError(result.error);
+        }
+        return { kind: 'ready', detail: result.data };
+      },
+      refetchOnWindowFocus: true,
+      staleTime: 60_000,
+    }),
+  holding: (id: string) =>
+    queryOptions<HoldingState>({
+      queryKey: [...portfolioQueries.all(), 'holding', id],
+      queryFn: async () => {
+        const result = await send('portfolio-holding-get', { id });
         if ('error' in result) {
           if (NOT_SERVED.has(result.error)) return { kind: 'unavailable' };
           if (NOT_FOUND.has(result.error)) return { kind: 'not-found' };

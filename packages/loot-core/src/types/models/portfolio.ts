@@ -289,3 +289,47 @@ export type PortfolioAccountDetail = {
   /** The last day activity was read for; null when it never was. */
   activityThrough: string | null;
 };
+
+/** Shares bought together, at what they are worth now. */
+export type PortfolioLot = {
+  accountId: string;
+  side: 'long' | 'short';
+  /**
+   * False when the broker sends no lots: this is then the whole position,
+   * with no purchase date.
+   */
+  isReported: boolean;
+  purchasedOn: string | null;
+  quantity: PortfolioQuantity;
+  /** Each null is unknown, never zero. */
+  cost: PortfolioMoney | null;
+  value: PortfolioMoney | null;
+  unrealizedGain: PortfolioMoney | null;
+};
+
+/** What the shares held of one security were worth and cost, by day. */
+export type PortfolioHoldingHistory = {
+  currency: { code: string; scale: number };
+  points: Array<{
+    date: string;
+    /** Null when any part of it is not known. */
+    value: PortfolioMoney | null;
+    cost: PortfolioMoney | null;
+  }>;
+};
+
+/** One security at every investment account that holds it, or did. */
+export type PortfolioHoldingDetail = {
+  holdingId: string;
+  name: string | null;
+  ticker: string | null;
+  /** Every investment account, and their totals: for names and shares. */
+  accounts: PortfolioAccountSummary[];
+  totals: PortfolioTotals[];
+  /** Empty when it is no longer held. */
+  positions: PortfolioHoldings['positions'];
+  lots: PortfolioLot[];
+  history: PortfolioHoldingHistory[];
+  /** The newest first. */
+  activity: PortfolioActivity[];
+};

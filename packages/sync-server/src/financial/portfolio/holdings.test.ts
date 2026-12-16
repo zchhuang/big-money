@@ -911,3 +911,191 @@ describe("an account's activity", () => {
     expect(account()).toMatchObject({ activity: [], activityThrough: null });
   });
 });
+
+describe('one holding', () => {
+  const holding = () => {
+    const [{ holdingId }] = store.portfolioHoldings().positions;
+    return store.portfolioHolding(holdingId);
+  };
+  const points = () =>
+    holding().history[0].points.map(p => [
+      p.date,
+      p.value && p.value.minor,
+      p.cost && p.cost.minor,
+    ]);
+  const cost = (minor: string) => ({ costBasis: dollars(minor) });
+
+  it('adds up its accounts by day, each keeping what it held until its next read', () => {
+    read({
+      broker: 'one',
+      day: '2026-12-09',
+      price: '10000',
+      position: cost('90000'),
+    });
+    read({
+      broker: 'two',
+      day: '2026-12-10',
+      price: '10000',
+      shares: '5',
+      position: cost('50000'),
+    });
+    read({
+      broker: 'one',
+      day: '2026-12-11',
+      price: '11000',
+      position: cost('90000'),
+    });
+    expect(points()).toEqual([
+      ['2026-12-09', '100000', '90000'],
+      ['2026-12-10', '150000', '140000'],
+      ['2026-12-11', '160000', '140000'],
+    ]);
+    expect(holding().positions).toHaveLength(2);
+  });
+
+  it('has no cost on a day one account sent none, and still has its value', () => {
+    read({
+      broker: 'one',
+      day: '2026-12-10',
+      price: '10000',
+      position: cost('90000'),
+    });
+    read({ broker: 'two', day: '2026-12-11', price: '10000' });
+    expect(points()[1]).toEqual(['2026-12-11', '200000', null]);
+  });
+
+  it('ends at zero when it was sold, and keeps its page', () => {
+    read({ day: '2026-12-09', price: '10000', position: cost('90000') });
+    const { holdingId } = holding();
+    read({ day: '2026-12-10', price: '10000', positions: [] });
+    const { positions, lots, history } = store.portfolioHolding(holdingId);
+    expect([positions, lots]).toEqual([[], []]);
+    expect(history[0].points.map(p => p.value?.minor)).toEqual(['100000', '0']);
+  });
+
+  it("is still found by a link from before its brokers' entries were joined", () => {
+    const unnamed = { ticker: null };
+    read({ broker: 'one', day: '2026-12-10', price: '10000' });
+    read({
+      broker: 'two',
+      day: '2026-12-10',
+      price: '10000',
+      security: unnamed,
+    });
+    const links = store.portfolioHoldings().positions.map(p => p.holdingId);
+    expect(new Set(links).size).toBe(2);
+    read({ broker: 'two', day: '2026-12-11', price: '10000' });
+    const found = links.map(id => store.portfolioHolding(id));
+    expect(found.map(f => f.positions.length)).toEqual([2, 2]);
+    expect(new Set(found.map(f => f.holdingId)).size).toBe(1);
+  });
+
+  it('values each tax lot at the price now', () => {
+    const lot = (units: string, minor: string | null, on: string) => ({
+      quantity: { units, scale: 0 },
+      costBasis: minor === null ? null : dollars(minor),
+      purchasedOn: on,
+    });
+    read({
+      day: '2026-12-10',
+      price: '10000',
+      position: {
+        taxLots: [
+          lot('4', '30000', '2024-05-06'),
+          lot('6', null, '2025-01-07'),
+        ],
+      },
+    });
+    expect(
+      holding().lots.map(l => [
+        l.purchasedOn,
+        l.value?.minor,
+        l.unrealizedGain,
+      ]),
+    ).toEqual([
+      ['2024-05-06', '40000', dollars('10000')],
+      ['2025-01-07', '60000', null],
+    ]);
+    expect(holding().lots[0].isReported).toBe(true);
+  });
+
+  it.each([
+    {
+      name: 'a price that splits a cent',
+      position: {},
+      price: '1001',
+      values: ['501', '500'],
+    },
+    {
+      name: "only the broker's value",
+      position: { price: null, value: dollars('3001') },
+      price: '1001',
+      values: ['1501', '1500'],
+    },
+    {
+      name: 'a short',
+      position: { side: 'short' as const },
+      price: '1001',
+      values: ['-501', '-500'],
+    },
+  ])('has lots that add up to the holding: $name', ({ values, ...rest }) => {
+    const half = (on: string) => ({
+      quantity: { units: '5', scale: 1 },
+      costBasis: null,
+      purchasedOn: on,
+    });
+    read({
+      day: '2026-12-10',
+      price: rest.price,
+      shares: '1',
+      position: {
+        ...rest.position,
+        taxLots: [half('2024-05-06'), half('2025-01-07')],
+      },
+    });
+    const { positions, lots } = holding();
+    expect(lots.map(({ value }) => value?.minor)).toEqual(values);
+    expect(BigInt(positions[0].value?.minor ?? 0)).toBe(
+      values.reduce((sum, value) => sum + BigInt(value), 0n),
+    );
+  });
+
+  it('gives one undated line for a broker that sends no lots', () => {
+    read({ day: '2026-12-10', price: '10000', position: cost('90000') });
+    expect(holding().lots).toEqual([
+      expect.objectContaining({
+        isReported: false,
+        purchasedOn: null,
+        quantity: { units: '10', scale: 0 },
+        unrealizedGain: dollars('10000'),
+      }),
+    ]);
+  });
+
+  it('lists only its own activity, from every account', () => {
+    const of = (externalId: string, on: string) => ({
+      externalId,
+      date: on,
+      type: 'buy' as const,
+      subtype: 'buy',
+      securityExternalId: 'fx-index',
+      quantity: { units: '1', scale: 0 },
+    });
+    read({
+      broker: 'one',
+      day: '2026-12-11',
+      price: '10000',
+      activity: [of('a', '2026-12-08'), { externalId: 'b' }],
+    });
+    read({
+      broker: 'two',
+      day: '2026-12-11',
+      price: '10000',
+      activity: [of('a', '2026-12-09')],
+    });
+    expect(holding().activity.map(({ date }) => date)).toEqual([
+      '2026-12-09',
+      '2026-12-08',
+    ]);
+  });
+});
