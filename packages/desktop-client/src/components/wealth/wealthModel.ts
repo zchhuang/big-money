@@ -173,7 +173,10 @@ export function alignTransfers(
     add(leg.account, leg.date, -leg.amount);
     add(leg.account, other.date, leg.amount);
   }
-  return [...result.values()].sort((a, b) => a.date.localeCompare(b.date));
+  // Thousands of days; localeCompare takes several times as long.
+  return [...result.values()].sort((a, b) =>
+    a.date < b.date ? -1 : a.date > b.date ? 1 : 0,
+  );
 }
 
 function sum(values: readonly number[]) {
