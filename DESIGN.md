@@ -451,7 +451,7 @@ last, with arrows to the months before it.
 ### Accounts
 
 Layout B, decided by the owner on 2026-12-15, comes in parts (W9.1). Built so
-far: the account list.
+far: the account list and the totals line.
 
 - **Account list:** 300px on the left of every account page from 1100px. All
   accounts, then On budget and Off budget, then each type in the balance
@@ -460,6 +460,13 @@ far: the account list.
 - **One set of figures:** types, balances and totals are Wealth's own, today's,
   in the list and in the header of the page beside it. An unknown balance says
   "unknown", and every total above it says how many it leaves out.
+- **Totals line:** right-aligned under the filters: how many transactions, out,
+  in. They cover everything the filters and search match, not only the rows
+  loaded, and come from the database. Transfers between the owner's own
+  accounts, starting balances and value changes are in neither out nor in; each
+  has its own figure, shown only when there is one, so the line adds up to the
+  change in balance. Only in is green. A split is one transaction and counts
+  by its parts.
 - **Second line:** the age of a connected account's reading or its problem in
   Outflow, "by hand" for one kept by hand.
 - **Account groups** are subheadings within a type, after the accounts in none.

@@ -301,7 +301,7 @@ it('acts on the date a row shows, and says when that was refused', async () => {
       store
         .getState()
         .notifications.notifications.map(({ message }) => message),
-    ).toEqual([expect.stringContaining('nothing was done')]),
+    ).toEqual(['Date skipped.', expect.stringContaining('nothing was done')]),
   );
 });
 

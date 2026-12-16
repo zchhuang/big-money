@@ -27,7 +27,7 @@ Actual defaults with Category Learning enabled. You can find this setting in the
 ## Editing a Payee
 
 1. Open the **Payees** page
-2. To **rename** a payee, click the name and type in a new one.
+2. To **rename** a payee, click the name and type in a new one. If the old name came from your bank, a [rule](../budgeting/rules/index.md) is added so future imports use the new name too.
 3. To **delete** a payee, select it and press the **1 payee** button at the top-left, just under "Payees" and select **Delete**.
 4. To mark a payee as a **favorite**, select it and press the **1 payee** button in the top-left and select **Favorite**. This will make it appear at the top of the suggestions box when entering a payee in the account ledger.
 5. Edit the rules by clicking on the "associated rules" button and a box will appear with the list of rules to match this payee with.
@@ -54,6 +54,8 @@ A powerful feature is merging payees. You may already have months worth of data 
 5. All of the payees will merge into one. Actual will choose one of the payee names to retain but you can edit the payee name by clicking it and typing in the desired name for the final payee.
 
    <img width="638" alt="A single Morrisons payee left after merging" src="/img/transactions/payees-merged@2x.webp" />
+
+Names that came from your bank are remembered in a [rule](../budgeting/rules/index.md), so future imports go to the merged payee.
 
 You can individually select payees and merge them if you like, but filtering & merging is a powerful way to quickly clean up your payees.
 

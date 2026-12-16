@@ -17,6 +17,7 @@ import { useAccounts } from '#hooks/useAccounts';
 import { useCategories } from '#hooks/useCategories';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useFormat } from '#hooks/useFormat';
+import { useSelected } from '#hooks/useSelected';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 
@@ -67,7 +68,10 @@ export function ReviewQueuePage() {
   const items = review.queue?.items ?? [];
 
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  // Drops rows that leave the queue, like every list with checkboxes.
+  const selection = useSelected('review', items, []);
+  const selectedItems = items.filter(item => selection.items.has(item.id));
+  const selected = new Set(selectedItems.map(item => item.id));
   const [splittingId, setSplittingId] = useState<string | null>(null);
   const [payingBackId, setPayingBackId] = useState<string | null>(null);
   const refundRegionRef = useRef<HTMLDivElement>(null);
@@ -76,17 +80,13 @@ export function ReviewQueuePage() {
   // Whether the pointer, not the keyboard, was used last in the list.
   const isPointing = useRef(false);
 
-  // Keep focus and selection on rows that are still in the queue.
+  // Keep focus on rows that are still in the queue.
   const { queue } = review;
   useEffect(() => {
     const current = queue?.items ?? [];
     const ids = new Set(current.map(item => item.id));
     const before = previousItems.current;
     setFocusedId(focused => focusAfterRemoval(before, current, focused));
-    setSelected(selection => {
-      const kept = [...selection].filter(id => ids.has(id));
-      return kept.length === selection.size ? selection : new Set(kept);
-    });
     setSplittingId(id => (id && ids.has(id) ? id : null));
     setPayingBackId(id => (id && ids.has(id) ? id : null));
     previousItems.current = current;
@@ -179,13 +179,13 @@ export function ReviewQueuePage() {
     if (shown.length > 0) void review.dismiss(shown);
   }
 
-  function toggle(id: string) {
-    setSelected(current => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  /** Selects or clears a row or, with Shift, every row from the last one. */
+  function toggle(id: string, isRangeSelect = false) {
+    selection.dispatch({ type: 'select', id, isRangeSelect });
+  }
+
+  function clearSelection() {
+    selection.dispatch({ type: 'select-none' });
   }
 
   function onListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -193,7 +193,13 @@ export function ReviewQueuePage() {
     // itself has focus. A button reached with Tab, or the split editor, may
     // belong to another row: its keys stay its own.
     if (event.target !== event.currentTarget) return;
-    if (event.metaKey || event.ctrlKey) return;
+    if (event.metaKey || event.ctrlKey) {
+      if (event.key.toLowerCase() === 'a' && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        selection.dispatch({ type: 'select-all' });
+      }
+      return;
+    }
     const targets = actionTargets(items, focusedId, selected);
     const focused = items.find(item => item.id === focusedId);
     const key = event.key;
@@ -221,7 +227,7 @@ export function ReviewQueuePage() {
     } else if (key === 'z' && !event.shiftKey && review.undoable) {
       void review.undo();
     } else if (key === 'Escape' && selected.size > 0) {
-      setSelected(new Set());
+      clearSelection();
     } else {
       handled = false;
     }
@@ -239,7 +245,6 @@ export function ReviewQueuePage() {
   }, [focusedId]);
 
   const suggestions = items.filter(hasSuggestion);
-  const selectedItems = items.filter(item => selected.has(item.id));
   const selectedSuggestions = selectedItems.filter(hasSuggestion);
   const undo = review.undoable;
   const size = isNarrowWidth ? 'large' : undefined;
@@ -384,7 +389,7 @@ export function ReviewQueuePage() {
           {acceptLabel(selectedSuggestions.length)}
         </Button>
       )}
-      <Button variant="bare" size={size} onPress={() => setSelected(new Set())}>
+      <Button variant="bare" size={size} onPress={clearSelection}>
         <Trans>Clear</Trans>
       </Button>
     </View>
@@ -525,7 +530,7 @@ export function ReviewQueuePage() {
                   setFocusedId(item.id);
                   refocusList();
                 }}
-                onToggleSelect={() => toggle(item.id)}
+                onToggleSelect={isRange => toggle(item.id, isRange)}
                 onChooseCategory={() => categorize([item])}
                 isCategorizing={review.autoTarget === item.id}
                 canCategorize={review.autoTarget === null}
