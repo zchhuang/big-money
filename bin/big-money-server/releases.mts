@@ -61,7 +61,7 @@ function git(dir: string, ...args: string[]) {
 }
 
 /** Copies a folder; on a Mac's disk the copy shares space with the original. */
-function copyFolder(from: string, to: string) {
+export function copyFolder(from: string, to: string) {
   const flags = process.platform === 'darwin' ? ['-Rcp'] : ['-a'];
   execFileSync('cp', [...flags, from, to]);
 }
@@ -390,7 +390,7 @@ export function createReleases({
     currentCommit,
     deploy,
     exclusively,
-    isInstalled: () => readLink(at.current) !== null,
+    currentRelease: () => readLink(at.current),
     recoverBeforeStart,
     resolveCommit,
     skippedCommit,

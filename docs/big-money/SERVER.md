@@ -48,6 +48,12 @@ port 3001 as well, so one checkout runs it at a time.
    from before** back. What the failed version wrote is kept in
    `~/BigMoney/data.failed-update` until the next failure.
 
+5. Rebuilds the Mac app from the same version and replaces
+   `/Applications/Big Money.app`, if it is there. This takes about 90 seconds.
+   If the app is open, it quits and opens again. If this step fails, the server
+   stays on the new version, the old app stays, and `status` says so; `deploy`
+   tries again.
+
 The version before is kept for `undo`; a second `undo` returns to the newer one. `undo` keeps today's data, so it refuses
 when the last update changed how data is stored; restore a backup then.
 
@@ -67,6 +73,14 @@ after the 03:00 backup. A failed start is caught; a screen that is wrong is not.
 
 Only this Mac can reach the server: `server.env` sets
 `ACTUAL_HOSTNAME=127.0.0.1`.
+
+## The Mac app
+
+The app is a window onto the server: closing it stops nothing. It carries its
+own copy of the screens, which is why a deploy rebuilds it. It is signed for
+this Mac only, so build it here rather than copying it to another one. The first
+one is installed by hand: build it as `buildMacApp` in `cli.mts` does, and copy
+it to `/Applications`.
 
 ## Setting it up
 

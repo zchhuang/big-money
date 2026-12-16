@@ -14,6 +14,7 @@ import path from 'node:path';
 
 import { checksProblem } from '../big-money-server/checks.mts';
 import { agentPlist, parseTime } from '../big-money-server/launchd.mts';
+import { createMacApp } from '../big-money-server/mac-app.mts';
 import { createReleases } from '../big-money-server/releases.mts';
 
 const folders: string[] = [];
@@ -315,5 +316,61 @@ describe('the macOS service files', () => {
     expect(plist).toContain('/a&amp;b');
     expect(plist).toContain('<key>Hour</key><integer>4</integer>');
     expect(plist).not.toContain('KeepAlive');
+  });
+});
+
+describe('updating the Mac app', () => {
+  function setUpApp({ isInstalled = true, builds = true } = {}) {
+    const home = mkdtempSync(path.join(tmpdir(), 'big-money-app-'));
+    folders.push(home);
+    const app = path.join(home, 'Applications', 'Big Money.app');
+    mkdirSync(isInstalled ? app : path.dirname(app), { recursive: true });
+    if (isInstalled) writeFileSync(path.join(app, 'screens'), 'old');
+    const release = path.join(home, 'release');
+    mkdirSync(release);
+    writeFileSync(path.join(release, 'native'), 'for node');
+    const build = vi.fn((dir: string) => {
+      writeFileSync(path.join(dir, 'native'), 'for electron');
+      if (!builds) return;
+      const built = path.join(
+        dir,
+        'packages/desktop-electron/dist/mac-arm64/Big Money.app',
+      );
+      mkdirSync(built, { recursive: true });
+      writeFileSync(path.join(built, 'screens'), 'new');
+    });
+    const macApp = createMacApp({
+      home,
+      app,
+      build,
+      log: vi.fn(),
+      verify: vi.fn(),
+    });
+    const screens = () => readFileSync(path.join(app, 'screens'), 'utf8');
+    return { app, build, macApp, release, screens };
+  }
+
+  it('replaces the app once per version and leaves the release alone', async () => {
+    const { app, build, macApp, release, screens } = setUpApp();
+    expect(await macApp.update(release, 'abc')).toBe('updated');
+    expect(screens()).toBe('new');
+    expect(macApp.version()).toBe('abc');
+    expect(readFileSync(path.join(release, 'native'), 'utf8')).toBe('for node');
+    expect(readdirSync(path.dirname(app))).toEqual(['Big Money.app']);
+    expect(await macApp.update(release, 'abc')).toBe('unchanged');
+    expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the old app when the build makes none', async () => {
+    const { macApp, release, screens } = setUpApp({ builds: false });
+    await expect(macApp.update(release, 'abc')).rejects.toThrow('did not make');
+    expect(screens()).toBe('old');
+    expect(macApp.version()).toBeNull();
+  });
+
+  it('builds nothing when no app is installed', async () => {
+    const { build, macApp, release } = setUpApp({ isInstalled: false });
+    expect(await macApp.update(release, 'abc')).toBe('unchanged');
+    expect(build).not.toHaveBeenCalled();
   });
 });
