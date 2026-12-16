@@ -1,6 +1,7 @@
 import { Trans } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
 import type {
@@ -47,6 +48,7 @@ export function ListedFilters({
   onConditionsOpChange,
   onClearAll,
 }: ListedFiltersProps) {
+  const { isNarrowWidth } = useResponsive();
   const { listed } = splitConditions(conditions, conditionsOp);
   return (
     <View
@@ -57,7 +59,14 @@ export function ListedFilters({
         columnGap: spacing.sm,
       }}
     >
-      <Button variant="bare" style={{ marginTop: 10 }} onPress={onClearAll}>
+      <Button
+        variant="bare"
+        style={{
+          marginTop: isNarrowWidth ? 0 : 10,
+          marginLeft: isNarrowWidth ? -5 : 0,
+        }}
+        onPress={onClearAll}
+      >
         <span style={{ textDecoration: 'underline' }}>
           <Trans>Clear all filters</Trans>
         </span>

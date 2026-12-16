@@ -19,6 +19,7 @@ type DayHeadingProps = {
   figures: DayFigures | undefined;
   /** The space right of the amounts, to end the totals under them. */
   insetRight: number;
+  insetLeft?: number;
 };
 
 /** The line over a day's transactions, with what went out and came in. */
@@ -27,6 +28,7 @@ export function DayHeading({
   height,
   figures,
   insetRight,
+  insetLeft = spacing.md,
 }: DayHeadingProps) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -41,7 +43,7 @@ export function DayHeading({
         flexDirection: 'row',
         alignItems: 'flex-end',
         justifyContent: 'space-between',
-        padding: `0 ${insetRight}px ${spacing.sm}px ${spacing.md}px`,
+        padding: `0 ${insetRight}px ${spacing.sm}px ${insetLeft}px`,
         backgroundColor: theme.pageBackground,
         fontSize: 13,
       }}

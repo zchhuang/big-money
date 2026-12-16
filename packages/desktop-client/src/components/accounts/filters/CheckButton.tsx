@@ -1,4 +1,5 @@
 import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
 import { spacing } from '@actual-app/components/tokens';
 
@@ -14,11 +15,12 @@ type CheckButtonProps = {
 
 /** A filter that is only on or off. */
 export function CheckButton({ label, count, isOn, onPress }: CheckButtonProps) {
+  const { isNarrowWidth } = useResponsive();
   return (
     <Button
       aria-pressed={isOn}
       onPress={onPress}
-      style={filterButtonStyle(isOn)}
+      style={filterButtonStyle(isOn, isNarrowWidth)}
     >
       {label}
       {count !== undefined && (

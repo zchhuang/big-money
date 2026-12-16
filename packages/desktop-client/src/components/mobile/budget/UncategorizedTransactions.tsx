@@ -4,9 +4,11 @@ import { isPreviewId } from '@actual-app/core/shared/transactions';
 import type { TransactionEntity } from '@actual-app/core/types/models';
 
 import { TransactionListWithBalances } from '#components/mobile/transactions/TransactionListWithBalances';
+import { SuggestedCategoriesContext } from '#components/transactions/table/SuggestedCategories';
 import { SchedulesProvider } from '#hooks/useCachedSchedules';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useNavigate } from '#hooks/useNavigate';
+import { useSuggestedCategories } from '#hooks/useSuggestedCategories';
 import { useTransactions } from '#hooks/useTransactions';
 import { useTransactionsSearch } from '#hooks/useTransactionsSearch';
 import { uncategorizedTransactions } from '#queries';
@@ -14,6 +16,7 @@ import * as bindings from '#spreadsheet/bindings';
 
 export function UncategorizedTransactions() {
   const navigate = useNavigate();
+  const suggested = useSuggestedCategories();
   const baseTransactionsQuery = useCallback(
     () => uncategorizedTransactions().options({ splits: 'inline' }).select('*'),
     [],
@@ -53,17 +56,19 @@ export function UncategorizedTransactions() {
 
   return (
     <SchedulesProvider>
-      <TransactionListWithBalances
-        isLoading={isTransactionsLoading}
-        transactions={transactions}
-        balance={balance}
-        searchPlaceholder="Search uncategorized transactions"
-        onSearch={onSearch}
-        isLoadingMore={isLoadingMoreTransactions}
-        onLoadMore={fetchMoreTransactions}
-        onOpenTransaction={onOpenTransaction}
-        showMakeTransfer
-      />
+      <SuggestedCategoriesContext value={suggested.names}>
+        <TransactionListWithBalances
+          isLoading={isTransactionsLoading}
+          transactions={transactions}
+          balance={balance}
+          searchPlaceholder="Search uncategorized transactions"
+          onSearch={onSearch}
+          isLoadingMore={isLoadingMoreTransactions}
+          onLoadMore={fetchMoreTransactions}
+          onOpenTransaction={onOpenTransaction}
+          showMakeTransfer
+        />
+      </SuggestedCategoriesContext>
     </SchedulesProvider>
   );
 }

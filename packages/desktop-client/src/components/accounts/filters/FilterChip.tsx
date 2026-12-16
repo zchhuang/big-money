@@ -4,6 +4,7 @@ import { Dialog } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { SvgExpandArrow } from '@actual-app/components/icons/v0';
 import { SvgRemove } from '@actual-app/components/icons/v2';
 import { Popover } from '@actual-app/components/popover';
@@ -41,20 +42,22 @@ export function FilterChip({
   onEdit,
 }: FilterChipProps) {
   const { t } = useTranslation();
+  const { isNarrowWidth } = useResponsive();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<'menu' | 'editor' | null>(null);
   const close = () => setOpen(null);
   const isSet = value !== null;
 
   return (
-    <View style={{ flexDirection: 'row', maxWidth: 180 }}>
+    <View style={{ flexDirection: 'row', flexShrink: 0, maxWidth: 180 }}>
       <Button
         ref={triggerRef}
         aria-haspopup="dialog"
         aria-expanded={open !== null}
         onPress={() => setOpen('menu')}
         style={{
-          ...filterButtonStyle(isSet),
+          ...filterButtonStyle(isSet, isNarrowWidth),
+          flexShrink: 1,
           ...(isSet && { borderTopRightRadius: 0, borderBottomRightRadius: 0 }),
         }}
       >
@@ -79,9 +82,9 @@ export function FilterChip({
           aria-label={t('Clear the filter: {{name}}', { name })}
           onPress={onClear}
           style={{
-            ...filterButtonStyle(true),
+            ...filterButtonStyle(true, isNarrowWidth),
             flexShrink: 0,
-            padding: `0 ${spacing.sm}px`,
+            padding: `0 ${isNarrowWidth ? spacing.md : spacing.sm}px`,
             borderLeft: 0,
             borderTopLeftRadius: 0,
             borderBottomLeftRadius: 0,

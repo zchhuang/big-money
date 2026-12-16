@@ -364,6 +364,9 @@ export type Modal =
   | {
       name: 'all-accounts-menu';
       options: {
+        /** The view of several accounts, as in the page's address. */
+        view: string;
+        title: string;
         onClose?: () => void;
       };
     }

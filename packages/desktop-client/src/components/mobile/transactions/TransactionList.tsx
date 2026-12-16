@@ -5,7 +5,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import {
   Collection,
   Header,
@@ -27,9 +27,10 @@ import { Popover } from '@actual-app/components/popover';
 import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
+import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
+import type { DayFigures } from '@actual-app/core/server/transactions/figures';
 import { validForMerge } from '@actual-app/core/shared/merge';
-import * as monthUtils from '@actual-app/core/shared/months';
 import { isPreviewId } from '@actual-app/core/shared/transactions';
 import { validForTransfer } from '@actual-app/core/shared/transfer';
 import { groupById, integerToCurrency } from '@actual-app/core/shared/util';
@@ -40,9 +41,13 @@ import type {
 } from '@actual-app/core/types/models';
 
 import { FloatingActionBar } from '#components/mobile/FloatingActionBar';
+import { DayHeading } from '#components/transactions/table/DayHeading';
+import { ExpectedHeading } from '#components/transactions/table/ExpectedHeading';
+import { expectedSummary } from '#components/transactions/table/expectedSummary';
 import { useAccounts } from '#hooks/useAccounts';
 import { useCategoriesById } from '#hooks/useCategories';
 import { useLocale } from '#hooks/useLocale';
+import { useLocalPref } from '#hooks/useLocalPref';
 import { useNavigate } from '#hooks/useNavigate';
 import { usePayees } from '#hooks/usePayees';
 import { useScrollListener } from '#hooks/useScrollListener';
@@ -55,6 +60,9 @@ import { useDispatch } from '#redux';
 import { ROW_HEIGHT, TransactionListItem } from './TransactionListItem';
 
 const NOTIFICATION_BOTTOM_INSET = 75;
+// Both kinds of heading, so that any row's place is known without drawing it.
+const HEADING_HEIGHT = 44;
+const EXPECTED = 'expected';
 
 type LoadingProps = {
   style?: CSSProperties;
@@ -82,6 +90,12 @@ function Loading({ style, 'aria-label': ariaLabel }: LoadingProps) {
 type TransactionListProps = {
   isLoading: boolean;
   transactions: readonly TransactionEntity[];
+  /** Scheduled payments, folded into one line above the days. */
+  expected?: readonly TransactionEntity[];
+  /** What the days add up to, for their headings. */
+  dayFigures?: readonly DayFigures[];
+  /** Says whose each transaction is. */
+  showAccount?: boolean;
   showRunningBalances?: boolean;
   runningBalances?: Map<TransactionEntity['id'], IntegerAmount>;
   onOpenTransaction?: (transaction: TransactionEntity) => void;
@@ -90,11 +104,18 @@ type TransactionListProps = {
   showMakeTransfer?: boolean;
   isReconciling?: boolean;
   onToggleTransactionCleared?: (transaction: TransactionEntity) => void;
+  /** Instead of rows, when there are none. */
+  empty?: ReactNode;
+  /** The height of what lies over the bottom of the page. */
+  bottomInset?: number;
 };
 
 export function TransactionList({
   isLoading,
   transactions,
+  expected = [],
+  dayFigures = [],
+  showAccount = false,
   showRunningBalances,
   runningBalances,
   onOpenTransaction,
@@ -103,32 +124,70 @@ export function TransactionList({
   showMakeTransfer = false,
   isReconciling = false,
   onToggleTransactionCleared,
+  empty,
+  bottomInset = 0,
 }: TransactionListProps) {
   const locale = useLocale();
   const { t } = useTranslation();
-  const sections = useMemo(() => {
-    // Group by date. We can assume transactions is ordered
-    const sections: {
-      id: string;
-      date: TransactionEntity['date'];
-      transactions: TransactionEntity[];
-    }[] = [];
-    transactions.forEach(transaction => {
-      if (
-        sections.length === 0 ||
-        transaction.date !== sections[sections.length - 1].date
-      ) {
-        sections.push({
-          id: `${isPreviewId(transaction.id) ? 'preview/' : ''}${transaction.date}`,
-          date: transaction.date,
-          transactions: [],
-        });
-      }
+  const { data: payees = [] } = usePayees();
+  // The desktop's account pages fold them the same way.
+  const [showsExpected = false, setShowsExpected] = useLocalPref(
+    'accounts.showExpected',
+  );
+  const figuresByDay = new Map(dayFigures.map(day => [day.date, day]));
 
-      sections[sections.length - 1].transactions.push(transaction);
+  // By day. The transactions come in order.
+  const sections: {
+    id: string;
+    date: TransactionEntity['date'];
+    transactions: TransactionEntity[];
+  }[] = [];
+  for (const transaction of transactions) {
+    const isPreview = isPreviewId(transaction.id);
+    const last = sections[sections.length - 1];
+    const id = `${isPreview ? 'preview/' : ''}${transaction.date}`;
+    if (isPreview && transaction.is_child) continue;
+    if (last?.id === id) {
+      last.transactions.push(transaction);
+    } else if (!sections.some(section => section.id === id)) {
+      sections.push({
+        id,
+        date: transaction.date,
+        transactions: [transaction],
+      });
+    } else {
+      // Only for a moment, while a changed date is being saved.
+      sections.push({
+        id: `${id}/${transaction.id}`,
+        date: transaction.date,
+        transactions: [transaction],
+      });
+    }
+  }
+  if (expected.length > 0 && sections.length > 0) {
+    sections.unshift({
+      id: EXPECTED,
+      date: expected[0].date,
+      transactions: showsExpected ? [...expected] : [],
     });
-    return sections;
-  }, [transactions]);
+  }
+
+  const isTransfer = (id: string) => {
+    const payment = expected.find(payment => payment.id === id);
+    return payees.some(
+      payee => payee.id === payment?.payee && payee.transfer_acct,
+    );
+  };
+  const expectedHeading = expected.length > 0 && (
+    <View style={{ padding: `0 ${spacing.lg}px` }}>
+      <ExpectedHeading
+        summary={expectedSummary(expected, isTransfer)}
+        height={HEADING_HEIGHT}
+        isOpen={showsExpected}
+        onToggle={() => setShowsExpected(!showsExpected)}
+      />
+    </View>
+  );
 
   const dispatchSelected = useSelectedDispatch();
   const selectedTransactions = useSelectedItems();
@@ -171,7 +230,8 @@ export function TransactionList({
         <Virtualizer
           layout={ListLayout}
           layoutOptions={{
-            estimatedRowHeight: ROW_HEIGHT,
+            rowHeight: ROW_HEIGHT,
+            headingHeight: HEADING_HEIGHT,
             padding: 0,
           }}
         >
@@ -190,21 +250,27 @@ export function TransactionList({
               showRunningBalances,
               isReconciling,
               onToggleTransactionCleared,
+              showAccount,
+              dayFigures,
+              expected,
+              showsExpected,
               t,
             ]}
             renderEmptyState={() =>
               !isLoading && (
-                <View
-                  style={{
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: theme.mobilePageBackground,
-                  }}
-                >
-                  <Text size="large">
-                    <Trans>No transactions</Trans>
-                  </Text>
-                </View>
+                <>
+                  {expectedHeading}
+                  {empty === undefined ? (
+                    <Text
+                      size="large"
+                      style={{ padding: spacing.lg, textAlign: 'center' }}
+                    >
+                      <Trans>No transactions</Trans>
+                    </Text>
+                  ) : (
+                    empty
+                  )}
+                </>
               )
             }
             items={sections}
@@ -213,26 +279,30 @@ export function TransactionList({
               <ListBoxSection>
                 <Header
                   style={{
-                    ...styles.smallText,
-                    backgroundColor: theme.pageBackground,
-                    color: theme.tableHeaderText,
-                    display: 'flex',
-                    justifyContent: 'center',
-                    paddingBottom: 4,
-                    paddingTop: 4,
                     position: 'sticky',
                     top: '0',
                     width: '100%',
                     zIndex: 10,
+                    backgroundColor: theme.mobilePageBackground,
                   }}
                 >
-                  {monthUtils.format(section.date, 'MMMM dd, yyyy', locale)}
-                </Header>
-                <Collection
-                  items={section.transactions.filter(
-                    t => !isPreviewId(t.id) || !t.is_child,
+                  {section.id === EXPECTED ? (
+                    expectedHeading
+                  ) : (
+                    <DayHeading
+                      date={section.date}
+                      height={HEADING_HEIGHT}
+                      figures={
+                        section.id.startsWith('preview/')
+                          ? undefined
+                          : figuresByDay.get(section.date)
+                      }
+                      insetLeft={spacing.lg}
+                      insetRight={spacing.lg}
+                    />
                   )}
-                >
+                </Header>
+                <Collection items={section.transactions}>
                   {transaction => (
                     <ListBoxItem textValue={transaction.id} value={transaction}>
                       {itemProps => (
@@ -241,6 +311,8 @@ export function TransactionList({
                           showRunningBalance={showRunningBalances}
                           runningBalance={runningBalances?.get(transaction.id)}
                           transaction={transaction}
+                          showAccount={showAccount}
+                          showDate={section.id === EXPECTED}
                           isReconciling={isReconciling}
                           onPress={trans => onTransactionPress(trans)}
                           onLongPress={trans => onTransactionPress(trans, true)}
@@ -270,6 +342,7 @@ export function TransactionList({
         <SelectedTransactionsFloatingActionBar
           transactions={transactions}
           showMakeTransfer={showMakeTransfer}
+          bottomInset={bottomInset}
         />
       )}
     </View>
@@ -278,14 +351,14 @@ export function TransactionList({
 
 type SelectedTransactionsFloatingActionBarProps = {
   transactions: readonly TransactionEntity[];
-  style?: CSSProperties;
   showMakeTransfer: boolean;
+  bottomInset: number;
 };
 
 function SelectedTransactionsFloatingActionBar({
   transactions,
-  style = {},
   showMakeTransfer,
+  bottomInset,
 }: SelectedTransactionsFloatingActionBarProps) {
   const { t } = useTranslation();
   const editMenuTriggerRef = useRef(null);
@@ -357,12 +430,14 @@ function SelectedTransactionsFloatingActionBar({
   const dispatch = useDispatch();
   useEffect(() => {
     dispatch(
-      setNotificationInset({ inset: { bottom: NOTIFICATION_BOTTOM_INSET } }),
+      setNotificationInset({
+        inset: { bottom: NOTIFICATION_BOTTOM_INSET + bottomInset },
+      }),
     );
     return () => {
       dispatch(setNotificationInset(null));
     };
-  }, [dispatch]);
+  }, [bottomInset, dispatch]);
 
   const twoTransactions: [TransactionEntity, TransactionEntity] | undefined =
     useMemo(() => {
@@ -426,7 +501,11 @@ function SelectedTransactionsFloatingActionBar({
   }
 
   return (
-    <FloatingActionBar style={style}>
+    <FloatingActionBar
+      style={{
+        bottom: `calc(${bottomInset + 10}px + env(safe-area-inset-bottom))`,
+      }}
+    >
       <View
         style={{
           flex: 1,

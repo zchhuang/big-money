@@ -11,18 +11,18 @@ type AllAccountsMenuModalProps = Extract<
   { name: 'all-accounts-menu' }
 >['options'];
 
-export function AllAccountsMenuModal({ onClose }: AllAccountsMenuModalProps) {
+export function AllAccountsMenuModal({
+  view,
+  title,
+  onClose,
+}: AllAccountsMenuModalProps) {
   const { t } = useTranslation();
   const [hideReconciled, setHideReconciled] = useSyncedPref(
-    'hide-reconciled-all',
+    `hide-reconciled-${view}`,
   );
 
   return (
-    <MobileSheet
-      name="all-accounts-menu"
-      title={t('All Accounts')}
-      onClose={onClose}
-    >
+    <MobileSheet name="all-accounts-menu" title={title} onClose={onClose}>
       {() => (
         <MobileSheetSection>
           <MobileSheetRow

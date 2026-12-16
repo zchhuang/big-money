@@ -1,8 +1,7 @@
-import type { Page } from '@playwright/test';
-
 import { expect, test } from './fixtures';
 import { fillLargeBudget, LARGE_BUDGET_NEEDLE } from './large-budget';
 import { ConfigurationPage } from './page-models/configuration-page';
+import { median, startRecording, takeRecorded } from './speed-recorder';
 
 // Times the account pages on a large budget and prints a table. It is not part
 // of the test suite, and passes whatever the times are: see README.md.
@@ -10,41 +9,10 @@ import { ConfigurationPage } from './page-models/configuration-page';
 const COUNT = Number(process.env.E2E_SPEED_TRANSACTIONS) || 50_000;
 const OPENS = 5;
 
-type Recorded = { tasks: number[]; frames: number[] };
-
-function median(values: number[]) {
-  return [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
-}
-
-/** Long tasks and the gaps between frames since the last call. */
-async function takeRecorded(page: Page) {
-  return page.evaluate(() => {
-    const recorder = window as unknown as { __speed: Recorded };
-    const recorded = recorder.__speed;
-    recorder.__speed = { tasks: [], frames: [] };
-    return recorded;
-  });
-}
-
 test('times the account pages on a large budget', async ({ page }) => {
   test.setTimeout(30 * 60_000);
   page.setDefaultTimeout(60_000);
-  await page.addInitScript(() => {
-    const recorder = window as unknown as { __speed: Recorded };
-    recorder.__speed = { tasks: [], frames: [] };
-    new PerformanceObserver(list => {
-      for (const entry of list.getEntries()) {
-        recorder.__speed.tasks.push(Math.round(entry.duration));
-      }
-    }).observe({ type: 'longtask', buffered: true });
-    let last = performance.now();
-    const onFrame = (now: number) => {
-      recorder.__speed.frames.push(Math.round(now - last));
-      last = now;
-      requestAnimationFrame(onFrame);
-    };
-    requestAnimationFrame(onFrame);
-  });
+  await startRecording(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await new ConfigurationPage(page).createTestFile();
