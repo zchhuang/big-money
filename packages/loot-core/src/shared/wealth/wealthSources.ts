@@ -1,16 +1,15 @@
-import type { BankBalanceCheck } from '@actual-app/core/server/financial-sync/models';
+import type { BankBalanceCheck } from '#server/financial-sync/models';
+import { collectionThrough } from '#shared/account-collections';
 import type {
   AccountEntity,
   BankConnectionEntity,
   FinancialAccountListEntity,
   PortfolioOverview,
-} from '@actual-app/core/types/models';
-
-import { collectionThrough } from '#components/banksync/connectionStatus';
+} from '#types/models';
 
 import type { TransferLeg } from './wealthModel';
 
-/** What the budget holds, as `wealthQueries.ledger` reads it. */
+/** What the budget holds, as `readWealthLedger` reads it. */
 export type WealthLedger = {
   /** Every row up to today, added up by account and day. */
   totals: Array<{

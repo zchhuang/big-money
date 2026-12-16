@@ -5,11 +5,11 @@ import { Button } from '@actual-app/components/button';
 import { Popover } from '@actual-app/components/popover';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import type { BudgetType } from '@actual-app/core/shared/budget-over-time';
 
 import { ToBudgetMovementMenu } from '#components/budget/envelope/ToBudgetMovementMenu';
 
 import { Amount } from './Amount';
-import type { BudgetType } from './overTimeModel';
 import { useFigureLabel } from './useFigureLabel';
 
 type AvailableFigureProps = {

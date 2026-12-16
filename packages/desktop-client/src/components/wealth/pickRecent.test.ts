@@ -1,7 +1,7 @@
+import type { WealthAccount } from '@actual-app/core/shared/wealth/wealthModel';
 import { describe, expect, it } from 'vitest';
 
 import { pickRecent } from './pickRecent';
-import type { WealthAccount } from './wealthModel';
 
 function account(id: string, patch: Partial<WealthAccount>): WealthAccount {
   return {

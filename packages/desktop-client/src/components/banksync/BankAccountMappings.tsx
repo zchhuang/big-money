@@ -4,6 +4,7 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { HistoryPreview } from '@actual-app/core/server/financial-sync/history-preview';
+import { collectionThrough } from '@actual-app/core/shared/account-collections';
 import type {
   AccountEntity,
   BankConnectionEntity,
@@ -12,7 +13,7 @@ import type {
 } from '@actual-app/core/types/models';
 
 import { BankAccountMappingRow } from './BankAccountMappingRow';
-import { accountCollection, collectionThrough } from './connectionStatus';
+import { accountCollection } from './connectionStatus';
 import type { ConfirmedPreview, MappingChoice } from './useFinancialAccounts';
 
 type Institutions = Readonly<Record<string, string | null>>;

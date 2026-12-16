@@ -1,9 +1,9 @@
+import { collectionThrough } from '@actual-app/core/shared/account-collections';
 import type { BankConnectionHealth } from '@actual-app/core/types/models';
 import type { TFunction } from 'i18next';
 
 import {
   accountCollection,
-  collectionThrough,
   connectionHint,
   connectionStatus,
   describeError,

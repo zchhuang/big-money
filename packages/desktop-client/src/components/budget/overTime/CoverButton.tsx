@@ -5,12 +5,12 @@ import { Button } from '@actual-app/components/button';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { Popover } from '@actual-app/components/popover';
 import { styles } from '@actual-app/components/styles';
+import type { OverTimeCategory } from '@actual-app/core/shared/budget-over-time';
 
 import { CoverMenu } from '#components/budget/envelope/CoverMenu';
 import { useFormat } from '#hooks/useFormat';
 
 import { Amount } from './Amount';
-import type { OverTimeCategory } from './overTimeModel';
 
 type CoverButtonProps = {
   category: OverTimeCategory;

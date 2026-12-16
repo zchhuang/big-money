@@ -4,10 +4,10 @@ import { useParams } from 'react-router';
 
 import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
+import { isWealthClass } from '@actual-app/core/shared/wealth/wealthModel';
 
 import { useAccountsWealth } from '#components/accounts/list/accountsWealth';
 import { WealthAlert } from '#components/wealth/WealthAlert';
-import { isWealthClass } from '#components/wealth/wealthModel';
 import { SchedulesProvider } from '#hooks/useCachedSchedules';
 import { getSchedulesQuery } from '#hooks/useSchedules';
 import { useSyncedPref } from '#hooks/useSyncedPref';

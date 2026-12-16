@@ -6,6 +6,18 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
+import {
+  ASSET_CLASSES,
+  buildSeries,
+  coversRange,
+  earliestDay,
+  LIABILITY_CLASSES,
+  monthStart,
+  percentChange,
+  rangeStart,
+  summarizeClasses,
+  summarizeTotal,
+} from '@actual-app/core/shared/wealth/wealthModel';
 
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useFormat } from '#hooks/useFormat';
@@ -25,18 +37,6 @@ import { UnknownCount } from './UnknownCount';
 import { useNow } from './useNow';
 import type { WealthState } from './useWealth';
 import { rangeLabel, withMinus } from './wealthLabels';
-import {
-  ASSET_CLASSES,
-  buildSeries,
-  coversRange,
-  earliestDay,
-  LIABILITY_CLASSES,
-  monthStart,
-  percentChange,
-  rangeStart,
-  summarizeClasses,
-  summarizeTotal,
-} from './wealthModel';
 import { WealthNotes } from './WealthNotes';
 
 const RANGES = ['1M', '3M', '1Y', 'All'] as const;

@@ -1,6 +1,7 @@
 import { Trans, useTranslation } from 'react-i18next';
 
 import { theme } from '@actual-app/components/theme';
+import type { BudgetOverTime } from '@actual-app/core/shared/budget-over-time';
 import * as monthUtils from '@actual-app/core/shared/months';
 import { css } from '@emotion/css';
 
@@ -9,7 +10,6 @@ import { WealthPanel } from '#components/wealth/WealthPanel';
 import { useLocale } from '#hooks/useLocale';
 
 import { Amount } from './Amount';
-import type { BudgetOverTime } from './overTimeModel';
 import { SERIES_COLORS } from './seriesColors';
 
 const tableClass = css({

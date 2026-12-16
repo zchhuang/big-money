@@ -6,12 +6,12 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { Menu } from '@actual-app/components/menu';
 import { Popover } from '@actual-app/components/popover';
 import { theme } from '@actual-app/components/theme';
+import { WEALTH_CLASSES } from '@actual-app/core/shared/wealth/wealthModel';
+import type { WealthAccount } from '@actual-app/core/shared/wealth/wealthModel';
 
 import { useSyncedPref } from '#hooks/useSyncedPref';
 
 import { classLabel } from './wealthLabels';
-import { WEALTH_CLASSES } from './wealthModel';
-import type { WealthAccount } from './wealthModel';
 
 /** Says an account is kept by hand, and lets the person say what it is. */
 export function ClassPicker({ account }: { account: WealthAccount }) {

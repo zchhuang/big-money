@@ -5,6 +5,18 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
+import {
+  buildComposition,
+  STACK_ORDER,
+} from '@actual-app/core/shared/wealth/composition';
+import {
+  holdsLatestOnly,
+  monthStart,
+  summarizeClasses,
+  summarizeTotal,
+  WEALTH_CLASSES,
+} from '@actual-app/core/shared/wealth/wealthModel';
+import type { Total } from '@actual-app/core/shared/wealth/wealthModel';
 
 import { StackedMonthsChart } from '#components/charts/StackedMonthsChart';
 import { StatStrip } from '#components/portfolio/StatStrip';
@@ -15,20 +27,11 @@ import { useWideLayout } from '#hooks/useWideLayout';
 
 import { ChangeFigure } from './ChangeFigure';
 import { CLASS_COLORS } from './classColors';
-import { buildComposition, STACK_ORDER } from './composition';
 import { CompositionTable } from './CompositionTable';
 import { RangePicker } from './RangePicker';
 import { totalNotes } from './totalNotes';
 import type { WealthState } from './useWealth';
 import { classLabel, withMinus } from './wealthLabels';
-import {
-  holdsLatestOnly,
-  monthStart,
-  summarizeClasses,
-  summarizeTotal,
-  WEALTH_CLASSES,
-} from './wealthModel';
-import type { Total } from './wealthModel';
 import { WealthNotes } from './WealthNotes';
 
 const RANGES = ['3M', '6M', '1Y', 'All'] as const;

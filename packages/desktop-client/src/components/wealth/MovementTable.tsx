@@ -5,6 +5,9 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import * as monthUtils from '@actual-app/core/shared/months';
+import { hasUnknownStart } from '@actual-app/core/shared/wealth/movement';
+import type { Movement } from '@actual-app/core/shared/wealth/movement';
+import type { Total } from '@actual-app/core/shared/wealth/wealthModel';
 import { css } from '@emotion/css';
 
 import { Link } from '#components/common/Link';
@@ -13,11 +16,8 @@ import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
 
 import { ChangeFigure } from './ChangeFigure';
-import { hasUnknownStart } from './movement';
-import type { Movement } from './movement';
 import { UnknownCount } from './UnknownCount';
 import { classLabel, withMinus } from './wealthLabels';
-import type { Total } from './wealthModel';
 
 const tableClass = css({
   width: '100%',

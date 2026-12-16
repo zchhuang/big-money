@@ -4,8 +4,7 @@ import { Button } from '@actual-app/components/button';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-
-import type { WealthRange } from './wealthModel';
+import type { WealthRange } from '@actual-app/core/shared/wealth/wealthModel';
 
 type RangePickerProps<Range extends WealthRange> = {
   ranges: readonly Range[];

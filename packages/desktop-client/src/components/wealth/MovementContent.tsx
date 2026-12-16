@@ -5,6 +5,10 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
+import {
+  buildMovement,
+  movementBounds,
+} from '@actual-app/core/shared/wealth/movement';
 
 import { MonthStepper } from '#components/common/MonthStepper';
 import { useFormat } from '#hooks/useFormat';
@@ -15,7 +19,6 @@ import { useWideLayout } from '#hooks/useWideLayout';
 import { ChangeBars } from './ChangeBars';
 import { ChangeFigure } from './ChangeFigure';
 import { LargestChanges } from './LargestChanges';
-import { buildMovement, movementBounds } from './movement';
 import { MovementTable } from './MovementTable';
 import { totalNotes } from './totalNotes';
 import type { WealthState } from './useWealth';

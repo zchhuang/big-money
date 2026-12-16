@@ -1,12 +1,13 @@
 import { useTranslation } from 'react-i18next';
 
+import type { Total } from '@actual-app/core/shared/wealth/wealthModel';
+
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useFormat } from '#hooks/useFormat';
 
 import { UnknownCount } from './UnknownCount';
 import { withMinus } from './wealthLabels';
-import type { Total } from './wealthModel';
 
 /** A total, "unknown" when nothing is known, and how many it leaves out. */
 export function TotalFigure({ total }: { total: Total }) {
