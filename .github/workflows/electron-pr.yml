@@ -36,8 +36,6 @@ jobs:
             runner: ubuntu-24.04
           - os: windows-2022
             runner: windows-2022
-          - os: macos-latest
-            runner: macos-latest
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -116,20 +114,6 @@ jobs:
           name: BigMoney-windows-arm64.exe
           if-no-files-found: ignore
           path: packages/desktop-electron/dist/BigMoney-windows-arm64.exe
-
-      - name: Upload Mac x64 dmg
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: BigMoney-mac-x64.dmg
-          if-no-files-found: ignore
-          path: packages/desktop-electron/dist/BigMoney-mac-x64.dmg
-
-      - name: Upload Mac arm64 dmg
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: BigMoney-mac-arm64.dmg
-          if-no-files-found: ignore
-          path: packages/desktop-electron/dist/BigMoney-mac-arm64.dmg
 
       - name: Upload Windows Store Build
         if: ${{ startsWith(matrix.os, 'windows') }}

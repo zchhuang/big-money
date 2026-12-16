@@ -30,6 +30,6 @@ The PR-template rule and the rest live in the rules file. Read it before each co
 
 ## Why this matters
 
-Maintainers triage AI-authored contributions separately, and the `[AI]` prefix is what makes that triage fast — it also drives the automatic `"AI generated"` PR label, so getting the prefix right is the one action that gates the whole triage path. Without it the PR looks like a normal human contribution and the wrong review process gets applied. The PR description is the project's audit log: months later it is how anyone finds out what a change did, why, and what was actually checked. That is why Testing marks each claim verified or unverified rather than implying everything was tested, why visual changes carry before/after screenshots, and why the Checklist boxes stay unchecked for the human who reviews the change.
+Maintainers triage AI-authored contributions separately, and the `[AI]` prefix is what makes that triage fast. Without it the PR looks like a normal human contribution and the wrong review process gets applied. The PR description is the project's audit log: months later it is how anyone finds out what a change did, why, and what was actually checked. That is why Testing marks each claim verified or unverified rather than implying everything was tested, why visual changes carry before/after screenshots, and why the Checklist boxes stay unchecked for the human who reviews the change.
 
 The rules file is short. Read it.

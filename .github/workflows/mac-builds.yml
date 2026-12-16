@@ -1,0 +1,75 @@
+name: Mac and iPhone builds
+
+# Started by hand: GitHub often has no Mac runner for this repository, and a
+# job that never gets one is reported as a failed run. Run it on a branch that
+# changes the desktop shell, the phone apps or their build scripts:
+#   gh workflow run mac-builds.yml --ref <branch>
+
+on:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CI: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install setuptools
+        run: |
+          python3 -m venv .venv
+          source .venv/bin/activate
+          python3 -m pip install setuptools
+      - name: Set up environment
+        uses: ./.github/actions/setup
+        with:
+          # Packaging rebuilds native modules for Electron (x64, then arm64)
+          # in node_modules.
+          cache-variant: electron-pack
+      - name: Build Electron
+        run: ./bin/package-electron --skip-translations
+      - name: Upload Mac x64 dmg
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: BigMoney-mac-x64.dmg
+          if-no-files-found: ignore
+          path: packages/desktop-electron/dist/BigMoney-mac-x64.dmg
+      - name: Upload Mac arm64 dmg
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: BigMoney-mac-arm64.dmg
+          if-no-files-found: ignore
+          path: packages/desktop-electron/dist/BigMoney-mac-arm64.dmg
+
+  mobile:
+    runs-on: macos-latest
+    env:
+      ANDROID_HOME: /Users/runner/Library/Android/sdk
+      ANDROID_SDK_ROOT: /Users/runner/Library/Android/sdk
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up environment
+        uses: ./.github/actions/setup
+      - name: Build Mobile Apps
+        run: yarn build:mobile
+      - name: Upload Build
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: actual-mobile
+          path: packages/mobile-client/build
