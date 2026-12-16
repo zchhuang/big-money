@@ -124,7 +124,7 @@ export function useSelected<T extends Item>(
         }
 
         case 'select-none':
-          return { ...state, selectedItems: new Set<string>() };
+          return { selectedItems: new Set<string>(), selectedRange: null };
 
         case 'select-all':
           let selectedItems: string[] = [];
