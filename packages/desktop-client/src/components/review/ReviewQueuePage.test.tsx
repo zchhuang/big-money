@@ -555,6 +555,33 @@ describe('ReviewQueuePage', () => {
     ]);
   });
 
+  it('does not move the list under a press, which would lose the click', async () => {
+    const scrolledTo: string[] = [];
+    Element.prototype.scrollIntoView = function () {
+      scrolledTo.push(this.id);
+    };
+    try {
+      serve({ items: [market, airline, refund], undo: null });
+      renderPage();
+      const button = await screen.findByRole('button', {
+        name: 'Categorize Fixture refund',
+      });
+      await userEvent.pointer({ keys: '[MouseLeft>]', target: button });
+      expect(scrolledTo).toEqual([]);
+      const rows = screen.getAllByRole('option');
+      expect(rows[0]).not.toHaveAttribute('data-focused');
+      expect(rows[2]).toHaveAttribute('data-focused');
+      await userEvent.pointer({ keys: '[/MouseLeft]', target: button });
+
+      // The keyboard still brings its row into view.
+      await focusList();
+      await userEvent.keyboard('{ArrowUp}');
+      expect(scrolledTo).toEqual(['review-row-t-air']);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
   it('categorizes one row, and leaves the others alone', async () => {
     serve({ items: [market, airline, refund], undo: null });
     renderPage();
@@ -577,6 +604,53 @@ describe('ReviewQueuePage', () => {
         args: { items: [{ id: 't-air', shown: 'travel' }] },
       },
     ]);
+  });
+
+  it.each([
+    [{}, /only looks at transactions from a linked bank/],
+    [{ importedId: 'big-money:fee:1' }, /from a linked bank/],
+    [{ importedId: 'big-money:1' }, /AI skips transfers/],
+    [{ importedId: 'big-money:1', state: 'abstained' }, /was not sure/],
+    [{ importedId: 'big-money:1', state: 'rejected' }, /you dismissed/],
+    [{ importedId: 'big-money:1', state: 'retry' }, /no usable answer/],
+  ] satisfies [Partial<ReviewQueueItem>, RegExp][])(
+    'says on the row why Categorize left it, %o',
+    async (fields, reason) => {
+      const row = item('t-row', 'Fixture row', fields);
+      serve(
+        { items: [airline, row], undo: null },
+        {
+          'categorization-ask-ai': async () => ({
+            changed: 0,
+            hasMore: false,
+            stopped: null,
+          }),
+        },
+      );
+      renderPage();
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Categorize Fixture row' }),
+      );
+      const result = await screen.findByTestId('review-row-result');
+      expect(result).toHaveTextContent(reason);
+      expect(screen.getAllByRole('option')[1]).toContainElement(result);
+    },
+  );
+
+  it('says on the row that AI is off, until the next action', async () => {
+    serve({ items: [market, airline], undo: null });
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Categorize Fixture Air' }),
+    );
+    const result = await screen.findByTestId('review-row-result');
+    expect(result).toHaveTextContent(/AI suggestions are off/);
+    expect(result).toHaveTextContent(/Open Settings/);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() =>
+      expect(screen.queryByTestId('review-row-result')).not.toBeInTheDocument(),
+    );
   });
 
   it('changes nothing when the AI is off, and says where to turn it on', async () => {

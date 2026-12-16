@@ -34,6 +34,7 @@ import {
   moveFocus,
 } from './reviewQueueModel';
 import { ReviewQueueRow } from './ReviewQueueRow';
+import { ReviewRowResult } from './ReviewRowResult';
 import { ReviewSplitEditor } from './ReviewSplitEditor';
 import { TransferReviewSection } from './TransferReviewSection';
 import { useRefundReview } from './useRefundReview';
@@ -72,6 +73,8 @@ export function ReviewQueuePage() {
   const refundRegionRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const previousItems = useRef<ReviewQueueItem[]>([]);
+  // Whether the pointer, not the keyboard, was used last in the list.
+  const isPointing = useRef(false);
 
   // Keep focus and selection on rows that are still in the queue.
   const { queue } = review;
@@ -121,7 +124,7 @@ export function ReviewQueuePage() {
   const parse = (text: string) => format.fromEdit(text);
 
   function refocusList() {
-    if (!isNarrowWidth) listRef.current?.focus();
+    if (!isNarrowWidth) listRef.current?.focus({ preventScroll: true });
   }
 
   function chooseCategory(onSelect: (id: string) => void, title: string) {
@@ -225,8 +228,10 @@ export function ReviewQueuePage() {
     if (handled) event.preventDefault();
   }
 
+  // The keyboard cursor is kept in view. A pointer is already on its row, and
+  // moving the list under a press would lose the click.
   useEffect(() => {
-    if (focusedId) {
+    if (focusedId && !isPointing.current) {
       document
         .getElementById(`review-row-${focusedId}`)
         ?.scrollIntoView?.({ block: 'nearest' });
@@ -479,8 +484,16 @@ export function ReviewQueuePage() {
             }
             tabIndex={0}
             onKeyDown={onListKeyDown}
-            onFocus={() => {
-              if (!focusedId) setFocusedId(moveFocus(items, null, 1));
+            onPointerDownCapture={() => {
+              isPointing.current = true;
+            }}
+            onKeyDownCapture={() => {
+              isPointing.current = false;
+            }}
+            onFocus={event => {
+              // Not for a button in a row: the cursor is for the list's keys.
+              if (event.target !== event.currentTarget) return;
+              setFocusedId(id => id ?? moveFocus(items, null, 1));
             }}
             style={{
               border: `1px solid ${theme.tableBorder}`,
@@ -507,6 +520,7 @@ export function ReviewQueuePage() {
                 isNarrow={isNarrowWidth}
                 isBusy={review.isBusy}
                 format={money}
+                onPointAt={() => setFocusedId(item.id)}
                 onFocus={() => {
                   setFocusedId(item.id);
                   refocusList();
@@ -536,6 +550,14 @@ export function ReviewQueuePage() {
                     : undefined
                 }
               >
+                {review.rowOutcome?.id === item.id && !hasSuggestion(item) && (
+                  <ReviewRowResult
+                    item={item}
+                    result={review.rowOutcome}
+                    problem={review.problem}
+                    isNarrow={isNarrowWidth}
+                  />
+                )}
                 {payingBackId === item.id && (
                   <PaysBackPicker
                     inflowId={item.id}
