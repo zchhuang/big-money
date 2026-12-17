@@ -146,7 +146,7 @@ export function useSearchDestinations(): SearchDestinations {
           },
           {
             id: 'tidy-names',
-            name: t('Tidy names of new payees'),
+            name: t('Tidy names from your bank'),
             keywords: words(t('bank names, clean up names, statement text')),
             path: payeesPath,
             Icon: details.payees.Icon,

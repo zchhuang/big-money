@@ -89,7 +89,7 @@ export function OverallChart({
   return (
     <View
       role="region"
-      aria-label={t('Everything')}
+      aria-label={t('Month by month')}
       style={{
         minWidth: 0,
         gap: 10,
@@ -108,7 +108,7 @@ export function OverallChart({
         }}
       >
         <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
-          <Trans>Everything</Trans>
+          <Trans>Month by month</Trans>
         </h2>
         <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
           <Trans>

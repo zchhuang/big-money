@@ -7,6 +7,7 @@ import { SvgExpandArrow, SvgSubtract } from '@actual-app/components/icons/v0';
 import { Popover } from '@actual-app/components/popover';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
+import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
 import { memoizeOne } from '@actual-app/core/shared/memoize';
 import { getNormalisedString } from '@actual-app/core/shared/normalisation';
@@ -27,7 +28,9 @@ import { useDispatch } from '#redux';
 
 import { PayeeMenu } from './PayeeMenu';
 import { PayeeTable } from './PayeeTable';
+import { RenameAllNote } from './RenameAllNote';
 import { TidyBankNames } from './TidyBankNames';
+import { useRenameAllPayees } from './useRenameAllPayees';
 
 const getPayeesById = memoizeOne((payees: PayeeEntity[]) => groupById(payees));
 
@@ -214,6 +217,8 @@ export const ManagePayees = ({
     dispatch(pushModal({ modal: { name: 'payee-category-learning' } }));
   }, [dispatch]);
 
+  const rename = useRenameAllPayees();
+
   const buttonsDisabled = selected.items.size === 0;
 
   const payeesById = getPayeesById(payees);
@@ -291,11 +296,27 @@ export const ManagePayees = ({
         >
           <Trans>Suggest names</Trans>
         </Button>
+        <Button
+          variant="primary"
+          style={{ marginRight: 10 }}
+          isDisabled={rename.isRenaming}
+          onPress={() => void rename.renameAll()}
+        >
+          {rename.isRenaming ? (
+            <Trans>Renaming…</Trans>
+          ) : (
+            <Trans>Rename all</Trans>
+          )}
+        </Button>
         <Search
           placeholder={t('Filter payees...')}
           value={filter}
           onChange={applyFilter}
         />
+      </View>
+
+      <View style={{ flexShrink: 0, paddingBottom: spacing.md }}>
+        <RenameAllNote rename={rename} />
       </View>
 
       <SelectedProvider instance={selected} fetchAllIds={getSelectableIds}>

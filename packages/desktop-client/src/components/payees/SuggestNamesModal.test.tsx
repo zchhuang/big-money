@@ -37,8 +37,11 @@ const FOUND: PayeeNameSuggestions = {
       payees: [{ id: 'p-tgt', name: 'TRGT', bankNames: ['TRGT'] }],
     },
   ],
-  unsure: 2,
-  withheld: 1,
+  left: [
+    { id: 'p-a', why: 'unsure' },
+    { id: 'p-b', why: 'unsure' },
+    { id: 'p-c', why: 'withheld' },
+  ],
   stopped: null,
 };
 
@@ -91,6 +94,8 @@ describe('SuggestNamesModal', () => {
     );
     // What the bank sent stays in view.
     screen.getByText('SQ *BLUE BTL 0423, BLUEBOTTLE OAK');
+    screen.getByText(/AI did not know 2 payees/);
+    screen.getByText(/^1 payee was not sent to AI/);
     await user.clear(name);
     await user.type(name, 'Blue Bottle');
     await user.click(
@@ -183,8 +188,7 @@ describe('SuggestNamesModal', () => {
     const user = userEvent.setup();
     open({
       suggestions: [],
-      unsure: 0,
-      withheld: 0,
+      left: [],
       stopped: { reason: 'rate-limited', problem: 'daily-cap' },
     });
     await user.click(await screen.findByRole('button', { name: 'Ask AI' }));

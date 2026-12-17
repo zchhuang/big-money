@@ -4,9 +4,9 @@ The owner chose this direction on 2026-12-17, from three mockups. The design is 
 [DESIGN.md](../DESIGN.md) ("Budget: The Month As a Line"). The table stays at
 `/budget/table`. Each step is one pull request that stands on its own.
 
-1. **The answer, the line and what is still due.** `shared/budget-month-line.ts`
+1. **The answer, the line and what is still due.** Done (#180). `shared/budget-month-line.ts`
    works out the figures; the section sits above today's charts.
-2. **Where it went.** One bar a group, largest first, that opens to its
+2. **Where it went.** Done. One bar a group, largest first, that opens to its
    categories: share of spending, spent, what is scheduled drawn hollow, a tick
    for the budget, and what is left after bills. It takes the place of "by group"
    and of the group panels, and keeps their actions (assign, cover, move, open

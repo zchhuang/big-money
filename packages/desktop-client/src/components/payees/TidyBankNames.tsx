@@ -9,7 +9,7 @@ import { View } from '@actual-app/components/view';
 import { Checkbox } from '#components/forms';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 
-/** Whether a new payee gets a tidied name or the bank's own wording. */
+/** Whether payees get a tidied name or keep the bank's own wording. */
 export function TidyBankNames() {
   const [tidyBankNames = 'true', setTidyBankNames] =
     useSyncedPref('tidy-bank-names');
@@ -26,7 +26,7 @@ export function TidyBankNames() {
       />
       <View>
         <label htmlFor="tidy-bank-names">
-          <Trans>Tidy names of new payees</Trans>
+          <Trans>Tidy names from your bank</Trans>
         </label>
         <Text
           id="tidy-bank-names-example"

@@ -29,6 +29,7 @@ export type ScheduleTransaction = {
   account: string;
   date: string;
   amount: number;
+  category?: string | null;
   /** For a part of a split, the whole. */
   parent_id?: string | null;
   /** For a transfer, its other side. */
