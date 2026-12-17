@@ -546,28 +546,45 @@ before: the owner was asked and chose only the direction.
 - **What counts as a bill** is money that leaves the budget's accounts. Paying a
   card in the budget does not: its purchases counted already.
 - **On a phone** the answer comes before the buttons.
-- **Not built:** "Where it went" (share bars by group that open to their
-  categories, with what is scheduled drawn hollow), twelve months in place of
-  seven, and each category's own history. Plan: `plans/budget-month-line.md`.
+- **Not built:** twelve months in place of seven, and each category's own
+  history. Plan: `plans/budget-month-line.md`.
+
+### Budget: Where It Went
+
+Under the line, beside the months. It took the place of the group panels and the
+"by group" table on 2026-12-17.
+
+- **A row a group**, the most spent first: its share of spending, a bar, spent,
+  budgeted, left. The bars of the groups share one scale, and so do those of a
+  group's categories. On a phone the bar has a line of its own.
+- **The bar:** solid is spent, hollow is scheduled and not paid yet, the tick is
+  the budget. A key says so. The figures are beside it.
+- **Left** is the table's figure, carried-over money included. Where a bill is due, a
+  small line under it says what stays "after bills", in Outflow below zero.
+- **Opening a group** shows its categories, with the figures that can be changed,
+  and its months. Open at first: the largest (two on a wide window, none on a
+  phone) and any with overspending. A closed one says how many are overspent.
+- **A bill's category** comes from its schedule's rule, or else its last payment.
+  With neither it says "no category yet", is in no group, and the total of those
+  is named under the list.
+- **Hidden groups** have a row of their own, so the rows add up to the total.
 
 ### Budget Over Time
 
-Under the line, seven months. The owner's pick of 2026-12-15: every group on
-its own, under one chart of everything.
+Beside "Where it went", seven months of all spending.
 
 - **Header:** the month with arrows either side, spent over budget, To budget,
   Fill the month, and one Primary button: cover the most overspent category. No
   overspending, no gold button.
-- **Everything:** one bar a month, stacked by group. Each total has a row of its
+- **Month by month:** one bar a month, stacked by group. Each total has a row of its
   own above the bars, so the dashed budget line never crosses a figure. A month
   over its budget says "over" ("!" on phone) in Outflow. Pressing a month opens
   it, here and in every group's chart; the arrow keys go from month to month.
 - **Net refunds:** a group that got back more than it spent hangs below zero, as
   on Wealth, also inside "Everything else". A solid line then marks the month's total, so it agrees with the
   figure above it, and the chart says so.
-- **Group panels:** one per group, each on its own scale, which it states, with that group's
-  budget as the dashed line and its categories below. On phone they are cards
-  two to a row; a group with overspending starts open.
+- **A group's months** are inside its row, once open, on their own scale, which
+  is stated, with the group's budget as the dashed line.
 - **Acting on a figure:** a dotted underline means the figure can be changed.
   Budgeted turns into a field; what is left opens move, cover and rollover; spent
   opens its transactions. Its name for screen readers includes the amount,

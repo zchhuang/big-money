@@ -1685,8 +1685,10 @@ Names suggested by AI are on `claude/suggest-payee-names`.
 - **Contract:** spending by day follows the budget sheet's own rule (categorized,
   on a budget account, hidden categories only in an envelope budget), so the line
   ends on the total the table shows.
-- **Not decided here:** schedules store no category. Showing one per bill needs
-  it derived from the schedule's rule, or from its last payment.
+- **A bill's category is derived, never stored** (`shared/schedule-category.ts`):
+  the one its schedule's rule sets, or else its last categorized payment's. A
+  payment split between several has none. Bills without one are named apart, not
+  guessed.
 
 ### L053 — A log line holds only fields that were listed for it
 
