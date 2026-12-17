@@ -6,9 +6,14 @@ import * as db from '#server/db';
 import { SORT_INCREMENT } from '#server/db/sort';
 import { batchMessages } from '#server/sync';
 import {
+  cleanCategoryName,
+  findCategoryNamed,
+} from '#shared/categorization/new-category';
+import {
   addableCategories,
   ownStandardCategory,
   planStandardSet,
+  standardCategory,
   StandardSetError,
 } from '#shared/categorization/standard-set';
 import type {
@@ -36,6 +41,34 @@ export async function addStandardCategory(
   if ('error' in result) return result;
   const added = ownStandardCategory(await categoryGroups(), key);
   return added && !added.isHidden ? { id: added.id } : { error: 'changed' };
+}
+
+/**
+ * Adds one standard category under the name the person gave it. A name one of
+ * their categories has already means that one, brought back if it was hidden.
+ */
+export async function addNamedStandardCategory(
+  key: string,
+  text: string,
+): Promise<{ id: string; isExisting?: boolean } | { error: string }> {
+  const name = cleanCategoryName(text);
+  const standard = standardCategory(key);
+  if (!name || !standard) return { error: 'changed' };
+  if (name === standard.name) return addStandardCategory(key);
+  const used = findCategoryNamed(await categoryGroups(), name);
+  if (used) {
+    const { id, group } = used.category;
+    if (used.isHidden) {
+      await batchMessages(async () => {
+        await db.update('categories', { id, hidden: 0 });
+        await db.update('category_groups', { id: group, hidden: 0 });
+      });
+    }
+    return { id, isExisting: true };
+  }
+  const added = await addStandardCategory(key);
+  if ('id' in added) await db.update('categories', { id: added.id, name });
+  return added;
 }
 
 export type StandardSetResult = { ok: true } | { error: string };

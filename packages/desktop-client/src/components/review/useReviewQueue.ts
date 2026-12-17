@@ -254,11 +254,18 @@ export function useReviewQueue() {
     },
     /**
      * Adds a standard category and puts in it what was shown for it. Undo
-     * takes the transactions out again; the category stays.
+     * takes the transactions out again; the category stays. `name` is what
+     * the person calls it, when they changed it.
      */
-    addCategory({ key, name, items }: NewCategoryGroup) {
+    addCategory(
+      { key, name: standard, items }: NewCategoryGroup,
+      name: string,
+    ) {
       return run(async () => {
-        const added = await send('categorization-add-category', { key });
+        const added = await send(
+          'categorization-add-category',
+          name === standard ? { key } : { key, name },
+        );
         if ('error' in added) {
           return { outcome: null, failed: [{ error: 'unknown' }] };
         }
@@ -272,7 +279,15 @@ export function useReviewQueue() {
           setMadeBatches(batches => [...batches, result.batch]);
         }
         return {
-          outcome: { kind: 'added', name, count: result.applied.length },
+          // One they had already was not added, only used.
+          outcome:
+            'isExisting' in added && added.isExisting
+              ? {
+                  kind: 'categorized',
+                  count: result.applied.length,
+                  saved: result.saved,
+                }
+              : { kind: 'added', name, count: result.applied.length },
           failed: result.failed,
         };
         // The new category can be the answer for others that are left.
