@@ -138,6 +138,8 @@ export function createCategorizationReview<T extends ReviewTransaction>(
     });
     const distinct = new Set(examples.map(d => d.category));
     if (examples.length < 2 || distinct.size !== 1) return;
+    const saved = state.entries.find(e => e.transactionId === transaction.id);
+    if (saved?.dismissed?.includes(examples[0].category)) return;
     return {
       category: examples[0].category,
       confidence: 1,
@@ -179,12 +181,8 @@ export function createCategorizationReview<T extends ReviewTransaction>(
       now() +
       Math.min(3_600_000, 30_000 * 2 ** Math.min(saved.attempts - 1, 7));
   }
-  /** Corrections speak for themselves: they change as the person decides. */
   function turnDown(saved: ReviewEntry, suggestion?: Suggestion) {
-    if (
-      (suggestion?.source === 'ai' || suggestion?.source === 'rule') &&
-      !saved.dismissed?.includes(suggestion.category)
-    ) {
+    if (suggestion && !saved.dismissed?.includes(suggestion.category)) {
       saved.dismissed = [...(saved.dismissed ?? []), suggestion.category];
     }
   }
@@ -195,9 +193,37 @@ export function createCategorizationReview<T extends ReviewTransaction>(
   function settle(saved: ReviewEntry) {
     delete saved.newCategory;
     if (!saved.suggestion) return;
-    turnDown(saved, saved.suggestion);
+    // Corrections speak for themselves: they change as the person decides.
+    if (saved.suggestion.source !== 'correction') {
+      turnDown(saved, saved.suggestion);
+    }
     saved.state = 'pending';
     delete saved.suggestion;
+  }
+  /**
+   * The person asks again about a row they turned something down for. Only
+   * what they turned down stays out, not every other category with it.
+   */
+  function reopen(saved: ReviewEntry) {
+    turnDown(saved, saved.suggestion);
+    for (const decision of state.decisions) {
+      if (
+        decision.transactionId === saved.transactionId &&
+        decision.status === 'undone'
+      ) {
+        turnDown(saved, decision.suggestion);
+      }
+    }
+    saved.state = 'pending';
+    saved.attempts = 0;
+    delete saved.suggestion;
+    delete saved.retryAt;
+  }
+  /** What was turned down is left out of the question, so it is part of it. */
+  function questionFor(saved: ReviewEntry, askedWith: string) {
+    return saved.dismissed?.length
+      ? `${askedWith} without ${[...saved.dismissed].sort().join(' ')}`
+      : askedWith;
   }
   function requireShown(saved: ReviewEntry, shown?: string) {
     if (
@@ -363,11 +389,13 @@ export function createCategorizationReview<T extends ReviewTransaction>(
      * to suggest from the person's own corrections, that were not dismissed,
      * not answered before, and not failing too often or too recently.
      * `askedWith` names the model and categories: what got no answer is open
-     * again once they change.
+     * again once they change. With `isAskedAgain` the person pressed for an
+     * answer, so what they dismissed or undid is open again too.
      */
     async openForAi(
       askedWith: string,
       isCandidate: (transaction: T) => boolean = () => true,
+      { isAskedAgain = false } = {},
     ): Promise<QueueItem<T>[]> {
       const transactions = await ledger.transactions();
       const categories = await ledger.categories();
@@ -376,10 +404,14 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         .filter(t => t.eligible && !t.category && isCandidate(t))
         .flatMap(transaction => {
           const saved = entry(transaction);
+          if (isAskedAgain && saved.state === 'rejected') {
+            reopen(saved);
+            isReopened = true;
+          }
           validateSuggestion(saved, transaction, categories, transactions);
           if (
             (saved.state === 'abstained' || saved.state === 'retry') &&
-            saved.askedWith !== askedWith
+            saved.askedWith !== questionFor(saved, askedWith)
           ) {
             saved.state = 'pending';
             saved.attempts = 0;
@@ -419,7 +451,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         ) {
           continue;
         }
-        saved.askedWith = askedWith;
+        saved.askedWith = questionFor(saved, askedWith);
         if (
           answer.kind === 'invalid' ||
           (answer.kind === 'category' &&
