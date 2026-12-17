@@ -137,7 +137,9 @@ describe('alerts-budget-report', () => {
       profile: { 'budget.limit': limits },
     }));
     vi.spyOn(requests, 'post').mockImplementation(async (url, report) => {
-      if (!/\/alerts\/budget$/.test(url)) throw new Error(url);
+      if (!String(url).endsWith('/alerts/budget')) {
+        throw new Error(`Unexpected request: ${String(url)}`);
+      }
       posted.push(report as BudgetAlertReport);
       return { raised: 0 };
     });
